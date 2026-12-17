@@ -558,7 +558,8 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
             previous.sourceDeviceId !== batch.sourceDeviceId ||
             previous.entityType !== packet.entityType || previous.entityId !== packet.entityId ||
             previous.operation !== packet.operation ||
-            previous.originSequence !== packet.originSequence) {
+            previous.originSequence !== packet.originSequence ||
+            previous.previousOperationId !== packet.previousOperationId) {
           throw new Error('شناسه عملیات دریافتی قبلاً با محتوای متفاوت ثبت شده است.');
         }
         duplicates += 1;
@@ -580,11 +581,21 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
       const unsupportedSettings = packet.entityType === 'settings';
       const entityKey = `${packet.entityType}:${packet.entityId}`;
       const dependencies = stagedForEntity.get(entityKey) ?? [];
-      const predecessor = packet.previousOperationId
-        ? stagedByOperationId.get(packet.previousOperationId)
-        : undefined;
-      const causalDependencies = packet.previousOperationId && predecessor?.status !== 'applied'
-        ? [packet.previousOperationId] : [];
+      if (packet.originSequence !== undefined) {
+        const sameSequence = priorInbox.map((item) => item.value as SyncInboxRecord).find((item) =>
+          item.sourceDeviceId === batch.sourceDeviceId && item.originSequence === packet.originSequence &&
+          item.operationId !== packet.operationId);
+        if (sameSequence) throw new Error('شماره توالی عملیات مبدأ قبلاً به عملیات دیگری اختصاص یافته است.');
+        const predecessor = packet.previousOperationId ? stagedByOperationId.get(packet.previousOperationId) : undefined;
+        if (predecessor && predecessor.originSequence !== packet.originSequence - 1) {
+          throw new Error('زنجیره توالی عملیات همگام‌سازی پیوستگی ندارد.');
+        }
+        const successor = priorInbox.map((item) => item.value as SyncInboxRecord).find((item) =>
+          item.sourceDeviceId === batch.sourceDeviceId && item.previousOperationId === packet.operationId);
+        if (successor && successor.originSequence !== packet.originSequence + 1) {
+          throw new Error('زنجیره توالی عملیات همگام‌سازی پیوستگی ندارد.');
+        }
+      }
       const inboxRecord: SyncInboxRecord = {
         operationId: packet.operationId,
         workspaceId: batch.workspaceId,
@@ -595,11 +606,12 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
         payload: packet.payload,
         createdAt: packet.createdAt,
         originSequence: packet.originSequence,
+        previousOperationId: packet.previousOperationId,
         receivedAt: new Date().toISOString(),
         status: analysis.requiresUserChoice || unsupportedSettings ? 'conflict' : 'ready',
         conflictKind: unsupportedSettings ? 'unsupported_settings_mapping' : analysis.kind,
         causalRelation,
-        dependsOnOperationIds: Array.from(new Set([...dependencies, ...causalDependencies])),
+        dependsOnOperationIds: [...dependencies],
         conflictReason: unsupportedSettings ? 'نگاشت امن تنظیمات فضای کاری هنوز تعریف نشده است.' : undefined,
       };
       await db.workspaceMeta.add({ key, value: inboxRecord, updatedAt: inboxRecord.receivedAt });
@@ -858,12 +870,12 @@ export async function getLocalSyncVectorClock(): Promise<Record<string, number>>
     db.workspaceMeta.get(SYNC_VECTOR_META),
   ]);
   const vector: Record<string, number> = {};
-  vector[identity.deviceId] = outbox.length;
+  vector[identity.deviceId] = outbox.filter((item) => item.entityType !== 'settings').length;
   const appliedSequences = new Map<string, Set<number>>();
   for (const meta of metaRecords) {
     if (!meta.key.startsWith(SYNC_INBOX_PREFIX)) continue;
     const inbox = meta.value as SyncInboxRecord;
-    if (inbox.status !== 'applied' || !Number.isSafeInteger(inbox.originSequence) ||
+    if (inbox.status !== 'applied' || inbox.entityType === 'settings' || !Number.isSafeInteger(inbox.originSequence) ||
         (inbox.originSequence ?? 0) < 1) continue;
     const sequences = appliedSequences.get(inbox.sourceDeviceId) ?? new Set<number>();
     sequences.add(inbox.originSequence as number);
@@ -955,6 +967,7 @@ export async function prepareSyncBatch(
   const vectorClock = await getLocalSyncVectorClock();
   const allOutbox = await db.outbox.orderBy('createdAt').toArray();
   allOutbox.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.operationId.localeCompare(b.operationId));
+  const causalOutbox = allOutbox.filter((item) => item.entityType !== 'settings');
   const candidates = allOutbox.filter((item) =>
     (item.status === 'pending' || item.status === 'retrying') &&
     !(item.deliveredToPeers ?? []).includes(targetDeviceId)
@@ -972,7 +985,7 @@ export async function prepareSyncBatch(
     sourceDeviceId: identity.deviceId,
     targetDeviceId,
     outbox: candidates,
-    operationOrder: allOutbox.map((item) => item.operationId),
+    operationOrder: causalOutbox.map((item) => item.operationId),
     vectorClock,
   });
 }
