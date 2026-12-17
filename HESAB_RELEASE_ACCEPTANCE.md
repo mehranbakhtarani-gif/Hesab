@@ -184,3 +184,11 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [x] Headless browser confirmed active controller and cached index shell under v3.
 - [ ] Verify a full offline navigation reload in a real browser; headless Chromium's offline reload attempt returned ERR_FAILED without a verifiable DOM.
 - [ ] Physical Android install and standalone launch.
+
+## 2026-12-17 — overview account balance acceptance
+- [x] Overview account balances are calculated from posted journal lines, not hardcoded sample values.
+- [x] Draft journals are excluded from account balance totals.
+- [x] Persian/Arabic numeral amounts are normalized in the account summary calculation.
+- [x] Fabricated bank reconciliation percentage removed.
+- [x] UI integration commit 50129616497 passed TypeScript, repository/domain tests, production build and PWA artifact validation.
+- [ ] Verify the displayed account balances against a manual ledger report using a non-empty synthetic workspace.
