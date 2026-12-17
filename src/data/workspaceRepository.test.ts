@@ -1154,6 +1154,50 @@ test('inbound FIFO dispatch replays atomically across multiple matching layers w
   }
 });
 
+test('inbound FIFO dispatch can be explicitly kept local without changing stock or posting a journal', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const layer = {
+      id: 'SYNC-FIFO-KEEP-LAYER', sku: 'SYNC-FIFO-KEEP', name: 'لایه حفظ محلی',
+      category: 'raw' as const, receivedDate: '۱۴۰۵/۰۱/۰۱',
+      qtyRemaining: 10, unitCost: 25, zone: 'A-01', status: 'available' as const,
+    };
+    await addInventoryBatchAtomically(layer, 'warehouse', 'sync-fifo-keep-layer-create');
+    await dispatchFifoAtomically(layer.sku, 4, 'warehouse', 'sync-fifo-keep-dispatch');
+    const sourceOperation = await db.outbox.get('sync-fifo-keep-dispatch');
+    assert.ok(sourceOperation);
+    await db.inventoryBatches.put(layer);
+    await db.journals.delete('JV-FIFO-sync-fifo-keep-dispatch');
+    await db.outbox.delete('sync-fifo-keep-dispatch');
+    await db.auditEvents.delete('audit-sync-fifo-keep-dispatch');
+    const batch = buildSyncBatch({
+      workspaceId: identity.workspaceId,
+      sourceDeviceId: 'fifo-keep-source',
+      targetDeviceId: identity.deviceId,
+      outbox: [sourceOperation!],
+    });
+    const received = await receiveSyncBatch(batch);
+    assert.equal(received.ready, 1);
+    const result = await resolveSyncInboxOperation('sync-fifo-keep-dispatch', 'warehouse', 'keep_local');
+    assert.deepEqual(result, { status: 'applied', entityId: layer.sku, keptLocal: true });
+    assert.equal((await db.inventoryBatches.get(layer.id))?.qtyRemaining, 10);
+    assert.equal(await db.journals.get('JV-FIFO-sync-fifo-keep-dispatch'), undefined);
+    assert.equal(await db.outbox.get('sync-fifo-keep-dispatch'), undefined);
+    assert.equal(await db.auditEvents.where('id').equals('audit-sync-sync-fifo-keep-dispatch').count(), 1);
+    assert.equal(
+      (await listSyncInboxRecords()).find((item) => item.operationId === 'sync-fifo-keep-dispatch')?.status,
+      'applied',
+    );
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
 test('inbound FIFO dispatch rejects divergent local layer cost without changing stock', async () => {
   closeHesabDatabase();
   await Dexie.delete('hesab_local_first');
