@@ -206,3 +206,44 @@ test('settings packets do not advance the accounting-operation causal frontier',
   assert.equal(batch.operations[0].originSequence, undefined);
   assert.equal(batch.operations[1].originSequence, 1);
 });
+
+
+test('sync acknowledgement rejects malformed, duplicated, stale and oversized receipts', () => {
+  const batch = buildSyncBatch({
+    workspaceId: 'workspace-ack-validation',
+    sourceDeviceId: 'phone-ack-validation',
+    targetDeviceId: 'laptop-ack-validation',
+    outbox: [{
+      operationId: 'ack-validation-op',
+      entityType: 'invoice',
+      entityId: 'ack-validation-invoice',
+      operation: 'create',
+      payload: { id: 'ack-validation-invoice' },
+      status: 'pending',
+      createdAt: '2026-12-17T00:00:00.000Z',
+      updatedAt: '2026-12-17T00:00:00.000Z',
+      retryCount: 0,
+    }],
+  });
+  const ack = createSyncAcknowledgement(batch, 'laptop-ack-validation');
+  const expected = {
+    workspaceId: 'workspace-ack-validation',
+    sourceDeviceId: 'phone-ack-validation',
+    targetDeviceId: 'laptop-ack-validation',
+  };
+
+  assert.equal(validateSyncAcknowledgement(ack, expected).operationIds[0], 'ack-validation-op');
+  assert.throws(() => validateSyncAcknowledgement(null, expected), /بسته تأیید دریافت/);
+  assert.throws(() => validateSyncAcknowledgement({ ...ack, protocolVersion: 4 }, expected), /بسته تأیید دریافت/);
+  assert.throws(() => validateSyncAcknowledgement({ ...ack, acknowledgedAt: 'not-a-date' }, expected), /بسته تأیید دریافت/);
+  assert.throws(() => validateSyncAcknowledgement({ ...ack, operationIds: [''] }, expected), /شناسه‌های عملیات در ACK/);
+  assert.throws(() => validateSyncAcknowledgement({
+    ...ack, operationIds: ['same-operation', 'same-operation'],
+  }, expected), /شناسه‌های عملیات در ACK/);
+  assert.throws(() => validateSyncAcknowledgement({
+    ...ack, operationIds: Array.from({ length: 201 }, (_, index) => 'operation-' + index),
+  }, expected), /بسته تأیید دریافت/);
+  assert.throws(() => validateSyncAcknowledgement(ack, {
+    ...expected, targetDeviceId: 'different-device',
+  }), /بسته تأیید دریافت/);
+});
