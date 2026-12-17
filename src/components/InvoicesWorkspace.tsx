@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { formatMillionsLtr, formatRial, parseNumericInput, toPersianDigits } from '../data/accountingData';
 import { CheckScheduleItem, InvoiceItem, JournalEntry } from '../types';
-import { InvoiceMaturityBucket, classifyInvoiceMaturity } from '../data/invoiceMaturity';
+import { InvoiceMaturityBucket, classifyInvoiceMaturity, getTodayJalali, summarizeInvoiceMaturity, summarizeOpenInvoiceBalances } from '../data/invoiceMaturity';
 import { InvoiceMaturityTimeline } from './InvoiceMaturityTimeline';
 import { ChequeCashflowCalendar } from './ChequeCashflowCalendar';
 import { calculateSupplierInvoiceOutstanding, type SupplierInvoicePayment, type SupplierInvoicePaymentInput, type SupplierInvoiceRecord } from '../data/supplierInvoices';
@@ -51,7 +51,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [counterparty, setCounterparty] = useState('');
   const [docType, setDocType] = useState<'ar' | 'ap'>('ar');
   const [amountInput, setAmountInput] = useState('۶۵,۰۰۰,۰۰۰');
-  const [activeAging, setActiveAging] = useState<string>('۰-۳۰ روز: ۶۴٪ وصول جاری');
+  const [activeAging, setActiveAging] = useState<string>('برای مشاهده جزئیات، یک بازه را انتخاب کنید');
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().slice(0, 10));
   const [paymentReference, setPaymentReference] = useState('');
@@ -59,26 +59,30 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const visibleInvoices = (filter === 'all' ? invoices : invoices.filter((inv) => inv.type === filter))
     .filter((invoice) => activeMaturityBucket === 'all' || classifyInvoiceMaturity(invoice) === activeMaturityBucket);
 
-  // Base balances aligned with Stitch designs, adjusting as invoices are settled/added
-  const settledArReduction = invoices
-    .filter((i) => i.type === 'ar' && i.status === 'settled')
-    .reduce((sum, i) => sum + i.amount, 0);
-  const addedAr = invoices
-    .slice(4)
-    .filter((i) => i.type === 'ar')
-    .reduce((sum, i) => sum + i.amount, 0);
-  const arTotal = Math.max(0, 482_900_000 + addedAr - settledArReduction);
-
-  const settledApReduction = invoices
-    .filter((i) => i.type === 'ap' && i.status === 'settled' && i.id !== 'inv-4')
-    .reduce((sum, i) => sum + i.amount, 0);
-  const addedAp = invoices
-    .slice(4)
-    .filter((i) => i.type === 'ap')
-    .reduce((sum, i) => sum + i.amount, 0);
-  const apTotal = Math.max(0, 315_400_000 + addedAp - settledApReduction);
-
+  const openBalances = summarizeOpenInvoiceBalances(invoices);
+  const arTotal = openBalances.receivable;
+  const apTotal = openBalances.payable;
   const netPosition = arTotal - apTotal;
+  const balanceTotal = arTotal + apTotal;
+  const arShare = balanceTotal > 0 ? arTotal / balanceTotal * 100 : 0;
+  const apShare = balanceTotal > 0 ? apTotal / balanceTotal * 100 : 0;
+  const maturity = summarizeInvoiceMaturity(invoices, getTodayJalali() ?? '');
+  const agingAmounts = ['overdue', 'today', 'week', 'month', 'later'].map((key) => {
+    const bucket = maturity[key as keyof typeof maturity];
+    return { key, bucket, amount: bucket.receivable + bucket.payable };
+  });
+  const agingTotal = agingAmounts.reduce((sum, item) => sum + item.amount, 0);
+  const agingBars = agingAmounts.map((item, index) => {
+    const labels = ['معوق', 'امروز', '۷ روز آینده', '۸ تا ۳۰ روز', 'بیش از ۳۰ روز'];
+    const colors = ['bg-error/85', 'bg-warning/85', 'bg-tertiary/85', 'bg-success/85', 'bg-primary/85'];
+    const share = agingTotal > 0 ? item.amount / agingTotal : 0;
+    return {
+      label: labels[index],
+      color: colors[index],
+      share,
+      detail: `${labels[index]}: ${toPersianDigits(item.bucket.count)} فقره · ${formatRial(item.amount)} ریال · ${toPersianDigits((share * 100).toFixed(1))}٪`,
+    };
+  });
 
   const handleCreateInvoice = (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,7 +115,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 {formatMillionsLtr(arTotal)}
               </span>
               <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-                <div className="progress-fill h-full w-4/5 rounded-full bg-success" />
+                <div className="progress-fill h-full rounded-full bg-success" style={{ width: `${arShare}%` }} />
               </div>
             </div>
             <div className="flex flex-col gap-1">
@@ -120,7 +124,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 {formatMillionsLtr(apTotal)}
               </span>
               <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-                <div className="progress-fill h-full w-3/5 rounded-full bg-primary" />
+                <div className="progress-fill h-full rounded-full bg-primary" style={{ width: `${apShare}%` }} />
               </div>
             </div>
           </div>
@@ -131,23 +135,18 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           <div className="flex items-center justify-between">
             <h2 className="font-title text-title-md text-on-surface">تحلیل سنی مطالبات</h2>
             <span className="font-label text-label-sm text-tertiary tabular-nums">
-              خالص: +{toPersianDigits((netPosition / 1_000_000).toFixed(1))}M
+              خالص: {netPosition > 0 ? '+' : ''}{toPersianDigits((netPosition / 1_000_000).toFixed(1))}M
             </span>
           </div>
           <div className="grid grid-cols-4 gap-gutter-xs items-end h-14">
-            {[
-              { label: '۰-۳۰', h: 'h-9', color: 'bg-success/85', detail: '۰-۳۰ روز: ۶۴٪ وصول جاری' },
-              { label: '۳۱-۶۰', h: 'h-6', color: 'bg-tertiary/85', detail: '۳۱-۶۰ روز: ۲۱٪ در جریان' },
-              { label: '۶۱-۹۰', h: 'h-4', color: 'bg-warning/85', detail: '۶۱-۹۰ روز: ۱۰٪ پیگیری' },
-              { label: '+۹۰', h: 'h-2', color: 'bg-primary/85', detail: 'بیش از ۹۰ روز: ۵٪ معوق' },
-            ].map((bar) => (
+            {agingBars.map((bar) => (
               <button
                 key={bar.label}
                 type="button"
                 onClick={() => setActiveAging(bar.detail)}
                 className="flex flex-col items-center gap-0.5 h-full justify-end cursor-pointer"
               >
-                <span className={`bar-col w-full ${bar.h} rounded-sm ${bar.color}`} />
+                <span className={`bar-col w-full rounded-sm ${bar.color}`} style={{ height: `${Math.max(4, bar.share * 100)}%` }} />
                 <span className="font-label text-label-sm text-on-surface">{bar.label}</span>
               </button>
             ))}
@@ -172,7 +171,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               <span className="font-label text-label-sm text-on-surface">ریال</span>
             </div>
             <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-              <div className="h-full w-4/5 rounded-full bg-success progress-fill" />
+              <div className="h-full rounded-full bg-success progress-fill" style={{ width: `${arShare}%` }} />
             </div>
           </article>
 
@@ -192,7 +191,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               <span className="font-label text-label-sm text-on-surface">ریال</span>
             </div>
             <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-              <div className="h-full w-3/5 rounded-full bg-primary progress-fill" />
+              <div className="h-full rounded-full bg-primary progress-fill" style={{ width: `${apShare}%` }} />
             </div>
           </article>
 
@@ -206,12 +205,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               </span>
             </div>
             <div className="grid grid-cols-4 gap-gutter-xs items-end h-12">
-              {[
-                { label: '۰-۳۰', h: 'h-9', color: 'bg-success/85', detail: '۰-۳۰ روز: ۶۴٪ وصول جاری' },
-                { label: '۳۱-۶۰', h: 'h-6', color: 'bg-tertiary/85', detail: '۳۱-۶۰ روز: ۲۱٪ در جریان' },
-                { label: '۶۱-۹۰', h: 'h-4', color: 'bg-warning/85', detail: '۶۱-۹۰ روز: ۱۰٪ پیگیری' },
-                { label: '+۹۰', h: 'h-2', color: 'bg-primary/85', detail: 'بیش از ۹۰ روز: ۵٪ معوق' },
-              ].map((bar) => (
+              {agingBars.map((bar) => (
                 <button
                   key={bar.label}
                   type="button"
@@ -220,7 +214,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   onMouseEnter={() => setActiveAging(bar.detail)}
                   className="flex flex-col items-center gap-0.5 h-full justify-end cursor-pointer"
                 >
-                  <span className={`w-full ${bar.h} rounded-sm ${bar.color} bar-col`} />
+                  <span className={`w-full rounded-sm ${bar.color} bar-col`} style={{ height: `${Math.max(4, bar.share * 100)}%` }} />
                   <span className="font-label text-label-sm text-on-surface">{bar.label}</span>
                 </button>
               ))}
