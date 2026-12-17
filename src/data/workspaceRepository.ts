@@ -1038,11 +1038,22 @@ function periodIndex(period: string): number {
 export async function postAssetDepreciationPeriodAtomically(
   periodInput: string,
   actorRole: UserRoleId,
+  retryOperationId?: string,
 ): Promise<{ journal: JournalEntry; assets: FixedAsset[]; skippedAssetIds: string[] }> {
   const period = normalizeJalaliPeriod(periodInput);
   const db = await openHesabDatabase();
-  const operationId = newOperationId();
+  const operationId = retryOperationId?.trim() || newOperationId();
+  if (operationId.length > 200) throw new Error('شناسه تکرار عملیات بیش از حد طولانی است.');
   return db.transaction('rw', [db.assets, db.journals, db.workspaceMeta, db.auditEvents, db.outbox], async () => {
+    const prior = await db.outbox.get(operationId);
+    if (prior) {
+      const payload = prior.payload as { request?: { period: string }; result?: { journal: JournalEntry; assets: FixedAsset[]; skippedAssetIds: string[] } };
+      if (prior.entityType !== 'asset' || prior.entityId !== `FA-DEP-${period.replace('/', '-')}` || prior.operation !== 'post' ||
+          JSON.stringify(payload.request) !== JSON.stringify({ period }) || !payload.result) {
+        throw new Error('شناسه تکرار عملیات قبلاً برای محتوای متفاوتی استفاده شده است.');
+      }
+      return payload.result;
+    }
     const accountMapping = await readFixedAssetAccountMapping(db);
     const historyRecord = await db.workspaceMeta.get(META_ASSET_DEPRECIATION_PERIODS);
     const history = (historyRecord?.value as AssetDepreciationPeriod[] | undefined) ?? [];
@@ -1126,7 +1137,7 @@ export async function postAssetDepreciationPeriodAtomically(
     await db.workspaceMeta.put({ key: META_DEPRECIATION, value: true, updatedAt: now });
     await persistAuditAndOutbox(
       db, operationId, 'asset', journalId, 'post',
-      { period, journal, snapshots }, `ثبت استهلاک دارایی‌های ثابت دوره ${period}`, 'asset', actorRole,
+      { request: { period }, result: { journal, assets: snapshots.map((item) => item.after), skippedAssetIds }, snapshots }, `ثبت استهلاک دارایی‌های ثابت دوره ${period}`, 'asset', actorRole,
     );
     return { journal, assets: snapshots.map((item) => item.after), skippedAssetIds };
   });
@@ -1135,10 +1146,21 @@ export async function postAssetDepreciationPeriodAtomically(
 /** Reverses only the latest asset depreciation period and restores its snapshots atomically. */
 export async function reverseLatestAssetDepreciationAtomically(
   actorRole: UserRoleId,
+  retryOperationId?: string,
 ): Promise<{ journal: JournalEntry; assets: FixedAsset[]; period: string }> {
   const db = await openHesabDatabase();
-  const operationId = newOperationId();
+  const operationId = retryOperationId?.trim() || newOperationId();
+  if (operationId.length > 200) throw new Error('شناسه تکرار عملیات بیش از حد طولانی است.');
   return db.transaction('rw', [db.assets, db.journals, db.workspaceMeta, db.auditEvents, db.outbox], async () => {
+    const prior = await db.outbox.get(operationId);
+    if (prior) {
+      const payload = prior.payload as { request?: Record<string, never>; result?: { journal: JournalEntry; assets: FixedAsset[]; period: string } };
+      if (prior.entityType !== 'asset' || prior.operation !== 'reverse' ||
+          JSON.stringify(payload.request) !== JSON.stringify({}) || !payload.result) {
+        throw new Error('شناسه تکرار عملیات قبلاً برای محتوای متفاوتی استفاده شده است.');
+      }
+      return payload.result;
+    }
     const record = await db.workspaceMeta.get(META_ASSET_DEPRECIATION_PERIODS);
     const history = (record?.value as AssetDepreciationPeriod[] | undefined) ?? [];
     const latest = history[history.length - 1];
@@ -1175,7 +1197,7 @@ export async function reverseLatestAssetDepreciationAtomically(
     await db.workspaceMeta.put({ key: META_DEPRECIATION, value: nextHistory.length > 0, updatedAt: now });
     await persistAuditAndOutbox(
       db, operationId, 'asset', latest.journalId, 'reverse',
-      { period: latest.period, reversedJournal: originalJournal, reversal, restoredAssets: latest.snapshots.map((item) => item.before) },
+      { request: {}, result: { journal: reversal, assets: latest.snapshots.map((item) => item.before), period: latest.period }, reversedJournal: originalJournal },
       `برگشت استهلاک دارایی‌های ثابت دوره ${latest.period}`, 'asset', actorRole,
     );
     return { journal: reversal, assets: latest.snapshots.map((item) => item.before), period: latest.period };
