@@ -565,7 +565,7 @@ export default function App() {
 
   const handleResetDemoData = useCallback(() => {
     triggerLoad(() => {
-      void resetHesabWorkspace()
+      void resetHesabWorkspace(currentRole)
         .then((workspace) => {
           setIsDark(workspace.isDark);
           setCurrentRole(workspace.currentRole);
