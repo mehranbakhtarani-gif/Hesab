@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { formatMillionsLtr, formatRial } from '../data/accountingData';
-import { FixedAsset } from '../types';
-import type { FixedAssetAccountMapping } from '../data/workspaceRepository';
+import { FixedAsset, JournalEntry } from '../types';
+import { reconcileFixedAssetLedger, type FixedAssetAccountMapping } from '../data/workspaceRepository';
 
 interface AssetsWorkspaceProps {
   assets: FixedAsset[];
+  journals: JournalEntry[];
   depreciationPosted: boolean;
   onPostAssetDepreciationPeriod: (period: string) => void;
   onReverseAssetDepreciation: () => void;
@@ -20,6 +21,7 @@ interface AssetsWorkspaceProps {
 
 export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   assets,
+  journals,
   depreciationPosted,
   onPostAssetDepreciationPeriod,
   onReverseAssetDepreciation,
@@ -68,6 +70,9 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
     const ascii = value.replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[،,\s]/g, '');
     return Number(ascii);
   };
+
+  const reconciliationRows = reconcileFixedAssetLedger(assets, journals, fixedAssetAccountMapping);
+  const reconciliationHasDifferences = reconciliationRows.some((row) => row.difference !== 0);
 
   const visibleAssets =
     assetFilter === 'all' ? assets : assets.filter((a) => a.category === assetFilter);
@@ -217,6 +222,37 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               <circle cx="75" cy="34" r="3" fill="currentColor" />
             </svg>
           </article>
+        </section>
+
+        <section className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-sm">
+          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 className="font-title text-title-md text-on-surface">تطبیق دفتر اموال با دفتر کل</h2>
+              <p className="font-body text-body-sm text-on-surface-variant">مقایسه مانده دارایی‌های فعال و استهلاک انباشته با اسناد قطعی دفتر کل؛ اسناد پیش‌نویس در محاسبه لحاظ نمی‌شوند.</p>
+            </div>
+            <span className={`px-gutter-sm py-1 rounded-md font-label text-label-sm ${reconciliationHasDifferences ? 'bg-error-container text-on-error-container' : 'bg-success-container text-on-success-container'}`}>
+              {reconciliationHasDifferences ? 'دارای مغایرت' : 'بدون مغایرت'}
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-right min-w-[640px]">
+              <thead><tr className="border-b border-outline-variant text-on-surface-variant font-label text-label-sm">
+                <th className="py-2 px-2">سرفصل دفتر کل</th><th className="py-2 px-2">مانده دفتر اموال</th><th className="py-2 px-2">مانده دفتر کل</th><th className="py-2 px-2">اختلاف (دفتر کل − دفتر اموال)</th><th className="py-2 px-2">وضعیت</th>
+              </tr></thead>
+              <tbody>
+                {reconciliationRows.map((row) => (
+                  <tr key={row.key} className="border-b border-outline-variant/60 font-body text-body-sm text-on-surface">
+                    <td className="py-2 px-2"><div>{row.label}</div><div className="text-on-surface-variant text-xs" dir="ltr">{row.accountCode}</div></td>
+                    <td className="py-2 px-2 tabular-nums" dir="ltr">{formatMillionsLtr(row.subledgerBalance)}</td>
+                    <td className="py-2 px-2 tabular-nums" dir="ltr">{formatMillionsLtr(row.ledgerBalance)}</td>
+                    <td className={`py-2 px-2 tabular-nums ${row.difference === 0 ? 'text-positive-text' : 'text-error'}`} dir="ltr">{row.difference > 0 ? '+' : ''}{formatMillionsLtr(row.difference)}</td>
+                    <td className="py-2 px-2">{row.difference === 0 ? <span className="text-positive-text">تطبیق</span> : <span className="text-error">نیازمند بررسی</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="font-body text-body-xs text-on-surface-variant">مبنای محاسبه: بهای تمام‌شده و استهلاک انباشته دارایی‌های واگذار‌نشده در برابر خالص گردش بدهکار/بستانکار اسناد قطعی. حساب‌های دارای کدینگ اشتباه یا ثبت‌های دستی خارج از دفتر اموال می‌توانند مغایرت ایجاد کنند.</p>
         </section>
 
         {/* Main 12-Col Bento Grid */}
