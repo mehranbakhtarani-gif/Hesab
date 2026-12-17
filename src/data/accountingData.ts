@@ -63,6 +63,7 @@ export const NAV_ITEMS: { id: ModuleId; label: string }[] = [
   { id: 'inventory', label: 'انبار FIFO' },
   { id: 'assets', label: 'خزانه‌داری' },
   { id: 'reports', label: 'گزارش‌ها' },
+  { id: 'sync', label: 'همگام‌سازی' },
 ];
 
 export const USER_ROLES: Record<UserRoleId, UserRoleMeta> = {
