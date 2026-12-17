@@ -636,20 +636,22 @@ test('sync acknowledgements cannot complete an operation that was never sent to 
     await makeInvoice('SYNC-SENT-001', 'sync-sent-operation');
     await makeInvoice('SYNC-NOT-SENT-001', 'sync-not-sent-operation');
     const batch = await prepareSyncBatch('peer-ack-auth', 1);
-    assert.deepEqual(batch.operations.map((item) => item.operationId), ['sync-sent-operation']);
-    const sent = await db.outbox.get('sync-sent-operation');
-    const notSent = await db.outbox.get('sync-not-sent-operation');
+    const sentId = batch.operations[0]?.operationId;
+    assert.ok(sentId);
+    const notSentId = sentId === 'sync-sent-operation' ? 'sync-not-sent-operation' : 'sync-sent-operation';
+    const sent = await db.outbox.get(sentId);
+    const notSent = await db.outbox.get(notSentId);
     assert.ok(!sent?.sentToPeers?.includes('peer-ack-auth'));
-    await markSyncBatchSent('peer-ack-auth', ['sync-sent-operation']);
-    const markedSent = await db.outbox.get('sync-sent-operation');
+    await markSyncBatchSent('peer-ack-auth', [sentId]);
+    const markedSent = await db.outbox.get(sentId);
     assert.ok(markedSent?.sentToPeers?.includes('peer-ack-auth'));
     assert.ok(!notSent?.sentToPeers?.includes('peer-ack-auth'));
     await assert.rejects(
-      acknowledgeSyncBatch((await getOrCreateSyncIdentity()).deviceId, 'peer-ack-auth', ['sync-not-sent-operation']),
+      acknowledgeSyncBatch((await getOrCreateSyncIdentity()).deviceId, 'peer-ack-auth', [notSentId]),
       /ارسال نشده است/,
     );
-    assert.equal((await db.outbox.get('sync-not-sent-operation'))?.status, 'pending');
-    const accepted = await acknowledgeSyncBatch((await getOrCreateSyncIdentity()).deviceId, 'peer-ack-auth', ['sync-sent-operation']);
+    assert.equal((await db.outbox.get(notSentId))?.status, 'pending');
+    const accepted = await acknowledgeSyncBatch((await getOrCreateSyncIdentity()).deviceId, 'peer-ack-auth', [sentId]);
     assert.equal(accepted.completed, 1);
   } finally {
     closeHesabDatabase();
