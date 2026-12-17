@@ -15,7 +15,9 @@ test('spool backup restores queued messages and persistent replay history idempo
     atomicStoreMessage(join(root,'device-A'),'message-1.json',JSON.stringify({
       id:'message-1',to:'device-A',senderDeviceId:'device-B',ciphertext:'encrypted-payload',
     }));
-    const accept = createPersistentReplayGuard(join(root,'.replay'),{cleanupIntervalMs:0});\n    const allow = createPersistentRateLimiter(join(root,'.replay'),{limit:1});\n    assert.equal(allow('device-B',Date.now()),true);
+    const accept = createPersistentReplayGuard(join(root,'.replay'),{cleanupIntervalMs:0});
+    const allow = createPersistentRateLimiter(join(root,'.replay'),{limit:1});
+    assert.equal(allow('device-B',Date.now()),true);
     assert.equal(accept('device-B','nonce-restore',Date.now()),true);
     const backupPath = join(backupDir,'spool.backup.json');
     const created = createSpoolBackup(root,backupPath);
@@ -24,8 +26,10 @@ test('spool backup restores queued messages and persistent replay history idempo
     assert.equal(restoreSpoolBackup(backupPath,restored).restored,3);
     assert.deepEqual(readSpoolMessages(join(restored,'device-A')),readSpoolMessages(join(root,'device-A')));
     const afterRestart = createPersistentReplayGuard(join(restored,'.replay'),{cleanupIntervalMs:0});
-    assert.equal(afterRestart('device-B','nonce-restore',Date.now()),false);\n    const rateLimitAfterRestart = createPersistentRateLimiter(join(restored,'.replay'),{limit:1});\n    assert.equal(rateLimitAfterRestart('device-B',Date.now()),false);
-    assert.equal(restoreSpoolBackup(backupPath,restored).restored,2);
+    assert.equal(afterRestart('device-B','nonce-restore',Date.now()),false);
+    const rateLimitAfterRestart = createPersistentRateLimiter(join(restored,'.replay'),{limit:1});
+    assert.equal(rateLimitAfterRestart('device-B',Date.now()),false);
+    assert.equal(restoreSpoolBackup(backupPath,restored).restored,3);
   } finally {
     rmSync(root,{recursive:true,force:true});
     rmSync(restored,{recursive:true,force:true});
