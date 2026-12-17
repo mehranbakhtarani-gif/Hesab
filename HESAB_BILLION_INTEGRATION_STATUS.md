@@ -203,3 +203,11 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - CI run [50111515944](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50111515944) passed all steps: TypeScript validation, repository/domain tests, production build and PWA artifact validation.
 - Cloudflare Pages deployment [d76aa995](https://d76aa995.hesab-billion-integration-preview.pages.dev) completed successfully from commit `43163a1044bc8fff728d55978f304e7fb35bb506`.
 - Headless browser confirmed the stable preview loads with the Hesab title, active service-worker controller, `hesab-shell-v3` cache and cached `/index.html`. An attempted offline reload ended with Chromium `ERR_FAILED` and did not yield a verifiable post-navigation DOM; therefore true offline navigation remains **unverified**, not passed.
+
+## 2026-12-17 — overview ledger balances made data-derived
+- Replaced the overview's static sample account balances and percentages with the five largest account balances calculated from posted journal lines.
+- Account summaries normalize Persian/Arabic numerals, aggregate debit/credit per account code, exclude draft journals and sort by absolute balance.
+- Removed the fabricated 72% bank-reconciliation indicator; the overview now links to the reconciliation workflow without implying an unmeasured completion rate.
+- Added domain tests for Persian-number parsing, posted-only aggregation, debit/credit net balance, empty data and invalid limits.
+- CI for UI integration commit `b5428b3b2d831f5f57293cfd3f33df8b29e1de4c` passed (run 50129616497).
+- Final copy-only cleanup commit `a15d112d70e1e39a305ec4e20e8a25d8b360de5b` is undergoing CI; do not treat it as validated until the run completes.
