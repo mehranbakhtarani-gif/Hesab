@@ -1138,7 +1138,7 @@ test('inbound FIFO dispatch replays atomically against matching local layers wit
     assert.equal(await db.journals.where('id').equals('JV-FIFO-sync-fifo-dispatch').count(), 1);
     assert.equal((await db.journals.get('JV-FIFO-sync-fifo-dispatch'))?.debit, 100);
     assert.equal(await db.outbox.get('sync-fifo-dispatch'), undefined);
-    assert.equal(await db.auditEvents.where('id').equals('audit-sync-fifo-dispatch').count(), 1);
+    assert.equal(await db.auditEvents.where('id').equals('audit-sync-sync-fifo-dispatch').count(), 1);
     await resolveSyncInboxOperation('sync-fifo-dispatch', 'warehouse');
     assert.equal(await db.journals.where('id').equals('JV-FIFO-sync-fifo-dispatch').count(), 1);
   } finally {
