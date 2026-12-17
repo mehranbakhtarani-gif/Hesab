@@ -13,7 +13,7 @@ import {
 import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type HesabOutboxRecord, type SyncTombstoneRecord, type SyncInboxRecord, type WorkspaceMetaRecord } from './db';
 import { buildSyncBatch, validateSyncBatch, validateSyncAcknowledgement, compareVersionVectors, type SyncAcknowledgement, type SyncBatch, type SyncOperationPacket } from './syncProtocol';
 import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, type SyncConflictChoice } from './syncConflict';
-import type { PurchaseOrderDraft } from './purchaseOrders';
+import { approvePurchaseOrder, type PurchaseOrderDraft } from './purchaseOrders';
 import type {
   AuditLogEntry,
   CheckScheduleItem,
@@ -244,6 +244,35 @@ export async function createPurchaseOrderDraftAtomically(
       operationId, 'ایجاد پیش‌نویس سفارش خرید از برنامه تأمین', draft.id, actorRole, 'inventory',
     ));
     return draft;
+  });
+}
+
+
+/** Manager approval is an internal control only; no supplier communication is performed. */
+export async function approvePurchaseOrderAtomically(
+  purchaseOrderId: string,
+  actorRole: UserRoleId,
+): Promise<PurchaseOrderDraft> {
+  if (actorRole !== 'manager') throw new Error('تأیید سفارش خرید فقط با مجوز مدیر مالی امکان‌پذیر است.');
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.workspaceMeta, db.auditEvents], async () => {
+    const current = await db.workspaceMeta.get(META_PURCHASE_ORDERS);
+    const orders = Array.isArray(current?.value) ? current.value as PurchaseOrderDraft[] : [];
+    const index = orders.findIndex((order) => order.id === purchaseOrderId);
+    if (index < 0) throw new Error('سفارش خرید موردنظر پیدا نشد.');
+    const approved = approvePurchaseOrder(orders[index], actorRole);
+    const next = [...orders];
+    next[index] = approved;
+    await db.workspaceMeta.put({
+      key: META_PURCHASE_ORDERS,
+      value: next,
+      updatedAt: new Date().toISOString(),
+    });
+    await db.auditEvents.put(makeAuditEvent(
+      operationId, 'تأیید مدیریتی سفارش خرید (بدون ارسال به تأمین‌کننده)', purchaseOrderId, actorRole, 'inventory',
+    ));
+    return approved;
   });
 }
 
