@@ -810,6 +810,74 @@ test('inbound operations for the same entity must be applied in causal order', a
   }
 });
 
+test('rejected inbound operations remain causal blockers for later updates to the same entity', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const invoice = {
+      id: 'INBOX-REJECTED-ORDER-001',
+      counterparty: 'طرف حساب ترتیب ردشده',
+      docNumber: 'REJECTED-ORDER-001',
+      dueDate: '۱۴۰۵/۱۰/۰۱',
+      amount: 10000,
+      type: 'ar' as const,
+      status: 'current' as const,
+      statusLabel: 'جاری',
+    };
+    const first = buildSyncBatch({
+      workspaceId: identity.workspaceId,
+      sourceDeviceId: 'rejected-order-peer',
+      targetDeviceId: identity.deviceId,
+      outbox: [{
+        operationId: 'rejected-order-create',
+        entityType: 'invoice',
+        entityId: invoice.id,
+        operation: 'create',
+        payload: invoice,
+        status: 'pending',
+        createdAt: '2026-12-17T00:00:00.000Z',
+        updatedAt: '2026-12-17T00:00:00.000Z',
+        retryCount: 0,
+      }],
+    });
+    await receiveSyncBatch(first);
+    await db.workspaceMeta.update('sync.inbox:rejected-order-create', (record) => {
+      const value = record.value as { status: string };
+      value.status = 'rejected';
+    });
+    const later = buildSyncBatch({
+      workspaceId: identity.workspaceId,
+      sourceDeviceId: 'rejected-order-peer',
+      targetDeviceId: identity.deviceId,
+      outbox: [{
+        operationId: 'rejected-order-update',
+        entityType: 'invoice',
+        entityId: invoice.id,
+        operation: 'update',
+        payload: { ...invoice, amount: 20000 },
+        status: 'pending',
+        createdAt: '2026-12-17T00:01:00.000Z',
+        updatedAt: '2026-12-17T00:01:00.000Z',
+        retryCount: 0,
+      }],
+    });
+    await receiveSyncBatch(later);
+    const staged = (await listSyncInboxRecords()).find((item) => item.operationId === 'rejected-order-update');
+    assert.deepEqual(staged?.dependsOnOperationIds, ['rejected-order-create']);
+    await assert.rejects(
+      () => resolveSyncInboxOperation('rejected-order-update', 'manager', 'accept_remote'),
+      /پیش‌نیاز حل‌نشده/,
+    );
+    assert.equal(await db.invoices.get(invoice.id), undefined);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
 test('incoming sync batches are validated, staged and deduplicated without auto-applying accounting data', async () => {
   closeHesabDatabase();
   await Dexie.delete('hesab_local_first');
