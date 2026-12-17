@@ -89,3 +89,52 @@ export function positiveInteger(value, fallback, maximum) {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= maximum ? parsed : fallback;
 }
+
+/** Persist accepted nonces across process restarts; fail closed when the replay store is full or unavailable. */
+export function createPersistentReplayGuard(directory, {ttlMs = 10 * 60 * 1000, maxEntries = 100_000, cleanupIntervalMs = 60_000} = {}) {
+  mkdirSync(directory,{recursive:true,mode:0o700});
+  let lastCleanup = 0;
+  function cleanup(now) {
+    if (now - lastCleanup < cleanupIntervalMs) return;
+    let changed = false;
+    for (const name of readdirSync(directory)) {
+      if (!/^[a-f0-9]{64}\\.json$/.test(name)) continue;
+      const path = join(directory,name);
+      try {
+        const value = JSON.parse(readFileSync(path,'utf8'));
+        if (!Number.isSafeInteger(value.receivedAt) || value.receivedAt <= now - ttlMs) {
+          unlinkSync(path);
+          changed = true;
+        }
+      } catch {
+        unlinkSync(path);
+        changed = true;
+      }
+    }
+    if (changed) syncDirectory(directory);
+    lastCleanup = now;
+  }
+  return function accept(deviceId, nonce, _timestamp, now = Date.now()) {
+    if (typeof deviceId !== 'string' || typeof nonce !== 'string') return false;
+    cleanup(now);
+    const names = readdirSync(directory).filter(name => /^[a-f0-9]{64}\\.json$/.test(name));
+    if (names.length >= maxEntries) return false;
+    const name = createHash('sha256').update(deviceId + ':' + nonce).digest('hex') + '.json';
+    const path = join(directory,name);
+    let fd;
+    try {
+      fd = openSync(path,'wx',0o600);
+      writeFileSync(fd,JSON.stringify({deviceId,receivedAt:now}),'utf8');
+      fsyncSync(fd);
+      closeSync(fd);
+      fd = undefined;
+      syncDirectory(directory);
+      return true;
+    } catch (error) {
+      if (error.code === 'EEXIST') return false;
+      return false;
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+  };
+}
