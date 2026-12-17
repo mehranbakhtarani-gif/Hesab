@@ -56,6 +56,8 @@ export interface SyncInboxRecord {
   conflictKind?: string;
   conflictReason?: string;
   causalRelation?: 'equal' | 'local_ahead' | 'remote_ahead' | 'concurrent';
+  /** Earlier operations on the same entity that must be resolved first. */
+  dependsOnOperationIds?: string[];
 }
 
 export interface SyncTombstoneRecord {
