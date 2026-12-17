@@ -39,7 +39,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { acquireFixedAssetAtomically, addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, disposeFixedAssetAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFixedAssetAccountMappingAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, createPurchaseOrderDraftAtomically, approvePurchaseOrderAtomically, markPurchaseOrderOrderedAtomically, receivePurchaseOrderLineAtomically, readPurchaseOrders, type HesabBackupExport, type FixedAssetAccountMapping, DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING, createSupplierInvoiceAtomically, readSupplierInvoices, readSupplierInvoicePayments, readSupplierInvoiceAccountMapping, recordSupplierInvoicePaymentAtomically, DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING } from './data/workspaceRepository';
+import { acquireFixedAssetAtomically, addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, disposeFixedAssetAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFixedAssetAccountMappingAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, createPurchaseOrderDraftAtomically, approvePurchaseOrderAtomically, markPurchaseOrderOrderedAtomically, receivePurchaseOrderLineAtomically, readPurchaseOrders, type HesabBackupExport, type FixedAssetAccountMapping, DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING, createSupplierInvoiceAtomically, readSupplierInvoices, readSupplierInvoicePayments, readSupplierInvoiceAccountMapping, recordSupplierInvoicePaymentAtomically, createSupplierInvoicePaymentReversalAtomically, confirmSupplierInvoicePaymentReversalAtomically, DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -523,6 +523,32 @@ export default function App() {
     });
   }, [currentRole, triggerLoad]);
 
+  const handleReverseSupplierPayment = useCallback((paymentId: string) => {
+    triggerLoad(() => {
+      void createSupplierInvoicePaymentReversalAtomically(paymentId, currentRole)
+        .then(({ payment, journal }) => {
+          setSupplierInvoicePayments((previous) => previous.map((item) => item.id === payment.id ? payment : item));
+          setJournals((previous) => [journal, ...previous.filter((item) => item.id !== journal.id)]);
+          setWorkspaceMessage(`سند پیش‌نویس برگشت پرداخت ${journal.id} ایجاد شد؛ پس از تأیید و ثبت قطعی، برگشت را اعمال کنید.`);
+          void readAuditEvents().then(setAuditLogs);
+        })
+        .catch((error: unknown) => setWorkspaceError(error instanceof Error ? error.message : 'ایجاد سند برگشت پرداخت ناموفق بود.'));
+    });
+  }, [currentRole, triggerLoad]);
+
+  const handleConfirmSupplierPaymentReversal = useCallback((paymentId: string) => {
+    triggerLoad(() => {
+      void confirmSupplierInvoicePaymentReversalAtomically(paymentId, currentRole)
+        .then(({ payment, payable }) => {
+          setSupplierInvoicePayments((previous) => previous.map((item) => item.id === payment.id ? payment : item));
+          setInvoices((previous) => previous.map((item) => item.id === payable.id ? payable : item));
+          setWorkspaceMessage('برگشت پرداخت پس از ثبت قطعی سند، در مانده حساب پرداختنی اعمال شد.');
+          void readAuditEvents().then(setAuditLogs);
+        })
+        .catch((error: unknown) => setWorkspaceError(error instanceof Error ? error.message : 'اعمال برگشت پرداخت ناموفق بود.'));
+    });
+  }, [currentRole, triggerLoad]);
+
   const handleCreateSupplierInvoice = useCallback((input: SupplierInvoiceInput, mapping: SupplierInvoiceAccountMapping) => {
     void createSupplierInvoiceAtomically(input, mapping, currentRole)
       .then(({ supplierInvoice, payable, journal }) => {
@@ -871,6 +897,8 @@ export default function App() {
               supplierInvoices={supplierInvoices}
               supplierInvoicePayments={supplierInvoicePayments}
               onRecordSupplierPayment={handleRecordSupplierPayment}
+              onReverseSupplierPayment={handleReverseSupplierPayment}
+              onConfirmSupplierPaymentReversal={handleConfirmSupplierPaymentReversal}
               onSettleInvoice={handleSettleInvoice}
               onAddInvoice={handleAddInvoice}
               onToggleCheck={handleToggleCheck}
