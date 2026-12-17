@@ -40,6 +40,7 @@ export interface HesabOutboxRecord {
   requiredPeers?: string[];
   acknowledgedAt?: string;
   lastError?: string;
+  nextRetryAt?: string;
 }
 
 export interface SyncInboxRecord {
