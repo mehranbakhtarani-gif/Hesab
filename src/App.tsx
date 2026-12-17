@@ -862,6 +862,8 @@ export default function App() {
             <OverviewWorkspace
               journals={journals}
               invoices={invoices}
+              fiscalYear={settings.fiscalYear}
+              currencyUnit={settings.currencyUnit}
               batches={batches}
               purchaseOrders={purchaseOrders}
               supplierInvoices={supplierInvoices}
