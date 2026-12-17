@@ -21,7 +21,8 @@ test('normalizes Persian dates and validates actual Jalali month boundaries', ()
   assert.equal(normalizeCheckDate('1405/12/30'), null);
   assert.equal(normalizeCheckDate('1405/13/01'), null);
   assert.equal(getCheckMonthLength(1405, 12), 29);
-  assert.equal(getCheckMonthLength(1404, 12), 30);
+  assert.equal(getCheckMonthLength(1403, 12), 30);
+  assert.equal(getCheckMonthLength(1404, 12), 29);
 });
 
 test('parses million amount labels and rejects malformed values', () => {
