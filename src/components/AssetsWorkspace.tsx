@@ -1,0 +1,442 @@
+import React, { useState } from 'react';
+import { formatMillionsLtr, formatRial } from '../data/accountingData';
+import { FixedAsset } from '../types';
+
+interface AssetsWorkspaceProps {
+  assets: FixedAsset[];
+  depreciationPosted: boolean;
+  onPostDepreciation: () => void;
+  triggerLoad: (cb?: () => void) => void;
+  highlightedId?: string;
+}
+
+export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
+  assets,
+  depreciationPosted,
+  onPostDepreciation,
+  triggerLoad,
+  highlightedId,
+}) => {
+  const [assetFilter, setAssetFilter] = useState<'all' | 'machinery' | 'fleet' | 'it'>('all');
+  const [mobileView, setMobileView] = useState<'all' | 'summary' | 'table'>('all');
+  const [depModalOpen, setDepModalOpen] = useState(false);
+
+  const visibleAssets =
+    assetFilter === 'all' ? assets : assets.filter((a) => a.category === assetFilter);
+
+  const totalCost = 2_840_000_000;
+  const accumulatedDep = depreciationPosted ? 431_500_000 : 412_600_000;
+  const nbvTotal = totalCost - accumulatedDep;
+  const nbvPct = depreciationPosted ? '۸۴.۸٪' : '۸۵.۴٪';
+
+  return (
+    <>
+      <div className="flex flex-col gap-gutter-md flex-1">
+        {/* Mobile Compact View-Mode Switcher */}
+        <div className="flex lg:hidden items-center justify-between gap-gutter-xs">
+          <h1 className="font-title text-title-md text-on-surface">مدیریت دارایی‌ها</h1>
+          <div className="inline-flex items-center gap-1 p-0.5 rounded-full bg-surface-container-low border border-outline-variant">
+            {[
+              { id: 'all', label: 'همه' },
+              { id: 'summary', label: 'خلاصه' },
+              { id: 'table', label: 'دفتر اموال' },
+            ].map((v) => {
+              const active = mobileView === v.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => triggerLoad(() => setMobileView(v.id as typeof mobileView))}
+                  className={`px-gutter-sm py-1 rounded-full cursor-pointer transition-colors ${
+                    active ? 'bg-primary text-on-primary' : 'text-on-surface'
+                  }`}
+                >
+                  <span className="font-label text-label-sm">{v.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Mobile Fixed Assets KPI Card */}
+        {(mobileView === 'all' || mobileView === 'summary') && (
+          <article className="lg:hidden bento-reveal bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md shadow-sm flex flex-col gap-gutter-sm glass-bento">
+            <div className="flex items-center justify-between">
+              <h2 className="font-title text-title-md text-on-surface">ارزش دفتری و استهلاک</h2>
+              {!depreciationPosted ? (
+                <button
+                  type="button"
+                  onClick={() => setDepModalOpen(true)}
+                  className="px-gutter-sm py-1 rounded-md bg-primary text-on-primary font-label text-label-sm cursor-pointer"
+                >
+                  صدور استهلاک
+                </button>
+              ) : (
+                <span className="inline-flex px-gutter-sm py-0.5 rounded-sm bg-success-container text-on-success-container font-label text-label-sm">
+                  ثبت قطعی شد
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-gutter-md">
+              <div className="flex flex-col gap-0.5">
+                <span className="font-label text-label-sm text-on-surface">ارزش دفتری خالص</span>
+                <span className="font-headline text-headline-lg text-positive-text tabular-nums" dir="ltr">
+                  {formatMillionsLtr(nbvTotal)}
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <span className="font-label text-label-sm text-on-surface">استهلاک انباشته</span>
+                <span className="font-headline text-headline-lg text-primary tabular-nums" dir="ltr">
+                  {formatMillionsLtr(accumulatedDep)}
+                </span>
+              </div>
+            </div>
+          </article>
+        )}
+
+        {/* Desktop Top Asset KPI Strip */}
+        <section className="hidden lg:grid grid-cols-3 gap-gutter-md items-stretch">
+          <article className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-lg shadow-sm flex items-center justify-between gap-gutter-md glass-bento">
+            <div className="flex flex-col gap-1">
+              <span className="font-label text-label-sm text-on-surface">بهای تمام‌شده دارایی‌های ثابت</span>
+              <div className="flex items-baseline gap-gutter-xs">
+                <span className="font-headline text-headline-lg text-on-surface tabular-nums" dir="ltr">
+                  2,840.0M
+                </span>
+                <span className="font-label text-label-sm text-on-surface">ریال</span>
+              </div>
+              <span className="font-label text-label-sm text-on-surface">۱۴۸ پلاک فعال در دفتر اموال</span>
+            </div>
+            <span className="w-11 h-11 rounded-md bg-surface-container-lowest/90 border border-outline-variant flex items-center justify-center text-tertiary">
+              <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
+                domain
+              </span>
+            </span>
+          </article>
+
+          <article className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-lg shadow-sm flex items-center justify-between gap-gutter-md glass-bento">
+            <div className="flex flex-col gap-1">
+              <span className="font-label text-label-sm text-on-surface">استهلاک انباشته (GL-15900)</span>
+              <div className="flex items-baseline gap-gutter-xs">
+                <span className="font-headline text-headline-lg text-primary tabular-nums" dir="ltr">
+                  {accumulatedDep === 412_600_000 ? '412.6M' : '431.5M'}
+                </span>
+                <span className="font-label text-label-sm text-on-surface">ریال</span>
+              </div>
+              <span className="font-label text-label-sm text-on-surface">
+                {depreciationPosted
+                  ? 'سند استهلاک آذر قطعی شد (JV-1404-0930)'
+                  : 'استهلاک ماه جاری: ۱۸.۹M ریال'}
+              </span>
+            </div>
+            <span className="w-11 h-11 rounded-md bg-surface-container-lowest/90 border border-outline-variant flex items-center justify-center text-primary">
+              <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
+                trending_down
+              </span>
+            </span>
+          </article>
+
+          <article className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-lg shadow-sm flex items-center justify-between gap-gutter-md glass-bento">
+            <div className="flex flex-col gap-1">
+              <span className="font-label text-label-sm text-on-surface">ارزش دفتری خالص (NBV)</span>
+              <div className="flex items-baseline gap-gutter-xs">
+                <span className="font-headline text-headline-lg text-positive-text tabular-nums" dir="ltr">
+                  {nbvTotal === 2_427_400_000 ? '2,427.4M' : '2,408.5M'}
+                </span>
+                <span className="font-label text-label-sm text-on-surface">ریال</span>
+              </div>
+              <span className="font-label text-label-sm text-positive-text">
+                {nbvPct} ارزش دفتری باقی‌مانده
+              </span>
+            </div>
+            <svg className="w-20 h-11 text-tertiary shrink-0" viewBox="0 0 80 44" fill="none" aria-hidden="true">
+              <path d="M4 10L24 14L44 20L60 28L75 34V40H4V10Z" fill="currentColor" fillOpacity="0.14" />
+              <path
+                d="M4 10L24 14L44 20L60 28L75 34"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx="75" cy="34" r="3" fill="currentColor" />
+            </svg>
+          </article>
+        </section>
+
+        {/* Main 12-Col Bento Grid */}
+        {(mobileView === 'all' || mobileView === 'table') && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md flex-1 items-stretch">
+            {/* Asset Registry Table (8 cols) */}
+            <section className="lg:col-span-8 flex flex-col">
+              <article className="flex-1 bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-sm lg:gap-gutter-md glass-bento">
+                <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                  <h2 className="hidden lg:block font-title text-title-md text-on-surface">
+                    دفتر اموال و دارایی‌های ثابت
+                  </h2>
+                  <h2 className="lg:hidden font-title text-title-md text-on-surface">
+                    دفتر اموال
+                  </h2>
+                  <div className="flex items-center gap-gutter-xs flex-wrap">
+                    {[
+                      { id: 'all', desktopLabel: 'همه', mobileLabel: 'همه', desktopOnly: false },
+                      { id: 'machinery', desktopLabel: 'ماشین‌آلات', mobileLabel: 'ماشین‌آلات', desktopOnly: false },
+                      { id: 'fleet', desktopLabel: 'ناوگان حمل', mobileLabel: 'ناوگان', desktopOnly: false },
+                      { id: 'it', desktopLabel: 'تجهیزات IT', mobileLabel: 'تجهیزات IT', desktopOnly: true },
+                    ].map((tab) => {
+                      const active = assetFilter === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() =>
+                            triggerLoad(() => setAssetFilter(tab.id as typeof assetFilter))
+                          }
+                          className={`${
+                            tab.desktopOnly ? 'hidden lg:inline-flex' : 'inline-flex'
+                          } px-gutter-sm lg:px-gutter-md py-1 rounded-full cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-primary text-on-primary shadow-sm'
+                              : 'bg-surface-container-low text-on-surface hover:bg-surface-container'
+                          }`}
+                        >
+                          <span className="hidden lg:inline font-label text-label-sm">{tab.desktopLabel}</span>
+                          <span className="lg:hidden font-label text-label-sm">{tab.mobileLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </header>
+
+                {/* Desktop Table */}
+                <div className="hidden lg:block bg-surface-container-lowest/95 rounded-md border border-outline-variant overflow-x-auto">
+                  <table className="w-full text-right border-collapse">
+                    <thead>
+                      <tr className="border-b border-outline-variant bg-surface-container-low">
+                        <th scope="col" className="px-gutter-md py-gutter-sm">
+                          <span className="font-label text-label-sm text-on-surface-variant">پلاک دارایی</span>
+                        </th>
+                        <th scope="col" className="px-gutter-md py-gutter-sm">
+                          <span className="font-label text-label-sm text-on-surface-variant">شرح دارایی</span>
+                        </th>
+                        <th scope="col" className="px-gutter-md py-gutter-sm text-end">
+                          <span className="font-label text-label-sm text-on-surface-variant">بهای تمام‌شده</span>
+                        </th>
+                        <th scope="col" className="px-gutter-md py-gutter-sm text-end">
+                          <span className="font-label text-label-sm text-on-surface-variant">ارزش دفتری خالص</span>
+                        </th>
+                        <th scope="col" className="px-gutter-md py-gutter-sm text-end">
+                          <span className="font-label text-label-sm text-on-surface-variant">وضعیت</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-outline-variant">
+                      {visibleAssets.map((asset) => (
+                        <tr
+                          key={asset.id}
+                          className={`transition-colors ${
+                            highlightedId === asset.id
+                              ? 'bg-primary/10'
+                              : 'hover:bg-surface-container-low'
+                          }`}
+                        >
+                          <td className="px-gutter-md py-gutter-sm">
+                            <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
+                              {asset.tag}
+                            </span>
+                          </td>
+                          <td className="px-gutter-md py-gutter-sm">
+                            <span className="font-body text-body-sm text-on-surface">{asset.name}</span>
+                          </td>
+                          <td className="px-gutter-md py-gutter-sm text-end">
+                            <span className="font-body text-body-sm text-on-surface tabular-nums">
+                              {formatRial(asset.cost)}
+                            </span>
+                          </td>
+                          <td className="px-gutter-md py-gutter-sm text-end">
+                            <span className="font-title text-title-sm text-on-surface tabular-nums">
+                              {formatRial(asset.nbv)}
+                            </span>
+                          </td>
+                          <td className="px-gutter-md py-gutter-sm text-end">
+                            <span
+                              className={`inline-flex px-gutter-sm py-0.5 rounded-sm ${
+                                asset.statusTone === 'success'
+                                  ? 'bg-success-container text-on-success-container'
+                                  : 'bg-warning-container text-on-warning-container'
+                              }`}
+                            >
+                              <span className="font-label text-label-sm">{asset.statusLabel}</span>
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Asset Cards */}
+                <div className="lg:hidden flex flex-col gap-gutter-xs">
+                  {visibleAssets.map((asset, idx) => (
+                    <div
+                      key={asset.id}
+                      className={`${
+                        idx >= 2 && assetFilter === 'all' ? 'hidden' : 'flex'
+                      } rounded-md bg-surface-container-lowest/90 border border-outline-variant p-gutter-sm items-center justify-between glass-bento-inner`}
+                    >
+                      <div className="flex flex-col">
+                        <span className="font-title text-title-sm text-on-surface">{asset.name}</span>
+                        <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
+                          {asset.tag}
+                        </span>
+                      </div>
+                      <div className="flex flex-col items-end gap-0.5">
+                        <span className="font-title text-title-sm text-on-surface tabular-nums" dir="ltr">
+                          {formatMillionsLtr(asset.nbv)}
+                        </span>
+                        <span
+                          className={`inline-flex px-gutter-sm py-0.5 rounded-sm ${
+                            asset.statusTone === 'success'
+                              ? 'bg-success-container text-on-success-container'
+                              : 'bg-warning-container text-on-warning-container'
+                          }`}
+                        >
+                          <span className="font-label text-label-sm">{asset.statusLabel}</span>
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </article>
+            </section>
+
+            {/* Asset Category Breakdown Sidebar (4 cols) */}
+            <section className="hidden lg:flex lg:col-span-4 flex-col">
+              <article className="flex-1 bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md glass-bento">
+                <header className="flex items-center justify-between">
+                  <h2 className="font-title text-title-md text-on-surface">توزیع سرفصل دارایی‌ها</h2>
+                  <span className="material-symbols-outlined text-title-md text-primary" aria-hidden="true">
+                    pie_chart
+                  </span>
+                </header>
+
+                <div className="flex flex-col gap-gutter-md">
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-body text-body-sm text-on-surface">ناوگان حمل و لجستیک</span>
+                      <span className="font-label text-label-sm text-on-surface tabular-nums">۳۹٪</span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-surface-container overflow-hidden">
+                      <div className="h-full w-2/5 rounded-full bg-primary progress-fill" />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-body text-body-sm text-on-surface">
+                        ماشین‌آلات و تجهیزات انبار
+                      </span>
+                      <span className="font-label text-label-sm text-on-surface tabular-nums">۳۴٪</span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-surface-container overflow-hidden">
+                      <div className="h-full w-1/3 rounded-full bg-tertiary progress-fill" />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-body text-body-sm text-on-surface">تجهیزات IT و اداری</span>
+                      <span className="font-label text-label-sm text-on-surface tabular-nums">۲۷٪</span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-surface-container overflow-hidden">
+                      <div className="h-full w-1/4 rounded-full bg-warning progress-fill" />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-md bg-surface-container-lowest/90 border border-outline-variant p-gutter-md flex items-center justify-between gap-2 glass-bento-inner">
+                  <span className="font-body text-body-sm text-on-surface">
+                    {depreciationPosted
+                      ? 'سند استهلاک آذر ثبت شد (JV-1404-0930)'
+                      : 'سند استهلاک ماه آذر'}
+                  </span>
+                  {depreciationPosted ? (
+                    <span className="px-gutter-md py-1 rounded-md bg-success-container text-on-success-container font-label text-label-sm shrink-0">
+                      ثبت قطعی شد
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setDepModalOpen(true)}
+                      className="px-gutter-md py-1 rounded-md bg-primary text-on-primary cursor-pointer font-label text-label-sm shrink-0"
+                    >
+                      صدور سند
+                    </button>
+                  )}
+                </div>
+              </article>
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* Depreciation Journal Preview Modal */}
+      {depModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="پیش‌نمایش سند استهلاک ماه آذر"
+          className="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-on-surface/35 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDepModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-lg bg-surface-container-lowest border border-outline-variant shadow-xl p-gutter-lg flex flex-col gap-gutter-md">
+            <div className="flex items-center justify-between">
+              <h3 className="font-title text-title-md text-on-surface">
+                پیش‌نمایش سند استهلاک آذر ۱۴۰۴
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDepModalOpen(false)}
+                aria-label="بستن"
+                className="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
+            <div className="flex flex-col gap-gutter-xs rounded-md bg-surface-container-low p-gutter-sm border border-outline-variant">
+              <div className="flex items-center justify-between">
+                <span className="font-body text-body-sm text-on-surface">
+                  ۸۰۲۰۱ · هزینه استهلاک دارایی‌ها
+                </span>
+                <span className="font-mono text-mono-sm text-primary tabular-nums" dir="ltr">
+                  +18.9M BD
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-body text-body-sm text-on-surface">
+                  ۱۵۹۰۰ · استهلاک انباشته
+                </span>
+                <span className="font-mono text-mono-sm text-positive-text tabular-nums" dir="ltr">
+                  -18.9M BS
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDepModalOpen(false);
+                triggerLoad(() => onPostDepreciation());
+              }}
+              className="w-full py-2.5 rounded-md bg-primary text-on-primary font-label text-label-md shadow-sm cursor-pointer"
+            >
+              تایید و صدور سند در دفتر کل
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};

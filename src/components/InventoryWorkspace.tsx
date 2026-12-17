@@ -1,0 +1,704 @@
+import React, { useMemo, useState } from 'react';
+import { formatMillionsLtr, formatRial, parseNumericInput, toPersianDigits } from '../data/accountingData';
+import { FifoBatch } from '../types';
+
+interface InventoryWorkspaceProps {
+  batches: FifoBatch[];
+  onDispatchFifo: (sku: string, qty: number) => void;
+  onAddBatch: (batch: Omit<FifoBatch, 'id'>) => void;
+  triggerLoad: (cb?: () => void) => void;
+  highlightedId?: string;
+}
+
+export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
+  batches,
+  onDispatchFifo,
+  onAddBatch,
+  triggerLoad,
+  highlightedId,
+}) => {
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'raw' | 'finished' | 'customs'>('all');
+  const [dispatchModalOpen, setDispatchModalOpen] = useState(false);
+  const [receiptModalOpen, setReceiptModalOpen] = useState(false);
+  const [selectedSku, setSelectedSku] = useState<string>(batches[0]?.sku ?? 'SKU-RM-104');
+  const [dispatchQtyInput, setDispatchQtyInput] = useState<string>('150');
+  const [dispatchError, setDispatchError] = useState<string>('');
+  const [lastDispatchSummary, setLastDispatchSummary] = useState<string | null>(null);
+
+  // New batch receipt form state
+  const [newSku, setNewSku] = useState('SKU-RM-104');
+  const [newName, setNewName] = useState('گرانول پلی‌اتیلن گرید صنعتی (ورودی جدید)');
+  const [newCategory, setNewCategory] = useState<'raw' | 'finished' | 'customs'>('raw');
+  const [newQty, setNewQty] = useState('250');
+  const [newUnitCost, setNewUnitCost] = useState('940000');
+  const [newZone, setNewZone] = useState('سالن A · قفسه ۵');
+
+  const visibleBatches = useMemo(
+    () =>
+      categoryFilter === 'all'
+        ? batches
+        : batches.filter((b) => b.category === categoryFilter),
+    [batches, categoryFilter]
+  );
+
+  const totalInventoryValue = useMemo(
+    () => batches.reduce((sum, b) => sum + b.qtyRemaining * b.unitCost, 0),
+    [batches]
+  );
+
+  const totalUnitsReady = useMemo(
+    () =>
+      batches
+        .filter((b) => b.status !== 'in_customs')
+        .reduce((sum, b) => sum + b.qtyRemaining, 0),
+    [batches]
+  );
+
+  const reorderCount = useMemo(
+    () => batches.filter((b) => b.status === 'reorder' || (b.qtyRemaining > 0 && b.qtyRemaining < 100)).length,
+    [batches]
+  );
+
+  const skuOptions = useMemo(() => {
+    const map = new Map<string, { sku: string; name: string; availableQty: number }>();
+    batches.forEach((b) => {
+      if (b.qtyRemaining <= 0) return;
+      const existing = map.get(b.sku);
+      if (existing) {
+        existing.availableQty += b.qtyRemaining;
+      } else {
+        map.set(b.sku, { sku: b.sku, name: b.name, availableQty: b.qtyRemaining });
+      }
+    });
+    return Array.from(map.values());
+  }, [batches]);
+
+  const fifoPreview = useMemo(() => {
+    const qty = Math.max(0, Math.floor(parseNumericInput(dispatchQtyInput)));
+    const matching = batches.filter((b) => b.sku === selectedSku && b.qtyRemaining > 0);
+    let remaining = qty;
+    let totalCost = 0;
+    const layers: { id: string; date: string; take: number; unitCost: number }[] = [];
+    for (const layer of matching) {
+      if (remaining <= 0) break;
+      const take = Math.min(layer.qtyRemaining, remaining);
+      layers.push({ id: layer.id, date: layer.receivedDate, take, unitCost: layer.unitCost });
+      totalCost += take * layer.unitCost;
+      remaining -= take;
+    }
+    return { qty, remainingShortfall: remaining, totalCost, layers };
+  }, [batches, selectedSku, dispatchQtyInput]);
+
+  const handleConfirmDispatch = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (fifoPreview.qty <= 0) {
+      setDispatchError('تعداد حواله خروج باید بزرگ‌تر از صفر باشد.');
+      return;
+    }
+    if (fifoPreview.remainingShortfall > 0) {
+      setDispatchError('موجودی لایه‌های فعال برای این کد کالا کافی نیست.');
+      return;
+    }
+    const costLabel = formatRial(fifoPreview.totalCost);
+    const qtyLabel = toPersianDigits(fifoPreview.qty);
+    const skuLabel = selectedSku;
+    setDispatchError('');
+    setDispatchModalOpen(false);
+    triggerLoad(() => {
+      onDispatchFifo(skuLabel, fifoPreview.qty);
+      setLastDispatchSummary(
+        `حواله خروج ${qtyLabel} واحد از ${skuLabel} به ارزش ${costLabel} ریال (FIFO) ثبت و سند بهای تمام‌شده صادر شد.`
+      );
+    });
+  };
+
+  const handleAddBatchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const qty = Math.max(1, Math.floor(parseNumericInput(newQty)));
+    const cost = Math.max(1000, Math.floor(parseNumericInput(newUnitCost)));
+    setReceiptModalOpen(false);
+    triggerLoad(() => {
+      onAddBatch({
+        sku: newSku.trim() || 'SKU-RM-105',
+        name: newName.trim() || 'کالای ورودی انبار مرکزی',
+        category: newCategory,
+        receivedDate: '۱۴۰۴/۰۹/۲۹',
+        qtyRemaining: qty,
+        unitCost: cost,
+        zone: newZone.trim() || 'سالن A',
+        status: newCategory === 'customs' ? 'in_customs' : 'available',
+      });
+    });
+  };
+
+  // Warehouse zone proportions based on current inventory values
+  const zoneShare = useMemo(() => {
+    const rawVal = batches.filter((b) => b.category === 'raw').reduce((s, b) => s + b.qtyRemaining * b.unitCost, 0);
+    const finVal = batches.filter((b) => b.category === 'finished').reduce((s, b) => s + b.qtyRemaining * b.unitCost, 0);
+    const cusVal = batches.filter((b) => b.category === 'customs').reduce((s, b) => s + b.qtyRemaining * b.unitCost, 0);
+    const total = Math.max(1, rawVal + finVal + cusVal);
+    return {
+      rawPct: Math.round((rawVal / total) * 100),
+      finPct: Math.round((finVal / total) * 100),
+      cusPct: Math.max(0, 100 - Math.round((rawVal / total) * 100) - Math.round((finVal / total) * 100)),
+    };
+  }, [batches]);
+
+  return (
+    <>
+      <div className="flex flex-col gap-gutter-md flex-1">
+        {/* Mobile Summary Card */}
+        <article className="lg:hidden bento-reveal bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md shadow-sm flex flex-col gap-gutter-sm glass-bento">
+          <div className="flex items-center justify-between gap-gutter-xs">
+            <h1 className="font-title text-title-md text-on-surface">انبار و بهای تمام‌شده FIFO</h1>
+            <button
+              type="button"
+              onClick={() => {
+                setDispatchError('');
+                setDispatchModalOpen(true);
+              }}
+              className="px-gutter-sm py-1 rounded-md bg-primary text-on-primary font-label text-label-sm cursor-pointer"
+            >
+              حواله خروج FIFO
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-gutter-md">
+            <div className="flex flex-col gap-0.5">
+              <span className="font-label text-label-sm text-on-surface">ارزش موجودی (FIFO)</span>
+              <span className="font-headline text-headline-lg text-positive-text tabular-nums" dir="ltr">
+                {formatMillionsLtr(totalInventoryValue)}
+              </span>
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <span className="font-label text-label-sm text-on-surface">اقلام آماده ارسال</span>
+              <span className="font-headline text-headline-lg text-on-surface tabular-nums">
+                {toPersianDigits(totalUnitsReady)} واحد
+              </span>
+            </div>
+          </div>
+        </article>
+
+        {/* Desktop Top KPI Strip */}
+        <section className="hidden lg:grid grid-cols-3 gap-gutter-md items-stretch">
+          <article className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-lg shadow-sm flex items-center justify-between gap-gutter-md glass-bento">
+            <div className="flex flex-col gap-1">
+              <span className="font-label text-label-sm text-on-surface">ارزش کل موجودی انبار (FIFO)</span>
+              <div className="flex items-baseline gap-gutter-xs">
+                <span className="font-headline text-headline-lg text-positive-text tabular-nums" dir="ltr">
+                  {formatMillionsLtr(totalInventoryValue)}
+                </span>
+                <span className="font-label text-label-sm text-on-surface">ریال</span>
+              </div>
+              <span className="font-label text-label-sm text-on-surface-variant">
+                سرفصل GL-10800 · منطبق با استاندارد حسابداری ۸
+              </span>
+            </div>
+            <span className="w-11 h-11 rounded-md bg-surface-container-lowest/90 border border-outline-variant flex items-center justify-center text-positive-text">
+              <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
+                inventory_2
+              </span>
+            </span>
+          </article>
+
+          <article className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-lg shadow-sm flex items-center justify-between gap-gutter-md glass-bento">
+            <div className="flex flex-col gap-1">
+              <span className="font-label text-label-sm text-on-surface">اقلام آماده ارسال و تولید</span>
+              <div className="flex items-baseline gap-gutter-xs">
+                <span className="font-headline text-headline-lg text-tertiary tabular-nums">
+                  {toPersianDigits(totalUnitsReady)}
+                </span>
+                <span className="font-label text-label-sm text-on-surface">واحد فعال</span>
+              </div>
+              <span className="font-label text-label-sm text-on-surface-variant">
+                {toPersianDigits(batches.filter((b) => b.qtyRemaining > 0).length)} لایه قیمت باز در کاردکس
+              </span>
+            </div>
+            <span className="w-11 h-11 rounded-md bg-surface-container-lowest/90 border border-outline-variant flex items-center justify-center text-tertiary">
+              <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
+                pallet
+              </span>
+            </span>
+          </article>
+
+          <article className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-lg shadow-sm flex items-center justify-between gap-gutter-md glass-bento">
+            <div className="flex flex-col gap-1">
+              <span className="font-label text-label-sm text-on-surface">نقطه سفارش بحرانی و گمرک</span>
+              <div className="flex items-baseline gap-gutter-xs">
+                <span className="font-headline text-headline-lg text-primary tabular-nums">
+                  {toPersianDigits(reorderCount)}
+                </span>
+                <span className="font-label text-label-sm text-on-surface">ردیف نیازمند تامین</span>
+              </div>
+              <span className="font-label text-label-sm text-warning">
+                ۱ محموله در حال ترخیص گمرکی
+              </span>
+            </div>
+            <span className="w-11 h-11 rounded-md bg-surface-container-lowest/90 border border-outline-variant flex items-center justify-center text-primary">
+              <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
+                local_shipping
+              </span>
+            </span>
+          </article>
+        </section>
+
+        {lastDispatchSummary && (
+          <div className="rounded-md bg-success-container/90 border border-success/30 px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-sm">
+            <span className="font-body text-body-sm text-on-success-container">
+              {lastDispatchSummary}
+            </span>
+            <button
+              type="button"
+              onClick={() => setLastDispatchSummary(null)}
+              aria-label="بستن اعلان"
+              className="text-on-success-container cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
+                close
+              </span>
+            </button>
+          </div>
+        )}
+
+        {/* Main 12-Col Bento Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md flex-1 items-stretch">
+          {/* FIFO Batch Registry (8 cols) */}
+          <section className="lg:col-span-8 flex flex-col">
+            <article className="flex-1 bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md glass-bento">
+              <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                <h2 className="font-title text-title-md text-on-surface">
+                  کاردکس و لایه‌های قیمتی انبار FIFO
+                </h2>
+                <div className="flex items-center gap-gutter-xs flex-wrap">
+                  {[
+                    { id: 'all', label: 'همه' },
+                    { id: 'raw', label: 'مواد اولیه' },
+                    { id: 'finished', label: 'کالای ساخته شده' },
+                    { id: 'customs', label: 'اقلام گمرکی' },
+                  ].map((tab) => {
+                    const active = categoryFilter === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() =>
+                          triggerLoad(() => setCategoryFilter(tab.id as typeof categoryFilter))
+                        }
+                        className={`px-gutter-sm lg:px-gutter-md py-1 rounded-full cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-primary text-on-primary shadow-sm'
+                            : 'bg-surface-container-low text-on-surface hover:bg-surface-container'
+                        }`}
+                      >
+                        <span className="font-label text-label-sm">{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </header>
+
+              {/* Desktop FIFO Table */}
+              <div className="hidden lg:block bg-surface-container-lowest/95 rounded-md border border-outline-variant overflow-x-auto">
+                <table className="w-full text-right border-collapse">
+                  <thead>
+                    <tr className="border-b border-outline-variant bg-surface-container-low">
+                      <th scope="col" className="px-gutter-md py-gutter-sm">
+                        <span className="font-label text-label-sm text-on-surface-variant">کد کالا</span>
+                      </th>
+                      <th scope="col" className="px-gutter-md py-gutter-sm">
+                        <span className="font-label text-label-sm text-on-surface-variant">شرح و محل نگهداری</span>
+                      </th>
+                      <th scope="col" className="px-gutter-md py-gutter-sm">
+                        <span className="font-label text-label-sm text-on-surface-variant">تاریخ ورود</span>
+                      </th>
+                      <th scope="col" className="px-gutter-md py-gutter-sm text-end">
+                        <span className="font-label text-label-sm text-on-surface-variant">مانده (واحد)</span>
+                      </th>
+                      <th scope="col" className="px-gutter-md py-gutter-sm text-end">
+                        <span className="font-label text-label-sm text-on-surface-variant">بهای واحد (ریال)</span>
+                      </th>
+                      <th scope="col" className="px-gutter-md py-gutter-sm text-end">
+                        <span className="font-label text-label-sm text-on-surface-variant">وضعیت</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-outline-variant">
+                    {visibleBatches.map((batch) => (
+                      <tr
+                        key={batch.id}
+                        className={`transition-colors ${
+                          highlightedId === batch.id
+                            ? 'bg-primary/10'
+                            : 'hover:bg-surface-container-low'
+                        }`}
+                      >
+                        <td className="px-gutter-md py-gutter-sm">
+                          <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
+                            {batch.sku}
+                          </span>
+                        </td>
+                        <td className="px-gutter-md py-gutter-sm">
+                          <div className="flex flex-col">
+                            <span className="font-body text-body-sm text-on-surface">{batch.name}</span>
+                            <span className="font-label text-label-sm text-on-surface-variant">
+                              {batch.zone}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-gutter-md py-gutter-sm">
+                          <span className="font-body text-body-sm text-on-surface tabular-nums">
+                            {batch.receivedDate}
+                          </span>
+                        </td>
+                        <td className="px-gutter-md py-gutter-sm text-end">
+                          <span className="font-title text-title-sm text-on-surface tabular-nums">
+                            {toPersianDigits(batch.qtyRemaining)}
+                          </span>
+                        </td>
+                        <td className="px-gutter-md py-gutter-sm text-end">
+                          <span className="font-body text-body-sm text-on-surface tabular-nums">
+                            {formatRial(batch.unitCost)}
+                          </span>
+                        </td>
+                        <td className="px-gutter-md py-gutter-sm text-end">
+                          {batch.qtyRemaining === 0 ? (
+                            <span className="inline-flex px-gutter-sm py-0.5 rounded-sm bg-surface-container text-on-surface-variant">
+                              <span className="font-label text-label-sm">مصرف‌شده</span>
+                            </span>
+                          ) : batch.status === 'available' ? (
+                            <span className="inline-flex px-gutter-sm py-0.5 rounded-sm bg-success-container text-on-success-container">
+                              <span className="font-label text-label-sm">آماده مصرف</span>
+                            </span>
+                          ) : batch.status === 'reorder' ? (
+                            <span className="inline-flex px-gutter-sm py-0.5 rounded-sm bg-warning-container text-on-warning-container">
+                              <span className="font-label text-label-sm">نقطه سفارش</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex px-gutter-sm py-0.5 rounded-sm bg-tertiary-container text-on-tertiary-container">
+                              <span className="font-label text-label-sm">در گمرک</span>
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile Batch Cards */}
+              <div className="lg:hidden flex flex-col gap-gutter-xs">
+                {visibleBatches.map((batch) => (
+                  <div
+                    key={batch.id}
+                    className="rounded-md bg-surface-container-lowest/90 border border-outline-variant p-gutter-sm flex items-center justify-between gap-gutter-sm glass-bento-inner"
+                  >
+                    <div className="flex flex-col">
+                      <span className="font-title text-title-sm text-on-surface">{batch.name}</span>
+                      <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
+                        {batch.sku} · {batch.receivedDate}
+                      </span>
+                    </div>
+                    <div className="flex flex-col items-end gap-0.5 shrink-0">
+                      <span className="font-title text-title-sm text-on-surface tabular-nums">
+                        {toPersianDigits(batch.qtyRemaining)} واحد
+                      </span>
+                      <span className="font-label text-label-sm text-on-surface-variant tabular-nums">
+                        {formatRial(batch.unitCost)} ریال
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </article>
+          </section>
+
+          {/* Warehouse Zones & FIFO Dispatch Controls (4 cols) */}
+          <section className="lg:col-span-4 flex flex-col">
+            <article className="flex-1 bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md glass-bento">
+              <header className="flex items-center justify-between">
+                <h2 className="font-title text-title-md text-on-surface">توزیع سالن‌های انبار مرکزی</h2>
+                <span className="material-symbols-outlined text-title-md text-primary" aria-hidden="true">
+                  warehouse
+                </span>
+              </header>
+
+              <div className="flex flex-col gap-gutter-md">
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-body text-body-sm text-on-surface">سالن A · مواد اولیه</span>
+                    <span className="font-label text-label-sm text-on-surface tabular-nums">
+                      {toPersianDigits(zoneShare.rawPct)}٪
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-surface-container overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-primary progress-fill"
+                      style={{ width: `${zoneShare.rawPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-body text-body-sm text-on-surface">سالن B · کالای ساخته شده</span>
+                    <span className="font-label text-label-sm text-on-surface tabular-nums">
+                      {toPersianDigits(zoneShare.finPct)}٪
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-surface-container overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-tertiary progress-fill"
+                      style={{ width: `${zoneShare.finPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-body text-body-sm text-on-surface">بخش گمرک و بندر</span>
+                    <span className="font-label text-label-sm text-on-surface tabular-nums">
+                      {toPersianDigits(zoneShare.cusPct)}٪
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-surface-container overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-warning progress-fill"
+                      style={{ width: `${zoneShare.cusPct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-gutter-xs">
+                <div className="rounded-md bg-surface-container-lowest/90 border border-outline-variant p-gutter-md flex items-center justify-between gap-2 glass-bento-inner">
+                  <div className="flex flex-col">
+                    <span className="font-title text-title-sm text-on-surface">خروج کالا به روش FIFO</span>
+                    <span className="font-label text-label-sm text-on-surface-variant">
+                      کسر خودکار از قدیمی‌ترین لایه قیمت
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDispatchError('');
+                      setDispatchModalOpen(true);
+                    }}
+                    className="px-gutter-md py-1.5 rounded-md bg-primary text-on-primary font-label text-label-sm cursor-pointer shrink-0"
+                  >
+                    حواله خروج
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setReceiptModalOpen(true)}
+                  className="w-full py-2 rounded-md bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-sm hover:bg-surface-container cursor-pointer transition-colors"
+                >
+                  + ثبت رسید ورود لایه جدید انبار
+                </button>
+              </div>
+            </article>
+          </section>
+        </div>
+      </div>
+
+      {/* FIFO Stock Issue Modal */}
+      {dispatchModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="ثبت حواله خروج FIFO"
+          className="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-on-surface/35 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDispatchModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-lg bg-surface-container-lowest border border-outline-variant shadow-xl p-gutter-lg flex flex-col gap-gutter-md">
+            <div className="flex items-center justify-between">
+              <h3 className="font-title text-title-md text-on-surface">ثبت حواله خروج کالا (FIFO)</h3>
+              <button
+                type="button"
+                onClick={() => setDispatchModalOpen(false)}
+                aria-label="بستن"
+                className="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmDispatch} className="flex flex-col gap-gutter-sm">
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-sm text-on-surface-variant">انتخاب کالا (SKU)</span>
+                <select
+                  value={selectedSku}
+                  onChange={(e) => {
+                    setSelectedSku(e.target.value);
+                    setDispatchError('');
+                  }}
+                  className="px-gutter-md py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
+                >
+                  {skuOptions.map((opt) => (
+                    <option key={opt.sku} value={opt.sku}>
+                      {opt.sku} · {opt.name} (موجودی: {toPersianDigits(opt.availableQty)})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-sm text-on-surface-variant">تعداد خروجی</span>
+                <input
+                  type="text"
+                  value={dispatchQtyInput}
+                  onChange={(e) => {
+                    setDispatchQtyInput(e.target.value);
+                    setDispatchError('');
+                  }}
+                  className="px-gutter-md py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface tabular-nums"
+                />
+              </label>
+
+              <div className="rounded-md bg-surface-container-low border border-outline-variant p-gutter-sm flex flex-col gap-1.5">
+                <span className="font-label text-label-sm text-on-surface-variant">
+                  پیش‌نمایش کسر لایه‌های FIFO:
+                </span>
+                {fifoPreview.layers.map((layer) => (
+                  <div key={layer.id} className="flex items-center justify-between text-body-sm">
+                    <span className="text-on-surface">
+                      ورودی {layer.date} ({toPersianDigits(layer.take)} واحد)
+                    </span>
+                    <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums" dir="ltr">
+                      × {formatRial(layer.unitCost)}
+                    </span>
+                  </div>
+                ))}
+                <div className="border-t border-outline-variant pt-1.5 flex items-center justify-between">
+                  <span className="font-title text-title-sm text-on-surface">بهای تمام‌شده خروج (COGS)</span>
+                  <span className="font-title text-title-sm text-primary tabular-nums">
+                    {formatRial(fifoPreview.totalCost)} ریال
+                  </span>
+                </div>
+              </div>
+
+              {dispatchError && (
+                <p className="font-label text-label-sm text-error">{dispatchError}</p>
+              )}
+
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-md bg-primary text-on-primary font-label text-label-md shadow-sm cursor-pointer"
+              >
+                تایید حواله و صدور سند بهای تمام‌شده
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* New Batch Receipt Modal */}
+      {receiptModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="ثبت رسید ورود کالا"
+          className="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-on-surface/35 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setReceiptModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-lg bg-surface-container-lowest border border-outline-variant shadow-xl p-gutter-lg flex flex-col gap-gutter-md">
+            <div className="flex items-center justify-between">
+              <h3 className="font-title text-title-md text-on-surface">ثبت رسید ورود لایه جدید انبار</h3>
+              <button
+                type="button"
+                onClick={() => setReceiptModalOpen(false)}
+                aria-label="بستن"
+                className="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
+            <form onSubmit={handleAddBatchSubmit} className="flex flex-col gap-gutter-sm">
+              <div className="grid grid-cols-2 gap-gutter-sm">
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-sm text-on-surface-variant">کد کالا (SKU)</span>
+                  <input
+                    type="text"
+                    required
+                    value={newSku}
+                    onChange={(e) => setNewSku(e.target.value)}
+                    dir="ltr"
+                    className="px-gutter-md py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-sm text-on-surface-variant">گروه انبار</span>
+                  <select
+                    value={newCategory}
+                    onChange={(e) => setNewCategory(e.target.value as 'raw' | 'finished' | 'customs')}
+                    className="px-gutter-md py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
+                  >
+                    <option value="raw">مواد اولیه</option>
+                    <option value="finished">کالای ساخته شده</option>
+                    <option value="customs">اقلام گمرکی</option>
+                  </select>
+                </label>
+              </div>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-sm text-on-surface-variant">نام کالا / شرح لایه</span>
+                <input
+                  type="text"
+                  required
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  className="px-gutter-md py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-gutter-sm">
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-sm text-on-surface-variant">تعداد وارده</span>
+                  <input
+                    type="text"
+                    required
+                    value={newQty}
+                    onChange={(e) => setNewQty(e.target.value)}
+                    className="px-gutter-md py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface tabular-nums"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-sm text-on-surface-variant">فی واحد (ریال)</span>
+                  <input
+                    type="text"
+                    required
+                    value={newUnitCost}
+                    onChange={(e) => setNewUnitCost(e.target.value)}
+                    className="px-gutter-md py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface tabular-nums"
+                  />
+                </label>
+              </div>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-label-sm text-on-surface-variant">محل استقرار</span>
+                <input
+                  type="text"
+                  required
+                  value={newZone}
+                  onChange={(e) => setNewZone(e.target.value)}
+                  className="px-gutter-md py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
+                />
+              </label>
+              <button
+                type="submit"
+                className="mt-gutter-xs w-full py-2.5 rounded-md bg-primary text-on-primary font-label text-label-md shadow-sm cursor-pointer"
+              >
+                ثبت در کاردکس FIFO
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};

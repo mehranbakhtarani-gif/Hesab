@@ -1,0 +1,589 @@
+<!DOCTYPE html><html lang="fa" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>بیلیون حساب — مدیریت دارایی‌های ثابت و استهلاک (دسکتاپ)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="83396c7cc12b25d6===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#EA580C',
+        'on-warning': '#212121',
+        'warning-container': '#FFEDD5',
+        'on-warning-container': '#7C2D12',
+        'light-primary': '#B50C08',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D92D20',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#475569',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#E2E8F0',
+        'light-on-secondary-container': '#1E293B',
+        'light-tertiary': '#0369A1',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#E0F2FE',
+        'light-on-tertiary-container': '#0C4A6E',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FEE2E2',
+        'light-on-error-container': '#7F1D1D',
+        'light-background': '#F2F5FA',
+        'light-on-background': '#0F172A',
+        'light-surface': '#F2F5FA',
+        'light-surface-dim': '#E2E8F0',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F8FAFC',
+        'light-surface-container': '#EEF2F7',
+        'light-surface-container-high': '#E2E8F0',
+        'light-surface-container-highest': '#CBD5E1',
+        'light-on-surface': '#0F172A',
+        'light-surface-variant': '#E2E8F0',
+        'light-on-surface-variant': '#475569',
+        'light-outline': '#64748B',
+        'light-outline-variant': '#E2E8F0',
+        'light-inverse-surface': '#1E293B',
+        'light-inverse-on-surface': '#F8FAFC',
+        'light-inverse-primary': '#FCA5A5',
+        'light-shadow': '#0F172A',
+        'light-scrim': '#0F172A',
+        'dark-primary': '#FCA5A5',
+        'dark-on-primary': '#450A0A',
+        'dark-primary-container': '#D92D20',
+        'dark-on-primary-container': '#FFFFFF',
+        'dark-secondary': '#CBD5E1',
+        'dark-on-secondary': '#0F172A',
+        'dark-secondary-container': '#334155',
+        'dark-on-secondary-container': '#F1F5F9',
+        'dark-tertiary': '#7DD3FC',
+        'dark-on-tertiary': '#082F49',
+        'dark-tertiary-container': '#0369A1',
+        'dark-on-tertiary-container': '#E0F2FE',
+        'dark-error': '#FCA5A5',
+        'dark-on-error': '#450A0A',
+        'dark-error-container': '#991B1B',
+        'dark-on-error-container': '#FEE2E2',
+        'dark-background': '#0F172A',
+        'dark-on-background': '#F1F5F9',
+        'dark-surface': '#0F172A',
+        'dark-surface-dim': '#0B1120',
+        'dark-surface-bright': '#1E293B',
+        'dark-surface-container-lowest': '#0B1120',
+        'dark-surface-container-low': '#1E293B',
+        'dark-surface-container': '#263349',
+        'dark-surface-container-high': '#334155',
+        'dark-surface-container-highest': '#475569',
+        'dark-on-surface': '#F1F5F9',
+        'dark-surface-variant': '#334155',
+        'dark-on-surface-variant': '#CBD5E1',
+        'dark-outline': '#94A3B8',
+        'dark-outline-variant': '#334155',
+        'dark-inverse-surface': '#F1F5F9',
+        'dark-inverse-on-surface': '#0F172A',
+        'dark-inverse-primary': '#B50C08',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Red Hat Text"', 'sans-serif'],
+        'headline': ['"Red Hat Text"', 'sans-serif'],
+        'title': ['"Red Hat Text"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700&amp;family=Red+Hat+Text:wght@400;500;600;700&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Red+Hat+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    html[dir="rtl"] body,
+    html[dir="rtl"] .font-body,
+    html[dir="rtl"] .font-title,
+    html[dir="rtl"] .font-headline,
+    html[dir="rtl"] .font-label {
+      font-family: 'Vazirmatn', 'Instrument Sans', sans-serif !important;
+    }
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    .glass-bento {
+      backdrop-filter: blur(6px) saturate(150%); -webkit-backdrop-filter: blur(6px) saturate(150%);
+      border-color: rgba(255, 255, 255, 0.72);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04), 0 12px 28px -6px rgba(15, 23, 42, 0.09), 0 0 0 1px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.94);
+    }
+    .glass-bento-inner {
+      backdrop-filter: blur(4px) saturate(135%); -webkit-backdrop-filter: blur(4px) saturate(135%);
+      border-color: rgba(255, 255, 255, 0.62);
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04), 0 0 0 1px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.84);
+    }
+    @keyframes livePulsePrimary {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(181, 12, 8, 0.45), 0 0 6px rgba(181, 12, 8, 0.35); transform: scale(1); }
+      50% { box-shadow: 0 0 0 5px rgba(181, 12, 8, 0), 0 0 10px rgba(181, 12, 8, 0.55); transform: scale(1.12); }
+    }
+    .live-dot-primary { animation: livePulsePrimary 2.2s ease-in-out infinite; }
+    html.dark .glass-bento {
+      border-color: rgba(148, 163, 184, 0.22);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35), 0 14px 30px -6px rgba(0, 0, 0, 0.55), 0 28px 56px -12px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    }
+    html.dark .glass-bento-inner {
+      border-color: rgba(148, 163, 184, 0.18);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    }
+    .warehouse-day-img { display: block; }
+    .warehouse-night-img { display: none !important; }
+    html.dark .warehouse-day-img { display: none !important; }
+    html.dark .warehouse-night-img { display: block !important; filter: contrast(1.08) brightness(0.92); }
+    html.dark .warehouse-bg-scrim {
+      background: radial-gradient(circle at 46% 50%, rgba(6, 10, 16, 0.06) 0%, rgba(6, 10, 16, 0.38) 65%, rgba(4, 7, 12, 0.68) 100%);
+    }
+    html { scroll-behavior: smooth; }
+    .glass-bento, .glass-bento-inner {
+      transition: transform 220ms cubic-bezier(0.2, 0, 0, 1), box-shadow 220ms cubic-bezier(0.2, 0, 0, 1), border-color 220ms cubic-bezier(0.2, 0, 0, 1), opacity 220ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    .nav-pill, .asset-filter {
+      transition: transform 160ms cubic-bezier(0.2, 0, 0, 1), background-color 180ms cubic-bezier(0.2, 0, 0, 1), border-color 180ms cubic-bezier(0.2, 0, 0, 1), color 180ms cubic-bezier(0.2, 0, 0, 1), box-shadow 180ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    .nav-pill:active, .asset-filter:active { transform: scale(0.96); }
+    @keyframes progressReveal { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+    .progress-fill { transform-origin: right center; animation: progressReveal 520ms cubic-bezier(0.2, 0, 0, 1) both; transition: transform 320ms cubic-bezier(0.2, 0, 0, 1); }
+    @keyframes shimmerSweep { 0% { transform: translateX(100%); } 100% { transform: translateX(-100%); } }
+    .loading-shimmer { position: relative; overflow: hidden; height: 2px; border-radius: 9999px; opacity: 0; transition: opacity 200ms cubic-bezier(0.2, 0, 0, 1); pointer-events: none; }
+    .loading-shimmer.is-active { opacity: 1; }
+    .loading-shimmer::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(181, 12, 8, 0.7), transparent); animation: shimmerSweep 900ms cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    .data-stage { transition: opacity 200ms cubic-bezier(0.2, 0, 0, 1), transform 200ms cubic-bezier(0.2, 0, 0, 1); }
+    .data-stage.is-loading { opacity: 0.55; transform: translateY(2px); }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+
+  <div class="relative min-h-screen w-full overflow-x-hidden flex flex-col justify-between bg-light-surface">
+
+    <!-- Full-bleed Isometric Scene -->
+    <div class="absolute inset-0 z-0 pointer-events-none select-none overflow-hidden">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrAlTgdZcm8g6C3DY1zw9kCuTzdkrQ6h6ZHkJyqKlrSlvQT3w3pMalXOpO4AI_VB87ECqQS-X4Fvr-qHZawzXpjXHl3QUZyBcE8IRLegJxqamlq_-KLusnAWKhy6xOAcID_mkut3R4YdY730acyEZEWubKpHU7E2JrZW1XaZlhy-rqLE3BGhYds-XHgPIOMiLR0lcnzYo2LjThWMhAsZjyBzcdS-PCG15F0Tvn2m4WMX6y71Yn3rLe2ml_PFeN2vQJCFljxLoj291PYF" alt="نمای سه‌بعدی ایزومتریک بیلیون حساب" class="w-full h-full object-cover object-center opacity-100 warehouse-day-img" data-stitch-original-src="e1999c7c0042bf18===../../images/isometric_supply_chain_warehouse.jpg">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrDdcyU31aYPDakCLWzQt3dPKa9-CzHjPptrGy2Z8oaiuMgpFrV7Q5WkTd_BSbh8y7FFIbit00Bp_M4vOd7_pdU4D44Iiifd_6y6Qh1pH0PpypCC3mpv0xVUwPjCJbwg7aqEAJajkVTv2P-Cg5as6bqzGD4KW15AqS68o0UDKrnsXAn5YR-EbGp8jgRpT5-XOUl1W7r3VWbcJ9eWEImUOcA08_LbWNL6-xcgNvrX-88unKnHl7a4nTVLsY-TnQQo5P4yXfxQR7RcLXCHtbY_fjYn" alt="نمای سه‌بعدی ایزومتریک بیلیون حساب در شب" class="w-full h-full object-cover object-center opacity-100 warehouse-night-img" data-stitch-original-src="6b49e46a1a25a84a===../../images/isometric_supply_chain_warehouse_night.jpg">
+      <div class="absolute inset-0 bg-gradient-to-b from-light-surface/80 via-light-surface/45 to-light-surface/65 warehouse-bg-scrim"></div>
+    </div>
+
+    <!-- Top RTL Header -->
+    <header class="relative z-20 flex flex-wrap items-center justify-between gap-gutter-md px-gutter-lg py-gutter-md">
+      <div class="flex items-center gap-gutter-sm px-gutter-md py-1.5 rounded-full bg-light-surface-container-lowest/85 border border-light-outline-variant shadow-sm glass-bento-inner">
+        <div class="w-8 h-8 rounded-full bg-light-primary/90 text-light-on-primary flex items-center justify-center shadow-sm">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M4 17L10 7L14 13L20 5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path>
+            <path d="M4 20H20" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+          </svg>
+        </div>
+        <div class="flex flex-col">
+          <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface leading-none">بیلیون حساب</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">سال مالی ۱۴۰۴ · هسته ERP</span>
+        </div>
+      </div>
+
+      <nav aria-label="ماژول‌های حسابداری" class="order-3 lg:order-2 w-full lg:w-auto flex justify-center">
+        <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal" role="tablist" aria-label="بخش‌های اصلی" class="inline-flex flex-wrap items-center gap-gutter-xs p-gutter-xs rounded-full bg-light-surface-container-lowest/40 border border-light-outline-variant glass-bento">
+          <button role="tab" aria-selected="false" tabindex="-1" class="nav-pill px-gutter-lg py-gutter-sm rounded-full text-light-on-surface-variant hover:bg-light-surface-container transition-colors duration-state-change ease-state-change cursor-pointer">
+            <span data-design-text-token="label-md" class="font-label text-label-md">نمای کلی</span>
+          </button>
+          <button role="tab" aria-selected="false" tabindex="-1" class="nav-pill px-gutter-lg py-gutter-sm rounded-full text-light-on-surface-variant hover:bg-light-surface-container transition-colors duration-state-change ease-state-change cursor-pointer">
+            <span data-design-text-token="label-md" class="font-label text-label-md">اسناد</span>
+          </button>
+          <button role="tab" aria-selected="false" tabindex="-1" class="nav-pill px-gutter-lg py-gutter-sm rounded-full text-light-on-surface-variant hover:bg-light-surface-container transition-colors duration-state-change ease-state-change cursor-pointer">
+            <span data-design-text-token="label-md" class="font-label text-label-md">فاکتورها</span>
+          </button>
+          <button role="tab" aria-selected="false" tabindex="-1" class="nav-pill px-gutter-lg py-gutter-sm rounded-full text-light-on-surface-variant hover:bg-light-surface-container transition-colors duration-state-change ease-state-change cursor-pointer">
+            <span data-design-text-token="label-md" class="font-label text-label-md">انبار FIFO</span>
+          </button>
+          <button role="tab" aria-selected="true" tabindex="0" class="nav-pill px-gutter-lg py-gutter-sm rounded-full bg-light-primary/90 text-light-on-primary shadow-sm transition-colors duration-state-change ease-state-change cursor-pointer">
+            <span data-design-text-token="label-md" class="font-label text-label-md">خزانه‌داری</span>
+          </button>
+          <button role="tab" aria-selected="false" tabindex="-1" class="nav-pill px-gutter-lg py-gutter-sm rounded-full text-light-on-surface-variant hover:bg-light-surface-container transition-colors duration-state-change ease-state-change cursor-pointer">
+            <span data-design-text-token="label-md" class="font-label text-label-md">گزارش‌ها</span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="order-2 lg:order-3 flex items-center gap-gutter-sm">
+        <button id="theme-toggle" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-pressed="false" aria-label="تغییر به حالت شب" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container transition-colors duration-state-change cursor-pointer glass-bento-inner">
+          <span id="theme-toggle-icon" class="material-symbols-outlined text-headline-md" aria-hidden="true">dark_mode</span>
+        </button>
+
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="هشدارهای چک" class="relative inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container transition-colors duration-state-change glass-bento-inner">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">notifications</span>
+          <span class="absolute top-1.5 start-1.5 w-2 h-2 rounded-full bg-light-primary live-dot-primary" aria-hidden="true"></span>
+        </button>
+
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrA_7MErB4MxlON5i2fKia3lBD0XKVa69jlWpveRLdw_00i1eG3wLnHcC9Ck0KVOLSszbph5tsYInDjNoPYLhj2jlrEyJbqScJhy7o7ue9Fbg9gr9T_1yvhUcbRfzk4QKKoOkw4ibL6Z9bXpS8eMEkyeNydn1FO6q31bf9Ab6VSct1La_Wt4DKQnWYmjzKMVa5pxZbO7y2A1rifohsvCW1v0nuDAkJ1wJU_jbPlILNZ4Z-IMOEzmUp_jJ98" alt="پروفایل حسابدار ارشد" class="w-9 h-9 rounded-full object-cover border border-light-outline-variant shadow-sm" data-stitch-original-src="e9c14fe53a2f42fb===../../images/avatar_accountant.jpg">
+
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="تنظیمات قانونی" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container transition-colors duration-state-change glass-bento-inner">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">settings</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Fixed Assets & Depreciation Workspace -->
+    <main id="main-stage" class="data-stage relative z-10 flex-1 flex flex-col gap-gutter-md px-gutter-lg pb-gutter-lg">
+      <div id="suite-loading-bar" class="loading-shimmer" aria-hidden="true"></div>
+
+      <!-- Top Asset KPI Strip -->
+      <section class="grid grid-cols-1 md:grid-cols-3 gap-gutter-md items-stretch">
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest/40 border border-light-outline-variant rounded-lg p-gutter-lg shadow-sm flex items-center justify-between gap-gutter-md glass-bento">
+          <div class="flex flex-col gap-1">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">بهای تمام‌شده دارایی‌های ثابت</span>
+            <div class="flex items-baseline gap-gutter-xs">
+              <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface tabular-nums" dir="ltr">2,840.0M</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">ریال</span>
+            </div>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">۱۴۸ پلاک فعال در دفتر اموال</span>
+          </div>
+          <span class="w-11 h-11 rounded-md bg-light-surface-container-lowest/90 border border-light-outline-variant flex items-center justify-center text-light-tertiary">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">domain</span>
+          </span>
+        </article>
+
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest/40 border border-light-outline-variant rounded-lg p-gutter-lg shadow-sm flex items-center justify-between gap-gutter-md glass-bento">
+          <div class="flex flex-col gap-1">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">استهلاک انباشته (GL-15900)</span>
+            <div class="flex items-baseline gap-gutter-xs">
+              <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-primary tabular-nums" dir="ltr">412.6M</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">ریال</span>
+            </div>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">استهلاک ماه جاری: ۱۸.۹M ریال</span>
+          </div>
+          <span class="w-11 h-11 rounded-md bg-light-surface-container-lowest/90 border border-light-outline-variant flex items-center justify-center text-light-primary">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">trending_down</span>
+          </span>
+        </article>
+
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest/40 border border-light-outline-variant rounded-lg p-gutter-lg shadow-sm flex items-center justify-between gap-gutter-md glass-bento">
+          <div class="flex flex-col gap-1">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">ارزش دفتری خالص (NBV)</span>
+            <div class="flex items-baseline gap-gutter-xs">
+              <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-success-container tabular-nums" dir="ltr">2,427.4M</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">ریال</span>
+            </div>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-success-container">۸۵.۴٪ ارزش دفتری باقی‌مانده</span>
+          </div>
+          <svg class="w-20 h-11 text-light-tertiary shrink-0" viewBox="0 0 80 44" fill="none" aria-hidden="true">
+            <path d="M4 10L24 14L44 20L60 28L75 34V40H4V10Z" fill="currentColor" fill-opacity="0.14"></path>
+            <path d="M4 10L24 14L44 20L60 28L75 34" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+            <circle cx="75" cy="34" r="3" fill="currentColor"></circle>
+          </svg>
+        </article>
+      </section>
+
+      <!-- Main 12-Col Bento Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md flex-1 items-stretch">
+
+        <!-- Asset Registry Table (8 cols) -->
+        <section class="lg:col-span-8 flex flex-col">
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="flex-1 bg-light-surface-container-lowest/40 border border-light-outline-variant rounded-lg p-gutter-lg shadow-sm flex flex-col gap-gutter-md glass-bento">
+            <header class="flex flex-wrap items-center justify-between gap-gutter-sm">
+              <h1 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">دفتر اموال و دارایی‌های ثابت</h1>
+              <div class="flex items-center gap-gutter-xs">
+                <button type="button" data-asset-filter="all" class="asset-filter px-gutter-md py-1 rounded-full bg-light-primary text-light-on-primary shadow-sm cursor-pointer">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm">همه</span>
+                </button>
+                <button type="button" data-asset-filter="machinery" class="asset-filter px-gutter-md py-1 rounded-full bg-light-surface-container-low text-light-on-surface cursor-pointer">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm">ماشین‌آلات</span>
+                </button>
+                <button type="button" data-asset-filter="fleet" class="asset-filter px-gutter-md py-1 rounded-full bg-light-surface-container-low text-light-on-surface cursor-pointer">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm">ناوگان حمل</span>
+                </button>
+                <button type="button" data-asset-filter="it" class="asset-filter px-gutter-md py-1 rounded-full bg-light-surface-container-low text-light-on-surface cursor-pointer">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm">تجهیزات IT</span>
+                </button>
+              </div>
+            </header>
+
+            <div class="bg-light-surface-container-lowest/95 rounded-md border border-light-outline-variant overflow-x-auto">
+              <table class="w-full text-right border-collapse">
+                <thead>
+                  <tr class="border-b border-light-outline-variant bg-light-surface-container-low">
+                    <th scope="col" class="px-gutter-md py-gutter-sm"><span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">پلاک دارایی</span></th>
+                    <th scope="col" class="px-gutter-md py-gutter-sm"><span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">شرح دارایی</span></th>
+                    <th scope="col" class="px-gutter-md py-gutter-sm text-end"><span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">بهای تمام‌شده</span></th>
+                    <th scope="col" class="px-gutter-md py-gutter-sm text-end"><span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">ارزش دفتری خالص</span></th>
+                    <th scope="col" class="px-gutter-md py-gutter-sm text-end"><span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">وضعیت</span></th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-light-outline-variant">
+                  <tr data-asset-cat="machinery" class="asset-row hover:bg-light-surface-container-low">
+                    <td class="px-gutter-md py-gutter-sm"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant" dir="ltr">FA-1404-0102</span></td>
+                    <td class="px-gutter-md py-gutter-sm"><span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">لیفتراک برقی ۳ تن انبار مرکزی</span></td>
+                    <td class="px-gutter-md py-gutter-sm text-end"><span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface tabular-nums">۶۸۰,۰۰۰,۰۰۰</span></td>
+                    <td class="px-gutter-md py-gutter-sm text-end"><span data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface tabular-nums">۵۷۸,۰۰۰,۰۰۰</span></td>
+                    <td class="px-gutter-md py-gutter-sm text-end">
+                      <span class="inline-flex px-gutter-sm py-0.5 rounded-sm bg-success-container text-on-success-container">
+                        <span data-design-text-token="label-sm" class="font-label text-label-sm">در حال استهلاک</span>
+                      </span>
+                    </td>
+                  </tr>
+                  <tr data-asset-cat="fleet" class="asset-row hover:bg-light-surface-container-low">
+                    <td class="px-gutter-md py-gutter-sm"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant" dir="ltr">FA-1403-0084</span></td>
+                    <td class="px-gutter-md py-gutter-sm"><span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">کامیونت یخچال‌دار توزیع</span></td>
+                    <td class="px-gutter-md py-gutter-sm text-end"><span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface tabular-nums">۱,۱۲۰,۰۰۰,۰۰۰</span></td>
+                    <td class="px-gutter-md py-gutter-sm text-end"><span data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface tabular-nums">۸۹۶,۰۰۰,۰۰۰</span></td>
+                    <td class="px-gutter-md py-gutter-sm text-end">
+                      <span class="inline-flex px-gutter-sm py-0.5 rounded-sm bg-success-container text-on-success-container">
+                        <span data-design-text-token="label-sm" class="font-label text-label-sm">در حال استهلاک</span>
+                      </span>
+                    </td>
+                  </tr>
+                  <tr data-asset-cat="it" class="asset-row hover:bg-light-surface-container-low">
+                    <td class="px-gutter-md py-gutter-sm"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant" dir="ltr">FA-1402-0041</span></td>
+                    <td class="px-gutter-md py-gutter-sm"><span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">سرورهای شبکه و رک مرکز داده</span></td>
+                    <td class="px-gutter-md py-gutter-sm text-end"><span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface tabular-nums">۲۴۰,۰۰۰,۰۰۰</span></td>
+                    <td class="px-gutter-md py-gutter-sm text-end"><span data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface tabular-nums">۱۲۰,۰۰۰,۰۰۰</span></td>
+                    <td class="px-gutter-md py-gutter-sm text-end">
+                      <span class="inline-flex px-gutter-sm py-0.5 rounded-sm bg-warning-container text-on-warning-container">
+                        <span data-design-text-token="label-sm" class="font-label text-label-sm">۵۰٪ مستهلک</span>
+                      </span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- Asset Category Breakdown Sidebar (4 cols) -->
+        <section class="lg:col-span-4 flex flex-col">
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="flex-1 bg-light-surface-container-lowest/40 border border-light-outline-variant rounded-lg p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md glass-bento">
+            <header class="flex items-center justify-between">
+              <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">توزیع سرفصل دارایی‌ها</h2>
+              <span class="material-symbols-outlined text-title-md text-light-primary" aria-hidden="true">pie_chart</span>
+            </header>
+
+            <div class="flex flex-col gap-gutter-md">
+              <div class="flex flex-col gap-1">
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">ناوگان حمل و لجستیک</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface tabular-nums">۳۹٪</span>
+                </div>
+                <div class="w-full h-2 rounded-full bg-light-surface-container overflow-hidden">
+                  <div class="h-full w-2/5 rounded-full bg-light-primary progress-fill"></div>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1">
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">ماشین‌آلات و تجهیزات انبار</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface tabular-nums">۳۴٪</span>
+                </div>
+                <div class="w-full h-2 rounded-full bg-light-surface-container overflow-hidden">
+                  <div class="h-full w-1/3 rounded-full bg-light-tertiary progress-fill"></div>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1">
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">تجهیزات IT و اداری</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface tabular-nums">۲۷٪</span>
+                </div>
+                <div class="w-full h-2 rounded-full bg-light-surface-container overflow-hidden">
+                  <div class="h-full w-1/4 rounded-full bg-warning progress-fill"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="rounded-md bg-light-surface-container-lowest/90 border border-light-outline-variant p-gutter-md flex items-center justify-between glass-bento-inner">
+              <span id="depreciation-status-label" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">سند استهلاک ماه آذر</span>
+              <button id="issue-depreciation-btn" type="button" class="px-gutter-md py-1 rounded-md bg-light-primary text-light-on-primary cursor-pointer">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm">صدور سند</span>
+              </button>
+            </div>
+          </article>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <script>
+    var desktopNavTargets = [
+      '../billion-supply-desktop/BillionSupplyDesktop.html',
+      '../accounting-general-ledger-desktop/GeneralLedgerDesktop.html',
+      '../accounting-ap-ar-desktop/AccountsPayableReceivableDesktop.html',
+      '../accounting-asset-management-desktop/AssetManagementDesktop.html',
+      '../accounting-asset-management-desktop/AssetManagementDesktop.html',
+      '../accounting-financial-reports-desktop/FinancialReportingDesktop.html'
+    ];
+    function triggerFluidLoad(cb) {
+      var bar = document.getElementById('suite-loading-bar');
+      var stage = document.getElementById('main-stage');
+      if (bar) bar.classList.add('is-active');
+      if (stage) stage.classList.add('is-loading');
+      setTimeout(function () {
+        if (cb) cb();
+        if (bar) bar.classList.remove('is-active');
+        if (stage) stage.classList.remove('is-loading');
+      }, 170);
+    }
+
+    document.querySelectorAll('.nav-pill').forEach(function (pill, idx) {
+      pill.addEventListener('click', function () {
+        document.querySelectorAll('.nav-pill').forEach(function (p) {
+          p.setAttribute('aria-selected', 'false'); p.setAttribute('tabindex', '-1');
+          p.classList.remove('bg-light-primary/90', 'text-light-on-primary', 'shadow-sm');
+          p.classList.add('text-light-on-surface-variant', 'hover:bg-light-surface-container');
+        });
+        pill.setAttribute('aria-selected', 'true'); pill.setAttribute('tabindex', '0');
+        pill.classList.remove('text-light-on-surface-variant', 'hover:bg-light-surface-container');
+        pill.classList.add('bg-light-primary/90', 'text-light-on-primary', 'shadow-sm');
+        if (desktopNavTargets[idx] && idx !== 3 && idx !== 4) {
+          triggerFluidLoad(function () { window.location.href = desktopNavTargets[idx]; });
+        } else {
+          triggerFluidLoad();
+        }
+      });
+    });
+
+    document.querySelectorAll('.asset-filter').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var filter = btn.getAttribute('data-asset-filter');
+        document.querySelectorAll('.asset-filter').forEach(function (b) {
+          b.classList.remove('bg-light-primary', 'text-light-on-primary', 'shadow-sm');
+          b.classList.add('bg-light-surface-container-low', 'text-light-on-surface');
+        });
+        btn.classList.remove('bg-light-surface-container-low', 'text-light-on-surface');
+        btn.classList.add('bg-light-primary', 'text-light-on-primary', 'shadow-sm');
+        triggerFluidLoad(function () {
+          document.querySelectorAll('.asset-row').forEach(function (row) {
+            if (filter === 'all' || row.getAttribute('data-asset-cat') === filter) row.removeAttribute('hidden');
+            else row.setAttribute('hidden', 'true');
+          });
+        });
+      });
+    });
+
+    var themeToggle = document.getElementById('theme-toggle');
+    if (themeToggle) {
+      themeToggle.addEventListener('click', function () {
+        var root = document.documentElement;
+        var toDark = !root.classList.contains('dark');
+        root.classList.toggle('dark', toDark);
+        themeToggle.setAttribute('aria-pressed', toDark ? 'true' : 'false');
+        themeToggle.setAttribute('aria-label', toDark ? 'تغییر به حالت روز' : 'تغییر به حالت شب');
+        var icon = document.getElementById('theme-toggle-icon');
+        if (icon) icon.textContent = toDark ? 'light_mode' : 'dark_mode';
+        document.querySelectorAll('[class*="light-"], [class*="dark-"]').forEach(function (el) {
+          if (typeof el.className !== 'string') return;
+          el.className = toDark ? el.className.replace(/\blight-/g, 'dark-') : el.className.replace(/\bdark-/g, 'light-');
+        });
+      });
+    }
+
+    var depBtn = document.getElementById('issue-depreciation-btn');
+    var depModal = document.getElementById('depreciation-modal');
+    var closeDep = document.getElementById('close-dep-modal');
+    var confirmDep = document.getElementById('confirm-dep-btn');
+    var depStatus = document.getElementById('depreciation-status-label');
+    if (depBtn && depModal) {
+      depBtn.addEventListener('click', function () { depModal.removeAttribute('hidden'); });
+    }
+    if (closeDep && depModal) {
+      closeDep.addEventListener('click', function () { depModal.setAttribute('hidden', 'true'); });
+    }
+    if (confirmDep && depModal) {
+      confirmDep.addEventListener('click', function () {
+        depModal.setAttribute('hidden', 'true');
+        triggerFluidLoad(function () {
+          if (depStatus) depStatus.textContent = 'سند استهلاک آذر ثبت شد (JV-1404-0930)';
+          if (depBtn) {
+            depBtn.classList.remove('bg-light-primary', 'text-light-on-primary');
+            depBtn.classList.add('bg-success-container', 'text-on-success-container');
+            depBtn.innerHTML = '<span class="font-label text-label-sm">ثبت قطعی شد</span>';
+          }
+        });
+      });
+    }
+  </script>
+
+  <!-- Depreciation Journal Preview Modal -->
+  <div id="depreciation-modal" hidden role="dialog" aria-modal="true" aria-label="پیش‌نمایش سند استهلاک ماه آذر" class="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-light-on-surface/35 backdrop-blur-sm">
+    <div class="w-full max-w-md rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-gutter-lg flex flex-col gap-gutter-md">
+      <div class="flex items-center justify-between">
+        <h3 class="font-title text-title-md text-light-on-surface">پیش‌نمایش سند استهلاک آذر ۱۴۰۴</h3>
+        <button id="close-dep-modal" type="button" aria-label="بستن" class="w-8 h-8 rounded-full bg-light-surface-container-low flex items-center justify-center text-light-on-surface-variant cursor-pointer">
+          <span class="material-symbols-outlined text-title-sm" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <div class="flex flex-col gap-gutter-xs rounded-md bg-light-surface-container-low p-gutter-sm border border-light-outline-variant">
+        <div class="flex items-center justify-between">
+          <span class="font-body text-body-sm text-light-on-surface">۸۰۲۰۱ · هزینه استهلاک دارایی‌ها</span>
+          <span class="font-mono text-mono-sm text-light-primary tabular-nums" dir="ltr">+18.9M BD</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="font-body text-body-sm text-light-on-surface">۱۵۹۰۰ · استهلاک انباشته</span>
+          <span class="font-mono text-mono-sm text-on-success-container tabular-nums" dir="ltr">-18.9M BS</span>
+        </div>
+      </div>
+      <button id="confirm-dep-btn" type="button" class="w-full py-2.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-md shadow-sm cursor-pointer">تایید و صدور سند در دفتر کل</button>
+    </div>
+  </div>
+
+</body></html>
