@@ -35,7 +35,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function canonicalize(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalize).join(',')}]`;
-  if (!isRecord(value)) return JSON.stringify(value);
+  if (!isRecord(value)) return JSON.stringify(value) ?? String(value);
   const ignored = new Set(['updatedAt', 'deviceId', 'syncRevision', 'lastSyncedAt']);
   return `{${Object.keys(value).filter((key) => !ignored.has(key)).sort()
     .map((key) => `${JSON.stringify(key)}:${canonicalize(value[key])}`).join(',')}}`;
