@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -78,7 +78,6 @@ test('startup recovery removes orphaned temporary files but preserves committed 
   try {
     const deviceDirectory = join(root,'device-A');
     const replayDirectory = join(root,'.replay');
-    const { mkdirSync, writeFileSync } = awaitlessFs();
     mkdirSync(deviceDirectory);
     mkdirSync(replayDirectory);
     const committed = JSON.stringify({id:'m3',to:'device-A',senderDeviceId:'device-B',ciphertext:'opaque'});
@@ -90,7 +89,3 @@ test('startup recovery removes orphaned temporary files but preserves committed 
     assert.equal(readdirSync(replayDirectory).includes('.tmp-preserve'),true);
   } finally { rmSync(root,{recursive:true,force:true}); }
 });
-
-function awaitlessFs() {
-  return requireFs;
-}
