@@ -124,8 +124,9 @@ export class HesabPeerSyncTransport {
       throw new Error('مبدأ بسته با شناسه این دستگاه مطابقت ندارد.');
     }
     const envelope = await encryptSyncBatch(validated, this.passphrase);
-    await beforeSend?.();
     connection.send({ type: 'hesab:batch', envelope });
+    // Persist the handoff only after DataConnection.send accepts the packet.
+    await beforeSend?.();
   }
 
   disconnect(remoteDeviceId: string): void {
