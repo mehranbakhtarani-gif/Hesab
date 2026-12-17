@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateKeyPairSync } from 'node:crypto';
@@ -15,7 +15,6 @@ test('stores a short-lived public challenge durably and rejects duplicate regist
     const stored=savePairingChallenge(directory,invitation,'device-A',2000);
     assert.deepEqual(stored,invitation);
     assert.deepEqual(readPairingChallenge(directory,invitation.invitationId,'device-A',3000),invitation);
-    assert.equal(statSync(join(directory,Object.keys({})[0]||'missing')).isFile(),false);
     assert.throws(()=>savePairingChallenge(directory,invitation,'device-A',3000),/already registered/);
   } finally {rmSync(directory,{recursive:true,force:true});}
 });
