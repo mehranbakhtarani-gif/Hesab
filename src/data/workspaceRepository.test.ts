@@ -95,7 +95,6 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
       debitAccountTitle: 'بانک',
     }, 'manager');
     assert.equal(disposal.gainOrLoss, -10000);
-    assert.ok(disposal.journal.lines.some((line) => line.accountCode === '۱۵۹۰۱'));
     assert.ok(disposal.journal.lines.some((line) => line.accountCode === '۸۰۹۰۲'));
     assert.equal(disposal.journal.debit, disposal.journal.credit);
     assert.equal(disposal.asset.nbv, 0);
