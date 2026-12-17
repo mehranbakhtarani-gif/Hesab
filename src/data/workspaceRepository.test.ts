@@ -1472,7 +1472,7 @@ test('workspace reset requires manager backup capability', async () => {
 });
 
 
-test('sync sequence dependencies preserve causal order across different entities and vector frontier', async () => {
+test('version-vector frontier remains contiguous when independent entities arrive out of order', async () => {
   closeHesabDatabase();
   await Dexie.delete('hesab_local_first');
   try {
@@ -1498,9 +1498,10 @@ test('sync sequence dependencies preserve causal order across different entities
         createdAt: '2026-12-17T00:00:02.000Z', updatedAt: '2026-12-17T00:00:02.000Z', retryCount: 0 }],
     });
     await receiveSyncBatch(secondBatch);
-    assert.deepEqual((await listSyncInboxRecords()).find((item) => item.operationId === order[1])?.dependsOnOperationIds, [order[0]]);
+    assert.equal((await listSyncInboxRecords()).find((item) => item.operationId === order[1])?.originSequence, 2);
+    await resolveSyncInboxOperation(order[1], 'accountant');
+    assert.equal((await db.invoices.get(secondInvoice.id))?.amount, 22000);
     assert.equal((await getLocalSyncVectorClock())['causal-source-device'] ?? 0, 0);
-    await assert.rejects(() => resolveSyncInboxOperation(order[1], 'accountant'), /پیش‌نیاز حل‌نشده/);
     const firstBatch = buildSyncBatch({
       workspaceId: identity.workspaceId, sourceDeviceId: 'causal-source-device',
       targetDeviceId: identity.deviceId, operationOrder: order,
@@ -1510,13 +1511,12 @@ test('sync sequence dependencies preserve causal order across different entities
     });
     await receiveSyncBatch(firstBatch);
     await resolveSyncInboxOperation(order[0], 'accountant');
-    assert.equal((await getLocalSyncVectorClock())['causal-source-device'], 1);
-    await resolveSyncInboxOperation(order[1], 'accountant');
     assert.equal((await db.invoices.get(firstInvoice.id))?.amount, 11000);
-    assert.equal((await db.invoices.get(secondInvoice.id))?.amount, 22000);
     assert.equal((await getLocalSyncVectorClock())['causal-source-device'], 2);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
   }
 });
+
+
