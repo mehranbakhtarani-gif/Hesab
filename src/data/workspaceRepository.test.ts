@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import Dexie from 'dexie';
 import { closeHesabDatabase, openHesabDatabase } from './db';
 import {
-  acquireFixedAssetAtomically,\n  disposeFixedAssetAtomically,\n  createHesabBackup,
+  acquireFixedAssetAtomically,
+  disposeFixedAssetAtomically,
+  createHesabBackup,
   createJournalAtomically,
   initializeHesabWorkspace,
   restoreHesabBackup,
