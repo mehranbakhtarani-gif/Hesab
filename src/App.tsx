@@ -884,6 +884,7 @@ export default function App() {
                 })
               }
               canReconcileBank={activeRoleMeta.canReconcileBank}
+              canManageInvoices={activeRoleMeta.canManageInvoices}
               triggerLoad={triggerLoad}
             />
           )}
