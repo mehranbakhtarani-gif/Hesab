@@ -2200,3 +2200,60 @@ test('purchase order lifecycle emits durable create, approval, ordered and recei
     await Dexie.delete('hesab_local_first');
   }
 });
+
+
+test('sync preserves causal ordering when the outbox is delivered in bounded batches', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const operations = ['causal-op-001', 'causal-op-002', 'causal-op-003'];
+    for (let index = 0; index < operations.length; index += 1) {
+      await createInvoiceAtomically({
+        id: `CAUSAL-INVOICE-${index + 1}`,
+        counterparty: 'طرف حساب ترتیب عملیات',
+        docNumber: `CAUSAL-${index + 1}`,
+        dueDate: '۱۴۰۵/۱۰/۰۱',
+        amount: 1000 + index,
+        type: 'ar',
+        status: 'current',
+        statusLabel: 'جاری',
+      }, 'accountant', operations[index]);
+    }
+
+    // Settings metadata is intentionally outside the accounting causal chain.
+    await db.outbox.add({
+      operationId: 'causal-settings-op',
+      entityType: 'settings',
+      entityId: 'workspace.settings',
+      operation: 'update',
+      payload: { theme: 'dark' },
+      status: 'pending',
+      createdAt: '2026-12-17T00:00:00.500Z',
+      updatedAt: '2026-12-17T00:00:00.500Z',
+      retryCount: 0,
+    });
+
+    const first = await prepareSyncBatch('causal-peer', 1);
+    assert.deepEqual(first.operations.map((item) => item.operationId), ['causal-op-001']);
+    assert.equal(first.operations[0].originSequence, 1);
+    await markSyncBatchSent('causal-peer', ['causal-op-001']);
+    await acknowledgeSyncBatch(first.sourceDeviceId, 'causal-peer', ['causal-op-001']);
+
+    const second = await prepareSyncBatch('causal-peer', 1);
+    assert.deepEqual(second.operations.map((item) => item.operationId), ['causal-op-002']);
+    assert.equal(second.operations[0].originSequence, 2);
+    assert.equal(second.operations[0].previousOperationId, 'causal-op-001');
+    await markSyncBatchSent('causal-peer', ['causal-op-002']);
+    await acknowledgeSyncBatch(second.sourceDeviceId, 'causal-peer', ['causal-op-002']);
+
+    const third = await prepareSyncBatch('causal-peer', 1);
+    assert.deepEqual(third.operations.map((item) => item.operationId), ['causal-op-003']);
+    assert.equal(third.operations[0].originSequence, 3);
+    assert.equal(third.operations[0].previousOperationId, 'causal-op-002');
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
