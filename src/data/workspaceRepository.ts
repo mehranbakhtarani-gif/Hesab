@@ -43,6 +43,60 @@ export const DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING: FixedAssetAccountMapping = {
   disposalGain: { code: '۷۰۹۰۱', title: 'سود واگذاری دارایی ثابت' },
 };
 
+export interface FixedAssetReconciliationRow {
+  key: keyof FixedAssetAccountMapping;
+  label: string;
+  accountCode: string;
+  subledgerBalance: number;
+  ledgerBalance: number;
+  difference: number;
+  normalSide: 'debit' | 'credit';
+}
+
+export function reconcileFixedAssetLedger(
+  assets: FixedAsset[],
+  journals: JournalEntry[],
+  mapping: FixedAssetAccountMapping,
+): FixedAssetReconciliationRow[] {
+  validateFixedAssetAccountMapping(mapping);
+  const activeAssets = assets.filter((asset) => !asset.disposedAt && asset.statusLabel !== 'واگذار شده');
+  const accountSpecs: Array<{
+    key: keyof FixedAssetAccountMapping;
+    label: string;
+    normalSide: 'debit' | 'credit';
+    subledgerBalance: number;
+  }> = [
+    { key: 'machineryAsset', label: 'ماشین‌آلات و تجهیزات', normalSide: 'debit', subledgerBalance: activeAssets.filter((asset) => asset.category === 'machinery').reduce((sum, asset) => sum + asset.cost, 0) },
+    { key: 'fleetAsset', label: 'وسائط نقلیه', normalSide: 'debit', subledgerBalance: activeAssets.filter((asset) => asset.category === 'fleet').reduce((sum, asset) => sum + asset.cost, 0) },
+    { key: 'itAsset', label: 'تجهیزات رایانه‌ای', normalSide: 'debit', subledgerBalance: activeAssets.filter((asset) => asset.category === 'it').reduce((sum, asset) => sum + asset.cost, 0) },
+    { key: 'accumulatedDepreciation', label: 'استهلاک انباشته', normalSide: 'credit', subledgerBalance: activeAssets.reduce((sum, asset) => sum + (asset.accumulatedDepreciation ?? Math.max(0, asset.cost - asset.nbv)), 0) },
+  ];
+  const ledgerNetByCode = new Map<string, number>();
+  for (const journal of journals) {
+    if (journal.status !== 'posted') continue;
+    for (const line of journal.lines) {
+      const amount = Math.abs(Number(String(line.amount).replace(/,/g, '')));
+      if (!Number.isFinite(amount)) continue;
+      const signed = line.side === 'BD' ? amount : -amount;
+      ledgerNetByCode.set(line.accountCode, (ledgerNetByCode.get(line.accountCode) ?? 0) + signed);
+    }
+  }
+  return accountSpecs.map((spec) => {
+    const account = mapping[spec.key];
+    const net = ledgerNetByCode.get(account.code) ?? 0;
+    const ledgerBalance = spec.normalSide === 'debit' ? net : -net;
+    return {
+      key: spec.key,
+      label: spec.label,
+      accountCode: account.code,
+      subledgerBalance: spec.subledgerBalance,
+      ledgerBalance,
+      difference: ledgerBalance - spec.subledgerBalance,
+      normalSide: spec.normalSide,
+    };
+  });
+}
+
 export interface HesabWorkspaceSnapshot {
   journals: JournalEntry[];
   invoices: InvoiceItem[];
