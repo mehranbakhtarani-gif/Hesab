@@ -2,11 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { formatMillionsLtr, formatRial, parseNumericInput, toPersianDigits } from '../data/accountingData';
 import { FifoBatch } from '../types';
 import { buildInventoryReorderSuggestions, ReorderCoverage } from '../data/inventoryReorder';
+import { buildPurchaseOrderDraft, PurchaseOrderDraft } from '../data/purchaseOrders';
 
 interface InventoryWorkspaceProps {
   batches: FifoBatch[];
   onDispatchFifo: (sku: string, qty: number) => void;
   onAddBatch: (batch: Omit<FifoBatch, 'id'>) => void;
+  purchaseOrders: PurchaseOrderDraft[];
+  onCreatePurchaseOrder: (draft: PurchaseOrderDraft) => void;
   triggerLoad: (cb?: () => void) => void;
   highlightedId?: string;
   initialCategory?: 'all' | 'raw' | 'finished' | 'customs';
@@ -16,6 +19,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   batches,
   onDispatchFifo,
   onAddBatch,
+  purchaseOrders,
+  onCreatePurchaseOrder,
   triggerLoad,
   highlightedId,
   initialCategory = 'all',
