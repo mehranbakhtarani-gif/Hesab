@@ -4,7 +4,8 @@ export type ModuleId =
   | 'invoices'
   | 'inventory'
   | 'assets'
-  | 'reports';
+  | 'reports'
+  | 'sync';
 
 export type UserRoleId = 'accountant' | 'manager' | 'warehouse';
 
