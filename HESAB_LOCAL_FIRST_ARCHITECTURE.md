@@ -1,6 +1,6 @@
 # Hesab Local-First Architecture (Phase 1 Design)
 
-**Status:** Design baseline; no runtime code changed by this document.  
+**Status:** Architecture baseline with Phase 1 runtime implementation in progress. See the implementation status at the end of this document.  
 **Destination branch:** `integration/billion-capabilities`  
 **Product direction:** Hesab remains the destination product. Billion is a source of reusable engineering patterns, not a replacement application.
 
@@ -92,3 +92,25 @@ For journals, validate debit/credit equality using integer rial values (or a del
 - Copying Billion's application shell, accounting UI or hard-coded device setup.
 - Enabling cloud/P2P synchronization in the first persistence milestone.
 - Claiming production readiness, multi-device validation or secure enrollment before real tests.
+
+
+## 8. Runtime implementation status (2026-12-17)
+
+The following paths are implemented on `integration/billion-capabilities` and covered by the repository CI TypeScript and production-build jobs:
+
+- Dexie database `hesab_local_first`, async workspace hydration, explicit demo seeding, and a reset operation.
+- Journal create/finalize with balanced-entry validation, audit event and outbox write in the same transaction.
+- Invoice create, single settlement and batch settlement with audit/outbox writes.
+- FIFO receipt and dispatch; dispatch consumes FIFO layers, rejects insufficient available quantity, and writes the cost journal in the same transaction.
+- Check settlement toggle, monthly depreciation posting, fiscal settings updates, notification read state, role/theme preferences, and fiscal-year close with durable audit/outbox records.
+- UI mutation handlers for the above paths now update React state after repository commits rather than treating an in-memory setter as the commit.
+
+Current limitations and follow-up work:
+
+- The outbox is a durable local queue only. No P2P, cloud transport, trusted-device enrollment or multi-device conflict resolution is enabled.
+- Backup/restore UI and checksum verification are not implemented yet, despite the backup store being present in the schema.
+- Fixed-asset records are seeded and loaded from IndexedDB, but there is no complete asset lifecycle workflow (acquisition, disposal, depreciation schedule and reversal).
+- Several dashboard/report figures remain derived demo values; they must be reconciled to posted journal and subledger records before release.
+- The current CI checks TypeScript and Vite production compilation. It is not a substitute for repository-level domain tests, browser QA, reload testing, storage quota testing or multi-device drills.
+- Operation IDs are generated inside repository calls today. A caller-supplied retry token and replay-result contract is still required for end-to-end idempotent retries.
+- The app remains a local-first development build, not a production-ready accounting release.
