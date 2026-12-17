@@ -703,6 +703,31 @@ function validateBackupPayload(value: unknown): asserts value is HesabBackupPayl
   if (!hasUniqueIds(payload.outbox as Record<string, unknown>[], 'operationId')) {
     throw new Error('شناسه عملیات‌های Outbox در فایل پشتیبان تکراری یا نامعتبر است.');
   }
+  const meta = payload.workspaceMeta as WorkspaceMetaRecord[];
+  if (!meta.some((item) => item.key === META_INITIALIZED && item.value === true)) {
+    throw new Error('فایل پشتیبان نشانگر راه‌اندازی معتبر فضای کاری را ندارد.');
+  }
+  const settings = meta.find((item) => item.key === META_SETTINGS)?.value as FiscalSettings | undefined;
+  if (!settings || typeof settings.fiscalYear !== 'string' || !Number.isFinite(settings.vatRate)) {
+    throw new Error('تنظیمات مالی داخل فایل پشتیبان معتبر نیست.');
+  }
+  for (const journal of payload.journals as unknown as JournalEntry[]) {
+    assertBalancedJournal(journal);
+    if (journal.status !== 'posted' && journal.status !== 'draft') {
+      throw new Error('وضعیت یکی از اسناد حسابداری در فایل پشتیبان معتبر نیست.');
+    }
+  }
+  for (const invoice of payload.invoices as unknown as InvoiceItem[]) {
+    if (!Number.isFinite(invoice.amount) || invoice.amount <= 0 || !invoice.id || !invoice.docNumber) {
+      throw new Error('اطلاعات یکی از فاکتورها در فایل پشتیبان معتبر نیست.');
+    }
+  }
+  for (const batch of payload.inventoryBatches as unknown as FifoBatch[]) {
+    if (!Number.isFinite(batch.qtyRemaining) || batch.qtyRemaining < 0 ||
+        !Number.isFinite(batch.unitCost) || batch.unitCost < 0 || !batch.sku) {
+      throw new Error('اطلاعات یکی از لایه‌های انبار در فایل پشتیبان معتبر نیست.');
+    }
+  }
 }
 
 export async function createHesabBackup(
