@@ -202,3 +202,42 @@ export function createPersistentRateLimiter(directory, {limit = 120, windowMs = 
     }
   };
 }
+
+
+/** Persist one-time pairing challenge consumption; callers must verify the signed handshake before consuming. */
+export function createPersistentPairingChallengeGuard(directory, {maxEntries = 50_000} = {}) {
+  mkdirSync(directory,{recursive:true,mode:0o700});
+  return function consume(invitationId, expiresAt, now = Date.now()) {
+    if (typeof invitationId !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(invitationId) ||
+        !Number.isSafeInteger(expiresAt) || !Number.isSafeInteger(now) || expiresAt <= now) return false;
+    const name = createHash('sha256').update(invitationId).digest('hex') + '.json';
+    const target = join(directory,name);
+    const entries = readdirSync(directory).filter(file => /^[a-f0-9]{64}\\.json$/.test(file));
+    if (entries.length >= maxEntries) {
+      for (const file of entries) {
+        const path = join(directory,file);
+        try {
+          const state = JSON.parse(readFileSync(path,'utf8'));
+          if (!Number.isSafeInteger(state.expiresAt) || state.expiresAt <= now) unlinkSync(path);
+        } catch { unlinkSync(path); }
+      }
+      const remaining = readdirSync(directory).filter(file => /^[a-f0-9]{64}\\.json$/.test(file));
+      if (remaining.length >= maxEntries) throw new Error('Pairing challenge store capacity reached');
+    }
+    let fd;
+    try {
+      fd = openSync(target,'wx',0o600);
+      writeFileSync(fd,JSON.stringify({expiresAt,consumedAt:now}),'utf8');
+      fsyncSync(fd);
+      closeSync(fd);
+      fd = undefined;
+      syncDirectory(directory);
+      return true;
+    } catch (error) {
+      if (error.code === 'EEXIST') return false;
+      throw error;
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+  };
+}
