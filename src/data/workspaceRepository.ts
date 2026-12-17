@@ -10,7 +10,7 @@ import {
   USER_ROLES,
   formatMillionsLtr,
 } from './accountingData';
-import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type HesabOutboxRecord, type WorkspaceMetaRecord } from './db';
+import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type HesabOutboxRecord, type SyncTombstoneRecord, type WorkspaceMetaRecord } from './db';
 import type {
   AuditLogEntry,
   CheckScheduleItem,
@@ -459,7 +459,7 @@ export async function resetHesabWorkspace(): Promise<HesabWorkspaceSnapshot> {
   const db = await openHesabDatabase();
   await db.transaction(
     'rw',
-    [db.workspaceMeta, db.journals, db.invoices, db.checks, db.inventoryBatches, db.assets, db.notifications, db.auditEvents, db.outbox, db.backups],
+    [db.workspaceMeta, db.journals, db.invoices, db.checks, db.inventoryBatches, db.assets, db.notifications, db.auditEvents, db.outbox, db.backups, db.syncTombstones],
     async () => {
       await Promise.all([
         db.workspaceMeta.clear(),
@@ -472,6 +472,7 @@ export async function resetHesabWorkspace(): Promise<HesabWorkspaceSnapshot> {
         db.auditEvents.clear(),
         db.outbox.clear(),
         db.backups.clear(),
+        db.syncTombstones.clear(),
       ]);
     },
   );
@@ -1389,6 +1390,7 @@ interface HesabBackupPayload {
   notifications: NotificationItem[];
   auditEvents: AuditLogEntry[];
   outbox: HesabOutboxRecord[];
+  syncTombstones?: SyncTombstoneRecord[];
 }
 
 async function sha256Hex(value: string): Promise<string> {
@@ -1406,8 +1408,9 @@ function isRecordArray(value: unknown): value is Record<string, unknown>[] {
 function validateBackupPayload(value: unknown): asserts value is HesabBackupPayload {
   if (!value || typeof value !== 'object') throw new Error('ساختار فایل پشتیبان معتبر نیست.');
   const payload = value as Record<string, unknown>;
-  if (payload.schemaVersion !== 1) throw new Error('نسخه ساختار فایل پشتیبان با این نسخه Hesab سازگار نیست.');
+  if (payload.schemaVersion !== 1 && payload.schemaVersion !== 2) throw new Error('نسخه ساختار فایل پشتیبان با این نسخه Hesab سازگار نیست.');
   const required = ['workspaceMeta', 'journals', 'invoices', 'checks', 'inventoryBatches', 'assets', 'notifications', 'auditEvents', 'outbox'];
+  if (payload.schemaVersion === 2) required.push('syncTombstones');
   for (const key of required) {
     if (!isRecordArray(payload[key])) throw new Error(`بخش ${key} در فایل پشتیبان معتبر نیست.`);
   }
@@ -1424,6 +1427,9 @@ function validateBackupPayload(value: unknown): asserts value is HesabBackupPayl
   }
   if (!hasUniqueIds(payload.outbox as Record<string, unknown>[], 'operationId')) {
     throw new Error('شناسه عملیات‌های Outbox در فایل پشتیبان تکراری یا نامعتبر است.');
+  }
+  if (payload.syncTombstones && !hasUniqueIds(payload.syncTombstones as Record<string, unknown>[], 'id')) {
+    throw new Error('شناسه‌های Tombstone در فایل پشتیبان تکراری یا نامعتبر هستند.');
   }
   const meta = payload.workspaceMeta as WorkspaceMetaRecord[];
   if (!meta.some((item) => item.key === META_INITIALIZED && item.value === true)) {
@@ -1475,7 +1481,7 @@ export async function createHesabBackup(
         db.outbox.toArray(),
       ]);
       return {
-        schemaVersion: 1,
+        schemaVersion: 2,
         exportedAt: new Date().toISOString(),
         workspaceMeta,
         journals,
@@ -1486,6 +1492,7 @@ export async function createHesabBackup(
         notifications,
         auditEvents,
         outbox,
+        syncTombstones: await db.syncTombstones.toArray(),
       };
     },
   );
@@ -1497,18 +1504,18 @@ export async function createHesabBackup(
     id,
     createdAt,
     reason,
-    schemaVersion: 1,
+    schemaVersion: 2,
     checksum,
     payloadJson,
   });
-  return { format: 'hesab-backup', schemaVersion: 1, createdAt, checksum, payloadJson };
+  return { format: 'hesab-backup', schemaVersion: 2, createdAt, checksum, payloadJson };
 }
 
 export async function restoreHesabBackup(
   backup: HesabBackupExport,
   actorRole: UserRoleId,
 ): Promise<HesabWorkspaceSnapshot> {
-  if (backup.format !== 'hesab-backup' || backup.schemaVersion !== 1) {
+  if (backup.format !== 'hesab-backup' || (backup.schemaVersion !== 1 && backup.schemaVersion !== 2)) {
     throw new Error('قالب یا نسخه فایل پشتیبان شناخته‌شده نیست.');
   }
   const actualChecksum = await sha256Hex(backup.payloadJson);
@@ -1527,7 +1534,7 @@ export async function restoreHesabBackup(
   const operationId = newOperationId();
   await db.transaction(
     'rw',
-    [db.workspaceMeta, db.journals, db.invoices, db.checks, db.inventoryBatches, db.assets, db.notifications, db.auditEvents, db.outbox],
+    [db.workspaceMeta, db.journals, db.invoices, db.checks, db.inventoryBatches, db.assets, db.notifications, db.auditEvents, db.outbox, db.syncTombstones],
     async () => {
       await Promise.all([
         db.workspaceMeta.clear(),
@@ -1539,6 +1546,7 @@ export async function restoreHesabBackup(
         db.notifications.clear(),
         db.auditEvents.clear(),
         db.outbox.clear(),
+        db.syncTombstones.clear(),
       ]);
       await Promise.all([
         db.workspaceMeta.bulkPut(payload.workspaceMeta),
@@ -1550,6 +1558,7 @@ export async function restoreHesabBackup(
         db.notifications.bulkPut(payload.notifications),
         db.auditEvents.bulkPut(payload.auditEvents),
         db.outbox.bulkPut(payload.outbox),
+        db.syncTombstones.bulkPut(payload.syncTombstones ?? []),
       ]);
       await persistAuditAndOutbox(
         db, operationId, 'settings', 'workspace.restore', 'update',
