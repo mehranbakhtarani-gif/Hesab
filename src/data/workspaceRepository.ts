@@ -10,7 +10,7 @@ import {
   USER_ROLES,
   formatMillionsLtr,
 } from './accountingData';
-import { openHesabDatabase, type HesabDatabase, type HesabOutboxRecord } from './db';
+import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type HesabOutboxRecord, type WorkspaceMetaRecord } from './db';
 import type {
   AuditLogEntry,
   CheckScheduleItem,
@@ -658,7 +658,7 @@ export interface HesabBackupExport {
 interface HesabBackupPayload {
   schemaVersion: number;
   exportedAt: string;
-  workspaceMeta: Awaited<ReturnType<HesabDatabase['workspaceMeta']['toArray']>>;
+  workspaceMeta: WorkspaceMetaRecord[];
   journals: JournalEntry[];
   invoices: InvoiceItem[];
   checks: CheckScheduleItem[];
