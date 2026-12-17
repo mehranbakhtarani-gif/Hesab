@@ -999,7 +999,7 @@ test('sync receipt envelope is validated before an outbox operation is marked sy
 });
 
 
-test('inbound FIFO dispatch events fail closed until specialized replay is available', async () => {
+test('malformed inbound FIFO dispatch events are rejected before stock mutation', async () => {
   closeHesabDatabase();
   await Dexie.delete('hesab_local_first');
   try {
@@ -1032,7 +1032,7 @@ test('inbound FIFO dispatch events fail closed until specialized replay is avail
     await receiveSyncBatch(batch);
     await assert.rejects(
       resolveSyncInboxOperation('remote-fifo-dispatch-event', 'warehouse'),
-      /اعمال رویدادمحور و بازاجرای کنترل‌شده/,
+      /سند حسابداری حواله FIFO با شناسه یا مبلغ رویداد مطابقت ندارد/,
     );
     assert.equal((await db.inventoryBatches.get(localLayer.id))?.qtyRemaining, originalQty);
     assert.equal(
