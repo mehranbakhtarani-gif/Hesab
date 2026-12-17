@@ -30,6 +30,8 @@ jobs:
       - name: Mesh node security tests
         run: |
           node --check mesh-node/server.mjs
+          node --check mesh-node/backup-cli.mjs
+          node --check mesh-node/spool-backup.mjs
           node --test mesh-node/*.test.mjs
       - name: Production build
         run: npm run build
