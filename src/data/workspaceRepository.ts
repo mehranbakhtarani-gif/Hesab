@@ -11,6 +11,7 @@ import {
   formatMillionsLtr,
 } from './accountingData';
 import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type HesabOutboxRecord, type SyncTombstoneRecord, type WorkspaceMetaRecord } from './db';
+import { buildSyncBatch, type SyncBatch } from './syncProtocol';
 import type {
   AuditLogEntry,
   CheckScheduleItem,
@@ -447,6 +448,151 @@ export async function finalizeJournalAtomically(
   );
 }
 
+
+export interface HesabSyncIdentity {
+  workspaceId: string;
+  deviceId: string;
+}
+
+function createSyncIdentityValue(): string {
+  return newOperationId();
+}
+
+/** Creates a stable local identity. Workspace IDs must be paired across devices before exchange. */
+export async function getOrCreateSyncIdentity(): Promise<HesabSyncIdentity> {
+  const db = await openHesabDatabase();
+  return db.transaction('rw', db.workspaceMeta, async () => {
+    const [workspace, device] = await Promise.all([
+      db.workspaceMeta.get('sync.workspaceId'),
+      db.workspaceMeta.get('sync.deviceId'),
+    ]);
+    const now = new Date().toISOString();
+    const workspaceId = typeof workspace?.value === 'string' && workspace.value
+      ? workspace.value : createSyncIdentityValue();
+    const deviceId = typeof device?.value === 'string' && device.value
+      ? device.value : createSyncIdentityValue();
+    if (!workspace) await db.workspaceMeta.put({ key: 'sync.workspaceId', value: workspaceId, updatedAt: now });
+    if (!device) await db.workspaceMeta.put({ key: 'sync.deviceId', value: deviceId, updatedAt: now });
+    return { workspaceId, deviceId };
+  });
+}
+
+/** Pairing hook: adopts a trusted workspace ID while retaining this device's own identity. */
+export async function adoptSyncWorkspaceIdentity(workspaceId: string): Promise<void> {
+  if (!workspaceId.trim() || workspaceId.length > 200) throw new Error('شناسه فضای کاری معتبر نیست.');
+  const db = await openHesabDatabase();
+  await db.workspaceMeta.put({
+    key: 'sync.workspaceId', value: workspaceId, updatedAt: new Date().toISOString(),
+  });
+}
+
+/** Builds a bounded, retryable packet from local pending mutations for one peer. */
+export async function prepareSyncBatch(
+  targetDeviceId: string,
+  limit = 50,
+  requiredPeerIds: string[] = [targetDeviceId],
+): Promise<SyncBatch> {
+  if (!targetDeviceId.trim()) throw new Error('شناسه دستگاه مقصد الزامی است.');
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error('اندازه بسته همگام‌سازی باید بین ۱ تا ۲۰۰ باشد.');
+  const peers = Array.from(new Set(requiredPeerIds.map((id) => id.trim()).filter(Boolean)));
+  if (!peers.includes(targetDeviceId)) peers.push(targetDeviceId);
+  if (peers.length > 20 || peers.some((id) => id.length > 200)) throw new Error('فهرست دستگاه‌های مقصد معتبر نیست.');
+  const db = await openHesabDatabase();
+  const identity = await getOrCreateSyncIdentity();
+  const candidates = await db.outbox.orderBy('createdAt').filter((item) =>
+    (item.status === 'pending' || item.status === 'retrying') &&
+    !(item.deliveredToPeers ?? []).includes(targetDeviceId)
+  ).limit(limit).toArray();
+  await db.transaction('rw', db.outbox, async () => {
+    for (const item of candidates) {
+      await db.outbox.update(item.operationId, { requiredPeers: peers, updatedAt: new Date().toISOString() });
+    }
+  });
+  return buildSyncBatch({
+    workspaceId: identity.workspaceId,
+    sourceDeviceId: identity.deviceId,
+    targetDeviceId,
+    outbox: candidates,
+  });
+}
+
+/** Applies a peer receipt idempotently; an operation becomes synced only after all required peers ACK it. */
+export async function acknowledgeSyncBatch(
+  sourceDeviceId: string,
+  targetDeviceId: string,
+  operationIds: string[],
+): Promise<{ acknowledged: number; completed: number }> {
+  if (!sourceDeviceId.trim() || !targetDeviceId.trim()) throw new Error('شناسه مبدأ و مقصد ACK الزامی است.');
+  if (!Array.isArray(operationIds) || operationIds.length > 200 ||
+      operationIds.some((id) => !id.trim() || id.length > 200) ||
+      new Set(operationIds).size !== operationIds.length) {
+    throw new Error('فهرست شناسه‌های ACK معتبر نیست.');
+  }
+  const db = await openHesabDatabase();
+  return db.transaction('rw', db.outbox, async () => {
+    let acknowledged = 0;
+    let completed = 0;
+    const now = new Date().toISOString();
+    for (const operationId of operationIds) {
+      const current = await db.outbox.get(operationId);
+      if (!current) continue;
+      const deliveredToPeers = Array.from(new Set([...(current.deliveredToPeers ?? []), targetDeviceId]));
+      const requiredPeers = current.requiredPeers?.length ? current.requiredPeers : [targetDeviceId];
+      const isComplete = requiredPeers.every((peer) => deliveredToPeers.includes(peer));
+      const wasDelivered = (current.deliveredToPeers ?? []).includes(targetDeviceId);
+      await db.outbox.update(operationId, {
+        deliveredToPeers,
+        requiredPeers,
+        status: isComplete ? 'synced' : 'pending',
+        acknowledgedAt: isComplete ? now : current.acknowledgedAt,
+        updatedAt: now,
+        lastError: undefined,
+      });
+      if (!wasDelivered) acknowledged += 1;
+      if (isComplete && current.status !== 'synced') completed += 1;
+    }
+    return { acknowledged, completed };
+  });
+}
+
+/** Records a transport failure without dropping the operation from the durable outbox. */
+export async function markSyncBatchFailed(
+  operationIds: string[],
+  reason: string,
+): Promise<number> {
+  const db = await openHesabDatabase();
+  const safeReason = reason.trim().slice(0, 500) || 'خطای نامشخص در انتقال همگام‌سازی';
+  return db.transaction('rw', db.outbox, async () => {
+    let updated = 0;
+    const now = new Date().toISOString();
+    for (const operationId of operationIds) {
+      const current = await db.outbox.get(operationId);
+      if (!current || current.status === 'synced') continue;
+      await db.outbox.update(operationId, {
+        status: 'retrying',
+        retryCount: current.retryCount + 1,
+        updatedAt: now,
+        lastError: safeReason,
+      });
+      updated += 1;
+    }
+    return updated;
+  });
+}
+
+/** Returns operational counters without exposing payload contents. */
+export async function readSyncOutboxSummary(): Promise<{
+  pending: number; retrying: number; synced: number; conflict: number;
+}> {
+  const db = await openHesabDatabase();
+  const rows = await db.outbox.toArray();
+  return {
+    pending: rows.filter((row) => row.status === 'pending').length,
+    retrying: rows.filter((row) => row.status === 'retrying').length,
+    synced: rows.filter((row) => row.status === 'synced').length,
+    conflict: rows.filter((row) => row.status === 'conflict').length,
+  };
+}
 
 export async function readAuditEvents(): Promise<AuditLogEntry[]> {
   const db = await openHesabDatabase();
