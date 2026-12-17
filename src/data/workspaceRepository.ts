@@ -92,7 +92,7 @@ export async function updateFixedAssetAccountMappingAtomically(
   const operationId = newOperationId();
   const normalized = Object.fromEntries(Object.entries(mapping).map(([key, account]) => [
     key, { code: account.code.trim(), title: account.title.trim() },
-  ])) as FixedAssetAccountMapping;
+  ])) as unknown as FixedAssetAccountMapping;
   return db.transaction('rw', [db.workspaceMeta, db.auditEvents, db.outbox], async () => {
     const previous = await db.workspaceMeta.get(META_FIXED_ASSET_ACCOUNTS);
     await db.workspaceMeta.put({ key: META_FIXED_ASSET_ACCOUNTS, value: normalized, updatedAt: new Date().toISOString() });
