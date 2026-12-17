@@ -37,7 +37,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 - [ ] Add a signed device-pairing ceremony and coordinated revocation across peers; local key rotation exists, but every server's public-key allowlist must still be updated manually.
 - [ ] Add relay queue recovery and automated retry/backoff across process restarts; current one-hop forwarding is PWA-mediated and requires the PWA on the intermediary to be active.
-- [ ] Add spool retention/compaction and automated crash-recovery acceptance tests; the per-sender rate limiter remains process-local.
+- [ ] Add spool retention/compaction and automated crash-recovery acceptance tests; per-sender rate limiting is now persisted across process restarts.
 - [ ] Add background-capable native companion/service integration; a PWA timer cannot guarantee work while the OS suspends the app.
 - [ ] Validate all three pairwise links and fallback behavior on the intended Iranian mobile carriers and during international connectivity disruption.
 - [ ] Complete accounting conflict, duplicate delivery, missing-event, restart/retry and recovery acceptance tests.
