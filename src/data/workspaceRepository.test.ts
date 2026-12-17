@@ -1523,3 +1523,40 @@ test('version-vector frontier remains contiguous when independent entities arriv
 });
 
 
+
+
+test('malformed inbound invoices and checks are rejected before sync inbox staging', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const identity = await getOrCreateSyncIdentity();
+    const invalidInvoice = {
+      id: 'REMOTE-INVALID-INVOICE', counterparty: 'طرف حساب', docNumber: 'INV-BAD',
+      dueDate: '۱۴۰۵/۰۱/۰۱', amount: -100, type: 'ar' as const,
+      status: 'current' as const, statusLabel: 'جاری',
+    };
+    const invoiceBatch = buildSyncBatch({
+      workspaceId: identity.workspaceId, sourceDeviceId: 'validation-peer', targetDeviceId: identity.deviceId,
+      operationOrder: ['invalid-invoice-op'],
+      outbox: [{ operationId: 'invalid-invoice-op', entityType: 'invoice', entityId: invalidInvoice.id,
+        operation: 'create', payload: invalidInvoice, status: 'pending', createdAt: '2026-12-17T00:00:00.000Z',
+        updatedAt: '2026-12-17T00:00:00.000Z', retryCount: 0 }],
+    });
+    await assert.rejects(receiveSyncBatch(invoiceBatch), /فاکتور دریافتی ساختار معتبر ندارد/);
+    const invalidCheck = { id: 'REMOTE-INVALID-CHECK', title: 'چک', ref: 'CHK-1', amountLabel: '', tone: 'primary' };
+    const checkBatch = buildSyncBatch({
+      workspaceId: identity.workspaceId, sourceDeviceId: 'validation-peer-check', targetDeviceId: identity.deviceId,
+      operationOrder: ['invalid-check-op'],
+      outbox: [{ operationId: 'invalid-check-op', entityType: 'check', entityId: invalidCheck.id,
+        operation: 'create', payload: invalidCheck, status: 'pending', createdAt: '2026-12-17T00:00:00.000Z',
+        updatedAt: '2026-12-17T00:00:00.000Z', retryCount: 0 }],
+    });
+    await assert.rejects(receiveSyncBatch(checkBatch), /چک دریافتی ساختار معتبر ندارد/);
+    const inbox = await listSyncInboxRecords();
+    assert.equal(inbox.some((item) => item.operationId === 'invalid-invoice-op' || item.operationId === 'invalid-check-op'), false);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
