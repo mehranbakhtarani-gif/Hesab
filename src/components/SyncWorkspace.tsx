@@ -339,7 +339,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
           <button type="button" onClick={handleStopMesh} disabled={!meshActive || busy} className="rounded-lg border border-outline-variant px-3 py-2 text-sm disabled:opacity-50">توقف مش مستقیم</button>
           {meshActive && <span className="self-center text-xs text-emerald-700">مش مستقیم فعال در این نشست</span>}
         </div>
-        <p className="text-xs leading-5 text-on-surface-variant">این نسخه ارسال مستقیم به هر endpoint را پیاده‌سازی می‌کند، نه مسیریابی خودکار چندمرحله‌ای از دستگاه B برای رسیدن به C. اگر مقصد از شبکه فعلی قابل دسترس نباشد، عملیات در Outbox باقی می‌ماند تا دور بعدی.</p>
+        <p className="text-xs leading-5 text-on-surface-variant">مسیریابی واسط فعلاً فقط یک دستگاه میانی برای شبکه سه‌دستگاهی پشتیبانی می‌کند. مسیر A به C از B و مسیر ACK برگشتی C به A از B عبور می‌کند؛ روی B مسیر واسط تعریف نکنید. اگر B یا یکی از دو لینک در دسترس نباشد، پیام در صندوق محلی/واسط برای تلاش مجدد باقی می‌ماند و ACK نهایی فقط از مقصد اصلی صادر می‌شود.</p>
       </div>
       {notice && <div role="status" className="rounded-xl border border-outline-variant bg-surface-container-low p-3 text-sm text-on-surface">{notice}</div>}
 
