@@ -12,6 +12,7 @@ interface InventoryWorkspaceProps {
   onCreatePurchaseOrder: (draft: PurchaseOrderDraft) => void;
   canApprovePurchaseOrders: boolean;
   onApprovePurchaseOrder: (purchaseOrderId: string) => void;
+  onMarkPurchaseOrderOrdered: (input: { purchaseOrderId: string; supplierName: string; supplierOrderReference: string; expectedDeliveryDate?: string }) => void;
   triggerLoad: (cb?: () => void) => void;
   highlightedId?: string;
   initialCategory?: 'all' | 'raw' | 'finished' | 'customs';
@@ -25,6 +26,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   onCreatePurchaseOrder,
   canApprovePurchaseOrders,
   onApprovePurchaseOrder,
+  onMarkPurchaseOrderOrdered,
   triggerLoad,
   highlightedId,
   initialCategory = 'all',
@@ -46,6 +48,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [dispatchQtyInput, setDispatchQtyInput] = useState<string>('150');
   const [dispatchError, setDispatchError] = useState<string>('');
   const [lastDispatchSummary, setLastDispatchSummary] = useState<string | null>(null);
+  const [supplierInputs, setSupplierInputs] = useState<Record<string, { name: string; reference: string; expectedDate: string }>>({});
+
 
   // New batch receipt form state
   const [newSku, setNewSku] = useState('SKU-RM-104');
@@ -363,6 +367,41 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                     >
                       تأیید مدیر
                     </button>
+                  )}
+                  {order.status === 'approved' && (
+                    <form
+                      className="w-full flex flex-wrap items-end gap-gutter-sm mt-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const input = supplierInputs[order.id] ?? { name: '', reference: '', expectedDate: '' };
+                        onMarkPurchaseOrderOrdered({
+                          purchaseOrderId: order.id,
+                          supplierName: input.name,
+                          supplierOrderReference: input.reference,
+                          ...(input.expectedDate ? { expectedDeliveryDate: input.expectedDate } : {}),
+                        });
+                      }}
+                    >
+                      <label className="flex flex-col gap-1 text-xs text-on-surface-variant">
+                        تأمین‌کننده
+                        <input required value={supplierInputs[order.id]?.name ?? ''} onChange={(event) => setSupplierInputs((previous) => ({ ...previous, [order.id]: { ...(previous[order.id] ?? { name: '', reference: '', expectedDate: '' }), name: event.target.value } }))} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" />
+                      </label>
+                      <label className="flex flex-col gap-1 text-xs text-on-surface-variant">
+                        شماره سفارش تأمین‌کننده
+                        <input required value={supplierInputs[order.id]?.reference ?? ''} onChange={(event) => setSupplierInputs((previous) => ({ ...previous, [order.id]: { ...(previous[order.id] ?? { name: '', reference: '', expectedDate: '' }), reference: event.target.value } }))} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" />
+                      </label>
+                      <label className="flex flex-col gap-1 text-xs text-on-surface-variant">
+                        تاریخ مورد انتظار تحویل
+                        <input type="date" value={supplierInputs[order.id]?.expectedDate ?? ''} onChange={(event) => setSupplierInputs((previous) => ({ ...previous, [order.id]: { ...(previous[order.id] ?? { name: '', reference: '', expectedDate: '' }), expectedDate: event.target.value } }))} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" />
+                      </label>
+                      <button type="submit" disabled={!canApprovePurchaseOrders} className="px-gutter-sm py-1 rounded-md bg-primary text-on-primary font-label text-label-sm disabled:opacity-40">ثبت سفارش‌گذاری</button>
+                    </form>
+                  )}
+                  {order.status === 'ordered' && (
+                    <div className="w-full text-xs text-on-surface-variant mt-1">
+                      تأمین‌کننده: {order.supplierName} · شماره سفارش: {order.supplierOrderReference}
+                      {order.expectedDeliveryDate ? ` · تحویل مورد انتظار: ${order.expectedDeliveryDate}` : ''}
+                    </div>
                   )}
                 </div>
               ))}
