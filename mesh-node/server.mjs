@@ -69,7 +69,7 @@ const server = https.createServer({key: readFileSync(MESH_TLS_KEY), cert: readFi
       if (!isScopedToDevice(device, MESH_DEVICE_ID)) return reply(403, {error:'device_scope'});
       const dir = join(MESH_DIR, device);
       mkdirSync(dir, {recursive:true, mode:0o700});
-      const messages = readdirSync(dir).filter(f => /^[a-zA-Z0-9_-]+\\.json$/.test(f)).slice(0,100).map(f => JSON.parse(readFileSync(join(dir,f),'utf8')));
+      const messages = readdirSync(dir).filter(f => /^[a-zA-Z0-9_-]+\.json$/.test(f)).slice(0,100).map(f => JSON.parse(readFileSync(join(dir,f),'utf8')));
       return reply(200, {messages});
     }
     if (req.method === 'POST' && ['/enqueue','/ack'].includes(url.pathname)) {
