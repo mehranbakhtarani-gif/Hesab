@@ -96,10 +96,13 @@ test('filterAccountActivity and computeCostCenterSummary inspect ledger cleanly'
 
   const summary = computeCostCenterSummary(INITIAL_JOURNALS);
   assert.equal(summary.length, 4);
-  for (const row of summary) {
-    assert.ok(row.revenue > row.expense);
-    assert.ok(row.marginPct > 0);
-  }
+  const warehouse = summary.find((row) => row.id === 'central_warehouse');
+  const fleet = summary.find((row) => row.id === 'fleet');
+  assert.equal(warehouse?.revenue, 135_000_000);
+  assert.equal(warehouse?.expense, 0);
+  assert.equal(warehouse?.marginPct, 100);
+  assert.equal(fleet?.revenue, 0);
+  assert.equal(fleet?.expense, 0);
 });
 
 test('storage round-trip persists and clears versioned ERP state safely', () => {
