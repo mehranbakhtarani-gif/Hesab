@@ -16,10 +16,12 @@ export class MeshHttpTransport {
     this.base = url.href.replace(/\/$/, '');
   }
   private async request(path: string, body?: unknown): Promise<unknown> {
+    const serialized = body === undefined ? undefined : JSON.stringify(body);
+    const signedHeaders = serialized !== undefined && this.signer ? await this.signer('POST', path, serialized) : {};
     const response = await this.fetcher(this.base + path, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json', ...(this.senderDeviceId ? { 'X-Mesh-Device': this.senderDeviceId } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json', ...(this.senderDeviceId ? { 'X-Mesh-Device': this.senderDeviceId } : {}), ...signedHeaders },
+      body: serialized,
       redirect: 'error', cache: 'no-store',
     });
     if (!response.ok) throw new Error('Mesh HTTP ' + response.status);
