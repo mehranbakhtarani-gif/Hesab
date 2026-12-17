@@ -116,29 +116,21 @@ export const COST_CENTERS: CostCenterMeta[] = [
     id: 'central_warehouse',
     label: 'انبار مرکزی',
     code: 'CC-101',
-    revenueBase: 412_000_000,
-    expenseBase: 238_000_000,
   },
   {
     id: 'fleet',
     label: 'ناوگان حمل',
     code: 'CC-102',
-    revenueBase: 228_000_000,
-    expenseBase: 146_500_000,
   },
   {
     id: 'customs',
     label: 'بخش گمرک',
     code: 'CC-103',
-    revenueBase: 196_000_000,
-    expenseBase: 118_000_000,
   },
   {
     id: 'hq',
     label: 'دفتر مرکزی',
     code: 'CC-104',
-    revenueBase: 106_000_000,
-    expenseBase: 84_000_000,
   },
 ];
 
