@@ -10,6 +10,7 @@ import {
   createJournalAtomically,
   createInvoiceAtomically,
   settleInvoiceAtomically,
+  settleInvoicesAtomically,
   addInventoryBatchAtomically,
   finalizeJournalAtomically,
   initializeHesabWorkspace,
@@ -212,6 +213,9 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
     await settleInvoiceAtomically(retryInvoice.id, 'manager', 'تسویه تست', 'client-retry-settle-001');
     await settleInvoiceAtomically(retryInvoice.id, 'manager', 'تسویه تست', 'client-retry-settle-001');
     assert.equal(await db.outbox.where('entityId').equals(retryInvoice.id).count(), 2);
+    await settleInvoicesAtomically([retryInvoice.id], 'manager', 'تسویه گروهی تست', 'client-retry-bulk-settle-001');
+    await settleInvoicesAtomically([retryInvoice.id], 'manager', 'تسویه گروهی تست', 'client-retry-bulk-settle-001');
+    assert.equal(await db.outbox.where('entityId').equals('batch-client-retry-bulk-settle-001').count(), 1);
 
     const retryBatch = {
       id: 'TEST-BATCH-IDEMPOTENT-001',
