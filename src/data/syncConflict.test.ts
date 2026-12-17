@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, validateInboundSupplierPaymentRecord, validateInboundSupplierInvoiceRecord } from './syncConflict';
+import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, validateInboundSupplierPaymentRecord, validateInboundSupplierInvoiceRecord, validateInboundPurchaseOrderRecord } from './syncConflict';
 import type { SyncTombstoneRecord } from './db';
 
 const localTombstone: SyncTombstoneRecord = {
@@ -294,5 +294,36 @@ test('supplier invoice sync validator checks ISO dates, line arithmetic and aggr
   }), false);
   assert.equal(validateInboundSupplierInvoiceRecord({
     ...invoice, lines: [invoice.lines[0], invoice.lines[0]],
+  }), false);
+});
+
+
+test('purchase order sync validator requires consistent approval, receipt and FIFO provenance', () => {
+  const order = {
+    id: 'PO-SYNC-1', createdAt: '2026-12-17T10:00:00.000Z',
+    status: 'partially_received', coverage: '2x', reorderPoint: 100,
+    approvedAt: '2026-12-17T10:01:00.000Z', approvedBy: 'manager',
+    supplierName: 'Supplier Co', supplierOrderReference: 'SUP-PO-1',
+    orderedAt: '2026-12-17T10:02:00.000Z',
+    lines: [{
+      sku: 'SKU-1', name: 'Raw material', category: 'raw', zone: 'A',
+      quantity: 5, receivedQuantity: 2, receivedValue: 180,
+      receiptBatchIds: ['RCV-PO-1'], estimatedUnitCost: 100, estimatedLineTotal: 500,
+    }],
+    estimatedTotal: 500,
+  };
+  assert.equal(validateInboundPurchaseOrderRecord(order), true);
+  assert.equal(validateInboundPurchaseOrderRecord({
+    ...order, status: 'partially_received',
+    lines: [{ ...order.lines[0], receiptBatchIds: [] }],
+  }), false);
+  assert.equal(validateInboundPurchaseOrderRecord({
+    ...order, status: 'ordered', lines: [{ ...order.lines[0], receivedQuantity: 0, receivedValue: 0, receiptBatchIds: [] }],
+  }), true);
+  assert.equal(validateInboundPurchaseOrderRecord({
+    ...order, expectedDeliveryDate: '2026-02-31',
+  }), false);
+  assert.equal(validateInboundPurchaseOrderRecord({
+    ...order, estimatedTotal: 501,
   }), false);
 });
