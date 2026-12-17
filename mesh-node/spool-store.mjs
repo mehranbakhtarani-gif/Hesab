@@ -181,7 +181,7 @@ export function createPersistentRateLimiter(directory, {limit = 120, windowMs = 
       if (error.code !== 'ENOENT') throw error;
     }
     if (events.length >= limit) return false;
-    if (!existsSync(target) && readdirSync(directory).filter(file => /^rate-[a-f0-9]{64}\\.json$/.test(file)).length >= maxSenders) {
+    if (!existsSync(target) && readdirSync(directory).filter(file => /^rate-[a-f0-9]{64}\.json$/.test(file)).length >= maxSenders) {
       throw new Error('Persistent rate-limit store capacity reached');
     }
     events.push(now);
