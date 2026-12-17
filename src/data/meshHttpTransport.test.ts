@@ -43,3 +43,32 @@ test('health check verifies the authenticated endpoint response', async () => {
     new Response(JSON.stringify({error:'offline'}), {status:503})) as typeof fetch);
   await assert.rejects(unavailable.health(), /503/);
 });
+
+
+test('remote health probes carry a signed GET request envelope', async () => {
+  let captured: RequestInit | undefined;
+  const transport = new MeshHttpTransport(
+    'https://node.example',
+    'x'.repeat(32),
+    (async (_input,init) => {
+      captured=init;
+      return new Response(JSON.stringify({ok:true}),{status:200});
+    }) as typeof fetch,
+    'device-B',
+    async (method,path,body) => {
+      assert.equal(method,'GET');
+      assert.equal(path,'/health');
+      assert.equal(body,'');
+      return {
+        'X-Mesh-Device':'device-B',
+        'X-Mesh-Timestamp':'1000',
+        'X-Mesh-Nonce':'0123456789abcdef',
+        'X-Mesh-Signature':'signed-health-proof',
+      };
+    },
+  );
+  await transport.health();
+  const headers = captured?.headers as Record<string,string>;
+  assert.equal(headers['X-Mesh-Device'],'device-B');
+  assert.equal(headers['X-Mesh-Signature'],'signed-health-proof');
+});
