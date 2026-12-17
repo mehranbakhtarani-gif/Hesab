@@ -51,7 +51,7 @@ function accountNet(journals: JournalEntry[], accountCode: string): { net: numbe
 
 function reversalMatches(original: JournalEntry, reversal: JournalEntry): boolean {
   if (original.lines.length !== reversal.lines.length) return false;
-  const signature = (journal: JournalEntry) => journal.lines.map((line) => {
+  const expected = original.lines.map((line) => {
     const amount = amountOf(String(line.amount));
     return amount === null ? null : [
       asciiDigits(line.accountCode.trim()),
@@ -59,8 +59,14 @@ function reversalMatches(original: JournalEntry, reversal: JournalEntry): boolea
       amount,
     ].join('|');
   }).sort();
-  const expected = signature(original);
-  const actual = signature(reversal);
+  const actual = reversal.lines.map((line) => {
+    const amount = amountOf(String(line.amount));
+    return amount === null ? null : [
+      asciiDigits(line.accountCode.trim()),
+      line.side,
+      amount,
+    ].join('|');
+  }).sort();
   return expected.every((item, index) => item !== null && item === actual[index]);
 }
 
