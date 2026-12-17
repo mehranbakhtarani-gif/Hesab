@@ -84,6 +84,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
       coordinatorRef.current?.destroy();
       coordinatorRef.current = coordinator;
       coordinator.start();
+      setPassphrase('');
       setNotice('سرویس ارتباط P2P راه‌اندازی شد. شناسه دستگاه را با همتای مورداعتماد مبادله کنید.');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'راه‌اندازی همگام‌سازی ناموفق بود.');
@@ -119,6 +120,10 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
   };
 
   const handleAdoptWorkspace = async () => {
+    if (coordinatorRef.current) {
+      setNotice('برای تغییر فضای کاری، ابتدا ارتباط همگام‌سازی را قطع کنید.');
+      return;
+    }
     if (!workspaceInput.trim()) {
       setNotice('شناسه فضای کاری معتبر وارد کنید.');
       return;
@@ -171,7 +176,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
           </div>
           <label className="block text-xs text-on-surface-variant">شناسه مشترک فضای کاری</label>
           <input value={workspaceInput} onChange={(event) => setWorkspaceInput(event.target.value)} className="w-full rounded-lg border border-outline-variant bg-surface p-3 text-xs font-mono" dir="ltr" />
-          <button type="button" onClick={() => void handleAdoptWorkspace()} disabled={busy} className="rounded-lg border border-outline-variant px-3 py-2 text-sm hover:bg-surface-container disabled:opacity-50">
+          <button type="button" onClick={() => void handleAdoptWorkspace()} disabled={busy || Boolean(coordinatorRef.current)} className="rounded-lg border border-outline-variant px-3 py-2 text-sm hover:bg-surface-container disabled:opacity-50">
             ثبت شناسه فضای کاری
           </button>
           <p className="text-xs leading-5 text-on-surface-variant">
@@ -195,7 +200,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
             <button type="button" onClick={() => void handleSend()} disabled={!coordinatorRef.current || busy} className="rounded-lg border border-outline-variant px-3 py-2 text-sm disabled:opacity-50">
               ارسال تغییرات
             </button>
-            <button type="button" onClick={() => { coordinatorRef.current?.destroy(); coordinatorRef.current = null; setStatus('offline'); setNotice('ارتباط P2P بسته شد.'); }} disabled={!coordinatorRef.current} className="rounded-lg border border-outline-variant px-3 py-2 text-sm disabled:opacity-50">
+            <button type="button" onClick={() => { coordinatorRef.current?.destroy(); coordinatorRef.current = null; setStatus('offline'); setPassphrase(''); setNotice('ارتباط P2P بسته شد.'); }} disabled={!coordinatorRef.current} className="rounded-lg border border-outline-variant px-3 py-2 text-sm disabled:opacity-50">
               قطع ارتباط
             </button>
           </div>
