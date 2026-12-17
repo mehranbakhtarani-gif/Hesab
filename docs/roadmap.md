@@ -33,7 +33,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 - [x] Replace the static cheque date list with an interactive Jalali cashflow calendar, monthly receivable/payable/net totals, per-day cheque details and settlement actions; validate date boundaries and aggregation with tests.
 - [x] Replace seeded AR/AP dashboard balances and static aging percentages with totals and maturity-bucket distributions calculated from open invoice records; add balance aggregation tests.
 
-- [x] Generate and validate short-lived (15-minute) Ed25519 peer pairing invitations with cryptographically random bearer credentials; expose invitation generation in SyncWorkspace. This is prototype-only; reciprocal installation and coordinated revocation remain open.
+- [x] Generate and validate short-lived (15-minute) Ed25519 pairing challenges with single-use random invitation IDs; expose challenge generation in SyncWorkspace. No bearer credential is embedded. This is prototype-only; reciprocal installation and coordinated revocation remain open.
 
 ## Remaining
 
