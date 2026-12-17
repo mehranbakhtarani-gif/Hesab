@@ -4,7 +4,7 @@
 
 ## Device identity and server configuration
 
-The PWA creates an Ed25519 key pair for the current Hesab device ID. The private key is imported as a non-extractable WebCrypto `CryptoKey` and stored in local IndexedDB; only the public SPKI key is displayed for provisioning. Copy that public key into `MESH_PEER_PUBLIC_KEYS` on each peer node that should accept this device. The peer's unique bearer token must also be present in that node's `MESH_PEER_TOKENS` map under the same device ID.
+The PWA creates an Ed25519 key pair for the current Hesab device ID. The private key is imported as a non-extractable WebCrypto `CryptoKey` and stored in local IndexedDB; only the public SPKI key and a short SHA-256 fingerprint are displayed for provisioning and out-of-band verification. A local key-rotation control replaces the stored key; operators must update every peer's public-key allowlist and revoke the old key manually. Copy that public key into `MESH_PEER_PUBLIC_KEYS` on each peer node that should accept this device. The peer's unique bearer token must also be present in that node's `MESH_PEER_TOKENS` map under the same device ID.
 
 Each outbound `POST /enqueue` carries the device ID, timestamp, random nonce and Ed25519 signature. The signature binds method, path, timestamp, nonce and SHA-256 of the exact serialized body. The server requires both the bearer credential and signature. Configure the reverse direction separately. Revoke a peer by removing its ID from both maps; restart the node after changing configuration.
 
