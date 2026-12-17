@@ -412,6 +412,19 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
             <textarea readOnly value={pairingInvitation} rows={7} className="w-full rounded-lg border border-outline-variant bg-surface p-2 font-mono text-[10px]" dir="ltr" />
             <button type="button" onClick={()=>{void navigator.clipboard?.writeText(pairingInvitation).then(()=>setNotice('دعوت‌نامه کپی شد. آن را فقط از کانال امن منتقل کنید.')).catch(()=>setNotice('کپی خودکار در دسترس نیست؛ متن دعوت‌نامه را دستی کپی کنید.'));}} className="rounded-lg border border-outline-variant px-3 py-2 text-xs">کپی دعوت‌نامه</button>
           </div>}
+          <div className="space-y-2 border-t border-outline-variant pt-3">
+            <div className="text-sm font-semibold">پاسخ به دعوت‌نامه دستگاه دیگر</div>
+            <textarea value={pairingChallengeInput} onChange={e=>setPairingChallengeInput(e.target.value)} rows={5} placeholder="متن دعوت‌نامه دستگاه مقابل را اینجا وارد کنید" className="w-full rounded-lg border border-outline-variant bg-surface p-2 font-mono text-[10px]" dir="ltr" />
+            <button type="button" onClick={()=>void handlePreparePairingResponse()} disabled={busy || meshActive} className="rounded-lg border border-outline-variant px-3 py-2 text-xs disabled:opacity-50">ساخت پاسخ امضاشده</button>
+            {pairingResponseOutput && <textarea readOnly value={pairingResponseOutput} rows={8} className="w-full rounded-lg border border-outline-variant bg-surface p-2 font-mono text-[10px]" dir="ltr" />}
+          </div>
+          <div className="space-y-2 border-t border-outline-variant pt-3">
+            <div className="text-sm font-semibold">پذیرش پاسخ روی دستگاه دعوت‌کننده</div>
+            <label className="block text-xs text-on-surface-variant">اثر انگشت کامل SHA-256 دستگاه مقابل — پس از تطبیق خارج از برنامه</label>
+            <input value={pairingApprovedFingerprint} onChange={e=>setPairingApprovedFingerprint(e.target.value)} placeholder="64-character lowercase SHA-256" className="w-full rounded-lg border border-outline-variant bg-surface p-2 font-mono text-xs" dir="ltr" />
+            <textarea value={pairingResponseInput} onChange={e=>setPairingResponseInput(e.target.value)} rows={7} placeholder="بسته پاسخ امضاشده را اینجا وارد کنید" className="w-full rounded-lg border border-outline-variant bg-surface p-2 font-mono text-[10px]" dir="ltr" />
+            <button type="button" onClick={()=>void handleAcceptPairingResponse()} disabled={busy} className="rounded-lg border border-outline-variant px-3 py-2 text-xs disabled:opacity-50">تأیید اپراتور و نصب همتای مقابل</button>
+          </div>
           <button type="button" onClick={()=>void handleRotateMeshKey()} disabled={busy || meshActive} className="rounded-lg border border-outline-variant px-3 py-2 text-xs disabled:opacity-50">چرخش کلید دستگاه</button>
           <p className="text-xs text-on-surface-variant">کلید عمومی را در MESH_PEER_PUBLIC_KEYS سرورهای مقصد ثبت کنید و fingerprint را از یک کانال مورداعتماد تطبیق دهید. پس از چرخش، کلید قبلی را در همه سرورها لغو کنید. کلید خصوصی فقط به‌صورت CryptoKey غیرقابل‌استخراج در IndexedDB همین دستگاه نگهداری می‌شود.</p>
         </div>}
