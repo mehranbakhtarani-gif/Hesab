@@ -657,15 +657,30 @@ export async function dispatchFifoAtomically(
   sku: string,
   qty: number,
   actorRole: UserRoleId,
+  retryOperationId?: string,
 ): Promise<FifoDispatchResult> {
   if (!sku.trim()) throw new Error('شناسه کالا الزامی است.');
   if (!Number.isFinite(qty) || qty <= 0) throw new Error('مقدار حواله باید بزرگ‌تر از صفر باشد.');
   const db = await openHesabDatabase();
-  const operationId = newOperationId();
+  const operationId = retryOperationId?.trim() || newOperationId();
+  if (operationId.length > 200) throw new Error('شناسه تکرار عملیات بیش از حد طولانی است.');
   return db.transaction(
     'rw',
     [db.inventoryBatches, db.journals, db.auditEvents, db.outbox],
     async () => {
+      const prior = await db.outbox.get(operationId);
+      if (prior) {
+        const payload = prior.payload as { request?: { sku: string; qty: number }; result?: { journal: JournalEntry; totalCost: number } };
+        if (prior.entityType !== 'inventory' || prior.entityId !== sku || prior.operation !== 'post' ||
+            JSON.stringify(payload.request) !== JSON.stringify({ sku, qty }) || !payload.result) {
+          throw new Error('شناسه تکرار عملیات قبلاً برای محتوای متفاوتی استفاده شده است.');
+        }
+        return {
+          batches: await db.inventoryBatches.toArray(),
+          journal: payload.result.journal,
+          totalCost: payload.result.totalCost,
+        };
+      }
       const allBatches = await db.inventoryBatches.where('sku').equals(sku).toArray();
       const fifoLayers = allBatches
         .filter((batch) => batch.status !== 'in_customs' && batch.qtyRemaining > 0)
@@ -712,7 +727,7 @@ export async function dispatchFifoAtomically(
       await db.journals.add(journal);
       await persistAuditAndOutbox(
         db, operationId, 'inventory', sku, 'post',
-        { sku, qty, totalCost, consumedLayers: changed.map((batch) => ({ id: batch.id, qtyRemaining: batch.qtyRemaining })), journal },
+        { request: { sku, qty }, result: { journal, totalCost }, consumedLayers: changed.map((batch) => ({ id: batch.id, qtyRemaining: batch.qtyRemaining })) },
         `حواله خروج FIFO (${qty} واحد)`, 'inventory', actorRole,
       );
       return { batches: await db.inventoryBatches.toArray(), journal, totalCost };
@@ -773,6 +788,7 @@ function assetJournalLine(
 export async function acquireFixedAssetAtomically(
   input: FixedAssetAcquisitionInput,
   actorRole: UserRoleId,
+  retryOperationId?: string,
 ): Promise<{ asset: FixedAsset; journal: JournalEntry }> {
   const { asset, date, creditAccountCode, creditAccountTitle } = input;
   if (!asset.id.trim() || !asset.tag.trim() || !asset.name.trim()) {
@@ -804,8 +820,18 @@ export async function acquireFixedAssetAtomically(
     throw new Error('ارزش اسقاط باید نامنفی و کمتر از بهای تمام‌شده باشد.');
   }
   const db = await openHesabDatabase();
-  const operationId = newOperationId();
+  const operationId = retryOperationId?.trim() || newOperationId();
+  if (operationId.length > 200) throw new Error('شناسه تکرار عملیات بیش از حد طولانی است.');
   return db.transaction('rw', [db.workspaceMeta, db.assets, db.journals, db.auditEvents, db.outbox], async () => {
+    const prior = await db.outbox.get(operationId);
+    if (prior) {
+      const payload = prior.payload as { request?: FixedAssetAcquisitionInput; result?: { asset: FixedAsset; journal: JournalEntry } };
+      if (prior.entityType !== 'asset' || prior.entityId !== asset.id || prior.operation !== 'create' ||
+          JSON.stringify(payload.request) !== JSON.stringify(input) || !payload.result) {
+        throw new Error('شناسه تکرار عملیات قبلاً برای محتوای متفاوتی استفاده شده است.');
+      }
+      return payload.result;
+    }
     const accountMapping = await readFixedAssetAccountMapping(db);
     const journal: JournalEntry = {
       id: `FA-ACQ-${asset.id}`,
@@ -832,7 +858,7 @@ export async function acquireFixedAssetAtomically(
     await db.journals.add(journal);
     await persistAuditAndOutbox(
       db, operationId, 'asset', asset.id, 'create',
-      { asset: normalizedAsset, journal },
+      { request: input, result: { asset: normalizedAsset, journal } },
       `ثبت تحصیل دارایی ثابت: ${asset.name}`, 'asset', actorRole,
     );
     return { asset: normalizedAsset, journal };
@@ -842,6 +868,7 @@ export async function acquireFixedAssetAtomically(
 export async function disposeFixedAssetAtomically(
   input: FixedAssetDisposalInput,
   actorRole: UserRoleId,
+  retryOperationId?: string,
 ): Promise<{ asset: FixedAsset; journal: JournalEntry; gainOrLoss: number }> {
   if (!Number.isSafeInteger(input.proceeds) || input.proceeds < 0) {
     throw new Error('مبلغ عواید واگذاری باید عدد صحیح و نامنفی باشد.');
@@ -850,8 +877,18 @@ export async function disposeFixedAssetAtomically(
     throw new Error('تاریخ واگذاری و حساب دریافت‌کننده وجه الزامی است.');
   }
   const db = await openHesabDatabase();
-  const operationId = newOperationId();
+  const operationId = retryOperationId?.trim() || newOperationId();
+  if (operationId.length > 200) throw new Error('شناسه تکرار عملیات بیش از حد طولانی است.');
   return db.transaction('rw', [db.workspaceMeta, db.assets, db.journals, db.auditEvents, db.outbox], async () => {
+    const prior = await db.outbox.get(operationId);
+    if (prior) {
+      const payload = prior.payload as { request?: FixedAssetDisposalInput; result?: { asset: FixedAsset; journal: JournalEntry; gainOrLoss: number } };
+      if (prior.entityType !== 'asset' || prior.entityId !== input.assetId || prior.operation !== 'post' ||
+          JSON.stringify(payload.request) !== JSON.stringify(input) || !payload.result) {
+        throw new Error('شناسه تکرار عملیات قبلاً برای محتوای متفاوتی استفاده شده است.');
+      }
+      return payload.result;
+    }
     const accountMapping = await readFixedAssetAccountMapping(db);
     const current = await db.assets.get(input.assetId);
     if (!current) throw new Error('دارایی موردنظر پیدا نشد.');
@@ -905,7 +942,7 @@ export async function disposeFixedAssetAtomically(
     await db.journals.add(journal);
     await persistAuditAndOutbox(
       db, operationId, 'asset', current.id, 'post',
-      { before: current, after: disposed, journal, gainOrLoss },
+      { request: input, result: { asset: disposed, journal, gainOrLoss }, before: current },
       `واگذاری دارایی ثابت: ${current.name}`, 'asset', actorRole,
     );
     return { asset: disposed, journal, gainOrLoss };
