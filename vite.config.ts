@@ -5,6 +5,7 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  let buildAssetsForServiceWorker: string[] = [];
   return {
     plugins: [
       react(),
@@ -31,11 +32,10 @@ export default defineConfig(() => {
         name: 'inject-build-assets-into-service-worker',
         apply: 'build',
         generateBundle(_options, bundle): void {
-          const buildAssets = Object.values(bundle)
+          buildAssetsForServiceWorker = Object.values(bundle)
             .filter((item) => item.type === 'chunk' ||
               (item.type === 'asset' && item.fileName.endsWith('.css')))
             .map((item) => '/' + item.fileName);
-          this.__hesabBuildAssets = buildAssets;
         },
         closeBundle(): void {
           const serviceWorkerPath = path.resolve(__dirname, 'dist/sw.js');
@@ -43,7 +43,7 @@ export default defineConfig(() => {
             throw new Error('Expected public/sw.js in the production output.');
           }
           const serviceWorker = fs.readFileSync(serviceWorkerPath, 'utf8');
-          const buildAssets = JSON.stringify(this.__hesabBuildAssets ?? []);
+          const buildAssets = JSON.stringify(buildAssetsForServiceWorker);
           if (!serviceWorker.includes('const BUILD_ASSETS = [];')) {
             throw new Error('Service worker build-assets injection marker is missing.');
           }
