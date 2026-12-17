@@ -19,6 +19,7 @@ import { OverviewWorkspace } from './components/OverviewWorkspace';
 import { PrintDocumentModal } from './components/PrintDocumentModal';
 import { ReportsWorkspace } from './components/ReportsWorkspace';
 import { SyncWorkspace } from './components/SyncWorkspace';
+import { PWAStatusBanner } from './components/PWAStatusBanner';
 import {
   INITIAL_ACCOUNTS,
   INITIAL_ASSETS,
@@ -685,6 +686,8 @@ export default function App() {
           currentRole={currentRole}
           onChangeRole={handleChangeRole}
         />
+
+        <PWAStatusBanner />
 
         <div
           className={`loading-shimmer mx-gutter-md lg:mx-gutter-lg mb-1 relative z-20 bg-surface-container-low/40 no-print ${
