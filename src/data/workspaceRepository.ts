@@ -207,8 +207,21 @@ const META_FIXED_ASSET_ACCOUNTS = 'workspace.fixedAssetAccountMapping';
 
 const META_PURCHASE_ORDERS = 'inventory.purchaseOrders';
 const META_SUPPLIER_INVOICES = 'purchasing.supplierInvoices';
+const META_SUPPLIER_INVOICE_MAPPING = 'purchasing.supplierInvoiceAccountMapping';
 
 /** Purchase drafts are persisted in workspace metadata and included in workspace backups. */
+export const DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING: SupplierInvoiceAccountMapping = {
+  inventory: { code: '', title: 'موجودی کالا' },
+  accountsPayable: { code: '', title: 'حساب‌های پرداختنی تجاری' },
+  purchasePriceVariance: { code: '', title: 'مغایرت بهای خرید' },
+};
+
+export async function readSupplierInvoiceAccountMapping(): Promise<SupplierInvoiceAccountMapping> {
+  const db = await openHesabDatabase();
+  const record = await db.workspaceMeta.get(META_SUPPLIER_INVOICE_MAPPING);
+  return (record?.value as SupplierInvoiceAccountMapping | undefined) ?? DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING;
+}
+
 export async function readSupplierInvoices(): Promise<SupplierInvoiceRecord[]> {
   const db = await openHesabDatabase();
   const record = await db.workspaceMeta.get(META_SUPPLIER_INVOICES);
@@ -261,6 +274,7 @@ export async function createSupplierInvoiceAtomically(
     if (await db.invoices.get(payableId) || await db.journals.get(journal.id)) {
       throw new Error('شناسه فاکتور یا سند حسابداری قبلاً ثبت شده است.');
     }
+    await db.workspaceMeta.put({ key: META_SUPPLIER_INVOICE_MAPPING, value: mapping, updatedAt: new Date().toISOString() });
     const nextInvoices = [supplierInvoice, ...existing];
     await db.workspaceMeta.put({ key: META_SUPPLIER_INVOICES, value: nextInvoices, updatedAt: new Date().toISOString() });
     await db.invoices.add(payable);
