@@ -515,6 +515,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </form>
 
         <div className="border-t border-outline-variant pt-gutter-sm flex flex-col gap-gutter-sm">
+          <StorageHealthPanel />
           <div className="flex items-center justify-between gap-2">
             <div className="flex flex-col">
               <span className="font-label text-label-sm text-on-surface">پشتیبان‌گیری و بازیابی</span>
