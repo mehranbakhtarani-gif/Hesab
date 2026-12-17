@@ -211,3 +211,10 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - Added domain tests for Persian-number parsing, posted-only aggregation, debit/credit net balance, empty data and invalid limits.
 - CI for UI integration commit `b5428b3b2d831f5f57293cfd3f33df8b29e1de4c` passed (run 50129616497).
 - Final copy-only cleanup commit `a15d112d70e1e39a305ec4e20e8a25d8b360de5b` is undergoing CI; do not treat it as validated until the run completes.
+
+
+## 2026-12-18 — PWA base-path correction
+- Vite, the web manifest and service-worker registration now use paths relative to the deployment base. This supports root hosting and project-subpath hosting without requesting the main bundle from the wrong origin path.
+- The service worker now scopes navigation, precache and asset caching to its actual registration scope. Cache v5 forces clients to discard the older root-only shell cache.
+- Automated tests cover the root path and `/Hesab/`; CI run [50187683581](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50187683581) passed.
+- Cloudflare Pages deployment [0e3c351c](https://0e3c351c.hesab-billion-integration-preview.pages.dev/) is live from commit `2a4adcc8a810a8b5503d7aa0c8c22833a1602303`. Browser-level confirmation of this exact deployment is still pending.
