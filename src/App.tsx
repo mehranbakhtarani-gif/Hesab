@@ -34,7 +34,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, type HesabBackupExport } from './data/workspaceRepository';
+import { addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, type HesabBackupExport } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -427,6 +427,18 @@ export default function App() {
       });
   }, [currentRole]);
 
+  const handleUpdateAssetDepreciationTerms = useCallback((input: { assetId: string; acquisitionDate: string; usefulLifeMonths: number; salvageValue: number }) => {
+    void updateAssetDepreciationTermsAtomically(input, currentRole)
+      .then((updated) => {
+        setAssets((prev) => prev.map((asset) => asset.id === updated.id ? updated : asset));
+        setWorkspaceMessage(`برنامه استهلاک دارایی ${updated.name} ذخیره شد.`);
+        void readAuditEvents().then(setAuditLogs);
+      })
+      .catch((error: unknown) => {
+        setWorkspaceError(error instanceof Error ? error.message : 'ذخیره برنامه استهلاک دارایی ناموفق بود.');
+      });
+  }, [currentRole]);
+
   const handleReverseAssetDepreciation = useCallback(() => {
     void reverseLatestAssetDepreciationAtomically(currentRole)
       .then((result) => {
@@ -701,6 +713,7 @@ export default function App() {
               depreciationPosted={depreciationPosted}
               onPostAssetDepreciationPeriod={handlePostAssetDepreciationPeriod}
               onReverseAssetDepreciation={handleReverseAssetDepreciation}
+              onUpdateAssetDepreciationTerms={handleUpdateAssetDepreciationTerms}
               triggerLoad={triggerLoad}
               highlightedId={highlightedId}
               initialAssetFilter={assetFilter}
