@@ -617,7 +617,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                       تطبیق حساب‌های بانکی
                     </span>
                     <span className="font-label text-label-sm text-on-surface-variant">
-                      ۷۲٪ تطبیق · ۳ حساب فعال
+                      مشاهده و ثبت وضعیت تطبیق بانکی
                     </span>
                   </div>
                 </button>
