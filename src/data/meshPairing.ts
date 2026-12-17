@@ -47,6 +47,10 @@ export async function parseMeshPairingInvitation(
   try { value = JSON.parse(input); } catch { throw new Error('قالب دعوت‌نامه قابل‌خواندن نیست.'); }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('ساختار دعوت‌نامه معتبر نیست.');
   const invite = value as Record<string, unknown>;
+  const allowedFields = new Set(['version','deviceId','publicKeySpki','invitationId','issuedAt','expiresAt']);
+  if (Object.keys(invite).some(key => !allowedFields.has(key))) {
+    throw new Error('دعوت‌نامه فقط باید شامل اطلاعات عمومی چالش باشد.');
+  }
   if (invite.version !== 1 || typeof invite.deviceId !== 'string' || !DEVICE_ID.test(invite.deviceId) ||
       typeof invite.publicKeySpki !== 'string' || invite.publicKeySpki.length > 2048 ||
       typeof invite.invitationId !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(invite.invitationId) ||
