@@ -45,7 +45,7 @@ import {
 } from './workspaceRepository';
 import type { JournalEntry } from '../types';
 import { buildSupplierInvoiceRecord, calculateSupplierInvoiceOutstanding } from './supplierInvoices';
-import type { SupplierInvoicePayment } from './supplierInvoices';
+import type { SupplierInvoicePayment, SupplierInvoiceRecord } from './supplierInvoices';
 import type { SupplierInvoiceAccountMapping } from './supplierInvoices';
 import type { PurchaseOrderDraft } from './purchaseOrders';
 import { reconcileFixedAssetDepreciation } from './fixedAssetDepreciationReconciliation';
@@ -1723,6 +1723,96 @@ test('supplier payment repository atomically records partial and final payment, 
     assert.equal(appliedReversal.outstandingAmount, 8000);
     assert.equal(appliedReversal.payable.status, 'pending');
     await assert.rejects(confirmSupplierInvoicePaymentReversalAtomically('PAY-PART-2', 'accountant'), /پیش‌نویس سند برگشت/);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+
+test('supplier payment sync waits for posted journals, deduplicates, and applies posted reversals safely', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const supplierInvoice = {
+      id: 'SI-SYNC-REMOTE', supplierName: 'Supplier Sync Co',
+      supplierInvoiceReference: 'INV-SYNC-REMOTE', totalAmount: 20000,
+    } as SupplierInvoiceRecord;
+    await db.invoices.add({
+      id: 'AP-SI-SYNC-REMOTE', counterparty: supplierInvoice.supplierName,
+      docNumber: supplierInvoice.supplierInvoiceReference, dueDate: '2027-01-17',
+      amount: 20000, type: 'ap', status: 'pending', statusLabel: 'در انتظار پرداخت',
+    });
+    const payment: SupplierInvoicePayment = {
+      id: 'PAY-SYNC-REMOTE', supplierInvoiceId: supplierInvoice.id, amount: 13000,
+      paymentDate: '2026-12-17', bankReference: 'BANK-SYNC-REMOTE',
+      createdAt: '2026-12-17T10:00:00.000Z',
+    };
+    const paymentPayload = { payment, supplierInvoice };
+    const batch = buildSyncBatch({
+      workspaceId: identity.workspaceId, sourceDeviceId: 'remote-payment-device',
+      targetDeviceId: identity.deviceId, operationOrder: ['remote-payment-create'],
+      outbox: [{
+        operationId: 'remote-payment-create', entityType: 'supplier_payment',
+        entityId: payment.id, operation: 'create', payload: paymentPayload,
+        status: 'pending', createdAt: '2026-12-17T10:00:00.000Z',
+        updatedAt: '2026-12-17T10:00:00.000Z', retryCount: 0,
+      }],
+    });
+    await receiveSyncBatch(batch);
+    await assert.rejects(
+      resolveSyncInboxOperation('remote-payment-create', 'accountant'),
+      /سند شناسایی بدهی و سند پرداخت قطعی‌شده/,
+    );
+    assert.equal((await readSupplierInvoicePayments()).length, 0);
+    await db.journals.bulkAdd([
+      { id: 'AP-INV-SI-SYNC-REMOTE', date: '2026-12-17', description: 'AP recognition',
+        debit: 20000, credit: 20000, status: 'posted', lines: [] },
+      { id: 'AP-PAY-PAY-SYNC-REMOTE', date: '2026-12-17', description: 'AP payment',
+        debit: 13000, credit: 13000, status: 'posted', lines: [] },
+    ]);
+    await resolveSyncInboxOperation('remote-payment-create', 'accountant');
+    assert.equal((await readSupplierInvoicePayments())[0]?.id, payment.id);
+    assert.equal((await db.invoices.get('AP-SI-SYNC-REMOTE'))?.status, 'pending');
+    assert.match((await db.invoices.get('AP-SI-SYNC-REMOTE'))?.statusLabel ?? '', /۷٬۰۰۰|7,000/);
+    const duplicate = await receiveSyncBatch(batch);
+    assert.equal(duplicate.duplicates, 1);
+    await resolveSyncInboxOperation('remote-payment-create', 'accountant');
+    assert.equal(await db.workspaceMeta.get('purchasing.supplierInvoicePayments').then((item) =>
+      (item?.value as SupplierInvoicePayment[]).length), 1);
+
+    const reversedPayment: SupplierInvoicePayment = {
+      ...payment, reversalJournalId: 'AP-PAY-REV-PAY-SYNC-REMOTE',
+      reversedAt: '2026-12-17T12:00:00.000Z',
+    };
+    const reversalBatch = buildSyncBatch({
+      workspaceId: identity.workspaceId, sourceDeviceId: 'remote-payment-device',
+      targetDeviceId: identity.deviceId,
+      operationOrder: ['remote-payment-create', 'remote-payment-reversal'],
+      outbox: [{
+        operationId: 'remote-payment-reversal', entityType: 'supplier_payment',
+        entityId: payment.id, operation: 'update',
+        payload: { payment: reversedPayment, supplierInvoice },
+        status: 'pending', createdAt: '2026-12-17T12:00:00.000Z',
+        updatedAt: '2026-12-17T12:00:00.000Z', retryCount: 0,
+      }],
+    });
+    await receiveSyncBatch(reversalBatch);
+    await assert.rejects(
+      resolveSyncInboxOperation('remote-payment-reversal', 'manager', 'accept_remote'),
+      /سند برگشت قطعی‌شده/,
+    );
+    await db.journals.add({
+      id: 'AP-PAY-REV-PAY-SYNC-REMOTE', date: '2026-12-17', description: 'AP payment reversal',
+      debit: 13000, credit: 13000, status: 'posted', lines: [],
+    });
+    await resolveSyncInboxOperation('remote-payment-reversal', 'manager', 'accept_remote');
+    assert.equal((await readSupplierInvoicePayments())[0]?.reversedAt, reversedPayment.reversedAt);
+    assert.equal((await db.invoices.get('AP-SI-SYNC-REMOTE'))?.status, 'pending');
+    assert.match((await db.invoices.get('AP-SI-SYNC-REMOTE'))?.statusLabel ?? '', /۲۰٬۰۰۰|20,000/);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
