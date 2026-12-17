@@ -34,7 +34,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, type HesabBackupExport } from './data/workspaceRepository';
+import { addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, type HesabBackupExport } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -413,31 +413,33 @@ export default function App() {
     [currentRole]
   );
 
-  const handlePostDepreciation = useCallback(() => {
-    if (depreciationPosted) return;
-    const depEntry: JournalEntry = {
-      id: 'JV-1404-0930',
-      date: '۱۴۰۴/۰۹/۳۰',
-      description: 'سند استهلاک ماهیانه دارایی‌های ثابت آذر ۱۴۰۴',
-      debit: 18_900_000,
-      credit: 18_900_000,
-      status: 'posted',
-      costCenter: 'fleet',
-      lines: [
-        { accountCode: '۸۰۲۰۱', accountTitle: 'هزینه استهلاک دارایی‌ها', amount: '+18.9M', side: 'BD', costCenter: 'fleet' },
-        { accountCode: '۱۵۹۰۰', accountTitle: 'استهلاک انباشته', amount: '-18.9M', side: 'BS', costCenter: 'fleet' },
-      ],
-    };
-    void postDepreciationAtomically(depEntry, currentRole)
-      .then((committed) => {
+  const handlePostAssetDepreciationPeriod = useCallback((period: string) => {
+    void postAssetDepreciationPeriodAtomically(period, currentRole)
+      .then((result) => {
+        setAssets((prev) => prev.map((asset) => result.assets.find((updated) => updated.id === asset.id) ?? asset));
+        setJournals((prev) => [result.journal, ...prev.filter((entry) => entry.id !== result.journal.id)]);
         setDepreciationPosted(true);
-        setJournals((prev) => [committed, ...prev.filter((entry) => entry.id !== committed.id)]);
+        setWorkspaceMessage(`استهلاک دوره ${period} ثبت شد. ${result.skippedAssetIds.length} دارایی فاقد اطلاعات برنامه استهلاک بود.`);
         void readAuditEvents().then(setAuditLogs);
       })
       .catch((error: unknown) => {
-        setWorkspaceError(error instanceof Error ? error.message : 'ثبت استهلاک در حافظه پایدار ناموفق بود.');
+        setWorkspaceError(error instanceof Error ? error.message : 'ثبت استهلاک دارایی‌ها ناموفق بود.');
       });
-  }, [currentRole, depreciationPosted]);
+  }, [currentRole]);
+
+  const handleReverseAssetDepreciation = useCallback(() => {
+    void reverseLatestAssetDepreciationAtomically(currentRole)
+      .then((result) => {
+        setAssets((prev) => prev.map((asset) => result.assets.find((updated) => updated.id === asset.id) ?? asset));
+        setJournals((prev) => [result.journal, ...prev]);
+        setDepreciationPosted(false);
+        setWorkspaceMessage(`دوره ${result.period} با سند معکوس برگشت داده شد.`);
+        void readAuditEvents().then(setAuditLogs);
+      })
+      .catch((error: unknown) => {
+        setWorkspaceError(error instanceof Error ? error.message : 'برگشت استهلاک ناموفق بود.');
+      });
+  }, [currentRole]);
 
   const handleCloseFiscalYear = useCallback(() => {
     if (settings.fiscalClosed || !activeRoleMeta.canCloseFiscalYear) return;
@@ -697,7 +699,7 @@ export default function App() {
             <AssetsWorkspace
               assets={assets}
               depreciationPosted={depreciationPosted}
-              onPostDepreciation={handlePostDepreciation}
+              onPostAssetDepreciationPeriod={handlePostAssetDepreciationPeriod}\n              onReverseAssetDepreciation={handleReverseAssetDepreciation}
               triggerLoad={triggerLoad}
               highlightedId={highlightedId}
               initialAssetFilter={assetFilter}
