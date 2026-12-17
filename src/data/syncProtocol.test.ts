@@ -129,6 +129,23 @@ test('sync batches validate workspace, target, operation ids and origin identity
     ...batch,
     operations: [{ ...batch.operations[0], originSequence: 0 }],
   }), /ساختار معتبر/);
+  const brokenChain = buildSyncBatch({
+    workspaceId: 'workspace-1', sourceDeviceId: 'phone-1', targetDeviceId: 'laptop-1',
+    operationOrder: ['chain-1', 'chain-2'],
+    outbox: [{
+      operationId: 'chain-1', entityType: 'invoice', entityId: 'chain-invoice-1', operation: 'create',
+      payload: { id: 'chain-invoice-1' }, status: 'pending', createdAt: '2026-12-17T00:00:00.000Z',
+      updatedAt: '2026-12-17T00:00:00.000Z', retryCount: 0,
+    }, {
+      operationId: 'chain-2', entityType: 'invoice', entityId: 'chain-invoice-2', operation: 'create',
+      payload: { id: 'chain-invoice-2' }, status: 'pending', createdAt: '2026-12-17T00:00:01.000Z',
+      updatedAt: '2026-12-17T00:00:01.000Z', retryCount: 0,
+    }],
+  });
+  assert.throws(() => validateSyncBatch({
+    ...brokenChain,
+    operations: [brokenChain.operations[0], { ...brokenChain.operations[1], previousOperationId: 'forged-predecessor' }],
+  }), /پیوند عملیات قبلی/);
   assert.throws(() => validateSyncBatch({
     ...batch,
     operations: [{ ...batch.operations[0], originSequence: 2 }],
@@ -166,4 +183,23 @@ test('sync acknowledgements are scoped to the batch and expected device identiti
     targetDeviceId: 'laptop-ack',
   }), /بسته تأیید دریافت/);
   assert.throws(() => createSyncAcknowledgement(batch, 'laptop-ack', ['not-in-batch']), /خارج از بسته/);
+});
+
+
+test('settings packets do not advance the accounting-operation causal frontier', () => {
+  const batch = buildSyncBatch({
+    workspaceId: 'workspace-settings-frontier', sourceDeviceId: 'source-settings-frontier',
+    targetDeviceId: 'target-settings-frontier', operationOrder: ['invoice-frontier-op'],
+    outbox: [{
+      operationId: 'settings-frontier-op', entityType: 'settings', entityId: 'workspace.settings',
+      operation: 'update', payload: { unsupported: true }, status: 'pending',
+      createdAt: '2026-12-17T00:00:00.000Z', updatedAt: '2026-12-17T00:00:00.000Z', retryCount: 0,
+    }, {
+      operationId: 'invoice-frontier-op', entityType: 'invoice', entityId: 'frontier-invoice',
+      operation: 'create', payload: { id: 'frontier-invoice' }, status: 'pending',
+      createdAt: '2026-12-17T00:00:01.000Z', updatedAt: '2026-12-17T00:00:01.000Z', retryCount: 0,
+    }],
+  });
+  assert.equal(batch.operations[0].originSequence, undefined);
+  assert.equal(batch.operations[1].originSequence, 1);
 });
