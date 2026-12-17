@@ -1,7 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  REPORTS_12MONTH_ANALYTICS,
-  REPORT_DATASETS,
   buildClosingJournalEntry,
   computeAgingBreakdown,
   computeCostCenterSummary,
@@ -9,6 +7,7 @@ import {
   formatRial,
   toPersianDigits,
 } from '../data/accountingData';
+import { computeFinancialReportMetrics, computeMonthlyFinancialTrend, computeLedgerReport } from '../data/financialReports';
 import { AccountInspectPayload, InvoiceItem, JournalEntry } from '../types';
 
 interface ReportsWorkspaceProps {
@@ -41,27 +40,45 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const [selectedAgingIdx, setSelectedAgingIdx] = useState<number>(0);
   const [closingModalOpen, setClosingModalOpen] = useState<boolean>(false);
 
-  const activeDataset = REPORT_DATASETS[reportTab];
+  const financialMetrics = useMemo(() => computeFinancialReportMetrics(journals), [journals]);
+  const ledgerReport = useMemo(() => computeLedgerReport(journals, reportTab), [journals, reportTab]);
+  const activeDataset = useMemo(() => ({
+    rows: ledgerReport.rows.map((row) => [
+      row.code, row.title, formatRial(row.debit), formatRial(row.credit),
+      `${formatRial(Math.abs(row.balance))} ${row.balance >= 0 ? 'بد' : 'بس'}`, row.tone,
+    ] as [string, string, string, string, string, 'positive' | 'neutral' | 'primary']),
+    totalLabel: reportTab === 'trial' ? 'جمع گردش اسناد قطعی' : reportTab === 'pnl' ? 'خلاصه عملکرد ثبت‌شده' : 'جمع مانده حساب‌های ترازنامه‌ای',
+    totalDr: formatRial(ledgerReport.totalDebit),
+    totalCr: formatRial(ledgerReport.totalCredit),
+    badge: ledgerReport.rows.length === 0 ? 'بدون داده' : reportTab === 'pnl'
+      ? `سود خالص ${formatMillionsLtr(financialMetrics.netProfit)}`
+      : ledgerReport.isBalanced ? 'متوازن' : 'نیازمند بررسی',
+  }), [ledgerReport, reportTab, financialMetrics.netProfit]);
   const costCenters = useMemo(() => computeCostCenterSummary(journals), [journals]);
   const closingPreview = useMemo(() => buildClosingJournalEntry(fiscalYear), [fiscalYear]);
   const agingSummary = useMemo(() => computeAgingBreakdown(invoices), [invoices]);
 
+  const allTrendPoints = useMemo(() => computeMonthlyFinancialTrend(journals), [journals]);
   const trendPoints = useMemo(
-    () => (trendSpan === '6m' ? REPORTS_12MONTH_ANALYTICS.slice(3, 9) : REPORTS_12MONTH_ANALYTICS),
-    [trendSpan]
+    () => allTrendPoints.slice(trendSpan === '6m' ? -6 : -12),
+    [allTrendPoints, trendSpan],
   );
-  const safeMonthIdx = Math.min(selectedMonthIdx, trendPoints.length - 1);
-  const activeTrendPoint = trendPoints[safeMonthIdx] ?? trendPoints[0];
+  const safeMonthIdx = Math.min(selectedMonthIdx, Math.max(0, trendPoints.length - 1));
+  const activeTrendPoint = trendPoints[safeMonthIdx] ?? {
+    year: fiscalYear, month: '—', short: '—', revenueM: 0, expenseM: 0, netM: 0,
+    info: 'برای این دوره سند قطعی درآمد یا هزینه ثبت نشده است.',
+  };
+  const trendScaleMax = Math.max(1, ...trendPoints.flatMap((point) => [point.revenueM, point.expenseM]));
 
   const netLinePath = useMemo(() => {
-    const maxNet = 100;
+    const maxNet = Math.max(1, ...trendPoints.map((point) => Math.abs(point.netM)));
     const width = 280;
     const height = 44;
     const step = trendPoints.length > 1 ? width / (trendPoints.length - 1) : width;
     return trendPoints
       .map((pt, i) => {
         const x = Math.round(i * step);
-        const y = Math.round(height - (pt.netM / maxNet) * (height - 8) - 4);
+        const y = Math.round(height - ((pt.netM + maxNet) / (2 * maxNet)) * (height - 8) - 4);
         return `${i === 0 ? 'M' : 'L'}${x} ${y}`;
       })
       .join(' ');
@@ -78,7 +95,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `billion-hesab-${reportTab}-1404.csv`;
+    link.download = `hesab-${reportTab}-${fiscalYear}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
