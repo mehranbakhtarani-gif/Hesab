@@ -15,6 +15,7 @@ import type { SyncConflictChoice } from '../data/syncConflict';
 import type { UserRoleId } from '../types';
 import { MeshPeerTransport } from '../data/meshPeerTransport';
 import { MeshSyncBridge } from '../data/meshSyncBridge';
+import { getOrCreateMeshSigningIdentity } from '../data/meshDeviceIdentity';
 
 interface SyncWorkspaceProps {
   currentRole: UserRoleId;
@@ -51,6 +52,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
   const [peerTwoUrl, setPeerTwoUrl] = useState('');
   const [peerTwoToken, setPeerTwoToken] = useState('');
   const [meshActive, setMeshActive] = useState(false);
+  const [meshPublicKey, setMeshPublicKey] = useState('');
 
   const refresh = useCallback(async () => {
     const [nextInbox, nextOutbox, nextIdentity] = await Promise.all([
@@ -163,12 +165,14 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
     }
     setBusy(true);
     try {
+      const signingIdentity = await getOrCreateMeshSigningIdentity(identity.deviceId);
+      setMeshPublicKey(signingIdentity.publicKeySpki);
       const transport = new MeshPeerTransport(identity.deviceId,
         { baseUrl: localMeshUrl.trim(), token: localMeshToken },
         {
           [peerOneId.trim()]: { baseUrl: peerOneUrl.trim(), token: peerOneToken },
           [peerTwoId.trim()]: { baseUrl: peerTwoUrl.trim(), token: peerTwoToken },
-        });
+        }, fetch, signingIdentity.signRequest);
       meshBridgeRef.current = new MeshSyncBridge(transport, passphrase, identity.deviceId);
       setMeshActive(true);
       setPassphrase('');
@@ -295,6 +299,11 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
           <h2 className="font-semibold text-on-surface">شبکه مستقیم سه‌دستگاهی (سه سرور مستقل)</h2>
           <p className="mt-1 text-xs leading-5 text-on-surface-variant">توکن محلی فقط برای صندوق همین دستگاه است؛ توکن هر همتا باید در MESH_PEER_TOKENS سرور مقصد، مقابل شناسه همین دستگاه ثبت شده باشد. اطلاعات توکن فقط در حافظه همین صفحه نگهداری می‌شود و در تنظیمات ذخیره نمی‌شود. ارتباط نیازمند HTTPS و دسترسی شبکه‌ای مستقیم است. هنگام باز بودن و فعال بودن این صفحه، هر ۳۰ ثانیه یک دور همگام‌سازی اجرا می‌شود؛ مرورگر ممکن است در پس‌زمینه یا پس از قفل گوشی آن را متوقف کند.</p>
         </div>
+        {meshPublicKey && <div className="space-y-2 rounded-xl border border-outline-variant p-3">
+          <div className="text-sm font-semibold">کلید عمومی امضای این دستگاه (Ed25519)</div>
+          <div className="break-all rounded-lg bg-surface-container p-2 font-mono text-[10px]" dir="ltr">{meshPublicKey}</div>
+          <p className="text-xs text-on-surface-variant">این کلید عمومی را در MESH_PEER_PUBLIC_KEYS سرورهای مقصد، مقابل شناسه دستگاه فعلی ثبت کنید. کلید خصوصی فقط به‌صورت CryptoKey غیرقابل‌استخراج در IndexedDB همین دستگاه نگهداری می‌شود.</p>
+        </div>}
         <div className="grid gap-3 md:grid-cols-3">
           <div className="space-y-2 rounded-xl bg-surface-container-low p-3">
             <div className="text-sm font-semibold">این دستگاه</div>
