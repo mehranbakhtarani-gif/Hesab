@@ -7,7 +7,7 @@ function response(value: unknown) { return new Response(JSON.stringify(value), {
 
 test('routes outbound messages to the recipient node and keeps inbox local', async () => {
   const requests: Array<{url:string;init?:RequestInit}> = [];
-  const fetcher = (async (input: RequestInfo | URL) => {
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input); requests.push({url,init});
     if (url.includes('/inbox?')) return response({messages:[{id:'m1',to:'device-A',ciphertext:'opaque'}]});
     return response({ok:true});
