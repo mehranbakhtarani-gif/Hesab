@@ -24,6 +24,9 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
     initialCategory
   );
   const [reorderCoverage, setReorderCoverage] = useState<ReorderCoverage>('2x');
+  const [reorderPointInput, setReorderPointInput] = useState('100');
+  const reorderPoint = Number(reorderPointInput);
+  const validReorderPoint = Number.isSafeInteger(reorderPoint) && reorderPoint > 0;
 
   useEffect(() => {
     setCategoryFilter(initialCategory);
@@ -44,8 +47,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [newZone, setNewZone] = useState('سالن A · قفسه ۵');
 
   const reorderSuggestions = useMemo(
-    () => buildInventoryReorderSuggestions(batches, reorderCoverage),
-    [batches, reorderCoverage],
+    () => validReorderPoint ? buildInventoryReorderSuggestions(batches, reorderCoverage, reorderPoint) : [],
+    [batches, reorderCoverage, reorderPoint, validReorderPoint],
   );
 
   const visibleBatches = useMemo(
@@ -283,6 +286,19 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               </p>
             </div>
             <label className="flex items-center gap-gutter-xs font-label text-label-sm text-on-surface">
+              نقطه سفارش پایه
+              <input
+                type="number"
+                min="1"
+                step="1"
+                inputMode="numeric"
+                value={reorderPointInput}
+                onChange={(event) => setReorderPointInput(event.target.value)}
+                aria-label="نقطه سفارش پایه به واحد کالا"
+                className="w-24 rounded-md border border-outline-variant bg-surface-container-lowest px-gutter-sm py-1 text-on-surface"
+              />
+            </label>
+            <label className="flex items-center gap-gutter-xs font-label text-label-sm text-on-surface">
               پوشش هدف
               <select
                 value={reorderCoverage}
@@ -297,9 +313,11 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
           </header>
           <div className="flex flex-wrap items-center gap-gutter-md">
             <span className="font-label text-label-sm text-on-surface">اقلام نیازمند تأمین: {toPersianDigits(reorderSuggestions.length)}</span>
-            <span className="font-label text-label-sm text-on-surface-variant">مبنای محاسبه: نقطه سفارش فعلی Hesab، معادل ۱۰۰ واحد</span>
+            <span className="font-label text-label-sm text-on-surface-variant">مبنای محاسبه: {validReorderPoint ? toPersianDigits(reorderPoint) : '—'} واحد × ضریب پوشش</span>
           </div>
-          {reorderSuggestions.length === 0 ? (
+          {!validReorderPoint ? (
+            <p role="alert" className="font-body text-body-sm text-error">نقطه سفارش باید عدد صحیح مثبت باشد.</p>
+          ) : reorderSuggestions.length === 0 ? (
             <p className="font-body text-body-sm text-on-surface-variant">با سیاست پوشش انتخاب‌شده، قلمی نیازمند سفارش مجدد نیست.</p>
           ) : (
             <div className="overflow-x-auto rounded-md border border-outline-variant">
