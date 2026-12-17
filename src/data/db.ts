@@ -41,6 +41,21 @@ export interface HesabOutboxRecord {
   lastError?: string;
 }
 
+export interface SyncInboxRecord {
+  operationId: string;
+  workspaceId: string;
+  sourceDeviceId: string;
+  entityType: HesabOutboxRecord['entityType'];
+  entityId: string;
+  operation: HesabOutboxRecord['operation'];
+  payload: unknown;
+  createdAt: string;
+  receivedAt: string;
+  status: 'ready' | 'conflict' | 'applied' | 'rejected';
+  conflictKind?: string;
+  conflictReason?: string;
+}
+
 export interface SyncTombstoneRecord {
   id: string;
   entityType: HesabOutboxRecord['entityType'];
