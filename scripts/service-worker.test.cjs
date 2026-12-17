@@ -83,7 +83,20 @@ test('service worker serves the cached application shell when navigation is offl
   };
   const offlineHarness = createServiceWorkerHarness(async () => { throw new Error('offline'); });
   const offlineCache = await offlineHarness.caches.open('hesab-shell-v2');
-  await offlineCache.put('/index.html', new Response('<main>Offline Hesab</main>'));
+  await offlineCache.put('https://hesab.test/index.html', new Response('<main>Offline Hesab</main>'));
   offlineHarness.listeners.get('fetch')(event);
   assert.equal(await (await event.response).text(), '<main>Offline Hesab</main>');
+});
+
+
+test('service worker returns a readable offline shell when the app cache is empty', async () => {
+  const offlineHarness = createServiceWorkerHarness(async () => { throw new Error('offline'); });
+  const event = {
+    request: { method: 'GET', url: 'https://hesab.test/reports/monthly', mode: 'navigate' },
+    respondWith(promise) { this.response = promise; },
+  };
+  offlineHarness.listeners.get('fetch')(event);
+  const response = await event.response;
+  assert.equal(response.status, 503);
+  assert.match(await response.text(), /حساب در حالت آفلاین/);
 });
