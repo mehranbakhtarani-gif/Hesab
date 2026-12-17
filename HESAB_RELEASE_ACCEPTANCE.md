@@ -131,3 +131,17 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [x] CI run 50107032114 passed (TypeScript, repository/domain tests, production build and PWA artifacts).
 - [ ] Verify supplier invoice and payment metadata replication on two physical devices with out-of-order delivery.
 - [ ] Verify protocol-v3 peers are rejected at handshake and protocol-v4 peers connect successfully.
+
+
+## 2026-12-17 — purchase order P2P sync acceptance (protocol v5)
+- [x] Purchase-order draft, approval, ordered and receipt transitions emit durable outbox events.
+- [x] Receipt lines carry exact FIFO batch IDs; receiver waits for matching FIFO layers before applying receipt metadata.
+- [x] Inbound order validator checks status, approval/supplier metadata, quantities, costs and receipt provenance.
+- [x] Received quantities and order lifecycle state cannot regress through sync.
+- [x] Supplier invoice sync validates purchase-order identity, received quantity and FIFO cost basis.
+- [x] Warehouse role can apply purchase-order metadata; manager is required for conflicting financial replacement.
+- [x] Protocol-v5 handshake advertises and requires `purchase-order-v1`.
+- [x] CI run 50108405656 passed (TypeScript, repository/domain tests, production build and PWA artifacts).
+- [ ] Verify purchase-order approval and partial/final receipt on two physical devices.
+- [ ] Verify out-of-order delivery where purchase-order receipt metadata arrives before FIFO batches.
+- [ ] Verify supplier invoice and payment metadata apply only after their purchase-order/FIFO/AP prerequisites.
