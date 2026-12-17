@@ -31,6 +31,7 @@ import {
   readSyncOutboxSummary,
   receiveSyncBatch,
   listSyncInboxRecords,
+  resolveSyncInboxOperation,
 } from './workspaceRepository';
 import type { JournalEntry } from '../types';
 import { reconcileFixedAssetDepreciation } from './fixedAssetDepreciationReconciliation';
@@ -721,6 +722,63 @@ test('incoming sync batches are validated, staged and deduplicated without auto-
     assert.equal(inbox.find((item) => item.operationId === 'remote-invoice-conflict-001')?.status, 'conflict');
     assert.equal(inbox.find((item) => item.operationId === 'remote-invoice-new-001')?.status, 'ready');
     assert.equal(await db.invoices.get('INBOX-NEW-INVOICE-001'), undefined);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+
+test('sync inbox applies new records and requires explicit choice for financial conflicts', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const localInvoice = {
+      id: 'INBOX-RESOLVE-INVOICE-001',
+      counterparty: 'طرف حساب تعارض',
+      docNumber: 'INBOX-RESOLVE-001',
+      dueDate: '۱۴۰۵/۱۰/۰۱',
+      amount: 100000,
+      type: 'ar' as const,
+      status: 'current' as const,
+      statusLabel: 'جاری',
+    };
+    await createInvoiceAtomically(localInvoice, 'accountant');
+
+    const makeBatch = (operationId: string, amount: number) => buildSyncBatch({
+      workspaceId: identity.workspaceId,
+      sourceDeviceId: 'remote-resolver-device',
+      targetDeviceId: identity.deviceId,
+      outbox: [{
+        operationId,
+        entityType: 'invoice',
+        entityId: localInvoice.id,
+        operation: 'update',
+        payload: { ...localInvoice, amount },
+        status: 'pending',
+        createdAt: '2026-12-17T00:02:00.000Z',
+        updatedAt: '2026-12-17T00:02:00.000Z',
+        retryCount: 0,
+      }],
+    });
+    await receiveSyncBatch(makeBatch('resolve-conflict-keep-local', 120000));
+    await assert.rejects(
+      resolveSyncInboxOperation('resolve-conflict-keep-local', 'manager'),
+      /انتخاب نسخه محلی یا نسخه دستگاه مقابل/,
+    );
+    const kept = await resolveSyncInboxOperation('resolve-conflict-keep-local', 'manager', 'keep_local');
+    assert.equal(kept.keptLocal, true);
+    assert.equal((await db.invoices.get(localInvoice.id))?.amount, 100000);
+
+    await receiveSyncBatch(makeBatch('resolve-conflict-accept-remote', 130000));
+    const accepted = await resolveSyncInboxOperation('resolve-conflict-accept-remote', 'manager', 'accept_remote');
+    assert.equal(accepted.keptLocal, false);
+    assert.equal((await db.invoices.get(localInvoice.id))?.amount, 130000);
+    assert.equal((await listSyncInboxRecords()).filter((item) => item.status === 'applied').length, 2);
+    assert.equal(await db.outbox.where('operationId').equals('resolve-conflict-accept-remote').count(), 0);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
