@@ -800,20 +800,6 @@ export const REPORTS_6MONTH_ANALYTICS = [
   { month: 'آذر', revH: 'h-28', expH: 'h-16', info: 'آذر: درآمد ۱۷۸M · هزینه ۱۰۱.۵M · سود +۷۶.۵M' },
 ];
 
-export const REPORTS_12MONTH_ANALYTICS: MonthlyAnalyticsPoint[] = [
-  { month: 'فروردین', short: 'فرو', revenueM: 96, expenseM: 64, netM: 32, revH: 'h-12', expH: 'h-8', info: 'فروردین: درآمد ۹۶M · هزینه ۶۴M · سود +۳۲M' },
-  { month: 'اردیبهشت', short: 'ارد', revenueM: 112, expenseM: 71, netM: 41, revH: 'h-14', expH: 'h-9', info: 'اردیبهشت: درآمد ۱۱۲M · هزینه ۷۱M · سود +۴۱M' },
-  { month: 'خرداد', short: 'خرد', revenueM: 118, expenseM: 76, netM: 42, revH: 'h-15', expH: 'h-10', info: 'خرداد: درآمد ۱۱۸M · هزینه ۷۶M · سود +۴۲M' },
-  { month: 'تیر', short: 'تیر', revenueM: 124, expenseM: 78, netM: 46, revH: 'h-16', expH: 'h-10', info: 'تیر: درآمد ۱۲۴M · هزینه ۷۸M · سود +۴۶M' },
-  { month: 'مرداد', short: 'مرد', revenueM: 148, expenseM: 90, netM: 58, revH: 'h-20', expH: 'h-12', info: 'مرداد: درآمد ۱۴۸M · هزینه ۹۰M · سود +۵۸M' },
-  { month: 'شهریور', short: 'شهر', revenueM: 172, expenseM: 104, netM: 68, revH: 'h-24', expH: 'h-14', info: 'شهریور: درآمد ۱۷۲M · هزینه ۱۰۴M · سود +۶۸M' },
-  { month: 'مهر', short: 'مهر', revenueM: 152, expenseM: 102, netM: 50, revH: 'h-20', expH: 'h-14', info: 'مهر: درآمد ۱۵۲M · هزینه ۱۰۲M · سود +۵۰M' },
-  { month: 'آبان', short: 'آبان', revenueM: 168, expenseM: 111, netM: 57, revH: 'h-24', expH: 'h-16', info: 'آبان: درآمد ۱۶۸M · هزینه ۱۱۱M · سود +۵۷M' },
-  { month: 'آذر', short: 'آذر', revenueM: 178, expenseM: 101.5, netM: 76.5, revH: 'h-28', expH: 'h-16', info: 'آذر: درآمد ۱۷۸M · هزینه ۱۰۱.۵M · سود +۷۶.۵M' },
-  { month: 'دی (پیش‌بینی)', short: 'دی', revenueM: 184, expenseM: 105, netM: 79, revH: 'h-28', expH: 'h-16', info: 'دی (پیش‌بینی): درآمد ۱۸۴M · هزینه ۱۰۵M · سود +۷۹M' },
-  { month: 'بهمن (پیش‌بینی)', short: 'بهم', revenueM: 192, expenseM: 108, netM: 84, revH: 'h-28', expH: 'h-16', info: 'بهمن (پیش‌بینی): درآمد ۱۹۲M · هزینه ۱۰۸M · سود +۸۴M' },
-  { month: 'اسفند (پیش‌بینی)', short: 'اسف', revenueM: 210, expenseM: 118, netM: 92, revH: 'h-32', expH: 'h-20', info: 'اسفند (پیش‌بینی): درآمد ۲۱۰M · هزینه ۱۱۸M · سود +۹۲M' },
-];
 
 export function matchesSearchQuery(text: string, query: string): boolean {
   const normalizedQuery = toAsciiDigits(query).trim().toLowerCase();
