@@ -151,25 +151,25 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               <div className="rounded-md bg-surface-container-lowest/85 border border-outline-variant p-gutter-sm flex flex-col gap-0.5 glass-bento-inner">
                 <span className="font-label text-label-sm text-on-surface">درآمد عملیاتی</span>
                 <span className="font-title text-title-md text-positive-text tabular-nums" dir="ltr">
-                  942.0M
+                  {financialMetrics.revenue > 0 ? formatMillionsLtr(financialMetrics.revenue) : '—'}
                 </span>
               </div>
               <div className="rounded-md bg-surface-container-lowest/85 border border-outline-variant p-gutter-sm flex flex-col gap-0.5 glass-bento-inner">
                 <span className="font-label text-label-sm text-on-surface">سود خالص</span>
                 <span className="font-title text-title-md text-tertiary tabular-nums" dir="ltr">
-                  355.5M
+                  {financialMetrics.revenue > 0 ? formatMillionsLtr(financialMetrics.netProfit) : '—'}
                 </span>
               </div>
               <div className="rounded-md bg-surface-container-lowest/85 border border-outline-variant p-gutter-sm flex flex-col gap-0.5 glass-bento-inner">
                 <span className="font-label text-label-sm text-on-surface">جمع دارایی‌ها</span>
                 <span className="font-title text-title-md text-on-surface tabular-nums" dir="ltr">
-                  3,707.1M
+                  {financialMetrics.totalAssets > 0 ? formatMillionsLtr(financialMetrics.totalAssets) : '—'}
                 </span>
               </div>
               <div className="rounded-md bg-surface-container-lowest/85 border border-outline-variant p-gutter-sm flex flex-col gap-0.5 glass-bento-inner">
                 <span className="font-label text-label-sm text-on-surface">نسبت جاری</span>
                 <span className="font-title text-title-md text-primary tabular-nums" dir="ltr">
-                  2.45x
+                  {financialMetrics.currentRatio === null ? '—' : `${financialMetrics.currentRatio.toFixed(2)}x`}
                 </span>
               </div>
             </div>
@@ -181,28 +181,28 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           <article className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md shadow-sm flex flex-col gap-1 glass-bento">
             <span className="font-label text-label-sm text-on-surface">درآمد عملیاتی دوره</span>
             <span className="font-headline text-headline-lg text-positive-text tabular-nums" dir="ltr">
-              942.0M
+              {financialMetrics.revenue > 0 ? formatMillionsLtr(financialMetrics.revenue) : '—'}
             </span>
-            <span className="font-label text-label-sm text-on-surface">رشد +۱۸.۴٪ نسبت به پارسال</span>
+            <span className="font-label text-label-sm text-on-surface">بر اساس اسناد قطعی ثبت‌شده</span>
           </article>
           <article className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md shadow-sm flex flex-col gap-1 glass-bento">
             <span className="font-label text-label-sm text-on-surface">سود خالص عملیاتی</span>
             <span className="font-headline text-headline-lg text-tertiary tabular-nums" dir="ltr">
-              355.5M
+              {financialMetrics.revenue > 0 ? formatMillionsLtr(financialMetrics.netProfit) : '—'}
             </span>
-            <span className="font-label text-label-sm text-on-surface">حاشیه سود: ۳۷.۷٪</span>
+            <span className="font-label text-label-sm text-on-surface">حاشیه سود: {financialMetrics.revenue > 0 ? `${(financialMetrics.netProfit / financialMetrics.revenue * 100).toFixed(1)}٪` : '—'}</span>
           </article>
           <article className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md shadow-sm flex flex-col gap-1 glass-bento">
             <span className="font-label text-label-sm text-on-surface">جمع دارایی‌های جاری و ثابت</span>
             <span className="font-headline text-headline-lg text-on-surface tabular-nums" dir="ltr">
-              3,707.1M
+              {financialMetrics.totalAssets > 0 ? formatMillionsLtr(financialMetrics.totalAssets) : '—'}
             </span>
-            <span className="font-label text-label-sm text-on-surface">ترازنامه متوازن</span>
+            <span className="font-label text-label-sm text-on-surface">{financialMetrics.isTrialBalanced ? 'تراز اسناد متوازن' : 'اختلاف در گردش اسناد'}</span>
           </article>
           <article className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md shadow-sm flex flex-col gap-1 glass-bento">
             <span className="font-label text-label-sm text-on-surface">نسبت جاری نقدینگی</span>
             <span className="font-headline text-headline-lg text-primary tabular-nums" dir="ltr">
-              2.45x
+              {financialMetrics.currentRatio === null ? '—' : `${financialMetrics.currentRatio.toFixed(2)}x`}
             </span>
             <span className="font-label text-label-sm text-positive-text">وضعیت نقدینگی مطلوب</span>
           </article>
@@ -551,9 +551,9 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 {/* Net Profit SVG Trend Sparkline Overlay */}
                 <div className="rounded-md bg-surface-container-low/55 border border-outline-variant px-gutter-sm py-1.5 flex flex-col gap-1">
                   <div className="flex items-center justify-between text-label-sm">
-                    <span className="text-on-surface-variant">منحنی روند سود خالص ({trendSpan === '12m' ? 'کل سال ۱۴۰۴' : 'نیمه اول'})</span>
+                    <span className="text-on-surface-variant">روند سود خالص بر اساس اسناد قطعی ({trendSpan === '12m' ? '۱۲ ماه اخیر ثبت‌شده' : '۶ ماه اخیر ثبت‌شده'})</span>
                     <span className="text-positive-text font-title tabular-nums" dir="ltr">
-                      +{toPersianDigits(activeTrendPoint.netM)}M
+                      {activeTrendPoint.netM >= 0 ? '+' : ''}{toPersianDigits(activeTrendPoint.netM.toFixed(1))}M
                     </span>
                   </div>
                   <svg
@@ -598,8 +598,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   >
                     {trendPoints.map((item, idx) => {
                       const active = safeMonthIdx === idx;
-                      const revPct = Math.min(100, Math.max(12, Math.round((item.revenueM / 220) * 100)));
-                      const expPct = Math.min(100, Math.max(8, Math.round((item.expenseM / 220) * 100)));
+                      const revPct = Math.min(100, Math.max(8, Math.round((item.revenueM / trendScaleMax) * 100)));
+                      const expPct = Math.min(100, Math.max(8, Math.round((item.expenseM / trendScaleMax) * 100)));
                       return (
                         <button
                           key={item.month}
