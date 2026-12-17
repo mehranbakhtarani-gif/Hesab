@@ -1,5 +1,6 @@
 import { MeshHttpTransport, type MeshQueuedMessage } from './meshHttpTransport';
 import type { MeshEnvelope } from './meshHttpTransport';
+import type { MeshRequestSigner } from './meshDeviceIdentity';
 
 export type MeshNodeEndpoint = { baseUrl: string; token: string };
 
@@ -25,7 +26,7 @@ export class MeshPeerTransport {
       if (!deviceId.trim() || deviceId === localDeviceId || this.peers.has(deviceId)) {
         throw new Error('فهرست endpoint دستگاه‌های همتا معتبر نیست.');
       }
-      this.peers.set(deviceId, new MeshHttpTransport(endpoint.baseUrl, endpoint.token, fetcher, localDeviceId));
+      this.peers.set(deviceId, new MeshHttpTransport(endpoint.baseUrl, endpoint.token, fetcher, localDeviceId, signer));
     }
   }
 
