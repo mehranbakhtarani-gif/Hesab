@@ -557,7 +557,8 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
         if (JSON.stringify(previous.payload) !== JSON.stringify(packet.payload) ||
             previous.sourceDeviceId !== batch.sourceDeviceId ||
             previous.entityType !== packet.entityType || previous.entityId !== packet.entityId ||
-            previous.operation !== packet.operation) {
+            previous.operation !== packet.operation ||
+            previous.originSequence !== packet.originSequence) {
           throw new Error('شناسه عملیات دریافتی قبلاً با محتوای متفاوت ثبت شده است.');
         }
         duplicates += 1;
