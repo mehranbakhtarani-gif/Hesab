@@ -19,6 +19,7 @@ import {
   UserRoleId,
 } from '../types';
 import { IsometricWarehouseSvg } from './BackgroundScene';
+import { computeOverviewMetrics } from '../data/overviewMetrics';
 
 interface OverviewWorkspaceProps {
   journals: JournalEntry[];
@@ -61,6 +62,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   const [hoveredHotspot, setHoveredHotspot] = useState<'customs' | 'warehouse' | 'fleet' | null>(null);
 
   const invoiceCount = invoices.length;
+  const metrics = useMemo(() => computeOverviewMetrics(journals, invoices, batches), [journals, invoices, batches]);
   const roleInsights = useMemo(
     () => computeRoleOverviewInsights(currentRole, journals, invoices, batches, fiscalClosed),
     [currentRole, journals, invoices, batches, fiscalClosed]
@@ -78,16 +80,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   const activeSpark =
     CASHFLOW_SPARKLINES.find((s) => s.id === activeSparkId) ?? CASHFLOW_SPARKLINES[2];
 
-  const baseCount = 524; // 524 historical + 4 visible = 528 initial
-  const totalJournals =
-    baseCount +
-    (onlyPostedFilter
-      ? journals.filter((j) => j.status === 'posted').length
-      : journals.length);
-  const pendingDrafts = 11 + journals.filter((j) => j.status === 'draft').length;
-  const totalDebitSum =
-    1_238_610_202 +
-    journals.slice(4).reduce((sum, j) => sum + j.debit, 0);
+  const totalJournals = onlyPostedFilter ? metrics.postedJournals : metrics.totalJournals;
+  const pendingDrafts = metrics.pendingDrafts;
+  const totalDebitSum = metrics.totalDebit;
+  const totalCreditSum = metrics.totalCredit;
 
   const handleHeroCalloutMobile = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -135,7 +131,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 receipt_long
               </span>
               <span className="font-label text-label-sm text-on-surface">
-                {toPersianDigits(42)} سند روزنامه
+                {toPersianDigits(metrics.totalJournals)} سند روزنامه
               </span>
             </button>
             <button
@@ -149,7 +145,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               >
                 account_balance_wallet
               </span>
-              <span className="font-label text-label-sm text-on-surface">۷۲٪ تطبیق بانکی</span>
+              <span className="font-label text-label-sm text-on-surface">{toPersianDigits(metrics.openInvoiceCount)} فاکتور باز</span>
             </button>
           </div>
 
@@ -303,7 +299,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 </span>
                 <div className="flex items-center gap-gutter-xs">
                   <span className="font-headline text-headline-lg text-primary tabular-nums">
-                    {toPersianDigits(periodMode === 'year' ? totalJournals + 1420 : totalJournals)}
+                    {toPersianDigits(totalJournals)}
                   </span>
                   <span className="font-label text-label-sm text-on-surface-variant">سند</span>
                 </div>
@@ -315,7 +311,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 </span>
                 <div className="flex items-center gap-gutter-xs">
                   <span className="font-headline text-headline-lg text-positive-text tabular-nums">
-                    {periodMode === 'year' ? '۸۶٪' : '۷۲٪'}
+                    ثبت نشده
                   </span>
                   <span className="font-label text-label-sm text-on-surface-variant">تطبیق</span>
                 </div>
@@ -441,7 +437,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 }`}
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
-                <span className="font-label text-label-sm">متوازن</span>
+                <span className="font-label text-label-sm">{metrics.isTrialBalanced ? 'متوازن' : 'نیازمند بررسی'}</span>
               </button>
               <button
                 type="button"
@@ -757,7 +753,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                         همگام‌سازی مودیان و تراز کل
                       </h3>
                       <p className="font-label text-label-sm text-on-surface-variant">
-                        ID: 14040928-TX · تراز آزمایشی: متوازن
+                        {toPersianDigits(metrics.postedJournals)} سند قطعی · {metrics.isTrialBalanced ? 'تراز متوازن' : 'نیازمند بررسی'}
                       </p>
                     </div>
                   </div>
@@ -922,18 +918,18 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 <div className="flex items-center justify-between">
                   <dt className="font-body text-body-sm text-on-surface">اسناد روزنامه معوق</dt>
                   <dd className="font-title text-title-sm text-on-surface tabular-nums">
-                    {toPersianDigits(pendingDrafts - 4)}
+                    {toPersianDigits(pendingDrafts)}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between">
                   <dt className="font-body text-body-sm text-on-surface">فاکتورهای ثبت‌شده</dt>
                   <dd className="font-title text-title-sm text-on-surface tabular-nums">
-                    {toPersianDigits(20 + invoiceCount)}
+                    {toPersianDigits(metrics.invoiceCount)}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between">
                   <dt className="font-body text-body-sm text-on-surface">مغایرت‌های بانکی</dt>
-                  <dd className="font-title text-title-sm text-on-surface tabular-nums">۱۲</dd>
+                  <dd className="font-title text-title-sm text-on-surface tabular-nums">—</dd>
                 </div>
                 <div className="flex items-center justify-between">
                   <dt className="font-body text-body-sm text-on-surface">تراز آزمایشی</dt>
@@ -993,7 +989,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="font-body text-body-sm text-on-surface">جمع بستانکار کل (ریال)</span>
                   <span className="font-title text-title-sm text-on-surface tabular-nums">
-                    {formatRial(totalDebitSum)}
+                    {formatRial(totalCreditSum)}
                   </span>
                 </div>
               </div>
