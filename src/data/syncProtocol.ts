@@ -1,7 +1,7 @@
 import type { HesabOutboxRecord } from './db';
 
 export const HESAB_SYNC_FORMAT = 'hesab-sync-batch' as const;
-export const HESAB_SYNC_PROTOCOL_VERSION = 1;
+export const HESAB_SYNC_PROTOCOL_VERSION = 2;
 
 export interface SyncHello {
   format: 'hesab-sync-hello';
