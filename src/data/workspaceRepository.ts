@@ -252,23 +252,35 @@ export async function recordSupplierInvoicePaymentAtomically(
     const payments = Array.isArray(paymentsMeta?.value) ? paymentsMeta.value as SupplierInvoicePayment[] : [];
     const mappingMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICE_MAPPING);
     const mapping = (mappingMeta?.value as SupplierInvoiceAccountMapping | undefined) ?? DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING;
+    const priorOperation = await db.outbox.get(operationId);
+    if (priorOperation) {
+      const priorPayment = payments.find((item) => item.id === input.id);
+      if (priorOperation.entityType !== 'invoice' || priorOperation.entityId !== payableId ||
+          priorOperation.operation !== 'update' || !priorPayment ||
+          priorPayment.supplierInvoiceId !== input.supplierInvoiceId ||
+          priorPayment.amount !== input.amount || priorPayment.paymentDate !== input.paymentDate ||
+          priorPayment.bankReference !== input.bankReference) {
+        throw new Error('شناسه تکرار عملیات قبلاً برای محتوای متفاوتی استفاده شده است.');
+      }
+      const priorJournal = await db.journals.get(`AP-PAY-${priorPayment.id}`);
+      if (!priorJournal) throw new Error('عملیات قبلی ثبت شده اما سند پرداخت پیدا نشد.');
+      const currentBalance = calculateSupplierInvoiceOutstanding(supplierInvoice, payments);
+      const currentPayable = await db.invoices.get(payableId);
+      if (!currentPayable) throw new Error('حساب پرداختنی فاکتور پیدا نشد.');
+      return {
+        payment: priorPayment, payable: currentPayable, journal: priorJournal,
+        paidAmount: currentBalance.paidAmount, outstandingAmount: currentBalance.outstandingAmount,
+      };
+    }
     const createdAt = new Date().toISOString();
     const payment: SupplierInvoicePayment = { ...input, createdAt };
     const journalDraft = buildSupplierInvoicePaymentJournalDraft(supplierInvoice, payment, mapping);
-    const existingReferences = payments.some((item) => item.bankReference.trim().toLocaleLowerCase() === payment.bankReference.trim().toLocaleLowerCase());
+    const existingReferences = payments.some((item) =>
+      item.bankReference.trim().toLocaleLowerCase() === payment.bankReference.trim().toLocaleLowerCase()
+    );
     if (existingReferences) throw new Error('شماره مرجع بانکی این پرداخت قبلاً ثبت شده است.');
     const balance = calculateSupplierInvoiceOutstanding(supplierInvoice, payments);
     if (payment.amount > balance.outstandingAmount) throw new Error('مبلغ پرداخت از مانده بدهی بیشتر است.');
-    if (await assertOperationRetry(db, operationId, 'invoice', payableId, 'update', { payment, payable, journal: journalDraft })) {
-      const currentJournal = await db.journals.get(journalDraft.journalId);
-      const currentPayments = [...payments, payment];
-      const nextBalance = calculateSupplierInvoiceOutstanding(supplierInvoice, currentPayments);
-      if (currentJournal) return {
-        payment, payable, journal: currentJournal,
-        paidAmount: nextBalance.paidAmount, outstandingAmount: nextBalance.outstandingAmount,
-      };
-      throw new Error('عملیات قبلی ثبت شده اما سند پرداخت پیدا نشد.');
-    }
     if (payments.some((item) => item.id === payment.id) || await db.journals.get(journalDraft.journalId)) {
       throw new Error('شناسه پرداخت یا سند حسابداری تکراری است.');
     }
