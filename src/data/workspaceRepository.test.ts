@@ -44,6 +44,7 @@ import {
   resolveSyncInboxOperation,
   readSupplierInvoicePayments,
   readSupplierInvoices,
+  createSupplierInvoiceAtomically,
   readPurchaseOrders,
   createPurchaseOrderDraftAtomically,
   approvePurchaseOrderAtomically,
@@ -2134,6 +2135,19 @@ test('purchase order lifecycle emits durable create, approval, ordered and recei
     const outgoing = await prepareSyncBatch('purchase-order-outbox-peer', 50);
     assert.equal(outgoing.operations.filter((item) => item.entityType === 'purchase_order').length, 4);
     assert.equal(outgoing.operations.some((item) => item.entityType === 'inventory' && item.entityId === receipt.batch.id), true);
+    const mapping: SupplierInvoiceAccountMapping = {
+      inventory: { code: '1401', title: 'Inventory' },
+      accountsPayable: { code: '2101', title: 'Accounts payable' },
+      purchasePriceVariance: { code: '5101', title: 'Purchase price variance' },
+      bank: { code: '1101', title: 'Operating bank' },
+    };
+    await createSupplierInvoiceAtomically({
+      id: 'SI-OUTBOX-1', supplierInvoiceReference: 'INV-OUTBOX-1',
+      invoiceDate: '2026-12-17', dueDate: '2027-01-17',
+      supplierName: 'Supplier Outbox', purchaseOrderId: draft.id,
+      lines: [{ sku: 'SKU-OUTBOX-1', quantity: 2, unitPrice: 100 }],
+    }, mapping, 'accountant', 'supplier-invoice-outbox-op');
+    assert.equal(await db.outbox.where('entityType').equals('supplier_invoice').count(), 1);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
