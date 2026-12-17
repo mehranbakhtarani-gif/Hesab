@@ -1,4 +1,4 @@
-import type { FifoBatch } from '../types';
+import type { FifoBatch, JournalEntry } from '../types';
 import type { PurchaseOrderDraft } from './purchaseOrders';
 import type { SupplierInvoicePayment, SupplierInvoiceRecord } from './supplierInvoices';
 
@@ -19,6 +19,7 @@ export function computeOperationalOverview(
   purchaseOrders: PurchaseOrderDraft[],
   supplierInvoices: SupplierInvoiceRecord[],
   payments: SupplierInvoicePayment[],
+  journals: JournalEntry[],
 ): OperationalOverview {
   const openOrders = purchaseOrders.filter((order) =>
     order.status === 'draft' || order.status === 'approved' ||
@@ -37,9 +38,10 @@ export function computeOperationalOverview(
   const customsBatchCount = batches.filter((batch) =>
     batch.status === 'in_customs' || batch.category === 'customs'
   ).length;
+  const postedJournalIds = new Set(journals.filter((journal) => journal.status === 'posted').map((journal) => journal.id));
   const invoicePaid = new Map<string, number>();
   for (const payment of payments) {
-    if (payment.reversedAt) continue;
+    if (payment.reversedAt || !postedJournalIds.has(`AP-PAY-${payment.id}`)) continue;
     invoicePaid.set(
       payment.supplierInvoiceId,
       (invoicePaid.get(payment.supplierInvoiceId) ?? 0) + payment.amount,
