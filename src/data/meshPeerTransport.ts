@@ -30,7 +30,7 @@ export class MeshPeerTransport {
     }
     for (const [targetId, viaId] of Object.entries(relayRoutes)) {
       if (!/^[a-zA-Z0-9_-]{1,80}$/.test(targetId) || !/^[a-zA-Z0-9_-]{1,80}$/.test(viaId) ||
-          targetId === localDeviceId || viaId === localDeviceId || targetId === viaId || !this.peers.has(viaId)) {
+          targetId === localDeviceId || viaId === localDeviceId || targetId === viaId || !this.peers.has(viaId) || !this.peers.has(targetId)) {
         throw new Error('مسیر واسط باید یک دستگاه همتای مستقل و قابل دسترس باشد.');
       }
     }
