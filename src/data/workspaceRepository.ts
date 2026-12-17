@@ -526,6 +526,138 @@ function persistAuditAndOutbox(
   ]).then(() => undefined);
 }
 
+type TombstoneEntityType = 'journal' | 'invoice' | 'check' | 'inventory' | 'asset' | 'notification';
+
+async function readTombstoneEntity(db: HesabDatabase, entityType: TombstoneEntityType, entityId: string): Promise<unknown> {
+  switch (entityType) {
+    case 'journal': return db.journals.get(entityId);
+    case 'invoice': return db.invoices.get(entityId);
+    case 'check': return db.checks.get(entityId);
+    case 'inventory': return db.inventoryBatches.get(entityId);
+    case 'asset': return db.assets.get(entityId);
+    case 'notification': return db.notifications.get(entityId);
+  }
+}
+
+async function deleteTombstoneEntity(db: HesabDatabase, entityType: TombstoneEntityType, entityId: string): Promise<void> {
+  switch (entityType) {
+    case 'journal': await db.journals.delete(entityId); return;
+    case 'invoice': await db.invoices.delete(entityId); return;
+    case 'check': await db.checks.delete(entityId); return;
+    case 'inventory': await db.inventoryBatches.delete(entityId); return;
+    case 'asset': await db.assets.delete(entityId); return;
+    case 'notification': await db.notifications.delete(entityId); return;
+  }
+}
+
+async function putTombstoneEntity(db: HesabDatabase, entityType: TombstoneEntityType, entityId: string, value: unknown): Promise<void> {
+  switch (entityType) {
+    case 'journal': await db.journals.put(value as JournalEntry); return;
+    case 'invoice': await db.invoices.put(value as InvoiceItem); return;
+    case 'check': await db.checks.put(value as CheckScheduleItem); return;
+    case 'inventory': await db.inventoryBatches.put(value as FifoBatch); return;
+    case 'asset': await db.assets.put(value as FixedAsset); return;
+    case 'notification': await db.notifications.put(value as NotificationItem); return;
+  }
+}
+
+/** Deletes a local record while retaining a durable, replicable tombstone and audit/outbox event. */
+export async function deleteWorkspaceEntityAtomically(
+  entityType: TombstoneEntityType,
+  entityId: string,
+  deviceId: string,
+  actorRole: UserRoleId,
+  retryOperationId?: string,
+): Promise<SyncTombstoneRecord> {
+  if (!entityId.trim() || !deviceId.trim()) throw new Error('شناسه رکورد و دستگاه برای حذف همگام‌سازی‌شده الزامی است.');
+  const db = await openHesabDatabase();
+  const operationId = retryOperationId?.trim() || newOperationId();
+  if (operationId.length > 200) throw new Error('شناسه تکرار عملیات بیش از حد طولانی است.');
+  return db.transaction('rw', [
+    db.journals, db.invoices, db.checks, db.inventoryBatches, db.assets,
+    db.notifications, db.workspaceMeta, db.syncTombstones, db.auditEvents, db.outbox,
+  ], async () => {
+    const prior = await db.outbox.get(operationId);
+    if (prior) {
+      const payload = prior.payload as { request?: { entityType: TombstoneEntityType; entityId: string; deviceId: string }; tombstone?: SyncTombstoneRecord };
+      if (prior.entityType !== entityType || prior.entityId !== entityId || prior.operation !== 'delete' ||
+          JSON.stringify(payload.request) !== JSON.stringify({ entityType, entityId, deviceId }) || !payload.tombstone) {
+        throw new Error('شناسه تکرار عملیات قبلاً برای محتوای متفاوتی استفاده شده است.');
+      }
+      return payload.tombstone;
+    }
+    const tombstoneId = `${entityType}:${entityId}`;
+    if (await db.syncTombstones.get(tombstoneId)) throw new Error('این رکورد قبلاً حذف و برای همگام‌سازی علامت‌گذاری شده است.');
+    const current = await readTombstoneEntity(db, entityType, entityId);
+    if (!current) throw new Error('رکورد موردنظر برای حذف پیدا نشد.');
+    if (entityType === 'journal' && (current as JournalEntry).status === 'posted') {
+      throw new Error('سند قطعی حسابداری قابل حذف نیست؛ از سند اصلاحی یا برگشت استفاده کنید.');
+    }
+    if (entityType === 'invoice' && (current as InvoiceItem).status === 'settled') {
+      throw new Error('فاکتور تسویه‌شده قابل حذف نیست.');
+    }
+    if (entityType === 'asset') throw new Error('دارایی ثابت باید از مسیر واگذاری تعیین تکلیف شود، نه حذف.');
+    if (entityType === 'inventory' && (current as FifoBatch).qtyRemaining > 0) {
+      throw new Error('لایه انبار دارای موجودی قابل حذف نیست.');
+    }
+    const revisionMeta = await db.workspaceMeta.get('sync.revision');
+    const revision = Number(revisionMeta?.value ?? 0) + 1;
+    if (!Number.isSafeInteger(revision) || revision <= 0) throw new Error('شماره بازنگری همگام‌سازی معتبر نیست.');
+    const tombstone: SyncTombstoneRecord = {
+      id: tombstoneId, entityType, entityId, deletedAt: new Date().toISOString(),
+      deletedByDevice: deviceId, revision, operationId, deletedRecord: current,
+    };
+    await deleteTombstoneEntity(db, entityType, entityId);
+    await db.syncTombstones.add(tombstone);
+    await db.workspaceMeta.put({ key: 'sync.revision', value: revision, updatedAt: tombstone.deletedAt });
+    await persistAuditAndOutbox(
+      db, operationId, entityType, entityId, 'delete',
+      { request: { entityType, entityId, deviceId }, tombstone },
+      `حذف نرم و ثبت Tombstone برای ${entityType}:${entityId}`, 'system', actorRole,
+    );
+    return tombstone;
+  });
+}
+
+/** Restores a deleted local record from its tombstone; the tombstone is cleared atomically. */
+export async function restoreWorkspaceEntityFromTombstoneAtomically(
+  entityType: TombstoneEntityType,
+  entityId: string,
+  actorRole: UserRoleId,
+  retryOperationId?: string,
+): Promise<unknown> {
+  const db = await openHesabDatabase();
+  const operationId = retryOperationId?.trim() || newOperationId();
+  if (operationId.length > 200) throw new Error('شناسه تکرار عملیات بیش از حد طولانی است.');
+  return db.transaction('rw', [
+    db.journals, db.invoices, db.checks, db.inventoryBatches, db.assets,
+    db.notifications, db.syncTombstones, db.auditEvents, db.outbox,
+  ], async () => {
+    const prior = await db.outbox.get(operationId);
+    if (prior) {
+      const payload = prior.payload as { request?: { entityType: TombstoneEntityType; entityId: string }; restoredRecord?: unknown };
+      if (prior.entityType !== entityType || prior.entityId !== entityId || prior.operation !== 'update' ||
+          JSON.stringify(payload.request) !== JSON.stringify({ entityType, entityId }) || !payload.restoredRecord) {
+        throw new Error('شناسه تکرار عملیات قبلاً برای محتوای متفاوتی استفاده شده است.');
+      }
+      return payload.restoredRecord;
+    }
+    const tombstone = await db.syncTombstones.get(`${entityType}:${entityId}`);
+    if (!tombstone) throw new Error('Tombstone موردنظر پیدا نشد.');
+    if (await readTombstoneEntity(db, entityType, entityId)) throw new Error('رکورد فعال هم‌اکنون وجود دارد و قابل بازیابی مجدد نیست.');
+    const restoredRecord = tombstone.deletedRecord;
+    if (!restoredRecord || typeof restoredRecord !== 'object') throw new Error('نسخه حذف‌شده رکورد برای بازیابی در دسترس نیست.');
+    await putTombstoneEntity(db, entityType, entityId, restoredRecord);
+    await db.syncTombstones.delete(tombstone.id);
+    await persistAuditAndOutbox(
+      db, operationId, entityType, entityId, 'update',
+      { request: { entityType, entityId }, restoredRecord, clearedTombstoneId: tombstone.id },
+      `بازیابی رکورد از Tombstone: ${entityType}:${entityId}`, 'system', actorRole,
+    );
+    return restoredRecord;
+  });
+}
+
 export async function createInvoiceAtomically(
   invoice: InvoiceItem,
   actorRole: UserRoleId,
