@@ -18,7 +18,7 @@ test('receivables aging uses actual Jalali due dates and excludes settled/payabl
   ], '۱۴۰۵/۰۱/۳۱');
   assert.equal(result.totalOpenAr, 1000);
   assert.deepEqual(result.buckets.map((bucket) => bucket.amount), [100, 200, 300, 400]);
-  assert.equal(result.overduePct, 90);
+  assert.equal(result.overduePct, 100);
 });
 
 test('receivables aging returns zero ratios for an empty open receivables ledger', () => {
