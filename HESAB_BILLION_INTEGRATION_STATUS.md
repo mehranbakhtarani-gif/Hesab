@@ -26,9 +26,10 @@ The engineering implementation roadmap is now **approximately 90% complete**. Au
 - Upgraded sync protocol to v3 with per-origin operation sequence metadata and predecessor links.
 - Version-vector components now represent contiguous applied operation frontiers, not raw inbox counts. Unsupported settings packets are excluded from that accounting frontier.
 - Added validation for predecessor links, duplicate sequence assignments, and out-of-order arrival; independent records can still be applied while the advertised causal frontier remains behind until gaps are filled.
-- Changed P2P handoff bookkeeping so an operation is marked sent only after the data connection accepts the packet. Transport errors are persisted as retryable outbox failures.
-- Added PWA manifest, service worker, app-shell caching, offline navigation fallback, install prompt and online/offline banner.
-- Added PWA artifact checks to CI.
+- Fixed a fast-ACK race in P2P delivery: the peer handoff is persisted before the packet is sent, so a receiver cannot acknowledge an operation before the sender has durably recorded the send attempt. Failed transport sends remain retryable; dedicated ordering tests cover persistence failure and network failure.
+- Added PWA manifest, versioned app-shell cache, offline navigation fallback, install prompt and online/offline banner.
+- Extended service-worker caching to copied `/src/assets/` files so those images remain available after they have been fetched once.
+- Added executable service-worker tests for offline navigation fallback and local-asset cache-first behavior; CI validates the cache version, local asset route and built PWA artifacts.
 - Added encrypted backup export/import using AES-256-GCM, PBKDF2-SHA256 (210,000 iterations), authenticated metadata and SHA-256 verification. Passphrases are not persisted; an end-to-end backup/reset/restore test covers real workspace records.
 - Added storage quota, usage and browser persistence monitoring in Settings, including a user-triggered persistent-storage request.
 - Replaced hardcoded overview totals, journal trends, account activity matrix, cost-center profitability, report KPIs, trial-balance rows, monthly financial trends and receivables aging with calculations from persisted journals/invoices/inventory.
@@ -47,9 +48,9 @@ The engineering implementation roadmap is now **approximately 90% complete**. Au
 
 The branch workflow runs:
 - TypeScript validation
-- Repository/domain tests
+- Repository/domain tests, including durable P2P handoff ordering
 - Vite production build
-- PWA manifest, service-worker syntax and output-artifact checks
+- Service-worker behavior tests, syntax, PWA manifest, cache version, copied local asset route and output-artifact checks
 
 A green CI run proves these automated checks only. It does not prove browser installation, offline operation on a physical phone, P2P connectivity or production recovery.
 
@@ -58,8 +59,7 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 
 ## Next implementation order
 
-1. Reconcile dashboard and report values against persisted journals, invoices, FIFO batches and fixed assets.
-2. Add storage health/quota visibility and verify failure handling.
-3. Run browser-level PWA/offline tests on Android and desktop.
-4. Run two-device P2P tests, then three-device mesh and recovery drills.
-5. Complete end-to-end regression, deployment-origin validation and release checklist.
+1. Finish Billion operational dashboard parity and reconcile remaining metrics against persisted journals, invoices, FIFO batches and fixed assets.
+2. Run browser-level PWA installation, update and offline tests on Android and desktop, including quota/persistence behavior.
+3. Run two-device P2P tests, then three-device mesh, disconnect/retry and encrypted recovery drills.
+4. Validate the final deployment origin, complete end-to-end regression and close the release checklist.
