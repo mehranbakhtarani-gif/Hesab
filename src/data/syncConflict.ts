@@ -75,7 +75,7 @@ export function validateInboundSupplierInvoiceRecord(value: unknown): boolean {
       typeof value.supplierName !== 'string' || !value.supplierName.trim() ||
       typeof value.purchaseOrderId !== 'string' || !value.purchaseOrderId.trim() ||
       !['matched', 'price_variance'].includes(String(value.status)) ||
-      !Number.isSafeInteger(value.totalAmount) || Number(value.totalAmount) <= 0 ||
+      !Number.isSafeInteger(value.totalAmount) || Number(value.totalAmount) < 0 ||
       !Number.isSafeInteger(value.totalReceivedCostBasis) || Number(value.totalReceivedCostBasis) < 0 ||
       !Number.isSafeInteger(value.totalPriceVariance) ||
       value.totalPriceVariance !== Number(value.totalAmount) - Number(value.totalReceivedCostBasis) ||
@@ -114,7 +114,8 @@ export function validateInboundSupplierPaymentRecord(value: unknown): boolean {
   if (!isRecord(value) || !isRecord(value.payment) || !isRecord(value.supplierInvoice)) return false;
   const payment = value.payment;
   const invoice = value.supplierInvoice;
-  const validDate = (date: unknown) => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date + 'T00:00:00Z')) && new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) === date;
+  const validDate = (date: unknown) => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    Number.isFinite(Date.parse(date + 'T00:00:00Z')) && new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) === date;
   return typeof payment.id === 'string' && payment.id.trim().length > 0 &&
     typeof payment.supplierInvoiceId === 'string' && payment.supplierInvoiceId === invoice.id &&
     Number.isSafeInteger(payment.amount) && Number(payment.amount) > 0 &&
