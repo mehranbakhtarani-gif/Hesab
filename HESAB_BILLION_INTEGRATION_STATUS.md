@@ -176,4 +176,13 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - A Cloudflare Browser Run headless Chromium session loaded the deployed PWA at a 390×844 mobile viewport with JavaScript enabled. The accessibility tree contained the app root, header controls, all primary navigation tabs and the overview workspace; the earlier blank-screen failure was not reproduced.
 - That browser inspection exposed a product-identity defect: the rendered document title and header still said `بیلیون حساب`. Corrected `index.html`, `HeaderBar` and the background image's accessible description to identify the destination product as `حساب`; the manifest already used Hesab.
 - CI run [50109667777](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50109667777) passed on commit `88478e4dd7778c7091f3878fa9dd0212ab4a44e0`.
-- The corrected branding is committed, but the latest Cloudflare Pages deployment is still pending. Re-run the headless accessibility check against the completed deployment before marking this acceptance item complete.
+- The corrected UI is deployed as [deployment 7af09b95](https://7af09b95.hesab-billion-integration-preview.pages.dev). The stable project URL `https://hesab-billion-integration-preview.pages.dev` was also opened successfully in headless Chromium; the document title, image accessible name and header all identify Hesab, and the accessibility tree exposes the seven primary module tabs. Physical Android install/standalone/offline checks remain pending.
+
+
+## 2026-12-17 — post-branding browser acceptance
+- Cloudflare Browser Rendering returned HTTP 200 for the stable Pages URL at a 390×844 mobile viewport.
+- Verified document title: `حساب — سامانه جامع مالی و زنجیره تأمین`.
+- Verified header brand and background accessible image description use `حساب`, not Billion.
+- Verified primary navigation tabs: نمای کلی، اسناد، فاکتورها، انبار FIFO، خزانه‌داری، گزارش‌ها، همگام‌سازی.
+- Exact deployed build tested: [7af09b95](https://7af09b95.hesab-billion-integration-preview.pages.dev), commit `88478e4dd7778c7091f3878fa9dd0212ab4a44e0`. The stable URL also resolved to the corrected branding.
+- This is headless mobile-browser acceptance only; it does not prove PWA installation, standalone launch, offline reload, service-worker update or physical-device P2P behavior.
