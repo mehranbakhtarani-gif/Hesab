@@ -89,6 +89,7 @@ export default function App() {
   const [batches, setBatches] = useState<FifoBatch[]>(
     () => INITIAL_FIFO_BATCHES
   );
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderDraft[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>(
     () => INITIAL_NOTIFICATIONS
   );
