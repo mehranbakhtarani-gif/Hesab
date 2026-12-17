@@ -61,7 +61,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [lastDispatchSummary, setLastDispatchSummary] = useState<string | null>(null);
   const [supplierInputs, setSupplierInputs] = useState<Record<string, { name: string; reference: string; expectedDate: string }>>({});
   const [receiptInputs, setReceiptInputs] = useState<Record<string, { quantity: string; unitCost: string }>>({});
-  const [supplierInvoiceInputs, setSupplierInvoiceInputs] = useState<Record<string, { reference: string; invoiceDate: string; dueDate: string; sku: string; quantity: string; unitPrice: string; inventoryCode: string; inventoryTitle: string; apCode: string; apTitle: string; varianceCode: string; varianceTitle: string }>>({});
+  const [supplierInvoiceInputs, setSupplierInvoiceInputs] = useState<Record<string, { reference: string; invoiceDate: string; dueDate: string; sku: string; quantity: string; unitPrice: string; inventoryCode: string; inventoryTitle: string; apCode: string; apTitle: string; varianceCode: string; varianceTitle: string; bankCode: string; bankTitle: string }>>({});
 
 
 
@@ -455,6 +455,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                           quantity: '', unitPrice: '', inventoryCode: supplierInvoiceAccountMapping.inventory.code, inventoryTitle: supplierInvoiceAccountMapping.inventory.title,
                           apCode: supplierInvoiceAccountMapping.accountsPayable.code, apTitle: supplierInvoiceAccountMapping.accountsPayable.title,
                           varianceCode: supplierInvoiceAccountMapping.purchasePriceVariance.code, varianceTitle: supplierInvoiceAccountMapping.purchasePriceVariance.title,
+                          bankCode: supplierInvoiceAccountMapping.bank.code, bankTitle: supplierInvoiceAccountMapping.bank.title,
                         };
                         const update = (patch: Partial<typeof state>) => setSupplierInvoiceInputs((previous) => ({
                           ...previous, [order.id]: { ...(previous[order.id] ?? state), ...patch },
@@ -472,8 +473,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                           Number.isSafeInteger(unitPrice) && unitPrice >= 0 &&
                           state.inventoryCode.trim() && state.inventoryTitle.trim() &&
                           state.apCode.trim() && state.apTitle.trim() &&
-                          state.varianceCode.trim() && state.varianceTitle.trim() &&
-                          new Set([state.inventoryCode.trim(), state.apCode.trim(), state.varianceCode.trim()]).size === 3);
+                          state.varianceCode.trim() && state.varianceTitle.trim() && state.bankCode.trim() && state.bankTitle.trim() &&
+                          new Set([state.inventoryCode.trim(), state.apCode.trim(), state.varianceCode.trim(), state.bankCode.trim()]).size === 4);
                         return (
                           <form className="flex flex-col gap-2" onSubmit={(event) => {
                             event.preventDefault();
@@ -487,6 +488,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                               inventory: { code: state.inventoryCode.trim(), title: state.inventoryTitle.trim() },
                               accountsPayable: { code: state.apCode.trim(), title: state.apTitle.trim() },
                               purchasePriceVariance: { code: state.varianceCode.trim(), title: state.varianceTitle.trim() },
+                              bank: { code: state.bankCode.trim(), title: state.bankTitle.trim() },
                             });
                           }}>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -502,6 +504,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                               <label className="flex flex-col gap-1 text-xs text-on-surface-variant">کد حساب موجودی<input required value={state.inventoryCode} onChange={(event) => update({ inventoryCode: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /><input required aria-label="عنوان حساب موجودی" placeholder="عنوان حساب موجودی" value={state.inventoryTitle} onChange={(event) => update({ inventoryTitle: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /></label>
                               <label className="flex flex-col gap-1 text-xs text-on-surface-variant">کد حساب پرداختنی<input required value={state.apCode} onChange={(event) => update({ apCode: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /><input required aria-label="عنوان حساب پرداختنی" placeholder="عنوان حساب پرداختنی" value={state.apTitle} onChange={(event) => update({ apTitle: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /></label>
                               <label className="flex flex-col gap-1 text-xs text-on-surface-variant">کد مغایرت بهای خرید<input required value={state.varianceCode} onChange={(event) => update({ varianceCode: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /><input required aria-label="عنوان حساب مغایرت بهای خرید" placeholder="عنوان حساب مغایرت" value={state.varianceTitle} onChange={(event) => update({ varianceTitle: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /></label>
+                              <label className="flex flex-col gap-1 text-xs text-on-surface-variant">کد حساب بانک<input required value={state.bankCode} onChange={(event) => update({ bankCode: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /><input required aria-label="عنوان حساب بانک" placeholder="عنوان حساب بانک" value={state.bankTitle} onChange={(event) => update({ bankTitle: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /></label>
                             </div>
                             <button type="submit" disabled={!valid} className="self-start px-gutter-sm py-1 rounded-md bg-primary text-on-primary font-label text-label-sm disabled:opacity-40">ثبت فاکتور و ایجاد سند پیش‌نویس</button>
                             {!canCreateSupplierInvoice && <p className="text-xs text-error">نقش فعلی مجوز ثبت فاکتور ندارد.</p>}
