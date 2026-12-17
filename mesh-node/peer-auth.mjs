@@ -20,3 +20,11 @@ export function isAuthorizedPeer(deviceId, authorization, peerTokens) {
   const digest = value => createHash('sha256').update(value).digest();
   return timingSafeEqual(digest(authorization), digest('Bearer ' + token));
 }
+
+export function isAuthorizedHealthProbe(authorization, localToken, peerTokens) {
+  if (typeof authorization !== 'string') return false;
+  const digest = value => createHash('sha256').update(value).digest();
+  if (timingSafeEqual(digest(authorization), digest('Bearer ' + localToken))) return true;
+  return Object.values(peerTokens || {}).some(token =>
+    typeof token === 'string' && timingSafeEqual(digest(authorization), digest('Bearer ' + token)));
+}
