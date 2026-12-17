@@ -43,10 +43,9 @@ export function readPeerRegistry(path) {
 }
 
 /** Atomically replace one peer's token and Ed25519 key as a single durable registry transaction. */
-export function installPeerCredentials(path, deviceId, {token,publicKeySpki}) {
+export function installPeerCredentials(path, deviceId, {token,publicKeySpki,pairingInvitationId}) {
   if (!isValidDeviceId(deviceId)) throw new Error('Invalid peer device ID');
   const current = readPeerRegistry(path);
-  const pairingInvitationId = arguments[2]?.pairingInvitationId;
   const next = validateRegistry({version:1,peers:{...current.peers,[deviceId]:{token,publicKeySpki,...(pairingInvitationId ? {pairingInvitationId} : {})}}});
   persist(path,next);
   return next;
