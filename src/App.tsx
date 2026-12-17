@@ -862,6 +862,9 @@ export default function App() {
               journals={journals}
               invoices={invoices}
               batches={batches}
+              purchaseOrders={purchaseOrders}
+              supplierInvoices={supplierInvoices}
+              supplierInvoicePayments={supplierInvoicePayments}
               currentRole={currentRole}
               fiscalClosed={Boolean(settings.fiscalClosed)}
               onNavigate={(mod) => handleNavigate(mod)}
