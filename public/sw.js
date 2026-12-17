@@ -66,8 +66,8 @@ self.addEventListener('fetch', (event) => {
             await cache.put(request, copy);
           }
           return response;
-        }),
-      ),
+        });
+      }),
     );
   }
 });
