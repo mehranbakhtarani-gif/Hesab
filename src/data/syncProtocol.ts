@@ -1,0 +1,167 @@
+import type { HesabOutboxRecord } from './db';
+
+export const HESAB_SYNC_FORMAT = 'hesab-sync-batch' as const;
+export const HESAB_SYNC_PROTOCOL_VERSION = 1;
+
+export interface SyncHello {
+  format: 'hesab-sync-hello';
+  protocolVersion: number;
+  workspaceId: string;
+  deviceId: string;
+  sentAt: string;
+  vectorClock: Record<string, number>;
+  capabilities: Array<'outbox-v1' | 'tombstone-v1' | 'conflict-resolution-v1'>;
+}
+
+export interface SyncOperationPacket {
+  operationId: string;
+  originDeviceId: string;
+  entityType: HesabOutboxRecord['entityType'];
+  entityId: string;
+  operation: HesabOutboxRecord['operation'];
+  payload: unknown;
+  createdAt: string;
+}
+
+export interface SyncBatch {
+  format: typeof HESAB_SYNC_FORMAT;
+  protocolVersion: number;
+  workspaceId: string;
+  sourceDeviceId: string;
+  targetDeviceId: string;
+  createdAt: string;
+  operations: SyncOperationPacket[];
+}
+
+export type VersionVectorRelation = 'equal' | 'local_ahead' | 'remote_ahead' | 'concurrent';
+
+const ENTITY_TYPES = new Set(['journal', 'invoice', 'check', 'inventory', 'asset', 'settings', 'notification']);
+const OPERATIONS = new Set(['create', 'update', 'delete', 'post', 'reverse']);
+const MAX_BATCH_OPERATIONS = 200;
+const MAX_ID_LENGTH = 200;
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validId(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= MAX_ID_LENGTH;
+}
+
+export function compareVersionVectors(
+  local: Record<string, number>,
+  remote: Record<string, number>,
+): VersionVectorRelation {
+  const devices = new Set([...Object.keys(local), ...Object.keys(remote)]);
+  let localGreater = false;
+  let remoteGreater = false;
+  for (const device of devices) {
+    const l = local[device] ?? 0;
+    const r = remote[device] ?? 0;
+    if (!Number.isSafeInteger(l) || l < 0 || !Number.isSafeInteger(r) || r < 0) {
+      throw new Error('بردار نسخه همگام‌سازی نامعتبر است.');
+    }
+    if (l > r) localGreater = true;
+    if (r > l) remoteGreater = true;
+  }
+  if (localGreater && remoteGreater) return 'concurrent';
+  if (localGreater) return 'local_ahead';
+  if (remoteGreater) return 'remote_ahead';
+  return 'equal';
+}
+
+export function createSyncHello(params: {
+  workspaceId: string;
+  deviceId: string;
+  vectorClock: Record<string, number>;
+  sentAt?: string;
+}): SyncHello {
+  if (!validId(params.workspaceId) || !validId(params.deviceId)) {
+    throw new Error('شناسه فضای کاری و دستگاه برای شروع همگام‌سازی الزامی است.');
+  }
+  // Validate vector values before advertising them to a peer.
+  compareVersionVectors(params.vectorClock, {});
+  return {
+    format: 'hesab-sync-hello',
+    protocolVersion: HESAB_SYNC_PROTOCOL_VERSION,
+    workspaceId: params.workspaceId,
+    deviceId: params.deviceId,
+    sentAt: params.sentAt ?? new Date().toISOString(),
+    vectorClock: { ...params.vectorClock },
+    capabilities: ['outbox-v1', 'tombstone-v1', 'conflict-resolution-v1'],
+  };
+}
+
+export function validateSyncBatch(value: unknown, expected?: {
+  workspaceId?: string;
+  targetDeviceId?: string;
+}): SyncBatch {
+  if (!isObject(value) || value.format !== HESAB_SYNC_FORMAT) {
+    throw new Error('قالب بسته همگام‌سازی Hesab معتبر نیست.');
+  }
+  if (value.protocolVersion !== HESAB_SYNC_PROTOCOL_VERSION) {
+    throw new Error('نسخه پروتکل همگام‌سازی با این دستگاه سازگار نیست.');
+  }
+  if (!validId(value.workspaceId) || !validId(value.sourceDeviceId) ||
+      !validId(value.targetDeviceId) || typeof value.createdAt !== 'string' ||
+      !Number.isFinite(Date.parse(value.createdAt))) {
+    throw new Error('سربرگ بسته همگام‌سازی ناقص یا نامعتبر است.');
+  }
+  if (expected?.workspaceId && value.workspaceId !== expected.workspaceId) {
+    throw new Error('بسته متعلق به فضای کاری دیگری است.');
+  }
+  if (expected?.targetDeviceId && value.targetDeviceId !== expected.targetDeviceId) {
+    throw new Error('این بسته برای دستگاه دیگری ارسال شده است.');
+  }
+  if (!Array.isArray(value.operations) || value.operations.length > MAX_BATCH_OPERATIONS) {
+    throw new Error('تعداد عملیات بسته همگام‌سازی خارج از محدوده مجاز است.');
+  }
+  const seen = new Set<string>();
+  for (const raw of value.operations) {
+    if (!isObject(raw) || !validId(raw.operationId) || !validId(raw.originDeviceId) ||
+        !validId(raw.entityId) || !ENTITY_TYPES.has(String(raw.entityType)) ||
+        !OPERATIONS.has(String(raw.operation)) || typeof raw.createdAt !== 'string' ||
+        !Number.isFinite(Date.parse(raw.createdAt)) || !Object.prototype.hasOwnProperty.call(raw, 'payload')) {
+      throw new Error('یکی از عملیات‌های بسته همگام‌سازی ساختار معتبر ندارد.');
+    }
+    if (seen.has(raw.operationId)) throw new Error('شناسه عملیات در بسته همگام‌سازی تکراری است.');
+    seen.add(raw.operationId);
+    if (raw.originDeviceId !== value.sourceDeviceId) {
+      throw new Error('مبدأ عملیات با مبدأ بسته همگام‌سازی مطابقت ندارد.');
+    }
+  }
+  return value as unknown as SyncBatch;
+}
+
+export function buildSyncBatch(params: {
+  workspaceId: string;
+  sourceDeviceId: string;
+  targetDeviceId: string;
+  outbox: HesabOutboxRecord[];
+  createdAt?: string;
+}): SyncBatch {
+  if (!validId(params.workspaceId) || !validId(params.sourceDeviceId) || !validId(params.targetDeviceId)) {
+    throw new Error('شناسه‌های فضای کاری و دستگاه برای ساخت بسته الزامی هستند.');
+  }
+  if (params.outbox.length > MAX_BATCH_OPERATIONS) {
+    throw new Error(`هر بسته حداکثر می‌تواند ${MAX_BATCH_OPERATIONS} عملیات داشته باشد.`);
+  }
+  const operations = params.outbox.map((item) => ({
+    operationId: item.operationId,
+    originDeviceId: params.sourceDeviceId,
+    entityType: item.entityType,
+    entityId: item.entityId,
+    operation: item.operation,
+    payload: item.payload,
+    createdAt: item.createdAt,
+  }));
+  return validateSyncBatch({
+    format: HESAB_SYNC_FORMAT,
+    protocolVersion: HESAB_SYNC_PROTOCOL_VERSION,
+    workspaceId: params.workspaceId,
+    sourceDeviceId: params.sourceDeviceId,
+    targetDeviceId: params.targetDeviceId,
+    createdAt: params.createdAt ?? new Date().toISOString(),
+    operations,
+  });
+}
