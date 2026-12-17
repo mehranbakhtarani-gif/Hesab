@@ -92,6 +92,25 @@ export class MeshSyncBridge {
       throw error;
     }
   }
+  /** Runs one symmetric sync round: receive first, then fan out pending operations to every peer. */
+  async syncRound(peerDeviceIds: string[]): Promise<{ received: { applied: number; failed: number }; sent: Record<string, number>; errors: Record<string, string> }> {
+    const identity = await this.dependencies.identity();
+    if (identity.deviceId !== this.deviceId) throw new Error('شناسه دستگاه محلی با فرستنده مش مطابقت ندارد.');
+    const peers = Array.from(new Set(peerDeviceIds.map((id) => id.trim()).filter(Boolean)));
+    if (peers.length === 0 || peers.length > 20 || peers.some((id) => id.length > 80 || id === this.deviceId)) {
+      throw new Error('فهرست دستگاه‌های همتا معتبر نیست.');
+    }
+    const sent: Record<string, number> = {};
+    const errors: Record<string, string> = {};
+    let received = { applied: 0, failed: 0 };
+    try { received = await this.poll(); }
+    catch (error) { errors.inbox = error instanceof Error ? error.message : String(error); }
+    for (const peerId of peers) {
+      try { sent[peerId] = await this.sendPending(peerId, peers); }
+      catch (error) { errors[peerId] = error instanceof Error ? error.message : String(error); }
+    }
+    return { received, sent, errors };
+  }
   poll(): Promise<{ applied: number; failed: number }> {
     if (this.running) return this.pump.poll();
     this.running = true;
