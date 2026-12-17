@@ -25,7 +25,7 @@ function createServiceWorkerHarness(fetchImpl) {
             return value ? value.clone() : undefined;
           },
           async put(request, response) {
-            const key = typeof request === 'string' ? request : new URL(request.url).pathname;
+            const key = typeof request === 'string' ? new URL(request, 'https://hesab.test').pathname : new URL(request.url).pathname;
             entries.set(key, response.clone());
           },
         });
