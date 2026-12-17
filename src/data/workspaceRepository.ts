@@ -1103,11 +1103,7 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
       });
       const unsupportedSettings = packet.entityType === 'settings';
       const entityKey = `${packet.entityType}:${packet.entityId}`;
-      const entityDependencies = stagedForEntity.get(entityKey) ?? [];
-      const dependencies = Array.from(new Set([
-        ...entityDependencies,
-        ...(packet.previousOperationId ? [packet.previousOperationId] : []),
-      ]));
+      const dependencies = stagedForEntity.get(entityKey) ?? [];
       if (packet.originSequence !== undefined) {
         const sameSequence = priorInbox.map((item) => item.value as SyncInboxRecord).find((item) =>
           item.sourceDeviceId === batch.sourceDeviceId && item.originSequence === packet.originSequence &&
