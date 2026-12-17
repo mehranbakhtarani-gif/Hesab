@@ -221,7 +221,13 @@ export const DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING: SupplierInvoiceAccountMap
 export async function readSupplierInvoiceAccountMapping(): Promise<SupplierInvoiceAccountMapping> {
   const db = await openHesabDatabase();
   const record = await db.workspaceMeta.get(META_SUPPLIER_INVOICE_MAPPING);
-  return (record?.value as SupplierInvoiceAccountMapping | undefined) ?? DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING;
+  const saved = (record?.value as Partial<SupplierInvoiceAccountMapping> | undefined) ?? {};
+  return {
+    inventory: { ...DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING.inventory, ...saved.inventory },
+    accountsPayable: { ...DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING.accountsPayable, ...saved.accountsPayable },
+    purchasePriceVariance: { ...DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING.purchasePriceVariance, ...saved.purchasePriceVariance },
+    bank: { ...DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING.bank, ...saved.bank },
+  };
 }
 
 export async function readSupplierInvoicePayments(): Promise<SupplierInvoicePayment[]> {
@@ -251,7 +257,13 @@ export async function recordSupplierInvoicePaymentAtomically(
     const paymentsMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICE_PAYMENTS);
     const payments = Array.isArray(paymentsMeta?.value) ? paymentsMeta.value as SupplierInvoicePayment[] : [];
     const mappingMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICE_MAPPING);
-    const mapping = (mappingMeta?.value as SupplierInvoiceAccountMapping | undefined) ?? DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING;
+    const savedMapping = (mappingMeta?.value as Partial<SupplierInvoiceAccountMapping> | undefined) ?? {};
+    const mapping: SupplierInvoiceAccountMapping = {
+      inventory: { ...DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING.inventory, ...savedMapping.inventory },
+      accountsPayable: { ...DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING.accountsPayable, ...savedMapping.accountsPayable },
+      purchasePriceVariance: { ...DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING.purchasePriceVariance, ...savedMapping.purchasePriceVariance },
+      bank: { ...DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING.bank, ...savedMapping.bank },
+    };
     const priorOperation = await db.outbox.get(operationId);
     if (priorOperation) {
       const priorPayment = payments.find((item) => item.id === input.id);
