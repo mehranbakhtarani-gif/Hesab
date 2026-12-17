@@ -3,6 +3,7 @@ import { formatMillionsLtr, formatRial, parseNumericInput, toPersianDigits } fro
 import { CheckScheduleItem, InvoiceItem, JournalEntry } from '../types';
 import { InvoiceMaturityBucket, classifyInvoiceMaturity } from '../data/invoiceMaturity';
 import { InvoiceMaturityTimeline } from './InvoiceMaturityTimeline';
+import { ChequeCashflowCalendar } from './ChequeCashflowCalendar';
 import { calculateSupplierInvoiceOutstanding, type SupplierInvoicePayment, type SupplierInvoicePaymentInput, type SupplierInvoiceRecord } from '../data/supplierInvoices';
 
 interface InvoicesWorkspaceProps {
@@ -475,49 +476,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   ))}
                 </div>
               ) : (
-                <div className="flex flex-col gap-gutter-sm">
-                  {checks.map((chk) => (
-                    <div
-                      key={`${chk.id}-cal`}
-                      className="rounded-md bg-surface-container-lowest/85 border border-outline-variant p-gutter-sm flex flex-col gap-1.5 glass-bento-inner"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-container text-on-surface font-mono text-mono-sm">
-                          <span className="material-symbols-outlined text-label-md text-primary" aria-hidden="true">
-                            calendar_month
-                          </span>
-                          {chk.dueDateJalali ?? '۱۴۰۴/۱۰/۰۵'}
-                        </span>
-                        <span
-                          className={`inline-flex px-1.5 py-0.5 rounded-sm font-label text-label-sm ${
-                            chk.settled
-                              ? 'bg-success-container text-on-success-container'
-                              : chk.sayadStatus === 'registered'
-                              ? 'bg-tertiary-container text-on-tertiary-container'
-                              : 'bg-warning-container text-on-warning-container'
-                          }`}
-                        >
-                          {chk.settled
-                            ? 'پاس شده'
-                            : chk.sayadStatus === 'registered'
-                            ? 'ثبت‌شده در صیاد'
-                            : 'در انتظار تایید صیاد'}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="font-title text-title-sm text-on-surface">{chk.title}</span>
-                        <button
-                          type="button"
-                          onClick={() => onToggleCheck(chk.id)}
-                          className="font-title text-title-sm text-primary tabular-nums cursor-pointer hover:underline"
-                          dir="ltr"
-                        >
-                          {chk.amountLabel}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <ChequeCashflowCalendar checks={checks} onToggleCheck={onToggleCheck} />
               )}
             </article>
           </section>
