@@ -35,3 +35,20 @@ test('financial report metrics ignore drafts and report unavailable ratios when 
   assert.equal(result.currentRatio, null);
   assert.equal(result.isTrialBalanced, true);
 });
+
+
+test('monthly trend and ledger report are derived from posted journal lines', async () => {
+  const { computeMonthlyFinancialTrend, computeLedgerReport } = await import('./financialReports');
+  const monthly = computeMonthlyFinancialTrend(journals);
+  assert.equal(monthly.length, 1);
+  assert.equal(monthly[0].month, 'فروردین');
+  assert.equal(monthly[0].revenueM, 0.5);
+  assert.equal(monthly[0].expenseM, 0.3);
+  const pnl = computeLedgerReport(journals, 'pnl');
+  assert.equal(pnl.rows.length, 2);
+  assert.equal(pnl.totalDebit, 300_000);
+  assert.equal(pnl.totalCredit, 500_000);
+  const trial = computeLedgerReport(journals, 'trial');
+  assert.equal(trial.rows.length, 4);
+  assert.equal(trial.isBalanced, false);
+});
