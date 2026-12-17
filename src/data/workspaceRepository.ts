@@ -11,7 +11,7 @@ import {
   formatMillionsLtr,
 } from './accountingData';
 import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type HesabOutboxRecord, type SyncTombstoneRecord, type SyncInboxRecord, type WorkspaceMetaRecord } from './db';
-import { buildSyncBatch, validateSyncBatch, validateSyncAcknowledgement, type SyncAcknowledgement, type SyncBatch, type SyncOperationPacket } from './syncProtocol';
+import { buildSyncBatch, validateSyncBatch, validateSyncAcknowledgement, compareVersionVectors, type SyncAcknowledgement, type SyncBatch, type SyncOperationPacket } from './syncProtocol';
 import { analyzeSyncConflict, resolveSyncConflict, type SyncConflictChoice } from './syncConflict';
 import type {
   AuditLogEntry,
@@ -498,6 +498,7 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
     db.workspaceMeta, db.outbox, db.syncTombstones,
     db.journals, db.invoices, db.checks, db.inventoryBatches, db.assets, db.notifications,
   ], async () => {
+    await recordPeerObservedVector(db, batch.sourceDeviceId, batch.vectorClock);
     let accepted = 0;
     let duplicates = 0;
     let conflicts = 0;
@@ -662,6 +663,61 @@ export async function listSyncInboxRecords(): Promise<SyncInboxRecord[]> {
     .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
 }
 
+const SYNC_VECTOR_META = 'sync.vectorClock';
+
+function isVersionVector(value: unknown): value is Record<string, number> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.entries(value).every(([deviceId, counter]) =>
+    deviceId.trim().length > 0 && deviceId.length <= 200 &&
+    Number.isSafeInteger(counter) && counter >= 0
+  );
+}
+
+/** Rebuilds the applied local causal frontier from durable outbox and applied inbox records. */
+export async function getLocalSyncVectorClock(): Promise<Record<string, number>> {
+  const db = await openHesabDatabase();
+  const identity = await getOrCreateSyncIdentity();
+  const [outbox, metaRecords, stored] = await Promise.all([
+    db.outbox.toArray(),
+    db.workspaceMeta.toArray(),
+    db.workspaceMeta.get(SYNC_VECTOR_META),
+  ]);
+  const vector: Record<string, number> = {};
+  vector[identity.deviceId] = outbox.length;
+  for (const meta of metaRecords) {
+    if (!meta.key.startsWith(SYNC_INBOX_PREFIX)) continue;
+    const inbox = meta.value as SyncInboxRecord;
+    if (inbox.status !== 'applied') continue;
+    vector[inbox.sourceDeviceId] = (vector[inbox.sourceDeviceId] ?? 0) + 1;
+  }
+  if (isVersionVector(stored?.value)) {
+    for (const [deviceId, counter] of Object.entries(stored.value)) {
+      vector[deviceId] = Math.max(vector[deviceId] ?? 0, counter);
+    }
+  }
+  compareVersionVectors(vector, {});
+  return vector;
+}
+
+/** Stores the latest observed vector for a peer without claiming its staged conflicts were applied locally. */
+async function recordPeerObservedVector(
+  db: HesabDatabase,
+  peerDeviceId: string,
+  remoteVector: Record<string, number>,
+): Promise<void> {
+  const key = `sync.peerVector:${peerDeviceId}`;
+  const previous = await db.workspaceMeta.get(key);
+  const current = isVersionVector(previous?.value) ? previous.value : {};
+  const relation = compareVersionVectors(current, remoteVector);
+  const merged: Record<string, number> = {};
+  for (const deviceId of new Set([...Object.keys(current), ...Object.keys(remoteVector)])) {
+    merged[deviceId] = Math.max(current[deviceId] ?? 0, remoteVector[deviceId] ?? 0);
+  }
+  if (relation !== 'equal') {
+    await db.workspaceMeta.put({ key, value: merged, updatedAt: new Date().toISOString() });
+  }
+}
+
 export interface HesabSyncIdentity {
   workspaceId: string;
   deviceId: string;
@@ -712,6 +768,7 @@ export async function prepareSyncBatch(
   if (peers.length > 20 || peers.some((id) => id.length > 200)) throw new Error('فهرست دستگاه‌های مقصد معتبر نیست.');
   const db = await openHesabDatabase();
   const identity = await getOrCreateSyncIdentity();
+  const vectorClock = await getLocalSyncVectorClock();
   const candidates = await db.outbox.orderBy('createdAt').filter((item) =>
     (item.status === 'pending' || item.status === 'retrying') &&
     !(item.deliveredToPeers ?? []).includes(targetDeviceId)
@@ -729,6 +786,7 @@ export async function prepareSyncBatch(
     sourceDeviceId: identity.deviceId,
     targetDeviceId,
     outbox: candidates,
+    vectorClock,
   });
 }
 
