@@ -225,6 +225,7 @@ export async function updateFixedAssetAccountMappingAtomically(
   mapping: FixedAssetAccountMapping,
   actorRole: UserRoleId,
 ): Promise<FixedAssetAccountMapping> {
+  assertRoleCapability(actorRole, 'canManageAssets');
   validateFixedAssetAccountMapping(mapping);
   const db = await openHesabDatabase();
   const operationId = newOperationId();
@@ -289,16 +290,29 @@ function assertBalancedJournal(entry: JournalEntry): void {
 
 function assertRoleCapability(
   actorRole: UserRoleId,
-  capability: 'canApproveJournals' | 'canCloseFiscalYear' | 'canManageInventory',
+  capability: 'canApproveJournals' | 'canCloseFiscalYear' | 'canManageInventory' | 'canManageInvoices' | 'canManageAssets' | 'canManageChecks' | 'canManageFiscalSettings' | 'canManageBackups',
 ): void {
   if (!USER_ROLES[actorRole]?.[capability]) {
     const messages = {
       canApproveJournals: 'این نقش مجوز تأیید اسناد حسابداری را ندارد.',
       canCloseFiscalYear: 'بستن سال مالی فقط با مجوز مدیر مالی امکان‌پذیر است.',
       canManageInventory: 'این نقش مجوز عملیات انبار را ندارد.',
+      canManageInvoices: 'این نقش مجوز مدیریت فاکتورها را ندارد.',
+      canManageAssets: 'این نقش مجوز مدیریت دارایی‌های ثابت را ندارد.',
+      canManageChecks: 'این نقش مجوز تعیین‌تکلیف چک‌ها را ندارد.',
+      canManageFiscalSettings: 'تغییر تنظیمات قانونی فقط با مجوز مدیر مالی امکان‌پذیر است.',
+      canManageBackups: 'بازیابی نسخه پشتیبان فقط با مجوز مدیر مالی امکان‌پذیر است.',
     };
     throw new Error(messages[capability]);
   }
+}
+
+function assertEntityManagementCapability(entityType: TombstoneEntityType, actorRole: UserRoleId): void {
+  if (entityType === 'journal') return assertRoleCapability(actorRole, 'canApproveJournals');
+  if (entityType === 'invoice') return assertRoleCapability(actorRole, 'canManageInvoices');
+  if (entityType === 'check') return assertRoleCapability(actorRole, 'canManageChecks');
+  if (entityType === 'inventory') return assertRoleCapability(actorRole, 'canManageInventory');
+  if (entityType === 'asset') return assertRoleCapability(actorRole, 'canManageAssets');
 }
 
 function commitJournalOperation(
@@ -1193,6 +1207,7 @@ export async function deleteWorkspaceEntityAtomically(
   actorRole: UserRoleId,
   retryOperationId?: string,
 ): Promise<SyncTombstoneRecord> {
+  assertEntityManagementCapability(entityType, actorRole);
   if (!entityId.trim() || !deviceId.trim()) throw new Error('شناسه رکورد و دستگاه برای حذف همگام‌سازی‌شده الزامی است.');
   const db = await openHesabDatabase();
   const operationId = retryOperationId?.trim() || newOperationId();
@@ -1251,6 +1266,7 @@ export async function restoreWorkspaceEntityFromTombstoneAtomically(
   actorRole: UserRoleId,
   retryOperationId?: string,
 ): Promise<unknown> {
+  assertEntityManagementCapability(entityType, actorRole);
   const db = await openHesabDatabase();
   const operationId = retryOperationId?.trim() || newOperationId();
   if (operationId.length > 200) throw new Error('شناسه تکرار عملیات بیش از حد طولانی است.');
@@ -1288,6 +1304,7 @@ export async function createInvoiceAtomically(
   actorRole: UserRoleId,
   retryOperationId?: string,
 ): Promise<InvoiceItem> {
+  assertRoleCapability(actorRole, 'canManageInvoices');
   if (!Number.isFinite(invoice.amount) || invoice.amount <= 0) {
     throw new Error('مبلغ فاکتور باید عددی معتبر و بزرگ‌تر از صفر باشد.');
   }
@@ -1319,6 +1336,7 @@ export async function settleInvoiceAtomically(
   label = 'تسویه شده',
   retryOperationId?: string,
 ): Promise<InvoiceItem> {
+  assertRoleCapability(actorRole, 'canManageInvoices');
   const db = await openHesabDatabase();
   const operationId = retryOperationId?.trim() || newOperationId();
   if (operationId.length > 200) throw new Error('شناسه تکرار عملیات بیش از حد طولانی است.');
@@ -1343,6 +1361,7 @@ export async function settleInvoicesAtomically(
   label = 'تسویه بانکی (CSV)',
   retryOperationId?: string,
 ): Promise<InvoiceItem[]> {
+  assertRoleCapability(actorRole, 'canManageInvoices');
   const uniqueIds = [...new Set(ids)];
   if (uniqueIds.length === 0) return [];
   const db = await openHesabDatabase();
@@ -1513,6 +1532,7 @@ export async function toggleCheckAtomically(
   id: string,
   actorRole: UserRoleId,
 ): Promise<CheckScheduleItem> {
+  assertRoleCapability(actorRole, 'canManageChecks');
   const db = await openHesabDatabase();
   const operationId = newOperationId();
   return db.transaction('rw', [db.checks, db.auditEvents, db.outbox], async () => {
@@ -1563,6 +1583,7 @@ export async function acquireFixedAssetAtomically(
   actorRole: UserRoleId,
   retryOperationId?: string,
 ): Promise<{ asset: FixedAsset; journal: JournalEntry }> {
+  assertRoleCapability(actorRole, 'canManageAssets');
   const { asset, date, creditAccountCode, creditAccountTitle } = input;
   if (!asset.id.trim() || !asset.tag.trim() || !asset.name.trim()) {
     throw new Error('شناسه، پلاک و شرح دارایی الزامی است.');
@@ -1643,6 +1664,7 @@ export async function disposeFixedAssetAtomically(
   actorRole: UserRoleId,
   retryOperationId?: string,
 ): Promise<{ asset: FixedAsset; journal: JournalEntry; gainOrLoss: number }> {
+  assertRoleCapability(actorRole, 'canManageAssets');
   if (!Number.isSafeInteger(input.proceeds) || input.proceeds < 0) {
     throw new Error('مبلغ عواید واگذاری باید عدد صحیح و نامنفی باشد.');
   }
@@ -1734,6 +1756,7 @@ export async function updateAssetDepreciationTermsAtomically(
   input: FixedAssetDepreciationTermsInput,
   actorRole: UserRoleId,
 ): Promise<FixedAsset> {
+  assertRoleCapability(actorRole, 'canManageAssets');
   const acquisitionPeriod = normalizeJalaliPeriod(input.acquisitionDate);
   if (!Number.isInteger(input.usefulLifeMonths) || input.usefulLifeMonths < 1 || input.usefulLifeMonths > 1200) {
     throw new Error('عمر مفید باید بین ۱ تا ۱۲۰۰ ماه باشد.');
@@ -1813,6 +1836,7 @@ export async function postAssetDepreciationPeriodAtomically(
   actorRole: UserRoleId,
   retryOperationId?: string,
 ): Promise<{ journal: JournalEntry; assets: FixedAsset[]; skippedAssetIds: string[] }> {
+  assertRoleCapability(actorRole, 'canManageAssets');
   const period = normalizeJalaliPeriod(periodInput);
   const db = await openHesabDatabase();
   const operationId = retryOperationId?.trim() || newOperationId();
@@ -1921,6 +1945,7 @@ export async function reverseLatestAssetDepreciationAtomically(
   actorRole: UserRoleId,
   retryOperationId?: string,
 ): Promise<{ journal: JournalEntry; assets: FixedAsset[]; period: string }> {
+  assertRoleCapability(actorRole, 'canManageAssets');
   const db = await openHesabDatabase();
   const operationId = retryOperationId?.trim() || newOperationId();
   if (operationId.length > 200) throw new Error('شناسه تکرار عملیات بیش از حد طولانی است.');
@@ -1982,6 +2007,7 @@ export async function postDepreciationAtomically(
   entry: JournalEntry,
   actorRole: UserRoleId,
 ): Promise<JournalEntry> {
+  assertRoleCapability(actorRole, 'canManageAssets');
   assertBalancedJournal(entry);
   const db = await openHesabDatabase();
   const operationId = newOperationId();
@@ -2008,6 +2034,7 @@ export async function updateFiscalSettingsAtomically(
   settings: FiscalSettings,
   actorRole: UserRoleId,
 ): Promise<FiscalSettings> {
+  assertRoleCapability(actorRole, 'canManageFiscalSettings');
   if (!Number.isFinite(settings.vatRate) || settings.vatRate < 0 || settings.vatRate > 100) {
     throw new Error('نرخ مالیات بر ارزش افزوده معتبر نیست.');
   }
@@ -2288,6 +2315,7 @@ export async function restoreHesabBackup(
   backup: HesabBackupExport,
   actorRole: UserRoleId,
 ): Promise<HesabWorkspaceSnapshot> {
+  assertRoleCapability(actorRole, 'canManageBackups');
   if (backup.format !== 'hesab-backup' || (backup.schemaVersion !== 1 && backup.schemaVersion !== 2)) {
     throw new Error('قالب یا نسخه فایل پشتیبان شناخته‌شده نیست.');
   }
