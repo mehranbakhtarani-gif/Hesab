@@ -1626,7 +1626,7 @@ test('failed sync sends remain retryable and complete only after peer acknowledg
     const retryBatch = await prepareSyncBatch('retry-peer-device');
     assert.deepEqual(retryBatch.operations.map((item) => item.operationId), ['sync-retry-operation']);
     assert.equal(await markSyncBatchSent('retry-peer-device', ['sync-retry-operation']), 1);
-    await assert.rejects(acknowledgeSyncBatch(identity.deviceId, 'unapproved-peer', ['sync-retry-operation']), /فهرست مقصدهای مجاز/);
+    await assert.rejects(acknowledgeSyncBatch(identity.deviceId, 'unapproved-peer', ['sync-retry-operation']), /ارسال نشده است/);
     const ack = await acknowledgeSyncBatch(identity.deviceId, 'retry-peer-device', ['sync-retry-operation']);
     assert.equal(ack.completed, 1);
     assert.equal((await readSyncOutboxSummary()).synced, 1);
