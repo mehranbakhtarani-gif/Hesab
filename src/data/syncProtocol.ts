@@ -2,6 +2,7 @@ import type { HesabOutboxRecord } from './db';
 
 export const HESAB_SYNC_FORMAT = 'hesab-sync-batch' as const;
 export const HESAB_SYNC_PROTOCOL_VERSION = 2;
+export const MAX_SYNC_VECTOR_DEVICES = 50;
 
 export interface SyncHello {
   format: 'hesab-sync-hello';
@@ -106,6 +107,10 @@ export function compareVersionVectors(
   remote: Record<string, number>,
 ): VersionVectorRelation {
   const devices = new Set([...Object.keys(local), ...Object.keys(remote)]);
+  if (devices.size > MAX_SYNC_VECTOR_DEVICES ||
+      Array.from(devices).some((deviceId) => !validId(deviceId))) {
+    throw new Error('تعداد یا شناسه دستگاه‌ها در بردار نسخه خارج از محدوده مجاز است.');
+  }
   let localGreater = false;
   let remoteGreater = false;
   for (const device of devices) {
