@@ -1,5 +1,5 @@
 const DEVICE_ID = /^[a-zA-Z0-9_-]{1,80}$/;
-const MAX_INVITATION_MS = 15 * 60 * 1000;
+const MAX_INVITATION_MS = 15 * 60 * 1000;\nimport type { MeshSigningIdentity } from './meshDeviceIdentity';
 
 export type MeshPairingInvitation = {
   version: 1;
@@ -77,4 +77,44 @@ export async function parseMeshPairingInvitation(
     issuedAt,
     expiresAt,
   };
+}
+
+
+export type MeshPairingResponse = {
+  version: 1;
+  invitationId: string;
+  inviterDeviceId: string;
+  responderDeviceId: string;
+  publicKeySpki: string;
+  token: string;
+  expiresAt: number;
+};
+
+/** Build a responder-side credential offer; the private key signs locally and never leaves WebCrypto. */
+export async function createMeshPairingResponse(
+  invitationInput: MeshPairingInvitation,
+  identity: MeshSigningIdentity,
+  now = Date.now(),
+): Promise<{response:MeshPairingResponse; rawBody:string; signatureHeaders:Record<string,string>; fingerprint:string}> {
+  const invitation = await parseMeshPairingInvitation(JSON.stringify(invitationInput),now);
+  if (!identity || !DEVICE_ID.test(identity.deviceId) || identity.deviceId === invitation.deviceId ||
+      typeof identity.signRequest !== 'function') {
+    throw new Error('هویت دستگاه پاسخ‌دهنده برای جفت‌سازی معتبر نیست.');
+  }
+  const token = encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const response: MeshPairingResponse = {
+    version:1,
+    invitationId:invitation.invitationId,
+    inviterDeviceId:invitation.deviceId,
+    responderDeviceId:identity.deviceId,
+    publicKeySpki:identity.publicKeySpki,
+    token,
+    expiresAt:invitation.expiresAt,
+  };
+  const rawBody = JSON.stringify(response);
+  const signatureHeaders = await identity.signRequest('POST','/pairing/accept',rawBody);
+  const keyBytes = Uint8Array.from(atob(identity.publicKeySpki),character=>character.charCodeAt(0));
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',keyBytes));
+  const fingerprint = Array.from(digest,byte=>byte.toString(16).padStart(2,'0')).join('');
+  return {response,rawBody,signatureHeaders,fingerprint};
 }
