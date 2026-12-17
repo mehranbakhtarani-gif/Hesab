@@ -16,7 +16,7 @@ import {
   UserRoleId,
 } from '../types';
 import { IsometricWarehouseSvg } from './BackgroundScene';
-import { computeOverviewMetrics } from '../data/overviewMetrics';
+import { computeOverviewMetrics, computeTopAccountBalances } from '../data/overviewMetrics';
 
 interface OverviewWorkspaceProps {
   journals: JournalEntry[];
@@ -60,6 +60,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
   const invoiceCount = invoices.length;
   const metrics = useMemo(() => computeOverviewMetrics(journals, invoices, batches), [journals, invoices, batches]);
+  const topAccountBalances = useMemo(() => computeTopAccountBalances(journals, 5), [journals]);
   const roleInsights = useMemo(
     () => computeRoleOverviewInsights(currentRole, journals, invoices, batches, fiscalClosed),
     [currentRole, journals, invoices, batches, fiscalClosed]
@@ -440,301 +441,55 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             </div>
           </article>
 
-          {/* Card 2: Ledgers & General Accounts Status */}
+          {/* Data-derived general ledger balances */}
           <article className={`bento-reveal live-card-glow flex-1 bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md glass-bento ${currentRole === 'warehouse' ? 'order-2' : 'order-2'}`}>
             <header className="flex items-center justify-between gap-gutter-sm">
-              <h2 className="font-title text-title-md text-on-surface">گزارش دفاتر کل و معین</h2>
-              <div className="flex items-center gap-gutter-xs">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('reports')}
-                  aria-label="بررسی حساب‌ها"
-                  title="مشاهده تراز آزمایشی"
-                  className="w-7 h-7 rounded-md bg-surface-container-low text-on-surface-variant hover:bg-surface-container flex items-center justify-center cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-                    fact_check
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('ledger')}
-                  aria-label="خروجی خلاصه دفتر"
-                  title="ورود به دفتر کل"
-                  className="hidden lg:flex w-7 h-7 rounded-md bg-surface-container-low text-on-surface-variant hover:bg-surface-container items-center justify-center cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-                    open_in_new
-                  </span>
-                </button>
+              <div className="flex flex-col">
+                <h2 className="font-title text-title-md text-on-surface">مانده حساب‌های دفتر کل</h2>
+                <span className="font-label text-label-sm text-on-surface-variant">محاسبه‌شده از ردیف اسناد قطعی</span>
               </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('reports')}
+                aria-label="مشاهده گزارش دفاتر"
+                className="w-8 h-8 rounded-md bg-surface-container-low text-on-surface-variant hover:bg-surface-container flex items-center justify-center cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">fact_check</span>
+              </button>
             </header>
-
-            {/* Filter Pills */}
-            <div role="tablist" aria-label="فیلتر وضعیت دفاتر" className="flex items-center gap-gutter-xs">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={ledgerFilter === 'all'}
-                onClick={() => triggerLoad(() => setLedgerFilter('all'))}
-                className={`px-gutter-md py-gutter-xs rounded-full cursor-pointer transition-colors ${
-                  ledgerFilter === 'all'
-                    ? 'bg-surface-container-lowest border border-outline-variant text-on-surface shadow-sm'
-                    : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                <span className="font-label text-label-sm">همه</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={ledgerFilter === 'active'}
-                onClick={() => triggerLoad(() => setLedgerFilter('active'))}
-                className={`inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full cursor-pointer transition-colors ${
-                  ledgerFilter === 'active'
-                    ? 'bg-surface-container-lowest border border-outline-variant text-on-surface shadow-sm'
-                    : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
-                <span className="font-label text-label-sm">{metrics.isTrialBalanced ? 'متوازن' : 'نیازمند بررسی'}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={ledgerFilter === 'full'}
-                onClick={() => triggerLoad(() => setLedgerFilter('full'))}
-                className={`inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full cursor-pointer transition-colors ${
-                  ledgerFilter === 'full'
-                    ? 'bg-surface-container-lowest border border-outline-variant text-on-surface shadow-sm'
-                    : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-primary" aria-hidden="true" />
-                <span className="font-label text-label-sm">نیازمند بررسی</span>
-              </button>
-            </div>
-
-            <div className="flex flex-col gap-gutter-sm">
-              {(ledgerFilter === 'all' || ledgerFilter === 'active') && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onInspectAccount({
-                      code: 'GL-10100',
-                      title: 'خزانه مرکزی و بانک‌ها',
-                      balanceLabel: '384.2M',
-                      groupLabel: 'دارایی جاری',
-                    })
-                  }
-                  className="bg-surface-container-low/30 border border-outline-variant hover:border-primary/40 rounded-md p-gutter-md flex flex-col gap-gutter-sm glass-bento-inner text-right cursor-pointer transition-colors"
-                >
-                  <div className="flex items-center justify-between gap-gutter-sm w-full">
-                    <div className="flex items-center gap-gutter-sm">
-                      <span className="w-8 h-8 rounded-md bg-surface-container-lowest border border-outline-variant flex items-center justify-center text-on-surface-variant">
-                        <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                          account_balance
-                        </span>
-                      </span>
-                      <div className="flex flex-col">
-                        <span className="font-title text-title-sm text-on-surface">
-                          خزانه مرکزی و بانک‌ها
-                        </span>
-                        <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
-                          GL-10101–10201
-                        </span>
-                      </div>
-                    </div>
-                    <span className="font-label text-label-sm text-on-surface tabular-nums">۷۲٪</span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-                    <div className="h-full w-3/4 rounded-full bg-primary/85 progress-fill" />
-                  </div>
-                </button>
-              )}
-
-              {(ledgerFilter === 'all' || ledgerFilter === 'active') && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onInspectAccount({
-                      code: 'GL-30100',
-                      title: 'بستانکاران و اسناد پرداختنی',
-                      balanceLabel: '315.4M',
-                      groupLabel: 'بدهی جاری',
-                    })
-                  }
-                  className="hidden lg:flex bg-surface-container-low/30 border border-outline-variant hover:border-primary/40 rounded-md p-gutter-md flex-col gap-gutter-sm glass-bento-inner text-right cursor-pointer transition-colors"
-                >
-                  <div className="flex items-center justify-between gap-gutter-sm w-full">
-                    <div className="flex items-center gap-gutter-sm">
-                      <span className="w-8 h-8 rounded-md bg-surface-container-lowest border border-outline-variant flex items-center justify-center text-on-surface-variant">
-                        <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                          payments
-                        </span>
-                      </span>
-                      <div className="flex flex-col">
-                        <span className="font-title text-title-sm text-on-surface">
-                          بستانکاران و اسناد پرداختنی
-                        </span>
-                        <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
-                          GL-30101–30201
-                        </span>
-                      </div>
-                    </div>
-                    <span className="font-label text-label-sm text-on-surface tabular-nums">۶۴٪</span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-                    <div className="h-full w-3/5 rounded-full bg-primary/85 progress-fill" />
-                  </div>
-                </button>
-              )}
-
-              {(ledgerFilter === 'all' || ledgerFilter === 'full') && (
-                <div className="bg-surface-container-low/30 border border-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm glass-bento-inner">
-                  <div className="flex items-center justify-between gap-gutter-sm">
-                    <div className="flex items-center gap-gutter-sm">
-                      <span className="w-8 h-8 rounded-md bg-surface-container-lowest border border-outline-variant flex items-center justify-center text-on-surface-variant">
-                        <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                          menu_book
-                        </span>
-                      </span>
-                      <div className="flex flex-col">
-                        <span className="font-title text-title-sm text-on-surface">
-                          دفتر کل و حساب‌های معین
-                        </span>
-                        <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
-                          GL-10401–70101
-                        </span>
-                      </div>
-                    </div>
-                    <span className="font-label text-label-sm text-on-surface tabular-nums">۷۸٪</span>
-                  </div>
-
-                  <div className="hidden lg:block w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-                    <div className="h-full w-3/4 rounded-full bg-primary/85 progress-fill" />
-                  </div>
-
-                  <div className="bg-surface-container-lowest/90 rounded-sm border border-outline-variant overflow-hidden">
-                    <table className="w-full text-right border-collapse">
-                      <thead className="hidden lg:table-header-group">
-                        <tr className="border-b border-outline-variant bg-surface-container-low">
-                          <th scope="col" className="px-gutter-sm py-1">
-                            <span className="font-label text-label-sm text-on-surface-variant">
-                              سرفصل
-                            </span>
-                          </th>
-                          <th scope="col" className="px-gutter-sm py-1">
-                            <span className="font-label text-label-sm text-on-surface-variant">کد</span>
-                          </th>
-                          <th scope="col" className="px-gutter-sm py-1 text-end">
-                            <span className="font-label text-label-sm text-on-surface-variant">
-                              مانده
-                            </span>
-                          </th>
-                          <th scope="col" className="px-gutter-sm py-1 text-end">
-                            <span className="font-label text-label-sm text-on-surface-variant">
-                              وضعیت
-                            </span>
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-outline-variant">
-                        <tr
-                          onClick={() =>
-                            onInspectAccount({
-                              code: '10101',
-                              title: 'صندوق مرکزی',
-                              balanceLabel: '12.4M',
-                              groupLabel: 'وجوه نقد و بانک‌ها',
-                            })
-                          }
-                          className="cursor-pointer transition-colors hover:bg-surface-container-low/60"
-                        >
-                          <td className="px-gutter-sm py-1.5">
-                            <span className="font-body text-body-sm text-on-surface">صندوق مرکزی</span>
-                          </td>
-                          <td className="px-gutter-sm py-1.5">
-                            <span className="font-mono text-mono-sm text-on-surface-variant">
-                              10101
-                            </span>
-                          </td>
-                          <td className="px-gutter-sm py-1.5 text-end">
-                            <span className="font-body text-body-sm text-on-surface tabular-nums" dir="ltr">
-                              12.4M
-                            </span>
-                          </td>
-                          <td className="px-gutter-sm py-1.5 text-end">
-                            <span className="inline-flex px-1.5 py-0.5 rounded-sm bg-success-container text-on-success-container">
-                              <span className="font-label text-label-sm">متوازن</span>
-                            </span>
-                          </td>
-                        </tr>
-                        <tr
-                          onClick={() =>
-                            onInspectAccount({
-                              code: '30201',
-                              title: 'چک‌های پرداختنی',
-                              balanceLabel: '8.5M',
-                              groupLabel: 'بستانکاران و اسناد پرداختنی',
-                            })
-                          }
-                          className="cursor-pointer transition-colors hover:bg-surface-container-low/60"
-                        >
-                          <td className="px-gutter-sm py-1.5">
-                            <span className="font-body text-body-sm text-on-surface">
-                              چک‌های پرداختنی
-                            </span>
-                          </td>
-                          <td className="px-gutter-sm py-1.5">
-                            <span className="font-mono text-mono-sm text-on-surface-variant">
-                              30201
-                            </span>
-                          </td>
-                          <td className="px-gutter-sm py-1.5 text-end">
-                            <span className="font-body text-body-sm text-on-surface tabular-nums" dir="ltr">
-                              8.5M
-                            </span>
-                          </td>
-                          <td className="px-gutter-sm py-1.5 text-end">
-                            <span className="inline-flex px-1.5 py-0.5 rounded-sm bg-error-container text-on-error-container">
-                              <span className="font-label text-label-sm">سررسید</span>
-                            </span>
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {(ledgerFilter === 'all' || ledgerFilter === 'active') && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('ledger')}
-                  className="hidden lg:flex bg-surface-container-low/30 border border-outline-variant rounded-md px-gutter-md py-gutter-sm items-center justify-between gap-gutter-sm glass-bento-inner hover:border-primary/40 transition-colors cursor-pointer text-right"
-                >
-                  <div className="flex items-center gap-gutter-sm">
-                    <span className="w-8 h-8 rounded-md bg-surface-container-lowest border border-outline-variant flex items-center justify-center text-on-surface-variant">
-                      <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                        description
-                      </span>
+            {topAccountBalances.length === 0 ? (
+              <div className="rounded-md border border-dashed border-outline-variant p-gutter-md text-center">
+                <p className="font-body text-body-sm text-on-surface-variant">برای نمایش مانده حساب‌ها هنوز سند قطعی ثبت نشده است.</p>
+              </div>
+            ) : (
+              <div className="flex flex-col divide-y divide-outline-variant">
+                {topAccountBalances.map((account) => (
+                  <button
+                    key={account.code}
+                    type="button"
+                    onClick={() => onInspectAccount({
+                      code: account.code,
+                      title: account.title,
+                      balanceLabel: formatMillionsLtr(Math.abs(account.balance)),
+                      groupLabel: account.balance >= 0 ? 'مانده بدهکار' : 'مانده بستانکار',
+                    })}
+                    className="py-gutter-sm flex items-center justify-between gap-gutter-sm text-right hover:bg-surface-container-low/50 rounded-sm cursor-pointer"
+                  >
+                    <span className="min-w-0 flex flex-col">
+                      <span className="font-title text-title-sm text-on-surface truncate">{account.title}</span>
+                      <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">{account.code}</span>
                     </span>
-                    <div className="flex flex-col">
-                      <span className="font-title text-title-sm text-on-surface">
-                        اسناد مالیاتی و مودیان
-                      </span>
-                      <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
-                        No-4378770221
-                      </span>
-                    </div>
-                  </div>
-                  <span className="material-symbols-outlined text-title-md text-on-surface-variant" aria-hidden="true">
-                    chevron_left
-                  </span>
-                </button>
-              )}
-            </div>
+                    <span className="shrink-0 flex flex-col items-end">
+                      <span className="font-title text-title-sm tabular-nums text-on-surface" dir="ltr">{formatMillionsLtr(Math.abs(account.balance))}</span>
+                      <span className="font-label text-label-sm text-on-surface-variant">{account.balance >= 0 ? 'بدهکار' : 'بستانکار'}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <button type="button" onClick={() => onNavigate('ledger')} className="mt-auto rounded-md bg-surface-container-low px-gutter-md py-gutter-sm text-center font-label text-label-sm text-on-surface hover:bg-surface-container cursor-pointer">
+              ورود به دفتر کل
+            </button>
           </article>
         </section>
 
