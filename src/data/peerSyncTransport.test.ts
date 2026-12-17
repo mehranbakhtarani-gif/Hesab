@@ -68,7 +68,7 @@ test('PeerJS transport validates handshake and persists handoff before encrypted
   await flushAsyncHandlers();
   assert.ok(h.statuses.includes('online'));
   const events: string[] = [];
-  await h.transport.sendBatch('laptop-transport', makeBatch(), async () => events.push('durable-handoff'));
+  await h.transport.sendBatch('laptop-transport', makeBatch(), async () => { events.push('durable-handoff'); });
   events.push((h.connection.sent.at(-1) as { type: string }).type);
   assert.deepEqual(events, ['durable-handoff', 'hesab:batch']);
   assert.deepEqual(h.transport.getConnectedPeerIds(), ['laptop-transport']);
