@@ -179,7 +179,10 @@ export async function initializeHesabWorkspace(): Promise<HesabWorkspaceSnapshot
         META_THEME,
         META_ROLE,
       ]);
-      const values = new Map(meta.filter(Boolean).map((item) => [item!.key, item!.value]));
+      const values = new Map<string, unknown>();
+      meta.forEach((item) => {
+        if (item) values.set(item.key, item.value);
+      });
 
       return {
         journals,
