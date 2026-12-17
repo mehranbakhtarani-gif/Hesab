@@ -34,7 +34,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { createJournalAtomically, finalizeJournalAtomically, initializeHesabWorkspace } from './data/workspaceRepository';
+import { createJournalAtomically, finalizeJournalAtomically, initializeHesabWorkspace, readAuditEvents } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -280,15 +280,7 @@ export default function App() {
         void createJournalAtomically(newEntry, currentRole)
           .then((committed) => {
             setJournals((prev) => [committed, ...prev.filter((item) => item.id !== committed.id)]);
-            setAuditLogs((prev) => [{
-              id: `audit-created-${committed.id}`,
-              timestamp: new Date().toISOString(),
-              actorRole: currentRole,
-              actorLabel: USER_ROLES[currentRole].label,
-              action: `ثبت سند روزنامه: ${committed.description}`,
-              entityId: committed.id,
-              category: 'journal',
-            }, ...prev].slice(0, 60));
+            void readAuditEvents().then(setAuditLogs);
             setActiveModule('ledger');
             setHighlightedId(committed.id);
           })
@@ -307,15 +299,7 @@ export default function App() {
         void finalizeJournalAtomically(id, currentRole)
           .then((committed) => {
             setJournals((prev) => prev.map((journal) => journal.id === id ? committed : journal));
-            setAuditLogs((prev) => [{
-              id: `audit-posted-${id}-${Date.now()}`,
-              timestamp: new Date().toISOString(),
-              actorRole: currentRole,
-              actorLabel: USER_ROLES[currentRole].label,
-              action: 'تأیید قطعی سند پیش‌نویس',
-              entityId: id,
-              category: 'journal',
-            }, ...prev].slice(0, 60));
+            void readAuditEvents().then(setAuditLogs);
           })
           .catch((error: unknown) => {
             setWorkspaceError(error instanceof Error ? error.message : 'تأیید سند در حافظه پایدار ناموفق بود.');
@@ -566,6 +550,12 @@ export default function App() {
     <div className="bg-surface text-on-surface font-body antialiased min-h-screen">
       <div className="relative min-h-screen lg:min-h-[1024px] w-full overflow-x-hidden flex flex-col justify-between bg-surface">
         <BackgroundScene activeModule={activeModule} />
+        {workspaceError && (
+          <div role="alert" className="relative z-30 mx-gutter-md mt-3 rounded-lg border border-error/30 bg-error-container px-4 py-3 text-sm text-on-error-container" dir="rtl">
+            {workspaceError}
+            <button className="ms-3 underline" onClick={() => setWorkspaceError(null)}>بستن</button>
+          </div>
+        )}
 
         <HeaderBar
           activeModule={activeModule}
