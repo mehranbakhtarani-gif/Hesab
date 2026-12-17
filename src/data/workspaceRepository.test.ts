@@ -1747,6 +1747,7 @@ test('supplier payment sync waits for posted journals, deduplicates, and applies
       key: 'purchasing.supplierInvoices', value: [supplierInvoice],
       updatedAt: '2026-12-17T10:00:00.000Z',
     });
+    assert.equal((await readSupplierInvoices())[0]?.id, supplierInvoice.id);
     await db.invoices.add({
       id: 'AP-SI-SYNC-REMOTE', counterparty: supplierInvoice.supplierName,
       docNumber: supplierInvoice.supplierInvoiceReference, dueDate: '2027-01-17',
