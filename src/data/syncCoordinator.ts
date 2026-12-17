@@ -3,6 +3,7 @@ import {
   getOrCreateSyncIdentity,
   getLocalSyncVectorClock,
   markSyncBatchSent,
+  markSyncBatchFailed,
   prepareSyncBatch,
   receiveSyncBatch,
   type HesabSyncIdentity,
@@ -58,10 +59,17 @@ export async function createHesabSyncCoordinator(
     syncNow: async (peerDeviceId, requiredPeerIds = [peerDeviceId]) => {
       const batch = await prepareSyncBatch(peerDeviceId, 50, requiredPeerIds);
       if (batch.operations.length === 0) return 0;
-      await transport.sendBatch(peerDeviceId, batch, async () => {
-        await markSyncBatchSent(peerDeviceId, batch.operations.map((item) => item.operationId));
-      });
-      return batch.operations.length;
+      const operationIds = batch.operations.map((item) => item.operationId);
+      try {
+        await transport.sendBatch(peerDeviceId, batch, async () => {
+          await markSyncBatchSent(peerDeviceId, operationIds);
+        });
+        return batch.operations.length;
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        await markSyncBatchFailed(operationIds, detail);
+        throw error;
+      }
     },
     getConnectedPeerIds: () => transport.getConnectedPeerIds(),
     disconnect: (peerDeviceId) => transport.disconnect(peerDeviceId),
