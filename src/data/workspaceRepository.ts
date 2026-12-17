@@ -975,23 +975,24 @@ export async function postAssetDepreciationPeriodAtomically(
 
     for (const asset of currentAssets) {
       if (asset.disposedAt || asset.statusLabel === 'واگذار شده') continue;
-      if (!asset.acquisitionDate || !asset.usefulLifeMonths) {
+      if (!asset.acquisitionDate || asset.usefulLifeMonths === undefined || asset.usefulLifeMonths === null) {
         skippedAssetIds.push(asset.id);
         continue;
       }
-      if (!Number.isInteger(asset.usefulLifeMonths) || asset.usefulLifeMonths <= 0) {
-        throw new Error(`عمر مفید دارایی ${asset.tag} معتبر نیست.`);
+      if (!Number.isInteger(asset.usefulLifeMonths) || asset.usefulLifeMonths <= 0 || asset.usefulLifeMonths > 1200) {
+        throw new Error(`عمر مفید دارایی ${asset.tag} باید بین ۱ تا ۱۲۰۰ ماه باشد.`);
       }
       const acquisitionPeriod = normalizeJalaliPeriod(asset.acquisitionDate);
       if (periodIndex(period) < periodIndex(acquisitionPeriod)) continue;
       const salvage = asset.salvageValue ?? 0;
-      if (!Number.isSafeInteger(asset.cost) || !Number.isSafeInteger(salvage) ||
+      if (!Number.isSafeInteger(asset.cost) || asset.cost <= 0 || !Number.isSafeInteger(salvage) ||
           salvage < 0 || salvage >= asset.cost) {
         throw new Error(`بهای تمام‌شده یا ارزش اسقاط دارایی ${asset.tag} معتبر نیست.`);
       }
       const accumulated = asset.accumulatedDepreciation ?? Math.max(0, asset.cost - asset.nbv);
-      if (!Number.isSafeInteger(accumulated) || accumulated < 0 || accumulated > asset.cost - salvage) {
-        throw new Error(`استهلاک انباشته دارایی ${asset.tag} خارج از محدوده مجاز است.`);
+      if (!Number.isSafeInteger(accumulated) || accumulated < 0 || accumulated > asset.cost - salvage ||
+          !Number.isSafeInteger(asset.nbv) || asset.nbv !== asset.cost - accumulated) {
+        throw new Error(`استهلاک انباشته یا ارزش دفتری دارایی ${asset.tag} با بهای تمام‌شده و ارزش اسقاط سازگار نیست.`);
       }
       const elapsedMonths = periodIndex(period) - periodIndex(acquisitionPeriod) + 1;
       const depreciableBase = asset.cost - salvage;
