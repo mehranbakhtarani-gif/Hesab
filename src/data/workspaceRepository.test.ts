@@ -605,6 +605,8 @@ test('local vector clock counts local mutations and only applied remote inbox op
       }],
     });
     await receiveSyncBatch(remoteBatch);
+    const stagedInbox = (await listSyncInboxRecords()).find((item) => item.operationId === 'vector-remote-op');
+    assert.equal(stagedInbox?.causalRelation, 'concurrent');
     const stagedVector = await getLocalSyncVectorClock();
     assert.equal(stagedVector['vector-peer-01'], undefined);
     const db = await openHesabDatabase();
