@@ -35,6 +35,58 @@ export interface SyncBatch {
 
 export type VersionVectorRelation = 'equal' | 'local_ahead' | 'remote_ahead' | 'concurrent';
 
+export interface SyncAcknowledgement {
+  format: 'hesab-sync-ack';
+  protocolVersion: number;
+  workspaceId: string;
+  sourceDeviceId: string;
+  targetDeviceId: string;
+  operationIds: string[];
+  acknowledgedAt: string;
+}
+
+export function createSyncAcknowledgement(batch: SyncBatch, receiverDeviceId: string, operationIds?: string[]): SyncAcknowledgement {
+  if (!validId(receiverDeviceId) || receiverDeviceId !== batch.targetDeviceId) {
+    throw new Error('دستگاه تأییدکننده با مقصد بسته مطابقت ندارد.');
+  }
+  const allowed = new Set(batch.operations.map((item) => item.operationId));
+  const ids = Array.from(new Set(operationIds ?? Array.from(allowed)));
+  if (ids.length > MAX_BATCH_OPERATIONS || ids.some((id) => !allowed.has(id))) {
+    throw new Error('ACK شامل شناسه عملیاتی خارج از بسته دریافتی است.');
+  }
+  return {
+    format: 'hesab-sync-ack',
+    protocolVersion: HESAB_SYNC_PROTOCOL_VERSION,
+    workspaceId: batch.workspaceId,
+    sourceDeviceId: batch.sourceDeviceId,
+    targetDeviceId: receiverDeviceId,
+    operationIds: ids,
+    acknowledgedAt: new Date().toISOString(),
+  };
+}
+
+export function validateSyncAcknowledgement(value: unknown, expected: {
+  workspaceId: string;
+  sourceDeviceId: string;
+  targetDeviceId: string;
+}): SyncAcknowledgement {
+  if (!isObject(value) || value.format !== 'hesab-sync-ack' ||
+      value.protocolVersion !== HESAB_SYNC_PROTOCOL_VERSION ||
+      value.workspaceId !== expected.workspaceId ||
+      value.sourceDeviceId !== expected.sourceDeviceId ||
+      value.targetDeviceId !== expected.targetDeviceId ||
+      !Array.isArray(value.operationIds) || value.operationIds.length > MAX_BATCH_OPERATIONS ||
+      typeof value.acknowledgedAt !== 'string' || !Number.isFinite(Date.parse(value.acknowledgedAt))) {
+    throw new Error('بسته تأیید دریافت همگام‌سازی معتبر نیست.');
+  }
+  if (value.operationIds.some((id) => !validId(id)) ||
+      new Set(value.operationIds).size !== value.operationIds.length) {
+    throw new Error('شناسه‌های عملیات در ACK معتبر یا یکتا نیستند.');
+  }
+  return value as unknown as SyncAcknowledgement;
+}
+
+
 const ENTITY_TYPES = new Set(['journal', 'invoice', 'check', 'inventory', 'asset', 'settings', 'notification']);
 const OPERATIONS = new Set(['create', 'update', 'delete', 'post', 'reverse']);
 const MAX_BATCH_OPERATIONS = 200;
