@@ -48,7 +48,7 @@ export function buildInventoryReorderSuggestions(
     return {
       sku,
       name: layers[0]?.name ?? sku,
-      category: layers[0]?.category === 'finished' ? 'finished' : 'raw',
+      category: layers[0]?.category === 'finished' ? 'finished' as const : 'raw' as const,
       zone: layers[0]?.zone ?? 'انبار مرکزی',
       availableQty,
       targetQty,
