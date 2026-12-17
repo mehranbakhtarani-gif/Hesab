@@ -213,6 +213,8 @@ export function validateSyncBatch(value: unknown, expected?: {
   }
   compareVersionVectors(value.vectorClock as Record<string, number>, {});
   const seen = new Set<string>();
+  const packetsById = new Map<string, Record<string, unknown>>();
+  const packetsBySequence = new Map<number, string>();
   let previousSequence = 0;
   for (const raw of value.operations) {
     if (!isObject(raw) || !validId(raw.operationId) || !validId(raw.originDeviceId) ||
@@ -228,10 +230,25 @@ export function validateSyncBatch(value: unknown, expected?: {
     }
     if (seen.has(raw.operationId)) throw new Error('شناسه عملیات در بسته همگام‌سازی تکراری است.');
     if (raw.entityType !== 'settings') {
-      if (Number(raw.originSequence) <= previousSequence) throw new Error('ترتیب شماره عملیات مبدأ در بسته معتبر نیست.');
-      previousSequence = Number(raw.originSequence);
+      const sequence = Number(raw.originSequence);
+      if (sequence <= previousSequence || packetsBySequence.has(sequence)) {
+        throw new Error('ترتیب شماره عملیات مبدأ در بسته معتبر نیست.');
+      }
+      if (sequence > 1) {
+        const previousInBatch = packetsBySequence.get(sequence - 1);
+        if (previousInBatch && raw.previousOperationId !== previousInBatch) {
+          throw new Error('پیوند عملیات قبلی با شماره توالی مبدأ سازگار نیست.');
+        }
+        const referenced = packetsById.get(String(raw.previousOperationId));
+        if (referenced && Number(referenced.originSequence) !== sequence - 1) {
+          throw new Error('پیوند عملیات قبلی با شماره توالی مبدأ سازگار نیست.');
+        }
+      }
+      previousSequence = sequence;
+      packetsBySequence.set(sequence, raw.operationId);
     }
     seen.add(raw.operationId);
+    packetsById.set(raw.operationId, raw);
     if (raw.originDeviceId !== value.sourceDeviceId) {
       throw new Error('مبدأ عملیات با مبدأ بسته همگام‌سازی مطابقت ندارد.');
     }
