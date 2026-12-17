@@ -90,7 +90,7 @@ export function markPurchaseOrderOrdered(
   if (order.status !== 'approved') throw new Error('فقط سفارش تأییدشده قابل ثبت به‌عنوان سفارش‌گذاری‌شده است.');
   if (!supplierName.trim() || !supplierOrderReference.trim()) throw new Error('نام تأمین‌کننده و شماره سفارش الزامی است.');
   if (!Number.isFinite(Date.parse(orderedAt))) throw new Error('تاریخ سفارش‌گذاری معتبر نیست.');
-  if (expectedDeliveryDate && !/^\\d{4}-\\d{2}-\\d{2}$/.test(expectedDeliveryDate)) {
+  if (expectedDeliveryDate && !/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.test(expectedDeliveryDate)) {
     throw new Error('تاریخ مورد انتظار تحویل باید به‌صورت YYYY-MM-DD باشد.');
   }
   return {
