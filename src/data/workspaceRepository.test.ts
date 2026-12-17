@@ -813,7 +813,7 @@ test('sync receipt envelope is validated before an outbox operation is marked sy
     await assert.rejects(acknowledgeSyncReceipt({
       ...receipt,
       sourceDeviceId: 'spoofed-origin',
-    }), /ACK معتبر نیست/);
+    }), /بسته تأیید دریافت/);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
