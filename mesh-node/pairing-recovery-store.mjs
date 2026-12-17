@@ -2,6 +2,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { isValidDeviceId } from './device-scope.mjs';
+import { readPeerRegistry } from './peer-registry.mjs';
 
 const RECOVERY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -101,4 +102,23 @@ export function prunePairingRecoveryReceipts(directory, now = Date.now()) {
   }
   if (removed) syncDirectory(directory);
   return removed;
+}
+
+/** Recover only the currently installed token bound to the exact accepted invitation and key. */
+export function recoverPairingToken({directory, registryPath, invitationId, deviceId, fingerprint, now = Date.now()}) {
+  const receipt = readPairingRecoveryReceipt(directory, invitationId, now);
+  if (!receipt || receipt.deviceId !== deviceId || receipt.fingerprint !== fingerprint) {
+    throw new Error('Pairing recovery receipt not found or does not match the approved identity');
+  }
+  const peer = readPeerRegistry(registryPath).peers[deviceId];
+  if (!peer || peer.pairingInvitationId !== invitationId) {
+    throw new Error('Pairing peer is revoked or no longer matches this invitation');
+  }
+  const currentFingerprint = createHash('sha256')
+    .update(Buffer.from(peer.publicKeySpki, 'base64'))
+    .digest('hex');
+  if (currentFingerprint !== receipt.fingerprint) {
+    throw new Error('Pairing recovery public-key fingerprint mismatch');
+  }
+  return Object.freeze({deviceId, token:peer.token, expiresAt:receipt.expiresAt});
 }
