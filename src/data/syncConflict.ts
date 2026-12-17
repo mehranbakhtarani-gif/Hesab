@@ -83,8 +83,8 @@ export function validateInboundSupplierPaymentRecord(value: unknown): boolean {
     typeof invoice.id === 'string' && invoice.id.trim().length > 0 &&
     typeof invoice.supplierName === 'string' && invoice.supplierName.trim().length > 0 &&
     typeof invoice.supplierInvoiceReference === 'string' && invoice.supplierInvoiceReference.trim().length > 0 &&
-    Number.isFinite(invoice.totalAmount) && Number(invoice.totalAmount) > 0 &&
-    (payment.reversalJournalId === undefined || (typeof payment.reversalJournalId === 'string' && payment.reversalJournalId.trim().length > 0)) &&
+    Number.isSafeInteger(invoice.totalAmount) && Number(invoice.totalAmount) > 0 &&
+    (payment.reversalJournalId === undefined || payment.reversalJournalId === 'AP-PAY-REV-' + payment.id) &&
     (payment.reversedAt === undefined || (typeof payment.reversedAt === 'string' && Number.isFinite(Date.parse(payment.reversedAt)) && typeof payment.reversalJournalId === 'string'));
 }
 
