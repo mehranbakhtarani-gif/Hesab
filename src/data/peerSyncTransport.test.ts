@@ -132,8 +132,12 @@ class NetworkPeer extends EventEmitter {
     localConnection.remote = remoteConnection;
     remoteConnection.remote = localConnection;
     remote.emit('connection', remoteConnection);
-    localConnection.openConnection();
-    remoteConnection.openConnection();
+    // PeerJS emits the open event after connect() returns and the caller has
+    // attached its listeners. Preserve that ordering in this in-memory network.
+    queueMicrotask(() => {
+      localConnection.openConnection();
+      remoteConnection.openConnection();
+    });
     return localConnection;
   }
   destroy() { this.destroyed = true; this.open = false; }
