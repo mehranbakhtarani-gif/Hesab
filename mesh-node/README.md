@@ -35,3 +35,8 @@ The default is `0` (disabled), so queued messages are never removed by age unles
 
 
 The authenticated `POST /pairing/revoke` endpoint removes both local credentials for the specified peer and refreshes the in-memory allowlist. Its response deliberately says `remotePropagation: "pending"`: run the same authenticated revocation on every other node and verify the peer is absent everywhere before considering revocation globally complete. The endpoint does not claim remote propagation.
+
+
+### Durable sync retry schedule
+
+The browser outbox stores `nextRetryAt` and an attempt counter in IndexedDB. Failed sends and unacknowledged handoffs use capped exponential backoff (15 seconds, doubling per attempt, capped at one hour); a retry is not selected before its due time. A valid peer ACK clears the retry schedule. The state survives database close/reopen and remains separate from the server mailbox retention policy. This does not yet make an intermediary relay autonomous while its PWA is suspended.
