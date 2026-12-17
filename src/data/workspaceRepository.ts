@@ -560,6 +560,11 @@ export async function resolveSyncInboxOperation(
   choice?: SyncConflictChoice,
 ): Promise<{ status: 'applied'; entityId: string; keptLocal: boolean }> {
   if (!operationId.trim()) throw new Error('شناسه عملیات دریافتی الزامی است.');
+  const role = USER_ROLES[actorRole];
+  if (!role) throw new Error('نقش کاربری برای تعیین‌تکلیف عملیات همگام‌سازی معتبر نیست.');
+  if (actorRole === 'warehouse' && !role.canManageInventory) {
+    throw new Error('نقش انباردار مجوز مدیریت عملیات انبار را ندارد.');
+  }
   const db = await openHesabDatabase();
   return db.transaction('rw', [
     db.workspaceMeta, db.syncTombstones, db.auditEvents,
@@ -571,6 +576,15 @@ export async function resolveSyncInboxOperation(
     const inbox = meta.value as SyncInboxRecord;
     if (inbox.status === 'applied') return { status: 'applied', entityId: inbox.entityId, keptLocal: choice === 'keep_local' };
     if (inbox.status === 'rejected') throw new Error('این عملیات دریافتی قبلاً رد شده است.');
+    if (actorRole === 'warehouse' && inbox.entityType !== 'inventory') {
+      throw new Error('نقش انباردار فقط مجاز به تعیین‌تکلیف عملیات انبار است.');
+    }
+    if (inbox.entityType === 'inventory' && !role.canManageInventory) {
+      throw new Error('نقش کاربری مجوز مدیریت عملیات انبار را ندارد.');
+    }
+    if (inbox.entityType === 'journal' && !role.canApproveJournals) {
+      throw new Error('نقش کاربری مجوز اعمال تغییرات اسناد حسابداری را ندارد.');
+    }
     if (inbox.entityType === 'settings') throw new Error('اعمال تنظیمات همگام‌سازی‌شده تا زمان تعریف نگاشت امن مجاز نیست.');
     if (inbox.entityType === 'asset' && (inbox.operation === 'post' || inbox.operation === 'reverse')) {
       throw new Error('عملیات دوره‌ای دارایی باید از مسیر تخصصی چرخه عمر دارایی همگام‌سازی شود.');
