@@ -68,3 +68,14 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [ ] Manual browser acceptance of creating and reopening a saved purchase-order draft.
 - [ ] P2P replication of purchase-order drafts.
 - [ ] Approval, supplier dispatch and goods-receipt lifecycle.
+
+
+## 2026-12-17 — purchase order manager approval
+- [x] Manager-only draft → approved domain transition.
+- [x] Non-manager and repeated approvals rejected by domain tests.
+- [x] Approval metadata persisted with audit event in one transaction.
+- [x] UI approval control shown only for manager role.
+- [x] TypeScript, domain tests, production build and PWA validation pass (run 50096870735).
+- [ ] Manual browser test of manager approval and audit trail.
+- [ ] Server-enforced authorization before production use.
+- [ ] Supplier dispatch and goods receipt lifecycle.
