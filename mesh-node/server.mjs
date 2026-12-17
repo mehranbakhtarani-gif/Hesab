@@ -29,7 +29,7 @@ let peerTokens = persistedRegistry
 let peerPublicKeys = persistedRegistry
   ? parsePeerPublicKeys(JSON.stringify(Object.fromEntries(Object.entries(persistedRegistry.peers).map(([id,peer]) => [id,peer.publicKeySpki]))))
   : parsePeerPublicKeys(MESH_PEER_PUBLIC_KEYS);
-if (Object.keys(peerPublicKeys).length === 0) throw new Error('MESH_PEER_PUBLIC_KEYS must contain at least one trusted sender Ed25519 public key');
+if (Object.keys(peerPublicKeys).length === 0 && !MESH_PEER_REGISTRY_FILE) throw new Error('MESH_PEER_PUBLIC_KEYS must contain at least one trusted sender Ed25519 public key, or configure MESH_PEER_REGISTRY_FILE for managed pairing');
 if (Object.keys(peerPublicKeys).some(deviceId => !peerTokens[deviceId]) || Object.keys(peerTokens).some(deviceId => !peerPublicKeys[deviceId])) {
   throw new Error('MESH_PEER_TOKENS and MESH_PEER_PUBLIC_KEYS must contain the same sender device IDs');
 }
