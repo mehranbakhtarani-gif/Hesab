@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildSyncBatch } from './syncProtocol';
+import { decryptSyncBatch, encryptSyncBatch } from './syncCrypto';
+
+test('encrypted sync batch round-trips with AES-GCM and rejects wrong passphrases or tampering', async () => {
+  const batch = buildSyncBatch({
+    workspaceId: 'crypto-workspace',
+    sourceDeviceId: 'crypto-phone',
+    targetDeviceId: 'crypto-laptop',
+    outbox: [{
+      operationId: 'crypto-op-1',
+      entityType: 'invoice',
+      entityId: 'crypto-invoice-1',
+      operation: 'create',
+      payload: { id: 'crypto-invoice-1', amount: 99000 },
+      status: 'pending',
+      createdAt: '2026-12-17T00:00:00.000Z',
+      updatedAt: '2026-12-17T00:00:00.000Z',
+      retryCount: 0,
+    }],
+  });
+  const passphrase = 'shared-secret-phrase-2026';
+  const encrypted = await encryptSyncBatch(batch, passphrase);
+  assert.notEqual(encrypted.ciphertextB64, JSON.stringify(batch));
+  const decrypted = await decryptSyncBatch(encrypted, passphrase, {
+    workspaceId: 'crypto-workspace',
+    targetDeviceId: 'crypto-laptop',
+  });
+  assert.deepEqual(decrypted, batch);
+  await assert.rejects(
+    decryptSyncBatch(encrypted, 'wrong-shared-secret-phrase', {
+      workspaceId: 'crypto-workspace',
+      targetDeviceId: 'crypto-laptop',
+    }),
+    /دستکاری شده/,
+  );
+  await assert.rejects(
+    decryptSyncBatch(encrypted, passphrase, {
+      workspaceId: 'another-workspace',
+      targetDeviceId: 'crypto-laptop',
+    }),
+    /فضای کاری یا دستگاه دیگری/,
+  );
+  const tampered = {
+    ...encrypted,
+    ciphertextB64: encrypted.ciphertextB64.slice(0, -4) + 'AAAA',
+  };
+  await assert.rejects(
+    decryptSyncBatch(tampered, passphrase, {
+      workspaceId: 'crypto-workspace',
+      targetDeviceId: 'crypto-laptop',
+    }),
+    /دستکاری شده/,
+  );
+});
+
+test('encrypted sync batch rejects weak pairing phrases', async () => {
+  const batch = buildSyncBatch({
+    workspaceId: 'crypto-workspace',
+    sourceDeviceId: 'crypto-phone',
+    targetDeviceId: 'crypto-laptop',
+    outbox: [],
+  });
+  await assert.rejects(encryptSyncBatch(batch, 'weak'), /حداقل ۱۲ نویسه/);
+});
