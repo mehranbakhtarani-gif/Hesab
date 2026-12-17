@@ -34,7 +34,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { clearPersistedState, loadPersistedState, savePersistedState } from './data/storage';
+import { createJournalAtomically, finalizeJournalAtomically, initializeHesabWorkspace } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -59,40 +59,41 @@ function formatAuditTimestamp(): string {
 }
 
 export default function App() {
-  const [initialCache] = useState(() => loadPersistedState());
+  const [isWorkspaceReady, setIsWorkspaceReady] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
   const [activeModule, setActiveModule] = useState<ModuleId>('overview');
-  const [isDark, setIsDark] = useState<boolean>(() => initialCache?.isDark ?? false);
+  const [isDark, setIsDark] = useState<boolean>(false);
   const [currentRole, setCurrentRole] = useState<UserRoleId>(
-    () => initialCache?.currentRole ?? 'accountant'
+    () => 'accountant'
   );
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [highlightedId, setHighlightedId] = useState<string | undefined>(undefined);
 
   const [journals, setJournals] = useState<JournalEntry[]>(
-    () => initialCache?.journals ?? INITIAL_JOURNALS
+    () => INITIAL_JOURNALS
   );
   const [invoices, setInvoices] = useState<InvoiceItem[]>(
-    () => initialCache?.invoices ?? INITIAL_INVOICES
+    () => INITIAL_INVOICES
   );
   const [checks, setChecks] = useState<CheckScheduleItem[]>(
-    () => initialCache?.checks ?? INITIAL_CHECKS
+    () => INITIAL_CHECKS
   );
-  const [assets] = useState<FixedAsset[]>(INITIAL_ASSETS);
+  const [assets, setAssets] = useState<FixedAsset[]>(INITIAL_ASSETS);
   const [batches, setBatches] = useState<FifoBatch[]>(
-    () => initialCache?.batches ?? INITIAL_FIFO_BATCHES
+    () => INITIAL_FIFO_BATCHES
   );
   const [notifications, setNotifications] = useState<NotificationItem[]>(
-    () => initialCache?.notifications ?? INITIAL_NOTIFICATIONS
+    () => INITIAL_NOTIFICATIONS
   );
   const [settings, setSettings] = useState<FiscalSettings>(
-    () => initialCache?.settings ?? INITIAL_SETTINGS
+    () => INITIAL_SETTINGS
   );
   const [depreciationPosted, setDepreciationPosted] = useState<boolean>(
-    () => initialCache?.depreciationPosted ?? false
+    () => false
   );
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(
-    () => initialCache?.auditLogs ?? INITIAL_AUDIT_LOGS
+    () => INITIAL_AUDIT_LOGS
   );
 
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
@@ -131,31 +132,31 @@ export default function App() {
   }, [isDark]);
 
   useEffect(() => {
-    savePersistedState({
-      version: 1,
-      isDark,
-      currentRole,
-      journals,
-      invoices,
-      checks,
-      batches,
-      notifications,
-      settings,
-      depreciationPosted,
-      auditLogs,
-    });
-  }, [
-    isDark,
-    currentRole,
-    journals,
-    invoices,
-    checks,
-    batches,
-    notifications,
-    settings,
-    depreciationPosted,
-    auditLogs,
-  ]);
+    let cancelled = false;
+    initializeHesabWorkspace()
+      .then((workspace) => {
+        if (cancelled) return;
+        setJournals(workspace.journals);
+        setInvoices(workspace.invoices);
+        setChecks(workspace.checks);
+        setAssets(workspace.assets);
+        setBatches(workspace.batches);
+        setNotifications(workspace.notifications);
+        setSettings(workspace.settings);
+        setDepreciationPosted(workspace.depreciationPosted);
+        setAuditLogs(workspace.auditLogs);
+        setIsDark(workspace.isDark);
+        setCurrentRole(workspace.currentRole);
+        setIsWorkspaceReady(true);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setWorkspaceError(error instanceof Error ? error.message : 'راه‌اندازی فضای کاری ناموفق بود.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const triggerLoad = useCallback((cb?: () => void) => {
     if (loadTimerRef.current) {
@@ -276,26 +277,52 @@ export default function App() {
         id: `JV-1404-${String(nextSeq).padStart(4, '0')}`,
       };
       triggerLoad(() => {
-        setJournals((prev) => [newEntry, ...prev]);
-        setActiveModule('ledger');
-        setHighlightedId(newEntry.id);
-        appendAuditLog(`ثبت سند روزنامه: ${newEntry.description}`, newEntry.id, 'journal');
+        void createJournalAtomically(newEntry, currentRole)
+          .then((committed) => {
+            setJournals((prev) => [committed, ...prev.filter((item) => item.id !== committed.id)]);
+            setAuditLogs((prev) => [{
+              id: `audit-created-${committed.id}`,
+              timestamp: new Date().toISOString(),
+              actorRole: currentRole,
+              actorLabel: USER_ROLES[currentRole].label,
+              action: `ثبت سند روزنامه: ${committed.description}`,
+              entityId: committed.id,
+              category: 'journal',
+            }, ...prev].slice(0, 60));
+            setActiveModule('ledger');
+            setHighlightedId(committed.id);
+          })
+          .catch((error: unknown) => {
+            setWorkspaceError(error instanceof Error ? error.message : 'ثبت سند در حافظه پایدار ناموفق بود.');
+          });
       });
     },
-    [activeRoleMeta.canApproveJournals, appendAuditLog, journals.length, triggerLoad]
+    [activeRoleMeta.canApproveJournals, currentRole, journals.length, triggerLoad]
   );
 
   const handleFinalizeJournal = useCallback(
     (id: string) => {
       if (!activeRoleMeta.canApproveJournals) return;
       triggerLoad(() => {
-        setJournals((prev) =>
-          prev.map((jv) => (jv.id === id ? { ...jv, status: 'posted' } : jv))
-        );
-        appendAuditLog('تایید قطعی سند پیش‌نویس', id, 'journal');
+        void finalizeJournalAtomically(id, currentRole)
+          .then((committed) => {
+            setJournals((prev) => prev.map((journal) => journal.id === id ? committed : journal));
+            setAuditLogs((prev) => [{
+              id: `audit-posted-${id}-${Date.now()}`,
+              timestamp: new Date().toISOString(),
+              actorRole: currentRole,
+              actorLabel: USER_ROLES[currentRole].label,
+              action: 'تأیید قطعی سند پیش‌نویس',
+              entityId: id,
+              category: 'journal',
+            }, ...prev].slice(0, 60));
+          })
+          .catch((error: unknown) => {
+            setWorkspaceError(error instanceof Error ? error.message : 'تأیید سند در حافظه پایدار ناموفق بود.');
+          });
       });
     },
-    [activeRoleMeta.canApproveJournals, appendAuditLog, triggerLoad]
+    [activeRoleMeta.canApproveJournals, currentRole, triggerLoad]
   );
 
   const handleSettleInvoice = useCallback(
@@ -522,6 +549,18 @@ export default function App() {
     },
     [settings.fiscalYear]
   );
+
+  if (!isWorkspaceReady) {
+    return (
+      <div className="min-h-screen bg-surface text-on-surface flex items-center justify-center p-6" dir="rtl">
+        <div className="max-w-md text-center space-y-3">
+          <div className="text-lg font-semibold">{workspaceError ? 'راه‌اندازی فضای کاری ناموفق بود' : 'در حال آماده‌سازی فضای کاری Hesab…'}</div>
+          {workspaceError && <p className="text-sm text-error">{workspaceError}</p>}
+          {workspaceError && <button className="rounded-lg px-4 py-2 bg-primary text-on-primary" onClick={() => { setWorkspaceError(null); window.location.reload(); }}>تلاش مجدد</button>}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-surface text-on-surface font-body antialiased min-h-screen">
