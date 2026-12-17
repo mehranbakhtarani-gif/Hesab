@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { formatMillionsLtr, formatRial } from '../data/accountingData';
 import { FixedAsset, JournalEntry } from '../types';
 import { reconcileFixedAssetDocuments, reconcileFixedAssetLedger, type FixedAssetAccountMapping } from '../data/workspaceRepository';
+import { reconcileFixedAssetDepreciation } from '../data/fixedAssetDepreciationReconciliation';
 
 interface AssetsWorkspaceProps {
   assets: FixedAsset[];
@@ -74,6 +75,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   const documentReconciliation = reconcileFixedAssetDocuments(assets, journals, fixedAssetAccountMapping);
   const reconciliationRows = reconcileFixedAssetLedger(assets, journals, fixedAssetAccountMapping);
   const reconciliationHasDifferences = reconciliationRows.some((row) => row.difference !== 0);
+  const depreciationReconciliation = reconcileFixedAssetDepreciation(assets, journals, fixedAssetAccountMapping);
 
   const visibleAssets =
     assetFilter === 'all' ? assets : assets.filter((a) => a.category === assetFilter);
@@ -301,6 +303,37 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
             )}
           </div>
           <p className="font-body text-body-xs text-on-surface-variant">این کنترل، شناسه و مبلغ سرفصل دارایی در سند تحصیل/واگذاری را بررسی می‌کند. اسناد افتتاحیه، اصلاحی یا ثبت‌های دستی بدون پیوند خودکار به‌عنوان گردش نیازمند بررسی نشان داده می‌شوند؛ این وضعیت به‌تنهایی به معنی اشتباه بودن ثبت نیست.</p>
+        </section>
+
+        <section className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-sm">
+          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 className="font-title text-title-md text-on-surface">کنترل دوره‌ای استهلاک</h2>
+              <p className="font-body text-body-sm text-on-surface-variant">تطبیق استهلاک انباشته دارایی‌های فعال با دفتر کل و کنترل سند برگشت هر دوره.</p>
+            </div>
+            <span className={`px-gutter-sm py-1 rounded-md font-label text-label-sm ${depreciationReconciliation.difference === 0 && depreciationReconciliation.periods.every((period) => period.status !== 'invalid_reversal') && depreciationReconciliation.orphanReversals.length === 0 ? 'bg-success-container text-on-success-container' : 'bg-error-container text-on-error-container'}`}>
+              {depreciationReconciliation.difference === 0 && depreciationReconciliation.periods.every((period) => period.status !== 'invalid_reversal') && depreciationReconciliation.orphanReversals.length === 0 ? 'بدون مغایرت' : 'نیازمند بررسی'}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-sm">
+            <div className="rounded-md border border-outline-variant p-gutter-sm"><div className="font-label text-label-xs text-on-surface-variant">دفتر اموال</div><div className="font-title text-title-md tabular-nums" dir="ltr">{formatMillionsLtr(depreciationReconciliation.subledgerAccumulated)}</div></div>
+            <div className="rounded-md border border-outline-variant p-gutter-sm"><div className="font-label text-label-xs text-on-surface-variant">دفتر کل</div><div className="font-title text-title-md tabular-nums" dir="ltr">{formatMillionsLtr(depreciationReconciliation.ledgerAccumulated)}</div></div>
+            <div className="rounded-md border border-outline-variant p-gutter-sm"><div className="font-label text-label-xs text-on-surface-variant">اختلاف</div><div className={`font-title text-title-md tabular-nums ${depreciationReconciliation.difference === 0 ? 'text-positive-text' : 'text-error'}`} dir="ltr">{depreciationReconciliation.difference > 0 ? '+' : ''}{formatMillionsLtr(depreciationReconciliation.difference)}</div></div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-right min-w-[560px]">
+              <thead><tr className="border-b border-outline-variant text-on-surface-variant font-label text-label-sm"><th className="py-2 px-2">دوره</th><th className="py-2 px-2">سند استهلاک</th><th className="py-2 px-2">مبلغ استهلاک انباشته</th><th className="py-2 px-2">وضعیت برگشت</th></tr></thead>
+              <tbody>{depreciationReconciliation.periods.map((period) => (
+                <tr key={period.period} className="border-b border-outline-variant/60 font-body text-body-sm text-on-surface">
+                  <td className="py-2 px-2" dir="ltr">{period.period}</td><td className="py-2 px-2" dir="ltr">{period.journalId}</td><td className="py-2 px-2 tabular-nums" dir="ltr">{formatMillionsLtr(period.amount)}</td>
+                  <td className="py-2 px-2">{period.status === 'reversed' ? <span className="text-on-surface-variant">برگشت ثبت‌شده و منطبق</span> : period.status === 'invalid_reversal' ? <span className="text-error">سند برگشت نامنطبق</span> : <span className="text-positive-text">بدون برگشت</span>}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          {depreciationReconciliation.orphanReversals.length > 0 && <p className="font-body text-body-sm text-error">سندهای برگشتی بدون سند اصلی: {depreciationReconciliation.orphanReversals.join('، ')}</p>}
+          {depreciationReconciliation.unsupportedLines > 0 && <p className="font-body text-body-sm text-error">{depreciationReconciliation.unsupportedLines} ردیف با مبلغ غیرقابل‌خواندن از محاسبه کنار گذاشته شد.</p>}
+          <p className="font-body text-body-xs text-on-surface-variant">اسناد قطعی و کد حساب استهلاک انباشته مبنای گزارش‌اند. «بدون برگشت» به معنی خطا نیست؛ فقط نشان می‌دهد سند دوره برگشت نخورده است. گزارش به‌تنهایی جایگزین تطبیق تفصیلی هر سطر با دفتر کل نیست.</p>
         </section>
 
         {/* Main 12-Col Bento Grid */}
