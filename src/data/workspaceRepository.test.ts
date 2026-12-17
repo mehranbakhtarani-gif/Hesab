@@ -27,6 +27,7 @@ import {
   getOrCreateSyncIdentity,
   prepareSyncBatch,
   acknowledgeSyncBatch,
+  acknowledgeSyncReceipt,
   markSyncBatchFailed,
   readSyncOutboxSummary,
   receiveSyncBatch,
@@ -35,7 +36,7 @@ import {
 } from './workspaceRepository';
 import type { JournalEntry } from '../types';
 import { reconcileFixedAssetDepreciation } from './fixedAssetDepreciationReconciliation';
-import { buildSyncBatch } from './syncProtocol';
+import { buildSyncBatch, createSyncAcknowledgement } from './syncProtocol';
 
 const testJournal: JournalEntry = {
   id: 'TEST-JOURNAL-ATOMIC-001',
@@ -779,6 +780,40 @@ test('sync inbox applies new records and requires explicit choice for financial 
     assert.equal((await db.invoices.get(localInvoice.id))?.amount, 130000);
     assert.equal((await listSyncInboxRecords()).filter((item) => item.status === 'applied').length, 2);
     assert.equal(await db.outbox.where('operationId').equals('resolve-conflict-accept-remote').count(), 0);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+
+test('sync receipt envelope is validated before an outbox operation is marked synced', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    await createInvoiceAtomically({
+      id: 'SYNC-ACK-ENVELOPE-INVOICE',
+      counterparty: 'طرف حساب ACK',
+      docNumber: 'SYNC-ACK-001',
+      dueDate: '۱۴۰۵/۱۰/۰۱',
+      amount: 56000,
+      type: 'ar',
+      status: 'current',
+      statusLabel: 'جاری',
+    }, 'accountant', 'sync-ack-envelope-op');
+    const batch = await prepareSyncBatch('ack-peer');
+    const receipt = createSyncAcknowledgement(batch, 'ack-peer');
+    assert.equal(receipt.sourceDeviceId, identity.deviceId);
+    const result = await acknowledgeSyncReceipt(receipt);
+    assert.equal(result.completed, 1);
+    assert.equal((await db.outbox.get('sync-ack-envelope-op'))?.status, 'synced');
+    await assert.rejects(acknowledgeSyncReceipt({
+      ...receipt,
+      sourceDeviceId: 'spoofed-origin',
+    }), /ACK معتبر نیست/);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
