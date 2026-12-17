@@ -43,6 +43,7 @@ import {
 import type { JournalEntry } from '../types';
 import { reconcileFixedAssetDepreciation } from './fixedAssetDepreciationReconciliation';
 import { buildSyncBatch, createSyncAcknowledgement } from './syncProtocol';
+import { encryptHesabBackup, decryptHesabBackup } from './backupCrypto';
 
 const testJournal: JournalEntry = {
   id: 'TEST-JOURNAL-ATOMIC-001',
@@ -1555,6 +1556,31 @@ test('malformed inbound invoices and checks are rejected before sync inbox stagi
     await assert.rejects(receiveSyncBatch(checkBatch), /چک دریافتی ساختار معتبر ندارد/);
     const inbox = await listSyncInboxRecords();
     assert.equal(inbox.some((item) => item.operationId === 'invalid-invoice-op' || item.operationId === 'invalid-check-op'), false);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+
+test('encrypted backup restores a real local workspace after destructive reset', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const invoice = {
+      id: 'ENCRYPTED-RESTORE-INVOICE', counterparty: 'مشتری بازیابی', docNumber: 'ENC-RESTORE-1',
+      dueDate: '۱۴۰۵/۱۰/۰۱', amount: 875000, type: 'ar' as const,
+      status: 'current' as const, statusLabel: 'جاری',
+    };
+    await createInvoiceAtomically(invoice, 'accountant');
+    const backup = await createHesabBackup('manual');
+    const encrypted = await encryptHesabBackup(backup, 'Hesab-restore-secret-2026');
+    await resetHesabWorkspace('manager');
+    assert.equal(await openHesabDatabase().then((db) => db.invoices.get(invoice.id)), undefined);
+    const decrypted = await decryptHesabBackup(encrypted, 'Hesab-restore-secret-2026');
+    await restoreHesabBackup(decrypted, 'manager');
+    assert.equal((await openHesabDatabase().then((db) => db.invoices.get(invoice.id)))?.amount, 875000);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
