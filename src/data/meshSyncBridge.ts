@@ -4,12 +4,16 @@ import {
   decryptSyncAcknowledgement,
   decryptSyncBatch,
   encryptSyncAcknowledgement,
+  encryptSyncBatch,
   type EncryptedSyncAcknowledgement,
   type EncryptedSyncEnvelope,
 } from './syncCrypto';
 import { createSyncAcknowledgement } from './syncProtocol';
 import {
   acknowledgeSyncReceipt,
+  markSyncBatchFailed,
+  markSyncBatchSent,
+  prepareSyncBatch,
   getOrCreateSyncIdentity,
   receiveSyncBatch,
 } from './workspaceRepository';
@@ -22,6 +26,10 @@ type Dependencies = {
   decryptBatch: typeof decryptSyncBatch;
   decryptAcknowledgement: typeof decryptSyncAcknowledgement;
   encryptAcknowledgement: typeof encryptSyncAcknowledgement;
+  encryptBatch: typeof encryptSyncBatch;
+  prepareBatch: typeof prepareSyncBatch;
+  markSent: typeof markSyncBatchSent;
+  markFailed: typeof markSyncBatchFailed;
   createAcknowledgement: typeof createSyncAcknowledgement;
   makeId: () => string;
 };
@@ -49,6 +57,10 @@ export class MeshSyncBridge {
       decryptBatch: decryptSyncBatch,
       decryptAcknowledgement: decryptSyncAcknowledgement,
       encryptAcknowledgement: encryptSyncAcknowledgement,
+      encryptBatch: encryptSyncBatch,
+      prepareBatch: prepareSyncBatch,
+      markSent: markSyncBatchSent,
+      markFailed: markSyncBatchFailed,
       createAcknowledgement: createSyncAcknowledgement,
       makeId: () => globalThis.crypto.randomUUID().replace(/-/g, ''),
       ...dependencies,
@@ -58,6 +70,28 @@ export class MeshSyncBridge {
 
   private readonly dependencies: Dependencies;
 
+  /** Encrypts and queues one durable outbox batch for a peer; ACK remains the delivery authority. */
+  async sendPending(targetDeviceId: string, requiredPeerIds: string[] = [targetDeviceId]): Promise<number> {
+    if (!targetDeviceId.trim() || targetDeviceId === this.deviceId) throw new Error('دستگاه مقصد همگام‌سازی معتبر نیست.');
+    const identity = await this.dependencies.identity();
+    if (identity.deviceId !== this.deviceId) throw new Error('شناسه دستگاه محلی با فرستنده مش مطابقت ندارد.');
+    const batch = await this.dependencies.prepareBatch(targetDeviceId, 50, requiredPeerIds);
+    if (batch.operations.length === 0) return 0;
+    if (batch.sourceDeviceId !== identity.deviceId || batch.targetDeviceId !== targetDeviceId || batch.workspaceId !== identity.workspaceId) {
+      throw new Error('هویت بسته خروجی با دستگاه یا فضای کاری محلی مطابقت ندارد.');
+    }
+    const operationIds = batch.operations.map((item) => item.operationId);
+    try {
+      const encrypted = await this.dependencies.encryptBatch(batch, this.passphrase);
+      await this.transport.enqueue(targetDeviceId, this.dependencies.makeId(), encrypted);
+      await this.dependencies.markSent(targetDeviceId, operationIds);
+      return operationIds.length;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      await this.dependencies.markFailed(operationIds, detail);
+      throw error;
+    }
+  }
   poll(): Promise<{ applied: number; failed: number }> {
     if (this.running) return this.pump.poll();
     this.running = true;
