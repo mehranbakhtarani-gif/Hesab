@@ -9,7 +9,7 @@ const invoice = (overrides: Partial<InvoiceItem> = {}): InvoiceItem => ({
 });
 
 test('computes Jalali day differences across month and year boundaries', () => {
-  assert.equal(diffJalaliDays('1405/01/01', '1404/12/29'), 2);
+  assert.equal(diffJalaliDays('1405/01/01', '1404/12/29'), 1);
   assert.equal(diffJalaliDays('۱۴۰۵/۰۱/۰۱', '۱۴۰۵/۰۱/۰۱'), 0);
   assert.equal(diffJalaliDays('1404/12/28', '1405/01/01'), -2);
 });
@@ -28,7 +28,7 @@ test('excludes settled invoices and invalid dates, and separates receivable/paya
     invoice({ id: 'ap', type: 'ap', amount: 80 }),
     invoice({ id: 'settled', status: 'settled' }),
     invoice({ id: 'invalid', dueDate: '1405/12/30' }),
-  ], '1405/01/10');
+  ], '1405/01/03');
   assert.deepEqual(summary.week, { count: 2, receivable: 120, payable: 80 });
   assert.equal(summary.later.count, 0);
 });
