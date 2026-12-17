@@ -1082,7 +1082,8 @@ export async function readAuditEvents(): Promise<AuditLogEntry[]> {
 
 
 /** Clears the disposable demo workspace and recreates a clean baseline atomically. */
-export async function resetHesabWorkspace(): Promise<HesabWorkspaceSnapshot> {
+export async function resetHesabWorkspace(actorRole: UserRoleId): Promise<HesabWorkspaceSnapshot> {
+  assertRoleCapability(actorRole, 'canManageBackups');
   const db = await openHesabDatabase();
   await db.transaction(
     'rw',
