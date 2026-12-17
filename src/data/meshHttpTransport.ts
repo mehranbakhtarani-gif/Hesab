@@ -2,7 +2,17 @@ import type { EncryptedSyncEnvelope, EncryptedSyncAcknowledgement } from './sync
 import type { MeshRequestSigner } from './meshDeviceIdentity';
 
 export type MeshEnvelope = EncryptedSyncEnvelope | EncryptedSyncAcknowledgement;
-export type MeshRelayEnvelope = { format: 'hesab-mesh-relay-v1'; originDeviceId: string; targetDeviceId: string; viaDeviceId: string; hopCount: 1; maxHops: 2; payload: MeshEnvelope };\nexport type MeshTransportEnvelope = MeshEnvelope | MeshRelayEnvelope;\nexport type MeshQueuedMessage = { id: string; to: string; ciphertext: string; senderDeviceId: string };
+export type MeshRelayEnvelope = {
+  format: 'hesab-mesh-relay-v1';
+  originDeviceId: string;
+  targetDeviceId: string;
+  viaDeviceId: string;
+  hopCount: 1;
+  maxHops: 2;
+  payload: MeshEnvelope;
+};
+export type MeshTransportEnvelope = MeshEnvelope | MeshRelayEnvelope;
+export type MeshQueuedMessage = { id: string; to: string; ciphertext: string; senderDeviceId: string };
 const ID = /^[a-zA-Z0-9_-]{1,80}$/;
 
 export class MeshHttpTransport {
@@ -29,8 +39,16 @@ export class MeshHttpTransport {
   }
   async enqueue(to: string, id: string, envelope: MeshTransportEnvelope): Promise<void> {
     if (!ID.test(to) || !ID.test(id)) throw new Error('Invalid mesh ID');
-    if (envelope.format !== 'hesab-sync-encrypted' && envelope.format !== 'hesab-sync-ack-encrypted')
-      throw new Error('Only encrypted sync envelopes are accepted');
+    if (envelope.format === 'hesab-mesh-relay-v1') {
+      if (envelope.viaDeviceId !== to || envelope.originDeviceId === to ||
+          envelope.targetDeviceId === to || envelope.targetDeviceId === envelope.originDeviceId ||
+          envelope.hopCount !== 1 || envelope.maxHops !== 2 ||
+          (envelope.payload.format !== 'hesab-sync-encrypted' && envelope.payload.format !== 'hesab-sync-ack-encrypted')) {
+        throw new Error('Invalid bounded relay envelope');
+      }
+    } else if (envelope.format !== 'hesab-sync-encrypted' && envelope.format !== 'hesab-sync-ack-encrypted') {
+      throw new Error('Only encrypted sync or bounded relay envelopes are accepted');
+    }
     const ciphertext = JSON.stringify(envelope);
     if (ciphertext.length > 60000) throw new Error('Encrypted envelope exceeds prototype limit');
     await this.request('/enqueue', {to, id, ciphertext});
@@ -41,7 +59,8 @@ export class MeshHttpTransport {
     if (!Array.isArray(result.messages)) throw new Error('Invalid mesh response');
     return result.messages.filter((m): m is MeshQueuedMessage =>
       !!m && typeof m === 'object' && m.to === device && typeof m.id === 'string' &&
-      ID.test(m.id) && typeof m.ciphertext === 'string' && m.ciphertext.length <= 60000);
+      ID.test(m.id) && typeof m.senderDeviceId === 'string' && ID.test(m.senderDeviceId) &&
+      typeof m.ciphertext === 'string' && m.ciphertext.length <= 60000);
   }
   /** Call only after decrypting, validating and durably applying the message. */
   async removeAfterApply(to: string, id: string): Promise<void> {
