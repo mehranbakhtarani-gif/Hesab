@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   CASHFLOW_SPARKLINES,
-  OVERVIEW_6MONTH_LEDGER,
   STITCH_IMAGES,
   computeRoleOverviewInsights,
   formatMillionsLtr,
@@ -103,6 +102,35 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     });
   }, [journals]);
   const activeRecentIndex = Math.min(selectedDayIdx, Math.max(0, recentJournalActivity.length - 1));
+  const monthlyJournalActivity = useMemo(() => {
+    const monthNames = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
+    const totals = new Map<string, { debit: number; credit: number }>();
+    for (const journal of journals) {
+      if (journal.status !== 'posted') continue;
+      const date = journal.date.replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+      const [year, month] = date.split('/');
+      const monthIndex = Number(month) - 1;
+      if (!/^\\d{4}$/.test(year ?? '') || monthIndex < 0 || monthIndex > 11) continue;
+      const key = `${year}/${String(monthIndex + 1).padStart(2, '0')}`;
+      const current = totals.get(key) ?? { debit: 0, credit: 0 };
+      current.debit += journal.debit;
+      current.credit += journal.credit;
+      totals.set(key, current);
+    }
+    const rows = Array.from(totals.entries()).sort(([left], [right]) => left.localeCompare(right)).slice(-6);
+    const max = Math.max(1, ...rows.flatMap(([, value]) => [value.debit, value.credit]));
+    return rows.map(([key, value]) => {
+      const monthIndex = Number(key.split('/')[1]) - 1;
+      const month = monthNames[monthIndex];
+      return {
+        id: key, label: month, short: month.slice(0, 3), debit: value.debit, credit: value.credit,
+        debitHeight: Math.max(8, Math.round(value.debit / max * 100)),
+        creditHeight: Math.max(8, Math.round(value.credit / max * 100)),
+        readout: `${month}: بدهکار ${formatMillionsLtr(value.debit)} · بستانکار ${formatMillionsLtr(value.credit)} ریال`,
+      };
+    });
+  }, [journals]);
+  const activeMonthlyIndex = Math.min(selectedMonthIdx, Math.max(0, monthlyJournalActivity.length - 1));
   const accountMatrixColumns = useMemo(() => {
     const accounts = new Map<string, { title: string; count: number }>();
     for (const journal of journals) {
@@ -1108,11 +1136,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               </header>
 
               <div className="grid grid-cols-6 gap-gutter-xs items-end h-28 lg:h-32 pt-gutter-sm flex-1">
-                {OVERVIEW_6MONTH_LEDGER.map((m, idx) => {
-                  const active = selectedMonthIdx === idx;
+                {monthlyJournalActivity.map((m, idx) => {
+                  const active = activeMonthlyIndex === idx;
                   return (
                     <button
-                      key={m.label}
+                      key={m.id}
                       type="button"
                       title={m.readout}
                       aria-label={m.readout}
@@ -1124,15 +1152,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                       }`}
                     >
                       <div className="flex items-end gap-0.5 flex-1 min-h-0">
-                        <span className={`bar-col w-2 ${m.debitCls} rounded-t-sm bg-tertiary`} />
-                        <span className={`bar-col w-2 ${m.creditCls} rounded-t-sm bg-warning`} />
+                        <span className="bar-col w-2 rounded-t-sm bg-tertiary" style={{ height: `${m.debitHeight}%` }} />
+                        <span className="bar-col w-2 rounded-t-sm bg-warning" style={{ height: `${m.creditHeight}%` }} />
                       </div>
-                      <span className="hidden lg:inline font-label text-label-sm text-on-surface">
-                        {m.label}
-                      </span>
-                      <span className="lg:hidden font-label text-label-sm text-on-surface">
-                        {m.short}
-                      </span>
+                      <span className="hidden lg:inline font-label text-label-sm text-on-surface">{m.label}</span>
+                      <span className="lg:hidden font-label text-label-sm text-on-surface">{m.short}</span>
                     </button>
                   );
                 })}
@@ -1140,9 +1164,9 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
               <div className="flex lg:hidden items-center justify-between gap-gutter-xs rounded-md bg-surface-container-low/45 border border-outline-variant px-gutter-sm py-1">
                 <span className="font-label text-label-sm text-on-surface">
-                  {OVERVIEW_6MONTH_LEDGER[selectedMonthIdx].readout}
+                  {monthlyJournalActivity.length ? monthlyJournalActivity[activeMonthlyIndex].readout : 'سند قطعی برای نمایش گردش ماهانه ثبت نشده است.'}
                 </span>
-                <span className="font-label text-label-sm text-positive-text">تراز مثبت</span>
+                <span className="font-label text-label-sm text-positive-text">بر اساس دفتر کل</span>
               </div>
             </article>
           </div>
