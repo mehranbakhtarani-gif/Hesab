@@ -9,15 +9,15 @@ const transport = new MeshPeerTransport(
   localDeviceId,
   { baseUrl: localNodeUrl, token: localNodeToken },
   {
-    [peerBDeviceId]: { baseUrl: peerBNodeUrl, token: peerBNodeToken },
-    [peerCDeviceId]: { baseUrl: peerCNodeUrl, token: peerCNodeToken },
+    [peerBDeviceId]: { baseUrl: peerBNodeUrl, token: peerBAllowedSenderToken },
+    [peerCDeviceId]: { baseUrl: peerCNodeUrl, token: peerCAllowedSenderToken },
   },
 );
 const bridge = new MeshSyncBridge(transport, workspacePassphrase, localDeviceId);
 const result = await bridge.syncRound([peerBDeviceId, peerCDeviceId]);
 ```
 
-Use distinct high-entropy credentials per node. Do not commit endpoint credentials or workspace passphrases. Device IDs must satisfy the current transport's 1–80 character URL-safe identifier rule.
+The local node token is used only to poll and acknowledge the local mailbox. For outbound enqueue, the transport adds `X-Mesh-Device: <localDeviceId>`; the token entered for a peer must match the entry for this local device ID in that peer node's `MESH_PEER_TOKENS` JSON map. Configure the reverse direction separately on each node. Removing the device ID from a peer's map revokes its enqueue credential; replacing its token rotates it. Device IDs must satisfy the current transport's 1–80 character URL-safe identifier rule.
 
 ## Delivery semantics
 
@@ -32,6 +32,6 @@ Use distinct high-entropy credentials per node. Do not commit endpoint credentia
 
 This is direct endpoint routing, not automatic multi-hop forwarding. If A cannot reach C, A cannot yet route through B. Every node must be independently reachable over trusted HTTPS. Mobile carrier CGNAT, firewalls, DNS, certificate trust, battery restrictions and OS background suspension can prevent connectivity. A PWA cannot host the Node service itself; use a separately managed host or native companion.
 
-The current mesh-node server still uses a shared bearer token per node and is explicitly a prototype. Do not expose it to the public internet or use real financial data until per-device authorization, quotas, rate limiting, replay controls, atomic durable storage, key rotation and security testing are implemented.
+Per-peer bearer authorization is a transport access-control layer, not a signed device identity protocol. A compromised peer token can still submit arbitrary ciphertext. The server remains a prototype; do not expose it to the public internet or use real financial data until signed device identity, quotas, rate limiting, replay controls, atomic durable storage and security testing are implemented.
 
 Before production, test all three pairwise paths on the intended domestic carriers, then test offline/restart/retry, duplicate delivery, conflicting financial updates, credential revocation and loss of international connectivity.
