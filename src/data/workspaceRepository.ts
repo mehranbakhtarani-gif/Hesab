@@ -483,6 +483,175 @@ export async function toggleCheckAtomically(
   });
 }
 
+export interface FixedAssetAcquisitionInput {
+  asset: FixedAsset;
+  date: string;
+  creditAccountCode: string;
+  creditAccountTitle: string;
+}
+
+export interface FixedAssetDisposalInput {
+  assetId: string;
+  date: string;
+  proceeds: number;
+  debitAccountCode: string;
+  debitAccountTitle: string;
+}
+
+function assetJournalLine(
+  accountCode: string,
+  accountTitle: string,
+  amount: number,
+  side: 'BD' | 'BS',
+): JournalEntry['lines'][number] {
+  return {
+    accountCode,
+    accountTitle,
+    amount: `${side === 'BD' ? '+' : '-'}${amount}`,
+    side,
+  };
+}
+
+export async function acquireFixedAssetAtomically(
+  input: FixedAssetAcquisitionInput,
+  actorRole: UserRoleId,
+): Promise<{ asset: FixedAsset; journal: JournalEntry }> {
+  const { asset, date, creditAccountCode, creditAccountTitle } = input;
+  if (!asset.id.trim() || !asset.tag.trim() || !asset.name.trim()) {
+    throw new Error('شناسه، پلاک و شرح دارایی الزامی است.');
+  }
+  if (!Number.isSafeInteger(asset.cost) || asset.cost <= 0) {
+    throw new Error('بهای تمام‌شده دارایی باید عدد صحیح و بزرگ‌تر از صفر باشد.');
+  }
+  if (!date.trim() || !creditAccountCode.trim() || !creditAccountTitle.trim()) {
+    throw new Error('تاریخ تحصیل و حساب طرف بستانکار الزامی است.');
+  }
+  if (asset.usefulLifeMonths !== undefined &&
+      (!Number.isInteger(asset.usefulLifeMonths) || asset.usefulLifeMonths <= 0)) {
+    throw new Error('عمر مفید دارایی باید تعداد ماه صحیح و مثبت باشد.');
+  }
+  const normalizedAsset: FixedAsset = {
+    ...asset,
+    nbv: asset.cost,
+    accumulatedDepreciation: 0,
+    acquisitionDate: date,
+    salvageValue: asset.salvageValue ?? 0,
+    statusLabel: 'فعال',
+    statusTone: 'success',
+    disposedAt: undefined,
+    disposalProceeds: undefined,
+  };
+  if ((normalizedAsset.salvageValue ?? 0) < 0 ||
+      (normalizedAsset.salvageValue ?? 0) >= normalizedAsset.cost) {
+    throw new Error('ارزش اسقاط باید نامنفی و کمتر از بهای تمام‌شده باشد.');
+  }
+  const journal: JournalEntry = {
+    id: `FA-ACQ-${asset.id}`,
+    date,
+    description: `تحصیل دارایی ثابت: ${asset.name}`,
+    debit: asset.cost,
+    credit: asset.cost,
+    status: 'posted',
+    lines: [
+      assetJournalLine(
+        asset.category === 'fleet' ? '۱۵۲۰۰' : asset.category === 'it' ? '۱۵۳۰۰' : '۱۵۱۰۰',
+        asset.category === 'fleet' ? 'وسائط نقلیه' : asset.category === 'it' ? 'تجهیزات رایانه‌ای' : 'ماشین‌آلات و تجهیزات',
+        asset.cost,
+        'BD',
+      ),
+      assetJournalLine(creditAccountCode, creditAccountTitle, asset.cost, 'BS'),
+    ],
+  };
+  assertBalancedJournal(journal);
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.assets, db.journals, db.auditEvents, db.outbox], async () => {
+    if (await db.assets.get(asset.id)) throw new Error('شناسه دارایی تکراری است.');
+    if (await db.assets.where('tag').equals(asset.tag).first()) throw new Error('پلاک دارایی تکراری است.');
+    if (await db.journals.get(journal.id)) throw new Error('سند تحصیل این دارایی قبلاً ثبت شده است.');
+    await db.assets.add(normalizedAsset);
+    await db.journals.add(journal);
+    await persistAuditAndOutbox(
+      db, operationId, 'asset', asset.id, 'create',
+      { asset: normalizedAsset, journal },
+      `ثبت تحصیل دارایی ثابت: ${asset.name}`, 'asset', actorRole,
+    );
+    return { asset: normalizedAsset, journal };
+  });
+}
+
+export async function disposeFixedAssetAtomically(
+  input: FixedAssetDisposalInput,
+  actorRole: UserRoleId,
+): Promise<{ asset: FixedAsset; journal: JournalEntry; gainOrLoss: number }> {
+  if (!Number.isSafeInteger(input.proceeds) || input.proceeds < 0) {
+    throw new Error('مبلغ عواید واگذاری باید عدد صحیح و نامنفی باشد.');
+  }
+  if (!input.date.trim() || !input.debitAccountCode.trim() || !input.debitAccountTitle.trim()) {
+    throw new Error('تاریخ واگذاری و حساب دریافت‌کننده وجه الزامی است.');
+  }
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.assets, db.journals, db.auditEvents, db.outbox], async () => {
+    const current = await db.assets.get(input.assetId);
+    if (!current) throw new Error('دارایی موردنظر پیدا نشد.');
+    if (current.disposedAt) throw new Error('این دارایی قبلاً واگذار شده است.');
+    const accumulated = current.accumulatedDepreciation ?? Math.max(0, current.cost - current.nbv);
+    if (accumulated < 0 || accumulated > current.cost) {
+      throw new Error('مانده استهلاک انباشته دارایی نامعتبر است.');
+    }
+    const gainOrLoss = input.proceeds - current.nbv;
+    const lines: JournalEntry['lines'] = [];
+    if (input.proceeds > 0) {
+      lines.push(assetJournalLine(input.debitAccountCode, input.debitAccountTitle, input.proceeds, 'BD'));
+    }
+    if (accumulated > 0) {
+      lines.push(assetJournalLine('۱۵۹۰۰', 'استهلاک انباشته دارایی‌های ثابت', accumulated, 'BD'));
+    }
+    if (gainOrLoss < 0) {
+      lines.push(assetJournalLine('۸۰۹۰۱', 'زیان واگذاری دارایی ثابت', Math.abs(gainOrLoss), 'BD'));
+    }
+    lines.push(assetJournalLine(
+      current.category === 'fleet' ? '۱۵۲۰۰' : current.category === 'it' ? '۱۵۳۰۰' : '۱۵۱۰۰',
+      current.category === 'fleet' ? 'وسائط نقلیه' : current.category === 'it' ? 'تجهیزات رایانه‌ای' : 'ماشین‌آلات و تجهیزات',
+      current.cost,
+      'BS',
+    ));
+    if (gainOrLoss > 0) {
+      lines.push(assetJournalLine('۷۰۹۰۱', 'سود واگذاری دارایی ثابت', gainOrLoss, 'BS'));
+    }
+    const debit = input.proceeds + accumulated + Math.max(0, -gainOrLoss);
+    const credit = current.cost + Math.max(0, gainOrLoss);
+    const journal: JournalEntry = {
+      id: `FA-DSP-${current.id}-${operationId}`,
+      date: input.date,
+      description: `واگذاری دارایی ثابت: ${current.name}`,
+      debit,
+      credit,
+      status: 'posted',
+      lines,
+    };
+    assertBalancedJournal(journal);
+    const disposed: FixedAsset = {
+      ...current,
+      nbv: 0,
+      accumulatedDepreciation: current.cost,
+      disposedAt: input.date,
+      disposalProceeds: input.proceeds,
+      statusLabel: 'واگذار شده',
+      statusTone: 'warning',
+    };
+    await db.assets.put(disposed);
+    await db.journals.add(journal);
+    await persistAuditAndOutbox(
+      db, operationId, 'asset', current.id, 'post',
+      { before: current, after: disposed, journal, gainOrLoss },
+      `واگذاری دارایی ثابت: ${current.name}`, 'asset', actorRole,
+    );
+    return { asset: disposed, journal, gainOrLoss };
+  });
+}
+
 export async function postDepreciationAtomically(
   entry: JournalEntry,
   actorRole: UserRoleId,
