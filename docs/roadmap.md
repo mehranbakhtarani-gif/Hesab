@@ -37,7 +37,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 ## Remaining
 
-- [ ] Implement the reciprocal signed pairing handshake, authenticated operator approval, live peer-registry mutation/reload and coordinated remote revocation. A durable atomic peer-registry module is implemented and can be loaded at server startup through MESH_PEER_REGISTRY_FILE, but the acceptance/revocation endpoints and two-sided handshake are not yet wired. The security contract is documented in [mesh-pairing-protocol.md](./mesh-pairing-protocol.md); the current invitation generator is not production pairing.
+- [ ] Complete reciprocal pairing: public challenges are registered through an operator-authenticated endpoint; the responder creates a signed credential offer locally; the receiver validates signature and independently approved fingerprint, consumes the challenge once, atomically installs credentials and refreshes its live allowlist. Still missing are reverse-direction credential installation, bilateral signed health confirmation, resumable partial-handshake handling and coordinated remote revocation. See [mesh-pairing-protocol.md](./mesh-pairing-protocol.md).
 - [ ] Add relay queue recovery and automated retry/backoff across process restarts; current one-hop forwarding is PWA-mediated and requires the PWA on the intermediary to be active.
 - [x] Add opt-in spool retention/compaction with a disabled-by-default retention window, mailbox count cap and durable deletion; add automated tests. Crash-recovery acceptance testing remains open.
 - [ ] Add background-capable native companion/service integration; a PWA timer cannot guarantee work while the OS suspends the app.
