@@ -209,7 +209,7 @@ export function buildSupplierInvoicePaymentJournalDraft(
 ): SupplierInvoicePaymentJournalDraft {
   if (!payment.id.trim() || payment.supplierInvoiceId !== invoice.id ||
       !payment.bankReference.trim() ||
-      !/^\\d{4}-\\d{2}-\\d{2}$/.test(payment.paymentDate) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(payment.paymentDate) ||
       !Number.isFinite(Date.parse(payment.paymentDate)) ||
       !Number.isSafeInteger(payment.amount) || payment.amount <= 0 ||
       !Number.isFinite(Date.parse(payment.createdAt))) {
