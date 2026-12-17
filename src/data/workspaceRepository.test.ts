@@ -51,8 +51,8 @@ test('fixed asset reconciliation compares active subledger balances with posted 
     id: 'RECON-POSTED', date: '۱۴۰۵/۰۹/۲۶', description: 'گردش قطعی دفتر کل',
     debit: 150000, credit: 150000, status: 'posted',
     lines: [
-      { accountCode: '15100', accountTitle: 'ماشین‌آلات', amount: '+150000', side: 'BD' },
-      { accountCode: '15900', accountTitle: 'استهلاک انباشته', amount: '-10000', side: 'BS' },
+      { accountCode: '۱۵۱۰۰', accountTitle: 'ماشین‌آلات', amount: '+۱۵۰٬۰۰۰', side: 'BD' },
+      { accountCode: '۱۵۹۰۰', accountTitle: 'استهلاک انباشته', amount: '-۱۰٬۰۰۰', side: 'BS' },
       { accountCode: '301', accountTitle: 'سرمایه', amount: '-140000', side: 'BS' },
     ],
   };
