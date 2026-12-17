@@ -86,3 +86,25 @@ test('sendPending keeps failed transfers retryable in the durable outbox', async
   await assert.rejects(() => bridge.sendPending('device-B'), /offline/);
   assert.equal(failed, 'op-2:offline');
 });
+test('syncRound fans out one durable outbox batch to every peer in a three-device mesh', async () => {
+  const targets: string[] = [];
+  const sentTo: string[] = [];
+  let id = 0;
+  const bridge = new MeshSyncBridge({
+    inbox: async () => [], removeAfterApply: async () => {},
+    enqueue: async (to: string) => { targets.push(to); },
+  } as never, 'a sufficiently long passphrase', 'device-A', {
+    identity: async () => identity,
+    prepareBatch: async (to: string, _limit: number, peers: string[]) => ({
+      ...batch, sourceDeviceId:'device-A', targetDeviceId:to,
+      operations:[{operationId:'op-' + to}], requiredPeerIds:peers,
+    }) as never,
+    encryptBatch: async () => ({format:'encrypted-test'}) as never,
+    markSent: async (to: string) => { sentTo.push(to); return 1; },
+    markFailed: async () => 0, makeId: () => 'out-' + (++id),
+  });
+  const result = await bridge.syncRound(['device-B', 'device-C']);
+  assert.deepEqual(result, {received:{applied:0,failed:0},sent:{'device-B':1,'device-C':1},errors:{}});
+  assert.deepEqual(targets, ['device-B','device-C']);
+  assert.deepEqual(sentTo, ['device-B','device-C']);
+});
