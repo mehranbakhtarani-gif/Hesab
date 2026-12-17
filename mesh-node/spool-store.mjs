@@ -3,7 +3,7 @@ import {
   readFileSync, readdirSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 const MESSAGE_FILE = /^[a-zA-Z0-9_-]{1,80}\.json$/;
 
