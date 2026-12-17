@@ -212,7 +212,7 @@ export function createPersistentPairingChallengeGuard(directory, {maxEntries = 5
         !Number.isSafeInteger(expiresAt) || !Number.isSafeInteger(now) || expiresAt <= now) return false;
     const name = createHash('sha256').update(invitationId).digest('hex') + '.json';
     const target = join(directory,name);
-    const entries = readdirSync(directory).filter(file => /^[a-f0-9]{64}\\.json$/.test(file));
+    const entries = readdirSync(directory).filter(file => /^[a-f0-9]{64}\.json$/.test(file));
     if (entries.length >= maxEntries) {
       for (const file of entries) {
         const path = join(directory,file);
@@ -221,7 +221,7 @@ export function createPersistentPairingChallengeGuard(directory, {maxEntries = 5
           if (!Number.isSafeInteger(state.expiresAt) || state.expiresAt <= now) unlinkSync(path);
         } catch { unlinkSync(path); }
       }
-      const remaining = readdirSync(directory).filter(file => /^[a-f0-9]{64}\\.json$/.test(file));
+      const remaining = readdirSync(directory).filter(file => /^[a-f0-9]{64}\.json$/.test(file));
       if (remaining.length >= maxEntries) throw new Error('Pairing challenge store capacity reached');
     }
     let fd;
