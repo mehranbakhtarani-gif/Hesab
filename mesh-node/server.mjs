@@ -10,7 +10,7 @@ import { readPeerRegistry, revokePeerCredentials } from './peer-registry.mjs';
 import { acceptPairingResponse } from './pairing-acceptance.mjs';
 import { createPersistentPairingChallengeGuard } from './spool-store.mjs';
 import { readPairingChallenge, removePairingChallenge, savePairingChallenge } from './pairing-challenge-store.mjs';
-import { prunePairingRecoveryReceipts, readPairingRecoveryReceipt, savePairingRecoveryReceipt } from './pairing-recovery-store.mjs';
+import { prunePairingRecoveryReceipts, recoverPairingToken, savePairingRecoveryReceipt } from './pairing-recovery-store.mjs';
 
 const {
   MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DEVICE_ID,
@@ -107,18 +107,14 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
         return reply(400,{error:'recovery_request'});
       }
       try {
-        const receipt = readPairingRecoveryReceipt(pairingRecoveryDirectory,request.invitationId);
-        if (!receipt || receipt.deviceId !== request.deviceId || receipt.fingerprint !== request.fingerprint) {
-          return reply(404,{error:'pairing_recovery_not_found'});
-        }
-        const registry = readPeerRegistry(registryPath);
-        const peer = registry.peers[request.deviceId];
-        if (!peer) return reply(404,{error:'pairing_peer_revoked'});
-        const fingerprint = createHash('sha256').update(Buffer.from(peer.publicKeySpki,'base64')).digest('hex');
-        if (fingerprint !== receipt.fingerprint) return reply(404,{error:'pairing_recovery_identity_mismatch'});
-        return reply(200,{recovered:true,deviceId:request.deviceId,issuedToken:peer.token,expiresAt:receipt.expiresAt});
+        const recovered = recoverPairingToken({
+          directory:pairingRecoveryDirectory,registryPath,
+          invitationId:request.invitationId,deviceId:request.deviceId,
+          fingerprint:request.fingerprint,
+        });
+        return reply(200,{recovered:true,deviceId:recovered.deviceId,issuedToken:recovered.token,expiresAt:recovered.expiresAt});
       } catch (error) {
-        return reply(500,{error:error instanceof Error ? error.message : 'pairing_recovery_failed'});
+        return reply(404,{error:error instanceof Error ? error.message : 'pairing_recovery_not_found'});
       }
     }
     if (url.pathname === '/pairing/revoke') {
