@@ -706,7 +706,6 @@ export async function prepareSyncBatch(
     for (const item of candidates) {
       await db.outbox.update(item.operationId, {
         requiredPeers: item.requiredPeers?.length ? item.requiredPeers : peers,
-        sentToPeers: Array.from(new Set([...(item.sentToPeers ?? []), targetDeviceId])),
         updatedAt: new Date().toISOString(),
       });
     }
@@ -716,6 +715,30 @@ export async function prepareSyncBatch(
     sourceDeviceId: identity.deviceId,
     targetDeviceId,
     outbox: candidates,
+  });
+}
+
+/** Records the exact peer handoff only after the encrypted packet is ready to be sent. */
+export async function markSyncBatchSent(targetDeviceId: string, operationIds: string[]): Promise<number> {
+  if (!targetDeviceId.trim() || !Array.isArray(operationIds) || operationIds.length > 200 ||
+      operationIds.some((id) => !id.trim() || id.length > 200) ||
+      new Set(operationIds).size !== operationIds.length) {
+    throw new Error('اطلاعات ثبت ارسال بسته همگام‌سازی معتبر نیست.');
+  }
+  const db = await openHesabDatabase();
+  return db.transaction('rw', db.outbox, async () => {
+    let marked = 0;
+    for (const operationId of operationIds) {
+      const current = await db.outbox.get(operationId);
+      if (!current) throw new Error('عملیات برای ثبت ارسال در Outbox پیدا نشد.');
+      if (!(current.requiredPeers ?? []).includes(targetDeviceId)) {
+        throw new Error('دستگاه مقصد در فهرست همتایان مجاز عملیات نیست.');
+      }
+      const sentToPeers = Array.from(new Set([...(current.sentToPeers ?? []), targetDeviceId]));
+      await db.outbox.update(operationId, { sentToPeers, updatedAt: new Date().toISOString() });
+      marked += 1;
+    }
+    return marked;
   });
 }
 
