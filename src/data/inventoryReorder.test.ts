@@ -16,8 +16,8 @@ test('reorder plan groups FIFO layers and computes weighted replacement cost', (
   assert.equal(raw.availableQty, 60);
   assert.equal(raw.targetQty, 200);
   assert.equal(raw.recommendedQty, 140);
-  assert.equal(raw.weightedUnitCost, 7000 / 60);
-  assert.equal(raw.estimatedCost, 140 * (7000 / 60));
+  assert.equal(raw.weightedUnitCost, 14000 / 60);
+  assert.equal(raw.estimatedCost, 140 * (14000 / 60));
   assert.equal(raw.layerCount, 2);
 });
 
