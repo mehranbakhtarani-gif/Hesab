@@ -5,7 +5,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 ## Progress snapshot
 
-22 of 28 tracked milestones are complete (79%). This is engineering milestone progress, not a production-readiness score.
+23 of 28 tracked milestones are complete (82%). This is engineering milestone progress, not a production-readiness score.
 
 ## Completed
 
@@ -31,6 +31,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 - [x] Add a one-tap health check for the local node and both peer nodes, with independent per-device availability and HTTP error reporting; cover healthy and unavailable endpoints in tests.
 - [x] Port the Billion-style financial due-date heatmap into Hesab's overview, with receivable/payable modes, Jalali date grouping, open-item filtering and per-day document details; add aggregation tests.
 - [x] Replace the static cheque date list with an interactive Jalali cashflow calendar, monthly receivable/payable/net totals, per-day cheque details and settlement actions; validate date boundaries and aggregation with tests.
+- [x] Replace seeded AR/AP dashboard balances and static aging percentages with totals and maturity-bucket distributions calculated from open invoice records; add balance aggregation tests.
 
 ## Remaining
 
