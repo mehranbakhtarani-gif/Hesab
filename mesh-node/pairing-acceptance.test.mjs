@@ -32,7 +32,10 @@ test('operator approval consumes the challenge and atomically installs both peer
     assert.equal(peer.token,result.token);
     assert.match(result.token,/^[A-Za-z0-9_-]{43}$/);
     assert.equal(peer.publicKeySpki,JSON.parse(f.rawBody).publicKeySpki);
-    assert.throws(()=>acceptPairingResponse({...f,operatorApproved:true,now:1_000_000}),/already consumed/);
+    assert.equal(peer.pairingInvitationId,f.invitation.invitationId);
+    const resumed=acceptPairingResponse({...f,operatorApproved:true,now:1_000_000});
+    assert.equal(resumed.resumed,true);
+    assert.equal(resumed.token,result.token);
   } finally { rmSync(directory,{recursive:true,force:true}); }
 });
 
