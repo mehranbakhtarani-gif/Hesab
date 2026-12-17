@@ -12,13 +12,15 @@ test('routes outbound messages to the recipient node and keeps inbox local', asy
     if (url.includes('/inbox?')) return response({messages:[{id:'m1',to:'device-A',ciphertext:'opaque'}]});
     return response({ok:true});
   }) as typeof fetch;
-  const transport = new MeshPeerTransport('device-A', endpoint(8443), {'device-B':endpoint(8444),'device-C':endpoint(8445)}, fetcher);
+  const signer = async () => ({'X-Mesh-Timestamp':'1000','X-Mesh-Nonce':'1234567890abcdef','X-Mesh-Signature':'signed'});
+  const transport = new MeshPeerTransport('device-A', endpoint(8443), {'device-B':endpoint(8444),'device-C':endpoint(8445)}, fetcher, signer);
   await transport.enqueue('device-B','message-1',{format:'hesab-sync-encrypted'} as never);
   const messages = await transport.inbox('device-A');
   await transport.removeAfterApply('device-A','m1');
   assert.equal(messages.length,1);
   assert.match(requests[0].url,/^https:\/\/node\.example:8444\/enqueue$/);
   assert.equal(new Headers(requests[0].init?.headers).get('X-Mesh-Device'),'device-A');
+  assert.equal(new Headers(requests[0].init?.headers).get('X-Mesh-Signature'),'signed');
   assert.match(requests[1].url,/^https:\/\/node\.example:8443\/inbox/);
   assert.equal(new Headers(requests[1].init?.headers).has('X-Mesh-Device'),false);
   assert.match(requests[2].url,/^https:\/\/node\.example:8443\/ack$/);
