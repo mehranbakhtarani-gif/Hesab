@@ -12,7 +12,7 @@ import {
 } from './accountingData';
 import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type HesabOutboxRecord, type SyncTombstoneRecord, type SyncInboxRecord, type WorkspaceMetaRecord } from './db';
 import { buildSyncBatch, validateSyncBatch, validateSyncAcknowledgement, compareVersionVectors, type SyncAcknowledgement, type SyncBatch, type SyncOperationPacket } from './syncProtocol';
-import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, type SyncConflictChoice } from './syncConflict';
+import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, validateInboundSupplierPaymentRecord, type SyncConflictChoice } from './syncConflict';
 import { applyPurchaseOrderReceipt, approvePurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderDraft } from './purchaseOrders';
 import { buildSupplierInvoiceAccountingDraft, buildSupplierInvoicePaymentJournalDraft, buildSupplierInvoicePaymentReversalJournalDraft, buildSupplierInvoiceRecord, calculateSupplierInvoiceOutstanding, type SupplierInvoiceAccountMapping, type SupplierInvoiceInput, type SupplierInvoicePayment, type SupplierInvoicePaymentInput, type SupplierInvoiceRecord } from './supplierInvoices';
 import type {
@@ -335,6 +335,11 @@ export async function confirmSupplierInvoicePaymentReversalAtomically(
       db, operationId, 'invoice', payableId, 'update', updatedPayable,
       `اعمال برگشت پرداخت فاکتور ${supplierInvoice.supplierInvoiceReference}`, 'invoice', actorRole,
     );
+    await persistAuditAndOutbox(
+      db, `${operationId}:payment`, 'supplier_payment', reversedPayment.id, 'update',
+      { payment: reversedPayment, supplierInvoice },
+      'همگام‌سازی تأیید برگشت پرداخت تأمین‌کننده', 'invoice', actorRole,
+    );
     return { payment: reversedPayment, payable: updatedPayable, paidAmount: balance.paidAmount, outstandingAmount: balance.outstandingAmount };
   });
 }
@@ -431,6 +436,10 @@ export async function recordSupplierInvoicePaymentAtomically(
     await persistAuditAndOutbox(
       db, `${operationId}:journal`, 'journal', journal.id, 'create', journal,
       'ایجاد پیش‌نویس سند پرداخت تأمین‌کننده', 'journal', actorRole,
+    );
+    await persistAuditAndOutbox(
+      db, `${operationId}:payment`, 'supplier_payment', payment.id, 'create',
+      { payment, supplierInvoice }, 'همگام‌سازی سابقه پرداخت تأمین‌کننده', 'invoice', actorRole,
     );
     return {
       payment, payable: updatedPayable, journal,
@@ -962,6 +971,16 @@ async function readSyncEntityForInbox(
   packet: SyncOperationPacket,
 ): Promise<{ record: unknown | null; tombstone: SyncTombstoneRecord | null }> {
   if (packet.entityType === 'settings') return { record: null, tombstone: null };
+  if (packet.entityType === 'supplier_payment') {
+    const paymentsMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICE_PAYMENTS);
+    const payments = Array.isArray(paymentsMeta?.value) ? paymentsMeta.value as SupplierInvoicePayment[] : [];
+    const payment = payments.find((item) => item.id === packet.entityId) ?? null;
+    if (!payment) return { record: null, tombstone: null };
+    const invoiceMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICES);
+    const invoices = Array.isArray(invoiceMeta?.value) ? invoiceMeta.value as SupplierInvoiceRecord[] : [];
+    const supplierInvoice = invoices.find((item) => item.id === payment.supplierInvoiceId) ?? null;
+    return { record: { payment, supplierInvoice }, tombstone: null };
+  }
   const entityType = packet.entityType as TombstoneEntityType;
   const [record, tombstone] = await Promise.all([
     readTombstoneEntity(db, entityType, packet.entityId),
@@ -1041,6 +1060,10 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
       }
       if (packet.operation !== 'delete' && packet.entityType === 'check' && !validateInboundCheckRecord(packet.payload)) {
         throw new Error('چک دریافتی ساختار معتبر ندارد؛ هیچ تغییری اعمال نشد.');
+      }
+      if (packet.entityType === 'supplier_payment' &&
+          (packet.operation === 'delete' || !validateInboundSupplierPaymentRecord(packet.payload))) {
+        throw new Error('رویداد پرداخت تأمین‌کننده نامعتبر است؛ حذف پرداخت از مسیر همگام‌سازی مجاز نیست.');
       }
       const local = await readSyncEntityForInbox(db, packet);
       const remoteTombstone = getIncomingTombstone(packet);
@@ -1239,6 +1262,71 @@ export async function resolveSyncInboxOperation(
         'inventory',
       ));
       return { status: 'applied', entityId: sku, keptLocal: false };
+    }
+    if (inbox.entityType === 'supplier_payment') {
+      if (inbox.operation === 'delete') throw new Error('حذف سابقه پرداخت تأمین‌کننده از مسیر همگام‌سازی مجاز نیست.');
+      if (!validateInboundSupplierPaymentRecord(inbox.payload)) throw new Error('ساختار رویداد پرداخت تأمین‌کننده معتبر نیست.');
+      const payload = inbox.payload as { payment: SupplierInvoicePayment; supplierInvoice: SupplierInvoiceRecord };
+      const { payment, supplierInvoice } = payload;
+      if (payment.id !== inbox.entityId) throw new Error('شناسه پرداخت با شناسه عملیات همگام‌سازی مطابقت ندارد.');
+      const currentPaymentsMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICE_PAYMENTS);
+      const currentPayments = Array.isArray(currentPaymentsMeta?.value) ? currentPaymentsMeta.value as SupplierInvoicePayment[] : [];
+      const currentPayment = currentPayments.find((item) => item.id === payment.id) ?? null;
+      const localInvoiceMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICES);
+      const localSupplierInvoices = Array.isArray(localInvoiceMeta?.value) ? localInvoiceMeta.value as SupplierInvoiceRecord[] : [];
+      const knownSupplierInvoice = localSupplierInvoices.find((item) => item.id === supplierInvoice.id);
+      if (choice === 'keep_local') {
+        const updatedAt = new Date().toISOString();
+        await db.workspaceMeta.put({ ...meta, value: { ...inbox, status: 'applied', conflictReason: undefined }, updatedAt });
+        await db.auditEvents.put(makeAuditEvent(`sync-${operationId}`, 'همگام‌سازی پرداخت با حفظ نسخه محلی', payment.id, actorRole, 'invoice'));
+        return { status: 'applied', entityId: payment.id, keptLocal: true };
+      }
+      const localRecord = currentPayment
+        ? { payment: currentPayment, supplierInvoice: knownSupplierInvoice ?? supplierInvoice }
+        : null;
+      const analysis = analyzeSyncConflict({
+        entityType: 'supplier_payment', entityId: payment.id, localRecord,
+        remoteRecord: inbox.payload, localTombstone: null, remoteTombstone: null,
+      });
+      if (analysis.requiresUserChoice && !choice) throw new Error('پرداخت دریافتی تعارض دارد؛ انتخاب نسخه محلی یا نسخه دستگاه مقابل الزامی است.');
+      if (analysis.financialConflict && choice === 'accept_remote' && actorRole !== 'manager') {
+        throw new Error('جایگزینی سابقه پرداخت در تعارض مالی فقط با مجوز مدیر مالی امکان‌پذیر است.');
+      }
+      const payableId = `AP-${supplierInvoice.id}`;
+      const payable = await db.invoices.get(payableId);
+      if (!payable || payable.type !== 'ap') throw new Error('ابتدا فاکتور پرداختنی متناظر را از همگام‌سازی دریافت و اعمال کنید.');
+      const liabilityJournal = await db.journals.get(`AP-INV-${supplierInvoice.id}`);
+      const paymentJournal = await db.journals.get(`AP-PAY-${payment.id}`);
+      if (!liabilityJournal || liabilityJournal.status !== 'posted' || !paymentJournal || paymentJournal.status !== 'posted') {
+        throw new Error('پرداخت تا زمان اعمال سند شناسایی بدهی و سند پرداخت قطعی‌شده در دفتر کل در صف انتظار می‌ماند.');
+      }
+      if (payment.reversedAt) {
+        const reversal = payment.reversalJournalId ? await db.journals.get(payment.reversalJournalId) : undefined;
+        if (!reversal || reversal.status !== 'posted') throw new Error('تأیید برگشت پرداخت بدون سند برگشت قطعی‌شده مجاز نیست.');
+      }
+      const duplicateReference = currentPayments.some((item) =>
+        item.id !== payment.id && item.bankReference.trim().toLocaleLowerCase() === payment.bankReference.trim().toLocaleLowerCase()
+      );
+      if (duplicateReference) throw new Error('شماره مرجع بانکی پرداخت دریافتی با پرداخت دیگری تکراری است.');
+      const mergedPayments = currentPayments.filter((item) => item.id !== payment.id);
+      const nextPayments = [payment, ...mergedPayments];
+      const balance = calculateSupplierInvoiceOutstanding(supplierInvoice, nextPayments);
+      if (balance.outstandingAmount < 0 || balance.paidAmount > supplierInvoice.totalAmount) {
+        throw new Error('مجموع پرداخت‌های همگام‌سازی‌شده از مبلغ فاکتور بیشتر است؛ زیرمعین تغییر نکرد.');
+      }
+      const updatedPayable: InvoiceItem = {
+        ...payable,
+        status: balance.outstandingAmount === 0 ? 'settled' : 'pending',
+        statusLabel: balance.outstandingAmount === 0 ? 'تسویه شده' : `مانده پس از همگام‌سازی ${balance.outstandingAmount.toLocaleString('fa-IR')} ریال`,
+      };
+      const nextSupplierInvoices = [supplierInvoice, ...localSupplierInvoices.filter((item) => item.id !== supplierInvoice.id)];
+      const updatedAt = new Date().toISOString();
+      await db.workspaceMeta.put({ key: META_SUPPLIER_INVOICE_PAYMENTS, value: nextPayments, updatedAt });
+      await db.workspaceMeta.put({ key: META_SUPPLIER_INVOICES, value: nextSupplierInvoices, updatedAt });
+      await db.invoices.put(updatedPayable);
+      await db.workspaceMeta.put({ ...meta, value: { ...inbox, status: 'applied', conflictReason: undefined }, updatedAt });
+      await db.auditEvents.put(makeAuditEvent(`sync-${operationId}`, 'اعمال رویداد پرداخت تأمین‌کننده از دستگاه همتا', payment.id, actorRole, 'invoice'));
+      return { status: 'applied', entityId: payment.id, keptLocal: false };
     }
     if (inbox.entityType === 'journal' && !role.canApproveJournals) {
       throw new Error('نقش کاربری مجوز اعمال تغییرات اسناد حسابداری را ندارد.');
