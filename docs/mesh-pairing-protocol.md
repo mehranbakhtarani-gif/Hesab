@@ -1,6 +1,6 @@
 # Mesh reciprocal pairing protocol
 
-Status: protocol specification; not yet implemented. The current 15-minute invitation generator is a prototype and must not be treated as production pairing.
+Status: partially implemented foundation; not production pairing. The public challenge generator, durable one-time challenge guard, atomic peer-registry storage and startup registry loading exist. The reciprocal handshake and authenticated acceptance/revocation endpoints remain unimplemented.
 
 ## Credential direction
 
