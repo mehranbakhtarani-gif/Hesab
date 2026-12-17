@@ -2093,7 +2093,7 @@ test('purchase order sync waits for matching FIFO receipts and rejects state reg
     await receiveSyncBatch(staleBatch);
     await assert.rejects(
       resolveSyncInboxOperation('purchase-order-stale-op', 'manager', 'accept_remote'),
-      /بازگشت وضعیت سفارش خرید به مرحله قبلی/,
+      /مقدار دریافت‌شده سفارش در همگام‌سازی قابل کاهش نیست/,
     );
     assert.equal((await readPurchaseOrders())[0]?.status, 'partially_received');
   } finally {
