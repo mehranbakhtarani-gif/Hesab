@@ -324,6 +324,17 @@ test('asset depreciation period is straight-line, atomic, and reverses the lates
     assert.equal((await db.workspaceMeta.get('assets.depreciationPeriods'))?.value instanceof Array
       ? ((await db.workspaceMeta.get('assets.depreciationPeriods'))?.value as unknown[]).length
       : -1, 0);
+
+    await db.assets.update('asset-depreciation-test', { usefulLifeMonths: 0 });
+    await assert.rejects(
+      postAssetDepreciationPeriodAtomically('۱۴۰۵/۱۰', 'accountant'),
+      /عمر مفید/,
+    );
+    await db.assets.update('asset-depreciation-test', { usefulLifeMonths: 10, nbv: 95000 });
+    await assert.rejects(
+      postAssetDepreciationPeriodAtomically('۱۴۰۵/۱۰', 'accountant'),
+      /ارزش دفتری/,
+    );
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
