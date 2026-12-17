@@ -1470,3 +1470,53 @@ test('workspace reset requires manager backup capability', async () => {
     await Dexie.delete('hesab_local_first');
   }
 });
+
+
+test('sync sequence dependencies preserve causal order across different entities and vector frontier', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const firstInvoice = {
+      id: 'CAUSAL-CROSS-ENTITY-001', counterparty: 'طرف اول', docNumber: 'CAUSE-1',
+      dueDate: '۱۴۰۵/۱۰/۰۱', amount: 11000, type: 'ar' as const,
+      status: 'current' as const, statusLabel: 'جاری',
+    };
+    const secondInvoice = {
+      id: 'CAUSAL-CROSS-ENTITY-002', counterparty: 'طرف دوم', docNumber: 'CAUSE-2',
+      dueDate: '۱۴۰۵/۱۰/۰۲', amount: 22000, type: 'ar' as const,
+      status: 'current' as const, statusLabel: 'جاری',
+    };
+    const order = ['causal-global-create-1', 'causal-global-create-2'];
+    const secondBatch = buildSyncBatch({
+      workspaceId: identity.workspaceId, sourceDeviceId: 'causal-source-device',
+      targetDeviceId: identity.deviceId, operationOrder: order,
+      outbox: [{ operationId: order[1], entityType: 'invoice', entityId: secondInvoice.id,
+        operation: 'create', payload: secondInvoice, status: 'pending',
+        createdAt: '2026-12-17T00:00:02.000Z', updatedAt: '2026-12-17T00:00:02.000Z', retryCount: 0 }],
+    });
+    await receiveSyncBatch(secondBatch);
+    assert.deepEqual((await listSyncInboxRecords()).find((item) => item.operationId === order[1])?.dependsOnOperationIds, [order[0]]);
+    assert.equal((await getLocalSyncVectorClock())['causal-source-device'] ?? 0, 0);
+    await assert.rejects(() => resolveSyncInboxOperation(order[1], 'accountant'), /پیش‌نیاز حل‌نشده/);
+    const firstBatch = buildSyncBatch({
+      workspaceId: identity.workspaceId, sourceDeviceId: 'causal-source-device',
+      targetDeviceId: identity.deviceId, operationOrder: order,
+      outbox: [{ operationId: order[0], entityType: 'invoice', entityId: firstInvoice.id,
+        operation: 'create', payload: firstInvoice, status: 'pending',
+        createdAt: '2026-12-17T00:00:01.000Z', updatedAt: '2026-12-17T00:00:01.000Z', retryCount: 0 }],
+    });
+    await receiveSyncBatch(firstBatch);
+    await resolveSyncInboxOperation(order[0], 'accountant');
+    assert.equal((await getLocalSyncVectorClock())['causal-source-device'], 1);
+    await resolveSyncInboxOperation(order[1], 'accountant');
+    assert.equal((await db.invoices.get(firstInvoice.id))?.amount, 11000);
+    assert.equal((await db.invoices.get(secondInvoice.id))?.amount, 22000);
+    assert.equal((await getLocalSyncVectorClock())['causal-source-device'], 2);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
