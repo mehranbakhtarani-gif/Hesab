@@ -54,6 +54,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
   const [meshActive, setMeshActive] = useState(false);
   const [meshPublicKey, setMeshPublicKey] = useState('');
   const [meshFingerprint, setMeshFingerprint] = useState('');
+  const [meshConnectionResults, setMeshConnectionResults] = useState<Record<string, {ok: boolean; detail: string}>>({});
   const [relayTargetId, setRelayTargetId] = useState('');
   const [relayViaId, setRelayViaId] = useState('');
 
@@ -157,6 +158,25 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleCheckMeshConnections = async () => {
+    if (!identity) { setNotice('شناسه دستگاه محلی هنوز آماده نیست.'); return; }
+    setBusy(true);
+    try {
+      const transport = new MeshPeerTransport(identity.deviceId,
+        {baseUrl: localMeshUrl.trim(), token: localMeshToken},
+        {
+          [peerOneId.trim()]: {baseUrl: peerOneUrl.trim(), token: peerOneToken},
+          [peerTwoId.trim()]: {baseUrl: peerTwoUrl.trim(), token: peerTwoToken},
+        });
+      const results = await transport.checkConnections();
+      setMeshConnectionResults(results);
+      const online = Object.values(results).filter((item) => item.ok).length;
+      setNotice(`آزمایش اتصال تمام شد: ${online} از ۳ سرور در دسترس هستند.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'آزمایش اتصال ناموفق بود.');
+    } finally { setBusy(false); }
   };
 
   const handleStartMesh = async () => {
@@ -351,11 +371,19 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
           <p className="md:col-span-2 text-xs leading-5 text-on-surface-variant">مثال: روی A مقصد C و واسط B را تعیین کنید؛ روی C برای پاسخ ACK مقصد A و واسط B را تعیین کنید. روی B مسیر واسط تعریف نکنید؛ B باید endpoint مستقیم A و C را داشته باشد.</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={()=>void handleCheckMeshConnections()} disabled={busy || meshActive} className="rounded-lg border border-outline-variant px-3 py-2 text-sm disabled:opacity-50">آزمایش اتصال سه دستگاه</button>
           <button type="button" onClick={()=>void handleStartMesh()} disabled={busy || meshActive} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-on-primary disabled:opacity-50">راه‌اندازی مش مستقیم</button>
           <button type="button" onClick={()=>void handleMeshRound()} disabled={busy || !meshActive} className="rounded-lg border border-outline-variant px-3 py-2 text-sm disabled:opacity-50">اجرای دور همگام‌سازی</button>
           <button type="button" onClick={handleStopMesh} disabled={!meshActive || busy} className="rounded-lg border border-outline-variant px-3 py-2 text-sm disabled:opacity-50">توقف مش مستقیم</button>
           {meshActive && <span className="self-center text-xs text-emerald-700">مش مستقیم فعال در این نشست</span>}
         </div>
+        {Object.keys(meshConnectionResults).length > 0 && <div className="space-y-2 rounded-xl border border-outline-variant p-3">
+          <div className="text-sm font-semibold">نتیجه آزمایش اتصال</div>
+          {Object.entries(meshConnectionResults).map(([deviceId, result]) => <div key={deviceId} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-mono" dir="ltr">{deviceId}</span>
+            <span className={result.ok ? 'text-emerald-700' : 'text-red-700'}>{result.ok ? 'در دسترس' : 'ناموفق'} — {result.detail}</span>
+          </div>)}
+        </div>}
         <p className="text-xs leading-5 text-on-surface-variant">مسیریابی واسط فعلاً فقط یک دستگاه میانی برای شبکه سه‌دستگاهی پشتیبانی می‌کند. مسیر A به C از B و مسیر ACK برگشتی C به A از B عبور می‌کند؛ روی B مسیر واسط تعریف نکنید. اگر B یا یکی از دو لینک در دسترس نباشد، پیام در صندوق محلی/واسط برای تلاش مجدد باقی می‌ماند و ACK نهایی فقط از مقصد اصلی صادر می‌شود.</p>
       </div>
       {notice && <div role="status" className="rounded-xl border border-outline-variant bg-surface-container-low p-3 text-sm text-on-surface">{notice}</div>}
