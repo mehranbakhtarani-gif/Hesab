@@ -20,7 +20,7 @@ function createServiceWorkerHarness(fetchImpl) {
             }
           },
           async match(request) {
-            const key = typeof request === 'string' ? request : new URL(request.url).pathname;
+            const key = typeof request === 'string' ? new URL(request, 'https://hesab.test').pathname : new URL(request.url).pathname;
             const value = entries.get(key);
             return value ? value.clone() : undefined;
           },
