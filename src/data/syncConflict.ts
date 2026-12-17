@@ -45,6 +45,19 @@ function hasPostedJournal(value: unknown): boolean {
   return isRecord(value) && value.status === 'posted';
 }
 
+function hasSettledInvoice(value: unknown): boolean {
+  return isRecord(value) && value.status === 'settled';
+}
+
+function hasSettledCheck(value: unknown): boolean {
+  return isRecord(value) && value.settled === true;
+}
+
+function hasConsumedInventory(value: unknown): boolean {
+  return isRecord(value) && typeof value.qtyRemaining === 'number' &&
+    typeof value.qtyReceived === 'number' && value.qtyRemaining < value.qtyReceived;
+}
+
 export function analyzeSyncConflict(input: SyncConflictInput): SyncConflictAnalysis {
   const localDeleted = Boolean(input.localTombstone);
   const remoteDeleted = Boolean(input.remoteTombstone);
@@ -88,6 +101,19 @@ export function resolveSyncConflict(
   choice: SyncConflictChoice,
 ): SyncConflictResolution {
   const analysis = analyzeSyncConflict(input);
+  if (input.entityType === 'invoice' && analysis.requiresUserChoice &&
+      (hasSettledInvoice(input.localRecord) || hasSettledInvoice(input.remoteRecord))) {
+    return { ok: false, reason: 'فاکتور تسویه‌شده در همگام‌سازی قابل جایگزینی نیست؛ ابتدا عملیات اصلاحی مستقل ثبت شود.', record: null, tombstone: null };
+  }
+  if (input.entityType === 'check' && analysis.requiresUserChoice &&
+      (hasSettledCheck(input.localRecord) || hasSettledCheck(input.remoteRecord))) {
+    return { ok: false, reason: 'چک تعیین‌تکلیف‌شده در همگام‌سازی قابل جایگزینی نیست.', record: null, tombstone: null };
+  }
+  if (input.entityType === 'inventory' && analysis.requiresUserChoice &&
+      (hasConsumedInventory(input.localRecord) || hasConsumedInventory(input.remoteRecord))) {
+    return { ok: false, reason: 'لایه انبار دارای گردش مصرف‌شده باید با عملیات انبار تطبیق داده شود و قابل جایگزینی مستقیم نیست.', record: null, tombstone: null };
+  }
+
   if (input.entityType === 'journal' && analysis.requiresUserChoice &&
       (hasPostedJournal(input.localRecord) || hasPostedJournal(input.remoteRecord))) {
     return {
