@@ -15,7 +15,7 @@ function validateRelativePath(path) {
   }
   const [directory,file] = path.split('/');
   const replay = directory === '.replay' && /^[a-f0-9]{64}\.json$/.test(file);
-  const mailbox = isValidDeviceId(directory) && /^[a-zA-Z0-9_-]{1,80}\.json$/.test(file);
+  const rateLimit = directory === '.replay' && /^rate-[a-f0-9]{64}\.json$/.test(file);\n  const mailbox = isValidDeviceId(directory) && /^[a-zA-Z0-9_-]{1,80}\.json$/.test(file);
   if (!replay && !rateLimit && !mailbox) throw new Error('Invalid spool backup path');
   return {directory,file};
 }
