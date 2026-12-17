@@ -27,6 +27,6 @@ The relay is deliberately limited to one intermediary (`hopCount=1`, `maxHops=2`
 
 The relay requires A to reach B and B to reach C; it does not solve the case where B is offline or B cannot reach C. Every configured peer endpoint must be reachable over trusted HTTPS. Carrier CGNAT, firewalls, DNS, certificate trust, battery restrictions and OS background suspension can prevent connectivity. A PWA cannot host the Node service itself; use a separately managed host or native companion.
 
-The nonce replay cache is in-memory and is lost on server restart; timestamp validation limits the replay window but does not provide durable replay history. The server remains a prototype; do not expose it to the public internet or use real financial data until signed pairing, durable replay controls, quotas, rate limiting, atomic durable storage, backup and security testing are complete.
+Accepted nonces are persisted in the node's private replay directory with a bounded retention window, so a process restart does not reset the replay history. The per-sender rate limiter remains in-memory. The server remains a prototype; do not expose it to the public internet or use real financial data until signed pairing, durable replay controls, quotas, rate limiting, atomic durable storage, backup and security testing are complete.
 
 Before production, test all three pairwise paths on the intended domestic carriers, then test offline/restart/retry, duplicate delivery, conflicting financial updates, credential revocation and loss of international connectivity.
