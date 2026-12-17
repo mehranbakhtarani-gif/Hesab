@@ -479,6 +479,24 @@ export async function resetHesabWorkspace(): Promise<HesabWorkspaceSnapshot> {
 }
 
 
+async function assertOperationRetry(
+  db: HesabDatabase,
+  operationId: string,
+  entityType: HesabOutboxRecord['entityType'],
+  entityId: string,
+  operation: HesabOutboxRecord['operation'],
+  payload: unknown,
+): Promise<boolean> {
+  const prior = await db.outbox.get(operationId);
+  if (!prior) return false;
+  if (prior.entityType !== entityType || prior.entityId !== entityId ||
+      prior.operation !== operation ||
+      JSON.stringify(prior.payload) !== JSON.stringify(payload)) {
+    throw new Error('شناسه تکرار عملیات قبلاً برای محتوای متفاوتی استفاده شده است.');
+  }
+  return true;
+}
+
 function persistAuditAndOutbox(
   db: HesabDatabase,
   operationId: string,
@@ -510,6 +528,7 @@ function persistAuditAndOutbox(
 export async function createInvoiceAtomically(
   invoice: InvoiceItem,
   actorRole: UserRoleId,
+  retryOperationId?: string,
 ): Promise<InvoiceItem> {
   if (!Number.isFinite(invoice.amount) || invoice.amount <= 0) {
     throw new Error('مبلغ فاکتور باید عددی معتبر و بزرگ‌تر از صفر باشد.');
@@ -518,8 +537,14 @@ export async function createInvoiceAtomically(
     throw new Error('طرف حساب و شماره فاکتور الزامی است.');
   }
   const db = await openHesabDatabase();
-  const operationId = newOperationId();
+  const operationId = retryOperationId?.trim() || newOperationId();
+  if (operationId.length > 200) throw new Error('شناسه تکرار عملیات بیش از حد طولانی است.');
   return db.transaction('rw', [db.invoices, db.auditEvents, db.outbox], async () => {
+    if (await assertOperationRetry(db, operationId, 'invoice', invoice.id, 'create', invoice)) {
+      const existing = await db.invoices.get(invoice.id);
+      if (existing) return existing;
+      throw new Error('عملیات قبلی ثبت شده اما فاکتور متناظر پیدا نشد.');
+    }
     if (await db.invoices.get(invoice.id)) throw new Error('شناسه فاکتور تکراری است.');
     await db.invoices.add(invoice);
     await persistAuditAndOutbox(
@@ -534,14 +559,17 @@ export async function settleInvoiceAtomically(
   id: string,
   actorRole: UserRoleId,
   label = 'تسویه شده',
+  retryOperationId?: string,
 ): Promise<InvoiceItem> {
   const db = await openHesabDatabase();
-  const operationId = newOperationId();
+  const operationId = retryOperationId?.trim() || newOperationId();
+  if (operationId.length > 200) throw new Error('شناسه تکرار عملیات بیش از حد طولانی است.');
   return db.transaction('rw', [db.invoices, db.auditEvents, db.outbox], async () => {
     const current = await db.invoices.get(id);
     if (!current) throw new Error('فاکتور موردنظر پیدا نشد.');
-    if (current.status === 'settled') return current;
     const updated = { ...current, status: 'settled' as const, statusLabel: label };
+    if (await assertOperationRetry(db, operationId, 'invoice', id, 'update', updated)) return current;
+    if (current.status === 'settled') return current;
     await db.invoices.put(updated);
     await persistAuditAndOutbox(
       db, operationId, 'invoice', id, 'update', updated,
@@ -582,6 +610,7 @@ export async function settleInvoicesAtomically(
 export async function addInventoryBatchAtomically(
   batch: FifoBatch,
   actorRole: UserRoleId,
+  retryOperationId?: string,
 ): Promise<FifoBatch> {
   if (!batch.sku.trim() || !batch.name.trim()) throw new Error('شناسه کالا و نام کالا الزامی است.');
   if (!Number.isFinite(batch.qtyRemaining) || batch.qtyRemaining <= 0) {
@@ -591,8 +620,14 @@ export async function addInventoryBatchAtomically(
     throw new Error('بهای واحد کالا معتبر نیست.');
   }
   const db = await openHesabDatabase();
-  const operationId = newOperationId();
+  const operationId = retryOperationId?.trim() || newOperationId();
+  if (operationId.length > 200) throw new Error('شناسه تکرار عملیات بیش از حد طولانی است.');
   return db.transaction('rw', [db.inventoryBatches, db.auditEvents, db.outbox], async () => {
+    if (await assertOperationRetry(db, operationId, 'inventory', batch.id, 'create', batch)) {
+      const existing = await db.inventoryBatches.get(batch.id);
+      if (existing) return existing;
+      throw new Error('عملیات قبلی ثبت شده اما لایه انبار پیدا نشد.');
+    }
     if (await db.inventoryBatches.get(batch.id)) throw new Error('شناسه لایه انبار تکراری است.');
     await db.inventoryBatches.add(batch);
     await persistAuditAndOutbox(
