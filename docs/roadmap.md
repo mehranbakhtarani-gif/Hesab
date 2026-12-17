@@ -5,7 +5,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 ## Progress snapshot
 
-12 of 18 tracked milestones are complete (67%). This is engineering milestone progress, not a production-readiness score.
+12 of 19 tracked milestones are complete (63%). This is engineering milestone progress, not a production-readiness score.
 
 ## Completed
 
@@ -20,7 +20,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 - [x] Add the three-device configuration and manual sync controls to SyncWorkspace.
 - [x] Add foreground-only automatic sync every 30 seconds while the PWA page is visible; avoid overlapping rounds.
 - [x] Pass CI for TypeScript, repository tests, production build and PWA artifact validation on the preceding integration commits.
-- [x] Scope each prototype node mailbox to its configured `MESH_DEVICE_ID`; add isolation tests and include them in CI.
+- [x] Enforce each prototype node's `MESH_DEVICE_ID` on inbox, enqueue and ACK routes; add isolation tests and include them in CI (validated by the successful CI run for the server change).
 
 ## Remaining
 
