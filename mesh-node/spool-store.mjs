@@ -132,7 +132,7 @@ export function createPersistentReplayGuard(directory, {ttlMs = 10 * 60 * 1000, 
       return true;
     } catch (error) {
       if (error.code === 'EEXIST') return false;
-      return false;
+      throw error;
     } finally {
       if (fd !== undefined) closeSync(fd);
     }
