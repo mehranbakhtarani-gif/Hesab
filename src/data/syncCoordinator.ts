@@ -1,6 +1,7 @@
 import {
   acknowledgeSyncReceipt,
   getOrCreateSyncIdentity,
+  getLocalSyncVectorClock,
   markSyncBatchSent,
   prepareSyncBatch,
   receiveSyncBatch,
@@ -47,6 +48,7 @@ export async function createHesabSyncCoordinator(
       const summary = await acknowledgeSyncReceipt(receipt);
       callbacks.onReceiptReceived?.(summary, peerId);
     },
+    getVectorClock: getLocalSyncVectorClock,
   };
   const transport = new HesabPeerSyncTransport(identity, passphrase, transportCallbacks);
   return {
