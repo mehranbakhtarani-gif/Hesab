@@ -44,7 +44,7 @@ test('fixed asset reconciliation compares active subledger balances with posted 
   const assets = [
     { id: 'a1', tag: 'A-1', name: 'ماشین ۱', cost: 100000, nbv: 90000, category: 'machinery' as const, statusLabel: 'فعال', statusTone: 'success' as const, accumulatedDepreciation: 10000 },
     { id: 'a2', tag: 'A-2', name: 'ماشین ۲', cost: 50000, nbv: 50000, category: 'machinery' as const, statusLabel: 'فعال', statusTone: 'success' as const, accumulatedDepreciation: 0 },
-    { id: 'a3', tag: 'A-3', name: 'ماشین واگذار شده', cost: 30000, nbv: 0, category: 'machinery' as const, statusLabel: 'واگذار شده', statusTone: 'neutral' as const, disposedAt: '۱۴۰۵/۰۹/۰۱', accumulatedDepreciation: 30000 },
+    { id: 'a3', tag: 'A-3', name: 'ماشین واگذار شده', cost: 30000, nbv: 0, category: 'machinery' as const, statusLabel: 'واگذار شده', statusTone: 'warning' as const, disposedAt: '۱۴۰۵/۰۹/۰۱', accumulatedDepreciation: 30000 },
   ];
   const posted: JournalEntry = {
     id: 'RECON-POSTED', date: '۱۴۰۵/۰۹/۲۶', description: 'گردش قطعی دفتر کل',
