@@ -1,6 +1,6 @@
 import {
   closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync,
-  readFileSync, readdirSync, statSync, unlinkSync, writeFileSync,
+  readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -160,4 +160,45 @@ export function cleanupOrphanTempFiles(rootDirectory) {
     if (changed) syncDirectory(directory);
   }
   return removed;
+}
+
+
+/** Persist per-sender enqueue windows so restarts cannot reset the rate limit. */
+export function createPersistentRateLimiter(directory, {limit = 120, windowMs = 60_000, maxSenders = 10_000} = {}) {
+  mkdirSync(directory,{recursive:true,mode:0o700});
+  return function allow(key, now = Date.now()) {
+    if (typeof key !== 'string' || !key || !Number.isSafeInteger(now)) return false;
+    const name = 'rate-' + createHash('sha256').update(key).digest('hex') + '.json';
+    const target = join(directory,name);
+    let events = [];
+    try {
+      const state = JSON.parse(readFileSync(target,'utf8'));
+      if (!Array.isArray(state.events) || state.events.some(value => !Number.isSafeInteger(value))) {
+        throw new Error('Corrupt persistent rate-limit state');
+      }
+      events = state.events.filter(time => time > now - windowMs && time <= now);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    if (events.length >= limit) return false;
+    if (!existsSync(target) && readdirSync(directory).filter(file => /^rate-[a-f0-9]{64}\\.json$/.test(file)).length >= maxSenders) {
+      throw new Error('Persistent rate-limit store capacity reached');
+    }
+    events.push(now);
+    const temporary = join(directory,'.tmp-rate-' + randomUUID());
+    let fd;
+    try {
+      fd = openSync(temporary,'wx',0o600);
+      writeFileSync(fd,JSON.stringify({events}),'utf8');
+      fsyncSync(fd);
+      closeSync(fd);
+      fd = undefined;
+      renameSync(temporary,target);
+      syncDirectory(directory);
+      return true;
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+      try { unlinkSync(temporary); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+  };
 }
