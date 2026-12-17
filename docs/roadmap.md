@@ -5,7 +5,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 ## Progress snapshot
 
-19 of 26 tracked milestones are complete (73%). This is engineering milestone progress, not a production-readiness score.
+20 of 27 tracked milestones are complete (74%). This is engineering milestone progress, not a production-readiness score.
 
 ## Completed
 
@@ -28,6 +28,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 - [x] Persist accepted request nonces with exclusive file creation, fsync, bounded retention and restart tests; CI validates duplicate rejection after process recreation.
 - [x] Add local spool backup/restore CLI with per-file checksums, path-traversal validation, immutable snapshots and idempotent atomic restore of mailbox and replay records.
 - [x] Display a SHA-256 device-key fingerprint and support safe local Ed25519 key rotation while retaining the old key until the replacement is generated; verify rotation and fingerprint changes in CI.
+- [x] Add a one-tap health check for the local node and both peer nodes, with independent per-device availability and HTTP error reporting; cover healthy and unavailable endpoints in tests.
 
 ## Remaining
 
