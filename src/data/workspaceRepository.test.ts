@@ -144,9 +144,21 @@ test('asset depreciation period is straight-line, atomic, and reverses the lates
       creditAccountTitle: 'بانک',
     }, 'accountant');
 
+    await updateFixedAssetAccountMappingAtomically({
+      machineryAsset: { code: '۱۵۱۱۱', title: 'ماشین‌آلات سازمان' },
+      fleetAsset: { code: '۱۵۲۱۱', title: 'ناوگان سازمان' },
+      itAsset: { code: '۱۵۳۱۱', title: 'فناوری سازمان' },
+      accumulatedDepreciation: { code: '۱۵۹۱۱', title: 'استهلاک سازمان' },
+      depreciationExpense: { code: '۸۰۲۱۱', title: 'هزینه استهلاک سازمان' },
+      disposalLoss: { code: '۸۰۹۱۱', title: 'زیان واگذاری سازمان' },
+      disposalGain: { code: '۷۰۹۱۱', title: 'سود واگذاری سازمان' },
+    }, 'manager');
+
     const posted = await postAssetDepreciationPeriodAtomically('۱۴۰۵/۰۹', 'accountant');
     const depreciated = await db.assets.get('asset-depreciation-test');
     assert.equal(posted.journal.debit, 9000);
+    assert.ok(posted.journal.lines.some((line) => line.accountCode === '۸۰۲۱۱'));
+    assert.ok(posted.journal.lines.some((line) => line.accountCode === '۱۵۹۱۱'));
     assert.equal(depreciated?.accumulatedDepreciation, 9000);
     assert.equal(depreciated?.nbv, 91000);
     await assert.rejects(
