@@ -1,0 +1,57 @@
+# Hesab release acceptance checklist
+
+This checklist separates automated checks from tests that require a real browser, device or deployment origin. Do not mark the latter complete based only on CI.
+
+## Automated checks
+
+- [x] TypeScript validation
+- [x] Repository/domain test suite
+- [x] Vite production build
+- [x] PWA manifest JSON validation
+- [x] Service-worker syntax validation
+- [x] PWA files present in production output
+- [x] IndexedDB persistence across repository close/reopen
+- [x] Failed outbox send remains retryable and completes only after a valid peer ACK
+- [x] Encrypted backup round-trip, tamper detection and weak-password rejection
+- [x] Full backup → workspace reset → encrypted restore test
+- [x] Inbound invoice/check/inventory payload validation
+- [x] Out-of-order sync sequence/frontier test
+- [x] Ledger-derived report, monthly trend, cost-center and aging tests
+
+## Manual browser/PWA validation
+
+- [ ] Open the production build on the final HTTPS origin.
+- [ ] Confirm manifest is loaded and the install prompt appears where supported.
+- [ ] Install on Android Chrome and desktop Chrome.
+- [ ] Launch from the installed app icon and verify standalone display.
+- [ ] Load once online, switch offline, reload a nested route and verify the app shell opens.
+- [ ] Create a journal/invoice while offline, close/reopen the app and verify IndexedDB records remain.
+- [ ] Inspect storage quota and request persistent storage; verify the browser's grant/denial state is shown.
+- [ ] Verify a new service-worker release updates the app shell without leaving stale JS/CSS references.
+
+## P2P device validation
+
+Use synthetic workspace data only. Do not use production financial records.
+
+- [ ] Connect two physical devices with the same workspace ID and shared passphrase.
+- [ ] Verify wrong passphrase and tampered ciphertext are rejected.
+- [ ] Send journal, invoice, check and inventory receipt events; confirm receiver stages before ACK.
+- [ ] Confirm FIFO dispatch replay reproduces the same consumed layers and journal cost.
+- [ ] Deliver batches out of order; verify per-entity prerequisites and version-vector frontier behavior.
+- [ ] Replay duplicate packets and ACKs; confirm no duplicate records, audit events or journals.
+- [ ] Create a financial conflict; verify accountant cannot replace it and manager can resolve it.
+- [ ] Disconnect during send, reconnect, retry and confirm outbox recovery.
+- [ ] Add a third peer; verify each operation remains pending until every required peer ACKs.
+- [ ] Verify the UI reports failed peers and unresolved conflicts without discarding the durable outbox.
+
+## Security and recovery validation
+
+- [ ] Verify all destructive operations reject non-manager roles in the repository layer.
+- [ ] Confirm the limitation that role identity is client-side is documented; do not treat it as server-enforced authorization.
+- [ ] Export an encrypted backup, restore it into a disposable workspace and compare record counts and checksums.
+- [ ] Verify a wrong password, altered metadata and truncated file cannot restore.
+- [ ] Verify restore creates a pre-restore safety snapshot before replacing current data.
+
+## Release gate
+
+Release is blocked until the manual PWA, two-device/three-device P2P and encrypted recovery checks above are completed on the final deployment origin. A green CI run is necessary but not sufficient.
