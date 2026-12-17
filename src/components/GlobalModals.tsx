@@ -1,374 +1,540 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { matchesSearchQuery, toPersianDigits } from '../data/accountingData';
+import React, { useMemo, useState } from 'react';
 import {
-  AccountInspectPayload,
-  ChartAccount,
-  CheckScheduleItem,
-  FifoBatch,
-  FiscalSettings,
-  FixedAsset,
-  InvoiceItem,
+  formatMoney,
+  getTodayShamsi,
+  matchesSearchQuery,
+  toPersianDigits,
+} from '../data/accountingData';
+import { downloadCsvFile } from '../data/exportUtils';
+import { detectDuplicateJournal } from '../data/enterpriseEngines';
+import {
+  AuditLogEntry,
+  BankTransaction,
+  CurrencyUnit,
+  InventoryItem,
+  InvoiceRecord,
   JournalEntry,
-  ModuleId,
+  NavTab,
+  VoucherType,
 } from '../types';
 
-type QuickActionKind = 'new_journal' | 'bank_reconcile' | 'toggle_theme' | 'audit_log' | 'shortcuts';
-
-interface QuickSearchModalProps {
+/* 1. Quick Search Modal (Ctrl/Cmd + K) */
+export const QuickSearchModal: React.FC<{
   open: boolean;
   onClose: () => void;
-  accounts: ChartAccount[];
   journals: JournalEntry[];
-  invoices: InvoiceItem[];
-  checks: CheckScheduleItem[];
-  assets: FixedAsset[];
-  batches: FifoBatch[];
-  onNavigate: (module: ModuleId, highlightId?: string) => void;
-  onInspectAccount: (acct: AccountInspectPayload) => void;
-  onRunAction: (action: QuickActionKind) => void;
-}
-
-export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
+  invoices: InvoiceRecord[];
+  inventory: InventoryItem[];
+  currencyUnit: CurrencyUnit;
+  onJumpTab: (tab: NavTab) => void;
+  onSelectInvoice: (inv: InvoiceRecord) => void;
+}> = ({
   open,
   onClose,
-  accounts,
   journals,
   invoices,
-  checks,
-  assets,
-  batches,
-  onNavigate,
-  onInspectAccount,
-  onRunAction,
+  inventory,
+  currencyUnit,
+  onJumpTab,
+  onSelectInvoice,
 }) => {
   const [query, setQuery] = useState('');
-  const [activeIdx, setActiveIdx] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (open) {
-      setQuery('');
-      setActiveIdx(0);
-      setTimeout(() => inputRef.current?.focus(), 20);
-    }
-  }, [open]);
 
   const results = useMemo(() => {
-    type CommandItem =
-      | {
-          key: string;
-          kind: 'action';
-          title: string;
-          code: string;
-          group: string;
-          action: QuickActionKind;
-        }
-      | {
-          key: string;
-          kind: 'account';
-          title: string;
-          code: string;
-          group: string;
-          account: ChartAccount;
-        }
-      | {
-          key: string;
-          kind: 'nav';
-          id: string;
-          title: string;
-          code: string;
-          module: ModuleId;
-          group: string;
-        };
-
-    const actions: CommandItem[] = [
-      {
-        key: 'act-new-jv',
-        kind: 'action',
-        title: 'ثبت سند روزنامه جدید',
-        code: 'N',
-        group: 'اقدام سریع',
-        action: 'new_journal',
-      },
-      {
-        key: 'act-reconcile',
-        kind: 'action',
-        title: 'باز کردن تطبیق خودکار بانکی (CSV)',
-        code: 'CSV',
-        group: 'اقدام سریع',
-        action: 'bank_reconcile',
-      },
-      {
-        key: 'act-theme',
-        kind: 'action',
-        title: 'تغییر حالت روشنایی (روز / شب)',
-        code: 'D',
-        group: 'اقدام سریع',
-        action: 'toggle_theme',
-      },
-      {
-        key: 'act-audit',
-        kind: 'action',
-        title: 'مشاهده گزارش رویدادها و حسابرسی',
-        code: 'LOG',
-        group: 'اقدام سریع',
-        action: 'audit_log',
-      },
-      {
-        key: 'act-shortcuts',
-        kind: 'action',
-        title: 'راهنمای میانبرهای صفحه‌کلید',
-        code: '?',
-        group: 'اقدام سریع',
-        action: 'shortcuts',
-      },
-    ];
-
-    const records: CommandItem[] = [
-      ...accounts.map((a) => ({
-        key: `acct-${a.code}`,
-        kind: 'account' as const,
-        title: a.title,
-        code: a.code,
-        group: 'سرفصل کل',
-        account: a,
-      })),
-      ...journals.map((j) => ({
-        key: `jv-${j.id}`,
-        kind: 'nav' as const,
-        id: j.id,
-        title: j.description,
-        code: j.id,
-        module: 'ledger' as ModuleId,
-        group: 'سند روزنامه',
-      })),
-      ...checks.map((c) => ({
-        key: `chk-${c.id}`,
-        kind: 'nav' as const,
-        id: c.id,
-        title: `${c.title} (${c.amountLabel})`,
-        code: c.ref.split('·')[0].trim(),
-        module: 'invoices' as ModuleId,
-        group: 'چک صیادی',
-      })),
-      ...invoices.map((inv) => ({
-        key: `inv-${inv.id}`,
-        kind: 'nav' as const,
-        id: inv.id,
-        title: inv.counterparty,
-        code: inv.docNumber,
-        module: 'invoices' as ModuleId,
-        group: inv.type === 'ar' ? 'دریافتنی' : 'پرداختنی',
-      })),
-      ...assets.map((as) => ({
-        key: `ast-${as.id}`,
-        kind: 'nav' as const,
-        id: as.id,
-        title: as.name,
-        code: as.tag,
-        module: 'assets' as ModuleId,
-        group: 'دارایی ثابت',
-      })),
-      ...batches.map((b) => ({
-        key: `bat-${b.id}`,
-        kind: 'nav' as const,
-        id: b.id,
-        title: b.name,
-        code: b.sku,
-        module: 'inventory' as ModuleId,
-        group: 'انبار FIFO',
-      })),
-    ];
-
-    if (!query.trim()) {
-      return [...actions.slice(0, 3), ...records.slice(0, 5)];
-    }
-
-    return [...actions, ...records].filter(
-      (item) =>
-        matchesSearchQuery(item.title, query) ||
-        matchesSearchQuery(item.code, query) ||
-        matchesSearchQuery(item.group, query)
-    );
-  }, [query, accounts, journals, checks, invoices, assets, batches]);
-
-  useEffect(() => {
-    setActiveIdx(0);
-  }, [query]);
-
-  const executeItem = (idx: number) => {
-    const item = results[idx];
-    if (!item) return;
-    if (item.kind === 'action') {
-      onClose();
-      onRunAction(item.action);
-    } else if (item.kind === 'account') {
-      onClose();
-      onInspectAccount({
-        code: item.account.code,
-        title: item.account.title,
-        balanceLabel: item.account.balanceLabel,
-        groupLabel: 'سرفصل کل حسابداری',
-      });
-    } else {
-      onNavigate(item.module, item.id);
-      onClose();
-    }
-  };
+    const q = query.trim();
+    const matchedInvoices = invoices
+      .filter((i) => !q || matchesSearchQuery(`${i.invoiceNumber} ${i.partyName} ${i.warehouse}`, q))
+      .slice(0, 4);
+    const matchedJournals = journals
+      .filter((j) => !q || matchesSearchQuery(`${j.docNumber} ${j.description} ${j.accountName}`, q))
+      .slice(0, 4);
+    const matchedItems = inventory
+      .filter((k) => !q || matchesSearchQuery(`${k.sku} ${k.name} ${k.lotNumber}`, q))
+      .slice(0, 3);
+    return { matchedInvoices, matchedJournals, matchedItems };
+  }, [query, invoices, journals, inventory]);
 
   if (!open) return null;
 
   return (
     <div
+      className="fixed inset-0 z-50 flex items-start justify-center pt-16 p-4 bg-slate-950/55 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
-      aria-label="جستجوی سریع حساب‌ها و اسناد"
-      className="fixed inset-0 z-50 flex items-start justify-center pt-20 lg:pt-24 px-gutter-md bg-on-surface/35 backdrop-blur-sm no-print"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      aria-label="جستجوی سریع هوشمند"
+      onClick={onClose}
     >
-      <div className="w-full max-w-lg rounded-lg bg-surface-container-lowest border border-outline-variant shadow-xl p-gutter-md flex flex-col gap-gutter-sm">
-        <div className="flex items-center gap-gutter-sm border-b border-outline-variant pb-gutter-sm">
-          <span className="material-symbols-outlined text-title-md text-on-surface-variant" aria-hidden="true">
-            search
-          </span>
+      <div
+        className="w-full max-w-xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 flex flex-col gap-3"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
+          <span className="material-symbols-outlined text-light-primary">search</span>
           <input
-            ref={inputRef}
             type="text"
+            autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                setActiveIdx((i) => Math.min(Math.max(0, results.length - 1), i + 1));
-              } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                setActiveIdx((i) => Math.max(0, i - 1));
-              } else if (e.key === 'Enter' && results.length > 0) {
-                e.preventDefault();
-                executeItem(activeIdx);
-              }
-            }}
-            placeholder="جستجوی سند، چک صیادی، طرف‌حساب، کالا یا اقدام سریع..."
-            className="flex-1 bg-transparent text-body-md text-on-surface rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary px-1"
+            placeholder="جستجوی سریع در فاکتورها، اسناد، کالاهای انبار..."
+            className="flex-1 bg-transparent outline-none text-[13px]"
           />
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="بستن جستجو"
-            className="px-2 py-0.5 rounded bg-surface-container-low text-label-sm text-on-surface-variant cursor-pointer"
-          >
+          <button type="button" onClick={onClose} className="text-[11px] px-2 py-0.5 rounded bg-light-surface-container cursor-pointer">
             ESC
           </button>
         </div>
 
-        <div className="flex flex-col gap-1 max-h-72 overflow-y-auto">
-          {results.length === 0 ? (
-            <div className="py-6 text-center text-body-sm text-on-surface-variant">
-              موردی با عبارت «{query}» یافت نشد.
-            </div>
-          ) : (
-            results.map((item, idx) => {
-              const selected = idx === activeIdx;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onMouseEnter={() => setActiveIdx(idx)}
-                  onClick={() => executeItem(idx)}
-                  className={`flex items-center justify-between px-gutter-sm py-2 rounded-md text-right cursor-pointer transition-colors ${
-                    selected
-                      ? 'bg-primary/10 border border-primary/30'
-                      : 'hover:bg-surface-container-low border border-transparent'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className={`font-label text-label-sm shrink-0 ${
-                        item.kind === 'action' ? 'text-primary' : 'text-on-surface-variant'
-                      }`}
-                    >
-                      {item.group} ·
-                    </span>
-                    <span className="font-body text-body-sm text-on-surface truncate">{item.title}</span>
-                  </div>
-                  <kbd
-                    className="font-mono text-mono-sm text-primary shrink-0 ms-2 px-1.5 py-0.5 rounded bg-surface-container-low"
-                    dir="ltr"
+        <div className="max-h-80 overflow-y-auto space-y-3 text-[12px]">
+          {results.matchedInvoices.length > 0 && (
+            <div>
+              <div className="text-[11px] font-bold text-light-on-surface-variant mb-1">فاکتورها</div>
+              <div className="space-y-1">
+                {results.matchedInvoices.map((inv) => (
+                  <button
+                    key={inv.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectInvoice(inv);
+                      onClose();
+                    }}
+                    className="w-full text-right p-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between cursor-pointer"
                   >
-                    {item.code}
-                  </kbd>
-                </button>
-              );
-            })
+                    <span>
+                      <span className="font-mono font-bold me-2">{inv.invoiceNumber}</span>
+                      {inv.partyName}
+                    </span>
+                    <span className="font-bold sensitive-money">{formatMoney(inv.amount, currencyUnit)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
-        </div>
 
-        <div className="border-t border-outline-variant pt-1.5 flex items-center justify-between text-label-sm text-on-surface-variant">
-          <span>جابه‌جایی با ↑ ↓ · اجرا با Enter</span>
-          <span dir="ltr" className="font-mono">Ctrl + K</span>
+          {results.matchedJournals.length > 0 && (
+            <div>
+              <div className="text-[11px] font-bold text-light-on-surface-variant mb-1">اسناد حسابداری</div>
+              <div className="space-y-1">
+                {results.matchedJournals.map((j) => (
+                  <button
+                    key={j.id}
+                    type="button"
+                    onClick={() => {
+                      onJumpTab('ledger');
+                      onClose();
+                    }}
+                    className="w-full text-right p-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between cursor-pointer"
+                  >
+                    <span className="truncate">
+                      <span className="font-mono font-bold me-2">{j.docNumber}</span>
+                      {j.description}
+                    </span>
+                    <span className="text-[11px] text-light-on-surface-variant shrink-0">{j.date}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {results.matchedItems.length > 0 && (
+            <div>
+              <div className="text-[11px] font-bold text-light-on-surface-variant mb-1">کالاهای انبار FIFO</div>
+              <div className="space-y-1">
+                {results.matchedItems.map((it) => (
+                  <button
+                    key={it.id}
+                    type="button"
+                    onClick={() => {
+                      onJumpTab('inventory');
+                      onClose();
+                    }}
+                    className="w-full text-right p-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between cursor-pointer"
+                  >
+                    <span>
+                      <span className="font-mono me-2">{it.sku}</span>
+                      {it.name}
+                    </span>
+                    <span className="tabular-nums">{toPersianDigits(it.qtyOnHand)} {it.unit}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 };
 
-interface ShortcutsModalProps {
-  open: boolean;
+/* 2. Account Ledger Drawer */
+export const AccountDrawer: React.FC<{
+  account: { code: string; title: string } | null;
+  journals: JournalEntry[];
+  currencyUnit: CurrencyUnit;
   onClose: () => void;
-}
+}> = ({ account, journals, currencyUnit, onClose }) => {
+  if (!account) return null;
+  const related = journals.filter(
+    (j) =>
+      j.accountCode.includes(account.code.slice(0, 3)) ||
+      (j.lineItems ?? []).some((l) => l.accountCode.includes(account.code.slice(0, 3)))
+  );
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-xs no-print"
+      onClick={onClose}
+    >
+      <aside
+        className="w-full max-w-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low h-full p-5 shadow-2xl border-s border-light-outline-variant overflow-y-auto flex flex-col gap-3"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
+          <div>
+            <h2 className="font-title text-[15px] font-bold">{account.title}</h2>
+            <span className="font-mono text-[11px] text-light-on-surface-variant">{account.code}</span>
+          </div>
+          <button type="button" onClick={onClose} className="p-1 rounded-full hover:bg-light-surface-container cursor-pointer">
+            <span className="material-symbols-outlined">close</span>
+          </button>
+        </div>
+        <div className="space-y-2 text-[12px]">
+          {related.length === 0 ? (
+            <p className="text-light-on-surface-variant">گردشی در این سرفصل یافت نشد.</p>
+          ) : (
+            related.map((j) => (
+              <div key={j.id} className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                <div className="flex justify-between font-mono text-[11px] mb-1">
+                  <span className="font-bold">{j.docNumber}</span>
+                  <span>{j.date}</span>
+                </div>
+                <div className="text-[11.5px] mb-1">{j.description}</div>
+                <div className="font-bold tabular-nums sensitive-money">
+                  {j.debit > 0
+                    ? `بدهکار: ${formatMoney(j.debit, currencyUnit)}`
+                    : `بستانکار: ${formatMoney(j.credit, currencyUnit)}`}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+};
 
-export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ open, onClose }) => {
+/* 3. New Journal Entry Modal */
+export const NewJournalModal: React.FC<{
+  open: boolean;
+  prefill?: Partial<JournalEntry> | null;
+  existingJournals?: JournalEntry[];
+  onClose: () => void;
+  onCreate: (entry: JournalEntry) => void;
+  nextSeq: number;
+}> = ({ open, prefill, existingJournals = [], onClose, onCreate, nextSeq }) => {
+  const [date, setDate] = useState(() => prefill?.date || getTodayShamsi());
+  const [voucherType, setVoucherType] = useState<VoucherType>(prefill?.voucherType ?? 'عمومی');
+  const [costCenter, setCostCenter] = useState(prefill?.costCenter ?? 'ستاد مرکزی');
+  const [debitCode, setDebitCode] = useState(prefill?.accountCode ?? '10401');
+  const [debitName, setDebitName] = useState(prefill?.accountName ?? 'حساب‌های دریافتنی تجاری');
+  const [creditCode, setCreditCode] = useState('60101');
+  const [creditName, setCreditName] = useState('درآمد فروش کالا و خدمات');
+  const [description, setDescription] = useState(prefill?.description ?? '');
+  const [amount, setAmount] = useState(String(prefill?.debit || 25_000_000));
+  const [status, setStatus] = useState<'قطعی' | 'پیش‌نویس'>('پیش‌نویس');
+  const [error, setError] = useState('');
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [balanceNotice, setBalanceNotice] = useState('');
+
+  const dupMatch = useMemo(
+    () =>
+      detectDuplicateJournal(
+        {
+          date,
+          accountCode: debitCode,
+          debit: Number(amount) || 0,
+          credit: 0,
+          description,
+        },
+        existingJournals
+      ),
+    [date, debitCode, amount, description, existingJournals]
+  );
+
   if (!open) return null;
 
-  const shortcutList = [
-    { keys: 'Ctrl + K', label: 'باز کردن جستجوی سریع و فرمان‌ها (Command Palette)' },
-    { keys: 'N', label: 'ثبت سند روزنامه جدید از هر صفحه' },
-    { keys: 'D', label: 'تغییر حالت روز و شب (Day / Night)' },
-    { keys: '1 تا 6', label: 'جابه‌جایی مستقیم بین بخش‌های اصلی برنامه' },
-    { keys: '?', label: 'نمایش پنجره راهنمای میانبرهای صفحه‌کلید' },
-    { keys: 'Esc', label: 'بستن پنجره‌ها و منوهای باز' },
-  ];
+  const isDirty = Boolean(description.trim());
+
+  const requestClose = () => {
+    if (isDirty && !confirmDiscard) {
+      setConfirmDiscard(true);
+      return;
+    }
+    setConfirmDiscard(false);
+    onClose();
+  };
+
+  const triggerAutoBalance = () => {
+    const cleanAmt = Math.max(1000, Math.round(Number(amount) || 25_000_000));
+    setAmount(String(cleanAmt));
+    setBalanceNotice(`توازن دوبل به مبلغ ${toPersianDigits(cleanAmt.toLocaleString('en-US'))} ریال در دو طرف بدهکار و بستانکار برقرار شد (F9 / Alt+B).`);
+  };
+
+  const submitCore = () => {
+    const numAmt = Number(amount);
+    if (!description.trim() || !Number.isFinite(numAmt) || numAmt <= 0) {
+      setError('شرح سند و مبلغ معتبر (بزرگتر از صفر) الزامی است.');
+      return;
+    }
+    const docNum = `DOC-1404-0${528 + nextSeq}`;
+    onCreate({
+      id: `j-${Date.now()}`,
+      docNumber: docNum,
+      date: date.trim() || getTodayShamsi(),
+      description: description.trim(),
+      accountCode: debitCode,
+      accountName: debitName,
+      costCenter,
+      voucherType,
+      debit: numAmt,
+      credit: 0,
+      status,
+      reference: `REF-${nextSeq}`,
+      lineItems: [
+        { accountCode: debitCode, accountName: debitName, description: description.trim(), debit: numAmt, credit: 0 },
+        { accountCode: creditCode, accountName: creditName, description: description.trim(), debit: 0, credit: numAmt },
+      ],
+    });
+    setDescription('');
+    setError('');
+    setConfirmDiscard(false);
+    setBalanceNotice('');
+    onClose();
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitCore();
+  };
+
+  const handleModalKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
+    if (e.key === 'F9' || (e.altKey && e.key.toLowerCase() === 'b')) {
+      e.preventDefault();
+      e.stopPropagation();
+      triggerAutoBalance();
+    } else if (e.altKey && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      e.stopPropagation();
+      submitCore();
+    } else if (
+      e.key === 'Enter' &&
+      !(e.target instanceof HTMLTextAreaElement) &&
+      !(e.target instanceof HTMLButtonElement)
+    ) {
+      e.preventDefault();
+      const focusables = Array.from(
+        e.currentTarget.querySelectorAll<HTMLElement>('input, select, textarea, button[type="submit"]')
+      ).filter((el) => !el.hasAttribute('disabled'));
+      const idx = focusables.indexOf(e.target as HTMLElement);
+      if (idx >= 0 && idx < focusables.length - 1) {
+        focusables[idx + 1].focus();
+      }
+    }
+  };
 
   return (
     <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
-      aria-label="راهنمای میانبرهای صفحه‌کلید"
-      className="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-on-surface/35 backdrop-blur-sm no-print"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      onClick={requestClose}
     >
-      <div className="w-full max-w-md rounded-lg bg-surface-container-lowest border border-outline-variant shadow-xl p-gutter-lg flex flex-col gap-gutter-md">
-        <div className="flex items-center justify-between">
-          <h3 className="font-title text-title-md text-on-surface">میانبرهای سریع صفحه‌کلید</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="بستن راهنمای میانبرها"
-            className="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-              close
+      <form
+        onSubmit={handleSubmit}
+        onKeyDown={handleModalKeyDown}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]"
+      >
+        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+          <div>
+            <h2 className="font-title text-[15px] font-bold">ثبت سند حسابداری متوازن (دوبل)</h2>
+            <span className="text-[10.5px] text-light-on-surface-variant">
+              توازن سریع: <kbd dir="ltr" className="font-mono">F9</kbd> / <kbd dir="ltr" className="font-mono">Alt+B</kbd> · ذخیره: <kbd dir="ltr" className="font-mono">Alt+S</kbd>
             </span>
+          </div>
+          <button type="button" onClick={requestClose} className="cursor-pointer">
+            <span className="material-symbols-outlined">close</span>
           </button>
         </div>
 
-        <div className="flex flex-col gap-gutter-xs">
-          {shortcutList.map((item) => (
-            <div
-              key={item.keys}
-              className="flex items-center justify-between gap-2 rounded-md bg-surface-container-low border border-outline-variant px-gutter-sm py-2"
-            >
-              <span className="font-body text-body-sm text-on-surface">{item.label}</span>
-              <kbd
-                dir="ltr"
-                className="font-mono text-mono-sm px-2 py-0.5 rounded bg-surface-container-lowest border border-outline-variant text-primary shrink-0"
-              >
-                {item.keys}
-              </kbd>
+        {confirmDiscard && (
+          <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-between gap-2 text-[11.5px]">
+            <span className="font-bold">تغییرات سند ذخیره نشده است. آیا مطمئن به بستن فرم هستید؟</span>
+            <div className="flex gap-1.5">
+              <button type="button" onClick={() => setConfirmDiscard(false)} className="px-2.5 py-1 rounded bg-light-surface-container cursor-pointer">
+                ادامه ویرایش
+              </button>
+              <button type="button" onClick={() => { setConfirmDiscard(false); onClose(); }} className="px-2.5 py-1 rounded bg-rose-600 text-white font-semibold cursor-pointer">
+                بستن بدون ذخیره
+              </button>
+            </div>
+          </div>
+        )}
+
+        {error && <div className="p-2 rounded bg-light-error-container text-light-on-error-container">{error}</div>}
+        {balanceNotice && <div className="p-2 rounded bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 text-[11px] font-semibold">{balanceNotice}</div>}
+        {dupMatch && (
+          <div className="p-2 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11px]">
+            ⚠️ هشدار ثبت تکراری: سندی با همین تاریخ، حساب ({dupMatch.accountCode}) و مبلغ مشابه در شماره{' '}
+            <strong className="font-mono">{dupMatch.docNumber}</strong> ثبت شده است.
+          </div>
+        )}
+        <div className="grid grid-cols-3 gap-2">
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold">تاریخ سند</span>
+            <input type="text" value={date} onChange={(e) => setDate(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold">نوع سند</span>
+            <select value={voucherType} onChange={(e) => setVoucherType(e.target.value as VoucherType)} className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+              {['عمومی', 'فروش', 'خرید', 'خزانه‌داری', 'حقوق', 'استهلاک'].map((t) => (
+                <option key={t} value={t}>{t}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold">مرکز هزینه</span>
+            <input type="text" value={costCenter} onChange={(e) => setCostCenter(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+          </label>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold">حساب بدهکار (کد و نام)</span>
+            <input type="text" value={debitCode} onChange={(e) => setDebitCode(e.target.value)} className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono mb-1" />
+            <input type="text" value={debitName} onChange={(e) => setDebitName(e.target.value)} className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold">حساب بستانکار (کد و نام)</span>
+            <input type="text" value={creditCode} onChange={(e) => setCreditCode(e.target.value)} className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono mb-1" />
+            <input type="text" value={creditName} onChange={(e) => setCreditName(e.target.value)} className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+          </label>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold">مبلغ متوازن (ریال)</span>
+            <input type="number" min={1} value={amount} onChange={(e) => setAmount(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold">وضعیت ثبت</span>
+            <select value={status} onChange={(e) => setStatus(e.target.value as 'قطعی' | 'پیش‌نویس')} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+              <option value="پیش‌نویس">پیش‌نویس (نیازمند بررسی)</option>
+              <option value="قطعی">سند قطعی</option>
+            </select>
+          </label>
+        </div>
+        <label className="flex flex-col gap-1">
+          <span className="font-semibold">شرح سند روزنامه *</span>
+          <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="شرح کامل رویداد مالی..." className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+        </label>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+          <button type="button" onClick={triggerAutoBalance} className="px-3 py-1.5 rounded-lg bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 font-semibold cursor-pointer">
+            توازن خودکار (F9)
+          </button>
+          <div className="flex gap-2">
+            <button type="button" onClick={requestClose} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
+            <button type="submit" className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer">ثبت سند دوبل</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+};
+
+/* 4. Bank Reconciliation Modal */
+export const BankReconcileModal: React.FC<{
+  open: boolean;
+  transactions: BankTransaction[];
+  currencyUnit: CurrencyUnit;
+  onReconcile: (id: string) => void;
+  onAddBankTx?: (tx: BankTransaction) => void;
+  onClose: () => void;
+}> = ({ open, transactions, currencyUnit, onReconcile, onAddBankTx, onClose }) => {
+  const [txBank, setTxBank] = useState('بانک ملت');
+  const [txDesc, setTxDesc] = useState('');
+  const [txAmount, setTxAmount] = useState('25000000');
+  const [txType, setTxType] = useState<'واریز' | 'برداشت'>('واریز');
+
+  if (!open) return null;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm no-print"
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 max-h-[88vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+          <h2 className="font-title text-[15px] font-bold">تطبیق صورتحساب بانکی و خزانه</h2>
+          <button type="button" onClick={onClose} className="cursor-pointer">
+            <span className="material-symbols-outlined">close</span>
+          </button>
+        </div>
+        {onAddBankTx && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const amt = Number(txAmount) || 0;
+              if (!txDesc.trim() || amt <= 0) return;
+              onAddBankTx({
+                id: `btx-${Date.now()}`,
+                date: getTodayShamsi(),
+                bankName: txBank,
+                description: txDesc.trim(),
+                amount: amt,
+                type: txType,
+                reconciled: false,
+              });
+              setTxDesc('');
+            }}
+            className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant flex flex-wrap gap-2 text-[11px]"
+          >
+            <input type="text" value={txBank} onChange={(e) => setTxBank(e.target.value)} placeholder="نام بانک" className="w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
+            <input type="text" value={txDesc} onChange={(e) => setTxDesc(e.target.value)} placeholder="شرح گردش بانکی..." className="flex-1 min-w-[140px] px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
+            <input type="number" value={txAmount} onChange={(e) => setTxAmount(e.target.value)} className="w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
+            <select value={txType} onChange={(e) => setTxType(e.target.value as 'واریز' | 'برداشت')} className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant">
+              <option value="واریز">واریز</option>
+              <option value="برداشت">برداشت</option>
+            </select>
+            <button type="submit" className="px-3 py-1 rounded bg-emerald-600 text-white font-semibold cursor-pointer">
+              + افزودن گردش بانکی
+            </button>
+          </form>
+        )}
+        <div className="space-y-2 text-[12px]">
+          {transactions.map((bt) => (
+            <div key={bt.id} className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant flex items-center justify-between gap-2">
+              <div>
+                <div className="font-bold">{bt.description}</div>
+                <div className="text-[11px] text-light-on-surface-variant">
+                  {bt.bankName} · {bt.date} · {bt.type}
+                </div>
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                <span className="font-bold tabular-nums sensitive-money">{formatMoney(bt.amount, currencyUnit)}</span>
+                {bt.reconciled ? (
+                  <span className="px-2 py-1 rounded bg-success-container text-on-success-container text-[11px] font-semibold">
+                    تطبیق‌شده ({bt.matchedDocNumber})
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onReconcile(bt.id)}
+                    className="px-2.5 py-1 rounded bg-light-primary text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    تطبیق خودکار
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -377,164 +543,192 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ open, onClose })
   );
 };
 
+/* 5. Audit Log Modal */
+export const AuditLogModal: React.FC<{
+  open: boolean;
+  logs: AuditLogEntry[];
+  onClose: () => void;
+}> = ({ open, logs, onClose }) => {
+  if (!open) return null;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm no-print"
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 max-h-[88vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+          <h2 className="font-title text-[15px] font-bold">تاریخچه تغییرات و لاگ ممیزی (Audit Trail)</h2>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                downloadCsvFile(
+                  'billion-audit-log.csv',
+                  ['زمان', 'کاربر', 'نقش', 'بخش', 'عملیات', 'جزئیات'],
+                  logs.map((l) => [l.timestamp, l.user, l.role, l.module, l.action, l.details])
+                )
+              }
+              className="px-2.5 py-1 rounded-lg bg-light-surface-container text-[11px] font-semibold cursor-pointer"
+            >
+              خروجی CSV
+            </button>
+            <button type="button" onClick={onClose} className="cursor-pointer">
+              <span className="material-symbols-outlined">close</span>
+            </button>
+          </div>
+        </div>
+        <div className="space-y-2 text-[12px]">
+          {logs.map((l) => (
+            <div key={l.id} className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+              <div className="flex justify-between text-[11px] text-light-on-surface-variant mb-1">
+                <span className="font-bold text-light-on-surface dark:text-dark-on-surface">
+                  {l.user} ({l.role}) · {l.action}
+                </span>
+                <span dir="ltr">{l.timestamp}</span>
+              </div>
+              <div className="text-[11.5px]">{l.details}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
 
-interface SettingsModalProps {
+/* 6. Floating Quick Accounting Calculator (Alt+C) */
+export const CalculatorModal: React.FC<{
   open: boolean;
   onClose: () => void;
-  settings: FiscalSettings;
-  onSave: (next: FiscalSettings) => void;
-  onResetDemoData: () => void;
-  activeRoleLabel: string;
-}
-
-export const SettingsModal: React.FC<SettingsModalProps> = ({
-  open,
-  onClose,
-  settings,
-  onSave,
-  onResetDemoData,
-  activeRoleLabel,
-}) => {
-  const [draft, setDraft] = useState<FiscalSettings>(settings);
-  const [confirmReset, setConfirmReset] = useState(false);
-
-  useEffect(() => {
-    if (open) {
-      setDraft(settings);
-      setConfirmReset(false);
-    }
-  }, [open, settings]);
+}> = ({ open, onClose }) => {
+  const [expr, setExpr] = useState('');
+  const [history, setHistory] = useState<string[]>([]);
 
   if (!open) return null;
 
+  const evaluate = () => {
+    const cleaned = expr.replace(/[^0-9+\-*/().\s]/g, '');
+    if (!cleaned) return;
+    try {
+      const fn = new Function(`return (${cleaned})`);
+      const res = Number(fn());
+      if (Number.isFinite(res)) {
+        const formatted = toPersianDigits(res.toLocaleString('en-US'));
+        setHistory((prev) => [`${expr} = ${formatted}`, ...prev.slice(0, 5)]);
+        setExpr(String(res));
+      }
+    } catch {
+      // ignore syntax error
+    }
+  };
+
   return (
     <div
+      className="fixed bottom-4 start-4 z-50 w-72 rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 flex flex-col gap-2.5 no-print"
       role="dialog"
-      aria-modal="true"
-      aria-label="تنظیمات قانونی و سال مالی"
-      className="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-on-surface/35 backdrop-blur-sm no-print"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      aria-label="ماشین حساب حسابداری"
     >
-      <div className="w-full max-w-md rounded-lg bg-surface-container-lowest border border-outline-variant shadow-xl p-gutter-lg flex flex-col gap-gutter-md">
-        <div className="flex items-center justify-between">
-          <div className="flex flex-col">
-            <h3 className="font-title text-title-md text-on-surface">تنظیمات قانونی و هسته ERP</h3>
-            <span className="font-label text-label-sm text-on-surface-variant">
-              نقش فعال: {activeRoleLabel} · ذخیره خودکار در حافظه مرورگر
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="بستن"
-            className="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-              close
-            </span>
-          </button>
-        </div>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            onSave(draft);
-            onClose();
-          }}
-          className="flex flex-col gap-gutter-sm"
-        >
-          <div className="grid grid-cols-2 gap-gutter-sm">
-            <label className="flex flex-col gap-1">
-              <span className="font-label text-label-sm text-on-surface-variant">دوره سال مالی</span>
-              <select
-                value={draft.fiscalYear}
-                onChange={(e) => setDraft({ ...draft, fiscalYear: e.target.value })}
-                className="px-gutter-md py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
-              >
-                <option value="۱۴۰۴">۱۴۰۴ (جاری)</option>
-                <option value="۱۴۰۳">۱۴۰۳ (بسته)</option>
-              </select>
-            </label>
-
-            <label className="flex flex-col gap-1">
-              <span className="font-label text-label-sm text-on-surface-variant">نرخ مالیات ارزش افزوده</span>
-              <select
-                value={draft.vatRate}
-                onChange={(e) => setDraft({ ...draft, vatRate: Number(e.target.value) })}
-                className="px-gutter-md py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
-              >
-                <option value={10}>{toPersianDigits(10)}٪ (قانون بودجه ۱۴۰۴)</option>
-                <option value={9}>{toPersianDigits(9)}٪</option>
-              </select>
-            </label>
-          </div>
-
-          <label className="flex flex-col gap-1">
-            <span className="font-label text-label-sm text-on-surface-variant">روش ارزش‌گذاری انبار</span>
-            <select
-              value={draft.costingMethod}
-              onChange={(e) =>
-                setDraft({ ...draft, costingMethod: e.target.value as 'FIFO' | 'WeightedAverage' })
-              }
-              className="px-gutter-md py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
-            >
-              <option value="FIFO">FIFO (اولین صادره از اولین وارده)</option>
-              <option value="WeightedAverage">میانگین موزون دوره‌ای</option>
-            </select>
-          </label>
-
-          <label className="flex items-center justify-between rounded-md bg-surface-container-low border border-outline-variant px-gutter-md py-2.5 cursor-pointer">
-            <div className="flex flex-col">
-              <span className="font-title text-title-sm text-on-surface">ارسال خودکار به سامانه مودیان</span>
-              <span className="font-label text-label-sm text-on-surface-variant">
-                صدور شناسه یکتا همزمان با قطعی‌سازی فاکتور
-              </span>
-            </div>
-            <input
-              type="checkbox"
-              checked={draft.moadianAutoSync}
-              onChange={(e) => setDraft({ ...draft, moadianAutoSync: e.target.checked })}
-              className="w-4 h-4 accent-primary rounded"
-            />
-          </label>
-
-          <button
-            type="submit"
-            className="mt-gutter-xs w-full py-2.5 rounded-md bg-primary text-on-primary font-label text-label-md shadow-sm cursor-pointer hover:opacity-95 transition-opacity"
-          >
-            ذخیره تنظیمات قانونی
-          </button>
-        </form>
-
-        <div className="border-t border-outline-variant pt-gutter-sm flex items-center justify-between gap-2">
-          <span className="font-label text-label-sm text-on-surface-variant">
-            مدیریت داده‌های ذخیره شده
-          </span>
-          {!confirmReset ? (
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              className="px-gutter-sm py-1 rounded-md bg-surface-container-low border border-outline-variant text-error font-label text-label-sm cursor-pointer hover:bg-error-container/40"
-            >
-              بازنشانی داده‌های نمونه
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                onResetDemoData();
-                setConfirmReset(false);
-                onClose();
-              }}
-              className="px-gutter-sm py-1 rounded-md bg-error text-on-error font-label text-label-sm cursor-pointer"
-            >
-              تایید بازنشانی کامل
-            </button>
-          )}
-        </div>
+      <div className="flex items-center justify-between">
+        <span className="font-title text-[13px] font-bold">ماشین‌حساب سریع حسابداری</span>
+        <button type="button" onClick={onClose} className="cursor-pointer">
+          <span className="material-symbols-outlined text-[17px]">close</span>
+        </button>
       </div>
+      <input
+        type="text"
+        dir="ltr"
+        value={expr}
+        onChange={(e) => setExpr(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') evaluate();
+        }}
+        placeholder="e.g. 85000000 * 1.1"
+        className="px-3 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[13px]"
+      />
+      <div className="grid grid-cols-4 gap-1 text-[12px] font-mono">
+        {['7', '8', '9', '/', '4', '5', '6', '*', '1', '2', '3', '-', '0', '.', 'C', '+'].map((k) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => (k === 'C' ? setExpr('') : setExpr((prev) => prev + k))}
+            className="py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container hover:bg-light-primary/15 cursor-pointer"
+          >
+            {k}
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        onClick={evaluate}
+        className="w-full py-1.5 rounded-lg bg-light-primary text-white text-[12px] font-semibold cursor-pointer"
+      >
+        محاسبه (=)
+      </button>
+      {history.length > 0 && (
+        <div className="border-t border-light-outline-variant pt-1.5 text-[11px] font-mono space-y-0.5 text-light-on-surface-variant" dir="ltr">
+          {history.map((h, i) => (
+            <div key={i} className="truncate">{h}</div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/* 7. Session Lock Modal */
+export const SessionLockModal: React.FC<{
+  locked: boolean;
+  requiredPin: string;
+  userName: string;
+  onUnlock: () => void;
+}> = ({ locked, requiredPin, userName, onUnlock }) => {
+  const [pinInput, setPinInput] = useState('');
+  const [err, setErr] = useState('');
+
+  if (!locked) return null;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (requiredPin && pinInput !== requiredPin) {
+      setErr('رمز PIN اشتباه است.');
+      return;
+    }
+    setPinInput('');
+    setErr('');
+    onUnlock();
+  };
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md no-print">
+      <form
+        onSubmit={handleSubmit}
+        className="w-full max-w-sm rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-6 text-center flex flex-col gap-3 shadow-2xl"
+      >
+        <span className="material-symbols-outlined text-[40px] text-light-primary mx-auto">lock</span>
+        <h2 className="font-title text-[16px] font-bold">جلسه کاری قفل شده است</h2>
+        <p className="text-[12px] text-light-on-surface-variant">
+          کاربر فعال: {userName}
+        </p>
+        {requiredPin && (
+          <input
+            type="password"
+            dir="ltr"
+            autoFocus
+            value={pinInput}
+            onChange={(e) => setPinInput(e.target.value)}
+            placeholder="رمز PIN را وارد کنید..."
+            className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-center"
+          />
+        )}
+        {err && <div className="text-[11px] text-light-primary font-semibold">{err}</div>}
+        <button type="submit" className="py-2 rounded-xl bg-light-primary text-white text-[13px] font-semibold cursor-pointer">
+          بازگشایی جلسه
+        </button>
+      </form>
     </div>
   );
 };

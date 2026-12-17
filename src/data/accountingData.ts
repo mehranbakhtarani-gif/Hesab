@@ -1,1013 +1,1130 @@
 import {
-  AgingBucket,
+  AgingBucketKey,
+  AgingBucketSummary,
   AuditLogEntry,
   BankTransaction,
-  ChartAccount,
-  CheckScheduleItem,
-  CostCenter,
-  CostCenterMeta,
-  FifoBatch,
-  FiscalSettings,
+  ChequeItem,
+  CompanySettings,
+  CurrencyRate,
+  CurrencyUnit,
   FixedAsset,
+  ForeignCurrencyCode,
+  InventoryItem,
+  InvoiceColumnConfig,
   InvoiceItem,
+  InvoicePrintSettings,
+  InvoiceRecord,
+  InvoiceSortField,
+  InvoiceType,
   JournalEntry,
-  JournalLine,
-  ModuleId,
+  LedgerStatus,
   MonthlyAnalyticsPoint,
+  NavTab,
   NotificationItem,
-  ReconcileMatch,
-  RoleInsightData,
-  UserRoleId,
-  UserRoleMeta,
+  RbacPermissions,
+  SavedInvoiceFilterPreset,
+  TrialBalanceRow,
+  UserPreferences,
+  UserRole,
+  WarehouseMovement,
 } from '../types';
 
-export const STITCH_IMAGES = {
-  warehouseDay: '/assets/aistudio/1797466795619_6cc6a7fd.jpg',
-  warehouseNightDesktop: '/assets/aistudio/1797466797718_e0211563.jpg',
-  warehouseNightMobile: '/assets/aistudio/1797466797718_e0211563.jpg',
-  accountantAvatar:
-    'https://lh3.googleusercontent.com/aida/ALJJyrA_7MErB4MxlON5i2fKia3lBD0XKVa69jlWpveRLdw_00i1eG3wLnHcC9Ck0KVOLSszbph5tsYInDjNoPYLhj2jlrEyJbqScJhy7o7ue9Fbg9gr9T_1yvhUcbRfzk4QKKoOkw4ibL6Z9bXpS8eMEkyeNydn1FO6q31bf9Ab6VSct1La_Wt4DKQnWYmjzKMVa5pxZbO7y2A1rifohsvCW1v0nuDAkJ1wJU_jbPlILNZ4Z-IMOEzmUp_jJ98',
+export const USER_ROLE_LABELS: Record<UserRole, string> = {
+  chief_accountant: 'حسابدار ارشد',
+  cfo: 'مدیر مالی (CFO)',
+  warehouse: 'انباردار مرکزی',
+  auditor: 'حسابرس قانونی',
 };
 
-const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
+export const RBAC_ROLE_PRESETS: Record<UserRole, RbacPermissions> = {
+  chief_accountant: {
+    canCreateVoucher: true,
+    canFinalizeVoucher: true,
+    canIssueInvoice: true,
+    canEditInventory: true,
+    canManageTreasury: true,
+    canManageCurrencies: true,
+    canManageSettings: true,
+    canDeleteRecords: false,
+  },
+  cfo: {
+    canCreateVoucher: true,
+    canFinalizeVoucher: true,
+    canIssueInvoice: true,
+    canEditInventory: true,
+    canManageTreasury: true,
+    canManageCurrencies: true,
+    canManageSettings: true,
+    canDeleteRecords: true,
+  },
+  warehouse: {
+    canCreateVoucher: false,
+    canFinalizeVoucher: false,
+    canIssueInvoice: true,
+    canEditInventory: true,
+    canManageTreasury: false,
+    canManageCurrencies: false,
+    canManageSettings: false,
+    canDeleteRecords: false,
+  },
+  auditor: {
+    canCreateVoucher: false,
+    canFinalizeVoucher: false,
+    canIssueInvoice: false,
+    canEditInventory: false,
+    canManageTreasury: false,
+    canManageCurrencies: false,
+    canManageSettings: false,
+    canDeleteRecords: false,
+  },
+};
+
+export const RBAC_PERMISSION_LABELS: Record<keyof RbacPermissions, string> = {
+  canCreateVoucher: 'ثبت سند روزنامه جدید',
+  canFinalizeVoucher: 'قطعی‌سازی و تایید نهایی اسناد',
+  canIssueInvoice: 'صدور و ویرایش فاکتور و پیش‌فاکتور',
+  canEditInventory: 'ثبت حواله و رسید انبار FIFO',
+  canManageTreasury: 'مدیریت چک‌ها و تطبیق بانکی',
+  canManageCurrencies: 'به‌روزرسانی نرخ ارز و تسعیر',
+  canManageSettings: 'تغییر تنظیمات شرکت و قالب فاکتور',
+  canDeleteRecords: 'حذف و ابطال اسناد حساس',
+};
+
+export const INVOICE_TYPE_LABELS: Record<InvoiceType, string> = {
+  sale: 'فاکتور فروش رسمی',
+  purchase: 'فاکتور خرید / واردات',
+  proforma: 'پیش‌فاکتور فروش',
+  sale_return: 'برگشت از فروش',
+  purchase_return: 'برگشت از خرید',
+  waste: 'فاکتور ضایعات انبار',
+};
+
+export const CURRENCY_META: Record<ForeignCurrencyCode, { label: string; symbol: string }> = {
+  IRR: { label: 'ریال ایران', symbol: 'ریال' },
+  USD: { label: 'دلار آمریکا', symbol: '$' },
+  EUR: { label: 'یورو اروپا', symbol: '€' },
+  AED: { label: 'درهم امارات', symbol: 'AED' },
+  CNY: { label: 'یوان چین', symbol: '¥' },
+  TRY: { label: 'لیر ترکیه', symbol: '₺' },
+  USDT: { label: 'تتر (USDT)', symbol: 'USDT' },
+};
+
+export const DEFAULT_CURRENCY_RATES: CurrencyRate[] = [
+  { code: 'USD', title: 'دلار آمریکا (حواله)', rateToIrr: 685_000, changePct: 0.4, updatedAt: '۱۴۰۴/۰۹/۲۸ · ۱۴:۲۰' },
+  { code: 'EUR', title: 'یورو اروپا', rateToIrr: 724_500, changePct: -0.2, updatedAt: '۱۴۰۴/۰۹/۲۸ · ۱۴:۲۰' },
+  { code: 'AED', title: 'درهم امارات', rateToIrr: 186_500, changePct: 0.3, updatedAt: '۱۴۰۴/۰۹/۲۸ · ۱۴:۲۰' },
+  { code: 'CNY', title: 'یوان چین', rateToIrr: 94_800, changePct: 0.1, updatedAt: '۱۴۰۴/۰۹/۲۸ · ۱۴:۲۰' },
+  { code: 'TRY', title: 'لیر ترکیه', rateToIrr: 19_600, changePct: -0.5, updatedAt: '۱۴۰۴/۰۹/۲۸ · ۱۴:۲۰' },
+  { code: 'USDT', title: 'تتر (USDT)', rateToIrr: 689_000, changePct: 0.6, updatedAt: '۱۴۰۴/۰۹/۲۸ · ۱۴:۲۰' },
+];
+
+export const DEFAULT_COMPANY_SETTINGS: CompanySettings = {
+  companyName: 'گروه بازرگانی و لجستیک اطلس‌ریس (بیلیون حساب)',
+  nationalId: '۱۰۱۰۲۹۴۸۵۷۱',
+  economicCode: '۴۱۱۱-۲۸۴۹-۳۷۲۱',
+  registrationNumber: '۴۸۲۹۱۰',
+  fiscalYear: '۱۴۰۴',
+  taxRate: 10,
+  invoicePrefix: 'INV-1404-',
+  moadianMemoryId: 'A1404928TX',
+  address: 'تهران، بازار بزرگ، سرای امید و انبار مرکزی شادآباد، بلوک ۳، پلاک ۱۴',
+  phone: '۰۲۱-۶۶۸۴۲۹۱۰ · ۰۹۱۲۳۸۴۷۲۱۰',
+  bankInfo: 'بانک ملت (جاری شرکتی) — شبا: IR420120000000001849203112',
+};
+
+export const DEFAULT_INVOICE_COLUMNS: InvoiceColumnConfig[] = [
+  { key: 'rowNum', label: 'ردیف', visible: true },
+  { key: 'sku', label: 'کد کالا', visible: true },
+  { key: 'productName', label: 'شرح کالا / خدمات', visible: true },
+  { key: 'lot', label: 'شماره لات', visible: true },
+  { key: 'carton', label: 'کارتن / عدل', visible: true },
+  { key: 'bobbin', label: 'بوبین / بسته', visible: false },
+  { key: 'quantity', label: 'وزن / مقدار', visible: true },
+  { key: 'unitPrice', label: 'فی واحد', visible: true },
+  { key: 'discount', label: 'تخفیف', visible: true },
+  { key: 'vat', label: 'مالیات ۱۰٪', visible: true },
+  { key: 'lineTotal', label: 'جمع کل', visible: true },
+];
+
+export const DEFAULT_INVOICE_SETTINGS: InvoicePrintSettings = {
+  template: 'modern_textile',
+  paperSize: 'A4',
+  unitDisplayMode: '2_units',
+  accentColor: 'rose',
+  fontFamily: 'vazirmatn',
+  fontSizeScale: 'md',
+  sectionOrder: ['header', 'parties', 'items', 'totals', 'footer'],
+  logoDataUrl: '',
+  logoPosition: 'right',
+  logoSizePx: 56,
+  columnOrder: DEFAULT_INVOICE_COLUMNS.map((c) => ({ ...c })),
+  customTitle: 'صورتحساب رسمی فروش کالا و خدمات',
+  sellerAddress: DEFAULT_COMPANY_SETTINGS.address,
+  sellerPhone: DEFAULT_COMPANY_SETTINGS.phone,
+  bankInfo: DEFAULT_COMPANY_SETTINGS.bankInfo,
+  footerTerms:
+    'تحویل کالا از انبار مرکزی با قبض باسکول و بارنامه معتبر انجام می‌شود. مسئولیت تطبیق مشخصات فنی و کد لات بر عهده تحویل‌گیرنده است.',
+  defaultPaymentTerms: '۴۰٪ نقدی · ۶۰٪ چک صیادی ۳۰ روزه',
+  defaultVatRate: 10,
+  defaultDiscountPct: 0,
+  defaultCurrency: 'IRR',
+  invoicePrefix: 'INV-1404-',
+  nextInvoiceSeq: 418,
+  showSku: true,
+  showLotAndOrigin: true,
+  showDiscountColumn: true,
+  showVatColumn: true,
+  showPartyBalance: true,
+  showAmountInWords: true,
+  showSignatures: true,
+  showTaxQrBox: true,
+};
+
+export const DEFAULT_USER_PREFERENCES: UserPreferences = {
+  displayName: 'مهران بختارانی',
+  email: 'm.bakhtarani@billionhesab.ir',
+  phone: '۰۹۱۲۳۸۴۷۲۱۰',
+  profilePhotoDataUrl: '',
+  language: 'fa-IR',
+  calendar: 'jalali',
+  currencyUnit: 'IRR',
+  tableDensity: 'comfortable',
+  privacyBlur: false,
+  idleLockMinutes: 0,
+  sessionPin: '',
+  themeMode: 'light',
+  uiAccentPreset: 'billion-crimson',
+  customThemeColors: {
+    primaryHex: '#B50C08',
+    accentHex: '#0369A1',
+    warningHex: '#EA580C',
+    dangerHex: '#BA1A1A',
+  },
+  topBarPrefs: {
+    showClock: true,
+    showAudioToggle: true,
+    showCurrencyToggle: true,
+    showQuickSearch: true,
+  },
+  audioFeedbackEnabled: true,
+  renderQuality: 'max_quality',
+  renderRate: 'auto',
+  virtualScrollEnabled: false,
+  nativeNotificationsEnabled: false,
+  autoBackupOnClose: false,
+  offlineVaultProtected: false,
+  offlineVaultPasswordHint: '',
+  permissions: { ...RBAC_ROLE_PRESETS.chief_accountant },
+};
+
+export const DEFAULT_INVOICE_FILTER_PRESETS: SavedInvoiceFilterPreset[] = [
+  {
+    id: 'preset-needs-action',
+    label: 'نیازمند اقدام / معوق',
+    filterType: 'all',
+    quickFilter: '',
+    onlyNeedsAction: true,
+    onlyCreditOpen: false,
+    onlyFx: false,
+    agingBucket: 'all',
+  },
+  {
+    id: 'preset-credit-open',
+    label: 'بدهکاران اعتباری باز',
+    filterType: 'sale',
+    quickFilter: '',
+    onlyNeedsAction: false,
+    onlyCreditOpen: true,
+    onlyFx: false,
+    agingBucket: 'all',
+  },
+  {
+    id: 'preset-fx',
+    label: 'فاکتورهای ارزی (FX)',
+    filterType: 'all',
+    quickFilter: '',
+    onlyNeedsAction: false,
+    onlyCreditOpen: false,
+    onlyFx: true,
+    agingBucket: 'all',
+  },
+];
+
+export const ROLE_OVERVIEW_FOCUS: Record<
+  UserRole,
+  {
+    badge: string;
+    title: string;
+    summary: string;
+    ctaLabel: string;
+    targetTab: NavTab;
+    metricLabel: string;
+    metricValue: string;
+  }
+> = {
+  chief_accountant: {
+    badge: 'اولویت حسابدار ارشد',
+    title: '۱۲ سند پیش‌نویس آماده کنترل و قطعی‌سازی',
+    summary: 'بستن حساب‌های روزانه، تطبیق مودیان و کنترل توازن دفاتر پیش از پایان ماه.',
+    ctaLabel: 'بررسی اسناد پیش‌نویس',
+    targetTab: 'ledger',
+    metricLabel: 'تراز آزمایشی کل',
+    metricValue: '۱۰۰٪ متوازن',
+  },
+  cfo: {
+    badge: 'اولویت مدیر مالی (CFO)',
+    title: 'شاخص نقدینگی آزاد و مطالبات سررسید نزدیک',
+    summary: 'مانده خالص نقدینگی +۲۴.۴M و ۱ فاکتور سررسید گذشته نیازمند پیگیری فوری.',
+    ctaLabel: 'مشاهده گزارش‌ها و بودجه',
+    targetTab: 'reports',
+    metricLabel: 'حاشیه سود عملیاتی',
+    metricValue: '۲۷.۲٪',
+  },
+  warehouse: {
+    badge: 'اولویت انباردار مرکزی',
+    title: '۲ قلم کالا زیر نقطه سفارش (Reorder Point)',
+    summary: 'نخ پلی‌استر POY و رول کارتن صادراتی نیازمند صدور درخواست خرید و شارژ FIFO است.',
+    ctaLabel: 'مدیریت لایه‌های انبار FIFO',
+    targetTab: 'inventory',
+    metricLabel: 'ارزش کل موجودی انبار',
+    metricValue: '۳۸۵.۶M ریال',
+  },
+  auditor: {
+    badge: 'اولویت حسابرس قانونی',
+    title: 'گزارش لاگ تغییرات و کدینگ سامانه مودیان',
+    summary: 'تمامی اسناد قطعی با کد پیگیری مالیاتی 14040928-TX همگام و بدون مغایرت ثبت شده‌اند.',
+    ctaLabel: 'بررسی دفاتر و ممیزی',
+    targetTab: 'reports',
+    metricLabel: 'اسناد حسابرسی‌شده',
+    metricValue: '۵۲۸ سند',
+  },
+};
+
+export const LEDGER_STATUS_CARDS: LedgerStatus[] = [
+  {
+    id: 'l-treasury',
+    title: 'خزانه مرکزی و بانک‌ها',
+    codeRange: 'GL-10101–10201',
+    percent: 72,
+    status: 'active',
+    icon: 'account_balance',
+  },
+  {
+    id: 'l-payables',
+    title: 'بستانکاران و اسناد پرداختنی',
+    codeRange: 'GL-30101–30201',
+    percent: 64,
+    status: 'active',
+    icon: 'payments',
+  },
+  {
+    id: 'l-general',
+    title: 'دفتر کل و حساب‌های معین',
+    codeRange: 'GL-10401–70101',
+    percent: 78,
+    status: 'full',
+    icon: 'menu_book',
+    subRows: [
+      { title: 'صندوق مرکزی', code: '10101', balance: '12.4M', status: 'متوازن', statusTone: 'success' },
+      { title: 'چک‌های پرداختنی', code: '30201', balance: '8.5M', status: 'سررسید', statusTone: 'error' },
+    ],
+  },
+  {
+    id: 'l-moadian',
+    title: 'اسناد مالیاتی و مودیان',
+    codeRange: 'No-4378770221',
+    percent: 96,
+    status: 'active',
+    icon: 'description',
+  },
+];
+
+export const INITIAL_JOURNAL_ENTRIES: JournalEntry[] = [
+  {
+    id: 'j-1',
+    docNumber: 'DOC-1404-0528',
+    date: '۱۴۰۴/۰۹/۲۸',
+    description: 'ثبت فاکتور فروش رسمی شماره INV-1404-0412 — مجتمع صنعتی کاوه',
+    accountCode: '10401',
+    accountName: 'حساب‌های دریافتنی تجاری',
+    costCenter: 'فروش تهران',
+    voucherType: 'فروش',
+    debit: 85_000_000,
+    credit: 0,
+    status: 'قطعی',
+    reference: '14040928-TX',
+    lineItems: [
+      { accountCode: '10401', accountName: 'حساب‌های دریافتنی تجاری — مجتمع صنعتی کاوه', description: 'مطالبات فاکتور فروش رسمی', debit: 85_000_000, credit: 0 },
+      { accountCode: '60101', accountName: 'فروش کالا و خدمات صادراتی', description: 'درآمد فروش تجهیزات صنعتی', debit: 0, credit: 77_272_727 },
+      { accountCode: '30401', accountName: 'مالیات بر ارزش افزوده فروش (۱۰٪)', description: 'عوارض و مالیات سامانه مودیان', debit: 0, credit: 7_727_273 },
+    ],
+  },
+  {
+    id: 'j-2',
+    docNumber: 'DOC-1404-0527',
+    date: '۱۴۰۴/۰۹/۲۷',
+    description: 'تعدیل بهای تمام‌شده کالای فروش‌رفته (روش FIFO)',
+    accountCode: '70101',
+    accountName: 'بهای تمام‌شده کالای فروش‌رفته',
+    costCenter: 'انبار مرکزی FIFO',
+    voucherType: 'خرید',
+    debit: 52_400_000,
+    credit: 0,
+    status: 'قطعی',
+    reference: 'FIFO-902',
+    lineItems: [
+      { accountCode: '70101', accountName: 'بهای تمام‌شده کالای فروش‌رفته', description: 'مصرف لایه اول انبار', debit: 52_400_000, credit: 0 },
+      { accountCode: '10501', accountName: 'موجودی کالا — انبار مرکزی FIFO', description: 'خروج قطعی کالا از انبار', debit: 0, credit: 52_400_000 },
+    ],
+  },
+  {
+    id: 'j-3',
+    docNumber: 'DOC-1404-0526',
+    date: '۱۴۰۴/۰۹/۲۷',
+    description: 'واریز وجه از بابت تسویه فاکتور شماره ۳۹۸ — بانک ملت',
+    accountCode: '10201',
+    accountName: 'بانک ملت — جاری ۲۴۸۹',
+    costCenter: 'خزانه‌داری',
+    voucherType: 'خزانه‌داری',
+    debit: 42_800_000,
+    credit: 0,
+    status: 'قطعی',
+    reference: 'SH-88412',
+    lineItems: [
+      { accountCode: '10201', accountName: 'بانک ملت — جاری ۲۴۸۹', description: 'واریز پایا', debit: 42_800_000, credit: 0 },
+      { accountCode: '10401', accountName: 'حساب‌های دریافتنی تجاری', description: 'تسویه بدهی مشتری', debit: 0, credit: 42_800_000 },
+    ],
+  },
+  {
+    id: 'j-4',
+    docNumber: 'DOC-1404-0525',
+    date: '۱۴۰۴/۰۹/۲۶',
+    description: 'پیش‌نویس هزینه ترخیص کانتینر اسکله شهید رجایی',
+    accountCode: '70204',
+    accountName: 'هزینه‌های گمرکی و حمل',
+    costCenter: 'اسکله و گمرک',
+    voucherType: 'خرید',
+    debit: 18_400_000,
+    credit: 0,
+    status: 'پیش‌نویس',
+    reference: 'CUST-719',
+    lineItems: [
+      { accountCode: '70204', accountName: 'هزینه‌های گمرکی و حمل', description: 'هزینه ترخیص و انبارداری بندر', debit: 18_400_000, credit: 0 },
+      { accountCode: '30101', accountName: 'حساب‌های پرداختنی تجاری', description: 'بدهی شرکت ترخیص‌کار', debit: 0, credit: 18_400_000 },
+    ],
+  },
+  {
+    id: 'j-5',
+    docNumber: 'DOC-1404-0524',
+    date: '۱۴۰۴/۰۹/۲۵',
+    description: 'صدور چک صیادی بابت خرید مواد اولیه — شرکت پتروپارس',
+    accountCode: '30201',
+    accountName: 'اسناد پرداختنی (چک‌های صادره)',
+    costCenter: 'تامین و خرید',
+    voucherType: 'خزانه‌داری',
+    debit: 0,
+    credit: 64_000_000,
+    status: 'قطعی',
+    reference: 'SYD-112904',
+    lineItems: [
+      { accountCode: '10501', accountName: 'موجودی کالا — انبار مرکزی FIFO', description: 'خرید مواد اولیه پتروشیمی', debit: 64_000_000, credit: 0 },
+      { accountCode: '30201', accountName: 'اسناد پرداختنی (چک‌های صادره)', description: 'صدور چک صیادی ۳۰ روزه', debit: 0, credit: 64_000_000 },
+    ],
+  },
+  {
+    id: 'j-6',
+    docNumber: 'DOC-1404-0523',
+    date: '۱۴۰۴/۰۹/۲۴',
+    description: 'استهلاک ماهانه ناوگان لیفتراک و کشنده‌های لجستیک',
+    accountCode: '70402',
+    accountName: 'هزینه استهلاک دارایی‌ها',
+    costCenter: 'لجستیک و ناوگان',
+    voucherType: 'استهلاک',
+    debit: 14_250_000,
+    credit: 0,
+    status: 'پیش‌نویس',
+    reference: 'DEP-140409',
+    lineItems: [
+      { accountCode: '70402', accountName: 'هزینه استهلاک دارایی‌ها', description: 'استهلاک ماهانه خط مستقیم', debit: 14_250_000, credit: 0 },
+      { accountCode: '20199', accountName: 'استهلاک انباشته ماشین‌آلات', description: 'ثبت استهلاک انباشته آذرماه', debit: 0, credit: 14_250_000 },
+    ],
+  },
+];
+
+export const INITIAL_INVOICES: InvoiceRecord[] = [
+  {
+    id: 'inv-1',
+    invoiceNumber: 'INV-1404-0412',
+    moadianTaxId: 'A140409280412',
+    invoiceType: 'sale',
+    partyName: 'مجتمع صنعتی کاوه',
+    partyCode: 'C-1042',
+    partyPhone: '۰۹۱۲۳۱۸۴۵۹۰',
+    partyEmail: 'finance@kaveh-ind.ir',
+    partyNationalId: '۱۰۱۰۳۸۴۷۱۹۲',
+    warehouse: 'انبار مرکزی FIFO',
+    date: '۱۴۰۴/۰۹/۱۲',
+    dueDate: '۱۴۰۴/۰۹/۳۰',
+    subtotal: 77_272_727,
+    discountAmount: 0,
+    vatAmount: 7_727_273,
+    amount: 85_000_000,
+    paidAmount: 0,
+    creditAmount: 85_000_000,
+    currencyCode: 'IRR',
+    exchangeRate: 1,
+    daysOverdue: 16,
+    status: 'نیازمند اقدام',
+    paymentTerms: 'نقدی و چک ۳۰ روزه صیادی',
+    notes: 'ارسال همراه با گواهی باسکول و تاییدیه کنترل کیفیت',
+    items: [
+      {
+        id: 'it-1',
+        sku: 'SKU-1042',
+        productName: 'پانل کامپوزیت آلومینیوم (بسته ۲۴ عددی)',
+        lotNumber: 'LOT-404A',
+        cartonCount: 24,
+        bobbinCount: 120,
+        quantity: 240,
+        unit: 'کیلوگرم',
+        unitPrice: 321_970,
+        discountPct: 0,
+        vatPct: 10,
+        lineTotal: 85_000_000,
+      },
+    ],
+  },
+  {
+    id: 'inv-2',
+    invoiceNumber: 'INV-1404-0413',
+    moadianTaxId: 'A140409280413',
+    invoiceType: 'sale',
+    partyName: 'پتروشیمی پارس شرق',
+    partyCode: 'C-1088',
+    partyPhone: '۰۹۱۲۷۴۵۸۱۲۰',
+    partyEmail: 'ap@parsshargh.ir',
+    partyNationalId: '۱۰۱۰۴۹۲۰۱۸۴',
+    warehouse: 'انبار گمرک شهید رجایی',
+    date: '۱۴۰۴/۰۹/۱۸',
+    dueDate: '۱۴۰۴/۱۰/۰۵',
+    subtotal: 121_000_000,
+    discountAmount: 4_000_000,
+    vatAmount: 11_700_000,
+    amount: 128_700_000,
+    paidAmount: 50_000_000,
+    creditAmount: 78_700_000,
+    currencyCode: 'IRR',
+    exchangeRate: 1,
+    daysOverdue: 0,
+    status: 'ارسال شده',
+    paymentTerms: 'اعتباری ۴۵ روزه',
+    sentAt: '۱۴۰۴/۰۹/۱۹ · ۱۰:۴۰',
+    sentVia: 'واتساپ + ایمیل',
+    items: [
+      {
+        id: 'it-2',
+        sku: 'SKU-2091',
+        productName: 'نخ پلی‌استر POY صادراتی گرید A',
+        lotNumber: 'LOT-88B',
+        cartonCount: 40,
+        bobbinCount: 480,
+        quantity: 1_200,
+        unit: 'کیلوگرم',
+        unitPrice: 100_833,
+        discountPct: 3.3,
+        vatPct: 10,
+        lineTotal: 128_700_000,
+      },
+    ],
+  },
+  {
+    id: 'inv-3',
+    invoiceNumber: 'INV-1404-0414',
+    moadianTaxId: 'A140409280414',
+    invoiceType: 'purchase',
+    partyName: 'تامین‌کننده آسیا تجارت',
+    partyCode: 'S-2015',
+    partyPhone: '۰۹۱۲۸۹۰۴۳۲۱',
+    partyEmail: 'billing@asiatrade.ae',
+    warehouse: 'انبار گمرک شهید رجایی',
+    date: '۱۴۰۴/۰۸/۱۰',
+    dueDate: '۱۴۰۴/۱۰/۱۵',
+    subtotal: 164_400_000,
+    discountAmount: 0,
+    vatAmount: 0,
+    amount: 164_400_000,
+    paidAmount: 0,
+    creditAmount: 164_400_000,
+    currencyCode: 'USD',
+    exchangeRate: 685_000,
+    foreignAmount: 240,
+    daysOverdue: 48,
+    status: 'در انتظار تایید',
+    paymentTerms: 'حواله ارزی TT همزمان با ترخیص',
+    items: [
+      {
+        id: 'it-3',
+        sku: 'SKU-3012',
+        productName: 'گرانول پتروشیمی وارداتی گرید نساجی',
+        lotNumber: 'IMP-240',
+        cartonCount: 12,
+        quantity: 600,
+        unit: 'کیلوگرم',
+        unitPrice: 274_000,
+        discountPct: 0,
+        vatPct: 0,
+        lineTotal: 164_400_000,
+      },
+    ],
+  },
+  {
+    id: 'inv-4',
+    invoiceNumber: 'INV-1404-0415',
+    moadianTaxId: 'A140409280415',
+    invoiceType: 'sale',
+    partyName: 'فولاد گستر سپاهان',
+    partyCode: 'C-1102',
+    partyPhone: '۰۹۱۳۲۰۹۱۸۴۲',
+    partyEmail: 'info@sepahansteel.ir',
+    warehouse: 'انبار مرکزی FIFO',
+    date: '۱۴۰۴/۰۷/۱۴',
+    dueDate: '۱۴۰۴/۰۹/۲۰',
+    subtotal: 192_000_000,
+    discountAmount: 10_000_000,
+    vatAmount: 18_200_000,
+    amount: 200_200_000,
+    paidAmount: 200_200_000,
+    creditAmount: 0,
+    currencyCode: 'IRR',
+    exchangeRate: 1,
+    daysOverdue: 0,
+    status: 'تسویه شده',
+    paymentTerms: 'نقدی همزمان با ارسال',
+    sentAt: '۱۴۰۴/۰۷/۱۴ · ۱۶:۱۲',
+    sentVia: 'تلگرام',
+    items: [
+      {
+        id: 'it-4',
+        sku: 'SKU-4010',
+        productName: 'پروفیل و یراق‌آلات قفسه‌بندی صنعتی',
+        lotNumber: 'LOT-714',
+        cartonCount: 30,
+        quantity: 960,
+        unit: 'کیلوگرم',
+        unitPrice: 200_000,
+        discountPct: 5.2,
+        vatPct: 10,
+        lineTotal: 200_200_000,
+      },
+    ],
+  },
+  {
+    id: 'inv-5',
+    invoiceNumber: 'PRF-1404-0416',
+    invoiceType: 'proforma',
+    partyName: 'شرکت نساجی زرین‌بافت یزد',
+    partyCode: 'C-1140',
+    partyPhone: '۰۹۱۵۳۲۱۹۸۷۶',
+    partyEmail: 'orders@zarinbaft.ir',
+    warehouse: 'انبار مرکزی FIFO',
+    date: '۱۴۰۴/۰۹/۲۸',
+    dueDate: '۱۴۰۴/۱۰/۰۸',
+    subtotal: 58_000_000,
+    discountAmount: 2_000_000,
+    vatAmount: 5_600_000,
+    amount: 61_600_000,
+    paidAmount: 0,
+    creditAmount: 61_600_000,
+    currencyCode: 'IRR',
+    exchangeRate: 1,
+    daysOverdue: 0,
+    status: 'پیش‌نویس',
+    paymentTerms: 'اعتبار پیش‌فاکتور ۱۰ روز',
+    items: [
+      {
+        id: 'it-5',
+        sku: 'SKU-2091',
+        productName: 'نخ پلی‌استر POY صادراتی گرید A',
+        lotNumber: 'LOT-90A',
+        cartonCount: 18,
+        bobbinCount: 216,
+        quantity: 540,
+        unit: 'کیلوگرم',
+        unitPrice: 107_407,
+        discountPct: 3.4,
+        vatPct: 10,
+        lineTotal: 61_600_000,
+      },
+    ],
+  },
+  {
+    id: 'inv-6',
+    invoiceNumber: 'RET-1404-0417',
+    moadianTaxId: 'A140409280417',
+    invoiceType: 'sale_return',
+    partyName: 'پخش سراسری البرز',
+    partyCode: 'C-1094',
+    partyPhone: '۰۹۱۲۵۵۰۸۷۴۳',
+    partyEmail: 'accounts@alborzpakhsh.ir',
+    warehouse: 'انبار مرکزی FIFO',
+    date: '۱۴۰۴/۰۶/۰۱',
+    dueDate: '۱۴۰۴/۰۶/۲۰',
+    subtotal: 19_000_000,
+    discountAmount: 0,
+    vatAmount: 1_900_000,
+    amount: 20_900_000,
+    paidAmount: 0,
+    creditAmount: 20_900_000,
+    currencyCode: 'IRR',
+    exchangeRate: 1,
+    daysOverdue: 102,
+    status: 'تایید شده',
+    paymentTerms: 'تهاتر با صورتحساب جاری',
+    items: [
+      {
+        id: 'it-6',
+        sku: 'SKU-1042',
+        productName: 'مرجوعی بخشی بسته آسیب‌دیده در حمل',
+        lotNumber: 'LOT-390',
+        cartonCount: 4,
+        quantity: 80,
+        unit: 'کیلوگرم',
+        unitPrice: 237_500,
+        discountPct: 0,
+        vatPct: 10,
+        lineTotal: 20_900_000,
+      },
+    ],
+  },
+];
+
+export const INITIAL_CHEQUES: ChequeItem[] = [
+  { id: 'c-1', chequeNumber: '۴۸۲۹۱۰/۸۸', party: 'مجتمع صنعتی کاوه', bank: 'ملت', dueDate: '۱۴۰۴/۰۹/۳۰', amount: 85_000_000, type: 'دریافتنی', status: 'سررسید نزدیک' },
+  { id: 'c-2', chequeNumber: '۷۴۱۲۹۰/۱۱', party: 'حمل‌ونقل بین‌المللی خلیج', bank: 'تجارت', dueDate: '۱۴۰۴/۱۰/۰۴', amount: 34_500_000, type: 'پرداختنی', status: 'در جریان' },
+  { id: 'c-3', chequeNumber: '۹۰۳۴۱۲/۰۲', party: 'فولاد گستر سپاهان', bank: 'سامان', dueDate: '۱۴۰۴/۱۰/۱۲', amount: 112_000_000, type: 'دریافتنی', status: 'در جریان' },
+  { id: 'c-4', chequeNumber: '۶۱۸۴۹۰/۵۴', party: 'پتروشیمی پارس شرق', bank: 'ملت', dueDate: '۱۴۰۴/۰۹/۱۵', amount: 46_000_000, type: 'دریافتنی', status: 'پاس شده' },
+];
+
+export const INITIAL_ASSETS: FixedAsset[] = [
+  { id: 'a-1', code: 'FA-201', name: 'لیفتراک برقی ۳ تنی تویوتا (ردیف ۳ انبار)', category: 'ماشین‌آلات انبار', acquisitionDate: '۱۴۰۲/۰۴/۱۵', cost: 280_000_000, accumulatedDepreciation: 112_000_000, usefulLifeYears: 5, method: 'خط مستقیم', status: 'فعال' },
+  { id: 'a-2', code: 'FA-202', name: 'سوله سردخانه و قفسه‌بندی راک بندرعباس', category: 'ساختمان و سوله', acquisitionDate: '۱۴۰۰/۰۲/۰۱', cost: 920_000_000, accumulatedDepreciation: 210_000_000, usefulLifeYears: 20, method: 'خط مستقیم', status: 'فعال' },
+  { id: 'a-3', code: 'FA-203', name: 'سرور مرکزی و سیستم ردیابی RFID گمرک', category: 'تجهیزات IT', acquisitionDate: '۱۴۰۳/۰۱/۲۰', cost: 145_000_000, accumulatedDepreciation: 48_330_000, usefulLifeYears: 3, method: 'خط مستقیم', status: 'فعال' },
+  { id: 'a-4', code: 'FA-204', name: 'کشنده کانتینربر اسکانیا R450', category: 'ناوگان حمل‌ونقل', acquisitionDate: '۱۴۰۱/۰۷/۱۰', cost: 650_000_000, accumulatedDepreciation: 260_000_000, usefulLifeYears: 7, method: 'نزولی', status: 'فعال' },
+];
+
+export const INITIAL_TRIAL_BALANCE: TrialBalanceRow[] = [
+  { code: '10101', title: 'صندوق مرکزی', group: 'دارایی', openingDebit: 12_400_000, openingCredit: 0, turnoverDebit: 48_200_000, turnoverCredit: 38_100_000, closingDebit: 22_500_000, closingCredit: 0 },
+  { code: '10201', title: 'بانک‌ها و خزانه', group: 'دارایی', openingDebit: 185_000_000, openingCredit: 0, turnoverDebit: 312_400_000, turnoverCredit: 214_800_000, closingDebit: 282_600_000, closingCredit: 0 },
+  { code: '10401', title: 'حساب‌های دریافتنی تجاری', group: 'دارایی', openingDebit: 94_000_000, openingCredit: 0, turnoverDebit: 213_700_000, turnoverCredit: 148_200_000, closingDebit: 159_500_000, closingCredit: 0 },
+  { code: '10501', title: 'موجودی کالا (FIFO)', group: 'دارایی', openingDebit: 310_000_000, openingCredit: 0, turnoverDebit: 198_000_000, turnoverCredit: 122_400_000, closingDebit: 385_600_000, closingCredit: 0 },
+  { code: '20101', title: 'دارایی‌های ثابت مشهود', group: 'دارایی', openingDebit: 1_995_000_000, openingCredit: 0, turnoverDebit: 0, turnoverCredit: 0, closingDebit: 1_995_000_000, closingCredit: 0 },
+  { code: '30101', title: 'حساب‌های پرداختنی تجاری', group: 'بدهی', openingDebit: 0, openingCredit: 118_500_000, turnoverDebit: 95_000_000, turnoverCredit: 142_300_000, closingDebit: 0, closingCredit: 165_800_000 },
+  { code: '30201', title: 'اسناد پرداختنی (چک‌ها)', group: 'بدهی', openingDebit: 0, openingCredit: 64_000_000, turnoverDebit: 42_000_000, turnoverCredit: 76_500_000, closingDebit: 0, closingCredit: 98_500_000 },
+  { code: '50101', title: 'سرمایه ثبت‌شده و اندوخته', group: 'سرمایه', openingDebit: 0, openingCredit: 2_413_900_000, turnoverDebit: 0, turnoverCredit: 0, closingDebit: 0, closingCredit: 2_413_900_000 },
+  { code: '60101', title: 'درآمد فروش کالا و خدمات', group: 'درآمد', openingDebit: 0, openingCredit: 0, turnoverDebit: 20_900_000, turnoverCredit: 425_000_000, closingDebit: 0, closingCredit: 404_100_000 },
+  { code: '70101', title: 'بهای تمام‌شده و هزینه‌های عملیاتی', group: 'هزینه', openingDebit: 0, openingCredit: 0, turnoverDebit: 288_100_000, turnoverCredit: 51_000_000, closingDebit: 237_100_000, closingCredit: 0 },
+];
+
+export const INITIAL_INVENTORY: InventoryItem[] = [
+  { id: 'inv-k1', sku: 'SKU-1042', name: 'پانل کامپوزیت آلومینیوم (بسته ۲۴ عددی)', category: 'مصالح صنعتی', warehouse: 'انبار مرکزی FIFO', qtyOnHand: 420, unit: 'کیلوگرم', reorderPoint: 150, fifoUnitCost: 265_000, totalValue: 111_300_000, lastBatchDate: '۱۴۰۴/۰۹/۲۲', lotNumber: 'LOT-404A', cartonCount: 42 },
+  { id: 'inv-k2', sku: 'SKU-2091', name: 'نخ پلی‌استر POY صادراتی گرید A', category: 'نساجی و نخ', warehouse: 'انبار مرکزی FIFO', qtyOnHand: 95, unit: 'کیلوگرم', reorderPoint: 200, fifoUnitCost: 88_000, totalValue: 8_360_000, lastBatchDate: '۱۴۰۴/۰۹/۱۴', lotNumber: 'LOT-88B', cartonCount: 8 },
+  { id: 'inv-k3', sku: 'SKU-3012', name: 'گرانول پتروشیمی وارداتی گرید نساجی', category: 'مواد اولیه', warehouse: 'انبار گمرک شهید رجایی', qtyOnHand: 1_100, unit: 'کیلوگرم', reorderPoint: 400, fifoUnitCost: 192_000, totalValue: 211_200_000, lastBatchDate: '۱۴۰۴/۰۹/۲۶', lotNumber: 'IMP-240', cartonCount: 22 },
+  { id: 'inv-k4', sku: 'SKU-4010', name: 'پروفیل و یراق‌آلات قفسه‌بندی صنعتی', category: 'تجهیزات انبار', warehouse: 'انبار مرکزی FIFO', qtyOnHand: 280, unit: 'کیلوگرم', reorderPoint: 100, fifoUnitCost: 168_000, totalValue: 47_040_000, lastBatchDate: '۱۴۰۴/۰۹/۱۹', lotNumber: 'LOT-714', cartonCount: 14 },
+  { id: 'inv-k5', sku: 'SKU-5020', name: 'رول کارتن لمینت صادراتی (۵ لایه)', category: 'بسته‌بندی', warehouse: 'انبار مرکزی FIFO', qtyOnHand: 46, unit: 'رول', reorderPoint: 80, fifoUnitCost: 167_391, totalValue: 7_700_000, lastBatchDate: '۱۴۰۴/۰۹/۱۰', lotNumber: 'PKG-502', cartonCount: 46 },
+];
+
+export const INITIAL_MOVEMENTS: WarehouseMovement[] = [
+  { id: 'm-1', date: '۱۴۰۴/۰۹/۲۸', type: 'خروج', sku: 'SKU-1042', itemName: 'پانل کامپوزیت آلومینیوم', qty: 240, unitCost: 265_000, referenceDoc: 'INV-1404-0412', warehouse: 'انبار مرکزی FIFO' },
+  { id: 'm-2', date: '۱۴۰۴/۰۹/۲۶', type: 'ورود', sku: 'SKU-3012', itemName: 'گرانول پتروشیمی وارداتی', qty: 600, unitCost: 192_000, referenceDoc: 'INV-1404-0414', warehouse: 'انبار گمرک شهید رجایی' },
+  { id: 'm-3', date: '۱۴۰۴/۰۹/۲۵', type: 'خروج', sku: 'SKU-2091', itemName: 'نخ پلی‌استر POY صادراتی گرید A', qty: 320, unitCost: 88_000, referenceDoc: 'INV-1404-0413', warehouse: 'انبار مرکزی FIFO' },
+];
+
+export const INITIAL_BANK_TXS: BankTransaction[] = [
+  { id: 'bt-1', date: '۱۴۰۴/۰۹/۲۸', bankName: 'بانک ملت — جاری ۲۴۸۹', description: 'واریز پایا از فولاد گستر سپاهان', amount: 42_800_000, type: 'واریز', reconciled: true, matchedDocNumber: 'DOC-1404-0526' },
+  { id: 'bt-2', date: '۱۴۰۴/۰۹/۲۷', bankName: 'بانک ملت — جاری ۲۴۸۹', description: 'برداشت هزینه ترخیص کانتینر بندرعباس', amount: 18_400_000, type: 'برداشت', reconciled: false },
+  { id: 'bt-3', date: '۱۴۰۴/۰۹/۲۶', bankName: 'بانک سامان — ارزی ۰۹۱', description: 'کارمزد انتقال حواله وارداتی', amount: 3_250_000, type: 'برداشت', reconciled: false },
+  { id: 'bt-4', date: '۱۴۰۴/۰۹/۲۴', bankName: 'بانک ملت — جاری ۲۴۸۹', description: 'تسویه قسطی فاکتور ۴۱۳ — پتروشیمی پارس شرق', amount: 50_000_000, type: 'واریز', reconciled: true, matchedDocNumber: 'DOC-1404-0522' },
+];
+
+export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
+  { id: 'aud-1', timestamp: '۱۴۰۴/۰۹/۲۸ · ۱۴:۱۰', user: 'مهران بختارانی', role: 'حسابدار ارشد', action: 'تایید و ارسال مودیان', module: 'فاکتورها', details: 'فاکتور INV-1404-0412 با شناسه یکتا A140409280412 ثبت شد.' },
+  { id: 'aud-2', timestamp: '۱۴۰۴/۰۹/۲۸ · ۱۱:۲۵', user: 'سارا رادمهر', role: 'مدیر مالی (CFO)', action: 'قطعی‌سازی سند', module: 'اسناد حسابداری', details: 'سند DOC-1404-0527 (بهای تمام‌شده FIFO) قطعی گردید.' },
+  { id: 'aud-3', timestamp: '۱۴۰۴/۰۹/۲۷ · ۱۶:۴۰', user: 'کاوه منصوری', role: 'انباردار مرکزی', action: 'ثبت ورود کالا', module: 'انبار FIFO', details: '۶۰۰ کیلوگرم گرانول پتروشیمی در انبار گمرک شهید رجایی ثبت شد.' },
+];
+
+export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
+  { id: 'n-1', title: 'چک سررسید نزدیک · ۸۵,۰۰۰,۰۰۰ ریال', subtitle: 'مجتمع صنعتی کاوه · سررسید ۱۴۰۴/۰۹/۳۰', tone: 'error', targetTab: 'invoices' },
+  { id: 'n-2', title: '۱۲ سند پیش‌نویس منتظر تایید', subtitle: 'دفتر روزنامه · بازنگری و قطعی‌سازی', tone: 'info', targetTab: 'ledger' },
+  { id: 'n-3', title: 'همگام‌سازی مودیان تایید شد', subtitle: 'شناسه یکتا 14040928-TX · بدون خطا', tone: 'success', targetTab: 'overview' },
+];
+
+export const REPORTS_12MONTH_ANALYTICS: MonthlyAnalyticsPoint[] = [
+  { month: 'فروردین', debit: 140, credit: 185, revenue: 310, cogs: 190, expense: 42, netProfit: 78 },
+  { month: 'اردیبهشت', debit: 165, credit: 130, revenue: 345, cogs: 210, expense: 48, netProfit: 87 },
+  { month: 'خرداد', debit: 125, credit: 165, revenue: 295, cogs: 175, expense: 44, netProfit: 76 },
+  { month: 'تیر', debit: 205, credit: 150, revenue: 390, cogs: 230, expense: 52, netProfit: 108 },
+  { month: 'مرداد', debit: 155, credit: 190, revenue: 360, cogs: 215, expense: 49, netProfit: 96 },
+  { month: 'شهریور', debit: 245, credit: 170, revenue: 430, cogs: 252, expense: 58, netProfit: 120 },
+  { month: 'مهر', debit: 220, credit: 198, revenue: 415, cogs: 240, expense: 55, netProfit: 120 },
+  { month: 'آبان', debit: 260, credit: 215, revenue: 465, cogs: 270, expense: 61, netProfit: 134 },
+  { month: 'آذر', debit: 280, credit: 240, revenue: 498, cogs: 288, expense: 64, netProfit: 146 },
+  { month: 'دی', debit: 235, credit: 210, revenue: 440, cogs: 258, expense: 59, netProfit: 123 },
+  { month: 'بهمن', debit: 255, credit: 225, revenue: 472, cogs: 275, expense: 60, netProfit: 137 },
+  { month: 'اسفند', debit: 310, credit: 270, revenue: 540, cogs: 310, expense: 68, netProfit: 162 },
+];
+
+/* ============================================================================
+ * PURE FORMATTING, SEARCH, MATH, NUMBER-TO-WORDS, AND MESSENGER SHARE LOGIC
+ * ============================================================================ */
+
+const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 
 export function toPersianDigits(input: string | number): string {
   return String(input).replace(/\d/g, (d) => PERSIAN_DIGITS[Number(d)] ?? d);
 }
 
-export function toAsciiDigits(input: string): string {
-  return input
-    .replace(/[۰-۹]/g, (d) => String(PERSIAN_DIGITS.indexOf(d)))
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
-}
-
-export function parseNumericInput(value: string): number {
-  const normalized = toAsciiDigits(value).replace(/[,،\s]/g, '');
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-export function formatRial(amount: number): string {
-  const rounded = Math.round(amount);
-  return toPersianDigits(rounded.toLocaleString('en-US'));
-}
-
-export function formatMillionsLtr(amount: number): string {
-  return `${(amount / 1_000_000).toFixed(1)}M`;
-}
-
-export const NAV_ITEMS: { id: ModuleId; label: string }[] = [
-  { id: 'overview', label: 'نمای کلی' },
-  { id: 'ledger', label: 'اسناد' },
-  { id: 'invoices', label: 'فاکتورها' },
-  { id: 'inventory', label: 'انبار FIFO' },
-  { id: 'assets', label: 'خزانه‌داری' },
-  { id: 'reports', label: 'گزارش‌ها' },
-];
-
-export const USER_ROLES: Record<UserRoleId, UserRoleMeta> = {
-  accountant: {
-    id: 'accountant',
-    label: 'حسابدار ارشد',
-    title: 'ثبت اسناد، تطبیق بانکی و گزارش‌گیری',
-    canApproveJournals: true,
-    canCloseFiscalYear: false,
-    canManageInventory: true,
-    canReconcileBank: true,
-  },
-  manager: {
-    id: 'manager',
-    label: 'مدیر مالی',
-    title: 'دسترسی کامل تایید اسناد و بستن سال مالی',
-    canApproveJournals: true,
-    canCloseFiscalYear: true,
-    canManageInventory: true,
-    canReconcileBank: true,
-  },
-  warehouse: {
-    id: 'warehouse',
-    label: 'انباردار',
-    title: 'مدیریت لایه‌های FIFO و حواله خروج (بدون تایید سند)',
-    canApproveJournals: false,
-    canCloseFiscalYear: false,
-    canManageInventory: true,
-    canReconcileBank: false,
-  },
-};
-
-export const COST_CENTERS: CostCenterMeta[] = [
-  {
-    id: 'central_warehouse',
-    label: 'انبار مرکزی',
-    code: 'CC-101',
-    revenueBase: 412_000_000,
-    expenseBase: 238_000_000,
-  },
-  {
-    id: 'fleet',
-    label: 'ناوگان حمل',
-    code: 'CC-102',
-    revenueBase: 228_000_000,
-    expenseBase: 146_500_000,
-  },
-  {
-    id: 'customs',
-    label: 'بخش گمرک',
-    code: 'CC-103',
-    revenueBase: 196_000_000,
-    expenseBase: 118_000_000,
-  },
-  {
-    id: 'hq',
-    label: 'دفتر مرکزی',
-    code: 'CC-104',
-    revenueBase: 106_000_000,
-    expenseBase: 84_000_000,
-  },
-];
-
-export function getCostCenterLabel(costCenter?: CostCenter): string {
-  return COST_CENTERS.find((c) => c.id === costCenter)?.label ?? 'دفتر مرکزی';
-}
-
-export const INITIAL_ACCOUNTS: ChartAccount[] = [
-  {
-    code: 'GL-10100',
-    title: 'وجوه نقد و بانک‌ها',
-    subCount: 12,
-    balanceLabel: '384.2M',
-    group: 'asset',
-    icon: 'account_balance',
-    accentClass: 'text-primary',
-  },
-  {
-    code: 'GL-10400',
-    title: 'حساب‌های دریافتنی تجاری',
-    subCount: 24,
-    balanceLabel: '482.9M',
-    group: 'asset',
-    icon: 'request_quote',
-    accentClass: 'text-tertiary',
-  },
-  {
-    code: 'GL-30100',
-    title: 'بستانکاران و اسناد پرداختنی',
-    subCount: 18,
-    balanceLabel: '315.4M',
-    group: 'liability',
-    icon: 'payments',
-    accentClass: 'text-warning',
-  },
-  {
-    code: 'GL-60100',
-    title: 'درآمد فروش و خدمات',
-    subCount: 9,
-    balanceLabel: '942.0M',
-    group: 'pnl',
-    icon: 'trending_up',
-    accentClass: 'text-positive-text',
-  },
-  {
-    code: 'GL-70100',
-    title: 'بهای تمام‌شده و هزینه‌ها',
-    subCount: 15,
-    balanceLabel: '586.5M',
-    group: 'pnl',
-    icon: 'menu_book',
-    accentClass: 'text-on-surface-variant',
-  },
-];
-
-export const INITIAL_JOURNALS: JournalEntry[] = [
-  {
-    id: 'JV-1404-0928',
-    date: '۱۴۰۴/۰۹/۲۸',
-    description: 'ثبت فروش فاکتور رسمی مودیان #۴۴۱۲',
-    debit: 148500000,
-    credit: 148500000,
-    status: 'posted',
-    costCenter: 'central_warehouse',
-    lines: [
-      { accountCode: '۱۰۴۰۱', accountTitle: 'حساب‌های دریافتنی', amount: '+148.5M', side: 'BD', costCenter: 'central_warehouse' },
-      { accountCode: '۶۰۱۰۱', accountTitle: 'فروش محصولات', amount: '-135.0M', side: 'BS', costCenter: 'central_warehouse' },
-      { accountCode: '۳۰۴۰۱', accountTitle: 'مالیات ارزش افزوده', amount: '-13.5M', side: 'BS', costCenter: 'hq' },
-    ],
-  },
-  {
-    id: 'JV-1404-0927',
-    date: '۱۴۰۴/۰۹/۲۷',
-    description: 'تطبیق واریز بانکی حساب ملت (۱۰۲۰۱)',
-    debit: 62400000,
-    credit: 62400000,
-    status: 'posted',
-    costCenter: 'hq',
-    lines: [
-      { accountCode: '۱۰۲۰۱', accountTitle: 'بانک ملت جاری مرکزی', amount: '+62.4M', side: 'BD', costCenter: 'hq' },
-      { accountCode: '۱۰۴۰۱', accountTitle: 'حساب‌های دریافتنی تجاری', amount: '-62.4M', side: 'BS', costCenter: 'hq' },
-    ],
-  },
-  {
-    id: 'JV-1404-0926',
-    date: '۱۴۰۴/۰۹/۲۶',
-    description: 'تعدیل ذخیره استهلاک دارایی‌های ثابت',
-    debit: 18900000,
-    credit: 18900000,
-    status: 'draft',
-    costCenter: 'fleet',
-    lines: [
-      { accountCode: '۸۰۲۰۱', accountTitle: 'هزینه استهلاک تجهیزات', amount: '+18.9M', side: 'BD', costCenter: 'fleet' },
-      { accountCode: '۱۵۹۰۰', accountTitle: 'استهلاک انباشته', amount: '-18.9M', side: 'BS', costCenter: 'fleet' },
-    ],
-  },
-  {
-    id: 'JV-1404-0925',
-    date: '۱۴۰۴/۰۹/۲۵',
-    description: 'پرداخت چک تامین‌کننده مواد اولیه #۳۰۲۰۱',
-    debit: 85000000,
-    credit: 85000000,
-    status: 'posted',
-    costCenter: 'customs',
-    lines: [
-      { accountCode: '۳۰۱۰۱', accountTitle: 'بستانکاران تجاری', amount: '+85.0M', side: 'BD', costCenter: 'customs' },
-      { accountCode: '۳۰۲۰۱', accountTitle: 'اسناد پرداختنی صیادی', amount: '-85.0M', side: 'BS', costCenter: 'customs' },
-    ],
-  },
-];
-
-export const INITIAL_INVOICES: InvoiceItem[] = [
-  {
-    id: 'inv-1',
-    counterparty: 'شرکت پخش پارس نوین',
-    docNumber: 'INV-4412',
-    dueDate: '۱۴۰۴/۱۰/۰۵',
-    amount: 148500000,
-    type: 'ar',
-    status: 'current',
-    statusLabel: 'وصول جاری',
-  },
-  {
-    id: 'inv-2',
-    counterparty: 'مجتمع صنعتی کاوه',
-    docNumber: 'BILL-8821',
-    dueDate: '۱۴۰۴/۰۹/۳۰',
-    amount: 85000000,
-    type: 'ap',
-    status: 'due_soon',
-    statusLabel: 'سررسید نزدیک',
-  },
-  {
-    id: 'inv-3',
-    counterparty: 'گروه بازرگانی سپهر',
-    docNumber: 'INV-4409',
-    dueDate: '۱۴۰۴/۱۰/۱۲',
-    amount: 210000000,
-    type: 'ar',
-    status: 'pending',
-    statusLabel: 'در انتظار تایید',
-  },
-  {
-    id: 'inv-4',
-    counterparty: 'حمل‌ونقل بین‌المللی البرز',
-    docNumber: 'BILL-8815',
-    dueDate: '۱۴۰۴/۱۰/۰۸',
-    amount: 42800000,
-    type: 'ap',
-    status: 'settled',
-    statusLabel: 'تسویه شده',
-  },
-];
-
-export const INITIAL_CHECKS: CheckScheduleItem[] = [
-  {
-    id: 'chk-1',
-    title: 'چک صیادی · مجتمع کاوه',
-    ref: 'CHK-30201 · ۱۴۰۴/۰۹/۳۰',
-    amountLabel: '85.0M',
-    tone: 'primary',
-    settled: false,
-    sayadStatus: 'registered',
-    dueDateJalali: '۱۴۰۴/۰۹/۳۰',
-  },
-  {
-    id: 'chk-2',
-    title: 'چک دریافتنی · پارس نوین',
-    ref: 'RCV-10301 · ۱۴۰۴/۱۰/۰۵',
-    amountLabel: '+148.5M',
-    tone: 'success',
-    settled: false,
-    sayadStatus: 'pending_confirm',
-    dueDateJalali: '۱۴۰۴/۱۰/۰۵',
-  },
-  {
-    id: 'chk-3',
-    title: 'اقساط تسهیلات بانکی',
-    ref: 'LN-30502 · ۱۴۰۴/۱۰/۱۰',
-    amountLabel: '32.0M',
-    tone: 'neutral',
-    settled: false,
-    sayadStatus: 'registered',
-    dueDateJalali: '۱۴۰۴/۱۰/۱۰',
-  },
-];
-
-export const INITIAL_ASSETS: FixedAsset[] = [
-  {
-    id: 'fa-1',
-    tag: 'FA-1404-0102',
-    name: 'لیفتراک برقی ۳ تن انبار مرکزی',
-    cost: 680000000,
-    nbv: 578000000,
-    category: 'machinery',
-    statusLabel: 'در حال استهلاک',
-    statusTone: 'success',
-  },
-  {
-    id: 'fa-2',
-    tag: 'FA-1403-0084',
-    name: 'کامیونت یخچال‌دار توزیع',
-    cost: 1120000000,
-    nbv: 896000000,
-    category: 'fleet',
-    statusLabel: 'در حال استهلاک',
-    statusTone: 'success',
-  },
-  {
-    id: 'fa-3',
-    tag: 'FA-1402-0041',
-    name: 'سرورهای شبکه و رک مرکز داده',
-    cost: 240000000,
-    nbv: 120000000,
-    category: 'it',
-    statusLabel: '۵۰٪ مستهلک',
-    statusTone: 'warning',
-  },
-];
-
-export const INITIAL_FIFO_BATCHES: FifoBatch[] = [
-  {
-    id: 'fifo-1',
-    sku: 'SKU-RM-104',
-    name: 'گرانول پلی‌اتیلن گرید صنعتی',
-    category: 'raw',
-    receivedDate: '۱۴۰۴/۰۸/۱۲',
-    qtyRemaining: 420,
-    unitCost: 850000,
-    zone: 'سالن A · قفسه ۳',
-    status: 'available',
-  },
-  {
-    id: 'fifo-2',
-    sku: 'SKU-RM-104',
-    name: 'گرانول پلی‌اتیلن گرید صنعتی (لایه جدید)',
-    category: 'raw',
-    receivedDate: '۱۴۰۴/۰۹/۱۰',
-    qtyRemaining: 650,
-    unitCost: 910000,
-    zone: 'سالن A · قفسه ۴',
-    status: 'available',
-  },
-  {
-    id: 'fifo-3',
-    sku: 'SKU-FG-210',
-    name: 'پالت بسته‌بندی صادراتی استاندارد',
-    category: 'finished',
-    receivedDate: '۱۴۰۴/۰۸/۲۵',
-    qtyRemaining: 85,
-    unitCost: 1450000,
-    zone: 'سالن B · خروجی',
-    status: 'reorder',
-  },
-  {
-    id: 'fifo-4',
-    sku: 'SKU-CS-309',
-    name: 'قطعات هیدرولیک خطوط توزیع (گمرکی)',
-    category: 'customs',
-    receivedDate: '۱۴۰۴/۰۹/۱۸',
-    qtyRemaining: 140,
-    unitCost: 2300000,
-    zone: 'بخش گمرک · بندر',
-    status: 'in_customs',
-  },
-];
-
-export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
-  {
-    id: 'n1',
-    title: 'چک سررسید نزدیک · ۸۵,۰۰۰,۰۰۰ ریال',
-    subtitle: 'مجتمع صنعتی کاوه · سررسید ۱۴۰۴/۰۹/۳۰',
-    tone: 'primary',
-    targetModule: 'invoices',
-  },
-  {
-    id: 'n2',
-    title: '۱۲ سند پیش‌نویس منتظر تایید',
-    subtitle: 'دفتر روزنامه · بازنگری و قطعی‌سازی',
-    tone: 'neutral',
-    targetModule: 'ledger',
-  },
-  {
-    id: 'n3',
-    title: 'همگام‌سازی مودیان تایید شد',
-    subtitle: 'شناسه یکتا 14040928-TX · بدون خطا',
-    tone: 'success',
-    targetModule: 'reports',
-  },
-];
-
-export const INITIAL_SETTINGS: FiscalSettings = {
-  fiscalYear: '۱۴۰۴',
-  moadianAutoSync: true,
-  vatRate: 10,
-  costingMethod: 'FIFO',
-  currencyUnit: 'IRR',
-  fiscalClosed: false,
-};
-
-export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
-  {
-    id: 'aud-1',
-    timestamp: '۱۴۰۴/۰۹/۲۸ · ۱۴:۲۰',
-    actorRole: 'accountant',
-    actorLabel: 'حسابدار ارشد',
-    action: 'صدور سند فروش مودیان #۴۴۱۲',
-    entityId: 'JV-1404-0928',
-    category: 'journal',
-  },
-  {
-    id: 'aud-2',
-    timestamp: '۱۴۰۴/۰۹/۲۷ · ۱۱:۰۵',
-    actorRole: 'manager',
-    actorLabel: 'مدیر مالی',
-    action: 'تایید تطبیق واریز بانک ملت',
-    entityId: 'JV-1404-0927',
-    category: 'invoice',
-  },
-  {
-    id: 'aud-3',
-    timestamp: '۱۴۰۴/۰۹/۲۵ · ۰۹:۴۵',
-    actorRole: 'warehouse',
-    actorLabel: 'انباردار',
-    action: 'ثبت رسید لایه جدید گرانول پلی‌اتیلن',
-    entityId: 'SKU-RM-104',
-    category: 'inventory',
-  },
-];
-
-export const SAMPLE_BANK_CSV = `تاریخ,شرح تراکنش,شماره پیگیری,مبلغ (ریال),نوع
-1404/09/28,واریز ساتنا شرکت پخش پارس نوین بابت INV-4412,REF-99104,148500000,CR
-1404/09/29,پرداخت پایا مجتمع صنعتی کاوه BILL-8821,REF-99108,85000000,DR
-1404/09/29,واریز علی‌الحساب گروه بازرگانی سپهر,REF-99112,210000000,CR
-1404/09/29,کارمزد خدمات انتقال وجه بانکی,REF-99115,450000,DR`;
-
-export function parseBankStatementCsv(csvText: string): BankTransaction[] {
-  const rawLines = csvText
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-
-  const transactions: BankTransaction[] = [];
-
-  for (let i = 0; i < rawLines.length; i += 1) {
-    const row = rawLines[i];
-    const parts = row.split(',').map((p) => p.trim().replace(/^"|"$/g, ''));
-    if (parts.length < 4) continue;
-
-    // Skip header row if detected
-    const maybeAmount = parseNumericInput(parts[3]);
-    if (i === 0 && maybeAmount <= 0) continue;
-    if (maybeAmount <= 0) continue;
-
-    const dirRaw = toAsciiDigits(parts[4] ?? 'CR').toUpperCase();
-    const direction: 'CR' | 'DR' =
-      dirRaw.includes('DR') || dirRaw.includes('برداشت') || dirRaw.includes('بدهکار') ? 'DR' : 'CR';
-
-    transactions.push({
-      id: `bnk-${i + 1}`,
-      date: toPersianDigits(parts[0] || '۱۴۰۴/۰۹/۲۹'),
-      description: parts[1] || 'تراکنش بانکی',
-      reference: parts[2] || `REF-${1000 + i}`,
-      amount: maybeAmount,
-      direction,
-    });
+export function normalizeDigitsToAscii(input: string): string {
+  let out = '';
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    const pIdx = PERSIAN_DIGITS.indexOf(ch);
+    if (pIdx !== -1) {
+      out += String(pIdx);
+      continue;
+    }
+    const aIdx = ARABIC_DIGITS.indexOf(ch);
+    if (aIdx !== -1) {
+      out += String(aIdx);
+      continue;
+    }
+    out += ch;
   }
-
-  return transactions;
+  return out;
 }
 
-export function matchBankTransactions(
-  transactions: BankTransaction[],
-  invoices: InvoiceItem[]
-): ReconcileMatch[] {
-  const usedInvoiceIds = new Set<string>();
-
-  return transactions.map((tx) => {
-    const expectedType: 'ar' | 'ap' = tx.direction === 'CR' ? 'ar' : 'ap';
-    const candidates = invoices.filter(
-      (inv) =>
-        inv.status !== 'settled' &&
-        !usedInvoiceIds.has(inv.id) &&
-        inv.type === expectedType
-    );
-
-    const exactMatch = candidates.find(
-      (inv) =>
-        (tx.description.toUpperCase().includes(inv.docNumber.toUpperCase()) ||
-          tx.description.includes(inv.counterparty)) &&
-        Math.abs(inv.amount - tx.amount) <= 1000
-    );
-
-    if (exactMatch) {
-      usedInvoiceIds.add(exactMatch.id);
-      return { transaction: tx, matchedInvoice: exactMatch, confidence: 'exact' };
-    }
-
-    const amountMatch = candidates.find((inv) => Math.abs(inv.amount - tx.amount) <= 1000);
-    if (amountMatch) {
-      usedInvoiceIds.add(amountMatch.id);
-      return { transaction: tx, matchedInvoice: amountMatch, confidence: 'amount' };
-    }
-
-    return { transaction: tx, matchedInvoice: null, confidence: 'unmatched' };
-  });
+export function normalizeFuzzyText(input: string): string {
+  if (!input) return '';
+  const asciiDigits = normalizeDigitsToAscii(input);
+  return asciiDigits
+    .replace(/[يیىئېۍ]/g, 'ی')
+    .replace(/[كکګڪ]/g, 'ک')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/[ةۀ]/g, 'ه')
+    .replace(/ؤ/g, 'و')
+    .replace(/[\u064B-\u065F\u0670\u0640\u200D\u200E\u200F\uFEFF]/g, '')
+    .replace(/\u200C/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
 }
 
-export function buildClosingJournalEntry(
-  fiscalYear: string,
-  revenueTotal = 942_000_000,
-  expenseTotal = 586_500_000
-): JournalEntry {
-  const netProfit = Math.max(0, revenueTotal - expenseTotal);
-  const totalBalance = Math.max(revenueTotal, expenseTotal + netProfit);
-  const yearAscii = toAsciiDigits(fiscalYear).replace(/\D/g, '') || '1404';
+export function matchesSearchQuery(haystack: string, query: string): boolean {
+  const normQuery = normalizeFuzzyText(query);
+  if (!normQuery) return true;
+  const normHaystack = normalizeFuzzyText(haystack);
+  const compactHaystack = normHaystack.replace(/\s+/g, '');
+  const tokens = normQuery.split(/\s+/).filter(Boolean);
+  return tokens.every((tok) => normHaystack.includes(tok) || compactHaystack.includes(tok));
+}
 
+export function formatMoney(
+  amountIrr: number,
+  unit: CurrencyUnit = 'IRR',
+  showUnit = true
+): string {
+  const safe = Number.isFinite(amountIrr) ? amountIrr : 0;
+  const val = unit === 'IRT' ? Math.round(safe / 10) : Math.round(safe);
+  const sign = val < 0 ? '-' : '';
+  const absFormatted = toPersianDigits(Math.abs(val).toLocaleString('en-US'));
+  const unitSuffix = showUnit ? (unit === 'IRT' ? ' تومان' : ' ریال') : '';
+  return `${sign}${absFormatted}${unitSuffix}`;
+}
+
+export function formatCompactRial(amountIrr: number, unit: CurrencyUnit = 'IRR'): string {
+  const safe = Number.isFinite(amountIrr) ? amountIrr : 0;
+  const val = unit === 'IRT' ? safe / 10 : safe;
+  const abs = Math.abs(val);
+  const suffix = unit === 'IRT' ? 'تومان' : 'ریال';
+  if (abs >= 1_000_000_000) {
+    return `${toPersianDigits((val / 1_000_000_000).toFixed(2))}B ${suffix}`;
+  }
+  if (abs >= 1_000_000) {
+    return `${toPersianDigits((val / 1_000_000).toFixed(1))}M ${suffix}`;
+  }
+  return formatMoney(amountIrr, unit, true);
+}
+
+const PERSIAN_ONES = ['', 'یک', 'دو', 'سه', 'چهار', 'پنج', 'شش', 'هفت', 'هشت', 'نه'];
+const PERSIAN_TEENS = ['ده', 'یازده', 'دوازده', 'سیزده', 'چهارده', 'پانزده', 'شانزده', 'هفده', 'هجده', 'نوزده'];
+const PERSIAN_TENS = ['', '', 'بیست', 'سی', 'چهل', 'پنجاه', 'شصت', 'هفتاد', 'هشتاد', 'نود'];
+const PERSIAN_HUNDREDS = ['', 'یکصد', 'دویست', 'سیصد', 'چهارصد', 'پانصد', 'ششصد', 'هفتصد', 'هشتصد', 'نهصد'];
+const PERSIAN_SCALES = ['', 'هزار', 'میلیون', 'میلیارد', 'تریلیون'];
+
+function threeDigitsToPersian(num: number): string {
+  const parts: string[] = [];
+  const h = Math.floor(num / 100);
+  const rem = num % 100;
+  if (h > 0) parts.push(PERSIAN_HUNDREDS[h]);
+  if (rem >= 10 && rem <= 19) {
+    parts.push(PERSIAN_TEENS[rem - 10]);
+  } else {
+    const t = Math.floor(rem / 10);
+    const o = rem % 10;
+    if (t > 0) parts.push(PERSIAN_TENS[t]);
+    if (o > 0) parts.push(PERSIAN_ONES[o]);
+  }
+  return parts.join(' و ');
+}
+
+export function numberToPersianWords(amountIrr: number, unit: CurrencyUnit = 'IRR'): string {
+  const value = unit === 'IRT' ? Math.round(amountIrr / 10) : Math.round(amountIrr);
+  const suffix = unit === 'IRT' ? 'تومان' : 'ریال';
+  if (!Number.isFinite(value) || value === 0) return `صفر ${suffix}`;
+  const isNegative = value < 0;
+  let remaining = Math.abs(Math.trunc(value));
+  const groups: string[] = [];
+  let scaleIdx = 0;
+  while (remaining > 0 && scaleIdx < PERSIAN_SCALES.length) {
+    const chunk = remaining % 1000;
+    if (chunk > 0) {
+      const words = threeDigitsToPersian(chunk);
+      const scale = PERSIAN_SCALES[scaleIdx];
+      groups.unshift(scale ? `${words} ${scale}` : words);
+    }
+    remaining = Math.floor(remaining / 1000);
+    scaleIdx += 1;
+  }
+  return `${isNegative ? 'منفی ' : ''}${groups.join(' و ')} ${suffix}`;
+}
+
+export function normalizeIranianPhoneForWhatsApp(phone?: string): string {
+  if (!phone) return '';
+  const digits = normalizeDigitsToAscii(phone).replace(/\D/g, '');
+  if (digits.startsWith('09') && digits.length === 11) return `98${digits.slice(1)}`;
+  if (digits.startsWith('989') && digits.length === 12) return digits;
+  if (digits.startsWith('00989') && digits.length === 14) return digits.slice(2);
+  return '';
+}
+
+export function buildMessengerShareUrls(text: string, phone?: string) {
+  const normalizedPhone = normalizeIranianPhoneForWhatsApp(phone);
+  const encodedText = encodeURIComponent(text);
+  const blankUrl = encodeURIComponent(' ');
   return {
-    id: `JV-${yearAscii}-CLOSE`,
-    date: `${toPersianDigits(yearAscii)}/۱۲/۲۹`,
-    description: `سند بستن حساب‌های موقت و انتقال سود دوره به انباشته (${toPersianDigits(yearAscii)})`,
-    debit: totalBalance,
-    credit: totalBalance,
-    status: 'posted',
-    costCenter: 'hq',
-    lines: [
-      {
-        accountCode: '۶۰۱۰۱',
-        accountTitle: 'بستن حساب فروش و درآمدها',
-        amount: `+${formatMillionsLtr(revenueTotal)}`,
-        side: 'BD',
-        costCenter: 'hq',
-      },
-      {
-        accountCode: '۷۰۱۰۱',
-        accountTitle: 'بستن بهای تمام‌شده و هزینه‌ها',
-        amount: `-${formatMillionsLtr(expenseTotal)}`,
-        side: 'BS',
-        costCenter: 'hq',
-      },
-      {
-        accountCode: '۵۰۲۰۱',
-        accountTitle: 'خلاصه سود و زیان / سود انباشته',
-        amount: `-${formatMillionsLtr(netProfit)}`,
-        side: 'BS',
-        costCenter: 'hq',
-      },
-    ],
+    whatsappUrl: normalizedPhone
+      ? `https://wa.me/${normalizedPhone}?text=${encodedText}`
+      : `https://wa.me/?text=${encodedText}`,
+    telegramUrl: `https://t.me/share/url?url=${blankUrl}&text=${encodedText}`,
+    baleUrl: `https://ble.ir/share/url?url=${blankUrl}&text=${encodedText}`,
+    rubikaUrl: `https://rubika.ir/share/url?url=${blankUrl}&text=${encodedText}`,
   };
 }
 
-export function filterAccountActivity(
-  journals: JournalEntry[],
-  accountCodeOrPrefix: string
-): { journal: JournalEntry; line: JournalLine }[] {
-  const digitsOnly = toAsciiDigits(accountCodeOrPrefix).replace(/\D/g, '');
-  if (!digitsOnly) return [];
-
-  // Match either exact 5-digit code OR 3-digit GL family prefix (e.g. GL-10100 -> 101 / 102 cash)
-  const prefix3 = digitsOnly.slice(0, 3);
-  const matches: { journal: JournalEntry; line: JournalLine }[] = [];
-
-  for (const journal of journals) {
-    for (const line of journal.lines) {
-      const lineDigits = toAsciiDigits(line.accountCode).replace(/\D/g, '');
-      const isCashFamily =
-        prefix3 === '101' && (lineDigits.startsWith('101') || lineDigits.startsWith('102'));
-      const isExpenseFamily =
-        prefix3 === '701' && (lineDigits.startsWith('701') || lineDigits.startsWith('80'));
-      const isLiabilityFamily =
-        prefix3 === '301' && (lineDigits.startsWith('301') || lineDigits.startsWith('302') || lineDigits.startsWith('304'));
-
-      if (
-        lineDigits === digitsOnly ||
-        lineDigits.startsWith(prefix3) ||
-        isCashFamily ||
-        isExpenseFamily ||
-        isLiabilityFamily
-      ) {
-        matches.push({ journal, line });
-      }
-    }
-  }
-
-  return matches;
+export function buildInvoiceShareLink(invoice: InvoiceRecord): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin + window.location.pathname : 'https://billionhesab.app/';
+  const token = encodeURIComponent(`${invoice.invoiceNumber}:${invoice.amount}`);
+  return `${origin}#invoice=${invoice.id}&ref=${token}`;
 }
 
-export function computeCostCenterSummary(
-  journals: JournalEntry[]
-): {
-  id: CostCenter;
-  label: string;
-  code: string;
-  revenue: number;
-  expense: number;
-  marginPct: number;
-  journalCount: number;
-}[] {
-  return COST_CENTERS.map((cc) => {
-    const matching = journals.filter((j) => j.costCenter === cc.id);
-    const extraVolume = matching.slice(1).reduce((s, j) => s + j.debit * 0.25, 0);
-    const revenue = Math.round(cc.revenueBase + extraVolume);
-    const expense = cc.expenseBase;
-    const marginPct = revenue > 0 ? Math.round(((revenue - expense) / revenue) * 1000) / 10 : 0;
-    return {
-      id: cc.id,
-      label: cc.label,
-      code: cc.code,
-      revenue,
-      expense,
-      marginPct,
-      journalCount: matching.length,
-    };
-  });
-}
-
-export const CASHFLOW_SPARKLINES = [
-  {
-    id: 'inflow',
-    label: 'ورودی نقدی',
-    displayValue: '42.8M',
-    readoutValue: '+۴۲.۸M ریال',
-    deltaDesktop: 'رشد +۱۴٪ نسبت به هفته قبل',
-    deltaMobile: 'رشد +۱۴٪',
-    toneClass: 'text-positive-text',
-    textToneClass: 'text-positive-text',
-    svgPath: 'M2 20L11 15L20 17L30 8L41 5',
-    svgArea: 'M2 20L11 15L20 17L30 8L41 5V22H2V20Z',
-    cx: 41,
-    cy: 5,
-  },
-  {
-    id: 'outflow',
-    label: 'خروجی نقدی',
-    displayValue: '18.4M',
-    readoutValue: '-۱۸.۴M ریال',
-    deltaDesktop: 'کاهش -۶٪ پرداخت‌های جاری',
-    deltaMobile: 'کاهش -۶٪',
-    toneClass: 'text-primary',
-    textToneClass: 'text-primary',
-    svgPath: 'M2 8L12 12L21 10L31 16L41 18',
-    svgArea: 'M2 8L12 12L21 10L31 16L41 18V22H2V8Z',
-    cx: 41,
-    cy: 18,
-  },
-  {
-    id: 'net',
-    label: 'خالص نقدینگی',
-    displayValue: '+24.4M',
-    readoutValue: '+۲۴.۴M ریال',
-    deltaDesktop: 'تراز نقدی مثبت و پایدار',
-    deltaMobile: 'پایدار',
-    toneClass: 'text-tertiary',
-    textToneClass: 'text-on-surface',
-    svgPath: 'M2 18L12 13L22 15L32 7L41 6',
-    svgArea: 'M2 18L12 13L22 15L32 7L41 6V22H2V18Z',
-    cx: 41,
-    cy: 6,
-  },
-];
-
-export const LIQUIDITY_7_DAYS = [
-  { short: 'ش', readout: 'شنبه: +۹.۲M', heightClass: 'h-4', warning: false },
-  { short: 'ی', readout: 'یکشنبه: +۱۲.۴M', heightClass: 'h-5', warning: false },
-  { short: 'د', readout: 'دوشنبه: +۷.۸M', heightClass: 'h-3', warning: true },
-  { short: 'س', readout: 'سه‌شنبه: +۱۵.۱M', heightClass: 'h-6', warning: false },
-  { short: 'چ', readout: 'چهارشنبه: +۱۸.۵M', heightClass: 'h-7', warning: false },
-  { short: 'پ', readout: 'پنج‌شنبه: +۱۴.۰M', heightClass: 'h-5', warning: false },
-  { short: 'ج', readout: 'جمعه: +۱۱.۲M', heightClass: 'h-4', warning: false },
-];
-
-export const ACCOUNT_MATRIX_COLUMNS = [
-  {
-    code: '10100',
-    cells: [
-      { val: 1, tone: 'closed' as const, info: 'کد ۱۰۱۰۰ · معین ۱: ۱ سند (بسته)' },
-      { val: 9, tone: 'low' as const, info: 'کد ۱۰۱۰۰ · معین ۲: ۹ سند (فعال)' },
-      { val: 21, tone: 'active' as const, info: 'کد ۱۰۱۰۰ · معین ۳: ۲۱ سند (فعال)' },
-      { val: 14, tone: 'active' as const, info: 'کد ۱۰۱۰۰ · معین ۴: ۱۴ سند (فعال)' },
-      { val: 19, tone: 'active' as const, info: 'کد ۱۰۱۰۰ · معین ۵: ۱۹ سند (فعال)' },
-      { val: 6, tone: 'closed' as const, info: 'کد ۱۰۱۰۰ · معین ۶: ۶ سند (بسته)' },
-      { val: 11, tone: 'low' as const, info: 'کد ۱۰۱۰۰ · معین ۷: ۱۱ سند (فعال)' },
-      { val: 28, tone: 'active' as const, info: 'کد ۱۰۱۰۰ · معین ۸: ۲۸ سند (فعال)' },
-      { val: 34, tone: 'active' as const, info: 'کد ۱۰۱۰۰ · معین ۹: ۳۴ سند (فعال)' },
-    ],
-  },
-  {
-    code: '10200',
-    cells: [
-      { val: 8, tone: 'low' as const, info: 'کد ۱۰۲۰۰ · معین ۱: ۸ سند (فعال)' },
-      { val: 16, tone: 'active' as const, info: 'کد ۱۰۲۰۰ · معین ۲: ۱۶ سند (فعال)' },
-      { val: 24, tone: 'active' as const, info: 'کد ۱۰۲۰۰ · معین ۳: ۲۴ سند (فعال)' },
-      { val: 20, tone: 'active' as const, info: 'کد ۱۰۲۰۰ · معین ۴: ۲۰ سند (فعال)' },
-      { val: 3, tone: 'closed' as const, info: 'کد ۱۰۲۰۰ · معین ۵: ۳ سند (بسته)' },
-      { val: 12, tone: 'low' as const, info: 'کد ۱۰۲۰۰ · معین ۶: ۱۲ سند (فعال)' },
-      { val: 30, tone: 'active' as const, info: 'کد ۱۰۲۰۰ · معین ۷: ۳۰ سند (فعال)' },
-      { val: 22, tone: 'active' as const, info: 'کد ۱۰۲۰۰ · معین ۸: ۲۲ سند (فعال)' },
-      { val: 35, tone: 'active' as const, info: 'کد ۱۰۲۰۰ · معین ۹: ۳۵ سند (فعال)' },
-    ],
-  },
-  {
-    code: '30100',
-    cells: [
-      { val: 2, tone: 'closed' as const, info: 'کد ۳۰۱۰۰ · معین ۱: ۲ سند (بسته)' },
-      { val: 15, tone: 'low' as const, info: 'کد ۳۰۱۰۰ · معین ۲: ۱۵ سند (فعال)' },
-      { val: 27, tone: 'active' as const, info: 'کد ۳۰۱۰۰ · معین ۳: ۲۷ سند (فعال)' },
-      { val: 24, tone: 'active' as const, info: 'کد ۳۰۱۰۰ · معین ۴: ۲۴ سند (فعال)' },
-      { val: 32, tone: 'active' as const, info: 'کد ۳۰۱۰۰ · معین ۵: ۳۲ سند (فعال)' },
-      { val: 18, tone: 'active' as const, info: 'کد ۳۰۱۰۰ · معین ۶: ۱۸ سند (فعال)' },
-      { val: 37, tone: 'active' as const, info: 'کد ۳۰۱۰۰ · معین ۷: ۳۷ سند (فعال)' },
-      { val: 14, tone: 'low' as const, info: 'کد ۳۰۱۰۰ · معین ۸: ۱۴ سند (فعال)' },
-      { val: 33, tone: 'active' as const, info: 'کد ۳۰۱۰۰ · معین ۹: ۳۳ سند (فعال)' },
-    ],
-  },
-  {
-    code: '60100',
-    cells: [
-      { val: 21, tone: 'active' as const, info: 'کد ۶۰۱۰۰ · معین ۱: ۲۱ سند (فعال)' },
-      { val: 34, tone: 'active' as const, info: 'کد ۶۰۱۰۰ · معین ۲: ۳۴ سند (فعال)' },
-      { val: 11, tone: 'low' as const, info: 'کد ۶۰۱۰۰ · معین ۳: ۱۱ سند (فعال)' },
-      { val: 29, tone: 'active' as const, info: 'کد ۶۰۱۰۰ · معین ۴: ۲۹ سند (فعال)' },
-      { val: 38, tone: 'active' as const, info: 'کد ۶۰۱۰۰ · معین ۵: ۳۸ سند (فعال)' },
-      { val: 4, tone: 'closed' as const, info: 'کد ۶۰۱۰۰ · معین ۶: ۴ سند (بسته)' },
-      { val: 30, tone: 'active' as const, info: 'کد ۶۰۱۰۰ · معین ۷: ۳۰ سند (فعال)' },
-      { val: 26, tone: 'active' as const, info: 'کد ۶۰۱۰۰ · معین ۸: ۲۶ سند (فعال)' },
-      { val: 34, tone: 'active' as const, info: 'کد ۶۰۱۰۰ · معین ۹: ۳۴ سند (فعال)' },
-    ],
-  },
-];
-
-export const OVERVIEW_6MONTH_LEDGER = [
-  { label: 'فروردین', short: 'فرو', debitCls: 'h-12 lg:h-14', creditCls: 'h-16 lg:h-20', readout: 'فروردین: بدهکار ۱۲M · بستانکار ۱۶M' },
-  { label: 'اردیبهشت', short: 'ارد', debitCls: 'h-14 lg:h-16', creditCls: 'h-10 lg:h-12', readout: 'اردیبهشت: بدهکار ۱۴M · بستانکار ۱۰M' },
-  { label: 'خرداد', short: 'خرد', debitCls: 'h-10 lg:h-12', creditCls: 'h-14 lg:h-16', readout: 'خرداد: بدهکار ۱۰M · بستانکار ۱۴M' },
-  { label: 'تیر', short: 'تیر', debitCls: 'h-16 lg:h-20', creditCls: 'h-12 lg:h-14', readout: 'تیر: بدهکار ۱۶M · بستانکار ۱۲M' },
-  { label: 'مرداد', short: 'مرد', debitCls: 'h-12 lg:h-14', creditCls: 'h-16 lg:h-18', readout: 'مرداد: بدهکار ۱۲M · بستانکار ۱۶M' },
-  { label: 'شهریور', short: 'شهر', debitCls: 'h-20 lg:h-24', creditCls: 'h-14 lg:h-16', readout: 'شهریور: بدهکار ۲۰M · بستانکار ۱۴M' },
-];
-
-export const REPORT_DATASETS: Record<
-  'trial' | 'pnl' | 'bs',
-  {
-    rows: [string, string, string, string, string, 'positive' | 'neutral' | 'primary'][];
-    totalLabel: string;
-    totalDr: string;
-    totalCr: string;
-    badge: string;
-  }
-> = {
-  trial: {
-    rows: [
-      ['10100', 'وجوه نقد و بانک‌ها', '۶۲۰,۴۰۰,۰۰۰', '۲۳۶,۲۰۰,۰۰۰', '۳۸۴,۲۰۰,۰۰۰ بد', 'positive'],
-      ['10400', 'حساب‌های دریافتنی تجاری', '۵۱۰,۰۰۰,۰۰۰', '۲۷,۱۰۰,۰۰۰', '۴۸۲,۹۰۰,۰۰۰ بد', 'neutral'],
-      ['30100', 'حساب‌های پرداختنی', '۹۴,۰۰۰,۰۰۰', '۴۰۹,۴۰۰,۰۰۰', '۳۱۵,۴۰۰,۰۰۰ بس', 'primary'],
-      ['60100', 'درآمد فروش و خدمات', '۱۴,۲۱۰,۲۰۲', '۹۵۶,۲۱۰,۲۰۲', '۹۴۲,۰۰۰,۰۰۰ بس', 'positive'],
-    ],
-    totalLabel: 'جمع کل تراز آزمایشی',
-    totalDr: '۱,۲۳۸,۶۱۰,۲۰۲',
-    totalCr: '۱,۲۳۸,۶۱۰,۲۰۲',
-    badge: 'متوازن',
-  },
-  pnl: {
-    rows: [
-      ['60100', 'درآمد فروش و خدمات', '۱۴,۲۱۰,۲۰۲', '۹۵۶,۲۱۰,۲۰۲', '۹۴۲,۰۰۰,۰۰۰ بس', 'positive'],
-      ['70100', 'بهای تمام‌شده کالای فروش‌رفته', '۴۳۲,۱۰۰,۰۰۰', '۱۲,۰۰۰,۰۰۰', '۴۲۰,۱۰۰,۰۰۰ بد', 'primary'],
-      ['80100', 'هزینه‌های عمومی، اداری و استهلاک', '۱۶۶,۴۰۰,۰۰۰', '۰', '۱۶۶,۴۰۰,۰۰۰ بد', 'primary'],
-      ['90100', 'سود خالص عملیاتی دوره', '۰', '۳۵۵,۵۰۰,۰۰۰', '۳۵۵,۵۰۰,۰۰۰ بس', 'positive'],
-    ],
-    totalLabel: 'خلاصه سود و زیان دوره',
-    totalDr: '۵۸۶,۵۰۰,۰۰۰',
-    totalCr: '۹۴۲,۰۰۰,۰۰۰',
-    badge: 'حاشیه ۳۷.۷٪',
-  },
-  bs: {
-    rows: [
-      ['10000', 'جمع دارایی‌های جاری (نقد و مطالبات)', '۱,۲۷۹,۷۰۰,۰۰۰', '۰', '۱,۲۷۹,۷۰۰,۰۰۰ بد', 'positive'],
-      ['15000', 'دارایی‌های ثابت مشهود (خالص)', '۲,۴۲۷,۴۰۰,۰۰۰', '۰', '۲,۴۲۷,۴۰۰,۰۰۰ بد', 'neutral'],
-      ['30000', 'بدهی‌های جاری و اسناد پرداختنی', '۰', '۹۸۵,۲۰۰,۰۰۰', '۹۸۵,۲۰۰,۰۰۰ بس', 'primary'],
-      ['50000', 'سرمایه و سود انباشته', '۰', '۲,۷۲۱,۹۰۰,۰۰۰', '۲,۷۲۱,۹۰۰,۰۰۰ بس', 'positive'],
-    ],
-    totalLabel: 'توازن ترازنامه (دارایی = بدهی + سرمایه)',
-    totalDr: '۳,۷۰۷,۱۰۰,۰۰۰',
-    totalCr: '۳,۷۰۷,۱۰۰,۰۰۰',
-    badge: 'متوازن',
-  },
-};
-
-export const REPORTS_6MONTH_ANALYTICS = [
-  { month: 'تیر', revH: 'h-16', expH: 'h-10', info: 'تیر: درآمد ۱۲۴M · هزینه ۷۸M · سود +۴۶M' },
-  { month: 'مرداد', revH: 'h-20', expH: 'h-12', info: 'مرداد: درآمد ۱۴۸M · هزینه ۹۰M · سود +۵۸M' },
-  { month: 'شهریور', revH: 'h-24', expH: 'h-14', info: 'شهریور: درآمد ۱۷۲M · هزینه ۱۰۴M · سود +۶۸M' },
-  { month: 'مهر', revH: 'h-20', expH: 'h-14', info: 'مهر: درآمد ۱۵۲M · هزینه ۱۰۲M · سود +۵۰M' },
-  { month: 'آبان', revH: 'h-24', expH: 'h-16', info: 'آبان: درآمد ۱۶۸M · هزینه ۱۱۱M · سود +۵۷M' },
-  { month: 'آذر', revH: 'h-28', expH: 'h-16', info: 'آذر: درآمد ۱۷۸M · هزینه ۱۰۱.۵M · سود +۷۶.۵M' },
-];
-
-export const REPORTS_12MONTH_ANALYTICS: MonthlyAnalyticsPoint[] = [
-  { month: 'فروردین', short: 'فرو', revenueM: 96, expenseM: 64, netM: 32, revH: 'h-12', expH: 'h-8', info: 'فروردین: درآمد ۹۶M · هزینه ۶۴M · سود +۳۲M' },
-  { month: 'اردیبهشت', short: 'ارد', revenueM: 112, expenseM: 71, netM: 41, revH: 'h-14', expH: 'h-9', info: 'اردیبهشت: درآمد ۱۱۲M · هزینه ۷۱M · سود +۴۱M' },
-  { month: 'خرداد', short: 'خرد', revenueM: 118, expenseM: 76, netM: 42, revH: 'h-15', expH: 'h-10', info: 'خرداد: درآمد ۱۱۸M · هزینه ۷۶M · سود +۴۲M' },
-  { month: 'تیر', short: 'تیر', revenueM: 124, expenseM: 78, netM: 46, revH: 'h-16', expH: 'h-10', info: 'تیر: درآمد ۱۲۴M · هزینه ۷۸M · سود +۴۶M' },
-  { month: 'مرداد', short: 'مرد', revenueM: 148, expenseM: 90, netM: 58, revH: 'h-20', expH: 'h-12', info: 'مرداد: درآمد ۱۴۸M · هزینه ۹۰M · سود +۵۸M' },
-  { month: 'شهریور', short: 'شهر', revenueM: 172, expenseM: 104, netM: 68, revH: 'h-24', expH: 'h-14', info: 'شهریور: درآمد ۱۷۲M · هزینه ۱۰۴M · سود +۶۸M' },
-  { month: 'مهر', short: 'مهر', revenueM: 152, expenseM: 102, netM: 50, revH: 'h-20', expH: 'h-14', info: 'مهر: درآمد ۱۵۲M · هزینه ۱۰۲M · سود +۵۰M' },
-  { month: 'آبان', short: 'آبان', revenueM: 168, expenseM: 111, netM: 57, revH: 'h-24', expH: 'h-16', info: 'آبان: درآمد ۱۶۸M · هزینه ۱۱۱M · سود +۵۷M' },
-  { month: 'آذر', short: 'آذر', revenueM: 178, expenseM: 101.5, netM: 76.5, revH: 'h-28', expH: 'h-16', info: 'آذر: درآمد ۱۷۸M · هزینه ۱۰۱.۵M · سود +۷۶.۵M' },
-  { month: 'دی (پیش‌بینی)', short: 'دی', revenueM: 184, expenseM: 105, netM: 79, revH: 'h-28', expH: 'h-16', info: 'دی (پیش‌بینی): درآمد ۱۸۴M · هزینه ۱۰۵M · سود +۷۹M' },
-  { month: 'بهمن (پیش‌بینی)', short: 'بهم', revenueM: 192, expenseM: 108, netM: 84, revH: 'h-28', expH: 'h-16', info: 'بهمن (پیش‌بینی): درآمد ۱۹۲M · هزینه ۱۰۸M · سود +۸۴M' },
-  { month: 'اسفند (پیش‌بینی)', short: 'اسف', revenueM: 210, expenseM: 118, netM: 92, revH: 'h-32', expH: 'h-20', info: 'اسفند (پیش‌بینی): درآمد ۲۱۰M · هزینه ۱۱۸M · سود +۹۲M' },
-];
-
-export function matchesSearchQuery(text: string, query: string): boolean {
-  const normalizedQuery = toAsciiDigits(query).trim().toLowerCase();
-  if (!normalizedQuery) return true;
-  const normalizedText = toAsciiDigits(text).toLowerCase();
-  return normalizedText.includes(normalizedQuery);
-}
-
-export function computeAgingBreakdown(invoices: InvoiceItem[]): {
-  buckets: AgingBucket[];
-  totalOpenAr: number;
-  overduePct: number;
-} {
-  const settledArReduction = invoices
-    .filter((i) => i.type === 'ar' && i.status === 'settled')
-    .reduce((sum, i) => sum + i.amount, 0);
-  const addedAr = invoices
-    .slice(4)
-    .filter((i) => i.type === 'ar')
-    .reduce((sum, i) => sum + i.amount, 0);
-  const totalOpenAr = Math.max(0, 482_900_000 + addedAr - settledArReduction);
-
-  const weights = [
-    {
-      id: '0-30' as const,
-      label: '۰-۳۰ روز',
-      rangeLabel: 'جاری و در موعد',
-      ratio: 0.64,
-      toneClass: 'text-positive-text',
-      bgClass: 'bg-success',
-      note: 'وصول جاری فاکتورهای مودیان (مانند پخش پارس نوین)',
-    },
-    {
-      id: '31-60' as const,
-      label: '۳۱-۶۰ روز',
-      rangeLabel: 'در جریان پیگیری',
-      ratio: 0.21,
-      toneClass: 'text-tertiary',
-      bgClass: 'bg-tertiary',
-      note: 'مطالبات در انتظار تسویه بانکی یا تایید چک صیادی',
-    },
-    {
-      id: '61-90' as const,
-      label: '۶۱-۹۰ روز',
-      rangeLabel: 'نیازمند یادآوری',
-      ratio: 0.1,
-      toneClass: 'text-warning',
-      bgClass: 'bg-warning',
-      note: 'مطالبات نیازمند ارسال اخطار مالی و تماس وصول',
-    },
-    {
-      id: '90+' as const,
-      label: 'بیش از ۹۰ روز',
-      rangeLabel: 'معوق و مشکوک‌الوصول',
-      ratio: 0.05,
-      toneClass: 'text-primary',
-      bgClass: 'bg-primary',
-      note: 'مطالبات معوق مشمول ذخیره مطالبات مشکوک‌الوصول',
-    },
+export function formatInvoiceShareMessage(
+  invoice: InvoiceRecord,
+  company: CompanySettings,
+  unit: CurrencyUnit = 'IRR'
+): string {
+  const typeLabel = INVOICE_TYPE_LABELS[invoice.invoiceType];
+  const lines = [
+    `${company.companyName}`,
+    `${typeLabel} — شماره: ${invoice.invoiceNumber}`,
+    `تاریخ: ${invoice.date} | سررسید: ${invoice.dueDate}`,
+    `طرف‌حساب: ${invoice.partyName}`,
+    `انبار تحویل: ${invoice.warehouse}`,
+    '-------------------------',
+    ...invoice.items.map(
+      (it, i) =>
+        `${toPersianDigits(i + 1)}. ${it.productName} (${toPersianDigits(it.quantity)} ${it.unit}) — ${formatMoney(it.lineTotal, unit)}`
+    ),
+    '-------------------------',
+    `جمع کل قابل پرداخت: ${formatMoney(invoice.amount, unit)}`,
+    `به حروف: ${numberToPersianWords(invoice.amount, unit)}`,
+    invoice.creditAmount > 0 ? `مانده باز: ${formatMoney(invoice.creditAmount, unit)}` : 'وضعیت: تسویه کامل',
+    `شرایط پرداخت: ${invoice.paymentTerms}`,
+    `لینک مشاهده فاکتور: ${buildInvoiceShareLink(invoice)}`,
   ];
+  return lines.join('\n');
+}
 
-  const buckets: AgingBucket[] = weights.map((w) => ({
-    id: w.id,
-    label: w.label,
-    rangeLabel: w.rangeLabel,
-    amount: Math.round(totalOpenAr * w.ratio),
-    pct: Math.round(w.ratio * 100),
-    toneClass: w.toneClass,
-    bgClass: w.bgClass,
-    note: w.note,
-  }));
+export function generateNextInvoiceNumber(prefix: string, seq: number): string {
+  const padded = String(Math.max(1, Math.trunc(seq))).padStart(4, '0');
+  return `${prefix}${padded}`;
+}
 
+export function calculateInvoiceTotals(params: {
+  items: Pick<InvoiceItem, 'quantity' | 'unitPrice' | 'discountPct' | 'vatPct'>[];
+  invoiceDiscountPct?: number;
+  vatRateOverridePct?: number;
+  exchangeRate?: number;
+}): {
+  subtotal: number;
+  discountAmount: number;
+  vatAmount: number;
+  grandTotal: number;
+  foreignAmount?: number;
+} {
+  let subtotal = 0;
+  let lineDiscountTotal = 0;
+  for (const item of params.items) {
+    const qty = Math.max(0, Number(item.quantity) || 0);
+    const price = Math.max(0, Number(item.unitPrice) || 0);
+    const rawLine = Math.round(qty * price);
+    const discPct = Math.min(100, Math.max(0, Number(item.discountPct) || 0));
+    const lineDisc = Math.round((rawLine * discPct) / 100);
+    subtotal += rawLine;
+    lineDiscountTotal += lineDisc;
+  }
+  const afterLineDisc = Math.max(0, subtotal - lineDiscountTotal);
+  const extraDiscPct = Math.min(100, Math.max(0, Number(params.invoiceDiscountPct) || 0));
+  const extraDisc = Math.round((afterLineDisc * extraDiscPct) / 100);
+  const totalDiscount = lineDiscountTotal + extraDisc;
+  const taxableBase = Math.max(0, subtotal - totalDiscount);
+  const vatRate =
+    params.vatRateOverridePct !== undefined
+      ? Math.max(0, params.vatRateOverridePct)
+      : params.items[0]?.vatPct ?? 10;
+  const vatAmount = Math.round((taxableBase * vatRate) / 100);
+  const grandTotal = taxableBase + vatAmount;
+  const rate = params.exchangeRate && params.exchangeRate > 1 ? params.exchangeRate : undefined;
   return {
-    buckets,
-    totalOpenAr,
-    overduePct: 15,
+    subtotal,
+    discountAmount: totalDiscount,
+    vatAmount,
+    grandTotal,
+    foreignAmount: rate ? Number((grandTotal / rate).toFixed(2)) : undefined,
   };
 }
 
-export function computeRoleOverviewInsights(
-  role: UserRoleId,
-  journals: JournalEntry[],
-  invoices: InvoiceItem[],
-  batches: FifoBatch[],
-  fiscalClosed = false
-): RoleInsightData {
-  const draftCount = journals.filter((j) => j.status === 'draft').length;
-  const openInvoicesCount = invoices.filter((i) => i.status !== 'settled').length;
-  const totalFifoValue = batches.reduce((s, b) => s + b.qtyRemaining * b.unitCost, 0);
-  const customsBatches = batches.filter((b) => b.status === 'in_customs').length;
-  const reorderBatches = batches.filter((b) => b.status === 'reorder' || (b.qtyRemaining > 0 && b.qtyRemaining < 100)).length;
-
-  if (role === 'warehouse') {
-    return {
-      roleId: 'warehouse',
-      headline: 'میزکار اولویت انباردار و ترخیص گمرک',
-      subtitle: 'تمرکز بر گردش لایه‌های FIFO، کالاهای در نقطه سفارش و محموله‌های اسکله',
-      focusKpis: [
-        {
-          label: 'ارزش موجودی FIFO',
-          value: formatMillionsLtr(totalFifoValue),
-          toneClass: 'text-positive-text',
-        },
-        {
-          label: 'کالا در نقطه سفارش',
-          value: `${toPersianDigits(reorderBatches)} قلم`,
-          toneClass: 'text-warning',
-        },
-        {
-          label: 'محموله در گمرک',
-          value: `${toPersianDigits(customsBatches)} پارت`,
-          toneClass: 'text-tertiary',
-        },
-      ],
-      primaryCtaLabel: 'مدیریت انبار FIFO',
-      primaryModule: 'inventory',
-      secondaryCtaLabel: 'پیگیری اقلام گمرکی',
-      secondaryAction: 'inventory_customs',
-    };
-  }
-
-  if (role === 'manager') {
-    return {
-      roleId: 'manager',
-      headline: 'میزکار تصمیم‌گیری مدیر مالی',
-      subtitle: 'پایش اسناد منتظر تایید، حاشیه سود خالص و آمادگی بستن حساب‌های سال مالی',
-      focusKpis: [
-        {
-          label: 'سند منتظر تایید',
-          value: `${toPersianDigits(draftCount)} سند`,
-          toneClass: draftCount > 0 ? 'text-primary' : 'text-positive-text',
-        },
-        {
-          label: 'حاشیه سود عملیاتی',
-          value: '۳۷.۷٪',
-          toneClass: 'text-positive-text',
-        },
-        {
-          label: 'بستن سال مالی',
-          value: fiscalClosed ? 'بسته شد' : 'آماده تایید',
-          toneClass: fiscalClosed ? 'text-positive-text' : 'text-tertiary',
-        },
-      ],
-      primaryCtaLabel: 'تایید و گزارش‌های مالی',
-      primaryModule: 'reports',
-      secondaryCtaLabel: 'مشاهده اسناد پیش‌نویس',
-      secondaryAction: 'reports',
-    };
-  }
-
-  return {
-    roleId: 'accountant',
-    headline: 'میزکار عملیات حسابدار ارشد',
-    subtitle: 'ثبت روزانه اسناد متوازن، مغایرت‌گیری بانکی CSV و پایش سامانه مودیان',
-    focusKpis: [
-      {
-        label: 'فاکتورهای باز وصول',
-        value: `${toPersianDigits(openInvoicesCount)} فقره`,
-        toneClass: 'text-primary',
-      },
-      {
-        label: 'اسناد ثبت‌شده فعال',
-        value: `${toPersianDigits(journals.length)} سند`,
-        toneClass: 'text-tertiary',
-      },
-      {
-        label: 'تراز آزمایشی کل',
-        value: 'متوازن',
-        toneClass: 'text-positive-text',
-      },
-    ],
-    primaryCtaLabel: 'دفتر کل و اسناد',
-    primaryModule: 'ledger',
-    secondaryCtaLabel: 'تطبیق بانکی CSV',
-    secondaryAction: 'reconcile',
-  };
+export function getAgingBucketKey(daysOverdue: number): Exclude<AgingBucketKey, 'all'> {
+  if (daysOverdue <= 30) return '0_30';
+  if (daysOverdue <= 60) return '31_60';
+  if (daysOverdue <= 90) return '61_90';
+  return 'over_90';
 }
 
+export function computeAgingBreakdown(invoices: InvoiceRecord[]): AgingBucketSummary[] {
+  const buckets: { key: Exclude<AgingBucketKey, 'all'>; label: string; min: number; max: number }[] = [
+    { key: '0_30', label: 'جاری (۰ تا ۳۰ روز)', min: 0, max: 30 },
+    { key: '31_60', label: '۳۱ تا ۶۰ روز', min: 31, max: 60 },
+    { key: '61_90', label: '۶۱ تا ۹۰ روز', min: 61, max: 90 },
+    { key: 'over_90', label: 'بیش از ۹۰ روز (مشکوک‌الوصول)', min: 91, max: Number.POSITIVE_INFINITY },
+  ];
+  const open = invoices.filter((inv) => inv.status !== 'تسویه شده' && inv.status !== 'ابطال‌شده');
+  const totalOpen = open.reduce((s, inv) => s + (inv.creditAmount || inv.amount), 0) || 1;
+  return buckets.map((b) => {
+    const matched = open.filter((inv) => inv.daysOverdue >= b.min && inv.daysOverdue <= b.max);
+    const amount = matched.reduce((s, inv) => s + (inv.creditAmount || inv.amount), 0);
+    return {
+      key: b.key,
+      label: b.label,
+      count: matched.length,
+      amount,
+      percent: Math.round((amount / totalOpen) * 100),
+    };
+  });
+}
+
+export function isDateInShamsiRange(dateStr: string, fromDate?: string, toDate?: string): boolean {
+  const norm = normalizeDigitsToAscii(dateStr).trim();
+  const fromNorm = fromDate ? normalizeDigitsToAscii(fromDate).trim() : '';
+  const toNorm = toDate ? normalizeDigitsToAscii(toDate).trim() : '';
+  if (fromNorm && norm < fromNorm) return false;
+  if (toNorm && norm > toNorm) return false;
+  return true;
+}
+
+export interface InvoiceFilterCriteria {
+  search: string;
+  filterType: 'all' | InvoiceType;
+  statusFilter: string;
+  onlyNeedsAction: boolean;
+  onlyCreditOpen: boolean;
+  onlyFx: boolean;
+  agingBucket: AgingBucketKey;
+  dateFrom: string;
+  dateTo: string;
+  sortField: InvoiceSortField | null;
+  sortDir: 'asc' | 'desc';
+}
+
+export function filterAndSortInvoices(
+  invoices: InvoiceRecord[],
+  criteria: InvoiceFilterCriteria
+): InvoiceRecord[] {
+  const filtered = invoices.filter((inv) => {
+    if (criteria.filterType !== 'all' && inv.invoiceType !== criteria.filterType) return false;
+    if (criteria.statusFilter && criteria.statusFilter !== 'همه' && inv.status !== criteria.statusFilter) {
+      return false;
+    }
+    if (
+      criteria.onlyNeedsAction &&
+      inv.status !== 'نیازمند اقدام' &&
+      inv.status !== 'در انتظار تایید' &&
+      inv.daysOverdue <= 30
+    ) {
+      return false;
+    }
+    if (criteria.onlyCreditOpen && inv.creditAmount <= 0) return false;
+    if (criteria.onlyFx && inv.currencyCode === 'IRR') return false;
+    if (criteria.agingBucket !== 'all' && getAgingBucketKey(inv.daysOverdue) !== criteria.agingBucket) {
+      return false;
+    }
+    if (!isDateInShamsiRange(inv.date, criteria.dateFrom, criteria.dateTo)) return false;
+
+    if (criteria.search.trim()) {
+      const blob = [
+        inv.invoiceNumber,
+        inv.partyName,
+        inv.partyCode ?? '',
+        inv.warehouse,
+        inv.moadianTaxId ?? '',
+        inv.paymentTerms,
+        ...inv.items.map((it) => `${it.productName} ${it.sku} ${it.lotNumber ?? ''}`),
+      ].join(' ');
+      if (!matchesSearchQuery(blob, criteria.search)) return false;
+    }
+    return true;
+  });
+
+  if (!criteria.sortField) return filtered;
+  const dir = criteria.sortDir === 'asc' ? 1 : -1;
+  return [...filtered].sort((a, b) => {
+    switch (criteria.sortField) {
+      case 'grandTotal':
+        return (a.amount - b.amount) * dir;
+      case 'creditAmount':
+        return (a.creditAmount - b.creditAmount) * dir;
+      case 'partyName':
+        return a.partyName.localeCompare(b.partyName, 'fa') * dir;
+      case 'invoiceNumber':
+        return a.invoiceNumber.localeCompare(b.invoiceNumber, 'en') * dir;
+      case 'date':
+      default:
+        return normalizeDigitsToAscii(a.date).localeCompare(normalizeDigitsToAscii(b.date), 'en') * dir;
+    }
+  });
+}
+
+export function getTodayShamsi(): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US-u-ca-persian', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const y = parts.find((p) => p.type === 'year')?.value ?? '1404';
+    const m = parts.find((p) => p.type === 'month')?.value ?? '09';
+    const d = parts.find((p) => p.type === 'day')?.value ?? '28';
+    return toPersianDigits(`${y}/${m}/${d}`);
+  } catch {
+    return '۱۴۰۴/۰۹/۲۸';
+  }
+}

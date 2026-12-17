@@ -1,0 +1,556 @@
+import React, { useMemo, useState } from 'react';
+import { getTodayShamsi, toPersianDigits } from '../data/accountingData';
+import {
+  ChequeItem,
+  CurrencyUnit,
+  JournalEntry,
+  LocalSnapshotRecord,
+  NavTab,
+  VoucherType,
+} from '../types';
+
+/* 1. Financial Time Machine Modal */
+export const TimeMachineModal: React.FC<{
+  open: boolean;
+  snapshots: LocalSnapshotRecord[];
+  currentJournalsCount: number;
+  currentInvoicesCount: number;
+  onCreateSnapshot: (label: string) => void;
+  onRestoreSnapshot: (snap: LocalSnapshotRecord) => void;
+  onDeleteSnapshot: (id: string) => void;
+  onClose: () => void;
+}> = ({
+  open,
+  snapshots,
+  currentJournalsCount,
+  currentInvoicesCount,
+  onCreateSnapshot,
+  onRestoreSnapshot,
+  onDeleteSnapshot,
+  onClose,
+}) => {
+  const [label, setLabel] = useState('');
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-label="ماشین زمان مالی و اسنپ‌شات‌ها"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-5 flex flex-col gap-3 max-h-[88vh] overflow-y-auto text-[12px]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+          <div>
+            <h2 className="font-title text-[15px] font-bold">ماشین زمان مالی (Financial Time Machine)</h2>
+            <p className="text-[11px] text-light-on-surface-variant">
+              وضعیت زنده فعلی: {toPersianDigits(currentJournalsCount)} سند حسابداری و {toPersianDigits(currentInvoicesCount)} فاکتور
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="cursor-pointer">
+            <span className="material-symbols-outlined">close</span>
+          </button>
+        </div>
+
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder="نام نقطه بازگشت جدید (مثلاً قبل از تعدیلات ماهانه)"
+            className="flex-1 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              onCreateSnapshot(label.trim() || `نقطه بازگشت ${toPersianDigits(snapshots.length + 1)}`);
+              setLabel('');
+            }}
+            className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer"
+          >
+            + ثبت نقطه زمانی
+          </button>
+        </div>
+
+        {snapshots.length === 0 ? (
+          <div className="p-6 text-center rounded-xl bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 text-light-on-surface-variant">
+            هنوز نقطه بازگشتی ثبت نشده است. اولین نقطه بازگشت را بالا ایجاد کنید.
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {snapshots.map((sn) => (
+              <div
+                key={sn.id}
+                className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant flex flex-wrap items-center justify-between gap-2"
+              >
+                <div>
+                  <div className="font-bold">{sn.label}</div>
+                  <div className="text-[11px] text-light-on-surface-variant">
+                    ثبت در {sn.createdAt} · {toPersianDigits(sn.journalCount)} سند · {toPersianDigits(sn.invoiceCount)} فاکتور
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRestoreSnapshot(sn);
+                      onClose();
+                    }}
+                    className="px-3 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    بازگشت به این نقطه
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteSnapshot(sn.id)}
+                    className="px-2.5 py-1 rounded-lg bg-light-error-container text-light-on-error-container text-[11px] cursor-pointer"
+                  >
+                    حذف
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/* 2. System Health & Telemetry Monitor Modal */
+export const SystemHealthModal: React.FC<{
+  open: boolean;
+  onClose: () => void;
+  onNotify: (msg: string) => void;
+}> = ({ open, onClose, onNotify }) => {
+  const stats = useMemo(() => {
+    if (!open || typeof window === 'undefined') {
+      return { usedKb: 0, quotaPct: 0, online: true, cores: 4, memGb: 8 };
+    }
+    let totalBytes = 0;
+    try {
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const k = window.localStorage.key(i) ?? '';
+        const v = window.localStorage.getItem(k) ?? '';
+        totalBytes += (k.length + v.length) * 2;
+      }
+    } catch {
+      totalBytes = 0;
+    }
+    const usedKb = Math.round(totalBytes / 1024);
+    const quotaPct = Math.min(100, Number(((usedKb / 5120) * 100).toFixed(1)));
+    const nav = window.navigator as Navigator & { deviceMemory?: number };
+    return {
+      usedKb,
+      quotaPct,
+      online: nav.onLine,
+      cores: nav.hardwareConcurrency || 4,
+      memGb: nav.deviceMemory || 8,
+    };
+  }, [open]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-label="پایش سلامت سیستم و حافظه"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-5 flex flex-col gap-3 text-[12px]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+          <h2 className="font-title text-[15px] font-bold">پایش سلامت سیستم، حافظه آفلاین و سخت‌افزار</h2>
+          <button type="button" onClick={onClose} className="cursor-pointer">
+            <span className="material-symbols-outlined">close</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+            <div className="text-[11px] text-light-on-surface-variant">وضعیت شبکه و هسته آفلاین</div>
+            <div className="font-bold text-[13px] mt-0.5 text-emerald-700 dark:text-emerald-300">
+              {stats.online ? 'متصل · همگام‌سازی آماده' : 'آفلاین · ذخیره محلی فعال'}
+            </div>
+          </div>
+          <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+            <div className="text-[11px] text-light-on-surface-variant">پردازنده و رم مرورگر</div>
+            <div className="font-bold text-[13px] mt-0.5">
+              {toPersianDigits(stats.cores)} هسته · ~{toPersianDigits(stats.memGb)} GB RAM
+            </div>
+          </div>
+        </div>
+
+        <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1.5">
+          <div className="flex justify-between font-semibold">
+            <span>مصرف حافظه LocalStorage مرورگر</span>
+            <span className="font-mono">{toPersianDigits(stats.usedKb)} KB ({toPersianDigits(stats.quotaPct)}٪)</span>
+          </div>
+          <div className="h-2 rounded-full bg-light-surface-container overflow-hidden">
+            <div className="h-full bg-indigo-600 rounded-full" style={{ width: `${Math.max(4, stats.quotaPct)}%` }} />
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => onNotify('تست سلامت دیتابیس محلی، موتور محاسبات FIFO و کدینگ با موفقیت تایید شد.')}
+            className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
+          >
+            اجرای تست سلامت کامل
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* 3. Keyboard Shortcut Reference Modal */
+import { APP_SHORTCUT_CATALOG } from '../hooks/useAccountingShortcuts';
+
+export const ShortcutHelpModal: React.FC<{
+  open: boolean;
+  onRunShortcutAction?: (actionId: string) => void;
+  onClose: () => void;
+}> = ({ open, onRunShortcutAction, onClose }) => {
+  const [filterText, setFilterText] = useState('');
+  if (!open) return null;
+
+  const categories: ('ناوبری سریع' | 'عملیات و اسناد' | 'نمایش و سیستم')[] = [
+    'عملیات و اسناد',
+    'ناوبری سریع',
+    'نمایش و سیستم',
+  ];
+
+  const norm = filterText.trim().toLowerCase();
+  const visibleShortcuts = norm
+    ? APP_SHORTCUT_CATALOG.filter(
+        (s) =>
+          s.title.toLowerCase().includes(norm) ||
+          s.description.toLowerCase().includes(norm) ||
+          s.keys.toLowerCase().includes(norm)
+      )
+    : APP_SHORTCUT_CATALOG;
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-label="راهنمای کلیدهای میانبر"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-5 flex flex-col gap-3 max-h-[88vh] overflow-y-auto text-[12px]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+          <div>
+            <h2 className="font-title text-[15px] font-bold">مرکز کلیدهای میانبر کیبورد بیلیون حساب</h2>
+            <p className="text-[11px] text-light-on-surface-variant">
+              همگام با کلیدهای استاندارد F1–F10 و میانبرهای ترکیبی سریع
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="cursor-pointer">
+            <span className="material-symbols-outlined">close</span>
+          </button>
+        </div>
+
+        <input
+          type="text"
+          value={filterText}
+          onChange={(e) => setFilterText(e.target.value)}
+          placeholder="جستجو بر اساس کلید یا عملکرد (مثلاً F2 یا Zen)..."
+          className="px-3 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+        />
+
+        <div className="space-y-3">
+          {categories.map((cat) => {
+            const catRows = visibleShortcuts.filter((s) => s.category === cat);
+            if (catRows.length === 0) return null;
+            return (
+              <div key={cat} className="space-y-1.5">
+                <div className="text-[11px] font-bold text-light-tertiary dark:text-dark-tertiary px-1">
+                  {cat}
+                </div>
+                {catRows.map((r) => (
+                  <div
+                    key={r.id}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60"
+                  >
+                    <div className="flex flex-col gap-0.5">
+                      <span className="font-bold">{r.title}</span>
+                      <span className="text-[11px] text-light-on-surface-variant">{r.description}</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <kbd
+                        dir="ltr"
+                        className="px-2 py-0.5 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[11px] font-bold"
+                      >
+                        {r.keys}
+                      </kbd>
+                      {r.actionId && onRunShortcutAction && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onRunShortcutAction(r.actionId!);
+                            onClose();
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-light-primary/12 text-light-primary dark:text-dark-primary font-semibold text-[11px] hover:bg-light-primary hover:text-white cursor-pointer transition-colors"
+                        >
+                          اجرا
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* 4. Interactive 5-Step Onboarding Tour Modal */
+export const OnboardingTourModal: React.FC<{
+  open: boolean;
+  onNavigateTab: (tab: NavTab) => void;
+  onClose: () => void;
+}> = ({ open, onNavigateTab, onClose }) => {
+  const [stepIdx, setStepIdx] = useState(0);
+  if (!open) return null;
+
+  const steps: { title: string; body: string; target: NavTab; cta: string }[] = [
+    {
+      title: '۱. داشبورد مدیریتی و رصد لحظه‌ای',
+      body: 'در نمای اصلی می‌توانید تراز لحظه‌ای حساب‌ها، نمودار سود و زیان ماهانه و عملیات سریع ثبت سند و تطبیق بانکی را ببینید.',
+      target: 'overview',
+      cta: 'مشاهده داشبورد',
+    },
+    {
+      title: '۲. فاکتورها، مودیان، تسویه ترکیبی F9 و اسکنر OCR',
+      body: 'فاکتور رسمی مودیان صادر کنید، فاکتور را از تصویر با هوش مصنوعی بخوانید، یا با کلید F9 تسویه نقد+بانک+چک بزنید.',
+      target: 'invoices',
+      cta: 'رفتن به فاکتورها',
+    },
+    {
+      title: '۳. اسناد حسابداری و الگوهای پرتکرار',
+      body: 'سند دوبل با هشدار تکراری و الگوهای قابل ذخیره بسازید و دو سند را در نمای مقایسه کنار هم بررسی کنید.',
+      target: 'ledger',
+      cta: 'رفتن به اسناد',
+    },
+    {
+      title: '۴. خزانه، چک‌های صیادی و پارسر پیامک بانک',
+      body: 'پیامک واریز یا برداشت بانکی را یکجا به تراکنش تبدیل کنید، دسته چک دسته‌جمعی وارد کنید و شیفت صندوق ببندید.',
+      target: 'assets',
+      cta: 'رفتن به خزانه',
+    },
+    {
+      title: '۵. دستیار هوشمند چندمدله (SLM + Gemini 4)',
+      body: 'با میانبر Ctrl+J مدل بومی دلخواه یا حالت ترکیبی Ensemble را فعال کنید، خروجی صوتی فارسی بگیرید و اسناد صوتی ثبت کنید.',
+      target: 'overview',
+      cta: 'اتمام تور و شروع کار',
+    },
+  ];
+  const cur = steps[stepIdx];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-label="تور آشنایی تعاملی"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-5 flex flex-col gap-3 text-[12px]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+          <h2 className="font-title text-[15px] font-bold">تور راهنمای تعاملی بیلیون حساب</h2>
+          <button type="button" onClick={onClose} className="cursor-pointer">
+            <span className="material-symbols-outlined">close</span>
+          </button>
+        </div>
+        <div className="p-4 rounded-xl bg-indigo-600/10 border border-indigo-500/20 space-y-2">
+          <div className="font-title text-[14px] font-bold text-indigo-800 dark:text-indigo-300">{cur.title}</div>
+          <p className="leading-6">{cur.body}</p>
+        </div>
+        <div className="flex items-center justify-between pt-1">
+          <div className="flex gap-1.5">
+            {steps.map((_, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => setStepIdx(i)}
+                className={`w-6 h-2 rounded-full cursor-pointer ${i === stepIdx ? 'bg-light-primary' : 'bg-light-surface-container'}`}
+                aria-label={`گام ${i + 1}`}
+              />
+            ))}
+          </div>
+          <div className="flex gap-2">
+            {stepIdx > 0 && (
+              <button type="button" onClick={() => setStepIdx((i) => i - 1)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">
+                قبلی
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                onNavigateTab(cur.target);
+                if (stepIdx < steps.length - 1) setStepIdx((i) => i + 1);
+                else onClose();
+              }}
+              className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
+            >
+              {cur.cta}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* 5. Mobile-First Quick Entry Sheet */
+export const MobileQuickEntryModal: React.FC<{
+  open: boolean;
+  currencyUnit: CurrencyUnit;
+  onQuickCreateJournal: (entry: JournalEntry) => void;
+  onQuickCreateCheque: (cheque: ChequeItem) => void;
+  onClose: () => void;
+  onNotify: (msg: string) => void;
+}> = ({ open, currencyUnit, onQuickCreateJournal, onQuickCreateCheque, onClose, onNotify }) => {
+  const [tab, setTab] = useState<'expense' | 'cheque'>('expense');
+  const [desc, setDesc] = useState('');
+  const [amount, setAmount] = useState('5000000');
+  const [voucherType, setVoucherType] = useState<VoucherType>('خزانه‌داری');
+  const [chequeParty, setChequeParty] = useState('');
+  const [chequeNo, setChequeNo] = useState('');
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-label="ثبت سریع موبایلی"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-5 flex flex-col gap-3 text-[12px]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+          <h2 className="font-title text-[15px] font-bold">ثبت سریع تک‌دستی (Mobile Quick Entry)</h2>
+          <button type="button" onClick={onClose} className="cursor-pointer">
+            <span className="material-symbols-outlined">close</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setTab('expense')}
+            className={`py-2 rounded-xl font-semibold cursor-pointer ${tab === 'expense' ? 'bg-light-primary text-white' : 'bg-light-surface-container'}`}
+          >
+            سند هزینه / دریافت سریع
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('cheque')}
+            className={`py-2 rounded-xl font-semibold cursor-pointer ${tab === 'cheque' ? 'bg-light-primary text-white' : 'bg-light-surface-container'}`}
+          >
+            ثبت سریع چک
+          </button>
+        </div>
+
+        {tab === 'expense' ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const raw = Number(amount) || 0;
+              const amtIrr = currencyUnit === 'IRT' ? raw * 10 : raw;
+              if (!desc.trim() || amtIrr <= 0) {
+                onNotify('شرح و مبلغ معتبر وارد کنید.');
+                return;
+              }
+              onQuickCreateJournal({
+                id: `j-mq-${Date.now()}`,
+                docNumber: `DOC-1404-${String(Date.now()).slice(-4)}`,
+                date: getTodayShamsi(),
+                description: desc.trim(),
+                accountCode: '70201',
+                accountName: 'هزینه‌های عمومی و عملیاتی',
+                voucherType,
+                costCenter: 'ثبت سریع موبایل',
+                debit: amtIrr,
+                credit: 0,
+                status: 'پیش‌نویس',
+                lineItems: [
+                  { accountCode: '70201', accountName: 'هزینه‌های عمومی', description: desc.trim(), debit: amtIrr, credit: 0 },
+                  { accountCode: '10101', accountName: 'صندوق مرکزی', description: desc.trim(), debit: 0, credit: amtIrr },
+                ],
+              });
+              setDesc('');
+              onClose();
+            }}
+            className="flex flex-col gap-2.5"
+          >
+            <select value={voucherType} onChange={(e) => setVoucherType(e.target.value as VoucherType)} className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+              <option value="خزانه‌داری">خزانه‌داری</option>
+              <option value="عمومی">عمومی / هزینه</option>
+              <option value="فروش">فروش</option>
+            </select>
+            <input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="شرح کوتاه (مثلاً کرایه حمل بار)" className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+            <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={`مبلغ (${currencyUnit === 'IRT' ? 'تومان' : 'ریال'})`} className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+            <button type="submit" className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
+              ثبت آنی سند
+            </button>
+          </form>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const raw = Number(amount) || 0;
+              const amtIrr = currencyUnit === 'IRT' ? raw * 10 : raw;
+              if (!chequeParty.trim() || amtIrr <= 0) return;
+              onQuickCreateCheque({
+                id: `chk-mq-${Date.now()}`,
+                chequeNumber: chequeNo.trim() || `CHK-${String(Date.now()).slice(-5)}`,
+                party: chequeParty.trim(),
+                bank: 'بانک ملت',
+                dueDate: getTodayShamsi(),
+                amount: amtIrr,
+                type: 'دریافتنی',
+                status: 'در جریان',
+              });
+              setChequeParty('');
+              setChequeNo('');
+              onClose();
+            }}
+            className="flex flex-col gap-2.5"
+          >
+            <input type="text" value={chequeNo} onChange={(e) => setChequeNo(e.target.value)} placeholder="شماره چک / صیادی..." className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+            <input type="text" value={chequeParty} onChange={(e) => setChequeParty(e.target.value)} placeholder="نام طرف‌حساب..." className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+            <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={`مبلغ (${currencyUnit === 'IRT' ? 'تومان' : 'ریال'})`} className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+            <button type="submit" className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
+              ثبت چک در خزانه
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+};

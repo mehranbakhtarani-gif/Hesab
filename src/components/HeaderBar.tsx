@@ -1,555 +1,830 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { NAV_ITEMS, STITCH_IMAGES, USER_ROLES, toPersianDigits } from '../data/accountingData';
-import { ModuleId, NotificationItem, UserRoleId } from '../types';
+import { CurrencyUnit, NavTab, NotificationItem, TableDensity, ThemeMode, TopBarPreferences, UserRole } from '../types';
+import { toPersianDigits, USER_ROLE_LABELS } from '../data/accountingData';
+import { PRIMARY_NAV_ITEMS, SECONDARY_NAV_ITEMS } from '../data/enterpriseEngines';
 
 interface HeaderBarProps {
-  activeModule: ModuleId;
-  onSelectModule: (mod: ModuleId) => void;
-  isDark: boolean;
-  onToggleTheme: () => void;
+  activeTab: NavTab;
+  onSelectTab: (tab: NavTab) => void;
+  themeMode: ThemeMode;
+  onCycleThemeMode: () => void;
+  role: UserRole;
+  onChangeRole: (role: UserRole) => void;
+  operatorName: string;
+  operatorPhotoUrl?: string;
+  fiscalYear: string;
+  companyName: string;
+  currencyUnit: CurrencyUnit;
+  onToggleCurrencyUnit: () => void;
+  tableDensity: TableDensity;
+  onToggleTableDensity: () => void;
+  privacyBlur: boolean;
+  onTogglePrivacyBlur: () => void;
+  audioEnabled?: boolean;
+  onToggleAudio?: () => void;
+  topBarPrefs?: TopBarPreferences;
+  compactHeaderNav?: boolean;
+  pendingOfflineCount?: number;
   notifications: NotificationItem[];
-  onNotificationClick: (notif: NotificationItem) => void;
   onMarkAllRead: () => void;
-  onOpenSearch: () => void;
+  onOpenQuickSearch: () => void;
+  onOpenActionPalette?: () => void;
+  onOpenOfflineGuide?: () => void;
+  onOpenOfflineQueue?: () => void;
+  onToggleZenMode?: () => void;
   onOpenSettings: () => void;
   onOpenAuditLog: () => void;
-  fiscalYear: string;
-  currentRole: UserRoleId;
-  onChangeRole: (role: UserRoleId) => void;
+  onOpenCalculator: () => void;
+  onOpenTimeMachine: () => void;
+  onOpenSystemHealth: () => void;
+  onOpenShortcutHelp: () => void;
+  onOpenOnboarding: () => void;
+  onOpenMobileQuickEntry: () => void;
+  onLockSession: () => void;
 }
 
-const PortraitFallbackAvatar: React.FC<{ className?: string }> = ({ className = 'w-9 h-9' }) => (
-  <div
-    aria-hidden="true"
-    className={`${className} rounded-full overflow-hidden border border-outline-variant shadow-sm shrink-0 bg-surface-container-low`}
-  >
-    <svg viewBox="0 0 36 36" className="w-full h-full" aria-hidden="true">
-      <defs>
-        <linearGradient id="avatarBg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#1E293B" />
-          <stop offset="100%" stopColor="#334155" />
-        </linearGradient>
-      </defs>
-      <rect width="36" height="36" fill="url(#avatarBg)" />
-      <path d="M7 36C7 29.5 11.8 25.5 18 25.5C24.2 25.5 29 29.5 29 36Z" fill="#0F172A" />
-      <path d="M14.5 26L18 32L21.5 26Z" fill="#F8FAFC" />
-      <path d="M17.2 28.5L18 33.5L18.8 28.5Z" fill="#B50C08" />
-      <circle cx="18" cy="15.5" r="5.5" fill="#E2B89B" />
-      <path d="M12.5 14.5C12.5 10.5 15 8.5 18 8.5C21.2 8.5 23.5 10.8 23.5 14.5C22.2 12.6 20 12 17.5 12.2C15.2 12.4 13.6 13.2 12.5 14.5Z" fill="#1E293B" />
-    </svg>
-  </div>
-);
+const THEME_LABELS: Record<ThemeMode, string> = {
+  light: 'روز',
+  dark: 'شب',
+  aura: 'اورا',
+};
+
+const THEME_ICONS: Record<ThemeMode, string> = {
+  light: 'light_mode',
+  dark: 'dark_mode',
+  aura: 'auto_awesome',
+};
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
-  activeModule,
-  onSelectModule,
-  isDark,
-  onToggleTheme,
+  activeTab,
+  onSelectTab,
+  themeMode,
+  onCycleThemeMode,
+  role,
+  onChangeRole,
+  operatorName,
+  operatorPhotoUrl,
+  fiscalYear,
+  companyName,
+  currencyUnit,
+  onToggleCurrencyUnit,
+  tableDensity,
+  onToggleTableDensity,
+  privacyBlur,
+  onTogglePrivacyBlur,
+  audioEnabled = true,
+  onToggleAudio,
+  topBarPrefs,
+  compactHeaderNav = false,
+  pendingOfflineCount = 0,
   notifications,
-  onNotificationClick,
   onMarkAllRead,
-  onOpenSearch,
+  onOpenQuickSearch,
+  onOpenActionPalette,
+  onOpenOfflineGuide,
+  onOpenOfflineQueue,
+  onToggleZenMode,
   onOpenSettings,
   onOpenAuditLog,
-  fiscalYear,
-  currentRole,
-  onChangeRole,
+  onOpenCalculator,
+  onOpenTimeMachine,
+  onOpenSystemHealth,
+  onOpenShortcutHelp,
+  onOpenOnboarding,
+  onOpenMobileQuickEntry,
+  onLockSession,
 }) => {
   const [notifOpen, setNotifOpen] = useState(false);
   const [roleOpen, setRoleOpen] = useState(false);
-  const [avatarError, setAvatarError] = useState(false);
-  const actionsRef = useRef<HTMLDivElement>(null);
+  const [moreModulesOpen, setMoreModulesOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [nowClock, setNowClock] = useState('');
+
+  const notifRef = useRef<HTMLDivElement>(null);
+  const roleRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const toolsRef = useRef<HTMLDivElement>(null);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
-  const activeRoleMeta = USER_ROLES[currentRole];
+  const isSecondaryActive = SECONDARY_NAV_ITEMS.some((s) => s.id === activeTab);
+  const showClock = topBarPrefs?.showClock !== false;
+  const showAudioToggle = topBarPrefs?.showAudioToggle !== false;
+  const showCurrencyToggle = topBarPrefs?.showCurrencyToggle !== false;
+  const showQuickSearch = topBarPrefs?.showQuickSearch !== false;
 
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (actionsRef.current && !actionsRef.current.contains(e.target as Node)) {
-        setNotifOpen(false);
-        setRoleOpen(false);
-      }
+    if (!showClock) return;
+    const updateClock = () => {
+      const d = new Date();
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      const ss = String(d.getSeconds()).padStart(2, '0');
+      setNowClock(toPersianDigits(`${hh}:${mm}:${ss}`));
     };
-    const handleEsc = (e: KeyboardEvent) => {
+    updateClock();
+    const timer = window.setInterval(updateClock, 1000);
+    return () => window.clearInterval(timer);
+  }, [showClock]);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (notifRef.current && !notifRef.current.contains(target)) setNotifOpen(false);
+      if (roleRef.current && !roleRef.current.contains(target)) setRoleOpen(false);
+      if (moreRef.current && !moreRef.current.contains(target)) setMoreModulesOpen(false);
+      if (toolsRef.current && !toolsRef.current.contains(target)) setToolsOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setNotifOpen(false);
         setRoleOpen(false);
+        setMoreModulesOpen(false);
+        setToolsOpen(false);
       }
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleEsc);
+    document.addEventListener('click', onDocClick);
+    document.addEventListener('keydown', onKey);
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleEsc);
+      document.removeEventListener('click', onDocClick);
+      document.removeEventListener('keydown', onKey);
     };
   }, []);
 
   return (
-    <>
-      <header className="relative z-20 flex flex-col lg:flex-row lg:flex-wrap items-stretch lg:items-center justify-between gap-gutter-sm lg:gap-gutter-md px-gutter-md lg:px-gutter-lg pt-gutter-md lg:py-gutter-md no-print">
-        {/* Top Row on Mobile, Brand Zone on Desktop */}
-        <div className="flex items-center justify-between lg:justify-start gap-gutter-xs">
-          <button
-            type="button"
-            onClick={() => onSelectModule('overview')}
-            className="flex items-center gap-gutter-sm lg:px-gutter-md lg:py-1.5 lg:rounded-full lg:bg-surface-container-lowest/85 lg:border lg:border-outline-variant lg:shadow-sm lg:glass-bento-inner text-right cursor-pointer"
-          >
-            <div className="w-8 h-8 rounded-md lg:rounded-full bg-primary/90 text-on-primary flex items-center justify-center shadow-sm shrink-0">
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M4 17L10 7L14 13L20 5"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path d="M4 20H20" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-              </svg>
-            </div>
-            <div className="flex flex-col">
-              <span className="font-title text-title-md text-on-surface leading-none whitespace-nowrap">
-                بیلیون حساب
-              </span>
-              <span className="font-label text-label-sm text-on-surface-variant whitespace-nowrap mt-0.5">
-                سال مالی {fiscalYear} · هسته ERP
-              </span>
-            </div>
-          </button>
-
-          {/* Mobile Utility Actions */}
-          <div className="flex lg:hidden items-center gap-gutter-xs">
-            <button
-              type="button"
-              onClick={onOpenSearch}
-              aria-label="جستجوی سریع"
-              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-surface-container-low/90 border border-outline-variant text-on-surface-variant hover:bg-surface-container transition-colors cursor-pointer glass-bento-inner"
-            >
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                search
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-pressed={isDark}
-              aria-label={isDark ? 'تغییر به حالت روز' : 'تغییر به حالت شب'}
-              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-surface-container-low/90 border border-outline-variant text-on-surface-variant hover:bg-surface-container transition-colors cursor-pointer glass-bento-inner"
-            >
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                {isDark ? 'light_mode' : 'dark_mode'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenAuditLog}
-              aria-label="گزارش رویدادها و حسابرسی"
-              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-surface-container-low/90 border border-outline-variant text-on-surface-variant hover:bg-surface-container transition-colors cursor-pointer glass-bento-inner"
-            >
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                history
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setNotifOpen((v) => !v)}
-              aria-expanded={notifOpen}
-              aria-label="هشدارهای چک و مودیان"
-              className="relative inline-flex items-center justify-center w-8 h-8 rounded-full bg-surface-container-low/90 border border-outline-variant text-on-surface-variant hover:bg-surface-container transition-colors cursor-pointer glass-bento-inner"
-            >
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                notifications
-              </span>
-              {unreadCount > 0 && (
-                <span
-                  className="absolute top-1.5 start-1.5 w-1.5 h-1.5 rounded-full bg-primary live-dot-primary"
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setRoleOpen((v) => !v)}
-              aria-label="تغییر نقش کاربری"
-              className="cursor-pointer rounded-full"
-            >
-              {!avatarError ? (
-                <img
-                  src={STITCH_IMAGES.accountantAvatar}
-                  alt={`پروفایل ${activeRoleMeta.label}`}
-                  onError={() => setAvatarError(true)}
-                  className="w-8 h-8 rounded-full object-cover border border-outline-variant shadow-sm shrink-0"
-                />
-              ) : (
-                <PortraitFallbackAvatar className="w-8 h-8" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              aria-label="تنظیمات قانونی"
-              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-surface-container-low/90 border border-outline-variant text-on-surface-variant hover:bg-surface-container transition-colors cursor-pointer glass-bento-inner"
-            >
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                settings
-              </span>
-            </button>
-          </div>
+    <header className="relative z-40 flex flex-wrap items-center justify-between gap-2.5 px-4 pt-3 pb-2 no-print">
+      {/* Brand Mark */}
+      <button
+        type="button"
+        onClick={() => onSelectTab('overview')}
+        title={companyName}
+        className="flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant glass-bento-inner cursor-pointer hover:border-light-primary/40 dark:hover:border-dark-primary/40"
+      >
+        <div className="w-8 h-8 rounded-full bg-light-primary/90 dark:bg-dark-primary-container text-white flex items-center justify-center shadow-sm shrink-0">
+          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M4 17L10 7L14 13L20 5"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path d="M4 20H20" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
         </div>
+        <div className="flex flex-col text-right">
+          <span className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface leading-tight">
+            بیلیون حساب
+          </span>
+          <span className="font-label text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            سال مالی {toPersianDigits(fiscalYear)} · هسته ERP
+          </span>
+        </div>
+      </button>
 
-        {/* Center Segmented Pill Navigation */}
-        <nav aria-label="ماژول‌های حسابداری" className="w-full lg:w-auto flex justify-center">
-          {/* Desktop Pill Bar */}
-          <div
-            role="tablist"
-            aria-label="بخش‌های اصلی"
-            className="hidden lg:inline-flex flex-wrap items-center gap-gutter-xs p-gutter-xs rounded-full bg-surface-container-lowest/40 border border-outline-variant glass-bento"
-          >
-            {NAV_ITEMS.map((item) => {
-              const selected = activeModule === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  tabIndex={selected ? 0 : -1}
-                  onClick={() => onSelectModule(item.id)}
-                  className={`px-gutter-lg py-gutter-sm rounded-full transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 active:scale-95 ${
-                    selected
-                      ? 'bg-primary/90 text-on-primary shadow-sm'
-                      : 'text-on-surface-variant hover:bg-surface-container'
-                  }`}
-                >
-                  <span className="font-label text-label-md whitespace-nowrap">{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
+      {/* Center Segmented Pill Navigation (Exact billion-stable-2 Module Labels) */}
+      {/* Desktop Segmented Pill Navigation */}
+      <nav
+        aria-label="منوی اصلی بیلیون حساب"
+        className="hidden md:flex order-3 2xl:order-2 w-full 2xl:w-auto justify-center overflow-visible"
+      >
+        <div
+          role="tablist"
+          aria-label="بخش‌های اصلی سامانه"
+          className="inline-flex flex-wrap justify-center items-center gap-1 p-1.5 rounded-3xl xl:rounded-full max-w-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant glass-bento"
+        >
+          {PRIMARY_NAV_ITEMS.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                role="tab"
+                type="button"
+                aria-selected={active}
+                title={tab.label}
+                onClick={() => onSelectTab(tab.id)}
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11.5px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                  active
+                    ? 'prominent-red-btn text-white'
+                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container/80 dark:hover:bg-dark-surface-container/70'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  {tab.icon}
+                </span>
+                {(!compactHeaderNav || active) && <span>{tab.label}</span>}
+              </button>
+            );
+          })}
 
-          {/* Mobile Compact 6-Grid Pill Bar */}
-          <div
-            role="tablist"
-            aria-label="بخش‌های اصلی موبایل"
-            className="grid lg:hidden w-full grid-cols-6 items-center gap-0.5 p-1 rounded-full bg-surface-container-low/90 backdrop-blur-md border border-outline-variant glass-bento"
-          >
-            {NAV_ITEMS.map((item) => {
-              const selected = activeModule === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  tabIndex={selected ? 0 : -1}
-                  onClick={() => onSelectModule(item.id)}
-                  className={`flex items-center justify-center px-1 py-1.5 rounded-full transition-colors duration-150 cursor-pointer active:scale-95 ${
-                    selected
-                      ? 'bg-primary text-on-primary shadow-sm'
-                      : 'text-on-surface-variant hover:bg-surface-container'
-                  }`}
-                >
-                  <span className="font-label text-label-sm truncate">{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
-
-        {/* Desktop Utility Actions */}
-        <div className="hidden lg:flex items-center gap-gutter-xs" ref={actionsRef}>
-          <button
-            type="button"
-            onClick={onOpenSearch}
-            aria-label="جستجوی سریع (Ctrl+K)"
-            title="جستجوی سریع و فرمان‌ها (Ctrl+K)"
-            className="inline-flex items-center gap-gutter-xs px-gutter-md py-1.5 rounded-full bg-surface-container-lowest/85 border border-outline-variant text-on-surface-variant hover:bg-surface-container transition-colors cursor-pointer glass-bento-inner whitespace-nowrap shrink-0"
-          >
-            <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-              search
-            </span>
-            <span className="font-label text-label-sm">جستجو</span>
-            <kbd
-              className="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-surface-container-low text-on-surface-variant"
-              dir="ltr"
-            >
-              ⌘K
-            </kbd>
-          </button>
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-pressed={isDark}
-            aria-label={isDark ? 'تغییر به حالت روز' : 'تغییر به حالت شب'}
-            className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-lowest/85 border border-outline-variant text-on-surface-variant hover:bg-surface-container transition-colors cursor-pointer glass-bento-inner"
-          >
-            <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
-              {isDark ? 'light_mode' : 'dark_mode'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenAuditLog}
-            title="گزارش رویدادها و حسابرسی (Audit Log)"
-            aria-label="گزارش رویدادها و حسابرسی"
-            className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-lowest/85 border border-outline-variant text-on-surface-variant hover:bg-surface-container transition-colors cursor-pointer glass-bento-inner"
-          >
-            <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
-              history
-            </span>
-          </button>
-
-          <div className="relative">
+          {/* Secondary Modules Dropdown */}
+          <div className="relative" ref={moreRef}>
             <button
               type="button"
-              onClick={() => {
-                setRoleOpen(false);
-                setNotifOpen((v) => !v);
+              onClick={(e) => {
+                e.stopPropagation();
+                setMoreModulesOpen((v) => !v);
               }}
-              aria-expanded={notifOpen}
-              aria-label="هشدارهای چک و مودیان"
-              className="relative inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-lowest/85 border border-outline-variant text-on-surface-variant hover:bg-surface-container transition-colors cursor-pointer glass-bento-inner"
+              aria-expanded={moreModulesOpen}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11.5px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                isSecondaryActive
+                  ? 'prominent-red-btn text-white'
+                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container/80 dark:hover:bg-dark-surface-container/70'
+              }`}
             >
-              <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
-                notifications
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                apps
               </span>
-              {unreadCount > 0 && (
-                <span
-                  className="absolute top-1.5 start-1.5 w-2 h-2 rounded-full bg-primary live-dot-primary"
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-
-            {notifOpen && (
-              <div className="hidden lg:flex absolute end-0 mt-2 w-80 rounded-lg bg-surface-container-lowest border border-outline-variant shadow-xl p-gutter-md z-50 flex-col gap-gutter-sm">
-                <div className="flex items-center justify-between border-b border-outline-variant pb-gutter-xs">
-                  <span className="font-title text-title-sm text-on-surface">اعلان‌های چک و مودیان</span>
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex px-1.5 py-0.5 rounded-sm bg-error-container text-on-error-container font-label text-label-sm">
-                      {toPersianDigits(unreadCount)} مورد
-                    </span>
-                    {unreadCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={onMarkAllRead}
-                        className="font-label text-label-sm text-tertiary hover:underline cursor-pointer"
-                      >
-                        خوانده شد
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {notifications.map((n) => (
-                  <button
-                    key={n.id}
-                    type="button"
-                    onClick={() => {
-                      onNotificationClick(n);
-                      setNotifOpen(false);
-                    }}
-                    className={`flex flex-col gap-0.5 rounded-md p-gutter-xs hover:bg-surface-container-low text-right transition-colors cursor-pointer ${
-                      n.read ? 'opacity-65' : ''
-                    }`}
-                  >
-                    <span
-                      className={`font-title text-title-sm ${
-                        n.tone === 'primary'
-                          ? 'text-primary'
-                          : n.tone === 'success'
-                          ? 'text-positive-text'
-                          : 'text-on-surface'
-                      }`}
-                    >
-                      {n.title}
-                    </span>
-                    <span className="font-label text-label-sm text-on-surface-variant">{n.subtitle}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setNotifOpen(false);
-                setRoleOpen((v) => !v);
-              }}
-              aria-expanded={roleOpen}
-              aria-label="تغییر نقش کاربری"
-              className="inline-flex items-center gap-1.5 ps-1 pe-2.5 py-1 rounded-full bg-surface-container-lowest/85 border border-outline-variant hover:bg-surface-container transition-colors cursor-pointer glass-bento-inner"
-            >
-              {!avatarError ? (
-                <img
-                  src={STITCH_IMAGES.accountantAvatar}
-                  alt={`پروفایل ${activeRoleMeta.label}`}
-                  onError={() => setAvatarError(true)}
-                  className="w-7 h-7 rounded-full object-cover border border-outline-variant shadow-sm shrink-0"
-                />
-              ) : (
-                <PortraitFallbackAvatar className="w-7 h-7" />
-              )}
-              <span className="font-label text-label-sm text-on-surface whitespace-nowrap">
-                {activeRoleMeta.label}
-              </span>
-              <span className="material-symbols-outlined text-title-sm text-on-surface-variant" aria-hidden="true">
+              <span>سایر ماژول‌ها</span>
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                 expand_more
               </span>
             </button>
 
-            {roleOpen && (
-              <div className="hidden lg:flex absolute end-0 mt-2 w-72 rounded-lg bg-surface-container-lowest border border-outline-variant shadow-xl p-gutter-sm z-50 flex-col gap-1">
-                <span className="px-gutter-sm py-1 font-label text-label-sm text-on-surface-variant border-b border-outline-variant">
-                  سوئیچ نقش و سطح دسترسی
-                </span>
-                {(Object.keys(USER_ROLES) as UserRoleId[]).map((roleId) => {
-                  const meta = USER_ROLES[roleId];
-                  const active = currentRole === roleId;
+            {moreModulesOpen && (
+              <div className="absolute top-full end-0 mt-2.5 w-76 max-w-[calc(100vw-2rem)] max-h-[75vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
+                <div className="px-2.5 py-1 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
+                  سایر بخش‌های تخصصی بیلیون حساب
+                </div>
+                {SECONDARY_NAV_ITEMS.map((item) => {
+                  const active = activeTab === item.id;
                   return (
                     <button
-                      key={roleId}
+                      key={item.id}
                       type="button"
                       onClick={() => {
-                        onChangeRole(roleId);
-                        setRoleOpen(false);
+                        setMoreModulesOpen(false);
+                        if (item.id === 'settings') {
+                          onOpenSettings();
+                        } else {
+                          onSelectTab(item.id);
+                        }
                       }}
-                      className={`rounded-md p-gutter-sm text-right flex flex-col gap-0.5 cursor-pointer transition-colors ${
+                      className={`text-right px-2.5 py-2 rounded-xl flex items-center gap-2.5 cursor-pointer transition-colors ${
                         active
-                          ? 'bg-primary/10 border border-primary/40'
-                          : 'hover:bg-surface-container-low border border-transparent'
+                          ? 'bg-light-primary/10 dark:bg-dark-primary-container/25 text-light-primary dark:text-dark-primary font-bold'
+                          : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
                       }`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-title text-title-sm text-on-surface">{meta.label}</span>
-                        {active && (
-                          <span className="font-label text-label-sm text-primary">فعال</span>
-                        )}
-                      </div>
-                      <span className="font-label text-label-sm text-on-surface-variant">
-                        {meta.title}
+                      <span className="material-symbols-outlined text-[18px] text-light-tertiary dark:text-dark-tertiary" aria-hidden="true">
+                        {item.icon}
                       </span>
+                      <div className="flex flex-col">
+                        <span className="text-[12px] font-semibold">{item.label}</span>
+                        <span className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          {item.desc}
+                        </span>
+                      </div>
                     </button>
                   );
                 })}
               </div>
             )}
           </div>
+        </div>
+      </nav>
 
+      {/* Mobile Floating Bottom Navigation Bar (Floating pill with smooth expanding animation) */}
+      <nav
+        aria-label="منوی موبایل بیلیون حساب"
+        className="flex md:hidden fixed bottom-4 left-3 right-3 max-w-xl mx-auto z-50 bg-light-surface-container-lowest/70 dark:bg-dark-surface-container-lowest/70 backdrop-blur-md border border-light-outline-variant/50 dark:border-dark-outline-variant/50 px-2.5 py-1.5 rounded-full shadow-2xl items-center justify-between gap-0.5 overflow-hidden glass-bento"
+      >
+        {PRIMARY_NAV_ITEMS.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              role="tab"
+              type="button"
+              aria-selected={active}
+              title={tab.label}
+              onClick={() => onSelectTab(tab.id)}
+              className={`flex items-center gap-1.5 p-1.5 rounded-full shrink-0 transition-all duration-400 ease-[cubic-bezier(0.25,1,0.5,1)] cursor-pointer ${
+                active
+                  ? 'prominent-red-btn text-white px-3 scale-105 shadow-lg'
+                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container/80 dark:hover:bg-dark-surface-container/70'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px] transition-transform duration-400 ease-[cubic-bezier(0.25,1,0.5,1)] shrink-0" aria-hidden="true">
+                {tab.icon}
+              </span>
+              <span
+                className={`text-[10px] font-bold whitespace-nowrap overflow-hidden transition-all duration-400 ease-[cubic-bezier(0.25,1,0.5,1)] ${
+                  active ? 'max-w-[90px] opacity-100 translate-x-0' : 'max-w-0 opacity-0 -translate-x-2'
+                }`}
+              >
+                {tab.label}
+              </span>
+            </button>
+          );
+        })}
+
+        {/* Secondary Modules Dropdown for Mobile */}
+        <div className="relative shrink-0" ref={moreRef}>
           <button
             type="button"
-            onClick={onOpenSettings}
-            aria-label="تنظیمات قانونی"
-            className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-lowest/85 border border-outline-variant text-on-surface-variant hover:bg-surface-container transition-colors cursor-pointer glass-bento-inner"
+            onClick={(e) => {
+              e.stopPropagation();
+              setMoreModulesOpen((v) => !v);
+            }}
+            aria-expanded={moreModulesOpen}
+            className={`flex items-center gap-1.5 p-1.5 rounded-full shrink-0 transition-all duration-400 ease-[cubic-bezier(0.25,1,0.5,1)] cursor-pointer ${
+              isSecondaryActive
+                ? 'prominent-red-btn text-white px-3 scale-105 shadow-lg'
+                : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container/80 dark:hover:bg-dark-surface-container/70'
+            }`}
           >
-            <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
-              settings
+            <span className="material-symbols-outlined text-[18px] transition-transform duration-400 ease-[cubic-bezier(0.25,1,0.5,1)] shrink-0" aria-hidden="true">
+              apps
+            </span>
+            <span
+              className={`text-[10px] font-bold whitespace-nowrap overflow-hidden transition-all duration-400 ease-[cubic-bezier(0.25,1,0.5,1)] ${
+                isSecondaryActive ? 'max-w-[65px] opacity-100 translate-x-0' : 'max-w-0 opacity-0 -translate-x-2'
+              }`}
+            >
+              سایر
             </span>
           </button>
-        </div>
-      </header>
 
-      {/* Mobile Notifications Bottom Sheet */}
-      {notifOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end no-print">
-          <div
-            className="absolute inset-0 bg-black/40"
-            onClick={() => setNotifOpen(false)}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-full rounded-t-lg bg-surface-container-lowest border-t border-outline-variant p-gutter-md flex flex-col gap-gutter-sm shadow-xl">
-            <div className="w-10 h-1 rounded-full bg-outline-variant mx-auto" />
-            <div className="flex items-center justify-between">
-              <h3 className="font-title text-title-md text-on-surface">هشدارهای چک و مودیان</h3>
-              <button
-                type="button"
-                onClick={() => setNotifOpen(false)}
-                aria-label="بستن اعلان‌ها"
-                className="w-7 h-7 rounded-full bg-surface-container-low text-on-surface flex items-center justify-center cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-                  close
-                </span>
-              </button>
+          {moreModulesOpen && (
+            <div className="absolute bottom-full end-0 mb-3 w-76 max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
+              <div className="px-2.5 py-1 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
+                سایر بخش‌های تخصصی بیلیون حساب
+              </div>
+              {SECONDARY_NAV_ITEMS.map((item) => {
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setMoreModulesOpen(false);
+                      if (item.id === 'settings') {
+                        onOpenSettings();
+                      } else {
+                        onSelectTab(item.id);
+                      }
+                    }}
+                    className={`text-right px-2.5 py-2 rounded-xl flex items-center gap-2.5 cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-light-primary/10 dark:bg-dark-primary-container/25 text-light-primary dark:text-dark-primary font-bold'
+                        : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[18px] text-light-tertiary dark:text-dark-tertiary" aria-hidden="true">
+                      {item.icon}
+                    </span>
+                    <div className="flex flex-col">
+                      <span className="text-[12px] font-semibold">{item.label}</span>
+                      <span className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        {item.desc}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
-            {notifications.map((n) => (
-              <button
-                key={n.id}
-                type="button"
-                onClick={() => {
-                  onNotificationClick(n);
-                  setNotifOpen(false);
-                }}
-                className="rounded-md bg-surface-container-low p-gutter-sm flex flex-col gap-0.5 text-right cursor-pointer"
-              >
-                <span
-                  className={`font-title text-title-sm ${
-                    n.tone === 'primary'
-                      ? 'text-primary'
-                      : n.tone === 'success'
-                      ? 'text-positive-text'
-                      : 'text-on-surface'
-                  }`}
-                >
-                  {n.title}
-                </span>
-                <span className="font-label text-label-sm text-on-surface-variant">{n.subtitle}</span>
-              </button>
-            ))}
+          )}
+        </div>
+      </nav>
+
+      {/* Left Utility Actions */}
+      <div className="order-2 2xl:order-3 flex items-center gap-1.5 flex-wrap">
+
+        {showQuickSearch && (
+          <button
+            type="button"
+            onClick={onOpenQuickSearch}
+            aria-label="جستجوی هوشمند"
+            title="جستجوی هوشمند و دستورات فوری (Ctrl+K)"
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer text-[12px]"
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              search
+            </span>
+            <kbd
+              dir="ltr"
+              className="text-[10px] font-mono px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant"
+            >
+              ⌘K
+            </kbd>
+          </button>
+        )}
+
+        {showClock && nowClock && (
+          <div
+            title="ساعت زنده سامانه"
+            className="hidden xl:inline-flex items-center gap-1 px-2.5 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-[11px] font-mono tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant glass-bento-inner"
+          >
+            <span className="material-symbols-outlined text-[14px] text-light-tertiary dark:text-dark-tertiary" aria-hidden="true">
+              schedule
+            </span>
+            <span dir="ltr">{nowClock}</span>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Mobile Role Switcher Bottom Sheet */}
-      {roleOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end no-print">
-          <div
-            className="absolute inset-0 bg-black/40"
-            onClick={() => setRoleOpen(false)}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-full rounded-t-lg bg-surface-container-lowest border-t border-outline-variant p-gutter-md flex flex-col gap-gutter-sm shadow-xl">
-            <div className="w-10 h-1 rounded-full bg-outline-variant mx-auto" />
-            <div className="flex items-center justify-between">
-              <h3 className="font-title text-title-md text-on-surface">انتخاب نقش کاربری</h3>
-              <button
-                type="button"
-                onClick={() => setRoleOpen(false)}
-                aria-label="بستن انتخاب نقش"
-                className="w-7 h-7 rounded-full bg-surface-container-low text-on-surface flex items-center justify-center cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-                  close
-                </span>
-              </button>
-            </div>
-            {(Object.keys(USER_ROLES) as UserRoleId[]).map((roleId) => {
-              const meta = USER_ROLES[roleId];
-              const active = currentRole === roleId;
-              return (
+        {showAudioToggle && onToggleAudio && (
+          <button
+            type="button"
+            onClick={onToggleAudio}
+            aria-pressed={audioEnabled}
+            aria-label={audioEnabled ? 'قطع بازخورد صوتی' : 'فعال‌سازی بازخورد صوتی'}
+            title={audioEnabled ? 'بازخورد صوتی فعال است' : 'بازخورد صوتی خاموش است'}
+            className="hidden lg:inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+              {audioEnabled ? 'volume_up' : 'volume_off'}
+            </span>
+          </button>
+        )}
+
+        {showCurrencyToggle && (
+          <button
+            type="button"
+            onClick={onToggleCurrencyUnit}
+            title="تغییر واحد نمایش پول (ریال / تومان)"
+            aria-label="تغییر واحد نمایش پول"
+            className="hidden md:inline-flex items-center justify-center px-2.5 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-[11px] font-bold text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
+          >
+            {currencyUnit === 'IRR' ? 'ریال' : 'تومان'}
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={onToggleTableDensity}
+          title={tableDensity === 'compact' ? 'تراکم جدول: فشرده' : 'تراکم جدول: عادی'}
+          aria-label="تغییر تراکم جداول"
+          className={`hidden md:inline-flex items-center justify-center w-9 h-9 rounded-full border glass-bento-inner cursor-pointer ${
+            tableDensity === 'compact'
+              ? 'bg-light-primary/15 border-light-primary text-light-primary dark:text-dark-primary'
+              : 'bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant'
+          }`}
+        >
+          <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+            density_small
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onTogglePrivacyBlur}
+          aria-pressed={privacyBlur}
+          title={privacyBlur ? 'نمایش مبالغ مالی' : 'مخفی‌سازی مبالغ حساس (Alt+H)'}
+          aria-label={privacyBlur ? 'نمایش مبالغ مالی' : 'مخفی‌سازی مبالغ حساس'}
+          className={`hidden md:inline-flex items-center justify-center w-9 h-9 rounded-full border glass-bento-inner cursor-pointer transition-colors ${
+            privacyBlur
+              ? 'bg-light-primary/15 border-light-primary text-light-primary dark:text-dark-primary'
+              : 'bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container'
+          }`}
+        >
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            {privacyBlur ? 'visibility_off' : 'visibility'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenCalculator}
+          title="ماشین‌حساب سریع حسابداری (Alt+C)"
+          aria-label="ماشین‌حساب سریع"
+          className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
+        >
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            calculate
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onCycleThemeMode}
+          aria-label={`پوسته فعلی: ${THEME_LABELS[themeMode]} — کلیک برای تغییر`}
+          title={`پوسته فعلی: ${THEME_LABELS[themeMode]} (روز / شب / اورا)`}
+          className="inline-flex items-center gap-1 px-2.5 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer text-[11px] font-semibold"
+        >
+          <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+            {THEME_ICONS[themeMode]}
+          </span>
+          <span className="hidden lg:inline">{THEME_LABELS[themeMode]}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenAuditLog}
+          aria-label="تاریخچه تغییرات و لاگ ممیزی"
+          title="تاریخچه تغییرات و لاگ ممیزی"
+          className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
+        >
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            history
+          </span>
+        </button>
+
+        {/* System Tools & Shortcuts Menu */}
+        <div className="relative" ref={toolsRef}>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setToolsOpen((v) => !v);
+            }}
+            aria-expanded={toolsOpen}
+            aria-label="ابزارهای سیستمی و راهنما"
+            title="ماشین زمان مالی، سلامت سیستم، ثبت سریع و راهنما"
+            className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              tune
+            </span>
+          </button>
+
+          {toolsOpen && (
+            <div className="absolute end-0 mt-2 w-64 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-1.5 z-50 flex flex-col gap-1 text-[12px]">
+              {onOpenActionPalette && (
                 <button
-                  key={roleId}
                   type="button"
                   onClick={() => {
-                    onChangeRole(roleId);
+                    setToolsOpen(false);
+                    onOpenActionPalette();
+                  }}
+                  className="text-right px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[16px] text-light-primary">terminal</span>
+                    <span>پالت دستورات حسابداری</span>
+                  </span>
+                  <kbd dir="ltr" className="text-[10px] font-mono px-1 rounded bg-light-surface-container">Alt+P</kbd>
+                </button>
+              )}
+              {onToggleZenMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsOpen(false);
+                    onToggleZenMode();
+                  }}
+                  className="text-right px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[16px] text-indigo-600">fullscreen</span>
+                    <span>نمای تمرکز جدول (Zen)</span>
+                  </span>
+                  <kbd dir="ltr" className="text-[10px] font-mono px-1 rounded bg-light-surface-container">Alt+F</kbd>
+                </button>
+              )}
+              {onOpenOfflineGuide && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsOpen(false);
+                    onOpenOfflineGuide();
+                  }}
+                  className="text-right px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[16px] text-emerald-600">offline_bolt</span>
+                    <span>راهنمای هوشمند آفلاین</span>
+                  </span>
+                  <kbd dir="ltr" className="text-[10px] font-mono px-1 rounded bg-light-surface-container">Alt+G</kbd>
+                </button>
+              )}
+              {onOpenOfflineQueue && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsOpen(false);
+                    onOpenOfflineQueue();
+                  }}
+                  className="text-right px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[16px] text-amber-600">sync_problem</span>
+                    <span>صف همگام‌سازی و تداخل</span>
+                  </span>
+                  {pendingOfflineCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-200 text-[10px] font-bold">
+                      {toPersianDigits(pendingOfflineCount)}
+                    </span>
+                  )}
+                </button>
+              )}
+              <div className="border-t border-light-outline-variant my-0.5" />
+              <button
+                type="button"
+                onClick={() => {
+                  setToolsOpen(false);
+                  onOpenTimeMachine();
+                }}
+                className="text-right px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center gap-2 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[16px] text-indigo-600">history_toggle_off</span>
+                <span>ماشین زمان مالی (اسنپ‌شات)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setToolsOpen(false);
+                  onOpenSystemHealth();
+                }}
+                className="text-right px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center gap-2 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[16px] text-emerald-600">monitor_heart</span>
+                <span>پایش سلامت سیستم و حافظه</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setToolsOpen(false);
+                  onOpenMobileQuickEntry();
+                }}
+                className="text-right px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center gap-2 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[16px] text-cyan-600">bolt</span>
+                <span>ثبت سریع موبایلی (۱-کلیک)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setToolsOpen(false);
+                  onOpenShortcutHelp();
+                }}
+                className="text-right px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[16px] text-amber-600">keyboard</span>
+                  <span>راهنمای کلیدهای میانبر</span>
+                </span>
+                <kbd dir="ltr" className="text-[10px] font-mono px-1 rounded bg-light-surface-container">F1</kbd>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setToolsOpen(false);
+                  onOpenOnboarding();
+                }}
+                className="text-right px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center gap-2 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[16px] text-light-primary">explore</span>
+                <span>تور آشنایی تعاملی سامانه</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Notifications */}
+        <div className="relative" ref={notifRef}>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setNotifOpen((prev) => !prev);
+            }}
+            aria-expanded={notifOpen}
+            aria-label="مرکز اعلان‌های هوشمند"
+            className="relative inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              notifications
+            </span>
+            {unreadCount > 0 && (
+              <span
+                className="absolute top-1.5 start-1.5 w-2 h-2 rounded-full bg-light-primary live-dot-primary"
+                aria-hidden="true"
+              />
+            )}
+          </button>
+
+          {notifOpen && (
+            <div className="absolute end-0 mt-2 w-80 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-3 z-50 flex flex-col gap-2">
+              <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-2">
+                <span className="font-title text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                  مرکز اعلان‌های هوشمند
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="px-1.5 py-0.5 rounded bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container text-[11px] font-semibold">
+                    {toPersianDigits(unreadCount)} مورد
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onMarkAllRead}
+                    className="text-[11px] text-light-tertiary dark:text-dark-tertiary hover:underline cursor-pointer"
+                  >
+                    خوانده شد
+                  </button>
+                </div>
+              </div>
+              {notifications.map((n) => (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectTab(n.targetTab);
+                    setNotifOpen(false);
+                  }}
+                  className="text-right flex flex-col gap-0.5 rounded-lg p-2 hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container cursor-pointer transition-colors"
+                >
+                  <span
+                    className={`text-[12px] font-semibold ${
+                      n.tone === 'error'
+                        ? 'text-light-primary dark:text-dark-primary'
+                        : n.tone === 'success'
+                        ? 'text-success dark:text-emerald-300'
+                        : 'text-light-on-surface dark:text-dark-on-surface'
+                    }`}
+                  >
+                    {n.title}
+                  </span>
+                  <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    {n.subtitle}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Role & Operator Selector */}
+        <div className="relative" ref={roleRef}>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setRoleOpen((prev) => !prev);
+            }}
+            aria-expanded={roleOpen}
+            aria-label="منوی حساب کاربری و تغییر نقش"
+            className="inline-flex items-center gap-1.5 px-2.5 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-[11.5px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
+          >
+            {operatorPhotoUrl ? (
+              <img
+                src={operatorPhotoUrl}
+                alt={operatorName}
+                className="w-5 h-5 rounded-full object-cover"
+              />
+            ) : (
+              <span className="w-2 h-2 rounded-full bg-success live-dot-success" aria-hidden="true" />
+            )}
+            <span className="hidden md:inline max-w-[110px] truncate">{USER_ROLE_LABELS[role]}</span>
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+              expand_more
+            </span>
+          </button>
+
+          {roleOpen && (
+            <div className="absolute end-0 mt-2 w-60 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-1.5 z-50 flex flex-col gap-1">
+              <div className="px-2.5 py-1 text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
+                اپراتور: <strong className="text-light-on-surface dark:text-dark-on-surface">{operatorName}</strong>
+              </div>
+              {(Object.keys(USER_ROLE_LABELS) as UserRole[]).map((rk) => (
+                <button
+                  key={rk}
+                  type="button"
+                  onClick={() => {
+                    onChangeRole(rk);
                     setRoleOpen(false);
                   }}
-                  className={`rounded-md p-gutter-sm text-right flex flex-col gap-0.5 cursor-pointer border ${
-                    active ? 'bg-primary/10 border-primary' : 'bg-surface-container-low border-outline-variant'
+                  className={`text-right px-2.5 py-1.5 rounded-lg text-[12px] flex items-center justify-between cursor-pointer ${
+                    role === rk
+                      ? 'bg-light-primary/10 dark:bg-dark-primary-container/20 text-light-primary dark:text-dark-primary font-bold'
+                      : 'text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-title text-title-sm text-on-surface">{meta.label}</span>
-                    {active && <span className="font-label text-label-sm text-primary">فعال</span>}
-                  </div>
-                  <span className="font-label text-label-sm text-on-surface-variant">{meta.title}</span>
+                  <span>{USER_ROLE_LABELS[rk]}</span>
+                  {role === rk && (
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      check
+                    </span>
+                  )}
                 </button>
-              );
-            })}
-          </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setRoleOpen(false);
+                  onLockSession();
+                }}
+                className="mt-1 border-t border-light-outline-variant dark:border-dark-outline-variant text-right px-2.5 py-1.5 rounded-lg text-[12px] text-warning flex items-center gap-1.5 hover:bg-warning-container/40 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  lock
+                </span>
+                <span>قفل فوری جلسه</span>
+              </button>
+            </div>
+          )}
         </div>
-      )}
-    </>
+
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          aria-label="تنظیمات سیستم"
+          title="تنظیمات سیستم (پوسته، RBAC، قالب فاکتور، پشتیبان)"
+          className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
+        >
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            settings
+          </span>
+        </button>
+      </div>
+    </header>
   );
 };

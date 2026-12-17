@@ -1,652 +1,1834 @@
-import React, { useState } from 'react';
-import { formatMillionsLtr, formatRial, parseNumericInput, toPersianDigits } from '../data/accountingData';
-import { CheckScheduleItem, InvoiceItem } from '../types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  calculateInvoiceTotals,
+  computeAgingBreakdown,
+  CURRENCY_META,
+  filterAndSortInvoices,
+  formatMoney,
+  generateNextInvoiceNumber,
+  getTodayShamsi,
+  INVOICE_TYPE_LABELS,
+  numberToPersianWords,
+  toPersianDigits,
+} from '../data/accountingData';
+import { downloadCsvFile } from '../data/exportUtils';
+import { MOADIAN_PATTERN_LABELS, PRICE_TIER_LABELS } from '../data/enterpriseEngines';
+import { loadStored, saveStored, STORAGE_KEYS } from '../data/storage';
+import { isEditableTarget, useHardwareBarcodeScanner } from '../hooks/useAccountingShortcuts';
+import { LiveTableTotalsBar, TableColumnCustomizer } from './ParityOverlays';
+import {
+  AgingBucketKey,
+  ColumnPreferenceMap,
+  CostCenterRecord,
+  CurrencyRate,
+  CurrencyUnit,
+  ForeignCurrencyCode,
+  InventoryItem,
+  InvoicePrintSettings,
+  InvoiceRecord,
+  InvoiceSortField,
+  InvoiceStatus,
+  InvoiceType,
+  InvoiceUnitMode,
+  MoadianInvoiceType,
+  MoadianPatternKey,
+  PartyRecord,
+  PriceTierKey,
+  RbacPermissions,
+  SavedInvoiceFilterPreset,
+} from '../types';
 
 interface InvoicesWorkspaceProps {
-  invoices: InvoiceItem[];
-  checks: CheckScheduleItem[];
-  onSettleInvoice: (id: string) => void;
-  onAddInvoice: (inv: Omit<InvoiceItem, 'id'>) => void;
-  onToggleCheck: (id: string) => void;
-  onOpenBankReconcile: () => void;
-  onPrintInvoice: (inv: InvoiceItem) => void;
-  canReconcileBank: boolean;
-  triggerLoad: (cb?: () => void) => void;
+  invoices: InvoiceRecord[];
+  inventory: InventoryItem[];
+  parties: PartyRecord[];
+  costCenters: CostCenterRecord[];
+  currencies: CurrencyRate[];
+  currencyUnit: CurrencyUnit;
+  invoiceSettings: InvoicePrintSettings;
+  onChangeUnitDisplayMode: (mode: InvoiceUnitMode) => void;
+  permissions: RbacPermissions;
+  savedPresets: SavedInvoiceFilterPreset[];
+  onSavePresets: (next: SavedInvoiceFilterPreset[]) => void;
+  pinnedIds: string[];
+  onTogglePin: (id: string) => void;
+  onAddInvoice: (invoice: InvoiceRecord) => void;
+  onUpdateInvoiceStatus: (id: string, status: InvoiceStatus) => void;
+  onBulkUpdateStatus: (ids: string[], status: InvoiceStatus) => void;
+  onMixedSettleInvoice: (id: string, cashIrr: number, bankIrr: number, chequeIrr: number) => void;
+  onConvertProformaToSale: (inv: InvoiceRecord) => void;
+  onCreateCorrectiveInvoice: (inv: InvoiceRecord) => void;
+  onPrintInvoice: (invoice: InvoiceRecord) => void;
+  onSendToCustomer: (invoice: InvoiceRecord) => void;
+  onOpenInvoiceSettings: () => void;
+  openComposerSignal?: number;
+  composerSignalType?: 'sale' | 'purchase';
 }
+
+const INVOICE_TYPES: ('all' | InvoiceType)[] = [
+  'all',
+  'sale',
+  'purchase',
+  'proforma',
+  'sale_return',
+  'purchase_return',
+  'waste',
+];
+
+const INVOICE_STATUS_OPTIONS: ('همه' | InvoiceStatus)[] = [
+  'همه',
+  'تایید شده',
+  'ارسال شده',
+  'در انتظار تایید',
+  'نیازمند اقدام',
+  'تسویه شده',
+  'پیش‌نویس',
+  'ابطال‌شده',
+];
 
 export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   invoices,
-  checks,
-  onSettleInvoice,
+  inventory,
+  parties,
+  costCenters,
+  currencies,
+  currencyUnit,
+  invoiceSettings,
+  onChangeUnitDisplayMode,
+  permissions,
+  savedPresets,
+  onSavePresets,
+  pinnedIds,
+  onTogglePin,
   onAddInvoice,
-  onToggleCheck,
-  onOpenBankReconcile,
+  onUpdateInvoiceStatus,
+  onBulkUpdateStatus,
+  onMixedSettleInvoice,
+  onConvertProformaToSale,
+  onCreateCorrectiveInvoice,
   onPrintInvoice,
-  canReconcileBank,
-  triggerLoad,
+  onSendToCustomer,
+  onOpenInvoiceSettings,
+  openComposerSignal = 0,
+  composerSignalType = 'sale',
 }) => {
-  const [filter, setFilter] = useState<'all' | 'ar' | 'ap'>('all');
-  const [checkViewMode, setCheckViewMode] = useState<'list' | 'calendar'>('list');
-  const [selectedInvoice, setSelectedInvoice] = useState<InvoiceItem | null>(null);
-  const [newModalOpen, setNewModalOpen] = useState(false);
-  const [counterparty, setCounterparty] = useState('');
-  const [docType, setDocType] = useState<'ar' | 'ap'>('ar');
-  const [amountInput, setAmountInput] = useState('۶۵,۰۰۰,۰۰۰');
-  const [activeAging, setActiveAging] = useState<string>('۰-۳۰ روز: ۶۴٪ وصول جاری');
+  const [filterType, setFilterType] = useState<'all' | InvoiceType>('all');
+  const [statusFilter, setStatusFilter] = useState<string>('همه');
+  const [searchScope, setSearchScope] = useState<'all' | 'partyName' | 'invoiceNumber'>('all');
+  const [tableQuickFilter, setTableQuickFilter] = useState('');
+  const [onlyNeedsAction, setOnlyNeedsAction] = useState(false);
+  const [onlyCreditOpen, setOnlyCreditOpen] = useState(false);
+  const [onlyFx, setOnlyFx] = useState(false);
+  const [onlyReserved, setOnlyReserved] = useState(false);
+  const [agingBucket, setAgingBucket] = useState<AgingBucketKey>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [sortField, setSortField] = useState<InvoiceSortField | null>('date');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
-  const visibleInvoices =
-    filter === 'all' ? invoices : invoices.filter((inv) => inv.type === filter);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [inspectedInvoice, setInspectedInvoice] = useState<InvoiceRecord | null>(null);
+  const [newPresetLabel, setNewPresetLabel] = useState('');
+  const [showPresetCreator, setShowPresetCreator] = useState(false);
 
-  // Base balances aligned with Stitch designs, adjusting as invoices are settled/added
-  const settledArReduction = invoices
-    .filter((i) => i.type === 'ar' && i.status === 'settled')
-    .reduce((sum, i) => sum + i.amount, 0);
-  const addedAr = invoices
-    .slice(4)
-    .filter((i) => i.type === 'ar')
-    .reduce((sum, i) => sum + i.amount, 0);
-  const arTotal = Math.max(0, 482_900_000 + addedAr - settledArReduction);
+  // Advanced Parity Modals (Mixed Settle F9, Consolidated Statement, Split Compare, Inline OCR)
+  const [mixedSettleTarget, setMixedSettleTarget] = useState<InvoiceRecord | null>(null);
+  const [mixCash, setMixCash] = useState('0');
+  const [mixBank, setMixBank] = useState('0');
+  const [mixCheque, setMixCheque] = useState('0');
+  const [consolidatedOpen, setConsolidatedOpen] = useState(false);
+  const [consolidatedParty, setConsolidatedParty] = useState(parties[0]?.name ?? '');
+  const [compareModalOpen, setCompareModalOpen] = useState(false);
+  const [compareLeftId, setCompareLeftId] = useState(invoices[0]?.id ?? '');
+  const [compareRightId, setCompareRightId] = useState(invoices[1]?.id ?? invoices[0]?.id ?? '');
+  const [ocrInlineLoading, setOcrInlineLoading] = useState(false);
+  const [ocrInlineStatus, setOcrInlineStatus] = useState('');
 
-  const settledApReduction = invoices
-    .filter((i) => i.type === 'ap' && i.status === 'settled' && i.id !== 'inv-4')
-    .reduce((sum, i) => sum + i.amount, 0);
-  const addedAp = invoices
-    .slice(4)
-    .filter((i) => i.type === 'ap')
-    .reduce((sum, i) => sum + i.amount, 0);
-  const apTotal = Math.max(0, 315_400_000 + addedAp - settledApReduction);
+  // New Invoice Composer Modal State
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [composerZenMode, setComposerZenMode] = useState(false);
+  const [confirmDiscardComposer, setConfirmDiscardComposer] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [colPrefs, setColPrefs] = useState<Record<string, boolean>>(() => {
+    const all = loadStored<ColumnPreferenceMap>(STORAGE_KEYS.columnPrefs, {});
+    return all.invoices ?? { date: true, creditAmount: true, status: true };
+  });
 
-  const netPosition = arTotal - apTotal;
+  const toggleCol = (key: string) => {
+    setColPrefs((prev) => {
+      const next = { ...prev, [key]: prev[key] === false };
+      const all = loadStored<ColumnPreferenceMap>(STORAGE_KEYS.columnPrefs, {});
+      saveStored(STORAGE_KEYS.columnPrefs, { ...all, invoices: next });
+      return next;
+    });
+  };
+
+  const [lastSignal, setLastSignal] = useState(openComposerSignal);
+  const [barcodeInput, setBarcodeInput] = useState('');
+  const [newType, setNewType] = useState<InvoiceType>('sale');
+  if (openComposerSignal !== lastSignal) {
+    setLastSignal(openComposerSignal);
+    if (openComposerSignal > 0) {
+      setNewType(composerSignalType);
+      setComposerOpen(true);
+    }
+  }
+  const [newPriceTier, setNewPriceTier] = useState<PriceTierKey>('wholesale');
+  const [newMoadianType, setNewMoadianType] = useState<MoadianInvoiceType>('type1');
+  const [newMoadianPattern, setNewMoadianPattern] = useState<MoadianPatternKey>('1_sale');
+  const [newCostCenter, setNewCostCenter] = useState(costCenters[0]?.name ?? 'فروش تهران');
+  const [newBrokerName, setNewBrokerName] = useState('');
+  const [newPartyName, setNewPartyName] = useState('');
+  const [newPartyPhone, setNewPartyPhone] = useState('');
+  const [newPartyEmail, setNewPartyEmail] = useState('');
+  const [newWarehouse, setNewWarehouse] = useState('انبار مرکزی FIFO');
+  const [newDate, setNewDate] = useState(() => getTodayShamsi());
+  const [newDueDate, setNewDueDate] = useState('۱۴۰۴/۱۰/۲۸');
+  const [newCurrency, setNewCurrency] = useState<ForeignCurrencyCode>(invoiceSettings.defaultCurrency);
+  const [newProductName, setNewProductName] = useState('');
+  const [newQty, setNewQty] = useState('100');
+  const [newCartons, setNewCartons] = useState('4');
+  const [newBobbins, setNewBobbins] = useState('48');
+  const [newUnitPrice, setNewUnitPrice] = useState('250000');
+  const [newDiscountPct, setNewDiscountPct] = useState(String(invoiceSettings.defaultDiscountPct));
+  const [newVatPct, setNewVatPct] = useState(String(invoiceSettings.defaultVatRate));
+  const [newPaymentTerms, setNewPaymentTerms] = useState(invoiceSettings.defaultPaymentTerms);
+  const [formError, setFormError] = useState('');
+
+  const agingBreakdown = useMemo(() => computeAgingBreakdown(invoices), [invoices]);
+
+  const filteredInvoices = useMemo(() => {
+    const q = tableQuickFilter.trim().toLowerCase();
+    const base = filterAndSortInvoices(invoices, {
+      search: searchScope === 'all' ? tableQuickFilter : '',
+      filterType,
+      statusFilter,
+      onlyNeedsAction,
+      onlyCreditOpen,
+      onlyFx,
+      agingBucket,
+      dateFrom,
+      dateTo,
+      sortField,
+      sortDir,
+    });
+    const scoped = base.filter((inv) => {
+      if (onlyReserved && !inv.isReserved) return false;
+      if (q && searchScope === 'partyName') {
+        return inv.partyName.toLowerCase().includes(q);
+      }
+      if (q && searchScope === 'invoiceNumber') {
+        return inv.invoiceNumber.toLowerCase().includes(q);
+      }
+      return true;
+    });
+    const pinSet = new Set(pinnedIds);
+    return [...scoped].sort((a, b) => Number(pinSet.has(b.id)) - Number(pinSet.has(a.id)));
+  }, [
+    invoices,
+    tableQuickFilter,
+    searchScope,
+    filterType,
+    statusFilter,
+    onlyNeedsAction,
+    onlyCreditOpen,
+    onlyFx,
+    onlyReserved,
+    agingBucket,
+    dateFrom,
+    dateTo,
+    sortField,
+    sortDir,
+    pinnedIds,
+  ]);
+
+  const hasActiveFilters =
+    filterType !== 'all' ||
+    statusFilter !== 'همه' ||
+    Boolean(tableQuickFilter.trim()) ||
+    onlyNeedsAction ||
+    onlyCreditOpen ||
+    onlyFx ||
+    onlyReserved ||
+    agingBucket !== 'all' ||
+    Boolean(dateFrom.trim()) ||
+    Boolean(dateTo.trim());
+
+  const resetAllTableFilters = () => {
+    setFilterType('all');
+    setStatusFilter('همه');
+    setTableQuickFilter('');
+    setOnlyNeedsAction(false);
+    setOnlyCreditOpen(false);
+    setOnlyFx(false);
+    setOnlyReserved(false);
+    setAgingBucket('all');
+    setDateFrom('');
+    setDateTo('');
+    setSortField('date');
+    setSortDir('desc');
+  };
+
+  const applySavedPreset = (preset: SavedInvoiceFilterPreset) => {
+    setFilterType(preset.filterType);
+    setTableQuickFilter(preset.quickFilter);
+    setOnlyNeedsAction(preset.onlyNeedsAction);
+    setOnlyCreditOpen(preset.onlyCreditOpen);
+    setOnlyFx(preset.onlyFx);
+    setAgingBucket(preset.agingBucket);
+  };
+
+  const handleSaveCurrentPreset = () => {
+    const label = newPresetLabel.trim();
+    if (!label) return;
+    const next: SavedInvoiceFilterPreset = {
+      id: `preset-${Date.now()}`,
+      label,
+      filterType,
+      quickFilter: tableQuickFilter,
+      onlyNeedsAction,
+      onlyCreditOpen,
+      onlyFx,
+      agingBucket,
+    };
+    onSavePresets([...savedPresets, next]);
+    setNewPresetLabel('');
+    setShowPresetCreator(false);
+  };
+
+  const toggleSortField = (field: InvoiceSortField) => {
+    if (sortField !== field) {
+      setSortField(field);
+      setSortDir(field === 'partyName' || field === 'invoiceNumber' ? 'asc' : 'desc');
+    } else {
+      setSortDir((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+    }
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.length === filteredInvoices.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filteredInvoices.map((i) => i.id));
+    }
+  };
+
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const totalOpenAmount = filteredInvoices
+    .filter((i) => i.status !== 'تسویه شده' && i.status !== 'ابطال‌شده')
+    .reduce((s, i) => s + i.creditAmount, 0);
+
+  const selectedCurrencyRate =
+    newCurrency === 'IRR'
+      ? 1
+      : currencies.find((c) => c.code === newCurrency)?.rateToIrr ?? 685_000;
+
+  const composerTotals = useMemo(() => {
+    const q = Number(newQty) || 0;
+    const p = Number(newUnitPrice) || 0;
+    const d = Number(newDiscountPct) || 0;
+    const v = Number(newVatPct) || 0;
+    return calculateInvoiceTotals({
+      items: [{ quantity: q, unitPrice: p, discountPct: d, vatPct: v }],
+      vatRateOverridePct: v,
+      exchangeRate: selectedCurrencyRate,
+    });
+  }, [newQty, newUnitPrice, newDiscountPct, newVatPct, selectedCurrencyRate]);
+
+  const applyBarcodeOrProduct = (codeQuery: string) => {
+    const q = codeQuery.trim().toLowerCase();
+    if (!q) return;
+    const match = inventory.find(
+      (it) =>
+        it.sku.toLowerCase() === q ||
+        (it.barcode ?? '').toLowerCase() === q ||
+        it.name.toLowerCase().includes(q)
+    );
+    if (!match) return;
+    setNewProductName(match.name);
+    const tierPrice =
+      newPriceTier === 'vip'
+        ? match.salePriceVip
+        : newPriceTier === 'retail'
+        ? match.salePriceRetail
+        : newPriceTier === 'partner'
+        ? match.salePricePartner
+        : match.salePriceWholesale;
+    setNewUnitPrice(String(tierPrice ?? Math.round(match.fifoUnitCost * 1.25)));
+    setBarcodeInput('');
+  };
+
+  useHardwareBarcodeScanner(composerOpen, (code) => {
+    applyBarcodeOrProduct(code);
+  });
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (composerOpen) {
+        if (e.altKey && e.key.toLowerCase() === 'z') {
+          e.preventDefault();
+          setComposerZenMode((v) => !v);
+        }
+        return;
+      }
+      if (isEditableTarget(e.target)) return;
+      if (e.key === '/' && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.altKey && e.key.toLowerCase() === 'n' && permissions.canIssueInvoice) {
+        e.preventDefault();
+        setComposerOpen(true);
+      } else if (e.key === 'F9' && permissions.canIssueInvoice) {
+        const candidate =
+          filteredInvoices.find((i) => selectedIds.includes(i.id) && i.status !== 'تسویه شده') ??
+          filteredInvoices.find((i) => i.status !== 'تسویه شده');
+        if (candidate) {
+          e.preventDefault();
+          e.stopPropagation();
+          setMixedSettleTarget(candidate);
+          setMixCash(String(candidate.creditAmount));
+          setMixBank('0');
+          setMixCheque('0');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [composerOpen, permissions.canIssueInvoice, filteredInvoices, selectedIds]);
+
+  const submitInvoiceRecord = (asReserve: boolean) => {
+    if (!newPartyName.trim() || !newProductName.trim()) {
+      setFormError('نام طرف‌حساب و شرح کالا الزامی است.');
+      return;
+    }
+    const qty = Number(newQty);
+    const price = Number(newUnitPrice);
+    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) {
+      setFormError('مقدار و قیمت واحد باید بزرگتر از صفر باشند.');
+      return;
+    }
+
+    const prefix =
+      newType === 'proforma'
+        ? 'PRF-1404-'
+        : newType === 'sale_return' || newType === 'purchase_return'
+        ? 'RET-1404-'
+        : invoiceSettings.invoicePrefix;
+    const nextNumber = generateNextInvoiceNumber(prefix, invoiceSettings.nextInvoiceSeq + invoices.length);
+
+    const created: InvoiceRecord = {
+      id: `inv-${Date.now()}`,
+      invoiceNumber: nextNumber,
+      moadianTaxId: `A14040928${1000 + invoices.length}`,
+      moadianType: newMoadianType,
+      moadianPattern: newMoadianPattern,
+      priceTier: newPriceTier,
+      costCenter: newCostCenter,
+      brokerName: newBrokerName.trim() || undefined,
+      isReserved: asReserve,
+      invoiceType: newType,
+      partyName: newPartyName.trim(),
+      partyPhone: newPartyPhone.trim() || undefined,
+      partyEmail: newPartyEmail.trim() || undefined,
+      warehouse: newWarehouse,
+      date: newDate.trim() || getTodayShamsi(),
+      dueDate: newDueDate.trim() || '۱۴۰۴/۱۰/۲۸',
+      subtotal: composerTotals.subtotal,
+      discountAmount: composerTotals.discountAmount,
+      vatAmount: composerTotals.vatAmount,
+      amount: composerTotals.grandTotal,
+      paidAmount: 0,
+      creditAmount: composerTotals.grandTotal,
+      currencyCode: newCurrency,
+      exchangeRate: selectedCurrencyRate,
+      foreignAmount: composerTotals.foreignAmount,
+      daysOverdue: 0,
+      status: asReserve || newType === 'proforma' ? 'پیش‌نویس' : 'در انتظار تایید',
+      paymentTerms: newPaymentTerms,
+      items: [
+        {
+          id: `it-${Date.now()}`,
+          sku: `SKU-${Math.floor(1000 + Math.random() * 8999)}`,
+          productName: newProductName.trim(),
+          lotNumber: 'LOT-1404',
+          cartonCount: Math.max(1, Number(newCartons) || Math.round(qty / 20)),
+          bobbinCount: Math.max(0, Number(newBobbins) || 0),
+          quantity: qty,
+          unit: 'کیلوگرم',
+          unitPrice: price,
+          discountPct: Number(newDiscountPct) || 0,
+          vatPct: Number(newVatPct) || 0,
+          lineTotal: composerTotals.grandTotal,
+        },
+      ],
+    };
+
+    onAddInvoice(created);
+    setComposerOpen(false);
+    setFormError('');
+    setNewPartyName('');
+    setNewProductName('');
+  };
 
   const handleCreateInvoice = (e: React.FormEvent) => {
     e.preventDefault();
-    const amount = parseNumericInput(amountInput) || 50_000_000;
-    const prefix = docType === 'ar' ? 'INV' : 'BILL';
-    const num = Math.floor(4415 + invoices.length * 3);
-    onAddInvoice({
-      counterparty: counterparty.trim() || 'شرکت بازرگانی اطلس',
-      docNumber: `${prefix}-${num}`,
-      dueDate: '۱۴۰۴/۱۰/۱۸',
-      amount,
-      type: docType,
-      status: docType === 'ar' ? 'current' : 'pending',
-      statusLabel: docType === 'ar' ? 'وصول جاری' : 'در انتظار پرداخت',
-    });
-    setCounterparty('');
-    setNewModalOpen(false);
+    submitInvoiceRecord(false);
   };
 
   return (
-    <>
-      <div className="flex flex-col gap-gutter-md flex-1">
-        {/* Mobile AR/AP Summary Card */}
-        <article className="lg:hidden bento-reveal bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md shadow-sm flex flex-col gap-gutter-sm glass-bento">
-          <h1 className="font-title text-title-md text-on-surface">حساب‌های دریافتنی و پرداختنی</h1>
-          <div className="grid grid-cols-2 gap-gutter-md">
-            <div className="flex flex-col gap-1">
-              <span className="font-label text-label-sm text-on-surface">دریافتنی (AR)</span>
-              <span className="font-headline text-headline-lg text-positive-text tabular-nums" dir="ltr">
-                {formatMillionsLtr(arTotal)}
-              </span>
-              <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-                <div className="progress-fill h-full w-4/5 rounded-full bg-success" />
-              </div>
-            </div>
-            <div className="flex flex-col gap-1">
-              <span className="font-label text-label-sm text-on-surface">پرداختنی (AP)</span>
-              <span className="font-headline text-headline-lg text-primary tabular-nums" dir="ltr">
-                {formatMillionsLtr(apTotal)}
-              </span>
-              <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-                <div className="progress-fill h-full w-3/5 rounded-full bg-primary" />
-              </div>
-            </div>
+    <div className="flex flex-col gap-3.5">
+      {/* Header + AR Aging Summary */}
+      <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="font-title text-[16px] font-bold text-light-on-surface dark:text-dark-on-surface">
+              مدیریت فاکتورها، پیش‌فاکتورها و تعهدات طرف‌حساب
+            </h1>
+            <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              نمایش {toPersianDigits(filteredInvoices.length)} فاکتور از {toPersianDigits(invoices.length)} · مانده اعتباری باز:{' '}
+              <span className="font-bold sensitive-money">{formatMoney(totalOpenAmount, currencyUnit)}</span>
+            </p>
           </div>
-        </article>
 
-        {/* Mobile Aging Breakdown */}
-        <article className="lg:hidden bento-reveal bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md shadow-sm flex flex-col gap-gutter-sm glass-bento">
-          <div className="flex items-center justify-between">
-            <h2 className="font-title text-title-md text-on-surface">تحلیل سنی مطالبات</h2>
-            <span className="font-label text-label-sm text-tertiary tabular-nums">
-              خالص: +{toPersianDigits((netPosition / 1_000_000).toFixed(1))}M
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <TableColumnCustomizer
+              columns={[
+                { key: 'date', label: 'تاریخ / سررسید' },
+                { key: 'creditAmount', label: 'مانده باز' },
+                { key: 'status', label: 'وضعیت' },
+              ]}
+              visibleMap={colPrefs}
+              onToggleColumn={toggleCol}
+              onResetDefaults={() => {
+                const def = { date: true, creditAmount: true, status: true };
+                setColPrefs(def);
+                const all = loadStored<ColumnPreferenceMap>(STORAGE_KEYS.columnPrefs, {});
+                saveStored(STORAGE_KEYS.columnPrefs, { ...all, invoices: def });
+              }}
+            />
+            <select
+              aria-label="تغییر حالت ۱/۲/۳ واحدی فاکتور"
+              value={invoiceSettings.unitDisplayMode}
+              onChange={(e) => onChangeUnitDisplayMode(e.target.value as InvoiceUnitMode)}
+              className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium"
+            >
+              <option value="1_unit">حالت ۱ واحدی (وزن)</option>
+              <option value="2_units">حالت ۲ واحدی (وزن + کارتن)</option>
+              <option value="3_units">حالت ۳ واحدی (وزن + کارتن + بوبین)</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => setConsolidatedOpen(true)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium hover:border-light-primary cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[15px]">summarize</span>
+              صورتحساب تجمیعی
+            </button>
+            <button
+              type="button"
+              onClick={() => setCompareModalOpen(true)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium hover:border-light-primary cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[15px]">compare</span>
+              مقایسه ۲ فاکتور
+            </button>
+            <button
+              type="button"
+              onClick={onOpenInvoiceSettings}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium hover:border-light-primary cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                tune
+              </span>
+              تنظیمات قالب و شماره‌گذاری فاکتور
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                downloadCsvFile(
+                  'billion-hesab-invoices.csv',
+                  ['شماره فاکتور', 'نوع', 'طرف‌حساب', 'تاریخ', 'سررسید', 'ارز', 'مبلغ کل', 'مانده باز', 'وضعیت'],
+                  filteredInvoices.map((inv) => [
+                    inv.invoiceNumber,
+                    INVOICE_TYPE_LABELS[inv.invoiceType],
+                    inv.partyName,
+                    inv.date,
+                    inv.dueDate,
+                    inv.currencyCode,
+                    inv.amount,
+                    inv.creditAmount,
+                    inv.status,
+                  ])
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                download
+              </span>
+              CSV
+            </button>
+            <button
+              type="button"
+              disabled={!permissions.canIssueInvoice}
+              onClick={() => setComposerOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold hover:opacity-95 disabled:opacity-50 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                add
+              </span>
+              صدور فاکتور جدید
+            </button>
           </div>
-          <div className="grid grid-cols-4 gap-gutter-xs items-end h-14">
-            {[
-              { label: '۰-۳۰', h: 'h-9', color: 'bg-success/85', detail: '۰-۳۰ روز: ۶۴٪ وصول جاری' },
-              { label: '۳۱-۶۰', h: 'h-6', color: 'bg-tertiary/85', detail: '۳۱-۶۰ روز: ۲۱٪ در جریان' },
-              { label: '۶۱-۹۰', h: 'h-4', color: 'bg-warning/85', detail: '۶۱-۹۰ روز: ۱۰٪ پیگیری' },
-              { label: '+۹۰', h: 'h-2', color: 'bg-primary/85', detail: 'بیش از ۹۰ روز: ۵٪ معوق' },
-            ].map((bar) => (
+        </div>
+
+        {/* Interactive AR Aging Breakdown Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+          {agingBreakdown.map((b) => {
+            const active = agingBucket === b.key;
+            return (
               <button
-                key={bar.label}
+                key={b.key}
                 type="button"
-                onClick={() => setActiveAging(bar.detail)}
-                className="flex flex-col items-center gap-0.5 h-full justify-end cursor-pointer"
+                onClick={() => setAgingBucket(active ? 'all' : b.key)}
+                className={`text-right rounded-xl p-2.5 border transition-all cursor-pointer ${
+                  active
+                    ? 'bg-light-primary/10 dark:bg-dark-primary-container/25 border-light-primary'
+                    : 'bg-light-surface-container-low/55 dark:bg-dark-surface-container-low/65 border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/40'
+                }`}
               >
-                <span className={`bar-col w-full ${bar.h} rounded-sm ${bar.color}`} />
-                <span className="font-label text-label-sm text-on-surface">{bar.label}</span>
+                <div className="flex items-center justify-between text-[11px] mb-1">
+                  <span className="font-semibold">{b.label}</span>
+                  <span className="font-bold tabular-nums">{toPersianDigits(b.count)} سند</span>
+                </div>
+                <div className="text-[12px] font-bold tabular-nums sensitive-money">
+                  {formatMoney(b.amount, currencyUnit)}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Invoice Type Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+          {INVOICE_TYPES.map((tp) => {
+            const active = filterType === tp;
+            return (
+              <button
+                key={tp}
+                type="button"
+                onClick={() => setFilterType(tp)}
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-light-primary dark:bg-dark-primary-container text-white'
+                    : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                }`}
+              >
+                {tp === 'all' ? 'همه فاکتورها' : INVOICE_TYPE_LABELS[tp]}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Search, Scope, Status, Date Range, Sort & Saved Presets */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
+          <div className="md:col-span-4 flex gap-1.5">
+            <select
+              aria-label="دامنه جستجو"
+              value={searchScope}
+              onChange={(e) => setSearchScope(e.target.value as 'all' | 'partyName' | 'invoiceNumber')}
+              className="px-2 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold shrink-0"
+            >
+              <option value="all">همه فیلدها</option>
+              <option value="partyName">طرف‌حساب</option>
+              <option value="invoiceNumber">شماره فاکتور</option>
+            </select>
+            <div className="relative flex-1">
+              <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant absolute top-2 start-2.5" aria-hidden="true">
+                search
+              </span>
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={tableQuickFilter}
+                onChange={(e) => setTableQuickFilter(e.target.value)}
+                aria-label="جستجو در فاکتورها"
+                placeholder="جستجو (کلید /) شماره فاکتور، مشتری، کد کالا..."
+                className="w-full ps-8 pe-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px]"
+              />
+            </div>
+          </div>
+
+          <div className="md:col-span-2">
+            <select
+              aria-label="وضعیت فاکتور"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px]"
+            >
+              {INVOICE_STATUS_OPTIONS.map((st) => (
+                <option key={st} value={st}>
+                  {st === 'همه' ? 'همه وضعیت‌ها' : st}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:col-span-2">
+            <input
+              type="text"
+              dir="ltr"
+              aria-label="از تاریخ شمسی"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              placeholder="از تاریخ: 1404/06/01"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono text-[11px]"
+            />
+          </div>
+
+          <div className="md:col-span-2">
+            <input
+              type="text"
+              dir="ltr"
+              aria-label="تا تاریخ شمسی"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              placeholder="تا تاریخ: 1404/09/30"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-mono text-[11px]"
+            />
+          </div>
+
+          <div className="md:col-span-2">
+            <select
+              aria-label="مرتب‌سازی فاکتورها"
+              value={`${sortField ?? 'date'}:${sortDir}`}
+              onChange={(e) => {
+                const [f, d] = e.target.value.split(':') as [InvoiceSortField, 'asc' | 'desc'];
+                setSortField(f);
+                setSortDir(d);
+              }}
+              className="w-full px-2 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px]"
+            >
+              <option value="date:desc">جدیدترین تاریخ</option>
+              <option value="date:asc">قدیمی‌ترین تاریخ</option>
+              <option value="grandTotal:desc">بیشترین مبلغ کل</option>
+              <option value="creditAmount:desc">بیشترین مانده باز</option>
+              <option value="partyName:asc">نام طرف‌حساب (الف-ی)</option>
+              <option value="invoiceNumber:asc">شماره فاکتور</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Scope Toggles + Saved Filter Presets + Reset */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setOnlyNeedsAction((v) => !v)}
+              className={`px-2.5 py-1 rounded-full border cursor-pointer font-semibold ${
+                onlyNeedsAction
+                  ? 'bg-light-error-container text-light-on-error-container border-light-primary'
+                  : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant'
+              }`}
+            >
+              نیازمند اقدام / معوق
+            </button>
+            <button
+              type="button"
+              onClick={() => setOnlyCreditOpen((v) => !v)}
+              className={`px-2.5 py-1 rounded-full border cursor-pointer font-semibold ${
+                onlyCreditOpen
+                  ? 'bg-warning-container text-on-warning-container border-warning'
+                  : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant'
+              }`}
+            >
+              اعتباری / سررسید باز
+            </button>
+            <button
+              type="button"
+              onClick={() => setOnlyFx((v) => !v)}
+              className={`px-2.5 py-1 rounded-full border cursor-pointer font-semibold ${
+                onlyFx
+                  ? 'bg-light-tertiary-container text-light-on-tertiary-container border-light-tertiary'
+                  : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant'
+              }`}
+            >
+              فاکتورهای ارزی (FX)
+            </button>
+            <button
+              type="button"
+              onClick={() => setOnlyReserved((v) => !v)}
+              className={`px-2.5 py-1 rounded-full border cursor-pointer font-semibold ${
+                onlyReserved
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant'
+              }`}
+            >
+              صف رزرو موقت
+            </button>
+
+            <span className="text-light-outline mx-1">|</span>
+            {savedPresets.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => applySavedPreset(preset)}
+                className="px-2.5 py-1 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary cursor-pointer"
+              >
+                ★ {preset.label}
               </button>
             ))}
-          </div>
-        </article>
-
-        {/* Desktop Top Summary Cards */}
-        <section className="hidden lg:grid grid-cols-3 gap-gutter-md items-stretch">
-          <article className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-sm glass-bento">
-            <div className="flex items-center justify-between">
-              <span className="font-label text-label-sm text-on-surface">
-                حساب‌های دریافتنی (بدهکاران · ۱۰۴۰۱)
-              </span>
-              <span className="material-symbols-outlined text-title-md text-positive-text" aria-hidden="true">
-                south_west
-              </span>
-            </div>
-            <div className="flex items-baseline gap-gutter-xs">
-              <span className="font-headline text-headline-lg text-positive-text tabular-nums">
-                {formatRial(arTotal)}
-              </span>
-              <span className="font-label text-label-sm text-on-surface">ریال</span>
-            </div>
-            <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-              <div className="h-full w-4/5 rounded-full bg-success progress-fill" />
-            </div>
-          </article>
-
-          <article className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-sm glass-bento">
-            <div className="flex items-center justify-between">
-              <span className="font-label text-label-sm text-on-surface">
-                حساب‌های پرداختنی (بستانکاران · ۳۰۱۰۱)
-              </span>
-              <span className="material-symbols-outlined text-title-md text-primary" aria-hidden="true">
-                north_east
-              </span>
-            </div>
-            <div className="flex items-baseline gap-gutter-xs">
-              <span className="font-headline text-headline-lg text-primary tabular-nums">
-                {formatRial(apTotal)}
-              </span>
-              <span className="font-label text-label-sm text-on-surface">ریال</span>
-            </div>
-            <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-              <div className="h-full w-3/5 rounded-full bg-primary progress-fill" />
-            </div>
-          </article>
-
-          <article className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-sm glass-bento">
-            <div className="flex items-center justify-between">
-              <span className="font-label text-label-sm text-on-surface" title={activeAging}>
-                تحلیل سنی مطالبات (Aging)
-              </span>
-              <span className="font-label text-label-sm text-tertiary tabular-nums" title={activeAging}>
-                خالص: +{toPersianDigits((netPosition / 1_000_000).toFixed(1))}M
-              </span>
-            </div>
-            <div className="grid grid-cols-4 gap-gutter-xs items-end h-12">
-              {[
-                { label: '۰-۳۰', h: 'h-9', color: 'bg-success/85', detail: '۰-۳۰ روز: ۶۴٪ وصول جاری' },
-                { label: '۳۱-۶۰', h: 'h-6', color: 'bg-tertiary/85', detail: '۳۱-۶۰ روز: ۲۱٪ در جریان' },
-                { label: '۶۱-۹۰', h: 'h-4', color: 'bg-warning/85', detail: '۶۱-۹۰ روز: ۱۰٪ پیگیری' },
-                { label: '+۹۰', h: 'h-2', color: 'bg-primary/85', detail: 'بیش از ۹۰ روز: ۵٪ معوق' },
-              ].map((bar) => (
+            {showPresetCreator ? (
+              <div className="inline-flex items-center gap-1">
+                <input
+                  type="text"
+                  value={newPresetLabel}
+                  onChange={(e) => setNewPresetLabel(e.target.value)}
+                  placeholder="نام پیش‌تنظیم..."
+                  className="px-2 py-0.5 rounded border border-light-outline-variant bg-white dark:bg-dark-surface-container text-[11px]"
+                />
                 <button
-                  key={bar.label}
                   type="button"
-                  title={bar.detail}
-                  onClick={() => setActiveAging(bar.detail)}
-                  onMouseEnter={() => setActiveAging(bar.detail)}
-                  className="flex flex-col items-center gap-0.5 h-full justify-end cursor-pointer"
+                  onClick={handleSaveCurrentPreset}
+                  className="px-2 py-0.5 rounded bg-light-primary text-white font-semibold cursor-pointer"
                 >
-                  <span className={`w-full ${bar.h} rounded-sm ${bar.color} bar-col`} />
-                  <span className="font-label text-label-sm text-on-surface">{bar.label}</span>
+                  ذخیره
                 </button>
-              ))}
-            </div>
-            <span className="font-label text-label-sm text-on-surface-variant truncate">{activeAging}</span>
-          </article>
-        </section>
-
-        {/* Main 12-Col Bento Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md flex-1 items-stretch">
-          {/* Invoices & Counterparties Table (8 cols) */}
-          <section className="lg:col-span-8 flex flex-col">
-            <article className="flex-1 bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-sm lg:gap-gutter-md glass-bento">
-              <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
-                <h2 className="hidden lg:block font-title text-title-md text-on-surface">
-                  مدیریت فاکتورها و تعهدات طرف‌حساب
-                </h2>
-                <h2 className="lg:hidden font-title text-title-md text-on-surface">
-                  فاکتورها و سررسیدها
-                </h2>
-                <div className="flex items-center gap-gutter-xs flex-wrap">
-                  {[
-                    { id: 'all', desktopLabel: 'همه', mobileLabel: 'همه' },
-                    { id: 'ar', desktopLabel: 'دریافتنی (AR)', mobileLabel: 'دریافتنی' },
-                    { id: 'ap', desktopLabel: 'پرداختنی (AP)', mobileLabel: 'پرداختنی' },
-                  ].map((tab) => {
-                    const active = filter === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => triggerLoad(() => setFilter(tab.id as typeof filter))}
-                        className={`px-gutter-sm lg:px-gutter-md py-1 rounded-full cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-primary text-on-primary shadow-sm'
-                            : 'bg-surface-container-low text-on-surface hover:bg-surface-container'
-                        }`}
-                      >
-                        <span className="hidden lg:inline font-label text-label-sm">{tab.desktopLabel}</span>
-                        <span className="lg:hidden font-label text-label-sm">{tab.mobileLabel}</span>
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    disabled={!canReconcileBank}
-                    onClick={onOpenBankReconcile}
-                    title={canReconcileBank ? 'تطبیق خودکار صورتحساب بانکی' : 'نیازمند دسترسی حسابدار یا مدیر مالی'}
-                    className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full bg-surface-container-low border border-outline-variant text-on-surface hover:bg-surface-container cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
-                  >
-                    <span className="material-symbols-outlined text-title-sm text-positive-text" aria-hidden="true">
-                      account_balance
-                    </span>
-                    <span className="font-label text-label-sm">تطبیق بانکی (CSV)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setNewModalOpen(true)}
-                    className="hidden lg:inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full bg-surface-container-low border border-outline-variant text-on-surface hover:bg-surface-container cursor-pointer transition-colors"
-                  >
-                    <span className="material-symbols-outlined text-title-sm text-primary" aria-hidden="true">
-                      add
-                    </span>
-                    <span className="font-label text-label-sm">ثبت فاکتور</span>
-                  </button>
-                </div>
-              </header>
-
-              {/* Desktop Table */}
-              <div className="hidden lg:block bg-surface-container-lowest/95 rounded-md border border-outline-variant overflow-x-auto">
-                <table className="w-full text-right border-collapse">
-                  <thead>
-                    <tr className="border-b border-outline-variant bg-surface-container-low">
-                      <th scope="col" className="px-gutter-md py-gutter-sm">
-                        <span className="font-label text-label-sm text-on-surface-variant">طرف‌حساب</span>
-                      </th>
-                      <th scope="col" className="px-gutter-md py-gutter-sm">
-                        <span className="font-label text-label-sm text-on-surface-variant">شماره فاکتور</span>
-                      </th>
-                      <th scope="col" className="px-gutter-md py-gutter-sm">
-                        <span className="font-label text-label-sm text-on-surface-variant">سررسید</span>
-                      </th>
-                      <th scope="col" className="px-gutter-md py-gutter-sm text-end">
-                        <span className="font-label text-label-sm text-on-surface-variant">مبلغ (ریال)</span>
-                      </th>
-                      <th scope="col" className="px-gutter-md py-gutter-sm text-end">
-                        <span className="font-label text-label-sm text-on-surface-variant">وضعیت</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-outline-variant">
-                    {visibleInvoices.map((inv) => (
-                      <tr
-                        key={inv.id}
-                        onClick={() => setSelectedInvoice(inv)}
-                        className="hover:bg-surface-container-low cursor-pointer transition-colors"
-                      >
-                        <td className="px-gutter-md py-gutter-sm">
-                          <span className="font-body text-body-sm text-on-surface">
-                            {inv.counterparty}
-                          </span>
-                        </td>
-                        <td className="px-gutter-md py-gutter-sm">
-                          <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
-                            {inv.docNumber}
-                          </span>
-                        </td>
-                        <td className="px-gutter-md py-gutter-sm">
-                          <span className="font-body text-body-sm text-on-surface tabular-nums">
-                            {inv.dueDate}
-                          </span>
-                        </td>
-                        <td className="px-gutter-md py-gutter-sm text-end">
-                          <span
-                            className={`font-body text-body-sm tabular-nums ${
-                              inv.type === 'ar' ? 'text-positive-text' : 'text-primary'
-                            }`}
-                          >
-                            {formatRial(inv.amount)}
-                          </span>
-                        </td>
-                        <td className="px-gutter-md py-gutter-sm text-end">
-                          <span
-                            className={`inline-flex px-gutter-sm py-0.5 rounded-sm ${
-                              inv.status === 'current' || inv.status === 'settled'
-                                ? 'bg-success-container text-on-success-container'
-                                : inv.status === 'due_soon'
-                                ? 'bg-error-container text-on-error-container'
-                                : 'bg-warning-container text-on-warning-container'
-                            }`}
-                          >
-                            <span className="font-label text-label-sm">{inv.statusLabel}</span>
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
               </div>
-
-              {/* Mobile Counterparty Cards */}
-              <div className="lg:hidden flex flex-col gap-gutter-xs">
-                {visibleInvoices.map((inv, idx) => (
-                  <button
-                    key={inv.id}
-                    type="button"
-                    onClick={() => setSelectedInvoice(inv)}
-                    className={`${
-                      idx >= 2 && filter === 'all' ? 'hidden' : 'flex'
-                    } cursor-pointer rounded-md bg-surface-container-lowest/90 border border-outline-variant p-gutter-sm items-center justify-between glass-bento-inner text-right`}
-                  >
-                    <div className="flex flex-col">
-                      <span className="font-title text-title-sm text-on-surface">{inv.counterparty}</span>
-                      <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
-                        {inv.docNumber} · {inv.dueDate}
-                      </span>
-                    </div>
-                    <div className="flex flex-col items-end gap-0.5">
-                      <span
-                        className={`font-title text-title-sm tabular-nums ${
-                          inv.type === 'ar' ? 'text-positive-text' : 'text-primary'
-                        }`}
-                        dir="ltr"
-                      >
-                        {inv.type === 'ar' ? '+' : '-'}
-                        {formatMillionsLtr(inv.amount)}
-                      </span>
-                      <span
-                        className={`inline-flex px-gutter-sm py-0.5 rounded-sm ${
-                          inv.status === 'current' || inv.status === 'settled'
-                            ? 'bg-success-container text-on-success-container'
-                            : inv.status === 'due_soon'
-                            ? 'bg-error-container text-on-error-container'
-                            : 'bg-warning-container text-on-warning-container'
-                        }`}
-                      >
-                        <span className="font-label text-label-sm">{inv.statusLabel}</span>
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </article>
-          </section>
-
-          {/* Check & Due Schedule Sidebar (4 cols desktop) */}
-          <section className="hidden lg:flex lg:col-span-4 flex-col gap-gutter-md">
-            <article className="flex-1 bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md glass-bento">
-              <header className="flex items-center justify-between gap-2">
-                <h2 className="font-title text-title-md text-on-surface">سررسید چک‌ها و صیاد</h2>
-                <div className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-surface-container-low border border-outline-variant">
-                  <button
-                    type="button"
-                    onClick={() => setCheckViewMode('list')}
-                    className={`px-2 py-0.5 rounded-full font-label text-label-sm cursor-pointer transition-colors ${
-                      checkViewMode === 'list' ? 'bg-primary text-on-primary' : 'text-on-surface-variant'
-                    }`}
-                  >
-                    لیست
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCheckViewMode('calendar')}
-                    className={`px-2 py-0.5 rounded-full font-label text-label-sm cursor-pointer transition-colors ${
-                      checkViewMode === 'calendar' ? 'bg-primary text-on-primary' : 'text-on-surface-variant'
-                    }`}
-                  >
-                    تقویم صیاد
-                  </button>
-                </div>
-              </header>
-
-              {checkViewMode === 'list' ? (
-                <div className="flex flex-col gap-gutter-sm">
-                  {checks.map((chk) => (
-                    <button
-                      key={chk.id}
-                      type="button"
-                      onClick={() => onToggleCheck(chk.id)}
-                      className={`rounded-md bg-surface-container-lowest/85 border border-outline-variant p-gutter-md flex items-center justify-between glass-bento-inner text-right cursor-pointer hover:border-primary/40 transition-colors ${
-                        chk.settled ? 'opacity-65' : ''
-                      }`}
-                    >
-                      <div className="flex flex-col gap-0.5">
-                        <span className="font-title text-title-sm text-on-surface">
-                          {chk.title} {chk.settled ? '· پاس شد' : ''}
-                        </span>
-                        <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
-                          {chk.ref}
-                        </span>
-                      </div>
-                      <span
-                        className={`font-title text-title-sm tabular-nums ${
-                          chk.settled
-                            ? 'text-positive-text line-through'
-                            : chk.tone === 'primary'
-                            ? 'text-primary'
-                            : chk.tone === 'success'
-                            ? 'text-positive-text'
-                            : 'text-on-surface'
-                        }`}
-                        dir="ltr"
-                      >
-                        {chk.amountLabel}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="flex flex-col gap-gutter-sm">
-                  {checks.map((chk) => (
-                    <div
-                      key={`${chk.id}-cal`}
-                      className="rounded-md bg-surface-container-lowest/85 border border-outline-variant p-gutter-sm flex flex-col gap-1.5 glass-bento-inner"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-container text-on-surface font-mono text-mono-sm">
-                          <span className="material-symbols-outlined text-label-md text-primary" aria-hidden="true">
-                            calendar_month
-                          </span>
-                          {chk.dueDateJalali ?? '۱۴۰۴/۱۰/۰۵'}
-                        </span>
-                        <span
-                          className={`inline-flex px-1.5 py-0.5 rounded-sm font-label text-label-sm ${
-                            chk.settled
-                              ? 'bg-success-container text-on-success-container'
-                              : chk.sayadStatus === 'registered'
-                              ? 'bg-tertiary-container text-on-tertiary-container'
-                              : 'bg-warning-container text-on-warning-container'
-                          }`}
-                        >
-                          {chk.settled
-                            ? 'پاس شده'
-                            : chk.sayadStatus === 'registered'
-                            ? 'ثبت‌شده در صیاد'
-                            : 'در انتظار تایید صیاد'}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="font-title text-title-sm text-on-surface">{chk.title}</span>
-                        <button
-                          type="button"
-                          onClick={() => onToggleCheck(chk.id)}
-                          className="font-title text-title-sm text-primary tabular-nums cursor-pointer hover:underline"
-                          dir="ltr"
-                        >
-                          {chk.amountLabel}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </article>
-          </section>
-        </div>
-      </div>
-
-      {/* Invoice Detail / Settle Sheet / Modal */}
-      {selectedInvoice && (
-        <div
-          className="fixed inset-0 z-50 flex flex-col justify-end lg:items-center lg:justify-center px-0 lg:px-gutter-md"
-          role="dialog"
-          aria-modal="true"
-          aria-label="جزئیات فاکتور"
-        >
-          <div
-            className="absolute inset-0 bg-black/40 backdrop-blur-xs"
-            onClick={() => setSelectedInvoice(null)}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-full lg:max-w-md rounded-t-lg lg:rounded-lg bg-surface-container-lowest border border-outline-variant p-gutter-md lg:p-gutter-lg flex flex-col gap-gutter-sm shadow-xl">
-            <div className="lg:hidden w-10 h-1 rounded-full bg-outline-variant mx-auto" />
-            <div className="flex items-center justify-between">
-              <h3 className="font-title text-title-md text-on-surface">
-                {selectedInvoice.counterparty}
-              </h3>
+            ) : (
               <button
                 type="button"
-                onClick={() => setSelectedInvoice(null)}
-                aria-label="بستن پنل"
-                className="w-7 h-7 rounded-full bg-surface-container-low text-on-surface flex items-center justify-center cursor-pointer"
+                onClick={() => setShowPresetCreator(true)}
+                className="px-2 py-1 rounded-full text-light-tertiary dark:text-dark-tertiary hover:underline cursor-pointer"
               >
-                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-                  close
-                </span>
+                + ذخیره فیلتر فعلی
               </button>
-            </div>
-            <p className="font-body text-body-sm text-on-surface-variant">
-              شناسه و سررسید: <span dir="ltr">{selectedInvoice.docNumber} · {selectedInvoice.dueDate}</span>
-            </p>
-            <div className="rounded-md bg-surface-container-low border border-outline-variant p-gutter-sm flex items-center justify-between">
-              <span className="font-body text-body-sm text-on-surface">مبلغ قابل تسویه</span>
-              <span className="font-title text-title-sm text-on-surface tabular-nums">
-                {formatRial(selectedInvoice.amount)} ریال
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-gutter-xs pt-gutter-xs">
+            )}
+          </div>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetAllTableFilters}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-error-container text-light-on-error-container font-semibold cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[14px]">filter_alt_off</span>
+              پاک کردن فیلترها
+            </button>
+          )}
+        </div>
+
+        {/* Multi-select Bulk Actions */}
+        {selectedIds.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-light-primary/10 dark:bg-dark-primary-container/25 border border-light-primary/30 px-3 py-2 text-[12px]">
+            <span className="font-bold">
+              {toPersianDigits(selectedIds.length)} فاکتور انتخاب شده است
+            </span>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
-                  const inv = selectedInvoice;
-                  setSelectedInvoice(null);
-                  onPrintInvoice(inv);
+                  onBulkUpdateStatus(selectedIds, 'ارسال شده');
+                  setSelectedIds([]);
                 }}
-                className="inline-flex items-center gap-1 px-gutter-md py-1.5 rounded-md bg-surface-container-low border border-outline-variant text-on-surface cursor-pointer"
+                className="px-2.5 py-1 rounded-lg bg-light-tertiary text-white text-[11px] font-semibold cursor-pointer"
               >
-                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-                  print
-                </span>
-                <span className="font-label text-label-sm">چاپ فاکتور رسمی</span>
+                ارسال گروهی به سامانه مودیان
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onBulkUpdateStatus(selectedIds, 'تسویه شده');
+                  setSelectedIds([]);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-success text-white text-[11px] font-semibold cursor-pointer"
+              >
+                ثبت تسویه گروهی
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                className="px-2 py-1 text-[11px] underline cursor-pointer"
+              >
+                لغو انتخاب
+              </button>
+            </div>
+          </div>
+        )}
+      </article>
 
-              {selectedInvoice.status !== 'settled' ? (
+      {/* Invoices Table + Optional Side Inspector */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
+        <article
+          className={`${
+            inspectedInvoice ? 'xl:col-span-8' : 'xl:col-span-12'
+          } bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento overflow-x-auto`}
+        >
+          {filteredInvoices.length === 0 ? (
+            <div className="py-10 text-center flex flex-col items-center gap-2">
+              <span className="material-symbols-outlined text-[32px] text-light-on-surface-variant">
+                receipt_long
+              </span>
+              <p className="text-[13px] font-semibold">فاکتوری با این فیلترها یافت نشد.</p>
+              <button
+                type="button"
+                onClick={resetAllTableFilters}
+                className="px-3 py-1.5 rounded-lg bg-light-primary text-white text-[12px] font-semibold cursor-pointer"
+              >
+                پاک کردن فیلترها
+              </button>
+            </div>
+          ) : (
+            <table className="w-full text-right border-collapse text-[12px]">
+              <thead>
+                <tr className="border-b border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  <th className="py-2 px-2">
+                    <input
+                      type="checkbox"
+                      aria-label="انتخاب همه فاکتورها"
+                      checked={selectedIds.length === filteredInvoices.length && filteredInvoices.length > 0}
+                      onChange={toggleSelectAll}
+                    />
+                  </th>
+                  <th className="py-2 px-2">
+                    <button type="button" onClick={() => toggleSortField('invoiceNumber')} className="hover:text-light-primary cursor-pointer font-bold">
+                      شماره / نوع
+                    </button>
+                  </th>
+                  <th className="py-2 px-2">
+                    <button type="button" onClick={() => toggleSortField('partyName')} className="hover:text-light-primary cursor-pointer font-bold">
+                      طرف‌حساب
+                    </button>
+                  </th>
+                  {colPrefs.date !== false && (
+                    <th className="py-2 px-2">
+                      <button type="button" onClick={() => toggleSortField('date')} className="hover:text-light-primary cursor-pointer font-bold">
+                        تاریخ / سررسید
+                      </button>
+                    </th>
+                  )}
+                  <th className="py-2 px-2 text-end">
+                    <button type="button" onClick={() => toggleSortField('grandTotal')} className="hover:text-light-primary cursor-pointer font-bold">
+                      مبلغ کل
+                    </button>
+                  </th>
+                  {colPrefs.creditAmount !== false && (
+                    <th className="py-2 px-2 text-end">
+                      <button type="button" onClick={() => toggleSortField('creditAmount')} className="hover:text-light-primary cursor-pointer font-bold">
+                        مانده باز
+                      </button>
+                    </th>
+                  )}
+                  {colPrefs.status !== false && <th className="py-2 px-2 text-center">وضعیت</th>}
+                  <th className="py-2 px-2 text-end">چاپ · PDF · ارسال</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                {filteredInvoices.map((inv) => (
+                  <tr
+                    key={inv.id}
+                    className={`hover:bg-light-surface-container-low/65 dark:hover:bg-dark-surface-container/55 ${
+                      inspectedInvoice?.id === inv.id ? 'bg-light-primary/5 dark:bg-dark-primary-container/15' : ''
+                    }`}
+                  >
+                    <td className="py-2.5 px-2">
+                      <input
+                        type="checkbox"
+                        aria-label={`انتخاب فاکتور ${inv.invoiceNumber}`}
+                        checked={selectedIds.includes(inv.id)}
+                        onChange={() => toggleSelectOne(inv.id)}
+                      />
+                    </td>
+                    <td className="py-2.5 px-2">
+                      <button
+                        type="button"
+                        onClick={() => setInspectedInvoice(inv)}
+                        className="text-right cursor-pointer group"
+                      >
+                        <div className="font-mono font-bold text-light-tertiary dark:text-dark-tertiary group-hover:underline" dir="ltr">
+                          {inv.invoiceNumber}
+                        </div>
+                        <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          {INVOICE_TYPE_LABELS[inv.invoiceType]}
+                        </div>
+                      </button>
+                    </td>
+                    <td className="py-2.5 px-2">
+                      <div className="font-semibold">{inv.partyName}</div>
+                      <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        {inv.warehouse}
+                      </div>
+                    </td>
+                    {colPrefs.date !== false && (
+                      <td className="py-2.5 px-2 tabular-nums">
+                        <div>{inv.date}</div>
+                        <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          سررسید: {inv.dueDate}
+                        </div>
+                      </td>
+                    )}
+                    <td className="py-2.5 px-2 text-end tabular-nums sensitive-money">
+                      <div className="font-bold">{formatMoney(inv.amount, currencyUnit)}</div>
+                      {inv.currencyCode !== 'IRR' && (
+                        <div className="text-[10.5px] font-mono text-light-tertiary dark:text-dark-tertiary" dir="ltr">
+                          {inv.foreignAmount} {inv.currencyCode}
+                        </div>
+                      )}
+                    </td>
+                    {colPrefs.creditAmount !== false && (
+                      <td className="py-2.5 px-2 text-end tabular-nums sensitive-money">
+                        {inv.creditAmount > 0 ? formatMoney(inv.creditAmount, currencyUnit) : 'تسویه'}
+                      </td>
+                    )}
+                    {colPrefs.status !== false && (
+                      <td className="py-2.5 px-2 text-center">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                            inv.status === 'تسویه شده' || inv.status === 'تایید شده'
+                              ? 'bg-success-container text-on-success-container'
+                              : inv.status === 'نیازمند اقدام' || inv.status === 'ابطال‌شده'
+                              ? 'bg-light-error-container text-light-on-error-container'
+                              : 'bg-warning-container text-on-warning-container'
+                          }`}
+                        >
+                          {inv.status}
+                        </span>
+                      </td>
+                    )}
+                    <td className="py-2.5 px-2 text-end">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onTogglePin(inv.id)}
+                          title="سنجاق به بالای فهرست"
+                          aria-label={`سنجاق فاکتور ${inv.invoiceNumber}`}
+                          className={`p-1.5 rounded-lg border cursor-pointer ${
+                            pinnedIds.includes(inv.id)
+                              ? 'bg-amber-500/20 border-amber-500 text-amber-700 dark:text-amber-300'
+                              : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[15px]">push_pin</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onPrintInvoice(inv)}
+                          title="پیش‌نمایش چاپ و دانلود PDF"
+                          aria-label={`چاپ و PDF فاکتور ${inv.invoiceNumber}`}
+                          className="p-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">print</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSendToCustomer(inv)}
+                          title="ارسال به مشتری (واتساپ، تلگرام، بله، روبیکا، ایمیل، لینک)"
+                          aria-label={`ارسال به مشتری ${inv.invoiceNumber}`}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600 hover:text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[14px]">send</span>
+                          <span>ارسال</span>
+                        </button>
+                        {inv.invoiceType === 'proforma' && permissions.canIssueInvoice && (
+                          <button
+                            type="button"
+                            onClick={() => onConvertProformaToSale(inv)}
+                            className="px-2 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            تبدیل به فروش
+                          </button>
+                        )}
+                        {inv.status !== 'تسویه شده' && permissions.canIssueInvoice && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMixedSettleTarget(inv);
+                              setMixCash(String(inv.creditAmount));
+                              setMixBank('0');
+                              setMixCheque('0');
+                            }}
+                            title="تسویه ترکیبی نقد، بانک/POS و چک (F9)"
+                            className="px-2 py-1 rounded-lg bg-light-primary/10 text-light-primary dark:text-dark-primary text-[11px] font-semibold hover:bg-light-primary hover:text-white cursor-pointer"
+                          >
+                            تسویه (F9)
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <LiveTableTotalsBar
+            count={filteredInvoices.length}
+            selectedCount={selectedIds.length}
+            currencyUnit={currencyUnit}
+            metrics={[
+              {
+                label: 'جمع کل مبلغ',
+                valueIrr: filteredInvoices.reduce((s, i) => s + i.amount, 0),
+              },
+              {
+                label: 'جمع مانده باز',
+                valueIrr: totalOpenAmount,
+                tone: 'danger',
+              },
+            ]}
+          />
+        </article>
+
+        {/* Inspector Drawer Card */}
+        {inspectedInvoice && (
+          <aside className="xl:col-span-4 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
+            <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-2">
+              <div>
+                <h2 className="font-title text-[14px] font-bold">
+                  جزئیات فاکتور {inspectedInvoice.invoiceNumber}
+                </h2>
+                <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  {inspectedInvoice.partyName}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectedInvoice(null)}
+                aria-label="بستن جزئیات فاکتور"
+                className="p-1 rounded-full hover:bg-light-surface-container cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">close</span>
+              </button>
+            </div>
+
+            <div className="text-[12px] space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-light-on-surface-variant">شناسه مودیان:</span>
+                <span className="font-mono">{inspectedInvoice.moadianTaxId ?? 'ثبت‌نشده'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-light-on-surface-variant">شرایط پرداخت:</span>
+                <span>{inspectedInvoice.paymentTerms}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-light-on-surface-variant">مالیات و تخفیف:</span>
+                <span className="tabular-nums sensitive-money">
+                  مالیات {formatMoney(inspectedInvoice.vatAmount, currencyUnit)} · تخفیف{' '}
+                  {formatMoney(inspectedInvoice.discountAmount, currencyUnit)}
+                </span>
+              </div>
+              <div className="p-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container text-[11px]">
+                <strong>به حروف:</strong> {numberToPersianWords(inspectedInvoice.amount, currencyUnit)}
+              </div>
+            </div>
+
+            <div className="border-t border-light-outline-variant dark:border-dark-outline-variant pt-2">
+              <div className="text-[11px] font-bold mb-1.5">اقلام کالا ({toPersianDigits(inspectedInvoice.items.length)} ردیف):</div>
+              <div className="space-y-1.5">
+                {inspectedInvoice.items.map((it) => (
+                  <div
+                    key={it.id}
+                    className="p-2 rounded-lg bg-light-surface-container-low/75 dark:bg-dark-surface-container/65 border border-light-outline-variant dark:border-dark-outline-variant text-[11px]"
+                  >
+                    <div className="font-semibold">{it.productName}</div>
+                    <div className="flex justify-between text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 tabular-nums">
+                      <span>
+                        {toPersianDigits(it.quantity)} {it.unit} · {it.lotNumber ?? '-'}
+                      </span>
+                      <span className="font-bold text-light-on-surface dark:text-dark-on-surface sensitive-money">
+                        {formatMoney(it.lineTotal, currencyUnit)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => onPrintInvoice(inspectedInvoice)}
+                className="py-2 rounded-xl bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold cursor-pointer"
+              >
+                چاپ و دانلود PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => onSendToCustomer(inspectedInvoice)}
+                className="py-2 rounded-xl bg-emerald-600 text-white text-[12px] font-semibold cursor-pointer"
+              >
+                ارسال به مشتری
+              </button>
+              {inspectedInvoice.invoiceType === 'sale' && permissions.canIssueInvoice && (
                 <button
                   type="button"
-                  onClick={() => {
-                    onSettleInvoice(selectedInvoice.id);
-                    setSelectedInvoice(null);
-                  }}
-                  className="px-gutter-md py-1.5 rounded-md bg-primary text-on-primary cursor-pointer"
+                  onClick={() => onCreateCorrectiveInvoice(inspectedInvoice)}
+                  className="col-span-2 py-1.5 rounded-xl bg-amber-600/15 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11.5px] font-semibold cursor-pointer"
                 >
-                  <span className="font-label text-label-sm">ثبت تسویه / وصول</span>
+                  صدور صورتحساب اصلاحی سامانه مودیان
                 </button>
-              ) : (
+              )}
+              {inspectedInvoice.status !== 'تسویه شده' && permissions.canIssueInvoice && (
                 <button
                   type="button"
-                  onClick={() => setSelectedInvoice(null)}
-                  className="px-gutter-md py-1.5 rounded-md bg-success-container text-on-success-container cursor-pointer"
+                  onClick={() => onUpdateInvoiceStatus(inspectedInvoice.id, 'تسویه شده')}
+                  className="col-span-2 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold cursor-pointer"
                 >
-                  <span className="font-label text-label-sm">تسویه شده</span>
+                  تسویه یکجا نقدی
                 </button>
               )}
             </div>
+          </aside>
+        )}
+      </div>
+
+      {/* New Invoice Composer Modal */}
+      {composerOpen && (
+        <div
+          className={`fixed inset-0 z-50 flex items-center justify-center ${composerZenMode ? 'p-0' : 'p-4'} bg-slate-950/55 backdrop-blur-sm`}
+          role="dialog"
+          aria-modal="true"
+          aria-label="صدور فاکتور جدید"
+          onClick={() => {
+            if ((newPartyName.trim() || newProductName.trim()) && !confirmDiscardComposer) {
+              setConfirmDiscardComposer(true);
+            } else {
+              setConfirmDiscardComposer(false);
+              setComposerOpen(false);
+            }
+          }}
+        >
+          <form
+            onSubmit={handleCreateInvoice}
+            onKeyDown={(e) => {
+              if (e.altKey && e.key.toLowerCase() === 's') {
+                e.preventDefault();
+                submitInvoiceRecord(false);
+              } else if (
+                e.key === 'Enter' &&
+                !(e.target instanceof HTMLTextAreaElement) &&
+                !(e.target instanceof HTMLButtonElement) &&
+                (e.target as HTMLElement).getAttribute('placeholder')?.includes('بارکد') !== true
+              ) {
+                e.preventDefault();
+                const focusables = Array.from(
+                  e.currentTarget.querySelectorAll<HTMLElement>('input, select, textarea, button[type="submit"]')
+                ).filter((el) => !el.hasAttribute('disabled'));
+                const idx = focusables.indexOf(e.target as HTMLElement);
+                if (idx >= 0 && idx < focusables.length - 1) focusables[idx + 1].focus();
+              }
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full ${composerZenMode ? 'max-w-5xl h-[96vh] rounded-xl' : 'max-w-2xl max-h-[92vh] rounded-2xl'} bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-5 flex flex-col gap-3 overflow-y-auto`}
+          >
+            <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
+              <div>
+                <h2 className="font-title text-[16px] font-bold">صدور فاکتور / پیش‌فاکتور جدید</h2>
+                <span className="text-[10.5px] text-light-on-surface-variant">
+                  بزرگنمایی فرم: <kbd dir="ltr" className="font-mono">Alt+Z</kbd> · ذخیره فوری: <kbd dir="ltr" className="font-mono">Alt+S</kbd>
+                </span>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setComposerZenMode((v) => !v)}
+                  title="حالت تمام‌صفحه فرم (Alt+Z)"
+                  className="p-1 rounded-full hover:bg-light-surface-container cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[18px]">
+                    {composerZenMode ? 'fullscreen_exit' : 'fullscreen'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if ((newPartyName.trim() || newProductName.trim()) && !confirmDiscardComposer) {
+                      setConfirmDiscardComposer(true);
+                    } else {
+                      setConfirmDiscardComposer(false);
+                      setComposerOpen(false);
+                    }
+                  }}
+                  className="p-1 rounded-full hover:bg-light-surface-container cursor-pointer"
+                >
+                  <span className="material-symbols-outlined">close</span>
+                </button>
+              </div>
+            </div>
+
+            {confirmDiscardComposer && (
+              <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-between gap-2 text-[11.5px]">
+                <span className="font-bold">اطلاعات فاکتور هنوز ثبت نشده است. بستن فرم؟</span>
+                <div className="flex gap-1.5">
+                  <button type="button" onClick={() => setConfirmDiscardComposer(false)} className="px-2.5 py-1 rounded bg-light-surface-container cursor-pointer">
+                    ادامه ویرایش
+                  </button>
+                  <button type="button" onClick={() => { setConfirmDiscardComposer(false); setComposerOpen(false); }} className="px-2.5 py-1 rounded bg-rose-600 text-white font-semibold cursor-pointer">
+                    بستن فرم
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {formError && (
+              <div className="p-2.5 rounded-lg bg-light-error-container text-light-on-error-container text-[12px] font-semibold">
+                {formError}
+              </div>
+            )}
+
+            {/* Quick Barcode / SKU Lookup Bar + Inline Gemini Vision OCR */}
+            <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px]">
+              <span className="material-symbols-outlined text-[18px] text-light-tertiary">qr_code_scanner</span>
+              <input
+                type="text"
+                value={barcodeInput}
+                onChange={(e) => setBarcodeInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    applyBarcodeOrProduct(barcodeInput);
+                  }
+                }}
+                placeholder="اسکن بارکد یا تایپ کد SKU کالا (مثلاً YRN-402) و Enter..."
+                className="flex-1 min-w-[180px] bg-transparent outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => applyBarcodeOrProduct(barcodeInput)}
+                className="px-2.5 py-1 rounded-lg bg-light-tertiary text-white text-[11px] font-semibold cursor-pointer"
+              >
+                انتخاب کالا
+              </button>
+              <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer">
+                <span className="material-symbols-outlined text-[14px]">document_scanner</span>
+                <span>{ocrInlineLoading ? 'در حال OCR...' : 'اسکن تصویر فاکتور (OCR)'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setOcrInlineLoading(true);
+                    setOcrInlineStatus('در حال استخراج اطلاعات با Gemini Vision...');
+                    const reader = new FileReader();
+                    reader.onload = async () => {
+                      try {
+                        const resp = await fetch('/api/ai/vision-scan', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            imageBase64: reader.result,
+                            mimeType: file.type || 'image/jpeg',
+                            note: 'فاکتور فروش یا خرید',
+                          }),
+                        });
+                        const data = await resp.json();
+                        if (data.ok && data.extracted) {
+                          if (data.extracted.partyName) setNewPartyName(data.extracted.partyName);
+                          if (data.extracted.productOrDescription) setNewProductName(data.extracted.productOrDescription);
+                          if (data.extracted.quantity) setNewQty(String(data.extracted.quantity));
+                          if (data.extracted.unitPriceIrr) setNewUnitPrice(String(data.extracted.unitPriceIrr));
+                          setOcrInlineStatus('اطلاعات فاکتور از تصویر با موفقیت پر شد.');
+                        } else {
+                          setOcrInlineStatus(data.error || 'خطا در تحلیل تصویر OCR');
+                        }
+                      } catch {
+                        setOcrInlineStatus('سرویس OCR در دسترس نیست.');
+                      } finally {
+                        setOcrInlineLoading(false);
+                      }
+                    };
+                    reader.readAsDataURL(file);
+                  }}
+                />
+              </label>
+            </div>
+            {ocrInlineStatus && (
+              <div className="px-3 py-1.5 rounded-lg bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold">
+                {ocrInlineStatus}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">نوع سند</span>
+                <select
+                  value={newType}
+                  onChange={(e) => setNewType(e.target.value as InvoiceType)}
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                >
+                  {(Object.keys(INVOICE_TYPE_LABELS) as InvoiceType[]).map((k) => (
+                    <option key={k} value={k}>
+                      {INVOICE_TYPE_LABELS[k]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">سطح قیمت فروش</span>
+                <select
+                  value={newPriceTier}
+                  onChange={(e) => setNewPriceTier(e.target.value as PriceTierKey)}
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                >
+                  {(Object.keys(PRICE_TIER_LABELS) as PriceTierKey[]).map((pt) => (
+                    <option key={pt} value={pt}>{PRICE_TIER_LABELS[pt]}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">ارز فاکتور</span>
+                <select
+                  value={newCurrency}
+                  onChange={(e) => setNewCurrency(e.target.value as ForeignCurrencyCode)}
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                >
+                  {(Object.keys(CURRENCY_META) as ForeignCurrencyCode[]).map((code) => (
+                    <option key={code} value={code}>
+                      {code} — {CURRENCY_META[code].label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">نوع صورتحساب مودیان</span>
+                <select
+                  value={newMoadianType}
+                  onChange={(e) => setNewMoadianType(e.target.value as MoadianInvoiceType)}
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                >
+                  <option value="type1">نوع اول (به‌همراه مشخصات خریدار)</option>
+                  <option value="type2">نوع دوم (بدون نیاز به مشخصات خریدار)</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">الگوی مودیان (۱ تا ۷)</span>
+                <select
+                  value={newMoadianPattern}
+                  onChange={(e) => setNewMoadianPattern(e.target.value as MoadianPatternKey)}
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                >
+                  {(Object.keys(MOADIAN_PATTERN_LABELS) as MoadianPatternKey[]).map((pk) => (
+                    <option key={pk} value={pk}>{MOADIAN_PATTERN_LABELS[pk].label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">انبار تحویل</span>
+                <select
+                  value={newWarehouse}
+                  onChange={(e) => setNewWarehouse(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                >
+                  <option value="انبار مرکزی FIFO">انبار مرکزی FIFO</option>
+                  <option value="انبار گمرک شهید رجایی">انبار گمرک شهید رجایی</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">نام مشتری / طرف‌حساب *</span>
+                <input
+                  type="text"
+                  list="party-suggestions"
+                  required
+                  value={newPartyName}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setNewPartyName(val);
+                    const matched = parties.find((p) => p.name === val);
+                    if (matched) {
+                      if (matched.phone) setNewPartyPhone(matched.phone);
+                      if (matched.email) setNewPartyEmail(matched.email);
+                      setNewPriceTier(matched.priceTier);
+                      if (matched.discountPct > 0) setNewDiscountPct(String(matched.discountPct));
+                    }
+                  }}
+                  placeholder="مثلاً: نساجی کویر یزد"
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                />
+                <datalist id="party-suggestions">
+                  {parties.map((p) => (
+                    <option key={p.id} value={p.name} />
+                  ))}
+                </datalist>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">موبایل مشتری</span>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={newPartyPhone}
+                  onChange={(e) => setNewPartyPhone(e.target.value)}
+                  placeholder="09123456789"
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">ایمیل مشتری</span>
+                <input
+                  type="email"
+                  dir="ltr"
+                  value={newPartyEmail}
+                  onChange={(e) => setNewPartyEmail(e.target.value)}
+                  placeholder="ap@company.ir"
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">شرح کالا / خدمات *</span>
+                <input
+                  type="text"
+                  required
+                  value={newProductName}
+                  onChange={(e) => setNewProductName(e.target.value)}
+                  placeholder="مثلاً: نخ پلی‌استر DTY 150/48"
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">مرکز هزینه</span>
+                <select
+                  value={newCostCenter}
+                  onChange={(e) => setNewCostCenter(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                >
+                  {costCenters.map((cc) => (
+                    <option key={cc.id} value={cc.name}>{cc.code} — {cc.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">بازاریاب / واسطه (پورسانت)</span>
+                <input
+                  type="text"
+                  value={newBrokerName}
+                  onChange={(e) => setNewBrokerName(e.target.value)}
+                  placeholder="اختیاری..."
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-[12px]">
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">وزن / مقدار</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={newQty}
+                  onChange={(e) => setNewQty(e.target.value)}
+                  className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">کارتن / عدل</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={newCartons}
+                  onChange={(e) => setNewCartons(e.target.value)}
+                  className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">بوبین / رول</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={newBobbins}
+                  onChange={(e) => setNewBobbins(e.target.value)}
+                  className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">فی واحد (ریال)</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={newUnitPrice}
+                  onChange={(e) => setNewUnitPrice(e.target.value)}
+                  className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">تخفیف (٪)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={newDiscountPct}
+                  onChange={(e) => setNewDiscountPct(e.target.value)}
+                  className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">ارزش افزوده (٪)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={30}
+                  value={newVatPct}
+                  onChange={(e) => setNewVatPct(e.target.value)}
+                  className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">شرایط پرداخت</span>
+                <input
+                  type="text"
+                  value={newPaymentTerms}
+                  onChange={(e) => setNewPaymentTerms(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">تاریخ صدور</span>
+                <input
+                  type="text"
+                  value={newDate}
+                  onChange={(e) => setNewDate(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">تاریخ سررسید</span>
+                <input
+                  type="text"
+                  value={newDueDate}
+                  onChange={(e) => setNewDueDate(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                />
+              </label>
+            </div>
+
+            <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-3 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+              <div>
+                <div>جمع خالص: {formatMoney(composerTotals.grandTotal, currencyUnit)}</div>
+                <div className="text-[11px] text-light-on-surface-variant">
+                  به حروف: {numberToPersianWords(composerTotals.grandTotal, currencyUnit)}
+                </div>
+              </div>
+              {composerTotals.foreignAmount && (
+                <div className="font-mono font-bold text-light-tertiary">
+                  معادل ارزی: {composerTotals.foreignAmount} {newCurrency}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setComposerOpen(false)}
+                className="px-4 py-2 rounded-xl bg-light-surface-container dark:bg-dark-surface-container text-[12px] font-semibold cursor-pointer"
+              >
+                انصراف
+              </button>
+              <button
+                type="button"
+                onClick={() => submitInvoiceRecord(true)}
+                className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-[12px] font-semibold cursor-pointer"
+              >
+                ذخیره در صف رزرو موقت
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold cursor-pointer"
+              >
+                ثبت و صدور فاکتور
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Mixed Settlement (F9) Modal */}
+      {mixedSettleTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="تسویه ترکیبی فاکتور"
+          onClick={() => setMixedSettleTarget(null)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onMixedSettleInvoice(
+                mixedSettleTarget.id,
+                Math.max(0, Number(mixCash) || 0),
+                Math.max(0, Number(mixBank) || 0),
+                Math.max(0, Number(mixCheque) || 0)
+              );
+              setMixedSettleTarget(null);
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]"
+          >
+            <h2 className="font-title text-[15px] font-bold">
+              تسویه ترکیبی (F9) — {mixedSettleTarget.invoiceNumber}
+            </h2>
+            <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
+              <span>مانده قابل تسویه:</span>
+              <strong className="sensitive-money">{formatMoney(mixedSettleTarget.creditAmount, currencyUnit)}</strong>
+            </div>
+            <label className="flex flex-col gap-1">
+              <span className="font-semibold">دریافت نقدی صندوق (ریال)</span>
+              <input type="number" min={0} value={mixCash} onChange={(e) => setMixCash(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-semibold">کارتخوان POS / حواله پایا بانکی (ریال)</span>
+              <input type="number" min={0} value={mixBank} onChange={(e) => setMixBank(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-semibold">چک صیادی دریافتی (ریال)</span>
+              <input type="number" min={0} value={mixCheque} onChange={(e) => setMixCheque(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setMixedSettleTarget(null)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">
+                انصراف
+              </button>
+              <button type="submit" className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer">
+                ثبت تسویه ترکیبی
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Consolidated Statement Modal */}
+      {consolidatedOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="صورتحساب تجمیعی طرف‌حساب"
+          onClick={() => setConsolidatedOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 max-h-[88vh] overflow-y-auto text-[12px]"
+          >
+            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+              <h2 className="font-title text-[15px] font-bold">صورتحساب تجمیعی مشتری / تامین‌کننده</h2>
+              <button type="button" onClick={() => setConsolidatedOpen(false)} className="p-1 cursor-pointer">
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+            <select
+              value={consolidatedParty}
+              onChange={(e) => setConsolidatedParty(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+            >
+              {parties.map((p) => (
+                <option key={p.id} value={p.name}>{p.name} ({p.code})</option>
+              ))}
+            </select>
+            {(() => {
+              const rows = invoices.filter((i) => i.partyName === consolidatedParty && i.status !== 'ابطال‌شده');
+              const sumAmount = rows.reduce((s, r) => s + r.amount, 0);
+              const sumOpen = rows.reduce((s, r) => s + r.creditAmount, 0);
+              return (
+                <>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container">
+                      <div className="text-[11px] text-light-on-surface-variant">تعداد فاکتورها</div>
+                      <div className="font-bold text-[14px]">{toPersianDigits(rows.length)} فقره</div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container">
+                      <div className="text-[11px] text-light-on-surface-variant">جمع کل گردش</div>
+                      <div className="font-bold text-[14px] sensitive-money">{formatMoney(sumAmount, currencyUnit)}</div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25">
+                      <div className="text-[11px] text-light-on-surface-variant">مانده بدهی باز</div>
+                      <div className="font-bold text-[14px] sensitive-money">{formatMoney(sumOpen, currencyUnit)}</div>
+                    </div>
+                  </div>
+                  <div className="divide-y divide-light-outline-variant">
+                    {rows.map((r) => (
+                      <div key={r.id} className="py-2 flex items-center justify-between">
+                        <div>
+                          <span className="font-mono font-bold me-2">{r.invoiceNumber}</span>
+                          <span className="text-[11px] text-light-on-surface-variant">{r.date}</span>
+                        </div>
+                        <div className="font-bold tabular-nums sensitive-money">{formatMoney(r.amount, currencyUnit)}</div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}
 
-      {/* New Invoice Modal */}
-      {newModalOpen && (
+      {/* Split Compare Two Invoices Modal */}
+      {compareModalOpen && (
         <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          aria-label="ثبت فاکتور جدید"
-          className="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-on-surface/35 backdrop-blur-sm"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setNewModalOpen(false);
-          }}
+          aria-label="مقایسه دو فاکتور کنار هم"
+          onClick={() => setCompareModalOpen(false)}
         >
-          <div className="w-full max-w-md rounded-lg bg-surface-container-lowest border border-outline-variant shadow-xl p-gutter-lg flex flex-col gap-gutter-md">
-            <div className="flex items-center justify-between">
-              <h3 className="font-title text-title-md text-on-surface">ثبت فاکتور / تعهد جدید</h3>
-              <button
-                type="button"
-                onClick={() => setNewModalOpen(false)}
-                aria-label="بستن"
-                className="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-                  close
-                </span>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]"
+          >
+            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+              <h2 className="font-title text-[15px] font-bold">مقایسه تطبیقی ۲ فاکتور در نمای Split</h2>
+              <button type="button" onClick={() => setCompareModalOpen(false)} className="p-1 cursor-pointer">
+                <span className="material-symbols-outlined">close</span>
               </button>
             </div>
-            <form onSubmit={handleCreateInvoice} className="flex flex-col gap-gutter-sm">
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-label-sm text-on-surface-variant">نام طرف‌حساب</span>
-                <input
-                  type="text"
-                  required
-                  value={counterparty}
-                  onChange={(e) => setCounterparty(e.target.value)}
-                  placeholder="مثلاً: شرکت صنایع فولاد البرز"
-                  className="px-gutter-md py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
-                />
-              </label>
-              <div className="grid grid-cols-2 gap-gutter-sm">
-                <label className="flex flex-col gap-1">
-                  <span className="font-label text-label-sm text-on-surface-variant">نوع تعهد</span>
-                  <select
-                    value={docType}
-                    onChange={(e) => setDocType(e.target.value as 'ar' | 'ap')}
-                    className="px-gutter-md py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
-                  >
-                    <option value="ar">دریافتنی (AR)</option>
-                    <option value="ap">پرداختنی (AP)</option>
-                  </select>
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="font-label text-label-sm text-on-surface-variant">مبلغ (ریال)</span>
-                  <input
-                    type="text"
-                    required
-                    value={amountInput}
-                    onChange={(e) => setAmountInput(e.target.value)}
-                    className="px-gutter-md py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface tabular-nums"
-                  />
-                </label>
-              </div>
-              <button
-                type="submit"
-                className="mt-gutter-xs w-full py-2.5 rounded-md bg-primary text-on-primary font-label text-label-md shadow-sm cursor-pointer"
-              >
-                ثبت فاکتور در سیستم
-              </button>
-            </form>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                { id: compareLeftId, setId: setCompareLeftId, title: 'فاکتور اول' },
+                { id: compareRightId, setId: setCompareRightId, title: 'فاکتور دوم' },
+              ].map((col, idx) => {
+                const inv = invoices.find((i) => i.id === col.id) ?? invoices[0];
+                return (
+                  <div key={idx} className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-2">
+                    <select
+                      value={col.id}
+                      onChange={(e) => col.setId(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-bold"
+                    >
+                      {invoices.map((i) => (
+                        <option key={i.id} value={i.id}>{i.invoiceNumber} — {i.partyName}</option>
+                      ))}
+                    </select>
+                    {inv && (
+                      <div className="space-y-1 text-[11.5px]">
+                        <div>طرف‌حساب: <strong>{inv.partyName}</strong></div>
+                        <div>تاریخ: {inv.date} · سررسید: {inv.dueDate}</div>
+                        <div>مبلغ کل: <strong className="sensitive-money">{formatMoney(inv.amount, currencyUnit)}</strong></div>
+                        <div>مانده باز: <strong className="sensitive-money">{formatMoney(inv.creditAmount, currencyUnit)}</strong></div>
+                        <div>وضعیت: <span className="font-bold">{inv.status}</span></div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 };

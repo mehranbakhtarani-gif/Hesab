@@ -1,1141 +1,750 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
-  ACCOUNT_MATRIX_COLUMNS,
-  CASHFLOW_SPARKLINES,
-  LIQUIDITY_7_DAYS,
-  OVERVIEW_6MONTH_LEDGER,
-  STITCH_IMAGES,
-  computeRoleOverviewInsights,
-  formatMillionsLtr,
-  formatRial,
+  formatCompactRial,
+  formatMoney,
+  LEDGER_STATUS_CARDS,
+  REPORTS_12MONTH_ANALYTICS,
+  ROLE_OVERVIEW_FOCUS,
   toPersianDigits,
 } from '../data/accountingData';
-import {
-  AccountInspectPayload,
-  FifoBatch,
-  InvoiceItem,
-  JournalEntry,
-  ModuleId,
-  UserRoleId,
-} from '../types';
-import { IsometricWarehouseSvg } from './BackgroundScene';
+import { CurrencyUnit, InvoiceRecord, JournalEntry, NavTab, UserRole } from '../types';
 
 interface OverviewWorkspaceProps {
+  role: UserRole;
+  currencyUnit: CurrencyUnit;
   journals: JournalEntry[];
-  invoices: InvoiceItem[];
-  batches: FifoBatch[];
-  currentRole: UserRoleId;
-  fiscalClosed: boolean;
-  onNavigate: (module: ModuleId) => void;
-  onNavigateZone: (module: ModuleId, zoneFilter?: string) => void;
+  invoices: InvoiceRecord[];
+  onNavigateTab: (tab: NavTab) => void;
+  onSelectAccount: (code: string, title: string) => void;
   onOpenNewJournal: () => void;
-  onOpenBankReconcile: () => void;
-  onInspectAccount: (acct: AccountInspectPayload) => void;
-  triggerLoad: (cb?: () => void) => void;
+  onOpenReconcile: () => void;
 }
 
+const CASHFLOW_MODES = [
+  {
+    id: 'inflow',
+    label: 'ورودی نقدی',
+    valueIrr: 42_800_000,
+    display: '+42.8M',
+    delta: 'رشد +۱۴٪ نسبت به هفته قبل',
+    tone: 'text-on-success-container dark:text-emerald-300',
+    path: 'M2 20L11 15L20 17L30 8L41 5',
+    area: 'M2 20L11 15L20 17L30 8L41 5V22H2V20Z',
+    cx: 41,
+    cy: 5,
+  },
+  {
+    id: 'outflow',
+    label: 'خروجی نقدی',
+    valueIrr: 18_400_000,
+    display: '18.4M',
+    delta: 'کاهش -۶٪ پرداخت‌های جاری',
+    tone: 'text-light-primary dark:text-dark-primary',
+    path: 'M2 8L12 12L21 10L31 16L41 18',
+    area: 'M2 8L12 12L21 10L31 16L41 18V22H2V8Z',
+    cx: 41,
+    cy: 18,
+  },
+  {
+    id: 'net',
+    label: 'خالص نقدینگی',
+    valueIrr: 24_400_000,
+    display: '+24.4M',
+    delta: 'تراز نقدی مثبت و پایدار',
+    tone: 'text-light-tertiary dark:text-dark-tertiary',
+    path: 'M2 18L12 13L22 15L32 7L41 6',
+    area: 'M2 18L12 13L22 15L32 7L41 6V22H2V18Z',
+    cx: 41,
+    cy: 6,
+  },
+];
+
+const LIQUIDITY_7DAYS = [
+  { day: 'شنبه', short: 'ش', val: '۹.۲M', h: 'h-4', tone: 'bg-light-tertiary/75 dark:bg-dark-tertiary/75' },
+  { day: 'یکشنبه', short: 'ی', val: '۱۲.۴M', h: 'h-5', tone: 'bg-light-tertiary/75 dark:bg-dark-tertiary/75' },
+  { day: 'دوشنبه', short: 'د', val: '۷.۸M', h: 'h-3', tone: 'bg-warning/80' },
+  { day: 'سه‌شنبه', short: 'س', val: '۱۵.۱M', h: 'h-6', tone: 'bg-light-tertiary/75 dark:bg-dark-tertiary/75' },
+  { day: 'چهارشنبه', short: 'چ', val: '۱۸.۵M', h: 'h-7', tone: 'bg-light-primary dark:bg-dark-primary' },
+  { day: 'پنج‌شنبه', short: 'پ', val: '۱۴.۰M', h: 'h-5', tone: 'bg-light-tertiary/75 dark:bg-dark-tertiary/75' },
+  { day: 'جمعه', short: 'ج', val: '۱۱.۲M', h: 'h-4', tone: 'bg-light-tertiary/75 dark:bg-dark-tertiary/75' },
+];
+
+const MATRIX_GROUPS = [
+  { code: '10100', title: 'صندوق و تنخواه', cells: [1, 9, 21, 14, 19, 6, 11, 28, 34] },
+  { code: '10200', title: 'حساب‌های بانکی', cells: [8, 16, 24, 20, 3, 12, 30, 22, 35] },
+  { code: '30100', title: 'حساب‌های پرداختنی', cells: [2, 15, 27, 24, 32, 18, 37, 14, 33] },
+  { code: '60100', title: 'درآمد فروش و خدمات', cells: [21, 34, 11, 29, 38, 4, 30, 26, 34] },
+];
+
+const SPATIAL_HOTSPOTS: {
+  id: string;
+  label: string;
+  badge: string;
+  detail: string;
+  positionClass: string;
+  targetTab: NavTab;
+  icon: string;
+}[] = [
+  {
+    id: 'fifo',
+    label: 'انبار مرکزی FIFO',
+    badge: '۹۴٪ ظرفیت',
+    detail: '۴۲۰ کیلوگرم پنل آلومینیوم + ۹۵ کیلوگرم نخ POY · لایه‌بندی خودکار بهای تمام‌شده',
+    positionClass: 'top-[14%] start-[6%]',
+    targetTab: 'inventory',
+    icon: 'inventory_2',
+  },
+  {
+    id: 'customs',
+    label: 'اسکله و ترخیص گمرک',
+    badge: '۲ کانتینر فعال',
+    detail: 'انبار شهید رجایی · ۶۰۰ کیلوگرم گرانول وارداتی آماده تسعیر ارز',
+    positionClass: 'top-[22%] lg:top-[32%] end-[3%]',
+    targetTab: 'invoices',
+    icon: 'directions_boat',
+  },
+  {
+    id: 'fleet',
+    label: 'ناوگان حمل و بارگیری',
+    badge: '۴ خودرو در مسیر',
+    detail: 'تحویل بارنامه شادآباد و استهلاک ماهانه ناوگان لجستیک',
+    positionClass: 'bottom-[14%] end-[22%]',
+    targetTab: 'assets',
+    icon: 'local_shipping',
+  },
+];
+
 export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
+  role,
+  currencyUnit,
   journals,
   invoices,
-  batches,
-  currentRole,
-  fiscalClosed,
-  onNavigate,
-  onNavigateZone,
+  onNavigateTab,
+  onSelectAccount,
   onOpenNewJournal,
-  onOpenBankReconcile,
-  onInspectAccount,
-  triggerLoad,
+  onOpenReconcile,
 }) => {
-  const [activeSparkId, setActiveSparkId] = useState<string>('net');
+  const [cashflowId, setCashflowId] = useState('net');
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'active' | 'full'>('all');
-  const [selectedDayIdx, setSelectedDayIdx] = useState<number>(4);
-  const [selectedMatrixInfo, setSelectedMatrixInfo] = useState<string>('کد ۶۰۱۰۰ · معین ۵: ۳۸ سند (فعال)');
-  const [selectedMonthIdx, setSelectedMonthIdx] = useState<number>(5);
-  const [periodMode, setPeriodMode] = useState<'month' | 'year'>('month');
-  const [onlyPostedFilter, setOnlyPostedFilter] = useState(false);
-  const [highlightSummary, setHighlightSummary] = useState(false);
-  const [mobileHeroDayErr, setMobileHeroDayErr] = useState(false);
-  const [mobileHeroNightErr, setMobileHeroNightErr] = useState(false);
-  const [hoveredCallout, setHoveredCallout] = useState<'journals' | 'moadian' | 'bank' | null>(null);
-  const [hoveredHotspot, setHoveredHotspot] = useState<'customs' | 'warehouse' | 'fleet' | null>(null);
+  const [selectedDayIdx, setSelectedDayIdx] = useState(4);
+  const [activeHotspotId, setActiveHotspotId] = useState<string | null>(null);
 
-  const invoiceCount = invoices.length;
-  const roleInsights = useMemo(
-    () => computeRoleOverviewInsights(currentRole, journals, invoices, batches, fiscalClosed),
-    [currentRole, journals, invoices, batches, fiscalClosed]
+  const roleFocus = ROLE_OVERVIEW_FOCUS[role];
+  const activeCashflow = CASHFLOW_MODES.find((c) => c.id === cashflowId) ?? CASHFLOW_MODES[2];
+  const filteredLedgers = LEDGER_STATUS_CARDS.filter(
+    (card) => ledgerFilter === 'all' || card.status === ledgerFilter
   );
-
-  const totalFifoValue = useMemo(
-    () => batches.reduce((sum, b) => sum + b.qtyRemaining * b.unitCost, 0),
-    [batches]
-  );
-  const customsBatchCount = useMemo(
-    () => batches.filter((b) => b.status === 'in_customs').length,
-    [batches]
-  );
-
-  const activeSpark =
-    CASHFLOW_SPARKLINES.find((s) => s.id === activeSparkId) ?? CASHFLOW_SPARKLINES[2];
-
-  const baseCount = 524; // 524 historical + 4 visible = 528 initial
-  const totalJournals =
-    baseCount +
-    (onlyPostedFilter
-      ? journals.filter((j) => j.status === 'posted').length
-      : journals.length);
-  const pendingDrafts = 11 + journals.filter((j) => j.status === 'draft').length;
-  const totalDebitSum =
-    1_238_610_202 +
-    journals.slice(4).reduce((sum, j) => sum + j.debit, 0);
-
-  const handleHeroCalloutMobile = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const el = document.getElementById('financial-summary');
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      setHighlightSummary(true);
-      setTimeout(() => setHighlightSummary(false), 1200);
-    }
-  };
+  const draftJournalsCount = journals.filter((j) => j.status === 'پیش‌نویس').length;
+  const activeLiquidityDay = LIQUIDITY_7DAYS[selectedDayIdx];
+  const sixMonthData = REPORTS_12MONTH_ANALYTICS.slice(0, 6);
 
   return (
-    <>
-      <div className="flex flex-col lg:grid lg:grid-cols-12 gap-gutter-md flex-1 items-stretch">
-        {/* Mobile Hero Isometric Supply Chain Stage */}
-        <section className="lg:hidden relative rounded-lg overflow-hidden border border-outline-variant shadow-sm min-h-56 flex flex-col justify-between p-gutter-md">
-          <div className="absolute inset-0 pointer-events-none select-none">
-            {(mobileHeroDayErr || mobileHeroNightErr) && <IsometricWarehouseSvg />}
-            {!mobileHeroDayErr && (
-              <img
-                src={STITCH_IMAGES.warehouseDay}
-                alt="نمای سه‌بعدی ایزومتریک زنجیره تامین و انبار مرکزی"
-                onError={() => setMobileHeroDayErr(true)}
-                className="absolute inset-0 w-full h-full object-cover object-center warehouse-day-img"
-              />
-            )}
-            {!mobileHeroNightErr && (
-              <img
-                src={STITCH_IMAGES.warehouseNightMobile}
-                alt="نمای سه‌بعدی ایزومتریک زنجیره تامین و انبار مرکزی در شب"
-                onError={() => setMobileHeroNightErr(true)}
-                className="absolute inset-0 w-full h-full object-cover object-center warehouse-night-img"
-              />
-            )}
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+      {/* RIGHT COLUMN: Priority Focus + KPIs + Ledgers */}
+      <section className="lg:col-span-4 order-2 lg:order-1 flex flex-col gap-3">
+        {/* Role-Adaptive Priority Focus Card */}
+        <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-light-primary/10 dark:bg-dark-primary-container/25 text-light-primary dark:text-dark-primary text-[11px] font-bold">
+              <span className="w-1.5 h-1.5 rounded-full bg-light-primary live-dot-primary" />
+              {roleFocus.badge}
+            </span>
+            <span className="text-[11px] font-semibold text-on-success-container dark:text-emerald-300 bg-success-container/70 dark:bg-emerald-950/60 px-2 py-0.5 rounded">
+              {roleFocus.metricLabel}: {roleFocus.metricValue}
+            </span>
           </div>
-          <div className="absolute inset-0 bg-gradient-to-t from-surface/65 via-transparent to-surface/20 warehouse-stage-scrim" />
-
-          <div className="relative z-10 flex items-center justify-between gap-gutter-xs">
+          <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
+            {roleFocus.title}
+          </h2>
+          <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-relaxed">
+            {roleFocus.summary}
+          </p>
+          <div className="flex items-center gap-2 pt-0.5">
             <button
               type="button"
-              onClick={() => onNavigate('ledger')}
-              className="inline-flex items-center gap-1 bg-surface-container-lowest/85 border border-outline-variant rounded-md px-gutter-sm py-1 glass-bento-inner cursor-pointer"
+              onClick={() => onNavigateTab(roleFocus.targetTab)}
+              className="px-3 py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold hover:opacity-95 cursor-pointer"
             >
-              <span className="material-symbols-outlined text-title-sm text-primary" aria-hidden="true">
-                receipt_long
-              </span>
-              <span className="font-label text-label-sm text-on-surface">
-                {toPersianDigits(42)} سند روزنامه
-              </span>
+              {roleFocus.ctaLabel}
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('invoices')}
-              className="inline-flex items-center gap-1 bg-surface-container-lowest/85 border border-outline-variant rounded-md px-gutter-sm py-1 glass-bento-inner cursor-pointer"
+              onClick={onOpenNewJournal}
+              className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container cursor-pointer"
             >
-              <span
-                className="material-symbols-outlined text-title-sm text-positive-text"
-                aria-hidden="true"
-              >
-                account_balance_wallet
-              </span>
-              <span className="font-label text-label-sm text-on-surface">۷۲٪ تطبیق بانکی</span>
+              + سند سریع
             </button>
           </div>
+        </article>
 
-            <div className="relative z-10 flex items-center gap-1.5 justify-between">
+        {/* Card 1: Core Accounting & Journal Entries KPIs */}
+        <article className="bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+          <header className="flex items-center justify-between gap-2">
+            <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
+              شاخص‌های حسابداری و اسناد روزنامه
+            </h2>
+            <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => onNavigateZone('inventory', 'customs')}
-                className="flex-1 inline-flex items-center justify-center gap-1 bg-surface-container-lowest/85 border border-outline-variant rounded-md px-1.5 py-1 glass-bento-inner cursor-pointer"
+                onClick={() => onNavigateTab('ledger')}
+                aria-label="فیلتر اسناد"
+                className="w-7 h-7 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center justify-center hover:text-light-primary cursor-pointer"
               >
-                <span className="material-symbols-outlined text-title-sm text-tertiary" aria-hidden="true">
-                  anchor
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  tune
                 </span>
-                <span className="font-label text-label-sm text-on-surface truncate">اسکله و گمرک</span>
               </button>
               <button
                 type="button"
-                onClick={() => onNavigateZone('inventory', 'all')}
-                className="flex-1 inline-flex items-center justify-center gap-1 bg-surface-container-lowest/85 border border-outline-variant rounded-md px-1.5 py-1 glass-bento-inner cursor-pointer"
+                onClick={() => onNavigateTab('reports')}
+                aria-label="بازه تقویم شمسی"
+                className="w-7 h-7 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center justify-center hover:text-light-primary cursor-pointer"
               >
-                <span className="material-symbols-outlined text-title-sm text-positive-text" aria-hidden="true">
-                  warehouse
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  calendar_today
                 </span>
-                <span className="font-label text-label-sm text-on-surface truncate">انبار FIFO</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateZone('assets', 'fleet')}
-                className="flex-1 inline-flex items-center justify-center gap-1 bg-surface-container-lowest/85 border border-outline-variant rounded-md px-1.5 py-1 glass-bento-inner cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-title-sm text-primary" aria-hidden="true">
-                  local_shipping
-                </span>
-                <span className="font-label text-label-sm text-on-surface truncate">ناوگان حمل</span>
               </button>
             </div>
+          </header>
 
-          <a
-            href="#financial-summary"
-            onClick={handleHeroCalloutMobile}
-            className="relative z-10 w-full bg-surface-container-lowest/45 border border-outline-variant rounded-lg p-gutter-md flex items-center justify-between gap-gutter-sm glass-bento-callout live-callout-glow group"
+          <div className="grid grid-cols-2 gap-3 items-end">
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                اسناد روزنامه ثبت‌شده
+              </span>
+              <div className="flex items-baseline gap-1.5">
+                <span className="font-headline text-[24px] font-bold text-light-primary dark:text-dark-primary tabular-nums">
+                  {toPersianDigits(522 + journals.length)}
+                </span>
+                <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  سند ({toPersianDigits(draftJournalsCount)} پیش‌نویس)
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                نرخ تطبیق بانکی
+              </span>
+              <div className="flex items-baseline gap-1.5">
+                <span className="font-headline text-[24px] font-bold text-on-success-container dark:text-emerald-300 tabular-nums">
+                  ۷۲٪
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenReconcile}
+                  className="text-[11px] text-light-tertiary dark:text-dark-tertiary hover:underline cursor-pointer"
+                >
+                  تطبیق فوری
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* 3 Interactive Cashflow Mini-Sparklines */}
+          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+            {CASHFLOW_MODES.map((mode) => {
+              const selected = cashflowId === mode.id;
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setCashflowId(mode.id)}
+                  onMouseEnter={() => setCashflowId(mode.id)}
+                  className={`text-right rounded-lg p-1.5 transition-all cursor-pointer flex flex-col gap-1 border ${
+                    selected
+                      ? 'bg-light-surface-container-lowest/85 dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant shadow-sm'
+                      : 'bg-light-surface-container-low/45 dark:bg-dark-surface-container-low/45 border-transparent hover:bg-light-surface-container-lowest/70'
+                  }`}
+                >
+                  <span className="text-[11px] font-medium text-light-on-surface dark:text-dark-on-surface">
+                    {mode.label}
+                  </span>
+                  <div className="flex items-center justify-between gap-1 w-full">
+                    <span className={`text-[12px] font-bold tabular-nums sensitive-money ${mode.tone}`} dir="ltr">
+                      {currencyUnit === 'IRT' ? formatCompactRial(mode.valueIrr, 'IRT') : mode.display}
+                    </span>
+                    <svg className={`w-10 h-5 shrink-0 ${mode.tone}`} viewBox="0 0 44 24" fill="none" aria-hidden="true">
+                      <path d={mode.area} fill="currentColor" fillOpacity="0.16" />
+                      <path d={mode.path} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                      <circle cx={mode.cx} cy={mode.cy} r="2.2" fill="currentColor" />
+                    </svg>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-light-surface-container-low/65 dark:bg-dark-surface-container-low/70 border border-light-outline-variant dark:border-dark-outline-variant px-2.5 py-1.5">
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-light-on-surface dark:text-dark-on-surface font-medium">
+              <span className="w-2 h-2 rounded-full bg-success live-dot-success" aria-hidden="true" />
+              <span className="sensitive-money">
+                {activeCashflow.label}: {formatCompactRial(activeCashflow.valueIrr, currencyUnit)}
+              </span>
+            </span>
+            <span className="text-[11px] font-medium text-on-success-container dark:text-emerald-300">
+              {activeCashflow.delta}
+            </span>
+          </div>
+        </article>
+
+        {/* Card 2: Ledgers & General Accounts Status */}
+        <article className="flex-1 bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+          <header className="flex items-center justify-between gap-2">
+            <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
+              گزارش دفاتر کل و معین
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('ledger')}
+              className="text-[11px] font-semibold text-light-primary dark:text-dark-primary hover:underline cursor-pointer"
+            >
+              مشاهده همه دفاتر
+            </button>
+          </header>
+
+          {/* Filter Pills */}
+          <div role="tablist" aria-label="فیلتر وضعیت دفاتر" className="flex items-center gap-1.5">
+            <button
+              role="tab"
+              type="button"
+              aria-selected={ledgerFilter === 'all'}
+              onClick={() => setLedgerFilter('all')}
+              className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+                ledgerFilter === 'all'
+                  ? 'bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface shadow-sm'
+                  : 'bg-light-surface-container-low/70 dark:bg-dark-surface-container-low text-light-on-surface-variant dark:text-dark-on-surface-variant'
+              }`}
+            >
+              همه
+            </button>
+            <button
+              role="tab"
+              type="button"
+              aria-selected={ledgerFilter === 'active'}
+              onClick={() => setLedgerFilter('active')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+                ledgerFilter === 'active'
+                  ? 'bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface shadow-sm'
+                  : 'bg-light-surface-container-low/70 dark:bg-dark-surface-container-low text-light-on-surface-variant dark:text-dark-on-surface-variant'
+              }`}
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
+              متوازن
+            </button>
+            <button
+              role="tab"
+              type="button"
+              aria-selected={ledgerFilter === 'full'}
+              onClick={() => setLedgerFilter('full')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+                ledgerFilter === 'full'
+                  ? 'bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface shadow-sm'
+                  : 'bg-light-surface-container-low/70 dark:bg-dark-surface-container-low text-light-on-surface-variant dark:text-dark-on-surface-variant'
+              }`}
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-light-primary" aria-hidden="true" />
+              نیازمند بررسی
+            </button>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            {filteredLedgers.map((item) => (
+              <div
+                key={item.id}
+                className="bg-light-surface-container-low/55 dark:bg-dark-surface-container-low/65 border border-light-outline-variant dark:border-dark-outline-variant rounded-xl p-2.5 glass-bento-inner flex flex-col gap-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSelectAccount(item.codeRange, item.title)}
+                    className="flex items-center gap-2 text-right cursor-pointer group"
+                  >
+                    <span className="w-8 h-8 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant group-hover:text-light-primary">
+                      <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                        {item.icon}
+                      </span>
+                    </span>
+                    <div className="flex flex-col">
+                      <span className="text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface group-hover:text-light-primary">
+                        {item.title}
+                      </span>
+                      <span className="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">
+                        {item.codeRange}
+                      </span>
+                    </div>
+                  </button>
+                  <span className="text-[11px] font-bold text-light-on-surface dark:text-dark-on-surface tabular-nums">
+                    {toPersianDigits(item.percent)}٪
+                  </span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-light-primary/85 dark:bg-dark-primary-container transition-all duration-300"
+                    style={{ width: `${item.percent}%` }}
+                  />
+                </div>
+                {item.subRows && (
+                  <div className="bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant overflow-hidden">
+                    <table className="w-full text-right text-[11px]">
+                      <tbody>
+                        {item.subRows.map((sub) => (
+                          <tr
+                            key={sub.code}
+                            className="border-b last:border-b-0 border-light-outline-variant dark:border-dark-outline-variant"
+                          >
+                            <td className="px-2 py-1 font-medium text-light-on-surface dark:text-dark-on-surface">
+                              <button
+                                type="button"
+                                onClick={() => onSelectAccount(sub.code, sub.title)}
+                                className="hover:text-light-primary cursor-pointer"
+                              >
+                                {sub.title}
+                              </button>
+                            </td>
+                            <td className="px-2 py-1 font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                              {sub.code}
+                            </td>
+                            <td className="px-2 py-1 font-mono text-end tabular-nums sensitive-money" dir="ltr">
+                              {sub.balance}
+                            </td>
+                            <td className="px-2 py-1 text-end">
+                              <span
+                                className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                  sub.statusTone === 'success'
+                                    ? 'bg-success-container text-on-success-container'
+                                    : 'bg-light-error-container text-light-on-error-container'
+                                }`}
+                              >
+                                {sub.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </article>
+      </section>
+
+      {/* CENTER & LEFT AREA: Spatial 3D Isometric Stage + Bottom 3-Card Row */}
+      <section className="lg:col-span-8 order-1 lg:order-2 flex flex-col justify-between gap-3">
+        {/* Open Isometric Stage: own card Day/Night background on mobile, transparent open stage over app BackgroundScene on desktop */}
+        <div className="flex-1 min-h-[260px] sm:min-h-[330px] lg:min-h-[300px] relative flex items-center justify-center p-3 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant glass-bento shadow-sm lg:border-0 lg:outline-none lg:shadow-none lg:bg-transparent lg:dark:bg-transparent lg:backdrop-blur-none lg:backdrop-filter-none">
+          {/* Card's Own Day / Night / Aura Background (Mobile Only) */}
+          <div
+            className="lg:hidden absolute inset-0 z-0 rounded-2xl overflow-hidden pointer-events-none select-none"
+            aria-hidden="true"
           >
-            <div className="flex items-center gap-gutter-sm">
-              <span className="w-9 h-9 rounded-md bg-primary/90 text-on-primary flex items-center justify-center transition-transform duration-150 group-active:scale-95">
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+            <img
+              src="/assets/aistudio/1797466795619_6cc6a7fd.jpg"
+              alt="نمای سه‌بعدی ایزومتریک زنجیره تامین و انبار در روز"
+              className="w-full h-full object-cover object-center warehouse-day-img"
+            />
+            <img
+              src="/assets/aistudio/1797466797718_e0211563.jpg"
+              alt="نمای سه‌بعدی ایزومتریک زنجیره تامین و انبار در شب"
+              className="w-full h-full object-cover object-center warehouse-night-img"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-light-surface/20 via-transparent to-light-surface/30 dark:from-dark-surface/35 dark:via-transparent dark:to-dark-surface/45 warehouse-bg-scrim" />
+          </div>
+
+          {/* Top-Right Callout */}
+          <button
+            type="button"
+            onClick={() => onNavigateTab('ledger')}
+            className="hidden md:flex items-center gap-2.5 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant rounded-xl px-3 py-2 glass-bento-callout absolute top-2.5 end-2.5 z-10 cursor-pointer hover:border-light-primary"
+          >
+            <span className="material-symbols-outlined text-[18px] text-light-primary dark:text-dark-primary" aria-hidden="true">
+              receipt_long
+            </span>
+            <div className="flex flex-col text-right">
+              <span className="text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                اسناد حسابداری در جریان
+              </span>
+              <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {toPersianDigits(draftJournalsCount)} سند پیش‌نویس · آماده تایید
+              </span>
+            </div>
+          </button>
+
+          {/* Center Primary Callout */}
+          <button
+            type="button"
+            onClick={() => onNavigateTab('reports')}
+            className="relative z-10 w-72 bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3 flex items-center justify-between gap-2 glass-bento-callout hover:border-light-primary cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5 text-right">
+              <span className="w-9 h-9 rounded-xl bg-light-primary/90 dark:bg-dark-primary-container text-white flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
                   account_balance
                 </span>
               </span>
               <div className="flex flex-col">
-                <h2 className="font-title text-title-sm text-on-surface">همگام‌سازی مودیان و تراز کل</h2>
-                <p className="font-label text-label-sm text-on-surface-variant">
-                  کد ۱۰۱۰۱ · تراز آزمایشی: متوازن
+                <h3 className="text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                  همگام‌سازی مودیان و تراز کل
+                </h3>
+                <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  ID: 14040928-TX · تراز آزمایشی: متوازن
                 </p>
               </div>
             </div>
-            <span
-              className="material-symbols-outlined text-title-sm text-on-surface-variant transition-transform duration-150 group-active:-translate-x-0.5"
-              aria-hidden="true"
-            >
+            <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">
               north_west
             </span>
-          </a>
-        </section>
+          </button>
 
-        {/* RIGHT (START) COLUMN: میزکار هوشمند نقش + شاخص‌های حسابداری + گزارش دفاتر کل و معین */}
-        <section className="lg:col-span-4 flex flex-col gap-gutter-md">
-          {/* Role-Adaptive Priority Focus Card */}
-          <article className="bento-reveal bg-surface-container-lowest/45 border border-outline-variant rounded-lg px-gutter-md py-gutter-sm shadow-sm flex flex-col gap-1.5 glass-bento">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex flex-col min-w-0">
-                <h2 className="font-title text-title-sm text-on-surface truncate">
-                  {roleInsights.headline}
-                </h2>
-                <p className="font-label text-label-sm text-on-surface-variant truncate">
-                  {roleInsights.subtitle}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  roleInsights.secondaryAction === 'reconcile'
-                    ? onOpenBankReconcile()
-                    : roleInsights.secondaryAction === 'inventory_customs'
-                    ? onNavigateZone('inventory', 'customs')
-                    : onNavigate(roleInsights.primaryModule)
-                }
-                className="px-gutter-sm py-1 rounded-md bg-primary/90 text-on-primary font-label text-label-sm shrink-0 cursor-pointer hover:opacity-95 transition-opacity"
-              >
-                {roleInsights.primaryCtaLabel}
-              </button>
-            </div>
-            <div className="grid grid-cols-3 gap-gutter-xs pt-1 border-t border-outline-variant">
-              {roleInsights.focusKpis.map((kpi) => (
-                <div key={kpi.label} className="flex flex-col">
-                  <span className="font-label text-label-sm text-on-surface-variant truncate">
-                    {kpi.label}
-                  </span>
-                  <span className={`font-title text-title-sm tabular-nums ${kpi.toneClass}`} dir="ltr">
-                    {kpi.value}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </article>
-
-          {/* Card 1: Core Accounting & Journal Entries KPIs */}
-          <article className={`bento-reveal live-card-glow bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md glass-bento ${currentRole === 'warehouse' ? 'order-3' : 'order-1'}`}>
-            <header className="flex items-center justify-between gap-gutter-sm">
-              <h2 className="font-title text-title-md text-on-surface">
-                شاخص‌های حسابداری و اسناد روزنامه
-              </h2>
-              <div className="flex items-center gap-gutter-xs">
-                <button
-                  type="button"
-                  aria-pressed={onlyPostedFilter}
-                  aria-label="فیلتر اسناد قطعی"
-                  title="نمایش اسناد قطعی"
-                  onClick={() => setOnlyPostedFilter((v) => !v)}
-                  className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
-                    onlyPostedFilter
-                      ? 'bg-primary text-on-primary'
-                      : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-                    tune
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={periodMode === 'year'}
-                  aria-label="بازه تقویم شمسی"
-                  title={periodMode === 'month' ? 'دوره آذر ۱۴۰۴' : 'کل سال مالی ۱۴۰۴'}
-                  onClick={() => setPeriodMode((m) => (m === 'month' ? 'year' : 'month'))}
-                  className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
-                    periodMode === 'year'
-                      ? 'bg-primary text-on-primary'
-                      : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-                    calendar_today
-                  </span>
-                </button>
-              </div>
-            </header>
-
-            <div className="grid grid-cols-2 gap-gutter-md items-end">
-              <div className="flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-sm text-on-surface-variant">
-                  اسناد روزنامه ثبت‌شده
-                </span>
-                <div className="flex items-center gap-gutter-xs">
-                  <span className="font-headline text-headline-lg text-primary tabular-nums">
-                    {toPersianDigits(periodMode === 'year' ? totalJournals + 1420 : totalJournals)}
-                  </span>
-                  <span className="font-label text-label-sm text-on-surface-variant">سند</span>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-sm text-on-surface-variant">
-                  نرخ تطبیق بانکی
-                </span>
-                <div className="flex items-center gap-gutter-xs">
-                  <span className="font-headline text-headline-lg text-positive-text tabular-nums">
-                    {periodMode === 'year' ? '۸۶٪' : '۷۲٪'}
-                  </span>
-                  <span className="font-label text-label-sm text-on-surface-variant">تطبیق</span>
-                </div>
-              </div>
-            </div>
-
-            {/* 3 Interactive Cash Flow Mini-Graphs */}
-            <div className="grid grid-cols-3 gap-gutter-xs lg:gap-gutter-sm pt-gutter-sm border-t border-outline-variant">
-              {CASHFLOW_SPARKLINES.map((spark) => {
-                const active = activeSparkId === spark.id;
-                return (
-                  <button
-                    key={spark.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setActiveSparkId(spark.id)}
-                    onMouseEnter={() => setActiveSparkId(spark.id)}
-                    className={`text-right rounded-md p-1.5 transition-colors cursor-pointer flex flex-col gap-1 border ${
-                      active
-                        ? 'bg-surface-container-lowest/75 border-outline-variant shadow-sm'
-                        : 'bg-surface-container-low/40 hover:bg-surface-container-lowest/70 border-transparent'
-                    }`}
-                  >
-                    <span className="font-label text-label-sm text-on-surface truncate">
-                      {spark.label}
-                    </span>
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-1 w-full">
-                      <span
-                        className={`font-title text-title-sm tabular-nums ${spark.textToneClass}`}
-                        dir="ltr"
-                      >
-                        {spark.displayValue}
-                      </span>
-                      <svg
-                        className={`w-full lg:w-11 h-5 lg:h-6 shrink-0 ${spark.toneClass}`}
-                        viewBox="0 0 44 24"
-                        fill="none"
-                        aria-hidden="true"
-                      >
-                        <path d={spark.svgArea} fill="currentColor" fillOpacity="0.16" />
-                        <path
-                          d={spark.svgPath}
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                        <circle cx={spark.cx} cy={spark.cy} r="2.2" fill="currentColor" />
-                      </svg>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center justify-between gap-gutter-xs rounded-md bg-surface-container-low/45 border border-outline-variant px-gutter-sm py-1.5">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-success live-dot-success" aria-hidden="true" />
-                <span className="font-label text-label-sm text-on-surface">
-                  {activeSpark.label}: {activeSpark.readoutValue}
-                </span>
+          {/* Bottom-Left Callout */}
+          <button
+            type="button"
+            onClick={onOpenReconcile}
+            className="hidden md:flex items-center gap-2.5 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant rounded-xl px-3 py-2 glass-bento-callout absolute bottom-3 start-3 z-10 cursor-pointer hover:border-success"
+          >
+            <span className="material-symbols-outlined text-[18px] text-on-success-container dark:text-emerald-300" aria-hidden="true">
+              account_balance_wallet
+            </span>
+            <div className="flex flex-col text-right">
+              <span className="text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                تطبیق حساب‌های بانکی
               </span>
-              <span className="font-label text-label-sm text-positive-text">
-                {activeSpark.deltaDesktop}
+              <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                ۷۲٪ تطبیق · ۳ حساب فعال
               </span>
             </div>
-          </article>
+          </button>
 
-          {/* Card 2: Ledgers & General Accounts Status */}
-          <article className={`bento-reveal live-card-glow flex-1 bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md glass-bento ${currentRole === 'warehouse' ? 'order-2' : 'order-2'}`}>
-            <header className="flex items-center justify-between gap-gutter-sm">
-              <h2 className="font-title text-title-md text-on-surface">گزارش دفاتر کل و معین</h2>
-              <div className="flex items-center gap-gutter-xs">
+          {/* 3 Interactive Spatial Hotspots */}
+          {SPATIAL_HOTSPOTS.map((spot) => {
+            const isOpen = activeHotspotId === spot.id;
+            return (
+              <div key={spot.id} className={`hidden sm:block absolute z-20 ${spot.positionClass}`}>
                 <button
                   type="button"
-                  onClick={() => onNavigate('reports')}
-                  aria-label="بررسی حساب‌ها"
-                  title="مشاهده تراز آزمایشی"
-                  className="w-7 h-7 rounded-md bg-surface-container-low text-on-surface-variant hover:bg-surface-container flex items-center justify-center cursor-pointer"
+                  onClick={() => setActiveHotspotId(isOpen ? null : spot.id)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-lowest/90 border border-light-outline-variant dark:border-dark-outline-variant shadow-md glass-bento-callout text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-                    fact_check
+                  <span className="w-2 h-2 rounded-full bg-light-primary live-dot-primary" />
+                  <span className="material-symbols-outlined text-[15px] text-light-primary dark:text-dark-primary" aria-hidden="true">
+                    {spot.icon}
+                  </span>
+                  <span>{spot.label}</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    {spot.badge}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('ledger')}
-                  aria-label="خروجی خلاصه دفتر"
-                  title="ورود به دفتر کل"
-                  className="hidden lg:flex w-7 h-7 rounded-md bg-surface-container-low text-on-surface-variant hover:bg-surface-container items-center justify-center cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-                    open_in_new
-                  </span>
-                </button>
-              </div>
-            </header>
-
-            {/* Filter Pills */}
-            <div role="tablist" aria-label="فیلتر وضعیت دفاتر" className="flex items-center gap-gutter-xs">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={ledgerFilter === 'all'}
-                onClick={() => triggerLoad(() => setLedgerFilter('all'))}
-                className={`px-gutter-md py-gutter-xs rounded-full cursor-pointer transition-colors ${
-                  ledgerFilter === 'all'
-                    ? 'bg-surface-container-lowest border border-outline-variant text-on-surface shadow-sm'
-                    : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                <span className="font-label text-label-sm">همه</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={ledgerFilter === 'active'}
-                onClick={() => triggerLoad(() => setLedgerFilter('active'))}
-                className={`inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full cursor-pointer transition-colors ${
-                  ledgerFilter === 'active'
-                    ? 'bg-surface-container-lowest border border-outline-variant text-on-surface shadow-sm'
-                    : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
-                <span className="font-label text-label-sm">متوازن</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={ledgerFilter === 'full'}
-                onClick={() => triggerLoad(() => setLedgerFilter('full'))}
-                className={`inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full cursor-pointer transition-colors ${
-                  ledgerFilter === 'full'
-                    ? 'bg-surface-container-lowest border border-outline-variant text-on-surface shadow-sm'
-                    : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-primary" aria-hidden="true" />
-                <span className="font-label text-label-sm">نیازمند بررسی</span>
-              </button>
-            </div>
-
-            <div className="flex flex-col gap-gutter-sm">
-              {(ledgerFilter === 'all' || ledgerFilter === 'active') && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onInspectAccount({
-                      code: 'GL-10100',
-                      title: 'خزانه مرکزی و بانک‌ها',
-                      balanceLabel: '384.2M',
-                      groupLabel: 'دارایی جاری',
-                    })
-                  }
-                  className="bg-surface-container-low/30 border border-outline-variant hover:border-primary/40 rounded-md p-gutter-md flex flex-col gap-gutter-sm glass-bento-inner text-right cursor-pointer transition-colors"
-                >
-                  <div className="flex items-center justify-between gap-gutter-sm w-full">
-                    <div className="flex items-center gap-gutter-sm">
-                      <span className="w-8 h-8 rounded-md bg-surface-container-lowest border border-outline-variant flex items-center justify-center text-on-surface-variant">
-                        <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                          account_balance
-                        </span>
+                {isOpen && (
+                  <div className="mt-2 w-64 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-3 text-right z-30">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                        {spot.label}
                       </span>
-                      <div className="flex flex-col">
-                        <span className="font-title text-title-sm text-on-surface">
-                          خزانه مرکزی و بانک‌ها
-                        </span>
-                        <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
-                          GL-10101–10201
-                        </span>
-                      </div>
-                    </div>
-                    <span className="font-label text-label-sm text-on-surface tabular-nums">۷۲٪</span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-                    <div className="h-full w-3/4 rounded-full bg-primary/85 progress-fill" />
-                  </div>
-                </button>
-              )}
-
-              {(ledgerFilter === 'all' || ledgerFilter === 'active') && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onInspectAccount({
-                      code: 'GL-30100',
-                      title: 'بستانکاران و اسناد پرداختنی',
-                      balanceLabel: '315.4M',
-                      groupLabel: 'بدهی جاری',
-                    })
-                  }
-                  className="hidden lg:flex bg-surface-container-low/30 border border-outline-variant hover:border-primary/40 rounded-md p-gutter-md flex-col gap-gutter-sm glass-bento-inner text-right cursor-pointer transition-colors"
-                >
-                  <div className="flex items-center justify-between gap-gutter-sm w-full">
-                    <div className="flex items-center gap-gutter-sm">
-                      <span className="w-8 h-8 rounded-md bg-surface-container-lowest border border-outline-variant flex items-center justify-center text-on-surface-variant">
-                        <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                          payments
-                        </span>
-                      </span>
-                      <div className="flex flex-col">
-                        <span className="font-title text-title-sm text-on-surface">
-                          بستانکاران و اسناد پرداختنی
-                        </span>
-                        <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
-                          GL-30101–30201
-                        </span>
-                      </div>
-                    </div>
-                    <span className="font-label text-label-sm text-on-surface tabular-nums">۶۴٪</span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-                    <div className="h-full w-3/5 rounded-full bg-primary/85 progress-fill" />
-                  </div>
-                </button>
-              )}
-
-              {(ledgerFilter === 'all' || ledgerFilter === 'full') && (
-                <div className="bg-surface-container-low/30 border border-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm glass-bento-inner">
-                  <div className="flex items-center justify-between gap-gutter-sm">
-                    <div className="flex items-center gap-gutter-sm">
-                      <span className="w-8 h-8 rounded-md bg-surface-container-lowest border border-outline-variant flex items-center justify-center text-on-surface-variant">
-                        <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                          menu_book
-                        </span>
-                      </span>
-                      <div className="flex flex-col">
-                        <span className="font-title text-title-sm text-on-surface">
-                          دفتر کل و حساب‌های معین
-                        </span>
-                        <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
-                          GL-10401–70101
-                        </span>
-                      </div>
-                    </div>
-                    <span className="font-label text-label-sm text-on-surface tabular-nums">۷۸٪</span>
-                  </div>
-
-                  <div className="hidden lg:block w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-                    <div className="h-full w-3/4 rounded-full bg-primary/85 progress-fill" />
-                  </div>
-
-                  <div className="bg-surface-container-lowest/90 rounded-sm border border-outline-variant overflow-hidden">
-                    <table className="w-full text-right border-collapse">
-                      <thead className="hidden lg:table-header-group">
-                        <tr className="border-b border-outline-variant bg-surface-container-low">
-                          <th scope="col" className="px-gutter-sm py-1">
-                            <span className="font-label text-label-sm text-on-surface-variant">
-                              سرفصل
-                            </span>
-                          </th>
-                          <th scope="col" className="px-gutter-sm py-1">
-                            <span className="font-label text-label-sm text-on-surface-variant">کد</span>
-                          </th>
-                          <th scope="col" className="px-gutter-sm py-1 text-end">
-                            <span className="font-label text-label-sm text-on-surface-variant">
-                              مانده
-                            </span>
-                          </th>
-                          <th scope="col" className="px-gutter-sm py-1 text-end">
-                            <span className="font-label text-label-sm text-on-surface-variant">
-                              وضعیت
-                            </span>
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-outline-variant">
-                        <tr
-                          onClick={() =>
-                            onInspectAccount({
-                              code: '10101',
-                              title: 'صندوق مرکزی',
-                              balanceLabel: '12.4M',
-                              groupLabel: 'وجوه نقد و بانک‌ها',
-                            })
-                          }
-                          className="cursor-pointer transition-colors hover:bg-surface-container-low/60"
-                        >
-                          <td className="px-gutter-sm py-1.5">
-                            <span className="font-body text-body-sm text-on-surface">صندوق مرکزی</span>
-                          </td>
-                          <td className="px-gutter-sm py-1.5">
-                            <span className="font-mono text-mono-sm text-on-surface-variant">
-                              10101
-                            </span>
-                          </td>
-                          <td className="px-gutter-sm py-1.5 text-end">
-                            <span className="font-body text-body-sm text-on-surface tabular-nums" dir="ltr">
-                              12.4M
-                            </span>
-                          </td>
-                          <td className="px-gutter-sm py-1.5 text-end">
-                            <span className="inline-flex px-1.5 py-0.5 rounded-sm bg-success-container text-on-success-container">
-                              <span className="font-label text-label-sm">متوازن</span>
-                            </span>
-                          </td>
-                        </tr>
-                        <tr
-                          onClick={() =>
-                            onInspectAccount({
-                              code: '30201',
-                              title: 'چک‌های پرداختنی',
-                              balanceLabel: '8.5M',
-                              groupLabel: 'بستانکاران و اسناد پرداختنی',
-                            })
-                          }
-                          className="cursor-pointer transition-colors hover:bg-surface-container-low/60"
-                        >
-                          <td className="px-gutter-sm py-1.5">
-                            <span className="font-body text-body-sm text-on-surface">
-                              چک‌های پرداختنی
-                            </span>
-                          </td>
-                          <td className="px-gutter-sm py-1.5">
-                            <span className="font-mono text-mono-sm text-on-surface-variant">
-                              30201
-                            </span>
-                          </td>
-                          <td className="px-gutter-sm py-1.5 text-end">
-                            <span className="font-body text-body-sm text-on-surface tabular-nums" dir="ltr">
-                              8.5M
-                            </span>
-                          </td>
-                          <td className="px-gutter-sm py-1.5 text-end">
-                            <span className="inline-flex px-1.5 py-0.5 rounded-sm bg-error-container text-on-error-container">
-                              <span className="font-label text-label-sm">سررسید</span>
-                            </span>
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {(ledgerFilter === 'all' || ledgerFilter === 'active') && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('ledger')}
-                  className="hidden lg:flex bg-surface-container-low/30 border border-outline-variant rounded-md px-gutter-md py-gutter-sm items-center justify-between gap-gutter-sm glass-bento-inner hover:border-primary/40 transition-colors cursor-pointer text-right"
-                >
-                  <div className="flex items-center gap-gutter-sm">
-                    <span className="w-8 h-8 rounded-md bg-surface-container-lowest border border-outline-variant flex items-center justify-center text-on-surface-variant">
-                      <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                        description
-                      </span>
-                    </span>
-                    <div className="flex flex-col">
-                      <span className="font-title text-title-sm text-on-surface">
-                        اسناد مالیاتی و مودیان
-                      </span>
-                      <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
-                        No-4378770221
-                      </span>
-                    </div>
-                  </div>
-                  <span className="material-symbols-outlined text-title-md text-on-surface-variant" aria-hidden="true">
-                    chevron_left
-                  </span>
-                </button>
-              )}
-            </div>
-          </article>
-        </section>
-
-        {/* CENTER & END (LEFT) AREA: Floating Accounting Callouts + Bottom 3-Card Row */}
-        <section className="lg:col-span-8 flex flex-col justify-between gap-gutter-md">
-          {/* Open Isometric Stage with Floating Frosted Accounting Callouts (Desktop) */}
-          <div className="hidden lg:flex flex-1 min-h-64 relative items-center justify-center py-gutter-xl">
-            <svg
-              className="absolute inset-0 w-full h-full pointer-events-none opacity-45"
-              viewBox="0 0 800 320"
-              fill="none"
-              aria-hidden="true"
-            >
-              <path
-                d="M180 65 L350 135 M400 160 L615 245 M650 65 L470 130"
-                stroke="currentColor"
-                strokeWidth="1.2"
-                strokeDasharray="4 4"
-                className="text-primary/60"
-              />
-            </svg>
-
-            <div className="relative z-10 flex items-center justify-center w-full h-full">
-              <div className="absolute top-6 end-6 flex flex-col items-end gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('ledger')}
-                  onMouseEnter={() => setHoveredCallout('journals')}
-                  onMouseLeave={() => setHoveredCallout(null)}
-                  onFocus={() => setHoveredCallout('journals')}
-                  onBlur={() => setHoveredCallout(null)}
-                  className="flex items-center gap-gutter-sm bg-surface-container-lowest/45 border border-outline-variant rounded-md px-gutter-md py-gutter-sm glass-bento-callout hover:border-primary/50 transition-colors cursor-pointer text-right"
-                >
-                  <span className="material-symbols-outlined text-title-md text-primary" aria-hidden="true">
-                    receipt_long
-                  </span>
-                  <div className="flex flex-col">
-                    <span className="font-label text-label-md text-on-surface">
-                      اسناد حسابداری در جریان
-                    </span>
-                    <span className="font-label text-label-sm text-on-surface-variant">
-                      {toPersianDigits(journals.length)} سند فعال · {toPersianDigits(pendingDrafts)} پیش‌نویس
-                    </span>
-                  </div>
-                </button>
-                {hoveredCallout === 'journals' && (
-                  <div className="w-64 rounded-md bg-surface-container-lowest/95 border border-outline-variant shadow-lg p-gutter-sm glass-bento-inner text-right">
-                    <span className="font-label text-label-sm text-primary block">
-                      آخرین سند: {journals[0]?.id}
-                    </span>
-                    <span className="font-body text-body-sm text-on-surface line-clamp-1">
-                      {journals[0]?.description}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex flex-col items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('reports')}
-                  onMouseEnter={() => setHoveredCallout('moadian')}
-                  onMouseLeave={() => setHoveredCallout(null)}
-                  onFocus={() => setHoveredCallout('moadian')}
-                  onBlur={() => setHoveredCallout(null)}
-                  className="w-72 bg-surface-container-lowest/45 border border-outline-variant rounded-lg p-gutter-md flex items-center justify-between gap-gutter-sm glass-bento-callout hover:border-primary transition-colors cursor-pointer text-right"
-                >
-                  <div className="flex items-center gap-gutter-sm">
-                    <span className="w-9 h-9 rounded-md bg-primary/90 text-on-primary flex items-center justify-center shrink-0">
-                      <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                        account_balance
-                      </span>
-                    </span>
-                    <div className="flex flex-col">
-                      <h3 className="font-title text-title-sm text-on-surface">
-                        همگام‌سازی مودیان و تراز کل
-                      </h3>
-                      <p className="font-label text-label-sm text-on-surface-variant">
-                        ID: 14040928-TX · تراز آزمایشی: متوازن
-                      </p>
-                    </div>
-                  </div>
-                  <span className="material-symbols-outlined text-title-sm text-on-surface-variant" aria-hidden="true">
-                    north_west
-                  </span>
-                </button>
-                {hoveredCallout === 'moadian' && (
-                  <div className="w-72 rounded-md bg-surface-container-lowest/95 border border-outline-variant shadow-lg px-gutter-md py-gutter-xs glass-bento-inner flex items-center justify-between">
-                    <span className="font-label text-label-sm text-on-surface">جمع گردش کل:</span>
-                    <span className="font-title text-title-sm text-positive-text tabular-nums">
-                      {formatRial(totalDebitSum)} ریال
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <div className="absolute bottom-6 start-6 flex flex-col items-start gap-1.5">
-                {hoveredCallout === 'bank' && (
-                  <div className="w-64 rounded-md bg-surface-container-lowest/95 border border-outline-variant shadow-lg p-gutter-sm glass-bento-inner text-right">
-                    <span className="font-label text-label-sm text-positive-text block">
-                      آماده تطبیق خودکار CSV
-                    </span>
-                    <span className="font-body text-body-sm text-on-surface">
-                      {toPersianDigits(invoiceCount)} فاکتور ثبت‌شده در جریان وصول
-                    </span>
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onNavigate('invoices')}
-                  onMouseEnter={() => setHoveredCallout('bank')}
-                  onMouseLeave={() => setHoveredCallout(null)}
-                  onFocus={() => setHoveredCallout('bank')}
-                  onBlur={() => setHoveredCallout(null)}
-                  className="flex items-center gap-gutter-sm bg-surface-container-lowest/45 border border-outline-variant rounded-md px-gutter-md py-gutter-sm glass-bento-callout hover:border-success/50 transition-colors cursor-pointer text-right"
-                >
-                  <span
-                    className="material-symbols-outlined text-title-md text-positive-text"
-                    aria-hidden="true"
-                  >
-                    account_balance_wallet
-                  </span>
-                  <div className="flex flex-col">
-                    <span className="font-label text-label-md text-on-surface">
-                      تطبیق حساب‌های بانکی
-                    </span>
-                    <span className="font-label text-label-sm text-on-surface-variant">
-                      ۷۲٪ تطبیق · ۳ حساب فعال
-                    </span>
-                  </div>
-                </button>
-              </div>
-
-              {/* Interactive Spatial Map Hotspots over Warehouse, Port/Customs & Fleet Bays */}
-              <div className="absolute top-6 start-6 flex flex-col items-start gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onNavigateZone('inventory', 'all')}
-                  onMouseEnter={() => setHoveredHotspot('warehouse')}
-                  onMouseLeave={() => setHoveredHotspot(null)}
-                  onFocus={() => setHoveredHotspot('warehouse')}
-                  onBlur={() => setHoveredHotspot(null)}
-                  aria-label="نقطه تعاملی سوله انبار مرکزی FIFO"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-surface-container-lowest/80 border border-outline-variant px-2.5 py-1 shadow-md glass-bento-callout hover:border-primary/60 cursor-pointer transition-transform hover:scale-105"
-                >
-                  <span className="w-2 h-2 rounded-full bg-success live-dot-success" aria-hidden="true" />
-                  <span className="material-symbols-outlined text-title-sm text-positive-text" aria-hidden="true">
-                    warehouse
-                  </span>
-                  <span className="font-label text-label-sm text-on-surface">انبار مرکزی FIFO</span>
-                </button>
-                {hoveredHotspot === 'warehouse' && (
-                  <div className="w-60 rounded-md bg-surface-container-lowest/95 border border-outline-variant shadow-lg p-gutter-sm glass-bento-inner text-right">
-                    <span className="font-label text-label-sm text-positive-text block">
-                      ارزش موجودی: {formatMillionsLtr(totalFifoValue)} ریال
-                    </span>
-                    <span className="font-body text-body-sm text-on-surface">
-                      {toPersianDigits(batches.length)} لایه فعال · کلیک برای کاردکس انبار
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <div className="absolute bottom-6 end-6 flex flex-col items-end gap-1.5">
-                {hoveredHotspot === 'customs' && (
-                  <div className="w-60 rounded-md bg-surface-container-lowest/95 border border-outline-variant shadow-lg p-gutter-sm glass-bento-inner text-right">
-                    <span className="font-label text-label-sm text-tertiary block">
-                      مرکز هزینه گمرک (CC-103)
-                    </span>
-                    <span className="font-body text-body-sm text-on-surface">
-                      {toPersianDigits(customsBatchCount)} محموله در حال ترخیص · کلیک برای مشاهده
-                    </span>
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onNavigateZone('inventory', 'customs')}
-                  onMouseEnter={() => setHoveredHotspot('customs')}
-                  onMouseLeave={() => setHoveredHotspot(null)}
-                  onFocus={() => setHoveredHotspot('customs')}
-                  onBlur={() => setHoveredHotspot(null)}
-                  aria-label="نقطه تعاملی اسکله و گمرک"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-surface-container-lowest/80 border border-outline-variant px-2.5 py-1 shadow-md glass-bento-callout hover:border-tertiary/60 cursor-pointer transition-transform hover:scale-105"
-                >
-                  <span className="w-2 h-2 rounded-full bg-tertiary" aria-hidden="true" />
-                  <span className="material-symbols-outlined text-title-sm text-tertiary" aria-hidden="true">
-                    anchor
-                  </span>
-                  <span className="font-label text-label-sm text-on-surface">اسکله و ترخیص گمرک</span>
-                </button>
-              </div>
-
-              <div className="absolute top-1/2 start-6 -translate-y-1/2 flex flex-col items-start gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onNavigateZone('assets', 'fleet')}
-                  onMouseEnter={() => setHoveredHotspot('fleet')}
-                  onMouseLeave={() => setHoveredHotspot(null)}
-                  onFocus={() => setHoveredHotspot('fleet')}
-                  onBlur={() => setHoveredHotspot(null)}
-                  aria-label="نقطه تعاملی ناوگان بارگیری و حمل"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-surface-container-lowest/80 border border-outline-variant px-2.5 py-1 shadow-md glass-bento-callout hover:border-primary/60 cursor-pointer transition-transform hover:scale-105"
-                >
-                  <span className="w-2 h-2 rounded-full bg-primary live-dot-primary" aria-hidden="true" />
-                  <span className="material-symbols-outlined text-title-sm text-primary" aria-hidden="true">
-                    local_shipping
-                  </span>
-                  <span className="font-label text-label-sm text-on-surface">ناوگان حمل و بارگیری</span>
-                </button>
-                {hoveredHotspot === 'fleet' && (
-                  <div className="w-60 rounded-md bg-surface-container-lowest/95 border border-outline-variant shadow-lg p-gutter-sm glass-bento-inner text-right">
-                    <span className="font-label text-label-sm text-primary block">
-                      مرکز هزینه ناوگان (CC-102)
-                    </span>
-                    <span className="font-body text-body-sm text-on-surface">
-                      دارایی‌های حمل‌ونقل و استهلاک · کلیک برای دفتر اموال ناوگان
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Bottom 3-Card Core Accounting Row */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
-            {/* Card 3: Financial Summary & Trial Balance */}
-            <article
-              id="financial-summary"
-              className={`bento-reveal live-card-glow bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md glass-bento ${
-                highlightSummary ? 'is-active-glow' : ''
-              }`}
-            >
-              <header className="flex items-center justify-between gap-gutter-sm">
-                <h2 className="font-title text-title-md text-on-surface">نمای کلی مالی و تراز</h2>
-                <span className="material-symbols-outlined text-title-sm text-on-surface-variant" aria-hidden="true">
-                  balance
-                </span>
-              </header>
-
-              <dl className="flex flex-col gap-gutter-xs">
-                <div className="flex items-center justify-between">
-                  <dt className="font-body text-body-sm text-on-surface">اسناد روزنامه معوق</dt>
-                  <dd className="font-title text-title-sm text-on-surface tabular-nums">
-                    {toPersianDigits(pendingDrafts - 4)}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between">
-                  <dt className="font-body text-body-sm text-on-surface">فاکتورهای ثبت‌شده</dt>
-                  <dd className="font-title text-title-sm text-on-surface tabular-nums">
-                    {toPersianDigits(20 + invoiceCount)}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between">
-                  <dt className="font-body text-body-sm text-on-surface">مغایرت‌های بانکی</dt>
-                  <dd className="font-title text-title-sm text-on-surface tabular-nums">۱۲</dd>
-                </div>
-                <div className="flex items-center justify-between">
-                  <dt className="font-body text-body-sm text-on-surface">تراز آزمایشی</dt>
-                  <dd>
-                    <span className="inline-flex px-gutter-sm py-0.5 rounded-sm bg-success-container text-on-success-container">
-                      <span className="font-label text-label-sm">متوازن</span>
-                    </span>
-                  </dd>
-                </div>
-              </dl>
-
-              {/* 7-Day Interactive Liquidity Mini-Graph */}
-              <div className="border-t border-outline-variant pt-gutter-sm flex flex-col gap-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-label text-label-sm text-on-surface">
-                    نوسان نقدینگی ۷ روزه
-                  </span>
-                  <span className="font-label text-label-sm text-positive-text tabular-nums">
-                    {LIQUIDITY_7_DAYS[selectedDayIdx].readout}
-                  </span>
-                </div>
-                <div className="grid grid-cols-7 gap-1 items-end h-9">
-                  {LIQUIDITY_7_DAYS.map((day, idx) => {
-                    const active = selectedDayIdx === idx;
-                    return (
                       <button
-                        key={day.short}
                         type="button"
-                        aria-pressed={active}
-                        onClick={() => setSelectedDayIdx(idx)}
-                        onMouseEnter={() => setSelectedDayIdx(idx)}
-                        className="flex flex-col items-center justify-end h-full gap-0.5 cursor-pointer group"
+                        onClick={() => setActiveHotspotId(null)}
+                        className="text-light-on-surface-variant hover:text-light-primary cursor-pointer"
+                        aria-label="بستن جزئیات"
                       >
-                        <span
-                          className={`bar-col w-full ${day.heightClass} rounded-sm transition-colors ${
-                            active
-                              ? 'bg-primary live-bar-glow'
-                              : day.warning
-                              ? 'bg-warning/80 group-hover:bg-warning'
-                              : 'bg-tertiary/70 group-hover:bg-tertiary'
-                          }`}
-                        />
-                        <span className="font-label text-label-sm text-on-surface">{day.short}</span>
+                        <span className="material-symbols-outlined text-[15px]">close</span>
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="border-t border-outline-variant pt-gutter-sm flex flex-col gap-gutter-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-body text-body-sm text-on-surface">جمع بدهکار کل (ریال)</span>
-                  <span className="font-title text-title-sm text-on-surface tabular-nums">
-                    {formatRial(totalDebitSum)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-body text-body-sm text-on-surface">جمع بستانکار کل (ریال)</span>
-                  <span className="font-title text-title-sm text-on-surface tabular-nums">
-                    {formatRial(totalDebitSum)}
-                  </span>
-                </div>
-              </div>
-            </article>
-
-            {/* Card 4: Chart of Accounts Matrix */}
-            <article className="bento-reveal live-card-glow bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md glass-bento">
-              <header className="flex items-center justify-between gap-gutter-xs">
-                <h2 className="font-title text-title-md text-on-surface">ماتریس کدینگ حساب‌ها</h2>
-                <div className="flex items-center gap-gutter-sm">
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-0.5 bg-warning inline-block" aria-hidden="true" />
-                    <span className="font-label text-label-sm text-on-surface-variant">فعال</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span
-                      className="w-2 h-0.5 bg-surface-container-highest inline-block"
-                      aria-hidden="true"
-                    />
-                    <span className="font-label text-label-sm text-on-surface-variant">بسته</span>
-                  </span>
-                </div>
-              </header>
-
-              <div className="grid grid-cols-4 gap-gutter-xs flex-1 items-center">
-                {ACCOUNT_MATRIX_COLUMNS.map((col) => (
-                  <div key={col.code} className="flex flex-col gap-1">
-                    <span className="font-mono text-mono-sm text-on-surface-variant text-center">
-                      {col.code}
-                    </span>
-                    <div className="grid grid-cols-3 gap-0.5 text-center">
-                      {col.cells.map((cell, cIdx) => {
-                        const isSelected = selectedMatrixInfo === cell.info;
-                        return (
-                          <button
-                            key={`${col.code}-${cIdx}`}
-                            type="button"
-                            title={cell.info}
-                            aria-label={cell.info}
-                            onClick={() =>
-                              setSelectedMatrixInfo((prev) => (prev === cell.info ? '' : cell.info))
-                            }
-                            className={`matrix-cell py-0.5 rounded-sm text-label-sm tabular-nums ${
-                              isSelected ? 'is-selected' : ''
-                            } ${
-                              cell.tone === 'closed'
-                                ? 'bg-surface-container text-on-surface-variant'
-                                : cell.tone === 'low'
-                                ? 'bg-warning-container text-on-warning-container'
-                                : 'bg-warning text-on-warning'
-                            }`}
-                          >
-                            {cell.val}
-                          </button>
-                        );
-                      })}
                     </div>
+                    <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mb-2">
+                      {spot.detail}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab(spot.targetTab)}
+                      className="w-full py-1.5 rounded-lg bg-light-primary/90 dark:bg-dark-primary-container text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      ورود به بخش {spot.label}
+                    </button>
                   </div>
-                ))}
+                )}
               </div>
+            );
+          })}
+        </div>
 
-              <div className="flex lg:hidden items-center justify-between gap-gutter-xs rounded-md bg-surface-container-low/45 border border-outline-variant px-gutter-sm py-1">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-warning" aria-hidden="true" />
-                  <span className="font-label text-label-sm text-on-surface">
-                    {selectedMatrixInfo || 'کد ۶۰۱۰۰ · معین ۵: ۳۸ سند (فعال)'}
+        {/* Bottom 3-Card Core Accounting Row */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {/* Card 3: Financial Summary & Trial Balance */}
+          <article className="bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+            <header className="flex items-center justify-between">
+              <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                نمای کلی مالی و تراز
+              </h2>
+              <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">
+                balance
+              </span>
+            </header>
+
+            <dl className="flex flex-col gap-1.5 text-[12px]">
+              <div className="flex items-center justify-between">
+                <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">اسناد روزنامه معوق</dt>
+                <dd className="font-bold tabular-nums">{toPersianDigits(draftJournalsCount)}</dd>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">فاکتورهای ثبت‌شده</dt>
+                <dd className="font-bold tabular-nums">{toPersianDigits(invoices.length)}</dd>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">تراز آزمایشی</dt>
+                <dd>
+                  <span className="inline-flex px-2 py-0.5 rounded bg-success-container text-on-success-container text-[11px] font-semibold">
+                    متوازن
                   </span>
+                </dd>
+              </div>
+            </dl>
+
+            {/* 7-Day Interactive Liquidity Bars */}
+            <div className="border-t border-light-outline-variant dark:border-dark-outline-variant pt-2.5 flex flex-col gap-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-light-on-surface dark:text-dark-on-surface font-medium">
+                  نوسان نقدینگی ۷ روزه
                 </span>
-                <span className="font-label text-label-sm text-on-surface-variant">لمس برای جزئیات</span>
+                <span className="font-bold text-on-success-container dark:text-emerald-300 tabular-nums sensitive-money">
+                  {activeLiquidityDay.day}: +{activeLiquidityDay.val}
+                </span>
               </div>
-            </article>
-
-            {/* Card 5: Journal & Ledger Debit/Credit Chart */}
-            <article className="bento-reveal live-card-glow bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md glass-bento">
-              <header className="flex items-center justify-between gap-gutter-xs">
-                <h2 className="font-title text-title-md text-on-surface">گردش اسناد و دفاتر</h2>
-                <div className="flex items-center gap-gutter-sm">
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-sm bg-tertiary inline-block" aria-hidden="true" />
-                    <span className="font-label text-label-sm text-on-surface">بدهکار</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-sm bg-warning inline-block" aria-hidden="true" />
-                    <span className="font-label text-label-sm text-on-surface">بستانکار</span>
-                  </span>
-                </div>
-              </header>
-
-              <div className="grid grid-cols-6 gap-gutter-xs items-end h-28 lg:h-32 pt-gutter-sm flex-1">
-                {OVERVIEW_6MONTH_LEDGER.map((m, idx) => {
-                  const active = selectedMonthIdx === idx;
+              <div className="grid grid-cols-7 gap-1 items-end h-9">
+                {LIQUIDITY_7DAYS.map((d, idx) => {
+                  const active = idx === selectedDayIdx;
                   return (
                     <button
-                      key={m.label}
+                      key={d.day}
                       type="button"
-                      title={m.readout}
-                      aria-label={m.readout}
-                      aria-pressed={active}
-                      onClick={() => setSelectedMonthIdx(idx)}
-                      onMouseEnter={() => setSelectedMonthIdx(idx)}
-                      className={`flex flex-col items-center gap-1 h-full justify-end cursor-pointer rounded-sm transition-colors ${
-                        active ? 'bg-surface-container-low/45' : 'hover:bg-surface-container-low/30'
-                      }`}
+                      onClick={() => setSelectedDayIdx(idx)}
+                      onMouseEnter={() => setSelectedDayIdx(idx)}
+                      className="flex flex-col items-center justify-end h-full gap-0.5 cursor-pointer"
                     >
-                      <div className="flex items-end gap-0.5 flex-1 min-h-0">
-                        <span className={`bar-col w-2 ${m.debitCls} rounded-t-sm bg-tertiary`} />
-                        <span className={`bar-col w-2 ${m.creditCls} rounded-t-sm bg-warning`} />
-                      </div>
-                      <span className="hidden lg:inline font-label text-label-sm text-on-surface">
-                        {m.label}
-                      </span>
-                      <span className="lg:hidden font-label text-label-sm text-on-surface">
-                        {m.short}
+                      <span
+                        className={`w-full rounded-sm transition-colors ${d.h} ${
+                          active ? 'bg-light-primary dark:bg-dark-primary' : d.tone
+                        }`}
+                      />
+                      <span className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        {d.short}
                       </span>
                     </button>
                   );
                 })}
               </div>
+            </div>
 
-              <div className="flex lg:hidden items-center justify-between gap-gutter-xs rounded-md bg-surface-container-low/45 border border-outline-variant px-gutter-sm py-1">
-                <span className="font-label text-label-sm text-on-surface">
-                  {OVERVIEW_6MONTH_LEDGER[selectedMonthIdx].readout}
-                </span>
-                <span className="font-label text-label-sm text-positive-text">تراز مثبت</span>
+            <div className="border-t border-light-outline-variant dark:border-dark-outline-variant pt-2 flex flex-col gap-1 text-[11px]">
+              <div className="flex items-center justify-between">
+                <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">جمع بدهکار کل</span>
+                <span className="font-bold tabular-nums sensitive-money">{formatMoney(1_238_610_202, currencyUnit)}</span>
               </div>
-            </article>
-          </div>
-        </section>
-      </div>
+              <div className="flex items-center justify-between">
+                <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">جمع بستانکار کل</span>
+                <span className="font-bold tabular-nums sensitive-money">{formatMoney(1_238_610_202, currencyUnit)}</span>
+              </div>
+            </div>
+          </article>
 
-      {/* Mobile One-Handed Quick Action FAB */}
-      <button
-        type="button"
-        onClick={onOpenNewJournal}
-        aria-label="ثبت سریع سند روزنامه"
-        className="lg:hidden fixed bottom-5 start-4 z-30 inline-flex items-center gap-1.5 px-gutter-md py-2.5 rounded-full bg-primary text-on-primary shadow-xl ring-4 ring-surface/75 cursor-pointer active:scale-95 transition-transform no-print"
-      >
-        <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-          add
-        </span>
-        <span className="font-label text-label-sm">ثبت سند</span>
-      </button>
-    </>
+          {/* Card 4: Chart of Accounts Matrix */}
+          <article className="bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+            <header className="flex items-center justify-between gap-2">
+              <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                ماتریس کدینگ حساب‌ها
+              </h2>
+              <div className="flex items-center gap-2 text-[11px]">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-0.5 bg-warning inline-block" />
+                  فعال
+                </span>
+                <span className="inline-flex items-center gap-1 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  <span className="w-2 h-0.5 bg-light-surface-container-highest dark:bg-dark-surface-container-highest inline-block" />
+                  بسته
+                </span>
+              </div>
+            </header>
+
+            <div className="grid grid-cols-4 gap-1.5 flex-1 items-center">
+              {MATRIX_GROUPS.map((grp) => (
+                <button
+                  key={grp.code}
+                  type="button"
+                  onClick={() => onSelectAccount(grp.code, grp.title)}
+                  title={`${grp.code} — ${grp.title}`}
+                  className="flex flex-col gap-1 text-center cursor-pointer group"
+                >
+                  <span className="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant group-hover:text-light-primary">
+                    {grp.code}
+                  </span>
+                  <div className="grid grid-cols-3 gap-0.5">
+                    {grp.cells.map((val, idx) => (
+                      <span
+                        key={idx}
+                        className={`py-0.5 rounded-sm text-[10px] font-semibold tabular-nums ${
+                          val >= 18
+                            ? 'bg-warning text-white'
+                            : val >= 8
+                            ? 'bg-warning-container text-on-warning-container'
+                            : 'bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                        }`}
+                      >
+                        {val}
+                      </span>
+                    ))}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </article>
+
+          {/* Card 5: Journal & Ledger Debit/Credit Chart */}
+          <article className="bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+            <header className="flex items-center justify-between gap-2">
+              <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                گردش اسناد و دفاتر
+              </h2>
+              <div className="flex items-center gap-2 text-[11px]">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-sm bg-light-tertiary dark:bg-dark-tertiary inline-block" />
+                  بدهکار
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-sm bg-warning inline-block" />
+                  بستانکار
+                </span>
+              </div>
+            </header>
+
+            <div className="grid grid-cols-6 gap-1.5 items-end h-24 pt-1 flex-1">
+              {sixMonthData.map((pt) => {
+                const debPct = Math.round((pt.debit / 260) * 100);
+                const credPct = Math.round((pt.credit / 260) * 100);
+                return (
+                  <div key={pt.month} className="flex flex-col items-center justify-end gap-1 h-full">
+                    <div className="flex items-end gap-0.5 flex-1 w-full justify-center min-h-0">
+                      <span
+                        className="w-2 rounded-t-sm bg-light-tertiary dark:bg-dark-tertiary"
+                        style={{ height: `${debPct}%` }}
+                        title={`بدهکار: ${toPersianDigits(pt.debit)}M`}
+                      />
+                      <span
+                        className="w-2 rounded-t-sm bg-warning"
+                        style={{ height: `${credPct}%` }}
+                        title={`بستانکار: ${toPersianDigits(pt.credit)}M`}
+                      />
+                    </div>
+                    <span className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+                      {pt.month}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </article>
+        </div>
+      </section>
+    </div>
   );
 };

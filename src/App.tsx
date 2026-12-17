@@ -1,716 +1,1976 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AccountDrawer } from './components/AccountDrawer';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AiAssistantModal } from './components/AiAssistantModal';
 import { AssetsWorkspace } from './components/AssetsWorkspace';
-import { AuditLogModal } from './components/AuditLogModal';
 import { BackgroundScene } from './components/BackgroundScene';
-import { BankReconcileModal } from './components/BankReconcileModal';
-import { QuickSearchModal, SettingsModal, ShortcutsModal } from './components/GlobalModals';
+import { ExtraModulesWorkspace } from './components/ExtraModulesWorkspace';
+import {
+  AccountDrawer,
+  AuditLogModal,
+  BankReconcileModal,
+  CalculatorModal,
+  NewJournalModal,
+  QuickSearchModal,
+  SessionLockModal,
+} from './components/GlobalModals';
 import { HeaderBar } from './components/HeaderBar';
 import { InventoryWorkspace } from './components/InventoryWorkspace';
 import { InvoicesWorkspace } from './components/InvoicesWorkspace';
 import { LedgerWorkspace } from './components/LedgerWorkspace';
-import { NewJournalModal } from './components/NewJournalModal';
+import { OperationsWorkspaces } from './components/OperationsWorkspaces';
 import { OverviewWorkspace } from './components/OverviewWorkspace';
-import { PrintDocumentModal } from './components/PrintDocumentModal';
-import { ReportsWorkspace } from './components/ReportsWorkspace';
+import { FloatingBottomActions } from './components/FloatingBottomActions';
 import {
-  INITIAL_ACCOUNTS,
+  AccountingActionPaletteModal,
+  OfflineQueueMonitorDrawer,
+  OfflineSmartGuideDrawer,
+  SyncConflictResolutionModal,
+} from './components/ParityOverlays';
+import { PartiesWorkspace } from './components/PartiesWorkspace';
+import { PrintPreviewModal } from './components/PrintPreviewModal';
+import { ReportsWorkspace } from './components/ReportsWorkspace';
+import { SendToCustomerModal } from './components/SendToCustomerModal';
+import { SettingsModal, SettingsTabKey } from './components/SettingsModal';
+import {
+  MobileQuickEntryModal,
+  OnboardingTourModal,
+  ShortcutHelpModal,
+  SystemHealthModal,
+  TimeMachineModal,
+} from './components/UtilityModals';
+import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/parityEngines';
+import { isEditableTarget } from './hooks/useAccountingShortcuts';
+import {
+  DEFAULT_COMPANY_SETTINGS,
+  DEFAULT_CURRENCY_RATES,
+  DEFAULT_INVOICE_FILTER_PRESETS,
+  DEFAULT_INVOICE_SETTINGS,
+  DEFAULT_USER_PREFERENCES,
+  generateNextInvoiceNumber,
+  getTodayShamsi,
   INITIAL_ASSETS,
   INITIAL_AUDIT_LOGS,
-  INITIAL_CHECKS,
-  INITIAL_FIFO_BATCHES,
+  INITIAL_BANK_TXS,
+  INITIAL_CHEQUES,
+  INITIAL_INVENTORY,
   INITIAL_INVOICES,
-  INITIAL_JOURNALS,
+  INITIAL_JOURNAL_ENTRIES,
+  INITIAL_MOVEMENTS,
   INITIAL_NOTIFICATIONS,
-  INITIAL_SETTINGS,
-  REPORT_DATASETS,
-  USER_ROLES,
-  buildClosingJournalEntry,
-  formatMillionsLtr,
+  RBAC_ROLE_PRESETS,
   toPersianDigits,
+  USER_ROLE_LABELS,
 } from './data/accountingData';
-import { clearPersistedState, loadPersistedState, savePersistedState } from './data/storage';
 import {
-  AccountInspectPayload,
-  AuditCategory,
+  DEFAULT_AI_MODELS,
+  INITIAL_ACCOUNTS,
+  INITIAL_BANK_LOANS,
+  INITIAL_BOM_FORMULAS,
+  INITIAL_COST_CENTERS,
+  INITIAL_DYE_LOTS,
+  INITIAL_EMPLOYEES,
+  INITIAL_IMPORT_DOSSIERS,
+  INITIAL_INSTALLMENT_PLANS,
+  INITIAL_OPERATORS,
+  INITIAL_PARTIES,
+  INITIAL_PETTY_CASH,
+  INITIAL_RECURRING_VOUCHERS,
+  INITIAL_SUBCONTRACT_JOBS,
+  INITIAL_VOUCHER_TEMPLATES,
+  INITIAL_WAREHOUSE_SLIPS,
+  playAudioCue,
+  UI_ACCENT_PRESETS,
+} from './data/enterpriseEngines';
+import {
+  createFullBackupSnapshot,
+  FullBackupSnapshot,
+  loadStored,
+  resetAllDemoData,
+  saveStored,
+  STORAGE_KEYS,
+} from './data/storage';
+import {
+  AccountNode,
   AuditLogEntry,
-  CheckScheduleItem,
-  FifoBatch,
-  FiscalSettings,
+  BankLoanRecord,
+  BankTransaction,
+  BomFormulaRecord,
+  ChequeItem,
+  CompanySettings,
+  CostCenterRecord,
+  CurrencyRate,
+  DyeLotRecord,
+  EmployeeRecord,
   FixedAsset,
-  InvoiceItem,
+  ForeignCurrencyCode,
+  ImportDossier,
+  InstallmentPlanRecord,
+  InventoryItem,
+  InvoicePrintSettings,
+  InvoiceRecord,
+  InvoiceStatus,
   JournalEntry,
-  ModuleId,
+  LocalAiModelConfig,
+  LocalSnapshotRecord,
+  NavTab,
   NotificationItem,
-  PrintDocPayload,
-  UserRoleId,
+  OfflineQueueItem,
+  PartyRecord,
+  PettyCashFund,
+  RbacOperatorRecord,
+  RecurringVoucherRule,
+  SavedInvoiceFilterPreset,
+  SubcontractJob,
+  ThemeMode,
+  UserPreferences,
+  UserRole,
+  VoucherTemplateRecord,
+  WarehouseMovement,
+  WarehouseSlipRecord,
 } from './types';
 
-function formatAuditTimestamp(): string {
-  const now = new Date();
-  const hh = String(now.getHours()).padStart(2, '0');
-  const mm = String(now.getMinutes()).padStart(2, '0');
-  return toPersianDigits(`۱۴۰۴/۰۹/۲۹ · ${hh}:${mm}`);
+interface UndoPayload {
+  label: string;
+  journals: JournalEntry[];
+  invoices: InvoiceRecord[];
+  cheques: ChequeItem[];
 }
 
 export default function App() {
-  const [initialCache] = useState(() => loadPersistedState());
-
-  const [activeModule, setActiveModule] = useState<ModuleId>('overview');
-  const [isDark, setIsDark] = useState<boolean>(() => initialCache?.isDark ?? false);
-  const [currentRole, setCurrentRole] = useState<UserRoleId>(
-    () => initialCache?.currentRole ?? 'accountant'
-  );
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [highlightedId, setHighlightedId] = useState<string | undefined>(undefined);
-
-  const [journals, setJournals] = useState<JournalEntry[]>(
-    () => initialCache?.journals ?? INITIAL_JOURNALS
-  );
-  const [invoices, setInvoices] = useState<InvoiceItem[]>(
-    () => initialCache?.invoices ?? INITIAL_INVOICES
-  );
-  const [checks, setChecks] = useState<CheckScheduleItem[]>(
-    () => initialCache?.checks ?? INITIAL_CHECKS
-  );
-  const [assets] = useState<FixedAsset[]>(INITIAL_ASSETS);
-  const [batches, setBatches] = useState<FifoBatch[]>(
-    () => initialCache?.batches ?? INITIAL_FIFO_BATCHES
-  );
-  const [notifications, setNotifications] = useState<NotificationItem[]>(
-    () => initialCache?.notifications ?? INITIAL_NOTIFICATIONS
-  );
-  const [settings, setSettings] = useState<FiscalSettings>(
-    () => initialCache?.settings ?? INITIAL_SETTINGS
-  );
-  const [depreciationPosted, setDepreciationPosted] = useState<boolean>(
-    () => initialCache?.depreciationPosted ?? false
-  );
-  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(
-    () => initialCache?.auditLogs ?? INITIAL_AUDIT_LOGS
-  );
-
-  const [searchOpen, setSearchOpen] = useState<boolean>(false);
-  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
-  const [newJournalOpen, setNewJournalOpen] = useState<boolean>(false);
-  const [bankReconcileOpen, setBankReconcileOpen] = useState<boolean>(false);
-  const [auditLogOpen, setAuditLogOpen] = useState<boolean>(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
-  const [inventoryCategory, setInventoryCategory] = useState<'all' | 'raw' | 'finished' | 'customs'>('all');
-  const [assetFilter, setAssetFilter] = useState<'all' | 'machinery' | 'fleet' | 'it'>('all');
-  const [inspectAccount, setInspectAccount] = useState<AccountInspectPayload | null>(null);
-  const [printDoc, setPrintDoc] = useState<PrintDocPayload | null>(null);
-
-  const loadTimerRef = useRef<number | null>(null);
-  const activeRoleMeta = USER_ROLES[currentRole];
-
-  const appendAuditLog = useCallback(
-    (action: string, entityId: string, category: AuditCategory, roleOverride?: UserRoleId) => {
-      const role = roleOverride ?? currentRole;
-      const entry: AuditLogEntry = {
-        id: `aud-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-        timestamp: formatAuditTimestamp(),
-        actorRole: role,
-        actorLabel: USER_ROLES[role].label,
-        action,
-        entityId,
-        category,
-      };
-      setAuditLogs((prev) => [entry, ...prev].slice(0, 60));
-    },
-    [currentRole]
-  );
-
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDark);
-  }, [isDark]);
-
-  useEffect(() => {
-    savePersistedState({
-      version: 1,
-      isDark,
-      currentRole,
-      journals,
-      invoices,
-      checks,
-      batches,
-      notifications,
-      settings,
-      depreciationPosted,
-      auditLogs,
-    });
-  }, [
-    isDark,
-    currentRole,
-    journals,
-    invoices,
-    checks,
-    batches,
-    notifications,
-    settings,
-    depreciationPosted,
-    auditLogs,
-  ]);
-
-  const triggerLoad = useCallback((cb?: () => void) => {
-    if (loadTimerRef.current) {
-      window.clearTimeout(loadTimerRef.current);
+  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
+    const storedMode = loadStored<ThemeMode | null>(STORAGE_KEYS.themeMode, null);
+    if (storedMode === 'light' || storedMode === 'dark' || storedMode === 'aura') {
+      return storedMode;
     }
-    setIsLoading(true);
-    loadTimerRef.current = window.setTimeout(() => {
-      cb?.();
-      setIsLoading(false);
-    }, 170);
+    const legacyDark = loadStored<boolean>(STORAGE_KEYS.theme, false);
+    return legacyDark ? 'dark' : 'light';
+  });
+  const [role, setRole] = useState<UserRole>(() =>
+    loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant')
+  );
+
+  // Core ERP State persisted in localStorage
+  const [journals, setJournals] = useState<JournalEntry[]>(() =>
+    loadStored(STORAGE_KEYS.journals, INITIAL_JOURNAL_ENTRIES)
+  );
+  const [invoices, setInvoices] = useState<InvoiceRecord[]>(() =>
+    loadStored(STORAGE_KEYS.invoices, INITIAL_INVOICES)
+  );
+  const [cheques, setCheques] = useState<ChequeItem[]>(() =>
+    loadStored(STORAGE_KEYS.cheques, INITIAL_CHEQUES)
+  );
+  const [assets, setAssets] = useState<FixedAsset[]>(() =>
+    loadStored(STORAGE_KEYS.assets, INITIAL_ASSETS)
+  );
+  const [inventory, setInventory] = useState<InventoryItem[]>(() =>
+    loadStored(STORAGE_KEYS.inventory, INITIAL_INVENTORY)
+  );
+  const [movements, setMovements] = useState<WarehouseMovement[]>(() =>
+    loadStored(STORAGE_KEYS.movements, INITIAL_MOVEMENTS)
+  );
+  const [bankTxs, setBankTxs] = useState<BankTransaction[]>(() =>
+    loadStored(STORAGE_KEYS.bankTxs, INITIAL_BANK_TXS)
+  );
+  const [currencies, setCurrencies] = useState<CurrencyRate[]>(() =>
+    loadStored(STORAGE_KEYS.currencies, DEFAULT_CURRENCY_RATES)
+  );
+  const [parties, setParties] = useState<PartyRecord[]>(() =>
+    loadStored(STORAGE_KEYS.parties, INITIAL_PARTIES)
+  );
+  const [operators, setOperators] = useState<RbacOperatorRecord[]>(() =>
+    loadStored(STORAGE_KEYS.operators, INITIAL_OPERATORS)
+  );
+  const [snapshots, setSnapshots] = useState<LocalSnapshotRecord[]>(() =>
+    loadStored(STORAGE_KEYS.snapshots, [])
+  );
+  const [aiModels, setAiModels] = useState<LocalAiModelConfig[]>(() =>
+    loadStored(STORAGE_KEYS.aiModels, DEFAULT_AI_MODELS)
+  );
+  const [voucherTemplates, setVoucherTemplates] = useState<VoucherTemplateRecord[]>(() =>
+    loadStored(STORAGE_KEYS.voucherTemplates, INITIAL_VOUCHER_TEMPLATES)
+  );
+  const [pettyCash, setPettyCash] = useState<PettyCashFund[]>(() =>
+    loadStored(STORAGE_KEYS.pettyCash, INITIAL_PETTY_CASH)
+  );
+  const [recurringVouchers, setRecurringVouchers] = useState<RecurringVoucherRule[]>(() =>
+    loadStored(STORAGE_KEYS.recurringVouchers, INITIAL_RECURRING_VOUCHERS)
+  );
+  const [bankLoans, setBankLoans] = useState<BankLoanRecord[]>(() =>
+    loadStored(STORAGE_KEYS.bankLoans, INITIAL_BANK_LOANS)
+  );
+  const [dyeLots, setDyeLots] = useState<DyeLotRecord[]>(() =>
+    loadStored(STORAGE_KEYS.dyeLots, INITIAL_DYE_LOTS)
+  );
+  const [warehouseSlips, setWarehouseSlips] = useState<WarehouseSlipRecord[]>(() =>
+    loadStored(STORAGE_KEYS.warehouseSlips, INITIAL_WAREHOUSE_SLIPS)
+  );
+  const [bomFormulas, setBomFormulas] = useState<BomFormulaRecord[]>(() =>
+    loadStored(STORAGE_KEYS.bomFormulas, INITIAL_BOM_FORMULAS)
+  );
+  const [installments, setInstallments] = useState<InstallmentPlanRecord[]>(() =>
+    loadStored(STORAGE_KEYS.installments, INITIAL_INSTALLMENT_PLANS)
+  );
+  const [pinnedInvoices, setPinnedInvoices] = useState<string[]>(() =>
+    loadStored(STORAGE_KEYS.pinnedInvoices, [])
+  );
+
+  const [accounts, setAccounts] = useState<AccountNode[]>(INITIAL_ACCOUNTS);
+  const [employees, setEmployees] = useState<EmployeeRecord[]>(INITIAL_EMPLOYEES);
+  const [costCenters] = useState<CostCenterRecord[]>(INITIAL_COST_CENTERS);
+  const [importDossiers, setImportDossiers] = useState<ImportDossier[]>(INITIAL_IMPORT_DOSSIERS);
+  const [subcontractJobs] = useState<SubcontractJob[]>(INITIAL_SUBCONTRACT_JOBS);
+
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
+    loadStored(STORAGE_KEYS.auditLogs, INITIAL_AUDIT_LOGS)
+  );
+  const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
+    loadStored(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS)
+  );
+  const [savedFilterPresets, setSavedFilterPresets] = useState<SavedInvoiceFilterPreset[]>(() =>
+    loadStored(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS)
+  );
+
+  // Settings State
+  const [company, setCompany] = useState<CompanySettings>(() =>
+    loadStored(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS)
+  );
+  const [invoiceSettings, setInvoiceSettings] = useState<InvoicePrintSettings>(() =>
+    loadStored(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS)
+  );
+  const [userPrefs, setUserPrefs] = useState<UserPreferences>(() =>
+    loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES)
+  );
+
+  // Modals & Drawers State
+  const [quickSearchOpen, setQuickSearchOpen] = useState(false);
+  const [aiAssistantOpen, setAiAssistantOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTabKey>('profile');
+  const [auditLogOpen, setAuditLogOpen] = useState(false);
+  const [reconcileOpen, setReconcileOpen] = useState(false);
+  const [calculatorOpen, setCalculatorOpen] = useState(false);
+  const [timeMachineOpen, setTimeMachineOpen] = useState(false);
+  const [systemHealthOpen, setSystemHealthOpen] = useState(false);
+  const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.location.search.includes('autostart=1') : false
+  );
+  const [mobileQuickEntryOpen, setMobileQuickEntryOpen] = useState(false);
+  const [sessionLocked, setSessionLocked] = useState(false);
+  const [newJournalModalOpen, setNewJournalModalOpen] = useState(false);
+  const [invoiceComposerSignal, setInvoiceComposerSignal] = useState(0);
+  const [invoiceComposerTypeSignal, setInvoiceComposerTypeSignal] = useState<'sale' | 'purchase'>('sale');
+  const [actionPaletteOpen, setActionPaletteOpen] = useState(false);
+  const [offlineGuideOpen, setOfflineGuideOpen] = useState(false);
+  const [offlineQueueOpen, setOfflineQueueOpen] = useState(false);
+  const [conflictItemTarget, setConflictItemTarget] = useState<OfflineQueueItem | null>(null);
+  const [offlineQueue, setOfflineQueue] = useState<OfflineQueueItem[]>(() =>
+    loadStored(STORAGE_KEYS.offlineQueue, INITIAL_OFFLINE_QUEUE)
+  );
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [zenTableMode, setZenTableMode] = useState(false);
+  const [compactHeaderNav, setCompactHeaderNav] = useState(false);
+  const [deferredPwaPrompt, setDeferredPwaPrompt] = useState<{ prompt: () => Promise<void> } | null>(null);
+  const [journalPrefill, setJournalPrefill] = useState<Partial<JournalEntry> | null>(null);
+  const [selectedAccount, setSelectedAccount] = useState<{ code: string; title: string } | null>(null);
+  const [printTarget, setPrintTarget] = useState<{
+    invoice?: InvoiceRecord | null;
+    journal?: JournalEntry | null;
+  } | null>(null);
+  const [sendCustomerInvoice, setSendCustomerInvoice] = useState<InvoiceRecord | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [lastUndo, setLastUndo] = useState<UndoPayload | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+
+  const audioEnabled = userPrefs.audioFeedbackEnabled !== false;
+
+  const showToast = useCallback((msg: string, withUndo?: UndoPayload) => {
+    setToastMsg(msg);
+    if (withUndo) {
+      setLastUndo(withUndo);
+    } else {
+      setLastUndo(null);
+    }
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    undoTimerRef.current = window.setTimeout(() => {
+      setToastMsg((prev) => (prev === msg ? null : prev));
+      setLastUndo(null);
+    }, withUndo ? 5500 : 3400);
   }, []);
 
-  const handleNavigate = useCallback(
-    (mod: ModuleId, highlight?: string) => {
-      triggerLoad(() => {
-        setActiveModule(mod);
-        setHighlightedId(highlight);
-      });
-    },
-    [triggerLoad]
-  );
+  const handlePerformUndo = useCallback(() => {
+    if (!lastUndo) return;
+    setJournals(lastUndo.journals);
+    setInvoices(lastUndo.invoices);
+    setCheques(lastUndo.cheques);
+    const lbl = lastUndo.label;
+    setLastUndo(null);
+    playAudioCue('click', audioEnabled);
+    showToast(`عملیات «${lbl}» با موفقیت بازگردانی شد.`);
+  }, [lastUndo, audioEnabled, showToast]);
 
-  const handleNavigateZone = useCallback(
-    (mod: ModuleId, zoneFilter?: string) => {
-      triggerLoad(() => {
-        if (mod === 'inventory') {
-          setInventoryCategory((zoneFilter as 'all' | 'raw' | 'finished' | 'customs') || 'all');
-        } else if (mod === 'assets') {
-          setAssetFilter((zoneFilter as 'all' | 'machinery' | 'fleet' | 'it') || 'all');
-        }
-        setActiveModule(mod);
-        setHighlightedId(undefined);
-      });
-    },
-    [triggerLoad]
-  );
+  const appendAudit = (action: string, module: string, details: string) => {
+    const entry: AuditLogEntry = {
+      id: `aud-${Date.now()}`,
+      timestamp: getTodayShamsi(),
+      user: userPrefs.displayName,
+      role,
+      action,
+      module,
+      details,
+    };
+    setAuditLogs((prev) => [entry, ...prev]);
+  };
+
+  // Sync themeMode with <html class="dark" / "aura"> and primary accent CSS var
+  useEffect(() => {
+    const isDarkVisual = themeMode === 'dark' || themeMode === 'aura';
+    document.documentElement.classList.toggle('dark', isDarkVisual);
+    document.documentElement.classList.toggle('aura', themeMode === 'aura');
+    saveStored(STORAGE_KEYS.themeMode, themeMode);
+    saveStored(STORAGE_KEYS.theme, isDarkVisual);
+  }, [themeMode]);
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    const preset = UI_ACCENT_PRESETS.find((p) => p.id === userPrefs.uiAccentPreset) ?? UI_ACCENT_PRESETS[0];
+    const custom = userPrefs.customThemeColors;
+    const primaryHex =
+      custom?.primaryHex && custom.primaryHex.toLowerCase() !== '#b50c08'
+        ? custom.primaryHex
+        : themeMode === 'light'
+          ? preset.primaryHex
+          : preset.darkPrimaryHex;
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--accent-primary', primaryHex);
+    rootStyle.setProperty('--color-light-primary', custom?.primaryHex || primaryHex);
+    if (custom?.accentHex) rootStyle.setProperty('--color-light-tertiary', custom.accentHex);
+    if (custom?.warningHex) rootStyle.setProperty('--color-warning', custom.warningHex);
+    if (custom?.dangerHex) rootStyle.setProperty('--color-light-error', custom.dangerHex);
+  }, [userPrefs.uiAccentPreset, userPrefs.customThemeColors, themeMode]);
+
+  // Track online/offline & PWA install availability
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    const handlePwaPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredPwaPrompt(e as unknown as { prompt: () => Promise<void> });
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('beforeinstallprompt', handlePwaPrompt);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('beforeinstallprompt', handlePwaPrompt);
+    };
+  }, []);
+
+  // Persist domain states cleanly
+  useEffect(() => saveStored(STORAGE_KEYS.role, role), [role]);
+  useEffect(() => saveStored(STORAGE_KEYS.journals, journals), [journals]);
+  useEffect(() => saveStored(STORAGE_KEYS.invoices, invoices), [invoices]);
+  useEffect(() => saveStored(STORAGE_KEYS.cheques, cheques), [cheques]);
+  useEffect(() => saveStored(STORAGE_KEYS.assets, assets), [assets]);
+  useEffect(() => saveStored(STORAGE_KEYS.inventory, inventory), [inventory]);
+  useEffect(() => saveStored(STORAGE_KEYS.movements, movements), [movements]);
+  useEffect(() => saveStored(STORAGE_KEYS.bankTxs, bankTxs), [bankTxs]);
+  useEffect(() => saveStored(STORAGE_KEYS.currencies, currencies), [currencies]);
+  useEffect(() => saveStored(STORAGE_KEYS.parties, parties), [parties]);
+  useEffect(() => saveStored(STORAGE_KEYS.operators, operators), [operators]);
+  useEffect(() => saveStored(STORAGE_KEYS.snapshots, snapshots), [snapshots]);
+  useEffect(() => saveStored(STORAGE_KEYS.aiModels, aiModels), [aiModels]);
+  useEffect(() => saveStored(STORAGE_KEYS.voucherTemplates, voucherTemplates), [voucherTemplates]);
+  useEffect(() => saveStored(STORAGE_KEYS.pettyCash, pettyCash), [pettyCash]);
+  useEffect(() => saveStored(STORAGE_KEYS.recurringVouchers, recurringVouchers), [recurringVouchers]);
+  useEffect(() => saveStored(STORAGE_KEYS.bankLoans, bankLoans), [bankLoans]);
+  useEffect(() => saveStored(STORAGE_KEYS.dyeLots, dyeLots), [dyeLots]);
+  useEffect(() => saveStored(STORAGE_KEYS.warehouseSlips, warehouseSlips), [warehouseSlips]);
+  useEffect(() => saveStored(STORAGE_KEYS.bomFormulas, bomFormulas), [bomFormulas]);
+  useEffect(() => saveStored(STORAGE_KEYS.installments, installments), [installments]);
+  useEffect(() => saveStored(STORAGE_KEYS.pinnedInvoices, pinnedInvoices), [pinnedInvoices]);
+  useEffect(() => saveStored(STORAGE_KEYS.offlineQueue, offlineQueue), [offlineQueue]);
+  useEffect(() => saveStored(STORAGE_KEYS.auditLogs, auditLogs), [auditLogs]);
+  useEffect(() => saveStored(STORAGE_KEYS.notifications, notifications), [notifications]);
+  useEffect(() => saveStored(STORAGE_KEYS.filterPresets, savedFilterPresets), [savedFilterPresets]);
+  useEffect(() => saveStored(STORAGE_KEYS.company, company), [company]);
+  useEffect(() => saveStored(STORAGE_KEYS.invoiceSettings, invoiceSettings), [invoiceSettings]);
+  useEffect(() => saveStored(STORAGE_KEYS.userPrefs, userPrefs), [userPrefs]);
+
+  // P2P Mesh BroadcastChannel multi-tab sync + auto backup on close
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const ch = new BroadcastChannel('billion_hesab_mesh');
+    ch.onmessage = (ev) => {
+      if (ev.data?.type === 'PING') {
+        showToast(`پالس همگام‌سازی P2P از «${ev.data.from || 'تب دیگر'}» دریافت شد.`);
+      }
+    };
+    return () => ch.close();
+  }, [showToast]);
+
+  useEffect(() => {
+    if (userPrefs.autoBackupOnClose === false) return;
+    const onUnload = () => {
+      saveStored(STORAGE_KEYS.snapshots, snapshots);
+    };
+    window.addEventListener('beforeunload', onUnload);
+    return () => window.removeEventListener('beforeunload', onUnload);
+  }, [userPrefs.autoBackupOnClose, snapshots]);
+
+  const handleRunShortcutAction = useCallback(
+    (actionId: string) => {
+      switch (actionId) {
+        case 'new_sale':
+          setActiveTab('invoices');
+          setInvoiceComposerTypeSignal('sale');
+          setInvoiceComposerSignal((v) => v + 1);
+          break;
+        case 'new_purchase':
+          setActiveTab('invoices');
+          setInvoiceComposerTypeSignal('purchase');
+          setInvoiceComposerSignal((v) => v + 1);
+          break;
+        case 'new_journal':
+          setJournalPrefill(null);
+          setNewJournalModalOpen(true);
+          break;
+        case 'nav_overview':
+          setActiveTab('overview');
+          break;
+        case 'nav_invoices':
+          setActiveTab('invoices');
+          break;
+        case 'nav_ledger':
+          setActiveTab('ledger');
+          break;
+        case 'nav_parties':
+          setActiveTab('parties');
+          break;
+        case 'nav_inventory':
+          setActiveTab('inventory');
+          break;
+        case 'nav_assets':
+          setActiveTab('assets');
+          break;
+        case 'nav_corporate':
+          setActiveTab('corporate');
+          break;
+        case 'nav_reports':
+          setActiveTab('reports');
+          break;
+        case 'open_ai':
+          setAiAssistantOpen((v) => !v);
+          break;
+        case 'open_calc':
+          setCalculatorOpen((v) => !v);
+          break;
+        case 'open_search':
+          setQuickSearchOpen((v) => !v);
+          break;
+        case 'open_palette':
+          setActionPaletteOpen((v) => !v);
+          break;
+        case 'open_shortcuts':
+          setShortcutHelpOpen((v) => !v);
+          break;
+        case 'open_offline_guide':
+          setOfflineGuideOpen((v) => !v);
+          break;
+        case 'open_offline_queue':
+          setOfflineQueueOpen((v) => !v);
+          break;
+        case 'open_health':
+          setSystemHealthOpen((v) => !v);
+          break;
+        case 'open_settings':
+          setSettingsInitialTab('profile');
+          setSettingsModalOpen(true);
+          break;
+        case 'open_backup':
+          setSettingsInitialTab('backup');
+          setSettingsModalOpen(true);
+          break;
+        case 'toggle_zen':
+          setZenTableMode((v) => !v);
+          break;
+        case 'toggle_compact_nav':
+          setCompactHeaderNav((v) => !v);
+          break;
+        case 'toggle_density':
+          setUserPrefs((prev) => ({
+            ...prev,
+            tableDensity: prev.tableDensity === 'compact' ? 'comfortable' : 'compact',
+          }));
+          break;
+        case 'toggle_privacy':
+          setUserPrefs((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }));
+          break;
+        case 'lock_session':
+          setSessionLocked(true);
+          break;
+      }
+    },
+    []
+  );
+
+  // Global keyboard shortcuts (Ctrl/Cmd+K, Ctrl/Cmd+J, Alt+P, Alt+G, Alt+F, F1-F10, Escape)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const inInput = isEditableTarget(e.target);
+      const lower = e.key.toLowerCase();
+
+      if ((e.metaKey || e.ctrlKey) && lower === 'k' && !e.shiftKey) {
         e.preventDefault();
-        setSearchOpen((prev) => !prev);
+        setQuickSearchOpen((v) => !v);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && lower === 'k') {
+        e.preventDefault();
+        setActionPaletteOpen((v) => !v);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && lower === 'j') {
+        e.preventDefault();
+        setAiAssistantOpen((v) => !v);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && lower === 'h') {
+        e.preventDefault();
+        setSystemHealthOpen((v) => !v);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && lower === 'z' && !inInput && lastUndo) {
+        e.preventDefault();
+        handlePerformUndo();
+        return;
+      }
+      if (e.altKey && lower === 'p') {
+        e.preventDefault();
+        setActionPaletteOpen((v) => !v);
+        return;
+      }
+      if (e.altKey && lower === 'g') {
+        e.preventDefault();
+        setOfflineGuideOpen((v) => !v);
+        return;
+      }
+      if (e.altKey && lower === 'f') {
+        e.preventDefault();
+        setZenTableMode((v) => !v);
+        return;
+      }
+      if (e.altKey && lower === 'c') {
+        e.preventDefault();
+        setCalculatorOpen((v) => !v);
+        return;
+      }
+      if (e.altKey && lower === 'h') {
+        e.preventDefault();
+        setUserPrefs((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }));
+        return;
+      }
+      if (e.altKey && lower === 'd') {
+        e.preventDefault();
+        setUserPrefs((prev) => ({
+          ...prev,
+          tableDensity: prev.tableDensity === 'compact' ? 'comfortable' : 'compact',
+        }));
+        return;
+      }
+      if (e.altKey && lower === 'l') {
+        e.preventDefault();
+        setSessionLocked(true);
+        return;
+      }
+      if (e.altKey && lower === 'b' && !newJournalModalOpen) {
+        e.preventDefault();
+        setCompactHeaderNav((v) => !v);
         return;
       }
 
       if (e.key === 'Escape') {
-        setSearchOpen(false);
-        setSettingsOpen(false);
-        setNewJournalOpen(false);
-        setBankReconcileOpen(false);
+        const hadModal =
+          quickSearchOpen ||
+          aiAssistantOpen ||
+          settingsModalOpen ||
+          auditLogOpen ||
+          reconcileOpen ||
+          timeMachineOpen ||
+          systemHealthOpen ||
+          shortcutHelpOpen ||
+          onboardingOpen ||
+          mobileQuickEntryOpen ||
+          newJournalModalOpen ||
+          actionPaletteOpen ||
+          offlineGuideOpen ||
+          offlineQueueOpen ||
+          Boolean(conflictItemTarget) ||
+          Boolean(sendCustomerInvoice) ||
+          Boolean(printTarget) ||
+          Boolean(selectedAccount);
+        setQuickSearchOpen(false);
+        setAiAssistantOpen(false);
+        setSettingsModalOpen(false);
         setAuditLogOpen(false);
-        setShortcutsOpen(false);
-        setInspectAccount(null);
-        setPrintDoc(null);
+        setReconcileOpen(false);
+        setTimeMachineOpen(false);
+        setSystemHealthOpen(false);
+        setShortcutHelpOpen(false);
+        setOnboardingOpen(false);
+        setMobileQuickEntryOpen(false);
+        setNewJournalModalOpen(false);
+        setActionPaletteOpen(false);
+        setOfflineGuideOpen(false);
+        setOfflineQueueOpen(false);
+        setConflictItemTarget(null);
+        setSendCustomerInvoice(null);
+        setPrintTarget(null);
+        setSelectedAccount(null);
+        if (!hadModal && zenTableMode) {
+          setZenTableMode(false);
+        }
         return;
       }
 
-      const target = e.target as HTMLElement | null;
-      const isTyping =
-        target?.tagName === 'INPUT' ||
-        target?.tagName === 'TEXTAREA' ||
-        target?.tagName === 'SELECT' ||
-        target?.isContentEditable;
-      if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (inInput || e.metaKey || e.ctrlKey || e.altKey) return;
 
-      const lower = e.key.toLowerCase();
-      if (e.key === '?') {
+      if (e.key === 'F1') {
         e.preventDefault();
-        setShortcutsOpen((prev) => !prev);
-      } else if (lower === 'n') {
+        setShortcutHelpOpen((v) => !v);
+      } else if (e.key === 'F2') {
         e.preventDefault();
-        setNewJournalOpen(true);
-      } else if (lower === 'd') {
+        handleRunShortcutAction('new_sale');
+      } else if (e.key === 'F3') {
         e.preventDefault();
-        setIsDark((d) => !d);
-      } else if (['1', '2', '3', '4', '5', '6'].includes(e.key)) {
-        const modMap: ModuleId[] = ['overview', 'ledger', 'invoices', 'inventory', 'assets', 'reports'];
-        const targetMod = modMap[Number(e.key) - 1];
-        if (targetMod) {
-          e.preventDefault();
-          handleNavigate(targetMod);
-        }
+        handleRunShortcutAction('new_journal');
+      } else if (e.key === 'F4') {
+        e.preventDefault();
+        handleRunShortcutAction('new_purchase');
+      } else if (e.key === 'F5') {
+        e.preventDefault();
+        setActiveTab('parties');
+      } else if (e.key === 'F6') {
+        e.preventDefault();
+        setActiveTab('inventory');
+      } else if (e.key === 'F7') {
+        e.preventDefault();
+        setActiveTab('assets');
+      } else if (e.key === 'F8') {
+        e.preventDefault();
+        setActiveTab('corporate');
+      } else if (e.key === 'F9' && activeTab !== 'invoices' && !newJournalModalOpen) {
+        e.preventDefault();
+        setActiveTab('reports');
+      } else if (e.key === 'F10') {
+        e.preventDefault();
+        setActiveTab('overview');
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleNavigate]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    lastUndo,
+    handlePerformUndo,
+    handleRunShortcutAction,
+    activeTab,
+    newJournalModalOpen,
+    zenTableMode,
+    quickSearchOpen,
+    aiAssistantOpen,
+    settingsModalOpen,
+    auditLogOpen,
+    reconcileOpen,
+    timeMachineOpen,
+    systemHealthOpen,
+    shortcutHelpOpen,
+    onboardingOpen,
+    mobileQuickEntryOpen,
+    actionPaletteOpen,
+    offlineGuideOpen,
+    offlineQueueOpen,
+    conflictItemTarget,
+    sendCustomerInvoice,
+    printTarget,
+    selectedAccount,
+  ]);
 
+  // Idle auto-lock timer
   useEffect(() => {
+    if (!userPrefs.idleLockMinutes) return;
+    let timer = window.setTimeout(() => setSessionLocked(true), userPrefs.idleLockMinutes * 60_000);
+    const bump = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setSessionLocked(true), userPrefs.idleLockMinutes * 60_000);
+    };
+    window.addEventListener('mousemove', bump);
+    window.addEventListener('keydown', bump);
     return () => {
-      if (loadTimerRef.current) {
-        window.clearTimeout(loadTimerRef.current);
-      }
+      window.clearTimeout(timer);
+      window.removeEventListener('mousemove', bump);
+      window.removeEventListener('keydown', bump);
     };
-  }, []);
+  }, [userPrefs.idleLockMinutes]);
 
-  const handleChangeRole = useCallback(
-    (nextRole: UserRoleId) => {
-      setCurrentRole(nextRole);
-      appendAuditLog(
-        `تغییر نقش فعال به ${USER_ROLES[nextRole].label}`,
-        nextRole.toUpperCase(),
-        'fiscal',
-        nextRole
-      );
-    },
-    [appendAuditLog]
-  );
+  const handleSelectTab = (tab: NavTab) => {
+    if (tab === 'settings') {
+      setSettingsInitialTab('profile');
+      setSettingsModalOpen(true);
+      return;
+    }
+    setActiveTab(tab);
+  };
 
-  const handleAddJournal = useCallback(
-    (entry: Omit<JournalEntry, 'id'>) => {
-      const nextSeq = 929 + journals.length - 4;
-      const finalStatus =
-        entry.status === 'posted' && !activeRoleMeta.canApproveJournals ? 'draft' : entry.status;
-      const newEntry: JournalEntry = {
-        ...entry,
-        status: finalStatus,
-        id: `JV-1404-${String(nextSeq).padStart(4, '0')}`,
+  const handleCycleThemeMode = () => {
+    setThemeMode((prev) => (prev === 'light' ? 'dark' : prev === 'dark' ? 'aura' : 'light'));
+    playAudioCue('click', audioEnabled);
+  };
+
+  const handleChangeRole = (nextRole: UserRole) => {
+    setRole(nextRole);
+    setUserPrefs((prev) => ({
+      ...prev,
+      permissions: { ...RBAC_ROLE_PRESETS[nextRole] },
+    }));
+    playAudioCue('click', audioEnabled);
+    showToast(`نقش فعال به «${USER_ROLE_LABELS[nextRole]}» تغییر یافت.`);
+  };
+
+  const handleSwitchOperator = (op: RbacOperatorRecord) => {
+    setRole(op.role);
+    setUserPrefs((prev) => ({
+      ...prev,
+      displayName: op.fullName,
+      email: op.email,
+      permissions: { ...op.permissions },
+    }));
+    appendAudit('تغییر اپراتور فعال', 'تنظیمات RBAC', `نشست به ${op.fullName} منتقل شد.`);
+    playAudioCue('success', audioEnabled);
+    showToast(`اپراتور فعال به «${op.fullName}» تغییر یافت.`);
+  };
+
+  const handleImportBackup = (jsonText: string) => {
+    try {
+      const snap = JSON.parse(jsonText) as Partial<FullBackupSnapshot> & {
+        parties?: PartyRecord[];
       };
-      triggerLoad(() => {
-        setJournals((prev) => [newEntry, ...prev]);
-        setActiveModule('ledger');
-        setHighlightedId(newEntry.id);
-        appendAuditLog(`ثبت سند روزنامه: ${newEntry.description}`, newEntry.id, 'journal');
-      });
-    },
-    [activeRoleMeta.canApproveJournals, appendAuditLog, journals.length, triggerLoad]
-  );
+      if (snap.journals) setJournals(snap.journals);
+      if (snap.invoices) setInvoices(snap.invoices);
+      if (snap.cheques) setCheques(snap.cheques);
+      if (snap.assets) setAssets(snap.assets);
+      if (snap.inventory) setInventory(snap.inventory);
+      if (snap.movements) setMovements(snap.movements);
+      if (snap.bankTxs) setBankTxs(snap.bankTxs);
+      if (snap.currencies) setCurrencies(snap.currencies);
+      if (snap.parties) setParties(snap.parties);
+      if (snap.company) setCompany(snap.company);
+      if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
+      if (snap.userPrefs) setUserPrefs(snap.userPrefs);
+      if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
+      appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل از فایل پشتیبان بارگذاری شد.');
+      playAudioCue('success', audioEnabled);
+      showToast('فایل پشتیبان با موفقیت بازیابی شد.');
+    } catch {
+      playAudioCue('warning', audioEnabled);
+      showToast('فایل JSON معتبر نیست.');
+    }
+  };
 
-  const handleFinalizeJournal = useCallback(
-    (id: string) => {
-      if (!activeRoleMeta.canApproveJournals) return;
-      triggerLoad(() => {
-        setJournals((prev) =>
-          prev.map((jv) => (jv.id === id ? { ...jv, status: 'posted' } : jv))
-        );
-        appendAuditLog('تایید قطعی سند پیش‌نویس', id, 'journal');
-      });
-    },
-    [activeRoleMeta.canApproveJournals, appendAuditLog, triggerLoad]
-  );
-
-  const handleSettleInvoice = useCallback(
-    (id: string) => {
-      const target = invoices.find((inv) => inv.id === id);
-      triggerLoad(() => {
-        setInvoices((prev) =>
-          prev.map((inv) =>
-            inv.id === id
-              ? { ...inv, status: 'settled', statusLabel: 'تسویه شده' }
-              : inv
-          )
-        );
-        appendAuditLog(
-          `تسویه / وصول فاکتور ${target?.counterparty ?? ''}`,
-          target?.docNumber ?? id,
-          'invoice'
-        );
-      });
-    },
-    [appendAuditLog, invoices, triggerLoad]
-  );
-
-  const handleBatchReconcile = useCallback(
-    (invoiceIds: string[]) => {
-      if (invoiceIds.length === 0) return;
-      const idSet = new Set(invoiceIds);
-      triggerLoad(() => {
-        setInvoices((prev) =>
-          prev.map((inv) =>
-            idSet.has(inv.id)
-              ? { ...inv, status: 'settled', statusLabel: 'تسویه بانکی (CSV)' }
-              : inv
-          )
-        );
-        appendAuditLog(
-          `تطبیق خودکار بانکی و تسویه ${toPersianDigits(invoiceIds.length)} فاکتور`,
-          `CSV-${toPersianDigits(invoiceIds.length)}`,
-          'invoice'
-        );
-      });
-    },
-    [appendAuditLog, triggerLoad]
-  );
-
-  const handleAddInvoice = useCallback(
-    (inv: Omit<InvoiceItem, 'id'>) => {
-      const created: InvoiceItem = {
-        ...inv,
-        id: `inv-${Date.now()}`,
-      };
-      triggerLoad(() => {
-        setInvoices((prev) => [created, ...prev]);
-        appendAuditLog(`صدور فاکتور جدید (${created.counterparty})`, created.docNumber, 'invoice');
-      });
-    },
-    [appendAuditLog, triggerLoad]
-  );
-
-  const handleToggleCheck = useCallback(
-    (id: string) => {
-      const target = checks.find((c) => c.id === id);
-      setChecks((prev) =>
-        prev.map((c) => (c.id === id ? { ...c, settled: !c.settled } : c))
-      );
-      if (target) {
-        appendAuditLog(
-          target.settled ? `بازگشت وضعیت چک (${target.title})` : `پاس شدن چک (${target.title})`,
-          target.ref.split(' ')[0] || id,
-          'invoice'
-        );
-      }
-    },
-    [appendAuditLog, checks]
-  );
-
-  const handleDispatchFifo = useCallback(
-    (sku: string, qty: number) => {
-      let remaining = qty;
-      let totalCost = 0;
-
-      setBatches((prev) =>
-        prev.map((batch) => {
-          if (batch.sku !== sku || batch.qtyRemaining <= 0 || remaining <= 0) {
-            return batch;
-          }
-          const take = Math.min(batch.qtyRemaining, remaining);
-          remaining -= take;
-          totalCost += take * batch.unitCost;
-          const nextQty = batch.qtyRemaining - take;
-          return {
-            ...batch,
-            qtyRemaining: nextQty,
-            status: nextQty > 0 && nextQty < 100 ? 'reorder' : batch.status,
-          };
-        })
-      );
-
-      if (totalCost > 0) {
-        const mLabel = formatMillionsLtr(totalCost);
-        const cogsJournal: JournalEntry = {
-          id: `JV-1404-FIFO-${String(Math.floor(100 + Math.random() * 899))}`,
-          date: '۱۴۰۴/۰۹/۲۹',
-          description: `بهای تمام‌شده حواله خروج FIFO (${sku})`,
-          debit: totalCost,
-          credit: totalCost,
-          status: 'posted',
-          costCenter: 'central_warehouse',
-          lines: [
-            {
-              accountCode: '۷۰۱۰۱',
-              accountTitle: 'بهای تمام‌شده کالای فروش‌رفته',
-              amount: `+${mLabel}`,
-              side: 'BD',
-              costCenter: 'central_warehouse',
-            },
-            {
-              accountCode: '۱۰۸۰۱',
-              accountTitle: 'موجودی مواد و کالا (FIFO)',
-              amount: `-${mLabel}`,
-              side: 'BS',
-              costCenter: 'central_warehouse',
-            },
-          ],
-        };
-        setJournals((prev) => [cogsJournal, ...prev]);
-        appendAuditLog(`حواله خروج FIFO (${toPersianDigits(qty)} واحد)`, sku, 'inventory');
-      }
-    },
-    [appendAuditLog]
-  );
-
-  const handleAddBatch = useCallback(
-    (batch: Omit<FifoBatch, 'id'>) => {
-      setBatches((prev) => [{ ...batch, id: `fifo-${Date.now()}` }, ...prev]);
-      appendAuditLog(`رسید ورود لایه انبار (${batch.name})`, batch.sku, 'inventory');
-    },
-    [appendAuditLog]
-  );
-
-  const handlePostDepreciation = useCallback(() => {
-    if (depreciationPosted) return;
-    setDepreciationPosted(true);
-    const depEntry: JournalEntry = {
-      id: 'JV-1404-0930',
-      date: '۱۴۰۴/۰۹/۳۰',
-      description: 'سند استهلاک ماهیانه دارایی‌های ثابت آذر ۱۴۰۴',
-      debit: 18_900_000,
-      credit: 18_900_000,
-      status: 'posted',
-      costCenter: 'fleet',
-      lines: [
-        { accountCode: '۸۰۲۰۱', accountTitle: 'هزینه استهلاک دارایی‌ها', amount: '+18.9M', side: 'BD', costCenter: 'fleet' },
-        { accountCode: '۱۵۹۰۰', accountTitle: 'استهلاک انباشته', amount: '-18.9M', side: 'BS', costCenter: 'fleet' },
-      ],
+  const handleCreateSnapshot = (label: string) => {
+    const snapObj = createFullBackupSnapshot();
+    const record: LocalSnapshotRecord = {
+      id: `snap-${Date.now()}`,
+      createdAt: getTodayShamsi(),
+      label,
+      journalCount: journals.length,
+      invoiceCount: invoices.length,
+      payloadJson: JSON.stringify(snapObj),
     };
-    setJournals((prev) => [depEntry, ...prev]);
-    appendAuditLog('صدور سند استهلاک ماهیانه دارایی‌های ثابت', depEntry.id, 'asset');
-  }, [appendAuditLog, depreciationPosted]);
+    setSnapshots((prev) => [record, ...prev].slice(0, 12));
+    appendAudit('ثبت اسنپ‌شات محلی', 'تنظیمات', label);
+    playAudioCue('success', audioEnabled);
+    showToast(`نقطه بازیابی «${label}» با موفقیت ذخیره شد.`);
+  };
 
-  const handleCloseFiscalYear = useCallback(() => {
-    if (settings.fiscalClosed || !activeRoleMeta.canCloseFiscalYear) return;
-    const closingEntry = buildClosingJournalEntry(settings.fiscalYear);
-    triggerLoad(() => {
-      setSettings((prev) => ({ ...prev, fiscalClosed: true }));
-      setJournals((prev) => [closingEntry, ...prev.filter((j) => j.id !== closingEntry.id)]);
-      appendAuditLog(
-        `بستن حساب‌های موقت پایان سال مالی ${settings.fiscalYear}`,
-        closingEntry.id,
-        'fiscal'
-      );
-    });
-  }, [activeRoleMeta.canCloseFiscalYear, appendAuditLog, settings.fiscalClosed, settings.fiscalYear, triggerLoad]);
+  const handleRestoreSnapshot = (snap: LocalSnapshotRecord) => {
+    handleImportBackup(snap.payloadJson);
+    appendAudit('بازیابی اسنپ‌شات محلی', 'تنظیمات', `بازگشت به نسخه ${snap.label}`);
+  };
 
-  const handleResetDemoData = useCallback(() => {
-    clearPersistedState();
-    triggerLoad(() => {
-      setIsDark(false);
-      setCurrentRole('accountant');
-      setJournals(INITIAL_JOURNALS);
+  const handleDeleteSnapshot = (id: string) => {
+    setSnapshots((prev) => prev.filter((s) => s.id !== id));
+    showToast('اسنپ‌شات حذف شد.');
+  };
+
+  const handleSelectiveReset = (scope: 'invoices' | 'journals' | 'settings') => {
+    if (scope === 'invoices') {
       setInvoices(INITIAL_INVOICES);
-      setChecks(INITIAL_CHECKS);
-      setBatches(INITIAL_FIFO_BATCHES);
-      setNotifications(INITIAL_NOTIFICATIONS);
-      setSettings(INITIAL_SETTINGS);
-      setDepreciationPosted(false);
-      setAuditLogs(INITIAL_AUDIT_LOGS);
-      setHighlightedId(undefined);
+      setPinnedInvoices([]);
+      showToast('بخش فاکتورها به داده‌های نمونه بازنشانی شد.');
+    } else if (scope === 'journals') {
+      setJournals(INITIAL_JOURNAL_ENTRIES);
+      setVoucherTemplates(INITIAL_VOUCHER_TEMPLATES);
+      showToast('بخش اسناد حسابداری بازنشانی شد.');
+    } else {
+      setCompany(DEFAULT_COMPANY_SETTINGS);
+      setInvoiceSettings(DEFAULT_INVOICE_SETTINGS);
+      setUserPrefs(DEFAULT_USER_PREFERENCES);
+      showToast('تنظیمات شرکت، کاربر و فاکتور بازنشانی شد.');
+    }
+    playAudioCue('click', audioEnabled);
+  };
+
+  const handleResetDemo = () => {
+    resetAllDemoData();
+    setJournals(INITIAL_JOURNAL_ENTRIES);
+    setInvoices(INITIAL_INVOICES);
+    setCheques(INITIAL_CHEQUES);
+    setAssets(INITIAL_ASSETS);
+    setInventory(INITIAL_INVENTORY);
+    setMovements(INITIAL_MOVEMENTS);
+    setBankTxs(INITIAL_BANK_TXS);
+    setCurrencies(DEFAULT_CURRENCY_RATES);
+    setParties(INITIAL_PARTIES);
+    setOperators(INITIAL_OPERATORS);
+    setSnapshots([]);
+    setAiModels(DEFAULT_AI_MODELS);
+    setVoucherTemplates(INITIAL_VOUCHER_TEMPLATES);
+    setPettyCash(INITIAL_PETTY_CASH);
+    setRecurringVouchers(INITIAL_RECURRING_VOUCHERS);
+    setBankLoans(INITIAL_BANK_LOANS);
+    setDyeLots(INITIAL_DYE_LOTS);
+    setWarehouseSlips(INITIAL_WAREHOUSE_SLIPS);
+    setBomFormulas(INITIAL_BOM_FORMULAS);
+    setInstallments(INITIAL_INSTALLMENT_PLANS);
+    setPinnedInvoices([]);
+    setAccounts(INITIAL_ACCOUNTS);
+    setEmployees(INITIAL_EMPLOYEES);
+    setImportDossiers(INITIAL_IMPORT_DOSSIERS);
+    setCompany(DEFAULT_COMPANY_SETTINGS);
+    setInvoiceSettings(DEFAULT_INVOICE_SETTINGS);
+    setUserPrefs(DEFAULT_USER_PREFERENCES);
+    setSavedFilterPresets(DEFAULT_INVOICE_FILTER_PRESETS);
+    setAuditLogs(INITIAL_AUDIT_LOGS);
+    setNotifications(INITIAL_NOTIFICATIONS);
+    setThemeMode('light');
+    playAudioCue('success', audioEnabled);
+    showToast('تمام داده‌های برنامه به حالت استاندارد بازنشانی شد.');
+  };
+
+  const handleFinalizeAllDrafts = (): number => {
+    let finalizedCount = 0;
+    const undoSnap: UndoPayload = { label: 'قطعی‌سازی دسته‌ای اسناد', journals, invoices, cheques };
+    setJournals((prev) =>
+      prev.map((j) => {
+        if (j.status === 'پیش‌نویس' && j.debit === j.credit) {
+          finalizedCount += 1;
+          return { ...j, status: 'قطعی' };
+        }
+        return j;
+      })
+    );
+    if (finalizedCount > 0) {
+      appendAudit('قطعی‌سازی دسته‌ای اسناد', 'دستیار هوشمند', `${toPersianDigits(finalizedCount)} سند تراز قطعی شد.`);
+      playAudioCue('success', audioEnabled);
+      showToast(`${toPersianDigits(finalizedCount)} سند تراز قطعی شد.`, undoSnap);
+    }
+    return finalizedCount;
+  };
+
+  const handleRenumberJournals = () => {
+    setJournals((prev) => {
+      const sorted = [...prev].sort((a, b) => a.date.localeCompare(b.date));
+      return sorted.map((j, idx) => ({
+        ...j,
+        docNumber: `DOC-1404-${String(501 + idx).padStart(4, '0')}`,
+      }));
     });
-  }, [triggerLoad]);
+    appendAudit('مرتب‌سازی و شماره‌گذاری اسناد', 'حسابرسی و کنترل', 'عطف اسناد بر اساس تاریخ مجدداً شماره‌گذاری شد.');
+    playAudioCue('success', audioEnabled);
+    showToast('تمام اسناد حسابداری به ترتیب تاریخ مرتب و شماره‌گذاری شد.');
+  };
 
-  const handleNotificationClick = useCallback(
-    (notif: NotificationItem) => {
-      setNotifications((prev) =>
-        prev.map((item) => (item.id === notif.id ? { ...item, read: true } : item))
-      );
-      handleNavigate(notif.targetModule);
-    },
-    [handleNavigate]
-  );
-
-  const handleMarkAllRead = useCallback(() => {
-    setNotifications((prev) => prev.map((item) => ({ ...item, read: true })));
-  }, []);
-
-  const handlePrintTrialReport = useCallback(
-    (tab: 'trial' | 'pnl' | 'bs') => {
-      const ds = REPORT_DATASETS[tab];
-      const titleMap = {
-        trial: 'تراز آزمایشی شش‌ستونی کل حساب‌ها',
-        pnl: 'صورت سود و زیان عملیاتی دوره',
-        bs: 'ترازنامه وضعیت مالی',
-      };
-      setPrintDoc({
-        kind: 'trial',
-        reportTitle: titleMap[tab],
-        fiscalYear: settings.fiscalYear,
-        rows: ds.rows,
-        totalLabel: ds.totalLabel,
-        totalDr: ds.totalDr,
-        totalCr: ds.totalCr,
-        badge: ds.badge,
-      });
-    },
-    [settings.fiscalYear]
-  );
+  const selectedModelId = userPrefs.selectedLocalModelId ?? aiModels[0]?.id ?? 'qwen-2.5-7b-fin';
 
   return (
-    <div className="bg-surface text-on-surface font-body antialiased min-h-screen">
-      <div className="relative min-h-screen lg:min-h-[1024px] w-full overflow-x-hidden flex flex-col justify-between bg-surface">
-        <BackgroundScene activeModule={activeModule} />
+    <div
+      dir="rtl"
+      className={`relative min-h-screen w-full overflow-x-hidden flex flex-col justify-between bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface ${
+        userPrefs.privacyBlur ? 'privacy-blur-active' : ''
+      } ${userPrefs.tableDensity === 'compact' ? 'density-compact' : ''} ${
+        userPrefs.renderQuality === 'max_performance' ? 'render-performance' : ''
+      }`}
+    >
+      <BackgroundScene />
 
+      {!zenTableMode ? (
         <HeaderBar
-          activeModule={activeModule}
-          onSelectModule={(mod) => handleNavigate(mod)}
-          isDark={isDark}
-          onToggleTheme={() => setIsDark((d) => !d)}
-          notifications={notifications}
-          onNotificationClick={handleNotificationClick}
-          onMarkAllRead={handleMarkAllRead}
-          onOpenSearch={() => setSearchOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onOpenAuditLog={() => setAuditLogOpen(true)}
-          fiscalYear={settings.fiscalYear}
-          currentRole={currentRole}
+          activeTab={activeTab}
+          onSelectTab={handleSelectTab}
+          themeMode={themeMode}
+          onCycleThemeMode={handleCycleThemeMode}
+          role={role}
           onChangeRole={handleChangeRole}
+          operatorName={userPrefs.displayName}
+          operatorPhotoUrl={userPrefs.profilePhotoDataUrl}
+          fiscalYear={company.fiscalYear}
+          companyName={company.companyName}
+          currencyUnit={userPrefs.currencyUnit}
+          onToggleCurrencyUnit={() =>
+            setUserPrefs((prev) => ({
+              ...prev,
+              currencyUnit: prev.currencyUnit === 'IRR' ? 'IRT' : 'IRR',
+            }))
+          }
+          tableDensity={userPrefs.tableDensity}
+          onToggleTableDensity={() =>
+            setUserPrefs((prev) => ({
+              ...prev,
+              tableDensity: prev.tableDensity === 'compact' ? 'comfortable' : 'compact',
+            }))
+          }
+          privacyBlur={userPrefs.privacyBlur}
+          onTogglePrivacyBlur={() =>
+            setUserPrefs((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }))
+          }
+          audioEnabled={audioEnabled}
+          onToggleAudio={() =>
+            setUserPrefs((prev) => ({
+              ...prev,
+              audioFeedbackEnabled: prev.audioFeedbackEnabled === false,
+            }))
+          }
+          topBarPrefs={userPrefs.topBarPrefs}
+          compactHeaderNav={compactHeaderNav}
+          pendingOfflineCount={
+            offlineQueue.filter((q) => q.status === 'pending' || q.status === 'conflict').length
+          }
+          notifications={notifications}
+          onMarkAllRead={() => setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))}
+          onOpenQuickSearch={() => setQuickSearchOpen(true)}
+          onOpenActionPalette={() => setActionPaletteOpen(true)}
+          onOpenOfflineGuide={() => setOfflineGuideOpen(true)}
+          onOpenOfflineQueue={() => setOfflineQueueOpen(true)}
+          onToggleZenMode={() => setZenTableMode((v) => !v)}
+          onOpenSettings={() => {
+            setSettingsInitialTab('profile');
+            setSettingsModalOpen(true);
+          }}
+          onOpenAuditLog={() => setAuditLogOpen(true)}
+          onOpenCalculator={() => setCalculatorOpen((v) => !v)}
+          onOpenTimeMachine={() => setTimeMachineOpen(true)}
+          onOpenSystemHealth={() => setSystemHealthOpen(true)}
+          onOpenShortcutHelp={() => setShortcutHelpOpen(true)}
+          onOpenOnboarding={() => setOnboardingOpen(true)}
+          onOpenMobileQuickEntry={() => setMobileQuickEntryOpen(true)}
+          onLockSession={() => setSessionLocked(true)}
         />
+      ) : (
+        <div className="sticky top-2 z-40 mx-auto my-2 px-4 py-1.5 rounded-full bg-slate-900/90 dark:bg-slate-100/90 text-white dark:text-slate-900 shadow-xl backdrop-blur-md flex items-center gap-3 text-[11.5px] font-semibold no-print">
+          <span className="material-symbols-outlined text-[16px]">fullscreen</span>
+          <span>حالت تمرکز روی داده‌ها فعال است</span>
+          <button
+            type="button"
+            onClick={() => setZenTableMode(false)}
+            className="px-2.5 py-0.5 rounded-full bg-light-primary text-white text-[11px] font-bold cursor-pointer"
+          >
+            خروج از حالت تمرکز (Alt+F)
+          </button>
+        </div>
+      )}
 
-        <div
-          className={`loading-shimmer mx-gutter-md lg:mx-gutter-lg mb-1 relative z-20 bg-surface-container-low/40 no-print ${
-            isLoading ? 'is-active' : ''
-          }`}
-          aria-hidden="true"
-        />
+      <main className="relative z-10 flex-1 px-4 pb-24 md:pb-6 pt-1 max-w-[1600px] w-full mx-auto no-print">
+        {activeTab === 'overview' && (
+          <OverviewWorkspace
+            role={role}
+            currencyUnit={userPrefs.currencyUnit}
+            journals={journals}
+            invoices={invoices}
+            onNavigateTab={handleSelectTab}
+            onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
+            onOpenNewJournal={() => {
+              setJournalPrefill(null);
+              setNewJournalModalOpen(true);
+            }}
+            onOpenReconcile={() => setReconcileOpen(true)}
+          />
+        )}
 
-        <main
-          className={`data-stage relative z-10 flex-1 flex flex-col px-gutter-md lg:px-gutter-lg pb-24 lg:pb-gutter-lg no-print ${
-            isLoading ? 'is-loading' : ''
-          }`}
-        >
-          {activeModule === 'overview' && (
-            <OverviewWorkspace
-              journals={journals}
-              invoices={invoices}
-              batches={batches}
-              currentRole={currentRole}
-              fiscalClosed={Boolean(settings.fiscalClosed)}
-              onNavigate={(mod) => handleNavigate(mod)}
-              onNavigateZone={handleNavigateZone}
-              onOpenNewJournal={() => setNewJournalOpen(true)}
-              onOpenBankReconcile={() => setBankReconcileOpen(true)}
-              onInspectAccount={(acct) => setInspectAccount(acct)}
-              triggerLoad={triggerLoad}
-            />
-          )}
+        {activeTab === 'ledger' && (
+          <LedgerWorkspace
+            journals={journals}
+            currencyUnit={userPrefs.currencyUnit}
+            permissions={userPrefs.permissions}
+            templates={voucherTemplates}
+            onAddTemplate={(tpl) => {
+              setVoucherTemplates((prev) => [tpl, ...prev]);
+              playAudioCue('success', audioEnabled);
+              showToast(`الگوی سند «${tpl.label}» ذخیره شد.`);
+            }}
+            onDeleteTemplate={(id) => {
+              setVoucherTemplates((prev) => prev.filter((t) => t.id !== id));
+              showToast('الگوی سند حذف شد.');
+            }}
+            onFinalizeJournal={(id) => {
+              const undoSnap: UndoPayload = { label: 'قطعی‌سازی سند', journals, invoices, cheques };
+              setJournals((prev) =>
+                prev.map((j) => (j.id === id ? { ...j, status: 'قطعی' } : j))
+              );
+              appendAudit('قطعی‌سازی سند', 'اسناد', `سند ${id} قطعی شد.`);
+              playAudioCue('success', audioEnabled);
+              showToast('سند حسابداری با موفقیت قطعی شد.', undoSnap);
+            }}
+            onOpenNewJournal={(tpl) => {
+              setJournalPrefill(tpl ?? null);
+              setNewJournalModalOpen(true);
+            }}
+            onPrintJournal={(entry) => setPrintTarget({ journal: entry })}
+            onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
+          />
+        )}
 
-          {activeModule === 'ledger' && (
-            <LedgerWorkspace
-              accounts={INITIAL_ACCOUNTS}
-              journals={journals}
-              onOpenNewJournal={() => setNewJournalOpen(true)}
-              onFinalizeJournal={handleFinalizeJournal}
-              onInspectAccount={(acct) => setInspectAccount(acct)}
-              onPrintJournal={(entry) =>
-                setPrintDoc({ kind: 'journal', entry, fiscalYear: settings.fiscalYear })
-              }
-              canApproveJournals={activeRoleMeta.canApproveJournals}
-              triggerLoad={triggerLoad}
-              highlightedId={highlightedId}
-            />
-          )}
-
-          {activeModule === 'invoices' && (
-            <InvoicesWorkspace
-              invoices={invoices}
-              checks={checks}
-              onSettleInvoice={handleSettleInvoice}
-              onAddInvoice={handleAddInvoice}
-              onToggleCheck={handleToggleCheck}
-              onOpenBankReconcile={() => setBankReconcileOpen(true)}
-              onPrintInvoice={(invoice) =>
-                setPrintDoc({
-                  kind: 'invoice',
-                  invoice,
-                  fiscalYear: settings.fiscalYear,
-                  vatRate: settings.vatRate,
+        {activeTab === 'invoices' && (
+          <InvoicesWorkspace
+            invoices={invoices}
+            inventory={inventory}
+            parties={parties}
+            costCenters={costCenters}
+            currencies={currencies}
+            currencyUnit={userPrefs.currencyUnit}
+            invoiceSettings={invoiceSettings}
+            onChangeUnitDisplayMode={(unitDisplayMode) =>
+              setInvoiceSettings((prev) => ({ ...prev, unitDisplayMode }))
+            }
+            permissions={userPrefs.permissions}
+            savedPresets={savedFilterPresets}
+            onSavePresets={setSavedFilterPresets}
+            pinnedIds={pinnedInvoices}
+            onTogglePin={(id) => {
+              setPinnedInvoices((prev) =>
+                prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]
+              );
+            }}
+            openComposerSignal={invoiceComposerSignal}
+            composerSignalType={invoiceComposerTypeSignal}
+            onAddInvoice={(inv) => {
+              setInvoices((prev) => [inv, ...prev]);
+              setInvoiceSettings((prev) => ({
+                ...prev,
+                nextInvoiceSeq: prev.nextInvoiceSeq + 1,
+              }));
+              appendAudit('صدور فاکتور جدید', 'فاکتورها', `فاکتور ${inv.invoiceNumber} برای ${inv.partyName} صادر شد.`);
+              playAudioCue('success', audioEnabled);
+              showToast(`فاکتور ${inv.invoiceNumber} با موفقیت صادر شد.`);
+            }}
+            onUpdateInvoiceStatus={(id, status) => {
+              const undoSnap: UndoPayload = { label: `تغییر وضعیت فاکتور به ${status}`, journals, invoices, cheques };
+              setInvoices((prev) =>
+                prev.map((inv) =>
+                  inv.id === id
+                    ? {
+                        ...inv,
+                        status,
+                        paidAmount: status === 'تسویه شده' ? inv.amount : inv.paidAmount,
+                        creditAmount: status === 'تسویه شده' ? 0 : inv.creditAmount,
+                      }
+                    : inv
+                )
+              );
+              appendAudit('تغییر وضعیت فاکتور', 'فاکتورها', `وضعیت فاکتور ${id} به ${status} تغییر یافت.`);
+              playAudioCue('click', audioEnabled);
+              showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
+            }}
+            onBulkUpdateStatus={(ids, status: InvoiceStatus) => {
+              const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, journals, invoices, cheques };
+              const idSet = new Set(ids);
+              setInvoices((prev) =>
+                prev.map((inv) =>
+                  idSet.has(inv.id)
+                    ? {
+                        ...inv,
+                        status,
+                        paidAmount: status === 'تسویه شده' ? inv.amount : inv.paidAmount,
+                        creditAmount: status === 'تسویه شده' ? 0 : inv.creditAmount,
+                      }
+                    : inv
+                )
+              );
+              playAudioCue('success', audioEnabled);
+              showToast(`وضعیت ${toPersianDigits(ids.length)} فاکتور به «${status}» تغییر یافت.`, undoSnap);
+            }}
+            onMixedSettleInvoice={(id, cashIrr, bankIrr, chequeIrr) => {
+              const undoSnap: UndoPayload = { label: 'تسویه ترکیبی فاکتور', journals, invoices, cheques };
+              const totalPaidNow = cashIrr + bankIrr + chequeIrr;
+              let settledNum = '';
+              let settledParty = '';
+              setInvoices((prev) =>
+                prev.map((inv) => {
+                  if (inv.id !== id) return inv;
+                  settledNum = inv.invoiceNumber;
+                  settledParty = inv.partyName;
+                  const newPaid = Math.min(inv.amount, inv.paidAmount + totalPaidNow);
+                  const newCredit = Math.max(0, inv.amount - newPaid);
+                  return {
+                    ...inv,
+                    paidAmount: newPaid,
+                    creditAmount: newCredit,
+                    status: newCredit === 0 ? 'تسویه شده' : 'تایید شده',
+                  };
                 })
+              );
+              if (chequeIrr > 0) {
+                setCheques((prev) => [
+                  {
+                    id: `chk-mix-${Date.now()}`,
+                    chequeNumber: `CHK-${String(Date.now()).slice(-5)}`,
+                    party: settledParty || 'مشتری',
+                    bank: 'بانک ملت',
+                    dueDate: getTodayShamsi(),
+                    amount: chequeIrr,
+                    type: 'دریافتنی',
+                    status: 'در جریان',
+                  },
+                  ...prev,
+                ]);
               }
-              canReconcileBank={activeRoleMeta.canReconcileBank}
-              triggerLoad={triggerLoad}
-            />
-          )}
+              appendAudit('تسویه ترکیبی (F9)', 'فاکتورها', `${settledNum} به مبلغ ${totalPaidNow} ریال`);
+              playAudioCue('success', audioEnabled);
+              showToast(`تسویه ترکیبی برای ${settledNum || 'فاکتور'} ثبت شد.`, undoSnap);
+            }}
+            onConvertProformaToSale={(inv) => {
+              const nextNum = generateNextInvoiceNumber(
+                invoiceSettings.invoicePrefix,
+                invoiceSettings.nextInvoiceSeq
+              );
+              const converted: InvoiceRecord = {
+                ...inv,
+                id: `inv-conv-${Date.now()}`,
+                invoiceNumber: nextNum,
+                invoiceType: 'sale',
+                date: getTodayShamsi(),
+                status: 'تایید شده',
+                notes: `تبدیل‌شده از پیش‌فاکتور ${inv.invoiceNumber}`,
+              };
+              setInvoices((prev) => [converted, ...prev]);
+              setInvoiceSettings((prev) => ({
+                ...prev,
+                nextInvoiceSeq: prev.nextInvoiceSeq + 1,
+              }));
+              appendAudit('تبدیل پیش‌فاکتور به فروش', 'فاکتورها', `${inv.invoiceNumber} ← ${nextNum}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`پیش‌فاکتور ${inv.invoiceNumber} به فاکتور رسمی ${nextNum} تبدیل شد.`);
+            }}
+            onCreateCorrectiveInvoice={(inv) => {
+              const nextNum = generateNextInvoiceNumber(
+                invoiceSettings.invoicePrefix,
+                invoiceSettings.nextInvoiceSeq
+              );
+              const corrective: InvoiceRecord = {
+                ...inv,
+                id: `inv-corr-${Date.now()}`,
+                invoiceNumber: nextNum,
+                isCorrective: true,
+                referenceTaxId: inv.moadianTaxId || inv.invoiceNumber,
+                date: getTodayShamsi(),
+                status: 'پیش‌نویس',
+                notes: `صورتحساب اصلاحی مودیان عطف به ${inv.invoiceNumber}`,
+              };
+              setInvoices((prev) => [corrective, ...prev]);
+              setInvoiceSettings((prev) => ({
+                ...prev,
+                nextInvoiceSeq: prev.nextInvoiceSeq + 1,
+              }));
+              appendAudit('صدور صورتحساب اصلاحی مودیان', 'فاکتورها', `${nextNum} عطف به ${inv.invoiceNumber}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`فاکتور اصلاحی ${nextNum} صادر شد.`);
+            }}
+            onPrintInvoice={(inv) => setPrintTarget({ invoice: inv })}
+            onSendToCustomer={(inv) => setSendCustomerInvoice(inv)}
+            onOpenInvoiceSettings={() => {
+              setSettingsInitialTab('invoice');
+              setSettingsModalOpen(true);
+            }}
+          />
+        )}
 
-          {activeModule === 'inventory' && (
-            <InventoryWorkspace
-              batches={batches}
-              onDispatchFifo={handleDispatchFifo}
-              onAddBatch={handleAddBatch}
-              triggerLoad={triggerLoad}
-              highlightedId={highlightedId}
-              initialCategory={inventoryCategory}
-            />
-          )}
+        {activeTab === 'inventory' && (
+          <InventoryWorkspace
+            items={inventory}
+            movements={movements}
+            currencyUnit={userPrefs.currencyUnit}
+            permissions={userPrefs.permissions}
+            onAddMovement={({ itemId, type, qty, cartons, bobbins, targetWarehouse, unitCost, referenceDoc }) => {
+              const target = inventory.find((i) => i.id === itemId);
+              if (!target) return;
+              const nextQty =
+                type === 'ورود'
+                  ? target.qtyOnHand + qty
+                  : type === 'خروج'
+                  ? Math.max(0, target.qtyOnHand - qty)
+                  : target.qtyOnHand;
+              setInventory((prev) =>
+                prev.map((i) =>
+                  i.id === itemId
+                    ? {
+                        ...i,
+                        qtyOnHand: nextQty,
+                        warehouse: type === 'انتقال' && targetWarehouse ? targetWarehouse : i.warehouse,
+                        cartonCount:
+                          cartons !== undefined
+                            ? type === 'ورود'
+                              ? i.cartonCount + cartons
+                              : type === 'خروج'
+                              ? Math.max(0, i.cartonCount - cartons)
+                              : i.cartonCount
+                            : i.cartonCount,
+                        bobbinCount:
+                          bobbins !== undefined
+                            ? type === 'ورود'
+                              ? (i.bobbinCount ?? 0) + bobbins
+                              : type === 'خروج'
+                              ? Math.max(0, (i.bobbinCount ?? 0) - bobbins)
+                              : i.bobbinCount
+                            : i.bobbinCount,
+                        fifoUnitCost: type === 'ورود' ? unitCost : i.fifoUnitCost,
+                        totalValue: nextQty * (type === 'ورود' ? unitCost : i.fifoUnitCost),
+                      }
+                    : i
+                )
+              );
+              setMovements((prev) => [
+                {
+                  id: `m-${Date.now()}`,
+                  date: getTodayShamsi(),
+                  type,
+                  sku: target.sku,
+                  itemName: target.name,
+                  qty,
+                  unitCost,
+                  referenceDoc,
+                  warehouse: type === 'انتقال' && targetWarehouse ? `${target.warehouse} ← ${targetWarehouse}` : target.warehouse,
+                },
+                ...prev,
+              ]);
+              appendAudit(`ثبت ${type} انبار`, 'انبار FIFO', `${toPersianDigits(qty)} ${target.unit} از ${target.name}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`سند ${type} انبار در کاردکس FIFO ثبت شد.`);
+            }}
+            onUpsertItem={(item) => {
+              setInventory((prev) => {
+                const exists = prev.some((x) => x.id === item.id);
+                return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
+              });
+              appendAudit('ثبت/ویرایش کالا', 'انبار FIFO', `${item.sku} - ${item.name}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`مشخصات کالای «${item.name}» ذخیره شد.`);
+            }}
+            onBulkImportItems={(newItems) => {
+              setInventory((prev) => [...newItems, ...prev]);
+              appendAudit('ورود گروهی CSV انبار', 'انبار FIFO', `${toPersianDigits(newItems.length)} کالا وارد شد.`);
+              playAudioCue('success', audioEnabled);
+              showToast(`${toPersianDigits(newItems.length)} کالا از فایل CSV به انبار اضافه شد.`);
+            }}
+            onBulkAdjustPrices={(pctDelta, category) => {
+              const factor = 1 + pctDelta / 100;
+              setInventory((prev) =>
+                prev.map((it) => {
+                  if (category !== 'همه' && it.category !== category) return it;
+                  return {
+                    ...it,
+                    salePriceWholesale: Math.round((it.salePriceWholesale ?? it.fifoUnitCost * 1.2) * factor),
+                    salePricePartner: Math.round((it.salePricePartner ?? it.fifoUnitCost * 1.15) * factor),
+                    salePriceRetail: Math.round((it.salePriceRetail ?? it.fifoUnitCost * 1.3) * factor),
+                    salePriceVip: Math.round((it.salePriceVip ?? it.fifoUnitCost * 1.1) * factor),
+                  };
+                })
+              );
+              appendAudit('به‌روزرسانی گروهی نرخ فروش', 'انبار FIFO', `${toPersianDigits(pctDelta)}٪ در دسته ${category}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`لیست قیمت ${category} به میزان ${toPersianDigits(pctDelta)}٪ به‌روزرسانی شد.`);
+            }}
+          />
+        )}
 
-          {activeModule === 'assets' && (
-            <AssetsWorkspace
-              assets={assets}
-              depreciationPosted={depreciationPosted}
-              onPostDepreciation={handlePostDepreciation}
-              triggerLoad={triggerLoad}
-              highlightedId={highlightedId}
-              initialAssetFilter={assetFilter}
-            />
-          )}
+        {(activeTab === 'assets' || activeTab === 'currencies') && (
+          <AssetsWorkspace
+            key={activeTab}
+            initialSubTab={activeTab === 'currencies' ? 'currencies' : 'cheques'}
+            cheques={cheques}
+            bankTxs={bankTxs}
+            assets={assets}
+            currencies={currencies}
+            currencyUnit={userPrefs.currencyUnit}
+            permissions={userPrefs.permissions}
+            onUpdateChequeStatus={(id, status) => {
+              const undoSnap: UndoPayload = { label: `تغییر وضعیت چک به ${status}`, journals, invoices, cheques };
+              setCheques((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
+              playAudioCue('click', audioEnabled);
+              showToast(`وضعیت چک به «${status}» تغییر یافت.`, undoSnap);
+            }}
+            onAddCheque={(chk) => {
+              setCheques((prev) => [chk, ...prev]);
+              appendAudit('ثبت چک صیادی', 'خزانه و چک‌ها', `${chk.chequeNumber} - ${chk.party}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`چک صیادی ${chk.chequeNumber} ثبت شد.`);
+            }}
+            onBatchAddCheques={(list) => {
+              setCheques((prev) => [...list, ...prev]);
+              appendAudit('ورود دسته‌ای چک', 'خزانه و چک‌ها', `${toPersianDigits(list.length)} فقره چک`);
+              playAudioCue('success', audioEnabled);
+              showToast(`${toPersianDigits(list.length)} فقره چک به خزانه اضافه شد.`);
+            }}
+            onAddBankTx={(tx) => {
+              setBankTxs((prev) => [tx, ...prev]);
+              appendAudit('ثبت گردش بانکی', 'خزانه', `${tx.bankName} - ${tx.description}`);
+              playAudioCue('success', audioEnabled);
+              showToast('تراکنش بانکی در لیست تطبیق ثبت شد.');
+            }}
+            onFundTransfer={(fromAcc, toAcc, amountIrr, note) => {
+              const docNum = `DOC-1404-${String(530 + journals.length)}`;
+              setJournals((prev) => [
+                {
+                  id: `j-tr-${Date.now()}`,
+                  docNumber: docNum,
+                  date: getTodayShamsi(),
+                  description: `انتقال وجه: ${fromAcc} ← ${toAcc} (${note})`,
+                  accountCode: '10201',
+                  accountName: toAcc,
+                  voucherType: 'خزانه‌داری',
+                  costCenter: 'خزانه‌داری',
+                  debit: amountIrr,
+                  credit: amountIrr,
+                  status: 'قطعی',
+                },
+                ...prev,
+              ]);
+              appendAudit('انتقال وجه بین‌حسابی', 'خزانه', `${fromAcc} ← ${toAcc}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`انتقال وجه ثبت و سند خزانه ${docNum} صادر شد.`);
+            }}
+            onRunMonthlyDepreciation={() => {
+              setAssets((prev) =>
+                prev.map((a) => {
+                  const monthly = Math.round(a.cost / (a.usefulLifeYears * 12));
+                  return {
+                    ...a,
+                    accumulatedDepreciation: Math.min(a.cost, a.accumulatedDepreciation + monthly),
+                  };
+                })
+              );
+              appendAudit('محاسبه استهلاک ماهانه', 'دارایی‌های ثابت', 'استهلاک ماه جاری تمام دارایی‌ها محاسبه شد.');
+              playAudioCue('success', audioEnabled);
+              showToast('استهلاک ماه جاری دارایی‌های ثابت محاسبه و ثبت شد.');
+            }}
+            onUpdateCurrencyRate={(code: ForeignCurrencyCode, newRate: number) => {
+              setCurrencies((prev) =>
+                prev.map((c) =>
+                  c.code === code ? { ...c, rateToIrr: newRate, updatedAt: getTodayShamsi() } : c
+                )
+              );
+              playAudioCue('click', audioEnabled);
+            }}
+            onOpenReconcile={() => setReconcileOpen(true)}
+          />
+        )}
 
-          {activeModule === 'reports' && (
-            <ReportsWorkspace
-              journals={journals}
-              invoices={invoices}
-              fiscalYear={settings.fiscalYear}
-              fiscalClosed={Boolean(settings.fiscalClosed)}
-              canCloseFiscalYear={activeRoleMeta.canCloseFiscalYear}
-              onCloseFiscalYear={handleCloseFiscalYear}
-              onInspectAccount={(acct) => setInspectAccount(acct)}
-              onPrintTrialReport={handlePrintTrialReport}
-              triggerLoad={triggerLoad}
-            />
-          )}
-        </main>
-      </div>
+        {activeTab === 'parties' && (
+          <PartiesWorkspace
+            parties={parties}
+            invoices={invoices}
+            currencyUnit={userPrefs.currencyUnit}
+            companyName={company.companyName}
+            onNotify={showToast}
+            onAddParty={(party) => {
+              setParties((prev) => [party, ...prev]);
+              appendAudit('تعریف طرف‌حساب جدید', 'طرف‌حساب‌ها', `${party.code} - ${party.name}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`طرف‌حساب «${party.name}» ثبت شد.`);
+            }}
+            onUpdateParty={(party) => {
+              setParties((prev) => prev.map((p) => (p.id === party.id ? party : p)));
+              appendAudit('ویرایش طرف‌حساب', 'طرف‌حساب‌ها', `${party.code} - ${party.name}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`اطلاعات «${party.name}» به‌روزرسانی شد.`);
+            }}
+            onPrintInvoice={(inv) => setPrintTarget({ invoice: inv })}
+          />
+        )}
 
-      <QuickSearchModal
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
-        accounts={INITIAL_ACCOUNTS}
+        {activeTab === 'reports' && (
+          <ReportsWorkspace
+            company={company}
+            currencyUnit={userPrefs.currencyUnit}
+            journals={journals}
+            invoices={invoices}
+            inventory={inventory}
+            cheques={cheques}
+            parties={parties}
+            accounts={accounts}
+            employees={employees}
+            onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
+            onNotify={showToast}
+          />
+        )}
+
+        {(activeTab === 'accounts' ||
+          activeTab === 'audit' ||
+          activeTab === 'commercial' ||
+          activeTab === 'corporate') && (
+          <ExtraModulesWorkspace
+            mode={activeTab}
+            accounts={accounts}
+            onAddAccount={(node) => {
+              setAccounts((prev) => [...prev, node]);
+              appendAudit('تعریف حساب جدید', 'کدینگ حساب‌ها', `${node.code} - ${node.title}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`حساب «${node.title}» به کدینگ اضافه شد.`);
+            }}
+            journals={journals}
+            invoices={invoices}
+            inventory={inventory}
+            cheques={cheques}
+            parties={parties}
+            employees={employees}
+            onAddEmployee={(emp) => {
+              setEmployees((prev) => [...prev, emp]);
+              appendAudit('استخدام / تعریف پرسنل', 'حقوق و دستمزد', emp.fullName);
+              playAudioCue('success', audioEnabled);
+              showToast(`پرسنل جدید «${emp.fullName}» ثبت شد.`);
+            }}
+            costCenters={costCenters}
+            importDossiers={importDossiers}
+            onAddImportDossier={(dossier) => {
+              setImportDossiers((prev) => [dossier, ...prev]);
+              appendAudit('ثبت پرونده کوتاژ گمرکی', 'بازرگانی', dossier.cotageNumber);
+              playAudioCue('success', audioEnabled);
+              showToast(`پرونده وارداتی ${dossier.cotageNumber} ثبت شد.`);
+            }}
+            subcontractJobs={subcontractJobs}
+            currencyUnit={userPrefs.currencyUnit}
+            onRenumberJournals={handleRenumberJournals}
+            onNavigateTab={handleSelectTab}
+            onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
+          />
+        )}
+
+        {(activeTab === 'finance-ops' ||
+          activeTab === 'warehouse-crm' ||
+          activeTab === 'studio') && (
+          <OperationsWorkspaces
+            mode={activeTab}
+            currencyUnit={userPrefs.currencyUnit}
+            company={company}
+            invoiceSettings={invoiceSettings}
+            onUpdateInvoiceSettings={setInvoiceSettings}
+            pettyCash={pettyCash}
+            onAddPettyCash={(fund) => {
+              setPettyCash((prev) => [fund, ...prev]);
+              playAudioCue('success', audioEnabled);
+              showToast(`تنخواه «${fund.title}» ایجاد شد.`);
+            }}
+            onReplenishOrSpendPettyCash={(id, deltaIrr, reason) => {
+              setPettyCash((prev) =>
+                prev.map((pc) =>
+                  pc.id === id
+                    ? {
+                        ...pc,
+                        balanceIrr: Math.max(0, Math.min(pc.ceilingIrr, pc.balanceIrr + deltaIrr)),
+                        lastReplenished: deltaIrr > 0 ? getTodayShamsi() : pc.lastReplenished,
+                      }
+                    : pc
+                )
+              );
+              const absAmt = Math.abs(deltaIrr);
+              setJournals((prev) => [
+                {
+                  id: `j-pc-${Date.now()}`,
+                  docNumber: `DOC-1404-${String(540 + prev.length)}`,
+                  date: getTodayShamsi(),
+                  description: `تنخواه: ${reason}`,
+                  accountCode: '10102',
+                  accountName: 'تنخواه‌گردان',
+                  voucherType: 'خزانه‌داری',
+                  costCenter: 'تنخواه‌گردان',
+                  debit: absAmt,
+                  credit: absAmt,
+                  status: 'قطعی',
+                },
+                ...prev,
+              ]);
+              playAudioCue('success', audioEnabled);
+              showToast(`عملیات تنخواه ثبت و سند حسابداری صادر شد.`);
+            }}
+            recurringVouchers={recurringVouchers}
+            onAddRecurringVoucher={(rule) => {
+              setRecurringVouchers((prev) => [rule, ...prev]);
+              playAudioCue('success', audioEnabled);
+              showToast(`سند تکرارشونده «${rule.title}» ذخیره شد.`);
+            }}
+            onToggleRecurringActive={(id) =>
+              setRecurringVouchers((prev) =>
+                prev.map((r) => (r.id === id ? { ...r, active: !r.active } : r))
+              )
+            }
+            onExecuteRecurringVoucher={(rule) => {
+              const docNum = `DOC-1404-${String(540 + journals.length)}`;
+              setJournals((prev) => [
+                {
+                  id: `j-rec-${Date.now()}`,
+                  docNumber: docNum,
+                  date: getTodayShamsi(),
+                  description: `اجرای خودکار: ${rule.title}`,
+                  accountCode: rule.accountCode,
+                  accountName: rule.accountName,
+                  voucherType: 'عمومی',
+                  costCenter: rule.costCenter,
+                  debit: rule.amountIrr,
+                  credit: rule.amountIrr,
+                  status: 'پیش‌نویس',
+                },
+                ...prev,
+              ]);
+              playAudioCue('success', audioEnabled);
+              showToast(`سند تکرارشونده ${docNum} در دفتر روزنامه ثبت شد.`);
+            }}
+            bankLoans={bankLoans}
+            onAddBankLoan={(loan) => {
+              setBankLoans((prev) => [loan, ...prev]);
+              playAudioCue('success', audioEnabled);
+              showToast(`قرارداد تسهیلات ${loan.bankName} ثبت شد.`);
+            }}
+            onPayLoanInstallment={(id) => {
+              setBankLoans((prev) =>
+                prev.map((l) =>
+                  l.id === id
+                    ? { ...l, paidInstallments: Math.min(l.totalInstallments, l.paidInstallments + 1) }
+                    : l
+                )
+              );
+              playAudioCue('success', audioEnabled);
+              showToast('قسط تسهیلات بانکی پرداخت و ثبت شد.');
+            }}
+            onCloseFiscalYear={(nextYear) => {
+              handleCreateSnapshot(`قبل از بستن سال مالی ${company.fiscalYear}`);
+              setCompany((prev) => ({ ...prev, fiscalYear: nextYear }));
+              setJournals((prev) => [
+                {
+                  id: `j-close-${Date.now()}`,
+                  docNumber: `DOC-${nextYear}-0001`,
+                  date: getTodayShamsi(),
+                  description: `سند اختتامیه ${company.fiscalYear} و افتتاحیه سال مالی ${nextYear}`,
+                  accountCode: '50101',
+                  accountName: 'سود و زیان انباشته',
+                  voucherType: 'عمومی',
+                  costCenter: 'ستاد مرکزی',
+                  debit: 100_000_000,
+                  credit: 100_000_000,
+                  status: 'قطعی',
+                },
+                ...prev,
+              ]);
+              playAudioCue('success', audioEnabled);
+              showToast(`سال مالی به ${toPersianDigits(nextYear)} منتقل و سند افتتاحیه صادر شد.`);
+            }}
+            dyeLots={dyeLots}
+            onAddDyeLot={(lot) => {
+              setDyeLots((prev) => [lot, ...prev]);
+              playAudioCue('success', audioEnabled);
+              showToast(`لات رنگرزی ${lot.lotCode} ثبت شد.`);
+            }}
+            onCycleDyeLotStatus={(id, status) => {
+              setDyeLots((prev) =>
+                prev.map((d) => (d.id === id ? { ...d, qualityStatus: status } : d))
+              );
+              showToast(`وضعیت QC لات رنگ به «${status}» تغییر یافت.`);
+            }}
+            warehouseSlips={warehouseSlips}
+            onAddWarehouseSlip={(slip) => {
+              setWarehouseSlips((prev) => [slip, ...prev]);
+              playAudioCue('success', audioEnabled);
+              showToast(`حواله ${slip.slipNumber} صادر شد.`);
+            }}
+            onToggleSlipStatus={(id) =>
+              setWarehouseSlips((prev) =>
+                prev.map((s) =>
+                  s.id === id
+                    ? { ...s, status: s.status === 'صادر شده' ? 'تحویل مشتری' : 'صادر شده' }
+                    : s
+                )
+              )
+            }
+            bomFormulas={bomFormulas}
+            onAddBomFormula={(bom) => {
+              setBomFormulas((prev) => [bom, ...prev]);
+              playAudioCue('success', audioEnabled);
+              showToast(`فرمول ساخت «${bom.outputName}» ثبت شد.`);
+            }}
+            installments={installments}
+            onAddInstallmentPlan={(plan) => {
+              setInstallments((prev) => [plan, ...prev]);
+              playAudioCue('success', audioEnabled);
+              showToast(`قرارداد اقساط ${plan.contractNumber} ثبت شد.`);
+            }}
+            onCollectInstallment={(id) => {
+              setInstallments((prev) =>
+                prev.map((ins) =>
+                  ins.id === id
+                    ? { ...ins, paidCount: Math.min(ins.installmentsCount, ins.paidCount + 1) }
+                    : ins
+                )
+              );
+              playAudioCue('success', audioEnabled);
+              showToast('قسط فروش مشتری وصول و در قرارداد ثبت شد.');
+            }}
+            onPrintSampleInvoice={() => {
+              if (invoices[0]) setPrintTarget({ invoice: invoices[0] });
+            }}
+            onNotify={showToast}
+          />
+        )}
+      </main>
+
+      <FloatingBottomActions
+        onOpenAi={() => setAiAssistantOpen(true)}
+        onOpenNewInvoice={() => {
+          setActiveTab('invoices');
+          setInvoiceComposerTypeSignal('sale');
+          setInvoiceComposerSignal((v) => v + 1);
+        }}
+        onOpenNewJournal={() => {
+          setJournalPrefill(null);
+          setNewJournalModalOpen(true);
+        }}
+        onOpenParties={() => setActiveTab('parties')}
+      />
+
+      {/* Modals & Drawers */}
+      <AiAssistantModal
+        open={aiAssistantOpen}
+        onClose={() => setAiAssistantOpen(false)}
         journals={journals}
         invoices={invoices}
-        checks={checks}
-        assets={assets}
-        batches={batches}
-        onNavigate={handleNavigate}
-        onInspectAccount={(acct) => setInspectAccount(acct)}
-        onRunAction={(act) => {
-          if (act === 'new_journal') setNewJournalOpen(true);
-          else if (act === 'bank_reconcile') setBankReconcileOpen(true);
-          else if (act === 'toggle_theme') setIsDark((d) => !d);
-          else if (act === 'audit_log') setAuditLogOpen(true);
-          else if (act === 'shortcuts') setShortcutsOpen(true);
+        inventory={inventory}
+        cheques={cheques}
+        parties={parties}
+        currencies={currencies}
+        currencyUnit={userPrefs.currencyUnit}
+        models={aiModels}
+        selectedModelId={selectedModelId}
+        ensembleEnabled={Boolean(userPrefs.aiEnsembleEnabled)}
+        voiceOutputEnabled={Boolean(userPrefs.aiVoiceOutput)}
+        onSelectModel={(id) => {
+          setUserPrefs((prev) => ({ ...prev, selectedLocalModelId: id }));
+          showToast('مدل بومی فعال هوش مصنوعی تغییر یافت.');
+        }}
+        onToggleModel={(id) =>
+          setAiModels((prev) => prev.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m)))
+        }
+        onUpdateModelWeight={(id, weight) =>
+          setAiModels((prev) => prev.map((m) => (m.id === id ? { ...m, weight } : m)))
+        }
+        onInstallModel={(model) => {
+          setAiModels((prev) =>
+            prev.some((m) => m.id === model.id) ? prev : [...prev, model]
+          );
+          playAudioCue('success', audioEnabled);
+          showToast(`مدل بومی «${model.name}» با موفقیت نصب و اضافه شد.`);
+        }}
+        onToggleEnsemble={(enabled) =>
+          setUserPrefs((prev) => ({ ...prev, aiEnsembleEnabled: enabled }))
+        }
+        onToggleVoiceOutput={(enabled) =>
+          setUserPrefs((prev) => ({ ...prev, aiVoiceOutput: enabled }))
+        }
+        onOpenTimeMachine={() => {
+          setAiAssistantOpen(false);
+          setTimeMachineOpen(true);
+        }}
+        onNavigateTab={handleSelectTab}
+        onFinalizeAllDrafts={handleFinalizeAllDrafts}
+        onCreateInvoiceFromAi={(inv) => {
+          setInvoices((prev) => [inv, ...prev]);
+          appendAudit('صدور فاکتور با دستیار هوشمند', 'دستیار هوشمند', `${inv.invoiceNumber} - ${inv.partyName}`);
+          playAudioCue('success', audioEnabled);
+          showToast(`فاکتور ${inv.invoiceNumber} از طریق دستیار هوشمند ثبت شد.`);
+        }}
+        onCreateJournalFromAi={(entry) => {
+          setJournals((prev) => [entry, ...prev]);
+          appendAudit('ثبت سند با دستیار هوشمند', 'دستیار هوشمند', `${entry.docNumber} - ${entry.description}`);
+          playAudioCue('success', audioEnabled);
+          showToast(`سند ${entry.docNumber} توسط دستیار هوشمند ثبت شد.`);
+        }}
+        onNotify={showToast}
+      />
+
+      <QuickSearchModal
+        open={quickSearchOpen}
+        onClose={() => setQuickSearchOpen(false)}
+        journals={journals}
+        invoices={invoices}
+        inventory={inventory}
+        currencyUnit={userPrefs.currencyUnit}
+        onJumpTab={handleSelectTab}
+        onSelectInvoice={(inv) => {
+          setActiveTab('invoices');
+          setPrintTarget({ invoice: inv });
         }}
       />
 
-      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
-
-      <SettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        settings={settings}
-        onSave={(next) =>
-          triggerLoad(() => {
-            setSettings(next);
-            appendAuditLog('به‌روزرسانی تنظیمات قانونی ERP', `VAT-${next.vatRate}%`, 'fiscal');
-          })
-        }
-        onResetDemoData={handleResetDemoData}
-        activeRoleLabel={activeRoleMeta.label}
+      <AccountDrawer
+        account={selectedAccount}
+        journals={journals}
+        currencyUnit={userPrefs.currencyUnit}
+        onClose={() => setSelectedAccount(null)}
       />
 
       <NewJournalModal
-        open={newJournalOpen}
-        onClose={() => setNewJournalOpen(false)}
-        onSave={handleAddJournal}
-        nextSequenceNumber={929 + Math.max(0, journals.length - 4)}
+        open={newJournalModalOpen}
+        prefill={journalPrefill}
+        existingJournals={journals}
+        nextSeq={journals.length + 1}
+        onClose={() => setNewJournalModalOpen(false)}
+        onCreate={(entry) => {
+          setJournals((prev) => [entry, ...prev]);
+          appendAudit('ثبت سند جدید', 'اسناد', `${entry.docNumber}: ${entry.description}`);
+          playAudioCue('success', audioEnabled);
+          showToast(`سند ${entry.docNumber} ثبت شد.`);
+        }}
       />
-
-      <AccountDrawer
-        account={inspectAccount}
-        journals={journals}
-        onClose={() => setInspectAccount(null)}
-        onJumpToJournal={(mod, jvId) => handleNavigate(mod, jvId)}
-      />
-
-      <PrintDocumentModal doc={printDoc} onClose={() => setPrintDoc(null)} />
 
       <BankReconcileModal
-        open={bankReconcileOpen}
-        onClose={() => setBankReconcileOpen(false)}
-        invoices={invoices}
-        onApplyMatches={handleBatchReconcile}
+        open={reconcileOpen}
+        transactions={bankTxs}
+        currencyUnit={userPrefs.currencyUnit}
+        onReconcile={(id) => {
+          setBankTxs((prev) =>
+            prev.map((bt) =>
+              bt.id === id ? { ...bt, reconciled: true, matchedDocNumber: 'DOC-1404-0529' } : bt
+            )
+          );
+          playAudioCue('success', audioEnabled);
+          showToast('تراکنش بانکی با دفتر کل تطبیق داده شد.');
+        }}
+        onAddBankTx={(tx) => {
+          setBankTxs((prev) => [tx, ...prev]);
+          playAudioCue('success', audioEnabled);
+          showToast('تراکنش بانکی دستی به جدول تطبیق اضافه شد.');
+        }}
+        onClose={() => setReconcileOpen(false)}
       />
 
-      <AuditLogModal
-        open={auditLogOpen}
-        onClose={() => setAuditLogOpen(false)}
-        logs={auditLogs}
+      <AuditLogModal open={auditLogOpen} logs={auditLogs} onClose={() => setAuditLogOpen(false)} />
+
+      <CalculatorModal open={calculatorOpen} onClose={() => setCalculatorOpen(false)} />
+
+      <TimeMachineModal
+        open={timeMachineOpen}
+        snapshots={snapshots}
+        currentJournalsCount={journals.length}
+        currentInvoicesCount={invoices.length}
+        onCreateSnapshot={handleCreateSnapshot}
+        onRestoreSnapshot={handleRestoreSnapshot}
+        onDeleteSnapshot={handleDeleteSnapshot}
+        onClose={() => setTimeMachineOpen(false)}
       />
+
+      <SystemHealthModal
+        open={systemHealthOpen}
+        onClose={() => setSystemHealthOpen(false)}
+        onNotify={showToast}
+      />
+
+      <ShortcutHelpModal
+        open={shortcutHelpOpen}
+        onClose={() => setShortcutHelpOpen(false)}
+        onRunShortcutAction={handleRunShortcutAction}
+      />
+
+      <AccountingActionPaletteModal
+        open={actionPaletteOpen}
+        onClose={() => setActionPaletteOpen(false)}
+        onExecuteAction={(entry) => handleRunShortcutAction(entry.actionId)}
+      />
+
+      <OfflineSmartGuideDrawer
+        open={offlineGuideOpen}
+        isOnline={isOnline}
+        offlineVaultProtected={Boolean(userPrefs.offlineVaultProtected)}
+        pendingQueueCount={
+          offlineQueue.filter((q) => q.status === 'pending' || q.status === 'conflict').length
+        }
+        onOpenQueueMonitor={() => setOfflineQueueOpen(true)}
+        onOpenBackupSettings={() => {
+          setSettingsInitialTab('backup');
+          setSettingsModalOpen(true);
+        }}
+        onOpenHealthMonitor={() => setSystemHealthOpen(true)}
+        onClose={() => setOfflineGuideOpen(false)}
+      />
+
+      <OfflineQueueMonitorDrawer
+        open={offlineQueueOpen}
+        items={offlineQueue}
+        onRetryAll={() => {
+          setOfflineQueue((prev) =>
+            prev.map((q) => (q.status === 'pending' ? { ...q, status: 'synced' } : q))
+          );
+          playAudioCue('success', audioEnabled);
+          showToast('تمامی اقلام در صف آفلاین همگام‌سازی شدند.');
+        }}
+        onClearSynced={() => {
+          setOfflineQueue((prev) => prev.filter((q) => q.status !== 'synced'));
+          showToast('موارد همگام‌شده از صف پاکسازی شد.');
+        }}
+        onResolveConflict={(item) => setConflictItemTarget(item)}
+        onClose={() => setOfflineQueueOpen(false)}
+      />
+
+      <SyncConflictResolutionModal
+        item={conflictItemTarget}
+        onResolve={(id, resolution) => {
+          setOfflineQueue((prev) => resolveOfflineConflict(prev, id, resolution));
+          setConflictItemTarget(null);
+          appendAudit('رفع تداخل همگام‌سازی آفلاین', 'P2P / آفلاین', `آیتم ${id} (${resolution})`);
+          playAudioCue('success', audioEnabled);
+          showToast('تداخل نسخه برطرف و وضعیت به همگام‌شده تغییر یافت.');
+        }}
+        onClose={() => setConflictItemTarget(null)}
+      />
+
+      <OnboardingTourModal
+        open={onboardingOpen}
+        onNavigateTab={handleSelectTab}
+        onClose={() => setOnboardingOpen(false)}
+      />
+
+      <MobileQuickEntryModal
+        open={mobileQuickEntryOpen}
+        currencyUnit={userPrefs.currencyUnit}
+        onQuickCreateJournal={(entry) => {
+          setJournals((prev) => [entry, ...prev]);
+          playAudioCue('success', audioEnabled);
+          showToast(`سند سریع ${entry.docNumber} ثبت شد.`);
+        }}
+        onQuickCreateCheque={(chk) => {
+          setCheques((prev) => [chk, ...prev]);
+          playAudioCue('success', audioEnabled);
+          showToast(`چک ${chk.chequeNumber} ثبت شد.`);
+        }}
+        onClose={() => setMobileQuickEntryOpen(false)}
+        onNotify={showToast}
+      />
+
+      <SettingsModal
+        key={settingsInitialTab + String(settingsModalOpen)}
+        open={settingsModalOpen}
+        initialTab={settingsInitialTab}
+        themeMode={themeMode}
+        onChangeThemeMode={(mode) => {
+          setThemeMode(mode);
+          playAudioCue('click', audioEnabled);
+        }}
+        role={role}
+        onChangeRole={handleChangeRole}
+        operators={operators}
+        onAddOperator={(op) => {
+          setOperators((prev) => [op, ...prev]);
+          appendAudit('تعریف کاربر RBAC جدید', 'تنظیمات', `${op.fullName} (${op.role})`);
+          playAudioCue('success', audioEnabled);
+        }}
+        onSwitchOperator={handleSwitchOperator}
+        onToggleOperatorActive={(id) =>
+          setOperators((prev) => prev.map((o) => (o.id === id ? { ...o, active: !o.active } : o)))
+        }
+        userPrefs={userPrefs}
+        onUpdateUserPrefs={setUserPrefs}
+        company={company}
+        onUpdateCompany={setCompany}
+        invoiceSettings={invoiceSettings}
+        onUpdateInvoiceSettings={setInvoiceSettings}
+        snapshots={snapshots}
+        onCreateSnapshot={handleCreateSnapshot}
+        onRestoreSnapshot={handleRestoreSnapshot}
+        onDeleteSnapshot={handleDeleteSnapshot}
+        onImportBackup={handleImportBackup}
+        onSelectiveReset={handleSelectiveReset}
+        onResetDemo={handleResetDemo}
+        canInstallPwa={Boolean(deferredPwaPrompt)}
+        onInstallPwa={async () => {
+          if (!deferredPwaPrompt) return;
+          await deferredPwaPrompt.prompt();
+          setDeferredPwaPrompt(null);
+        }}
+        compactHeaderNav={compactHeaderNav}
+        onToggleCompactHeaderNav={() => setCompactHeaderNav((v) => !v)}
+        onClose={() => setSettingsModalOpen(false)}
+        onNotify={showToast}
+      />
+
+      <PrintPreviewModal
+        invoice={printTarget?.invoice}
+        journal={printTarget?.journal}
+        company={company}
+        invoiceSettings={invoiceSettings}
+        currencyUnit={userPrefs.currencyUnit}
+        onClose={() => setPrintTarget(null)}
+        onOpenSendToCustomer={(inv) => {
+          setPrintTarget(null);
+          setSendCustomerInvoice(inv);
+        }}
+        onNotify={showToast}
+      />
+
+      <SendToCustomerModal
+        invoice={sendCustomerInvoice}
+        company={company}
+        currencyUnit={userPrefs.currencyUnit}
+        onClose={() => setSendCustomerInvoice(null)}
+        onMarkSent={(invoiceId, channelLabel) => {
+          setInvoices((prev) =>
+            prev.map((inv) =>
+              inv.id === invoiceId
+                ? {
+                    ...inv,
+                    status: inv.status === 'پیش‌نویس' ? 'ارسال شده' : inv.status,
+                    sentAt: getTodayShamsi(),
+                    sentVia: channelLabel,
+                  }
+                : inv
+            )
+          );
+          appendAudit('ارسال فاکتور به مشتری', 'فاکتورها', `فاکتور از طریق ${channelLabel} ارسال شد.`);
+          playAudioCue('success', audioEnabled);
+        }}
+        onNotify={showToast}
+      />
+
+      <SessionLockModal
+        locked={sessionLocked}
+        requiredPin={userPrefs.sessionPin}
+        userName={userPrefs.displayName}
+        onUnlock={() => setSessionLocked(false)}
+      />
+
+      {toastMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 end-4 z-[90] px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[12px] font-semibold shadow-xl no-print flex items-center gap-3"
+        >
+          <span>{toastMsg}</span>
+          {lastUndo && (
+            <button
+              type="button"
+              onClick={handlePerformUndo}
+              className="px-2.5 py-0.5 rounded-lg bg-amber-400 text-slate-950 font-bold text-[11px] cursor-pointer hover:bg-amber-300"
+            >
+              بازگردانی (Undo)
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
