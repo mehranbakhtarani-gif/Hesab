@@ -36,7 +36,7 @@ test('cost center profitability is derived from posted journal lines, not static
     status: 'posted' as const, costCenter: 'central_warehouse' as const,
     lines: [
       { accountCode: '۶۰۱۰۱', accountTitle: 'درآمد', amount: '-1,000', side: 'BS' as const },
-      { accountCode: '۷۰۱۰۱', accountTitle: 'هزینه', amount: '+400', side: 'BD' as const },
+      { accountCode: '۸۰۱۰۱', accountTitle: 'هزینه', amount: '+400', side: 'BD' as const },
     ],
   };
   const rows = computeCostCenterSummary([journal]);
