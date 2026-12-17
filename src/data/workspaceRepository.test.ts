@@ -42,6 +42,7 @@ import {
   receiveSyncBatch,
   listSyncInboxRecords,
   resolveSyncInboxOperation,
+  readSupplierInvoicePayments,
 } from './workspaceRepository';
 import type { JournalEntry } from '../types';
 import { buildSupplierInvoiceRecord, calculateSupplierInvoiceOutstanding } from './supplierInvoices';
