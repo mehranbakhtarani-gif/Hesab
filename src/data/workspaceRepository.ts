@@ -1382,7 +1382,7 @@ export async function resolveSyncInboxOperation(
       }
       for (const line of supplierInvoice.lines) {
         const orderLine = purchaseOrder.lines.find((item) => item.sku === line.sku);
-        const alreadyBilled = localInvoices
+        const alreadyBilled = currentInvoices
           .filter((item) => item.purchaseOrderId === purchaseOrder.id)
           .flatMap((item) => item.lines)
           .filter((item) => item.sku === line.sku)
