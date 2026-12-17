@@ -129,6 +129,10 @@ test('sync batches validate workspace, target, operation ids and origin identity
     ...batch,
     operations: [{ ...batch.operations[0], originSequence: 0 }],
   }), /ساختار معتبر/);
+  assert.throws(() => validateSyncBatch({
+    ...batch,
+    operations: [{ ...batch.operations[0], originSequence: 2 }],
+  }), /ساختار معتبر/);
 });
 
 test('sync acknowledgements are scoped to the batch and expected device identities', () => {
