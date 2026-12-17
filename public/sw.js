@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hesab-shell-v4';
+const CACHE_NAME = 'hesab-shell-v5';
 const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 const BUILD_ASSETS = [];
 const scopeUrl = new URL(self.registration.scope);
