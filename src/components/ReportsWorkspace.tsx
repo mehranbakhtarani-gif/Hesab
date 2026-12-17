@@ -204,7 +204,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
             <span className="font-headline text-headline-lg text-primary tabular-nums" dir="ltr">
               {financialMetrics.currentRatio === null ? '—' : `${financialMetrics.currentRatio.toFixed(2)}x`}
             </span>
-            <span className="font-label text-label-sm text-positive-text">وضعیت نقدینگی مطلوب</span>
+            <span className="font-label text-label-sm text-on-surface-variant">نسبت جاری بر اساس مانده حساب‌های ثبت‌شده</span>
           </article>
         </section>
 
@@ -221,8 +221,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   <h2 className="lg:hidden font-title text-title-md text-on-surface">
                     تراز آزمایشی کل
                   </h2>
-                  <span className="lg:hidden inline-flex px-gutter-sm py-0.5 rounded-sm bg-success-container text-on-success-container">
-                    <span className="font-label text-label-sm">متوازن</span>
+                  <span className={`lg:hidden inline-flex px-gutter-sm py-0.5 rounded-sm ${ledgerReport.isBalanced ? 'bg-success-container text-on-success-container' : 'bg-error-container text-on-error-container'}`}>
+                    <span className="font-label text-label-sm">{ledgerReport.rows.length === 0 ? 'بدون داده' : ledgerReport.isBalanced ? 'متوازن' : 'نیازمند بررسی'}</span>
                   </span>
                   <div className="hidden lg:flex items-center gap-gutter-xs flex-wrap">
                     {[
