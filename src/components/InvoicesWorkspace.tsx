@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { formatMillionsLtr, formatRial, parseNumericInput, toPersianDigits } from '../data/accountingData';
-import { CheckScheduleItem, InvoiceItem } from '../types';
+import { CheckScheduleItem, InvoiceItem, JournalEntry } from '../types';
 import { calculateSupplierInvoiceOutstanding, type SupplierInvoicePayment, type SupplierInvoicePaymentInput, type SupplierInvoiceRecord } from '../data/supplierInvoices';
 
 interface InvoicesWorkspaceProps {
   invoices: InvoiceItem[];
   checks: CheckScheduleItem[];
+  journals: JournalEntry[];
   supplierInvoices: SupplierInvoiceRecord[];
   supplierInvoicePayments: SupplierInvoicePayment[];
   onRecordSupplierPayment: (input: SupplierInvoicePaymentInput) => void;
@@ -21,6 +22,7 @@ interface InvoicesWorkspaceProps {
 export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   invoices,
   checks,
+  journals,
   supplierInvoices,
   supplierInvoicePayments,
   onRecordSupplierPayment,
@@ -583,7 +585,10 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 (() => {
                   const linked = supplierInvoices.find((invoice) => `AP-${invoice.id}` === selectedInvoice.id)!;
                   const balance = calculateSupplierInvoiceOutstanding(linked, supplierInvoicePayments);
-                  return balance.outstandingAmount > 0 ? (
+                  const liabilityJournal = journals.find((entry) => entry.id === `AP-INV-${linked.id}`);
+                  return !liabilityJournal || liabilityJournal.status !== 'posted' ? (
+                    <span className="text-xs text-warning">برای ثبت پرداخت، ابتدا سند شناسایی بدهی تأمین‌کننده باید در دفتر کل تأیید و قطعی شود.</span>
+                  ) : balance.outstandingAmount > 0 ? (
                     <form className="w-full flex flex-col gap-2" onSubmit={(event) => {
                       event.preventDefault();
                       const amount = parseNumericInput(paymentAmount);
