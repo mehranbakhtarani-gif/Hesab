@@ -399,7 +399,10 @@ test('asset depreciation period is straight-line, atomic, and reverses the lates
       disposalGain: { code: '۷۰۹۱۱', title: 'سود واگذاری سازمان' },
     }, 'manager');
 
-    const posted = await postAssetDepreciationPeriodAtomically('۱۴۰۵/۰۹', 'accountant');
+    const posted = await postAssetDepreciationPeriodAtomically('۱۴۰۵/۰۹', 'accountant', 'client-retry-depreciation-001');
+    const postedRetry = await postAssetDepreciationPeriodAtomically('۱۴۰۵/۰۹', 'accountant', 'client-retry-depreciation-001');
+    assert.equal(postedRetry.journal.id, posted.journal.id);
+    assert.equal(await db.outbox.where('operationId').equals('client-retry-depreciation-001').count(), 1);
     const depreciated = await db.assets.get('asset-depreciation-test');
     assert.equal(posted.journal.debit, 9000);
     assert.ok(posted.journal.lines.some((line) => line.accountCode === '۸۰۲۱۱'));
@@ -411,7 +414,10 @@ test('asset depreciation period is straight-line, atomic, and reverses the lates
       /قبلاً ثبت/,
     );
 
-    const reversed = await reverseLatestAssetDepreciationAtomically('manager');
+    const reversed = await reverseLatestAssetDepreciationAtomically('manager', 'client-retry-depreciation-reverse-001');
+    const reversedRetry = await reverseLatestAssetDepreciationAtomically('manager', 'client-retry-depreciation-reverse-001');
+    assert.equal(reversedRetry.journal.id, reversed.journal.id);
+    assert.equal(await db.outbox.where('operationId').equals('client-retry-depreciation-reverse-001').count(), 1);
     const restored = await db.assets.get('asset-depreciation-test');
     assert.equal(reversed.period, '1405/09');
     assert.equal(restored?.accumulatedDepreciation, 0);
