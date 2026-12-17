@@ -7,6 +7,9 @@ import { isAuthorizedHealthProbe, isAuthorizedPeer, parsePeerTokens } from './pe
 import { parsePeerPublicKeys, verifyPeerSignature } from './peer-signatures.mjs';
 import { atomicStoreMessage, cleanupOrphanTempFiles, compactSpoolMessages, createPersistentReplayGuard, createPersistentRateLimiter, getSpoolUsage, positiveInteger, readSpoolMessages, removeSpoolMessage } from './spool-store.mjs';
 import { readPeerRegistry } from './peer-registry.mjs';
+import { acceptPairingResponse } from './pairing-acceptance.mjs';
+import { createPersistentPairingChallengeGuard } from './spool-store.mjs';
+import { readPairingChallenge, removePairingChallenge, savePairingChallenge } from './pairing-challenge-store.mjs';
 
 const {
   MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DEVICE_ID,
@@ -20,10 +23,10 @@ if (!MESH_TLS_KEY || !MESH_TLS_CERT || !MESH_TOKEN || MESH_TOKEN.length < 32 || 
   throw new Error('Set TLS key/cert, MESH_ORIGIN, a valid MESH_DEVICE_ID and a random MESH_TOKEN of at least 32 characters');
 }
 const persistedRegistry = MESH_PEER_REGISTRY_FILE ? readPeerRegistry(MESH_PEER_REGISTRY_FILE) : null;
-const peerTokens = persistedRegistry
+let peerTokens = persistedRegistry
   ? Object.freeze(Object.fromEntries(Object.entries(persistedRegistry.peers).map(([id,peer]) => [id,peer.token])))
   : parsePeerTokens(MESH_PEER_TOKENS);
-const peerPublicKeys = persistedRegistry
+let peerPublicKeys = persistedRegistry
   ? parsePeerPublicKeys(JSON.stringify(Object.fromEntries(Object.entries(persistedRegistry.peers).map(([id,peer]) => [id,peer.publicKeySpki]))))
   : parsePeerPublicKeys(MESH_PEER_PUBLIC_KEYS);
 if (Object.keys(peerPublicKeys).length === 0) throw new Error('MESH_PEER_PUBLIC_KEYS must contain at least one trusted sender Ed25519 public key');
@@ -35,9 +38,21 @@ cleanupOrphanTempFiles(MESH_DIR);
 const digest = value => createHash('sha256').update(value).digest();
 const expected = digest('Bearer ' + MESH_TOKEN);
 const acceptNonce = createPersistentReplayGuard(join(MESH_DIR,'.replay'));
+const pairingChallengeDirectory = join(MESH_DIR,'.pairing-challenges');
+const consumePairingChallenge = createPersistentPairingChallengeGuard(join(MESH_DIR,'.pairing-consumed'));
+const registryPath = MESH_PEER_REGISTRY_FILE || null;
 const allowEnqueue = createPersistentRateLimiter(join(MESH_DIR,'.replay'),{limit:positiveInteger(MESH_MAX_ENQUEUES_PER_MINUTE,120,10000)});
 const maxMessagesPerDevice = positiveInteger(MESH_MAX_MESSAGES_PER_DEVICE,1000,100000);
-const maxBytesPerDevice = positiveInteger(MESH_MAX_BYTES_PER_DEVICE,20 * 1024 * 1024,1024 * 1024 * 1024);\nconst retentionDays = Number(MESH_SPOOL_RETENTION_DAYS);\nif (!Number.isSafeInteger(retentionDays) || retentionDays < 0 || retentionDays > 36500) throw new Error('MESH_SPOOL_RETENTION_DAYS must be 0..36500');\nif (retentionDays > 0) {\n  for (const entry of readdirSync(MESH_DIR,{withFileTypes:true})) {\n    if (entry.isDirectory() && !entry.name.startsWith('.')) {\n      compactSpoolMessages(join(MESH_DIR,entry.name),{retentionMs:retentionDays * 24 * 60 * 60 * 1000,maxMessages:maxMessagesPerDevice});\n    }\n  }\n}
+const maxBytesPerDevice = positiveInteger(MESH_MAX_BYTES_PER_DEVICE,20 * 1024 * 1024,1024 * 1024 * 1024);
+const retentionDays = Number(MESH_SPOOL_RETENTION_DAYS);
+if (!Number.isSafeInteger(retentionDays) || retentionDays < 0 || retentionDays > 36500) throw new Error('MESH_SPOOL_RETENTION_DAYS must be 0..36500');
+if (retentionDays > 0) {
+  for (const entry of readdirSync(MESH_DIR,{withFileTypes:true})) {
+    if (entry.isDirectory() && !entry.name.startsWith('.')) {
+      compactSpoolMessages(join(MESH_DIR,entry.name),{retentionMs:retentionDays * 24 * 60 * 60 * 1000,maxMessages:maxMessagesPerDevice});
+    }
+  }
+}
 
 async function readBody(req, limit = 65536) {
   const chunks = [];
@@ -57,12 +72,56 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
   };
   if (req.headers.origin && req.headers.origin !== MESH_ORIGIN) return reply(403,{error:'origin'});
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, {'Access-Control-Allow-Origin':MESH_ORIGIN,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,X-Mesh-Device,X-Mesh-Timestamp,X-Mesh-Nonce,X-Mesh-Signature','Vary':'Origin'});
+    res.writeHead(204, {'Access-Control-Allow-Origin':MESH_ORIGIN,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,X-Mesh-Device,X-Mesh-Timestamp,X-Mesh-Nonce,X-Mesh-Signature,X-Mesh-Approved-Fingerprint','Vary':'Origin'});
     return res.end();
   }
   const url = new URL(req.url,'https://localhost');
   const authorization = req.headers.authorization || '';
   let rawBody;
+  if (req.method === 'POST' && ['/pairing/challenge','/pairing/accept'].includes(url.pathname)) {
+    if (!timingSafeEqual(digest(authorization),expected)) return reply(401,{error:'operator_auth_required'});
+    try { rawBody = await readBody(req,16_384); }
+    catch (error) { return reply(error.statusCode || 400,{error:'body'}); }
+    if (url.pathname === '/pairing/challenge') {
+      let invitation;
+      try { invitation = JSON.parse(rawBody); }
+      catch { return reply(400,{error:'json'}); }
+      try {
+        const saved = savePairingChallenge(pairingChallengeDirectory,invitation,MESH_DEVICE_ID);
+        return reply(201,{registered:true,invitationId:saved.invitationId,expiresAt:saved.expiresAt});
+      } catch (error) {
+        return reply(400,{error:error instanceof Error ? error.message : 'invalid_challenge'});
+      }
+    }
+    if (!registryPath) return reply(503,{error:'durable_peer_registry_required'});
+    let response;
+    try { response = JSON.parse(rawBody); }
+    catch { return reply(400,{error:'json'}); }
+    if (!response || typeof response.invitationId !== 'string' ||
+        req.headers['x-mesh-device'] !== response.responderDeviceId) return reply(400,{error:'response_identity'});
+    const invitation = readPairingChallenge(pairingChallengeDirectory,response.invitationId,MESH_DEVICE_ID);
+    if (!invitation) return reply(404,{error:'challenge_not_found_or_expired'});
+    try {
+      const accepted = acceptPairingResponse({
+        rawBody,
+        signature:req.headers['x-mesh-signature'],
+        timestamp:Number(req.headers['x-mesh-timestamp']),
+        nonce:req.headers['x-mesh-nonce'],
+        invitation,
+        approvedFingerprint:req.headers['x-mesh-approved-fingerprint'],
+        operatorApproved:true,
+        registryPath,
+        consumeChallenge:consumePairingChallenge,
+      });
+      const registry = readPeerRegistry(registryPath);
+      peerTokens = Object.freeze(Object.fromEntries(Object.entries(registry.peers).map(([id,peer])=>[id,peer.token])));
+      peerPublicKeys = parsePeerPublicKeys(JSON.stringify(Object.fromEntries(Object.entries(registry.peers).map(([id,peer])=>[id,peer.publicKeySpki]))));
+      removePairingChallenge(pairingChallengeDirectory,response.invitationId);
+      return reply(200,{paired:true,deviceId:accepted.deviceId,fingerprint:accepted.fingerprint,localRegistryUpdated:true,reciprocalPeerConfirmationPending:true});
+    } catch (error) {
+      return reply(400,{error:error instanceof Error ? error.message : 'pairing_rejected'});
+    }
+  }
   if (req.method === 'POST' && url.pathname === '/enqueue') {
     try { rawBody = await readBody(req); }
     catch (error) { return reply(error.statusCode || 400,{error:'body'}); }
