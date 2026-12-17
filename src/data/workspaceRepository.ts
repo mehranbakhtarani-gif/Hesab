@@ -14,7 +14,7 @@ import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type Hes
 import { buildSyncBatch, validateSyncBatch, validateSyncAcknowledgement, compareVersionVectors, type SyncAcknowledgement, type SyncBatch, type SyncOperationPacket } from './syncProtocol';
 import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, type SyncConflictChoice } from './syncConflict';
 import { applyPurchaseOrderReceipt, approvePurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderDraft } from './purchaseOrders';
-import { buildSupplierInvoiceAccountingDraft, buildSupplierInvoicePaymentJournalDraft, buildSupplierInvoiceRecord, calculateSupplierInvoiceOutstanding, type SupplierInvoiceAccountMapping, type SupplierInvoiceInput, type SupplierInvoicePayment, type SupplierInvoicePaymentInput, type SupplierInvoiceRecord } from './supplierInvoices';
+import { buildSupplierInvoiceAccountingDraft, buildSupplierInvoicePaymentJournalDraft, buildSupplierInvoicePaymentReversalJournalDraft, buildSupplierInvoiceRecord, calculateSupplierInvoiceOutstanding, type SupplierInvoiceAccountMapping, type SupplierInvoiceInput, type SupplierInvoicePayment, type SupplierInvoicePaymentInput, type SupplierInvoiceRecord } from './supplierInvoices';
 import type {
   AuditLogEntry,
   CheckScheduleItem,
@@ -228,6 +228,115 @@ export async function readSupplierInvoiceAccountMapping(): Promise<SupplierInvoi
     purchasePriceVariance: { ...DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING.purchasePriceVariance, ...saved.purchasePriceVariance },
     bank: { ...DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING.bank, ...saved.bank },
   };
+}
+
+/** Creates a reversal draft for a posted payment; it does not restore the payable balance yet. */
+export async function createSupplierInvoicePaymentReversalAtomically(
+  paymentId: string,
+  actorRole: UserRoleId,
+  retryOperationId?: string,
+): Promise<{ payment: SupplierInvoicePayment; journal: JournalEntry }> {
+  assertRoleCapability(actorRole, 'canManageInvoices');
+  const db = await openHesabDatabase();
+  const operationId = retryOperationId?.trim() || newOperationId();
+  if (!operationId || operationId.length > 200) throw new Error('شناسه عملیات معتبر نیست.');
+  return db.transaction('rw', [db.workspaceMeta, db.journals, db.auditEvents, db.outbox], async () => {
+    const paymentsMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICE_PAYMENTS);
+    const payments = Array.isArray(paymentsMeta?.value) ? paymentsMeta.value as SupplierInvoicePayment[] : [];
+    const paymentIndex = payments.findIndex((item) => item.id === paymentId);
+    if (paymentIndex < 0) throw new Error('پرداخت تأمین‌کننده پیدا نشد.');
+    const currentPayment = payments[paymentIndex];
+    if (currentPayment.reversedAt) throw new Error('این پرداخت قبلاً برگشت شده است.');
+    if (currentPayment.reversalJournalId) {
+      const existingReversal = await db.journals.get(currentPayment.reversalJournalId);
+      if (existingReversal) return { payment: currentPayment, journal: existingReversal };
+      throw new Error('شناسه سند برگشت ثبت شده اما سند پیدا نشد.');
+    }
+    const originalJournal = await db.journals.get(`AP-PAY-${paymentId}`);
+    if (!originalJournal || originalJournal.status !== 'posted') {
+      throw new Error('برگشت فقط برای پرداختی مجاز است که سند پرداخت آن در دفتر کل قطعی شده باشد.');
+    }
+    const invoiceMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICES);
+    const supplierInvoices = Array.isArray(invoiceMeta?.value) ? invoiceMeta.value as SupplierInvoiceRecord[] : [];
+    const supplierInvoice = supplierInvoices.find((invoice) => invoice.id === currentPayment.supplierInvoiceId);
+    if (!supplierInvoice) throw new Error('فاکتور تأمین‌کننده مرتبط با پرداخت پیدا نشد.');
+    const mappingMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICE_MAPPING);
+    const savedMapping = (mappingMeta?.value as Partial<SupplierInvoiceAccountMapping> | undefined) ?? {};
+    const mapping: SupplierInvoiceAccountMapping = {
+      inventory: { ...DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING.inventory, ...savedMapping.inventory },
+      accountsPayable: { ...DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING.accountsPayable, ...savedMapping.accountsPayable },
+      purchasePriceVariance: { ...DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING.purchasePriceVariance, ...savedMapping.purchasePriceVariance },
+      bank: { ...DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING.bank, ...savedMapping.bank },
+    };
+    const pendingPayment: SupplierInvoicePayment = {
+      ...currentPayment,
+      reversalJournalId: `AP-PAY-REV-${paymentId}`,
+    };
+    const draft = buildSupplierInvoicePaymentReversalJournalDraft(supplierInvoice, pendingPayment, mapping);
+    const journal: JournalEntry = {
+      id: draft.journalId, date: draft.date, description: draft.description,
+      debit: draft.debit, credit: draft.credit, status: 'draft', lines: draft.lines,
+    };
+    if (await db.journals.get(journal.id)) throw new Error('سند برگشت این پرداخت قبلاً ایجاد شده است.');
+    const nextPayments = [...payments];
+    nextPayments[paymentIndex] = pendingPayment;
+    await db.workspaceMeta.put({ key: META_SUPPLIER_INVOICE_PAYMENTS, value: nextPayments, updatedAt: new Date().toISOString() });
+    await db.journals.add(journal);
+    await persistAuditAndOutbox(
+      db, operationId, 'journal', journal.id, 'create', journal,
+      `ایجاد پیش‌نویس برگشت پرداخت ${currentPayment.bankReference}`, 'invoice', actorRole,
+    );
+    return { payment: pendingPayment, journal };
+  });
+}
+
+/** Applies a reversal to the AP subledger only after its reversing journal is posted. */
+export async function confirmSupplierInvoicePaymentReversalAtomically(
+  paymentId: string,
+  actorRole: UserRoleId,
+): Promise<{ payment: SupplierInvoicePayment; payable: InvoiceItem; paidAmount: number; outstandingAmount: number }> {
+  assertRoleCapability(actorRole, 'canManageInvoices');
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.workspaceMeta, db.invoices, db.journals, db.auditEvents, db.outbox], async () => {
+    const paymentsMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICE_PAYMENTS);
+    const payments = Array.isArray(paymentsMeta?.value) ? paymentsMeta.value as SupplierInvoicePayment[] : [];
+    const paymentIndex = payments.findIndex((item) => item.id === paymentId);
+    if (paymentIndex < 0) throw new Error('پرداخت تأمین‌کننده پیدا نشد.');
+    const currentPayment = payments[paymentIndex];
+    const invoiceMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICES);
+    const supplierInvoices = Array.isArray(invoiceMeta?.value) ? invoiceMeta.value as SupplierInvoiceRecord[] : [];
+    const supplierInvoice = supplierInvoices.find((invoice) => invoice.id === currentPayment.supplierInvoiceId);
+    if (!supplierInvoice) throw new Error('فاکتور تأمین‌کننده مرتبط با پرداخت پیدا نشد.');
+    const payableId = `AP-${supplierInvoice.id}`;
+    const payable = await db.invoices.get(payableId);
+    if (!payable) throw new Error('حساب پرداختنی فاکتور پیدا نشد.');
+    if (currentPayment.reversedAt) {
+      const balance = calculateSupplierInvoiceOutstanding(supplierInvoice, payments);
+      return { payment: currentPayment, payable, paidAmount: balance.paidAmount, outstandingAmount: balance.outstandingAmount };
+    }
+    if (!currentPayment.reversalJournalId) throw new Error('ابتدا پیش‌نویس سند برگشت پرداخت را ایجاد کنید.');
+    const reversalJournal = await db.journals.get(currentPayment.reversalJournalId);
+    if (!reversalJournal || reversalJournal.status !== 'posted') {
+      throw new Error('اعمال برگشت پس از تأیید و قطعی شدن سند برگشت در دفتر کل امکان‌پذیر است.');
+    }
+    const reversedPayment: SupplierInvoicePayment = { ...currentPayment, reversedAt: new Date().toISOString() };
+    const nextPayments = [...payments];
+    nextPayments[paymentIndex] = reversedPayment;
+    const balance = calculateSupplierInvoiceOutstanding(supplierInvoice, nextPayments);
+    const updatedPayable: InvoiceItem = {
+      ...payable,
+      status: balance.outstandingAmount === 0 ? 'settled' : 'pending',
+      statusLabel: balance.outstandingAmount === 0 ? 'تسویه شده' : `مانده پس از برگشت ${balance.outstandingAmount.toLocaleString('fa-IR')} ریال`,
+    };
+    await db.workspaceMeta.put({ key: META_SUPPLIER_INVOICE_PAYMENTS, value: nextPayments, updatedAt: reversedPayment.reversedAt! });
+    await db.invoices.put(updatedPayable);
+    await persistAuditAndOutbox(
+      db, operationId, 'invoice', payableId, 'update', updatedPayable,
+      `اعمال برگشت پرداخت فاکتور ${supplierInvoice.supplierInvoiceReference}`, 'invoice', actorRole,
+    );
+    return { payment: reversedPayment, payable: updatedPayable, paidAmount: balance.paidAmount, outstandingAmount: balance.outstandingAmount };
+  });
 }
 
 export async function readSupplierInvoicePayments(): Promise<SupplierInvoicePayment[]> {
