@@ -1,6 +1,8 @@
 import {
   HESAB_SYNC_PROTOCOL_VERSION,
   validateSyncBatch,
+  validateSyncAcknowledgement,
+  type SyncAcknowledgement,
   type SyncBatch,
 } from './syncProtocol';
 
@@ -106,6 +108,106 @@ export async function encryptSyncBatch(
     additionalData: buildAad(envelope) as BufferSource,
   }, key, new TextEncoder().encode(JSON.stringify(batch)));
   return { ...envelope, ciphertextB64: toBase64(new Uint8Array(ciphertext)) };
+}
+
+export interface EncryptedSyncAcknowledgement {
+  format: 'hesab-sync-ack-encrypted';
+  protocolVersion: number;
+  workspaceId: string;
+  sourceDeviceId: string;
+  targetDeviceId: string;
+  createdAt: string;
+  kdf: 'PBKDF2-SHA256';
+  iterations: number;
+  cipher: 'AES-256-GCM';
+  saltB64: string;
+  ivB64: string;
+  ciphertextB64: string;
+}
+
+export async function encryptSyncAcknowledgement(
+  receipt: SyncAcknowledgement,
+  passphrase: string,
+): Promise<EncryptedSyncAcknowledgement> {
+  const clean = passphrase.trim();
+  if (clean.length < 12) throw new Error('عبارت مشترک رمزگذاری همگام‌سازی باید حداقل ۱۲ نویسه باشد.');
+  const salt = new Uint8Array(16);
+  const iv = new Uint8Array(12);
+  globalThis.crypto.getRandomValues(salt);
+  globalThis.crypto.getRandomValues(iv);
+  const envelope: EncryptedSyncAcknowledgement = {
+    format: 'hesab-sync-ack-encrypted',
+    protocolVersion: HESAB_SYNC_PROTOCOL_VERSION,
+    workspaceId: receipt.workspaceId,
+    sourceDeviceId: receipt.sourceDeviceId,
+    targetDeviceId: receipt.targetDeviceId,
+    createdAt: new Date().toISOString(),
+    kdf: 'PBKDF2-SHA256',
+    iterations: KDF_ITERATIONS,
+    cipher: 'AES-256-GCM',
+    saltB64: toBase64(salt),
+    ivB64: toBase64(iv),
+    ciphertextB64: '',
+  };
+  const key = await deriveKey(clean, salt);
+  const aad = new TextEncoder().encode(JSON.stringify({
+    format: envelope.format,
+    protocolVersion: envelope.protocolVersion,
+    workspaceId: envelope.workspaceId,
+    sourceDeviceId: envelope.sourceDeviceId,
+    targetDeviceId: envelope.targetDeviceId,
+    createdAt: envelope.createdAt,
+  }));
+  const encrypted = await getSubtleCrypto().encrypt({
+    name: 'AES-GCM', iv: iv as BufferSource, additionalData: aad as BufferSource,
+  }, key, new TextEncoder().encode(JSON.stringify(receipt)));
+  return { ...envelope, ciphertextB64: toBase64(new Uint8Array(encrypted)) };
+}
+
+export async function decryptSyncAcknowledgement(
+  raw: unknown,
+  passphrase: string,
+  expected: { workspaceId: string; sourceDeviceId: string; targetDeviceId: string },
+): Promise<SyncAcknowledgement> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('پاکت ACK رمزگذاری‌شده معتبر نیست.');
+  const envelope = raw as Partial<EncryptedSyncAcknowledgement>;
+  if (envelope.format !== 'hesab-sync-ack-encrypted' ||
+      envelope.protocolVersion !== HESAB_SYNC_PROTOCOL_VERSION ||
+      envelope.kdf !== 'PBKDF2-SHA256' || envelope.cipher !== 'AES-256-GCM' ||
+      envelope.iterations !== KDF_ITERATIONS ||
+      typeof envelope.workspaceId !== 'string' || typeof envelope.sourceDeviceId !== 'string' ||
+      typeof envelope.targetDeviceId !== 'string' || typeof envelope.createdAt !== 'string' ||
+      typeof envelope.saltB64 !== 'string' || typeof envelope.ivB64 !== 'string' ||
+      typeof envelope.ciphertextB64 !== 'string') {
+    throw new Error('پارامترهای پاکت ACK ناقص یا ناسازگار هستند.');
+  }
+  if (envelope.workspaceId !== expected.workspaceId ||
+      envelope.sourceDeviceId !== expected.sourceDeviceId ||
+      envelope.targetDeviceId !== expected.targetDeviceId) {
+    throw new Error('پاکت ACK برای فضای کاری یا دستگاه دیگری صادر شده است.');
+  }
+  try {
+    const salt = fromBase64(envelope.saltB64);
+    const iv = fromBase64(envelope.ivB64);
+    const ciphertext = fromBase64(envelope.ciphertextB64);
+    if (salt.length !== 16 || iv.length !== 12 || ciphertext.length < 16) throw new Error('invalid crypto lengths');
+    const key = await deriveKey(passphrase.trim(), salt);
+    const aad = new TextEncoder().encode(JSON.stringify({
+      format: envelope.format,
+      protocolVersion: envelope.protocolVersion,
+      workspaceId: envelope.workspaceId,
+      sourceDeviceId: envelope.sourceDeviceId,
+      targetDeviceId: envelope.targetDeviceId,
+      createdAt: envelope.createdAt,
+    }));
+    const plaintext = await getSubtleCrypto().decrypt({
+      name: 'AES-GCM', iv: iv as BufferSource, additionalData: aad as BufferSource,
+    }, key, ciphertext as BufferSource);
+    const receipt = validateSyncAcknowledgement(JSON.parse(new TextDecoder().decode(plaintext)), expected);
+    return receipt;
+  } catch {
+    throw new Error('رمز عبور نادرست است یا پاکت ACK دستکاری شده است.');
+  }
 }
 
 /** Authenticates, decrypts and validates the batch before it reaches the sync inbox. */
