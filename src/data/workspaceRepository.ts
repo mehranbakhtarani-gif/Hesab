@@ -528,6 +528,17 @@ function persistAuditAndOutbox(
 
 type TombstoneEntityType = 'journal' | 'invoice' | 'check' | 'inventory' | 'asset' | 'notification';
 
+function getTombstoneAuditCategory(entityType: TombstoneEntityType): AuditLogEntry['category'] {
+  switch (entityType) {
+    case 'journal': return 'journal';
+    case 'invoice':
+    case 'check': return 'invoice';
+    case 'inventory': return 'inventory';
+    case 'asset': return 'asset';
+    case 'notification': return 'fiscal';
+  }
+}
+
 async function readTombstoneEntity(db: HesabDatabase, entityType: TombstoneEntityType, entityId: string): Promise<unknown> {
   switch (entityType) {
     case 'journal': return db.journals.get(entityId);
@@ -610,7 +621,7 @@ export async function deleteWorkspaceEntityAtomically(
     await deleteTombstoneEntity(db, entityType, entityId);
     await db.syncTombstones.add(tombstone);
     await db.workspaceMeta.put({ key: 'sync.revision', value: revision, updatedAt: tombstone.deletedAt });
-    const auditCategory: AuditLogEntry['category'] = entityType === 'journal' ? 'journal' : entityType === 'invoice' || entityType === 'check' ? 'invoice' : entityType === 'inventory' ? 'inventory' : entityType === 'asset' ? 'asset' : 'fiscal';
+    const auditCategory = getTombstoneAuditCategory(entityType);
     await persistAuditAndOutbox(
       db, operationId, entityType, entityId, 'delete',
       { request: { entityType, entityId, deviceId }, tombstone },
@@ -653,7 +664,7 @@ export async function restoreWorkspaceEntityFromTombstoneAtomically(
     await persistAuditAndOutbox(
       db, operationId, entityType, entityId, 'update',
       { request: { entityType, entityId }, restoredRecord, clearedTombstoneId: tombstone.id },
-      `بازیابی رکورد از Tombstone: ${entityType}:${entityId}`, entityType === 'journal' ? 'journal' : entityType === 'invoice' || entityType === 'check' ? 'invoice' : entityType === 'inventory' ? 'inventory' : entityType === 'asset' ? 'asset' : 'fiscal', actorRole,
+      `بازیابی رکورد از Tombstone: ${entityType}:${entityId}`, getTombstoneAuditCategory(entityType), actorRole,
     );
     return restoredRecord;
   });
