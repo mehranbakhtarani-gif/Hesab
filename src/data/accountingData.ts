@@ -75,6 +75,11 @@ export const USER_ROLES: Record<UserRoleId, UserRoleMeta> = {
     canCloseFiscalYear: false,
     canManageInventory: true,
     canReconcileBank: true,
+    canManageInvoices: true,
+    canManageAssets: true,
+    canManageChecks: true,
+    canManageFiscalSettings: false,
+    canManageBackups: false,
   },
   manager: {
     id: 'manager',
@@ -84,6 +89,11 @@ export const USER_ROLES: Record<UserRoleId, UserRoleMeta> = {
     canCloseFiscalYear: true,
     canManageInventory: true,
     canReconcileBank: true,
+    canManageInvoices: true,
+    canManageAssets: true,
+    canManageChecks: true,
+    canManageFiscalSettings: true,
+    canManageBackups: true,
   },
   warehouse: {
     id: 'warehouse',
@@ -93,6 +103,11 @@ export const USER_ROLES: Record<UserRoleId, UserRoleMeta> = {
     canCloseFiscalYear: false,
     canManageInventory: true,
     canReconcileBank: false,
+    canManageInvoices: false,
+    canManageAssets: false,
+    canManageChecks: false,
+    canManageFiscalSettings: false,
+    canManageBackups: false,
   },
 };
 
