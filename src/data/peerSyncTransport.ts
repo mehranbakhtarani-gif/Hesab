@@ -2,7 +2,9 @@ import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
 import type { HesabSyncIdentity } from './workspaceRepository';
 import {
   createSyncAcknowledgement,
+  createSyncHello,
   validateSyncBatch,
+  validateSyncHello,
   type SyncAcknowledgement,
   type SyncBatch,
 } from './syncProtocol';
@@ -39,6 +41,7 @@ function validPeerId(value: string): boolean {
 export class HesabPeerSyncTransport {
   private peer: Peer | null = null;
   private readonly connections = new Map<string, DataConnection>();
+  private readonly handshakenPeers = new Set<string>();
   private readonly identity: HesabSyncIdentity;
   private readonly passphrase: string;
   private readonly callbacks: PeerSyncCallbacks;
@@ -111,7 +114,7 @@ export class HesabPeerSyncTransport {
 
   async sendBatch(remoteDeviceId: string, batch: SyncBatch, beforeSend?: () => Promise<void>): Promise<void> {
     const connection = this.connections.get(remoteDeviceId);
-    if (!connection?.open) throw new Error('ارتباط مستقیم با دستگاه مقصد برقرار نیست.');
+    if (!connection?.open || !this.handshakenPeers.has(remoteDeviceId)) throw new Error('ارتباط همتا هنوز مذاکره پروتکل را تکمیل نکرده است.');
     const validated = validateSyncBatch(batch, {
       workspaceId: this.identity.workspaceId,
       targetDeviceId: remoteDeviceId,
@@ -129,6 +132,7 @@ export class HesabPeerSyncTransport {
     if (!connection) return;
     connection.close();
     this.connections.delete(remoteDeviceId);
+    this.handshakenPeers.delete(remoteDeviceId);
     this.callbacks.onStatus('offline', remoteDeviceId);
   }
 
@@ -142,6 +146,7 @@ export class HesabPeerSyncTransport {
     this.destroyed = true;
     for (const connection of this.connections.values()) connection.close();
     this.connections.clear();
+    this.handshakenPeers.clear();
     this.peer?.destroy();
     this.peer = null;
     this.callbacks.onStatus('offline', this.identity.deviceId);
@@ -165,13 +170,27 @@ export class HesabPeerSyncTransport {
     }
     this.connections.set(remoteId, connection);
     connection.on('open', () => {
-      if (!this.destroyed) this.callbacks.onStatus('online', remoteId);
+      if (this.destroyed) return;
+      try {
+        const hello = createSyncHello({
+          workspaceId: this.identity.workspaceId,
+          deviceId: this.identity.deviceId,
+          vectorClock: {},
+        });
+        connection.send({ type: 'hesab:hello', hello });
+        this.callbacks.onStatus('connecting', remoteId, 'در حال مذاکره نسخه و قابلیت‌های پروتکل…');
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        this.callbacks.onError(detail, remoteId);
+        connection.close();
+      }
     });
     connection.on('data', (message) => {
       void this.handleMessage(connection, message);
     });
     connection.on('close', () => {
       if (this.connections.get(remoteId) === connection) this.connections.delete(remoteId);
+      this.handshakenPeers.delete(remoteId);
       if (!this.destroyed) this.callbacks.onStatus('offline', remoteId);
     });
     connection.on('error', (error) => {
@@ -188,6 +207,19 @@ export class HesabPeerSyncTransport {
       return;
     }
     try {
+      if (raw.type === 'hesab:hello') {
+        const hello = validateSyncHello(raw.hello, {
+          workspaceId: this.identity.workspaceId,
+          deviceId: remoteId,
+        });
+        if (hello.deviceId !== remoteId) throw new Error('شناسه معرفی‌شده با شناسه اتصال PeerJS مطابقت ندارد.');
+        this.handshakenPeers.add(remoteId);
+        this.callbacks.onStatus('online', remoteId, 'نسخه پروتکل و قابلیت‌های همتا تأیید شد.');
+        return;
+      }
+      if (!this.handshakenPeers.has(remoteId)) {
+        throw new Error('پیش از دریافت معرفی معتبر دستگاه، پیام همگام‌سازی پذیرفته نمی‌شود.');
+      }
       if (raw.type === 'hesab:batch') {
         const batch = await decryptSyncBatch(raw.envelope, this.passphrase, {
           workspaceId: this.identity.workspaceId,
