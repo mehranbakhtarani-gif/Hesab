@@ -1,5 +1,4 @@
 import {
-  HESAB_SYNC_FORMAT,
   HESAB_SYNC_PROTOCOL_VERSION,
   validateSyncBatch,
   type SyncBatch,
