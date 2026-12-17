@@ -285,7 +285,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               <div className="flex flex-col">
                 <h2 className="font-title text-title-sm text-on-surface">همگام‌سازی مودیان و تراز کل</h2>
                 <p className="font-label text-label-sm text-on-surface-variant">
-                  کد ۱۰۱۰۱ · تراز آزمایشی: متوازن
+                  {metrics.isTrialBalanced ? 'تراز آزمایشی متوازن' : 'تراز آزمایشی نیازمند بررسی'}
                 </p>
               </div>
             </div>
@@ -794,8 +794,8 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 <div className="flex items-center justify-between">
                   <dt className="font-body text-body-sm text-on-surface">تراز آزمایشی</dt>
                   <dd>
-                    <span className="inline-flex px-gutter-sm py-0.5 rounded-sm bg-success-container text-on-success-container">
-                      <span className="font-label text-label-sm">متوازن</span>
+                    <span className={`inline-flex px-gutter-sm py-0.5 rounded-sm ${metrics.isTrialBalanced ? 'bg-success-container text-on-success-container' : 'bg-error-container text-on-error-container'}`}>
+                      <span className="font-label text-label-sm">{metrics.isTrialBalanced ? 'متوازن' : 'نیازمند بررسی'}</span>
                     </span>
                   </dd>
                 </div>
