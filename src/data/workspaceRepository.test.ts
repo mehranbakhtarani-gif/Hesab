@@ -1923,6 +1923,24 @@ test('supplier invoice metadata sync waits for its AP records and preserves dupl
         receivedAverageUnitCost: 90, receivedCostBasis: 180, priceVariance: 20,
       }],
     };
+    const purchaseOrder: PurchaseOrderDraft = {
+      id: 'PO-META-1', createdAt: '2026-12-17T09:00:00.000Z',
+      status: 'partially_received', coverage: '2x', reorderPoint: 100,
+      approvedAt: '2026-12-17T09:01:00.000Z', approvedBy: 'manager',
+      supplierName: supplierInvoice.supplierName, supplierOrderReference: 'SUP-META-1',
+      orderedAt: '2026-12-17T09:02:00.000Z',
+      lines: [{
+        sku: 'SKU-META-1', name: 'Raw material', category: 'raw', zone: 'A',
+        quantity: 5, receivedQuantity: 2, receivedValue: 180,
+        receiptBatchIds: ['RCV-META-1'], estimatedUnitCost: 100, estimatedLineTotal: 500,
+      }],
+      estimatedTotal: 500,
+    };
+    await db.workspaceMeta.put({ key: 'inventory.purchaseOrders', value: [purchaseOrder], updatedAt: purchaseOrder.createdAt });
+    await db.inventoryBatches.add({
+      id: 'RCV-META-1', sku: 'SKU-META-1', name: 'Raw material', category: 'raw',
+      receivedDate: '2026-12-17', qtyRemaining: 2, unitCost: 90, zone: 'A', status: 'available',
+    });
     await db.invoices.add({
       id: 'AP-SI-SUPPLIER-META-SYNC', counterparty: supplierInvoice.supplierName,
       docNumber: supplierInvoice.supplierInvoiceReference, dueDate: supplierInvoice.dueDate,
@@ -1959,7 +1977,22 @@ test('supplier invoice metadata sync waits for its AP records and preserves dupl
 
     const duplicateInvoice = {
       ...supplierInvoice, id: 'SI-SUPPLIER-META-DUP', purchaseOrderId: 'PO-META-DUP',
+      lines: [{ ...supplierInvoice.lines[0], sku: 'SKU-META-2' }],
     };
+    const duplicateOrder: PurchaseOrderDraft = {
+      ...purchaseOrder, id: 'PO-META-DUP', supplierOrderReference: 'SUP-META-DUP',
+      lines: [{
+        ...purchaseOrder.lines[0], sku: 'SKU-META-2', receiptBatchIds: ['RCV-META-2'],
+      }],
+    };
+    await db.workspaceMeta.put({
+      key: 'inventory.purchaseOrders', value: [duplicateOrder, purchaseOrder],
+      updatedAt: duplicateOrder.createdAt,
+    });
+    await db.inventoryBatches.add({
+      id: 'RCV-META-2', sku: 'SKU-META-2', name: 'Raw material', category: 'raw',
+      receivedDate: '2026-12-17', qtyRemaining: 2, unitCost: 90, zone: 'A', status: 'available',
+    });
     await db.invoices.add({
       id: 'AP-SI-SUPPLIER-META-DUP', counterparty: duplicateInvoice.supplierName,
       docNumber: duplicateInvoice.supplierInvoiceReference, dueDate: duplicateInvoice.dueDate,
