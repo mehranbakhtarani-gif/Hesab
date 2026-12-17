@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  atomicStoreMessage, cleanupOrphanTempFiles, createPersistentPairingChallengeGuard, createPersistentReplayGuard, createPersistentRateLimiter, createRateLimiter, getSpoolUsage,
+  atomicStoreMessage, cleanupOrphanTempFiles, compactSpoolMessages, createPersistentPairingChallengeGuard, createPersistentReplayGuard, createPersistentRateLimiter, createRateLimiter, getSpoolUsage,
   positiveInteger, readSpoolMessages, removeSpoolMessage,
 } from './spool-store.mjs';
 
@@ -141,5 +141,33 @@ test('persistent pairing challenge guard fails closed at capacity and reclaims e
     assert.equal(consume('A'.repeat(43),1500,1000),true);
     assert.throws(() => consume('B'.repeat(43),2500,1000),/capacity/);
     assert.equal(consume('B'.repeat(43),2500,1500),true);
+  } finally { rmSync(directory,{recursive:true,force:true}); }
+});
+
+test('spool compaction removes expired and over-limit records but preserves recent messages', () => {
+  const directory = temporaryDirectory();
+  try {
+    const now = 10_000_000;
+    for (const id of ['old','recent-1','recent-2']) {
+      const record = JSON.stringify({id,to:'device-A',senderDeviceId:'device-B',ciphertext:'opaque'});
+      atomicStoreMessage(directory,id+'.json',record);
+    }
+    const old = join(directory,'old.json');
+    const recent1 = join(directory,'recent-1.json');
+    const recent2 = join(directory,'recent-2.json');
+    utimesSync(old,(now-5000)/1000,(now-5000)/1000);
+    utimesSync(recent1,(now-1000)/1000,(now-1000)/1000);
+    utimesSync(recent2,(now-500)/1000,(now-500)/1000);
+    assert.deepEqual(compactSpoolMessages(directory,{retentionMs:2000,maxMessages:10,now}),{removed:1,remaining:2});
+    assert.deepEqual(compactSpoolMessages(directory,{retentionMs:2000,maxMessages:1,now}),{removed:1,remaining:1});
+    assert.deepEqual(readdirSync(directory),['recent-2.json']);
+  } finally { rmSync(directory,{recursive:true,force:true}); }
+});
+
+test('spool compaction rejects invalid retention configuration', () => {
+  const directory = temporaryDirectory();
+  try {
+    assert.throws(()=>compactSpoolMessages(directory,{retentionMs:0}),/configuration/);
+    assert.throws(()=>compactSpoolMessages(directory,{retentionMs:1000,maxMessages:0}),/configuration/);
   } finally { rmSync(directory,{recursive:true,force:true}); }
 });
