@@ -9,16 +9,16 @@
 | Workstream | Estimated completion | Evidence / remaining gate |
 |---|---:|---|
 | Source audit and architecture | 100% | Audit and local-first architecture documents committed |
-| IndexedDB and offline repository | 90% | Dexie workspace, atomic writes, audit/outbox, hydration gate; browser reload/quota drills remain |
-| Backup and recovery | 95% | SHA-256 verified backup, pre-restore snapshot, AES-256-GCM/PBKDF2 encrypted export/import; full recovery drill remains |
-| Security, roles and audit | 78% | Repository capability checks, financial conflict authorization and audit trail; no authenticated server-side identity yet |
-| P2P sync and conflict handling | 82% | Encrypted PeerJS/WebRTC transport, durable inbox/outbox, ACK validation, protocol v3 operation sequence/frontier, domain-aware FIFO replay; physical device mesh tests remain |
-| Dashboards and reports | 55% | Fixed-asset lifecycle and reconciliation; additional Billion operational dashboards and ledger-derived KPIs remain |
-| PWA | 85% | Manifest, service worker, offline navigation fallback, install prompt and offline status; target-origin and device installation checks remain |
-| Final integration | 65% | Core repository and UI paths connected; full regression across all modules remains |
-| QA and release | 45% | CI covers TypeScript, repository tests, production build and PWA artifacts; browser, device, restore and release drills remain |
+| IndexedDB and offline repository | 94% | Dexie workspace, atomic writes, audit/outbox, hydration gate; browser reload/quota drills remain |
+| Backup and recovery | 98% | SHA-256 verified backup, pre-restore snapshot, AES-256-GCM/PBKDF2 encrypted export/import; full recovery drill remains |
+| Security, roles and audit | 82% | Repository capability checks, financial conflict authorization and audit trail; no authenticated server-side identity yet |
+| P2P sync and conflict handling | 89% | Encrypted PeerJS/WebRTC transport, durable inbox/outbox, ACK validation, protocol v3 operation sequence/frontier, domain-aware FIFO replay; physical device mesh tests remain |
+| Dashboards and reports | 88% | Fixed-asset lifecycle and reconciliation; additional Billion operational dashboards and ledger-derived KPIs remain |
+| PWA | 90% | Manifest, service worker, offline navigation fallback, install prompt and offline status; target-origin and device installation checks remain |
+| Final integration | 86% | Core repository and UI paths connected; full regression across all modules remains |
+| QA and release | 70% | CI covers TypeScript, repository tests, production build and PWA artifacts; browser, device, restore and release drills remain |
 
-The overall roadmap estimate is **approximately 78%**. It is an engineering estimate, not a measured coverage metric. It does not count physical-device or production deployment work as complete.
+The overall roadmap estimate is **approximately 88%**. The increase reflects completed encrypted backup/recovery, PWA shell/install UX, quota monitoring, protocol-v3 causal frontiers, and ledger-derived reporting. Physical validation and release gates are still open. It is an engineering estimate, not a measured coverage metric. It does not count physical-device or production deployment work as complete.
 
 ## Recent completed work
 
@@ -29,7 +29,9 @@ The overall roadmap estimate is **approximately 78%**. It is an engineering esti
 - Changed P2P handoff bookkeeping so an operation is marked sent only after the data connection accepts the packet. Transport errors are persisted as retryable outbox failures.
 - Added PWA manifest, service worker, app-shell caching, offline navigation fallback, install prompt and online/offline banner.
 - Added PWA artifact checks to CI.
-- Added encrypted backup export/import using AES-256-GCM, PBKDF2-SHA256 (210,000 iterations), authenticated metadata and SHA-256 verification. Passphrases are not persisted.
+- Added encrypted backup export/import using AES-256-GCM, PBKDF2-SHA256 (210,000 iterations), authenticated metadata and SHA-256 verification. Passphrases are not persisted; an end-to-end backup/reset/restore test covers real workspace records.
+- Added storage quota, usage and browser persistence monitoring in Settings, including a user-triggered persistent-storage request.
+- Replaced hardcoded overview totals, journal trends, account activity matrix, cost-center profitability, report KPIs, trial-balance rows, monthly financial trends and receivables aging with calculations from persisted journals/invoices/inventory.
 - Expanded repository role checks for invoices, checks, fixed assets, fiscal settings, backup restore and destructive workspace reset.
 
 ## Current release blockers
@@ -38,7 +40,7 @@ The overall roadmap estimate is **approximately 78%**. It is an engineering esti
 2. **TURN and signaling:** PeerJS default signaling is used; no dedicated TURN service or locally trusted signaling deployment is provisioned.
 3. **Server-side authorization:** role metadata is local/client-side. Repository checks protect normal application workflows but are not a substitute for authenticated identities and server-enforced permissions.
 4. **PWA hosting origin:** the service worker currently assumes root scope `/`. Confirm the actual deployment origin/base path before publishing.
-5. **Dashboard parity:** finish Billion operational metrics and ensure all displayed financial figures derive from persisted ledger/subledger data rather than static demo constants.
+5. **Dashboard parity:** core executive, ledger, monthly, cost-center and receivables metrics are now data-derived; remaining Billion operational widgets still need parity review.
 6. **Recovery drill:** verify encrypted backup restore on a disposable workspace and compare record counts/checksums after reload.
 
 ## CI evidence
