@@ -652,6 +652,195 @@ export async function disposeFixedAssetAtomically(
   });
 }
 
+type AssetDepreciationPeriod = {
+  period: string;
+  journalId: string;
+  snapshots: Array<{ before: FixedAsset; after: FixedAsset }>;
+};
+
+const META_ASSET_DEPRECIATION_PERIODS = 'assets.depreciationPeriods';
+
+function asciiDigits(value: string): string {
+  return value
+    .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+    .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
+}
+
+function normalizeJalaliPeriod(value: string): string {
+  const match = asciiDigits(value).match(/^(\\d{4})[/-](\\d{1,2})/);
+  if (!match) throw new Error('دوره استهلاک باید به‌صورت سال/ماه شمسی وارد شود.');
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (!Number.isInteger(year) || year < 1 || month < 1 || month > 12) {
+    throw new Error('سال یا ماه دوره استهلاک معتبر نیست.');
+  }
+  return `${year}/${String(month).padStart(2, '0')}`;
+}
+
+function periodIndex(period: string): number {
+  const [year, month] = period.split('/').map(Number);
+  return year * 12 + month - 1;
+}
+
+function assetAccount(category: FixedAsset['category']): { code: string; title: string } {
+  if (category === 'fleet') return { code: '۱۵۲۰۰', title: 'وسائط نقلیه' };
+  if (category === 'it') return { code: '۱۵۳۰۰', title: 'تجهیزات رایانه‌ای' };
+  return { code: '۱۵۱۰۰', title: 'ماشین‌آلات و تجهیزات' };
+}
+
+/**
+ * Posts straight-line depreciation for a Jalali month. Only assets with a
+ * recorded acquisition date and useful life participate; legacy assets without
+ * a schedule are deliberately excluded rather than assigned invented dates.
+ */
+export async function postAssetDepreciationPeriodAtomically(
+  periodInput: string,
+  actorRole: UserRoleId,
+): Promise<{ journal: JournalEntry; assets: FixedAsset[]; skippedAssetIds: string[] }> {
+  const period = normalizeJalaliPeriod(periodInput);
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.assets, db.journals, db.workspaceMeta, db.auditEvents, db.outbox], async () => {
+    const historyRecord = await db.workspaceMeta.get(META_ASSET_DEPRECIATION_PERIODS);
+    const history = (historyRecord?.value as AssetDepreciationPeriod[] | undefined) ?? [];
+    if (history.some((item) => item.period === period)) {
+      throw new Error('استهلاک این دوره قبلاً ثبت شده است.');
+    }
+    const latest = history[history.length - 1];
+    if (latest && periodIndex(period) <= periodIndex(latest.period)) {
+      throw new Error('دوره جدید باید بعد از آخرین دوره ثبت‌شده باشد.');
+    }
+
+    const currentAssets = await db.assets.toArray();
+    const snapshots: AssetDepreciationPeriod['snapshots'] = [];
+    const journalLines: JournalEntry['lines'] = [];
+    let total = 0;
+    const skippedAssetIds: string[] = [];
+
+    for (const asset of currentAssets) {
+      if (asset.disposedAt || asset.statusLabel === 'واگذار شده') continue;
+      if (!asset.acquisitionDate || !asset.usefulLifeMonths) {
+        skippedAssetIds.push(asset.id);
+        continue;
+      }
+      if (!Number.isInteger(asset.usefulLifeMonths) || asset.usefulLifeMonths <= 0) {
+        throw new Error(`عمر مفید دارایی ${asset.tag} معتبر نیست.`);
+      }
+      const acquisitionPeriod = normalizeJalaliPeriod(asset.acquisitionDate);
+      if (periodIndex(period) < periodIndex(acquisitionPeriod)) continue;
+      const salvage = asset.salvageValue ?? 0;
+      if (!Number.isSafeInteger(asset.cost) || !Number.isSafeInteger(salvage) ||
+          salvage < 0 || salvage >= asset.cost) {
+        throw new Error(`بهای تمام‌شده یا ارزش اسقاط دارایی ${asset.tag} معتبر نیست.`);
+      }
+      const accumulated = asset.accumulatedDepreciation ?? Math.max(0, asset.cost - asset.nbv);
+      if (!Number.isSafeInteger(accumulated) || accumulated < 0 || accumulated > asset.cost - salvage) {
+        throw new Error(`استهلاک انباشته دارایی ${asset.tag} خارج از محدوده مجاز است.`);
+      }
+      const elapsedMonths = periodIndex(period) - periodIndex(acquisitionPeriod) + 1;
+      const depreciableBase = asset.cost - salvage;
+      const targetAccumulated = Math.min(
+        depreciableBase,
+        Math.round((depreciableBase * Math.min(elapsedMonths, asset.usefulLifeMonths)) / asset.usefulLifeMonths),
+      );
+      const charge = Math.max(0, targetAccumulated - accumulated);
+      if (charge === 0) continue;
+      const before = asset;
+      const after: FixedAsset = {
+        ...asset,
+        accumulatedDepreciation: accumulated + charge,
+        nbv: asset.cost - accumulated - charge,
+        statusLabel: asset.cost - accumulated - charge <= salvage ? 'مستهلک تا ارزش اسقاط' : 'در حال استهلاک',
+        statusTone: asset.cost - accumulated - charge <= salvage ? 'warning' : 'success',
+      };
+      snapshots.push({ before, after });
+      total += charge;
+      const account = assetAccount(asset.category);
+      journalLines.push(
+        assetJournalLine('۶۰۹۰۰', `هزینه استهلاک - ${asset.name}`, charge, 'BD'),
+        assetJournalLine('۱۵۹۰۰', `استهلاک انباشته - ${asset.name}`, charge, 'BS'),
+      );
+    }
+
+    if (total <= 0) throw new Error('برای این دوره مبلغ استهلاک قابل ثبت وجود ندارد.');
+    const journalId = `FA-DEP-${period.replace('/', '-')}`;
+    if (await db.journals.get(journalId)) throw new Error('سند استهلاک این دوره قبلاً وجود دارد.');
+    const journal: JournalEntry = {
+      id: journalId,
+      date: `${period}/۳۰`,
+      description: `استهلاک دارایی‌های ثابت دوره ${period}`,
+      debit: total,
+      credit: total,
+      status: 'posted',
+      lines: journalLines,
+    };
+    assertBalancedJournal(journal);
+    for (const snapshot of snapshots) await db.assets.put(snapshot.after);
+    await db.journals.add(journal);
+    const nextHistory = [...history, { period, journalId, snapshots }];
+    const now = new Date().toISOString();
+    await db.workspaceMeta.put({ key: META_ASSET_DEPRECIATION_PERIODS, value: nextHistory, updatedAt: now });
+    await db.workspaceMeta.put({ key: META_DEPRECIATION, value: true, updatedAt: now });
+    await persistAuditAndOutbox(
+      db, operationId, 'asset', journalId, 'post',
+      { period, journal, snapshots }, `ثبت استهلاک دارایی‌های ثابت دوره ${period}`, 'asset', actorRole,
+    );
+    return { journal, assets: snapshots.map((item) => item.after), skippedAssetIds };
+  });
+}
+
+/** Reverses only the latest asset depreciation period and restores its snapshots atomically. */
+export async function reverseLatestAssetDepreciationAtomically(
+  actorRole: UserRoleId,
+): Promise<{ journal: JournalEntry; assets: FixedAsset[]; period: string }> {
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.assets, db.journals, db.workspaceMeta, db.auditEvents, db.outbox], async () => {
+    const record = await db.workspaceMeta.get(META_ASSET_DEPRECIATION_PERIODS);
+    const history = (record?.value as AssetDepreciationPeriod[] | undefined) ?? [];
+    const latest = history[history.length - 1];
+    if (!latest) throw new Error('دوره استهلاک قابل برگشت وجود ندارد.');
+    const originalJournal = await db.journals.get(latest.journalId);
+    if (!originalJournal) throw new Error('سند دوره آخر پیدا نشد؛ برگشت ایمن ممکن نیست.');
+    for (const snapshot of latest.snapshots) {
+      const current = await db.assets.get(snapshot.after.id);
+      if (!current || current.accumulatedDepreciation !== snapshot.after.accumulatedDepreciation ||
+          current.nbv !== snapshot.after.nbv) {
+        throw new Error(`دارایی ${snapshot.after.tag} پس از ثبت استهلاک تغییر کرده؛ برگشت خودکار متوقف شد.`);
+      }
+    }
+    const reversal: JournalEntry = {
+      id: `FA-DEP-REV-${latest.period.replace('/', '-')}`,
+      date: originalJournal.date,
+      description: `برگشت سند استهلاک دوره ${latest.period}`,
+      debit: originalJournal.credit,
+      credit: originalJournal.debit,
+      status: 'posted',
+      lines: originalJournal.lines.map((line) => ({
+        ...line,
+        amount: line.amount.startsWith('+') ? line.amount.replace(/^\\+/, '-') : line.amount.replace(/^-/, '+'),
+        side: line.side === 'BD' ? 'BS' : 'BD',
+      })),
+    };
+    assertBalancedJournal(reversal);
+    if (await db.journals.get(reversal.id)) throw new Error('سند برگشت این دوره قبلاً ثبت شده است.');
+    for (const snapshot of latest.snapshots) await db.assets.put(snapshot.before);
+    await db.journals.add(reversal);
+    await db.journals.delete(latest.journalId);
+    const nextHistory = history.slice(0, -1);
+    const now = new Date().toISOString();
+    await db.workspaceMeta.put({ key: META_ASSET_DEPRECIATION_PERIODS, value: nextHistory, updatedAt: now });
+    await db.workspaceMeta.put({ key: META_DEPRECIATION, value: nextHistory.length > 0, updatedAt: now });
+    await persistAuditAndOutbox(
+      db, operationId, 'asset', latest.journalId, 'reverse',
+      { period: latest.period, reversedJournal: originalJournal, reversal, restoredAssets: latest.snapshots.map((item) => item.before) },
+      `برگشت استهلاک دارایی‌های ثابت دوره ${latest.period}`, 'asset', actorRole,
+    );
+    return { journal: reversal, assets: latest.snapshots.map((item) => item.before), period: latest.period };
+  });
+}
+
+/** Legacy generic journal entry path retained for compatibility; new asset flows use period posting above. */
 export async function postDepreciationAtomically(
   entry: JournalEntry,
   actorRole: UserRoleId,
