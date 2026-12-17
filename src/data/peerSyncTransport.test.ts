@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import Peer, { type PeerOptions } from 'peerjs';
+import { HesabPeerSyncTransport } from './peerSyncTransport';
+import { createSyncHello, buildSyncBatch } from './syncProtocol';
+import type { HesabSyncIdentity } from './workspaceRepository';
+
+class FakeConnection extends EventEmitter {
+  open = false;
+  readonly sent: unknown[] = [];
+  constructor(readonly peer: string) { super(); }
+  send(message: unknown) {
+    if (!this.open) throw new Error('connection is closed');
+    this.sent.push(message);
+  }
+  close() { this.open = false; this.emit('close'); }
+  openConnection() { this.open = true; this.emit('open'); }
+  receive(message: unknown) { this.emit('data', message); }
+}
+class FakePeer extends EventEmitter {
+  destroyed = false;
+  open = true;
+  constructor(readonly connection: FakeConnection) { super(); }
+  connect(_peerId: string) { return this.connection; }
+  destroy() { this.destroyed = true; }
+}
+const identity = { workspaceId: 'workspace-transport', deviceId: 'phone-transport' } as HesabSyncIdentity;
+function createHarness() {
+  const connection = new FakeConnection('laptop-transport');
+  const peer = new FakePeer(connection);
+  const statuses: string[] = [], errors: string[] = [], staged: string[] = [], receipts: string[] = [];
+  const transport = new HesabPeerSyncTransport(identity, 'shared-pairing-secret-2026', {
+    onStatus: status => statuses.push(status),
+    onBatch: async (batch, peerId) => { staged.push(`${peerId}:${batch.operations.length}`); },
+    onReceipt: async (receipt, peerId) => { receipts.push(`${peerId}:${receipt.operationIds.length}`); },
+    getVectorClock: async () => ({ 'phone-transport': 2 }),
+    onError: message => errors.push(message),
+  }, {}, (() => peer as unknown as Peer) as (id: string, options: PeerOptions) => Peer);
+  return { connection, peer, statuses, errors, staged, receipts, transport };
+}
+function makeBatch() {
+  return buildSyncBatch({
+    workspaceId: 'workspace-transport', sourceDeviceId: 'phone-transport',
+    targetDeviceId: 'laptop-transport',
+    outbox: [{
+      operationId: 'transport-op-1', entityType: 'invoice', entityId: 'invoice-transport-1',
+      operation: 'create', payload: { id: 'invoice-transport-1', total: 1200 },
+      status: 'pending', createdAt: '2026-12-17T00:00:00.000Z',
+      updatedAt: '2026-12-17T00:00:00.000Z', retryCount: 0,
+    }],
+  });
+}
+async function flushAsyncHandlers() { await new Promise(resolve => setTimeout(resolve, 0)); }
+
+test('PeerJS transport validates handshake and persists handoff before encrypted send', async () => {
+  const h = createHarness();
+  h.transport.start();
+  h.peer.emit('open');
+  h.transport.connect('laptop-transport');
+  h.connection.openConnection();
+  await flushAsyncHandlers();
+  assert.equal((h.connection.sent[0] as { type: string }).type, 'hesab:hello');
+  h.connection.receive({ type: 'hesab:hello', hello: createSyncHello({
+    workspaceId: 'workspace-transport', deviceId: 'laptop-transport',
+    vectorClock: { 'laptop-transport': 4 },
+  }) });
+  await flushAsyncHandlers();
+  assert.ok(h.statuses.includes('online'));
+  const events: string[] = [];
+  await h.transport.sendBatch('laptop-transport', makeBatch(), async () => events.push('durable-handoff'));
+  events.push((h.connection.sent.at(-1) as { type: string }).type);
+  assert.deepEqual(events, ['durable-handoff', 'hesab:batch']);
+  assert.deepEqual(h.transport.getConnectedPeerIds(), ['laptop-transport']);
+  h.transport.destroy();
+  assert.equal(h.peer.destroyed, true);
+});
+
+test('PeerJS transport blocks sends before handshake and rejects a mismatched workspace hello', async () => {
+  const h = createHarness();
+  h.transport.start();
+  h.peer.emit('open');
+  h.transport.connect('laptop-transport');
+  h.connection.openConnection();
+  await flushAsyncHandlers();
+  await assert.rejects(h.transport.sendBatch('laptop-transport', makeBatch()), /مذاکره پروتکل را تکمیل نکرده است/);
+  h.connection.receive({ type: 'hesab:hello', hello: createSyncHello({
+    workspaceId: 'different-workspace', deviceId: 'laptop-transport', vectorClock: {},
+  }) });
+  await flushAsyncHandlers();
+  assert.ok(h.errors.length > 0);
+  await assert.rejects(h.transport.sendBatch('laptop-transport', makeBatch()), /مذاکره پروتکل را تکمیل نکرده است/);
+  h.transport.destroy();
+});
+
+test('PeerJS transport closes connections with invalid remote identifiers', () => {
+  const h = createHarness();
+  const invalid = new FakeConnection('bad peer id');
+  h.peer.emit('connection', invalid);
+  assert.equal(invalid.open, false);
+  assert.ok(h.errors.length > 0);
+  h.transport.destroy();
+});

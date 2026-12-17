@@ -48,6 +48,7 @@ export class HesabPeerSyncTransport {
   private readonly passphrase: string;
   private readonly callbacks: PeerSyncCallbacks;
   private readonly peerOptions: PeerOptions;
+  private readonly peerFactory: (id: string, options: PeerOptions) => Peer;
   private destroyed = false;
 
   constructor(
@@ -55,6 +56,7 @@ export class HesabPeerSyncTransport {
     passphrase: string,
     callbacks: PeerSyncCallbacks,
     peerOptions: PeerOptions = {},
+    peerFactory: (id: string, options: PeerOptions) => Peer = (id, options) => new Peer(id, options),
   ) {
     if (!validPeerId(identity.deviceId)) throw new Error('شناسه دستگاه برای PeerJS معتبر نیست.');
     if (!identity.workspaceId.trim()) throw new Error('شناسه فضای کاری برای همگام‌سازی الزامی است.');
@@ -63,13 +65,14 @@ export class HesabPeerSyncTransport {
     this.passphrase = passphrase.trim();
     this.callbacks = callbacks;
     this.peerOptions = peerOptions;
+    this.peerFactory = peerFactory;
   }
 
   start(): void {
     if (this.destroyed) throw new Error('سرویس همگام‌سازی بسته شده است.');
     if (this.peer && !this.peer.destroyed) return;
     this.callbacks.onStatus('connecting');
-    const peer = new Peer(this.identity.deviceId, {
+    const peer = this.peerFactory(this.identity.deviceId, {
       debug: 0,
       ...this.peerOptions,
     });
