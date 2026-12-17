@@ -1,6 +1,6 @@
 import {
-  closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync,
-  readdirSync, renameSync, writeFileSync,
+  closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync,
+  readdirSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -57,10 +57,12 @@ export function createSpoolBackup(spoolDirectory, backupPath) {
     fsyncSync(fd);
     closeSync(fd);
     fd = undefined;
-    renameSync(temporary,destination);
+    linkSync(temporary,destination);
     syncDirectory(directory);
   } finally {
     if (fd !== undefined) closeSync(fd);
+    try { unlinkSync(temporary); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    syncDirectory(directory);
   }
   return {fileCount:files.length,byteLength:Buffer.byteLength(document),path:destination};
 }
