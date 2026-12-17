@@ -74,3 +74,13 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - Inventory workspace can create and list saved drafts. Creation does not approve, send to a supplier, post an invoice or change stock.
 - Limitation: purchase-order drafts are currently local to this device/workspace and are not yet part of P2P sync. Approval, supplier dispatch and goods-receipt transitions remain future work.
 - CI for commit `badf165c9f0107140b55bb9d83087475840e8d7a`: TypeScript validation, repository domain tests, production build and PWA artifact validation all succeeded (run 50096065700).
+
+
+## 2026-12-17 — manager approval for purchase orders
+- Added a strict draft → approved transition. Only the manager role can approve; accountant and warehouse roles are rejected.
+- Approval timestamp and manager identity are stored with the purchase order.
+- Approval writes an inventory audit event in the same IndexedDB transaction as the state update.
+- UI exposes approval only to the manager role and displays approval state/time. Repeated approval is rejected.
+- Approval is internal only: no supplier email/API dispatch, accounting posting, inventory receipt or stock change occurs.
+- CI for commit `ca6f28d5e5f1142ad320d87674b2254f9d91e38f`: TypeScript, repository domain tests, production build and PWA artifact validation succeeded (run 50096870735).
+- Security limitation remains: role enforcement is client-side in this local-first app; production-grade authorization requires trusted server-side identity and policy enforcement.
