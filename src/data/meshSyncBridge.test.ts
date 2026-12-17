@@ -58,3 +58,31 @@ test('failed processing retains the mailbox message for retry', async () => {
   assert.deepEqual(await bridge.poll(), {applied:0, failed:1});
   assert.deepEqual(h.removed, []);
 });
+
+test('sendPending encrypts and queues pending operations before marking them sent', async () => {
+  const calls: string[] = [];
+  const outgoingBatch = {...batch, sourceDeviceId:'device-A', targetDeviceId:'device-B', operations:[{operationId:'op-1'}]} as never;
+  const bridge = new MeshSyncBridge({
+    inbox: async () => [], removeAfterApply: async () => {},
+    enqueue: async (to: string, id: string, value: unknown) => { calls.push('enqueue:' + to + ':' + id); assert.deepEqual(value, {format:'encrypted-test'}); },
+  } as never, 'a sufficiently long passphrase', 'device-A', {
+    identity: async () => identity, prepareBatch: async () => outgoingBatch,
+    encryptBatch: async () => ({format:'encrypted-test'}) as never,
+    markSent: async (to: string, ids: string[]) => { calls.push('sent:' + to + ':' + ids.join(',')); return ids.length; },
+    markFailed: async () => 0, makeId: () => 'out-123456',
+  });
+  assert.equal(await bridge.sendPending('device-B'), 1);
+  assert.deepEqual(calls, ['enqueue:device-B:out-123456', 'sent:device-B:op-1']);
+});
+
+test('sendPending keeps failed transfers retryable in the durable outbox', async () => {
+  let failed = '';
+  const bridge = new MeshSyncBridge({ inbox: async () => [], removeAfterApply: async () => {}, enqueue: async () => { throw new Error('offline'); } } as never, 'a sufficiently long passphrase', 'device-A', {
+    identity: async () => identity,
+    prepareBatch: async () => ({...batch, sourceDeviceId:'device-A', targetDeviceId:'device-B', operations:[{operationId:'op-2'}]}) as never,
+    encryptBatch: async () => ({format:'encrypted-test'}) as never, markSent: async () => 0,
+    markFailed: async (ids: string[], reason: string) => { failed = ids.join(',') + ':' + reason; return 1; },
+  });
+  await assert.rejects(() => bridge.sendPending('device-B'), /offline/);
+  assert.equal(failed, 'op-2:offline');
+});
