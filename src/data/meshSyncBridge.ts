@@ -1,0 +1,107 @@
+import { MeshInboxPump } from './meshInboxPump';
+import type { MeshHttpTransport, MeshQueuedMessage } from './meshHttpTransport';
+import {
+  decryptSyncAcknowledgement,
+  decryptSyncBatch,
+  encryptSyncAcknowledgement,
+  type EncryptedSyncAcknowledgement,
+  type EncryptedSyncEnvelope,
+} from './syncCrypto';
+import { createSyncAcknowledgement } from './syncProtocol';
+import {
+  acknowledgeSyncReceipt,
+  getOrCreateSyncIdentity,
+  receiveSyncBatch,
+} from './workspaceRepository';
+
+type Identity = Awaited<ReturnType<typeof getOrCreateSyncIdentity>>;
+type Dependencies = {
+  identity: () => Promise<Identity>;
+  receiveBatch: (batch: Awaited<ReturnType<typeof decryptSyncBatch>>) => Promise<unknown>;
+  acknowledgeReceipt: (receipt: unknown) => Promise<unknown>;
+  decryptBatch: typeof decryptSyncBatch;
+  decryptAcknowledgement: typeof decryptSyncAcknowledgement;
+  encryptAcknowledgement: typeof encryptSyncAcknowledgement;
+  createAcknowledgement: typeof createSyncAcknowledgement;
+  makeId: () => string;
+};
+
+/**
+ * Bridges the encrypted HTTP mailbox to Hesab's durable local sync inbox/outbox.
+ * Batch ACK means "durably staged", not "financially applied"; conflicts remain
+ * subject to the existing explicit resolution workflow.
+ */
+export class MeshSyncBridge {
+  private readonly pump: MeshInboxPump;
+  private running = false;
+
+  constructor(
+    private readonly transport: Pick<MeshHttpTransport, 'inbox' | 'removeAfterApply' | 'enqueue'>,
+    private readonly passphrase: string,
+    private readonly deviceId: string,
+    dependencies: Partial<Dependencies> = {},
+  ) {
+    if (passphrase.trim().length < 12) throw new Error('عبارت مشترک همگام‌سازی باید حداقل ۱۲ نویسه باشد.');
+    this.dependencies = {
+      identity: getOrCreateSyncIdentity,
+      receiveBatch: receiveSyncBatch,
+      acknowledgeReceipt: acknowledgeSyncReceipt,
+      decryptBatch: decryptSyncBatch,
+      decryptAcknowledgement: decryptSyncAcknowledgement,
+      encryptAcknowledgement: encryptSyncAcknowledgement,
+      createAcknowledgement: createSyncAcknowledgement,
+      makeId: () => globalThis.crypto.randomUUID().replace(/-/g, ''),
+      ...dependencies,
+    };
+    this.pump = new MeshInboxPump(transport, deviceId, (message) => this.process(message));
+  }
+
+  private readonly dependencies: Dependencies;
+
+  poll(): Promise<{ applied: number; failed: number }> {
+    if (this.running) return this.pump.poll();
+    this.running = true;
+    return this.pump.poll().finally(() => { this.running = false; });
+  }
+
+  private async process(message: MeshQueuedMessage): Promise<void> {
+    const identity = await this.dependencies.identity();
+    if (identity.deviceId !== this.deviceId) throw new Error('شناسه دستگاه محلی با صندوق پیام مطابقت ندارد.');
+    let envelope: unknown;
+    try {
+      envelope = JSON.parse(message.ciphertext);
+    } catch {
+      throw new Error('محتوای پیام صف‌شده JSON معتبر نیست.');
+    }
+    if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) {
+      throw new Error('پاکت رمزگذاری‌شده دریافتی معتبر نیست.');
+    }
+    const header = envelope as Partial<EncryptedSyncEnvelope & EncryptedSyncAcknowledgement>;
+    if (header.format === 'hesab-sync-encrypted') {
+      const batch = await this.dependencies.decryptBatch(envelope, this.passphrase, {
+        workspaceId: identity.workspaceId,
+        targetDeviceId: identity.deviceId,
+      });
+      if (batch.sourceDeviceId === identity.deviceId) throw new Error('مبدأ بسته با دستگاه محلی یکسان است.');
+      await this.dependencies.receiveBatch(batch);
+      const receipt = this.dependencies.createAcknowledgement(batch, identity.deviceId);
+      const encrypted = await this.dependencies.encryptAcknowledgement(receipt, this.passphrase);
+      await this.transport.enqueue(batch.sourceDeviceId, this.dependencies.makeId(), encrypted);
+      return;
+    }
+    if (header.format === 'hesab-sync-ack-encrypted') {
+      if (typeof header.sourceDeviceId !== 'string' || header.sourceDeviceId !== identity.deviceId ||
+          typeof header.targetDeviceId !== 'string' || header.targetDeviceId === identity.deviceId) {
+        throw new Error('مقصد ACK با هویت دستگاه‌ها سازگار نیست.');
+      }
+      const receipt = await this.dependencies.decryptAcknowledgement(envelope, this.passphrase, {
+        workspaceId: identity.workspaceId,
+        sourceDeviceId: identity.deviceId,
+        targetDeviceId: header.targetDeviceId,
+      });
+      await this.dependencies.acknowledgeReceipt(receipt);
+      return;
+    }
+    throw new Error('نوع پاکت رمزگذاری‌شده در شبکه مش پشتیبانی نمی‌شود.');
+  }
+}
