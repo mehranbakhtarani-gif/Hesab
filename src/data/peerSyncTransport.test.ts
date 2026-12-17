@@ -103,3 +103,119 @@ test('PeerJS transport closes connections with invalid remote identifiers', () =
   assert.ok(h.errors.length > 0);
   h.transport.destroy();
 });
+
+
+class LinkedConnection extends EventEmitter {
+  open = false;
+  remote: LinkedConnection | null = null;
+  constructor(readonly peer: string) { super(); }
+  send(message: unknown) {
+    if (!this.open || !this.remote?.open) throw new Error('linked connection is closed');
+    this.remote.emit('data', message);
+  }
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    this.emit('close');
+  }
+  openConnection() { this.open = true; this.emit('open'); }
+}
+class NetworkPeer extends EventEmitter {
+  destroyed = false;
+  open = false;
+  constructor(readonly id: string, private readonly peers: Map<string, NetworkPeer>) { super(); }
+  connect(remoteId: string) {
+    const remote = this.peers.get(remoteId);
+    if (!remote) throw new Error('remote peer not found');
+    const localConnection = new LinkedConnection(remoteId);
+    const remoteConnection = new LinkedConnection(this.id);
+    localConnection.remote = remoteConnection;
+    remoteConnection.remote = localConnection;
+    remote.emit('connection', remoteConnection);
+    localConnection.openConnection();
+    remoteConnection.openConnection();
+    return localConnection;
+  }
+  destroy() { this.destroyed = true; this.open = false; }
+}
+async function settleNetwork() {
+  for (let index = 0; index < 8; index += 1) await new Promise(resolve => setTimeout(resolve, 0));
+}
+
+test('two independent PeerJS transports exchange encrypted batch and durable receipt over a simulated network', async () => {
+  const peers = new Map<string, NetworkPeer>();
+  const peerFactory = (id: string) => {
+    const peer = new NetworkPeer(id, peers);
+    peers.set(id, peer);
+    return peer;
+  };
+  const receivedAtB: string[] = [];
+  const receiptsAtA: string[] = [];
+  const errors: string[] = [];
+  const aPeer = peerFactory('phone-peer-a');
+  const bPeer = peerFactory('laptop-peer-b');
+  const transportA = new HesabPeerSyncTransport(
+    { workspaceId: 'workspace-two-peer', deviceId: 'phone-peer-a' } as HesabSyncIdentity,
+    'shared-two-peer-secret-2026',
+    {
+      onStatus: () => undefined,
+      onBatch: async () => undefined,
+      onReceipt: async (receipt) => { receiptsAtA.push(...receipt.operationIds); },
+      getVectorClock: async () => ({ 'phone-peer-a': 1 }),
+      onError: (message) => { errors.push(message); },
+    },
+    {},
+    (() => aPeer as unknown as Peer) as (id: string, options: PeerOptions) => Peer,
+  );
+  const transportB = new HesabPeerSyncTransport(
+    { workspaceId: 'workspace-two-peer', deviceId: 'laptop-peer-b' } as HesabSyncIdentity,
+    'shared-two-peer-secret-2026',
+    {
+      onStatus: () => undefined,
+      onBatch: async (batch) => { receivedAtB.push(...batch.operations.map(operation => operation.operationId)); },
+      onReceipt: async () => undefined,
+      getVectorClock: async () => ({ 'laptop-peer-b': 2 }),
+      onError: (message) => { errors.push(message); },
+    },
+    {},
+    (() => bPeer as unknown as Peer) as (id: string, options: PeerOptions) => Peer,
+  );
+
+  transportA.start();
+  transportB.start();
+  aPeer.open = true;
+  bPeer.open = true;
+  aPeer.emit('open');
+  bPeer.emit('open');
+  transportA.connect('laptop-peer-b');
+  await settleNetwork();
+
+  assert.deepEqual(transportA.getConnectedPeerIds(), ['laptop-peer-b']);
+  assert.deepEqual(transportB.getConnectedPeerIds(), ['phone-peer-a']);
+  const handoff: string[] = [];
+  const batch = buildSyncBatch({
+    workspaceId: 'workspace-two-peer',
+    sourceDeviceId: 'phone-peer-a',
+    targetDeviceId: 'laptop-peer-b',
+    outbox: [{
+      operationId: 'two-peer-operation-1',
+      entityType: 'invoice',
+      entityId: 'two-peer-invoice-1',
+      operation: 'create',
+      payload: { id: 'two-peer-invoice-1', total: 2500 },
+      status: 'pending',
+      createdAt: '2026-12-17T00:00:00.000Z',
+      updatedAt: '2026-12-17T00:00:00.000Z',
+      retryCount: 0,
+    }],
+  });
+  await transportA.sendBatch('laptop-peer-b', batch, async () => { handoff.push('persisted'); });
+  await settleNetwork();
+
+  assert.deepEqual(handoff, ['persisted']);
+  assert.deepEqual(receivedAtB, ['two-peer-operation-1']);
+  assert.deepEqual(receiptsAtA, ['two-peer-operation-1']);
+  assert.deepEqual(errors, []);
+  transportA.destroy();
+  transportB.destroy();
+});
