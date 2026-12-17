@@ -1,5 +1,6 @@
-const CACHE_NAME = 'hesab-shell-v3';
+const CACHE_NAME = 'hesab-shell-v4';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
+const BUILD_ASSETS = [];
 const shellUrl = (path) => new URL(path, self.location.origin).href;
 
 async function getAppShellFallback() {
@@ -17,7 +18,7 @@ async function getAppShellFallback() {
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL.map(shellUrl)))
+      .then((cache) => cache.addAll([...APP_SHELL, ...BUILD_ASSETS].map(shellUrl)))
       .then(() => self.skipWaiting()),
   );
 });
