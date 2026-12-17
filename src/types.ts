@@ -88,6 +88,12 @@ export interface FixedAsset {
   category: 'machinery' | 'fleet' | 'it';
   statusLabel: string;
   statusTone: 'success' | 'warning';
+  acquisitionDate?: string;
+  usefulLifeMonths?: number;
+  salvageValue?: number;
+  accumulatedDepreciation?: number;
+  disposedAt?: string;
+  disposalProceeds?: number;
 }
 
 export interface FifoBatch {
