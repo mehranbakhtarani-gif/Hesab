@@ -7,6 +7,7 @@ interface AssetsWorkspaceProps {
   depreciationPosted: boolean;
   onPostAssetDepreciationPeriod: (period: string) => void;
   onReverseAssetDepreciation: () => void;
+  onUpdateAssetDepreciationTerms: (input: { assetId: string; acquisitionDate: string; usefulLifeMonths: number; salvageValue: number }) => void;
   triggerLoad: (cb?: () => void) => void;
   highlightedId?: string;
   initialAssetFilter?: 'all' | 'machinery' | 'fleet' | 'it';
@@ -17,6 +18,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   depreciationPosted,
   onPostAssetDepreciationPeriod,
   onReverseAssetDepreciation,
+  onUpdateAssetDepreciationTerms,
   triggerLoad,
   highlightedId,
   initialAssetFilter = 'all',
@@ -31,6 +33,10 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   const [mobileView, setMobileView] = useState<'all' | 'summary' | 'table'>('all');
   const [depModalOpen, setDepModalOpen] = useState(false);
   const [depreciationPeriod, setDepreciationPeriod] = useState('۱۴۰۵/۰۹');
+  const [termsAsset, setTermsAsset] = useState<FixedAsset | null>(null);
+  const [termsDate, setTermsDate] = useState('۱۴۰۵/۰۱/۰۱');
+  const [termsLife, setTermsLife] = useState('۶۰');
+  const [termsSalvage, setTermsSalvage] = useState('۰');
 
   const visibleAssets =
     assetFilter === 'all' ? assets : assets.filter((a) => a.category === assetFilter);
@@ -238,6 +244,9 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                         <th scope="col" className="px-gutter-md py-gutter-sm text-end">
                           <span className="font-label text-label-sm text-on-surface-variant">وضعیت</span>
                         </th>
+                        <th scope="col" className="px-gutter-sm py-gutter-sm text-end">
+                          <span className="font-label text-label-sm text-on-surface-variant">برنامه استهلاک</span>
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-outline-variant">
@@ -279,6 +288,16 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                               <span className="font-label text-label-sm">{asset.statusLabel}</span>
                             </span>
                           </td>
+                          <td className="px-gutter-sm py-gutter-sm text-end">
+                            <button type="button" onClick={() => {
+                              setTermsAsset(asset);
+                              setTermsDate(asset.acquisitionDate ?? '۱۴۰۵/۰۱/۰۱');
+                              setTermsLife(String(asset.usefulLifeMonths ?? ۶۰));
+                              setTermsSalvage(String(asset.salvageValue ?? ۰));
+                            }} disabled={Boolean(asset.disposedAt)} className="px-gutter-sm py-1 rounded-md border border-outline-variant text-primary font-label text-label-sm disabled:opacity-40">
+                              {asset.usefulLifeMonths ? 'ویرایش' : 'تکمیل'}
+                            </button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -313,6 +332,14 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                         >
                           <span className="font-label text-label-sm">{asset.statusLabel}</span>
                         </span>
+                        <button type="button" onClick={() => {
+                          setTermsAsset(asset);
+                          setTermsDate(asset.acquisitionDate ?? '۱۴۰۵/۰۱/۰۱');
+                          setTermsLife(String(asset.usefulLifeMonths ?? ۶۰));
+                          setTermsSalvage(String(asset.salvageValue ?? ۰));
+                        }} disabled={Boolean(asset.disposedAt)} className="mt-1 px-gutter-sm py-1 rounded-md border border-outline-variant text-primary font-label text-label-sm disabled:opacity-40">
+                          {asset.usefulLifeMonths ? 'ویرایش برنامه' : 'تکمیل برنامه استهلاک'}
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -407,6 +434,39 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
             <p className="font-body text-body-sm text-on-surface-variant">فقط دارایی‌هایی محاسبه می‌شوند که تاریخ تحصیل و عمر مفید معتبر داشته باشند. مبلغ بر اساس روش خط مستقیم و ارزش اسقاط ثبت‌شده محاسبه می‌شود.</p>
             <button type="button" onClick={() => { setDepModalOpen(false); triggerLoad(() => onPostAssetDepreciationPeriod(depreciationPeriod)); }} className="w-full py-2.5 rounded-md bg-primary text-on-primary font-label text-label-md shadow-sm cursor-pointer">محاسبه و ثبت سند دوره</button>
             <button type="button" onClick={() => { setDepModalOpen(false); triggerLoad(() => onReverseAssetDepreciation()); }} className="w-full py-2 rounded-md border border-outline-variant text-on-surface font-label text-label-sm cursor-pointer">برگشت آخرین دوره استهلاک</button>
+          </div>
+        </div>
+      )}
+      {termsAsset && (
+        <div role="dialog" aria-modal="true" aria-label="برنامه استهلاک دارایی" className="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-on-surface/35 backdrop-blur-sm" onClick={(event) => { if (event.target === event.currentTarget) setTermsAsset(null); }}>
+          <div className="w-full max-w-md rounded-lg bg-surface-container-lowest border border-outline-variant shadow-xl p-gutter-lg flex flex-col gap-gutter-md">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-title text-title-md text-on-surface">برنامه استهلاک دارایی</h3>
+              <button type="button" onClick={() => setTermsAsset(null)} aria-label="بستن" className="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant">×</button>
+            </div>
+            <p className="font-body text-body-sm text-on-surface-variant">{termsAsset.name} · {termsAsset.tag}</p>
+            <label className="flex flex-col gap-1 font-label text-label-sm text-on-surface">
+              تاریخ تحصیل (شمسی)
+              <input value={termsDate} onChange={(event) => setTermsDate(event.target.value)} placeholder="۱۴۰۵/۰۱/۰۱" dir="ltr" className="w-full rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" />
+            </label>
+            <label className="flex flex-col gap-1 font-label text-label-sm text-on-surface">
+              عمر مفید (ماه)
+              <input value={termsLife} onChange={(event) => setTermsLife(event.target.value)} inputMode="numeric" dir="ltr" className="w-full rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" />
+            </label>
+            <label className="flex flex-col gap-1 font-label text-label-sm text-on-surface">
+              ارزش اسقاط (ریال)
+              <input value={termsSalvage} onChange={(event) => setTermsSalvage(event.target.value)} inputMode="numeric" dir="ltr" className="w-full rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" />
+            </label>
+            <p className="font-body text-body-sm text-on-surface-variant">این عملیات فقط مشخصات برنامه استهلاک را ذخیره می‌کند و سند تحصیل یا سند حسابداری جدیدی نمی‌سازد. تاریخ تحصیل مبنای محاسبه تجمعی دوره‌ها خواهد بود.</p>
+            <button type="button" onClick={() => {
+              const digits = (value: string) => value.replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[,،\s]/g, '');
+              const usefulLifeMonths = Number(digits(termsLife));
+              const salvageValue = Number(digits(termsSalvage));
+              if (!Number.isInteger(usefulLifeMonths) || !Number.isSafeInteger(salvageValue)) return;
+              const payload = { assetId: termsAsset.id, acquisitionDate: termsDate, usefulLifeMonths, salvageValue };
+              setTermsAsset(null);
+              triggerLoad(() => onUpdateAssetDepreciationTerms(payload));
+            }} className="w-full py-2.5 rounded-md bg-primary text-on-primary font-label text-label-md">ذخیره برنامه استهلاک</button>
           </div>
         </div>
       )}
