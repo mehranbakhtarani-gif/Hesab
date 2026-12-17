@@ -152,3 +152,39 @@ test('remote tombstones cannot delete active fixed assets or inventory with rema
   assert.equal(inventory.ok, false);
   assert.ok(inventory.reason?.includes('موجودی باقی‌مانده'));
 });
+
+
+test('FIFO batch updates cannot overwrite an existing stock layer, but keep-local remains available', () => {
+  const local = {
+    id: 'fifo-partially-consumed',
+    sku: 'SKU-1',
+    qtyRemaining: 3,
+    unitCost: 125,
+    receivedDate: '2026-12-01',
+  };
+  const remoteQuantityChange = resolveSyncConflict({
+    entityType: 'inventory',
+    entityId: local.id,
+    localRecord: local,
+    remoteRecord: { ...local, qtyRemaining: 8 },
+  }, 'accept_remote');
+  assert.equal(remoteQuantityChange.ok, false);
+  assert.ok(remoteQuantityChange.reason?.includes('لایه FIFO'));
+
+  const remoteCostChange = resolveSyncConflict({
+    entityType: 'inventory',
+    entityId: local.id,
+    localRecord: local,
+    remoteRecord: { ...local, unitCost: 150 },
+  }, 'accept_remote');
+  assert.equal(remoteCostChange.ok, false);
+
+  const keepLocal = resolveSyncConflict({
+    entityType: 'inventory',
+    entityId: local.id,
+    localRecord: local,
+    remoteRecord: { ...local, qtyRemaining: 8 },
+  }, 'keep_local');
+  assert.equal(keepLocal.ok, true);
+  assert.deepEqual(keepLocal.record, local);
+});
