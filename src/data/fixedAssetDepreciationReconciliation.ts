@@ -98,10 +98,11 @@ export function reconcileFixedAssetDepreciation(
   const knownPeriods = new Set(depreciationJournals.map(({ match }) => `${match[1]}-${match[2]}`));
   const orphanReversals = [...reversalJournals.keys()].filter((period) => !knownPeriods.has(period)).map((period) => `FA-DEP-REV-${period}`);
   const unsupportedLines = accumulated.unsupported;
+  const ledgerAccumulated = accumulated.net === 0 ? 0 : -accumulated.net;
   return {
     subledgerAccumulated,
-    ledgerAccumulated: -accumulated.net,
-    difference: -accumulated.net - subledgerAccumulated,
+    ledgerAccumulated,
+    difference: ledgerAccumulated - subledgerAccumulated,
     periods,
     orphanReversals,
     unsupportedLines,
