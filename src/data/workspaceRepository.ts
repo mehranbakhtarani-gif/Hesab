@@ -682,12 +682,6 @@ function periodIndex(period: string): number {
   return year * 12 + month - 1;
 }
 
-function assetAccount(category: FixedAsset['category']): { code: string; title: string } {
-  if (category === 'fleet') return { code: '۱۵۲۰۰', title: 'وسائط نقلیه' };
-  if (category === 'it') return { code: '۱۵۳۰۰', title: 'تجهیزات رایانه‌ای' };
-  return { code: '۱۵۱۰۰', title: 'ماشین‌آلات و تجهیزات' };
-}
-
 /**
  * Posts straight-line depreciation for a Jalali month. Only assets with a
  * recorded acquisition date and useful life participate; legacy assets without
@@ -755,7 +749,6 @@ export async function postAssetDepreciationPeriodAtomically(
       };
       snapshots.push({ before, after });
       total += charge;
-      const account = assetAccount(asset.category);
       journalLines.push(
         assetJournalLine('۶۰۹۰۰', `هزینه استهلاک - ${asset.name}`, charge, 'BD'),
         assetJournalLine('۱۵۹۰۰', `استهلاک انباشته - ${asset.name}`, charge, 'BS'),
