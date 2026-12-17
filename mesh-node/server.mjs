@@ -5,7 +5,7 @@ import { timingSafeEqual, createHash } from 'node:crypto';
 import { isScopedToDevice, isValidDeviceId } from './device-scope.mjs';
 import { isAuthorizedHealthProbe, isAuthorizedPeer, parsePeerTokens } from './peer-auth.mjs';
 import { parsePeerPublicKeys, verifyPeerSignature } from './peer-signatures.mjs';
-import { atomicStoreMessage, cleanupOrphanTempFiles, createPersistentReplayGuard, createRateLimiter, getSpoolUsage, positiveInteger, readSpoolMessages, removeSpoolMessage } from './spool-store.mjs';
+import { atomicStoreMessage, cleanupOrphanTempFiles, createPersistentReplayGuard, createPersistentRateLimiter, getSpoolUsage, positiveInteger, readSpoolMessages, removeSpoolMessage } from './spool-store.mjs';
 
 const {
   MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DEVICE_ID,
@@ -29,7 +29,7 @@ cleanupOrphanTempFiles(MESH_DIR);
 const digest = value => createHash('sha256').update(value).digest();
 const expected = digest('Bearer ' + MESH_TOKEN);
 const acceptNonce = createPersistentReplayGuard(join(MESH_DIR,'.replay'));
-const allowEnqueue = createRateLimiter({limit:positiveInteger(MESH_MAX_ENQUEUES_PER_MINUTE,120,10000)});
+const allowEnqueue = createPersistentRateLimiter(join(MESH_DIR,'.replay'),{limit:positiveInteger(MESH_MAX_ENQUEUES_PER_MINUTE,120,10000)});
 const maxMessagesPerDevice = positiveInteger(MESH_MAX_MESSAGES_PER_DEVICE,1000,100000);
 const maxBytesPerDevice = positiveInteger(MESH_MAX_BYTES_PER_DEVICE,20 * 1024 * 1024,1024 * 1024 * 1024);
 
