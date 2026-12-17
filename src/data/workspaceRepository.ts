@@ -505,6 +505,18 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
     let duplicates = 0;
     let conflicts = 0;
     let ready = 0;
+    const stagedForEntity = new Map<string, string[]>();
+    const priorInbox = await db.workspaceMeta
+      .filter((item) => item.key.startsWith(SYNC_INBOX_PREFIX))
+      .toArray();
+    for (const item of priorInbox) {
+      const prior = item.value as SyncInboxRecord;
+      if (prior.sourceDeviceId !== batch.sourceDeviceId || prior.status === 'applied' || prior.status === 'rejected') continue;
+      const entityKey = `${prior.entityType}:${prior.entityId}`;
+      const ids = stagedForEntity.get(entityKey) ?? [];
+      ids.push(prior.operationId);
+      stagedForEntity.set(entityKey, ids);
+    }
     for (const packet of batch.operations) {
       const key = `${SYNC_INBOX_PREFIX}${packet.operationId}`;
       const existing = await db.workspaceMeta.get(key);
@@ -533,6 +545,8 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
         remoteTombstone,
       });
       const unsupportedSettings = packet.entityType === 'settings';
+      const entityKey = `${packet.entityType}:${packet.entityId}`;
+      const dependencies = stagedForEntity.get(entityKey) ?? [];
       const inboxRecord: SyncInboxRecord = {
         operationId: packet.operationId,
         workspaceId: batch.workspaceId,
@@ -546,10 +560,12 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
         status: analysis.requiresUserChoice || unsupportedSettings ? 'conflict' : 'ready',
         conflictKind: unsupportedSettings ? 'unsupported_settings_mapping' : analysis.kind,
         causalRelation,
+        dependsOnOperationIds: [...dependencies],
         conflictReason: unsupportedSettings ? 'نگاشت امن تنظیمات فضای کاری هنوز تعریف نشده است.' : undefined,
       };
       await db.workspaceMeta.add({ key, value: inboxRecord, updatedAt: inboxRecord.receivedAt });
       accepted += 1;
+      stagedForEntity.set(entityKey, [...dependencies, packet.operationId]);
       if (inboxRecord.status === 'conflict') conflicts += 1;
       else ready += 1;
     }
@@ -576,6 +592,13 @@ export async function resolveSyncInboxOperation(
     if (!meta) throw new Error('عملیات دریافتی در صندوق همگام‌سازی پیدا نشد.');
     const inbox = meta.value as SyncInboxRecord;
     if (inbox.status === 'applied') return { status: 'applied', entityId: inbox.entityId, keptLocal: choice === 'keep_local' };
+    for (const dependencyId of inbox.dependsOnOperationIds ?? []) {
+      const dependencyMeta = await db.workspaceMeta.get(`${SYNC_INBOX_PREFIX}${dependencyId}`);
+      const dependency = dependencyMeta?.value as SyncInboxRecord | undefined;
+      if (!dependency || dependency.status !== 'applied') {
+        throw new Error('این عملیات پیش‌نیاز حل‌نشده دارد؛ ابتدا عملیات قبلی همین رکورد را تعیین‌تکلیف کنید.');
+      }
+    }
     if (inbox.status === 'rejected') throw new Error('این عملیات دریافتی قبلاً رد شده است.');
     if (actorRole === 'warehouse' && inbox.entityType !== 'inventory') {
       throw new Error('نقش انباردار فقط مجاز به تعیین‌تکلیف عملیات انبار است.');
