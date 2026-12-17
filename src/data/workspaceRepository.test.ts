@@ -347,6 +347,16 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
     assert.equal(disposal.asset.nbv, 0);
     assert.ok(disposal.asset.disposedAt);
 
+    await db.syncTombstones.put({
+      id: 'invoice:deleted-invoice-001',
+      entityType: 'invoice',
+      entityId: 'deleted-invoice-001',
+      deletedAt: '2026-12-17T00:00:00.000Z',
+      deletedByDevice: 'test-device',
+      revision: 1,
+      operationId: 'test-tombstone-op-001',
+      deletedRecord: { id: 'deleted-invoice-001', docNumber: 'OLD-001' },
+    });
     const backup = await createHesabBackup('manual');
     const laterJournal = { ...testJournal, id: 'TEST-JOURNAL-AFTER-BACKUP' };
     await createJournalAtomically(laterJournal, 'accountant');
@@ -355,6 +365,7 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
     const restored = await restoreHesabBackup(backup, 'manager');
     assert.ok(restored.journals.some((entry) => entry.id === testJournal.id));
     assert.equal(restored.fixedAssetAccountMapping.machineryAsset.code, '۱۵۱۰۱');
+    assert.equal((await db.syncTombstones.get('invoice:deleted-invoice-001'))?.deletedByDevice, 'test-device');
     assert.ok(!restored.journals.some((entry) => entry.id === laterJournal.id));
     assert.equal(await db.backups.where('reason').equals('pre_restore').count(), 1);
     assert.ok(await db.auditEvents.where('entityId').equals('workspace.restore').count());
