@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
 import { formatMillionsLtr, formatRial, parseNumericInput, toPersianDigits } from '../data/accountingData';
 import { CheckScheduleItem, InvoiceItem } from '../types';
+import { calculateSupplierInvoiceOutstanding, type SupplierInvoicePayment, type SupplierInvoicePaymentInput, type SupplierInvoiceRecord } from '../data/supplierInvoices';
 
 interface InvoicesWorkspaceProps {
   invoices: InvoiceItem[];
   checks: CheckScheduleItem[];
+  supplierInvoices: SupplierInvoiceRecord[];
+  supplierInvoicePayments: SupplierInvoicePayment[];
+  onRecordSupplierPayment: (input: SupplierInvoicePaymentInput) => void;
   onSettleInvoice: (id: string) => void;
   onAddInvoice: (inv: Omit<InvoiceItem, 'id'>) => void;
   onToggleCheck: (id: string) => void;
@@ -17,6 +21,9 @@ interface InvoicesWorkspaceProps {
 export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   invoices,
   checks,
+  supplierInvoices,
+  supplierInvoicePayments,
+  onRecordSupplierPayment,
   onSettleInvoice,
   onAddInvoice,
   onToggleCheck,
@@ -33,6 +40,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [docType, setDocType] = useState<'ar' | 'ap'>('ar');
   const [amountInput, setAmountInput] = useState('۶۵,۰۰۰,۰۰۰');
   const [activeAging, setActiveAging] = useState<string>('۰-۳۰ روز: ۶۴٪ وصول جاری');
+  const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().slice(0, 10));
+  const [paymentReference, setPaymentReference] = useState('');
 
   const visibleInvoices =
     filter === 'all' ? invoices : invoices.filter((inv) => inv.type === filter);
@@ -530,11 +540,28 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
             <p className="font-body text-body-sm text-on-surface-variant">
               شناسه و سررسید: <span dir="ltr">{selectedInvoice.docNumber} · {selectedInvoice.dueDate}</span>
             </p>
-            <div className="rounded-md bg-surface-container-low border border-outline-variant p-gutter-sm flex items-center justify-between">
-              <span className="font-body text-body-sm text-on-surface">مبلغ قابل تسویه</span>
-              <span className="font-title text-title-sm text-on-surface tabular-nums">
-                {formatRial(selectedInvoice.amount)} ریال
-              </span>
+            <div className="rounded-md bg-surface-container-low border border-outline-variant p-gutter-sm flex flex-col gap-1">
+              <div className="flex items-center justify-between">
+                <span className="font-body text-body-sm text-on-surface">مبلغ فاکتور</span>
+                <span className="font-title text-title-sm text-on-surface tabular-nums">{formatRial(selectedInvoice.amount)} ریال</span>
+              </div>
+              {(() => {
+                const linkedSupplierInvoice = supplierInvoices.find((invoice) => `AP-${invoice.id}` === selectedInvoice.id);
+                if (!linkedSupplierInvoice) return null;
+                const balance = calculateSupplierInvoiceOutstanding(linkedSupplierInvoice, supplierInvoicePayments);
+                return (
+                  <>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-on-surface-variant">پرداخت‌شده</span>
+                      <span className="tabular-nums">{formatRial(balance.paidAmount)} ریال</span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs font-semibold">
+                      <span className="text-on-surface-variant">مانده بدهی</span>
+                      <span className="tabular-nums">{formatRial(balance.outstandingAmount)} ریال</span>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
             <div className="flex items-center justify-between gap-gutter-xs pt-gutter-xs">
               <button
@@ -552,24 +579,47 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 <span className="font-label text-label-sm">چاپ فاکتور رسمی</span>
               </button>
 
-              {selectedInvoice.status !== 'settled' ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSettleInvoice(selectedInvoice.id);
-                    setSelectedInvoice(null);
-                  }}
-                  className="px-gutter-md py-1.5 rounded-md bg-primary text-on-primary cursor-pointer"
-                >
-                  <span className="font-label text-label-sm">ثبت تسویه / وصول</span>
+              {selectedInvoice.type === 'ap' && supplierInvoices.some((invoice) => `AP-${invoice.id}` === selectedInvoice.id) ? (
+                (() => {
+                  const linked = supplierInvoices.find((invoice) => `AP-${invoice.id}` === selectedInvoice.id)!;
+                  const balance = calculateSupplierInvoiceOutstanding(linked, supplierInvoicePayments);
+                  return balance.outstandingAmount > 0 ? (
+                    <form className="w-full flex flex-col gap-2" onSubmit={(event) => {
+                      event.preventDefault();
+                      const amount = parseNumericInput(paymentAmount);
+                      if (!Number.isSafeInteger(amount) || amount <= 0 || amount > balance.outstandingAmount || !paymentReference.trim() || !paymentDate) return;
+                      const id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `PAY-${Date.now()}`;
+                      onRecordSupplierPayment({
+                        id, supplierInvoiceId: linked.id, amount, paymentDate, bankReference: paymentReference.trim(),
+                      });
+                      setPaymentAmount('');
+                      setPaymentReference('');
+                      setSelectedInvoice(null);
+                    }}>
+                      <label className="flex flex-col gap-1 text-xs text-on-surface-variant">مبلغ پرداخت (ریال)
+                        <input required type="number" min="1" max={balance.outstandingAmount} step="1" value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value)} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" />
+                      </label>
+                      <label className="flex flex-col gap-1 text-xs text-on-surface-variant">تاریخ پرداخت
+                        <input required type="date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" />
+                      </label>
+                      <label className="flex flex-col gap-1 text-xs text-on-surface-variant">شماره مرجع بانکی
+                        <input required value={paymentReference} onChange={(event) => setPaymentReference(event.target.value)} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" />
+                      </label>
+                      <button type="submit" className="px-gutter-md py-1.5 rounded-md bg-primary text-on-primary cursor-pointer">
+                        <span className="font-label text-label-sm">ثبت پرداخت و ایجاد سند پیش‌نویس</span>
+                      </button>
+                    </form>
+                  ) : <span className="font-label text-label-sm text-success">بدهی تسویه شده است</span>;
+                })()
+              ) : selectedInvoice.type === 'ap' ? (
+                <span className="text-xs text-on-surface-variant">برای جلوگیری از تسویه بدون سند بانکی، پرداخت این فاکتور باید از مسیر سفارش خرید و فاکتور تأمین‌کننده ثبت شود.</span>
+              ) : selectedInvoice.status !== 'settled' ? (
+                <button type="button" onClick={() => { onSettleInvoice(selectedInvoice.id); setSelectedInvoice(null); }} className="px-gutter-md py-1.5 rounded-md bg-primary text-on-primary cursor-pointer">
+                  <span className="font-label text-label-sm">ثبت وصول</span>
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => setSelectedInvoice(null)}
-                  className="px-gutter-md py-1.5 rounded-md bg-success-container text-on-success-container cursor-pointer"
-                >
-                  <span className="font-label text-label-sm">تسویه شده</span>
+                <button type="button" onClick={() => setSelectedInvoice(null)} className="px-gutter-md py-1.5 rounded-md bg-success-container text-on-success-container cursor-pointer">
+                  <span className="font-label text-label-sm">وصول شده</span>
                 </button>
               )}
             </div>
