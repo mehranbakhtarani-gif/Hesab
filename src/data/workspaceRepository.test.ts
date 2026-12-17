@@ -12,6 +12,7 @@ import {
   postAssetDepreciationPeriodAtomically,
   reverseLatestAssetDepreciationAtomically,
   updateAssetDepreciationTermsAtomically,
+  updateFixedAssetAccountMappingAtomically,
   restoreHesabBackup,
 } from './workspaceRepository';
 import type { JournalEntry } from '../types';
@@ -54,6 +55,17 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
     assert.equal(await db.journals.get(invalidJournal.id), undefined);
     assert.equal(await db.outbox.where('entityId').equals(invalidJournal.id).count(), 0);
 
+    const configuredMapping = {
+      machineryAsset: { code: '۱۵۱۰۱', title: 'ماشین‌آلات تست' },
+      fleetAsset: { code: '۱۵۲۰۱', title: 'ناوگان تست' },
+      itAsset: { code: '۱۵۳۰۱', title: 'فناوری تست' },
+      accumulatedDepreciation: { code: '۱۵۹۰۱', title: 'استهلاک تست' },
+      depreciationExpense: { code: '۸۰۲۰۲', title: 'هزینه استهلاک تست' },
+      disposalLoss: { code: '۸۰۹۰۲', title: 'زیان واگذاری تست' },
+      disposalGain: { code: '۷۰۹۰۲', title: 'سود واگذاری تست' },
+    };
+    await updateFixedAssetAccountMappingAtomically(configuredMapping, 'manager');
+
     const acquisition = await acquireFixedAssetAtomically({
       asset: {
         id: 'asset-lifecycle-test',
@@ -72,6 +84,7 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
       creditAccountTitle: 'بانک',
     }, 'accountant');
     assert.equal(acquisition.journal.debit, 100000);
+    assert.equal(acquisition.journal.lines[0].accountCode, '۱۵۱۰۱');
     assert.equal((await db.assets.get('asset-lifecycle-test'))?.nbv, 100000);
 
     const disposal = await disposeFixedAssetAtomically({
@@ -82,6 +95,8 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
       debitAccountTitle: 'بانک',
     }, 'manager');
     assert.equal(disposal.gainOrLoss, -10000);
+    assert.ok(disposal.journal.lines.some((line) => line.accountCode === '۱۵۹۰۱'));
+    assert.ok(disposal.journal.lines.some((line) => line.accountCode === '۸۰۹۰۲'));
     assert.equal(disposal.journal.debit, disposal.journal.credit);
     assert.equal(disposal.asset.nbv, 0);
     assert.ok(disposal.asset.disposedAt);
@@ -93,6 +108,7 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
 
     const restored = await restoreHesabBackup(backup, 'manager');
     assert.ok(restored.journals.some((entry) => entry.id === testJournal.id));
+    assert.equal(restored.fixedAssetAccountMapping.machineryAsset.code, '۱۵۱۰۱');
     assert.ok(!restored.journals.some((entry) => entry.id === laterJournal.id));
     assert.equal(await db.backups.where('reason').equals('pre_restore').count(), 1);
     assert.ok(await db.auditEvents.where('entityId').equals('workspace.restore').count());
