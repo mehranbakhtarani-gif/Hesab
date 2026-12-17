@@ -65,3 +65,12 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 2. Run browser-level PWA installation, update and offline tests on Android and desktop, including quota/persistence behavior.
 3. Run two-device P2P tests, then three-device mesh, disconnect/retry and encrypted recovery drills.
 4. Validate the final deployment origin, complete end-to-end regression and close the release checklist.
+
+
+## 2026-12-17 — replenishment and purchase-order draft workflow
+- Replenishment baseline is now configurable per planning session; default remains 100 units and coverage multipliers remain 1.5x, 2x and 3x.
+- Added purchase-order draft model derived from reorder suggestions, including SKU, quantity, weighted estimated unit cost, line estimate and order total.
+- Drafts are stored durably in IndexedDB workspace metadata and included in workspace backup snapshots; creation writes an inventory audit event.
+- Inventory workspace can create and list saved drafts. Creation does not approve, send to a supplier, post an invoice or change stock.
+- Limitation: purchase-order drafts are currently local to this device/workspace and are not yet part of P2P sync. Approval, supplier dispatch and goods-receipt transitions remain future work.
+- CI for commit `badf165c9f0107140b55bb9d83087475840e8d7a`: TypeScript validation, repository domain tests, production build and PWA artifact validation all succeeded (run 50096065700).
