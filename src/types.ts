@@ -178,16 +178,7 @@ export interface AccountInspectPayload {
   groupLabel?: string;
 }
 
-export interface MonthlyAnalyticsPoint {
-  month: string;
-  short: string;
-  revenueM: number;
-  expenseM: number;
-  netM: number;
-  revH: string;
-  expH: string;
-  info: string;
-}
+
 
 export interface AgingBucket {
   id: '0-30' | '31-60' | '61-90' | '90+';
