@@ -879,6 +879,46 @@ test('sync inbox applies new records and requires explicit choice for financial 
 });
 
 
+test('accountant cannot replace a conflicting invoice with a remote version', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const invoice = {
+      id: 'MANAGER-ONLY-INVOICE', counterparty: 'طرف حساب', docNumber: 'MGR-ONLY-01',
+      dueDate: '۱۴۰۵/۱۰/۰۱', amount: 50000, type: 'ar' as const,
+      status: 'current' as const, statusLabel: 'جاری',
+    };
+    await createInvoiceAtomically(invoice, 'accountant');
+    const batch = buildSyncBatch({
+      workspaceId: identity.workspaceId, sourceDeviceId: 'finance-peer-03',
+      targetDeviceId: identity.deviceId,
+      outbox: [{
+        operationId: 'manager-only-invoice-conflict', entityType: 'invoice',
+        entityId: invoice.id, operation: 'update',
+        payload: { ...invoice, amount: 70000 },
+        status: 'pending', createdAt: '2026-12-17T00:00:00.000Z',
+        updatedAt: '2026-12-17T00:00:00.000Z', retryCount: 0,
+      }],
+    });
+    await receiveSyncBatch(batch);
+    await assert.rejects(
+      resolveSyncInboxOperation('manager-only-invoice-conflict', 'accountant', 'accept_remote'),
+      /فقط با مجوز مدیر مالی/,
+    );
+    assert.equal((await db.invoices.get(invoice.id))?.amount, 50000);
+    assert.equal((await listSyncInboxRecords()).find((item) => item.operationId === 'manager-only-invoice-conflict')?.status, 'conflict');
+    const accepted = await resolveSyncInboxOperation('manager-only-invoice-conflict', 'manager', 'accept_remote');
+    assert.equal(accepted.keptLocal, false);
+    assert.equal((await db.invoices.get(invoice.id))?.amount, 70000);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
 test('warehouse role cannot apply financial inbox records', async () => {
   closeHesabDatabase();
   await Dexie.delete('hesab_local_first');
