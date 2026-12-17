@@ -6,6 +6,7 @@ import {
   createSyncAcknowledgement,
   createSyncHello,
   validateSyncBatch,
+  validateSyncHello,
   validateSyncAcknowledgement,
 } from './syncProtocol';
 
@@ -31,6 +32,37 @@ test('sync hello advertises protocol capabilities and validates identity', () =>
     deviceId: 'phone-1',
     vectorClock: {},
   }), /شناسه فضای کاری/);
+});
+
+test('peer hello requires the same workspace, peer identity and all protocol capabilities', () => {
+  const hello = createSyncHello({
+    workspaceId: 'paired-workspace',
+    deviceId: 'peer-device-01',
+    vectorClock: { 'peer-device-01': 4 },
+    sentAt: '2026-12-17T00:00:00.000Z',
+  });
+  assert.equal(validateSyncHello(hello, {
+    workspaceId: 'paired-workspace',
+    deviceId: 'peer-device-01',
+  }).deviceId, 'peer-device-01');
+  assert.throws(() => validateSyncHello(hello, {
+    workspaceId: 'another-workspace',
+    deviceId: 'peer-device-01',
+  }), /فضای کاری\/نسخه پروتکل/);
+  assert.throws(() => validateSyncHello({
+    ...hello,
+    capabilities: ['outbox-v1'],
+  }, {
+    workspaceId: 'paired-workspace',
+    deviceId: 'peer-device-01',
+  }), /قابلیت‌های دستگاه همتا/);
+  assert.throws(() => validateSyncHello({
+    ...hello,
+    vectorClock: { 'peer-device-01': -1 },
+  }, {
+    workspaceId: 'paired-workspace',
+    deviceId: 'peer-device-01',
+  }), /بردار نسخه/);
 });
 
 test('sync batches validate workspace, target, operation ids and origin identity', () => {
