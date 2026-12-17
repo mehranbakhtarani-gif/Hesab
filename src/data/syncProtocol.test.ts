@@ -87,6 +87,13 @@ test('sync batches validate workspace, target, operation ids and origin identity
     workspaceId: 'workspace-1',
     targetDeviceId: 'laptop-1',
   }).operations.length, 1);
+  assert.deepEqual(batch.vectorClock, {});
+  const withVector = buildSyncBatch({
+    workspaceId: 'workspace-1', sourceDeviceId: 'phone-1', targetDeviceId: 'laptop-1',
+    vectorClock: { 'phone-1': 3, 'tablet-1': 2 }, outbox: [],
+  });
+  assert.deepEqual(withVector.vectorClock, { 'phone-1': 3, 'tablet-1': 2 });
+  assert.throws(() => validateSyncBatch({ ...batch, vectorClock: { 'phone-1': -1 } }), /بردار نسخه/);
   assert.throws(() => validateSyncBatch(batch, { workspaceId: 'other-workspace' }), /فضای کاری دیگری/);
   assert.throws(() => validateSyncBatch(batch, { targetDeviceId: 'tablet-1' }), /دستگاه دیگری/);
   assert.throws(() => validateSyncBatch({
