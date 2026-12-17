@@ -218,7 +218,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
       setMeshPublicKey(signingIdentity.publicKeySpki);
       setMeshFingerprint(await fingerprintMeshPublicKey(signingIdentity.publicKeySpki));
       setPairingInvitation(JSON.stringify(invitation,null,2));
-      setNotice('دعوت‌نامه ۱۵ دقیقه اعتبار دارد. آن را فقط از کانال امن به مدیر دستگاه همتا بدهید؛ پس از انقضا دعوت‌نامه تازه بسازید.');
+      setNotice('چالش عمومی ۱۵ دقیقه اعتبار دارد و توکن دسترسی در آن نیست. fingerprint را خارج از برنامه تأیید کنید؛ این مرحله به‌تنهایی Pairing را کامل نمی‌کند.');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'ساخت دعوت‌نامه ناموفق بود.');
     } finally { setBusy(false); }
@@ -361,7 +361,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
           <div className="text-xs font-semibold" dir="ltr">Fingerprint: {meshFingerprint}</div>
           <button type="button" onClick={()=>void handleCreatePairingInvitation()} disabled={busy || meshActive} className="rounded-lg border border-outline-variant px-3 py-2 text-xs disabled:opacity-50">ساخت دعوت‌نامه امن ۱۵ دقیقه‌ای</button>
           {pairingInvitation && <div className="space-y-2">
-            <label className="block text-xs text-on-surface-variant">دعوت‌نامه دستگاه — شامل توکن محرمانه؛ فقط از کانال امن منتقل شود</label>
+            <label className="block text-xs text-on-surface-variant">چالش Pairing عمومی — فاقد توکن دسترسی؛ fingerprint را از کانال مستقل تأیید کنید</label>
             <textarea readOnly value={pairingInvitation} rows={7} className="w-full rounded-lg border border-outline-variant bg-surface p-2 font-mono text-[10px]" dir="ltr" />
             <button type="button" onClick={()=>{void navigator.clipboard?.writeText(pairingInvitation).then(()=>setNotice('دعوت‌نامه کپی شد. آن را فقط از کانال امن منتقل کنید.')).catch(()=>setNotice('کپی خودکار در دسترس نیست؛ متن دعوت‌نامه را دستی کپی کنید.'));}} className="rounded-lg border border-outline-variant px-3 py-2 text-xs">کپی دعوت‌نامه</button>
           </div>}
