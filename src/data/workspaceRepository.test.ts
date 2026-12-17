@@ -8,6 +8,9 @@ import {
   disposeFixedAssetAtomically,
   createHesabBackup,
   createJournalAtomically,
+  createInvoiceAtomically,
+  settleInvoiceAtomically,
+  addInventoryBatchAtomically,
   finalizeJournalAtomically,
   initializeHesabWorkspace,
   postAssetDepreciationPeriodAtomically,
@@ -187,6 +190,42 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
   try {
     await initializeHesabWorkspace();
     const db = await openHesabDatabase();
+
+    const retryInvoice = {
+      id: 'TEST-INVOICE-IDEMPOTENT-001',
+      counterparty: 'طرف حساب تست',
+      docNumber: 'INV-RETRY-001',
+      dueDate: '۱۴۰۵/۱۰/۰۱',
+      amount: 250000,
+      type: 'ar' as const,
+      status: 'current' as const,
+      statusLabel: 'جاری',
+    };
+    await createInvoiceAtomically(retryInvoice, 'accountant', 'client-retry-invoice-001');
+    await createInvoiceAtomically(retryInvoice, 'accountant', 'client-retry-invoice-001');
+    assert.equal(await db.invoices.where('id').equals(retryInvoice.id).count(), 1);
+    assert.equal(await db.outbox.where('entityId').equals(retryInvoice.id).count(), 1);
+    await assert.rejects(
+      createInvoiceAtomically({ ...retryInvoice, amount: 260000 }, 'accountant', 'client-retry-invoice-001'),
+      /محتوای متفاوت/,
+    );
+    await settleInvoiceAtomically(retryInvoice.id, 'manager', 'تسویه تست', 'client-retry-settle-001');
+    await settleInvoiceAtomically(retryInvoice.id, 'manager', 'تسویه تست', 'client-retry-settle-001');
+    assert.equal(await db.outbox.where('entityId').equals(retryInvoice.id).count(), 2);
+
+    const retryBatch = {
+      id: 'TEST-BATCH-IDEMPOTENT-001',
+      sku: 'TEST-SKU-IDEMPOTENT',
+      name: 'کالای آزمایشی',
+      qtyRemaining: 12,
+      unitCost: 5000,
+      receivedDate: '۱۴۰۵/۰۹/۲۶',
+      status: 'available' as const,
+    };
+    await addInventoryBatchAtomically(retryBatch, 'warehouse', 'client-retry-batch-001');
+    await addInventoryBatchAtomically(retryBatch, 'warehouse', 'client-retry-batch-001');
+    assert.equal(await db.inventoryBatches.where('id').equals(retryBatch.id).count(), 1);
+    assert.equal(await db.outbox.where('entityId').equals(retryBatch.id).count(), 1);
 
     const retryKey = 'client-retry-journal-001';
     await createJournalAtomically(testJournal, 'accountant', retryKey);
