@@ -86,7 +86,7 @@ test('service worker serves the cached application shell when navigation is offl
     respondWith(promise) { this.response = promise; },
   };
   const offlineHarness = createServiceWorkerHarness(async () => { throw new Error('offline'); });
-  const offlineCache = await offlineHarness.caches.open('hesab-shell-v4');
+  const offlineCache = await offlineHarness.caches.open('hesab-shell-v5');
   await offlineCache.put('https://hesab.test/index.html', new Response('<main>Offline Hesab</main>'));
   offlineHarness.listeners.get('fetch')(event);
   assert.equal(await (await event.response).text(), '<main>Offline Hesab</main>');
