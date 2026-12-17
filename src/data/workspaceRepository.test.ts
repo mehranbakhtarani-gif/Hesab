@@ -221,9 +221,11 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
       id: 'TEST-BATCH-IDEMPOTENT-001',
       sku: 'TEST-SKU-IDEMPOTENT',
       name: 'کالای آزمایشی',
+      category: 'raw' as const,
       qtyRemaining: 12,
       unitCost: 5000,
       receivedDate: '۱۴۰۵/۰۹/۲۶',
+      zone: 'test-zone',
       status: 'available' as const,
     };
     await addInventoryBatchAtomically(retryBatch, 'warehouse', 'client-retry-batch-001');
