@@ -27,7 +27,7 @@ export type OutboxOperationStatus = 'pending' | 'retrying' | 'synced' | 'conflic
 
 export interface HesabOutboxRecord {
   operationId: string;
-  entityType: 'journal' | 'invoice' | 'check' | 'inventory' | 'asset' | 'settings' | 'notification' | 'supplier_payment' | 'supplier_invoice';
+  entityType: 'journal' | 'invoice' | 'check' | 'inventory' | 'asset' | 'settings' | 'notification' | 'supplier_payment' | 'supplier_invoice' | 'purchase_order';
   entityId: string;
   operation: 'create' | 'update' | 'delete' | 'post' | 'reverse';
   payload: unknown;
@@ -64,7 +64,7 @@ export interface SyncInboxRecord {
 
 export interface SyncTombstoneRecord {
   id: string;
-  entityType: Exclude<HesabOutboxRecord['entityType'], 'supplier_payment' | 'supplier_invoice'>;
+  entityType: Exclude<HesabOutboxRecord['entityType'], 'supplier_payment' | 'supplier_invoice' | 'purchase_order'>;
   entityId: string;
   deletedAt: string;
   deletedByDevice: string;
