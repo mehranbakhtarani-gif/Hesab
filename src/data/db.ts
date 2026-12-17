@@ -27,7 +27,7 @@ export type OutboxOperationStatus = 'pending' | 'retrying' | 'synced' | 'conflic
 
 export interface HesabOutboxRecord {
   operationId: string;
-  entityType: 'journal' | 'invoice' | 'check' | 'inventory' | 'asset' | 'settings';
+  entityType: 'journal' | 'invoice' | 'check' | 'inventory' | 'asset' | 'settings' | 'notification';
   entityId: string;
   operation: 'create' | 'update' | 'delete' | 'post' | 'reverse';
   payload: unknown;
