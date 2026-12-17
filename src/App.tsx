@@ -5,6 +5,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AccountDrawer } from './components/AccountDrawer';
+import { encryptHesabBackup, decryptHesabBackup, HESAB_ENCRYPTED_BACKUP_FORMAT } from './data/backupCrypto';
 import { AssetsWorkspace } from './components/AssetsWorkspace';
 import { AuditLogModal } from './components/AuditLogModal';
 import { BackgroundScene } from './components/BackgroundScene';
@@ -523,27 +524,36 @@ export default function App() {
     });
   }, [activeRoleMeta.canCloseFiscalYear, currentRole, settings, triggerLoad]);
 
-  const handleCreateBackup = useCallback(() => {
+  const handleCreateBackup = useCallback((passphrase: string) => {
+    if (passphrase.trim().length < 12) {
+      setWorkspaceError('رمز پشتیبان باید حداقل ۱۲ نویسه داشته باشد.');
+      return;
+    }
     void createHesabBackup('manual')
-      .then((backup) => {
-        const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+      .then((backup) => encryptHesabBackup(backup, passphrase))
+      .then((encrypted) => {
+        const blob = new Blob([JSON.stringify(encrypted, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `hesab-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+        link.download = `hesab-encrypted-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
         link.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
         setWorkspaceError(null);
-        setWorkspaceMessage('فایل پشتیبان با کنترل یکپارچگی SHA-256 ساخته شد.');
+        setWorkspaceMessage('پشتیبان با AES-256-GCM و کنترل SHA-256 رمزگذاری شد؛ رمز در Hesab ذخیره نمی‌شود.');
       })
       .catch((error: unknown) => {
-        setWorkspaceError(error instanceof Error ? error.message : 'ساخت فایل پشتیبان ناموفق بود.');
+        setWorkspaceError(error instanceof Error ? error.message : 'ساخت فایل پشتیبان رمزگذاری‌شده ناموفق بود.');
       });
   }, []);
 
-  const handleRestoreBackup = useCallback(async (file: File) => {
+  const handleRestoreBackup = useCallback(async (file: File, passphrase: string) => {
     try {
-      const parsed = JSON.parse(await file.text()) as HesabBackupExport;
+      const raw: unknown = JSON.parse(await file.text());
+      const parsed = raw && typeof raw === 'object' &&
+        (raw as { format?: string }).format === HESAB_ENCRYPTED_BACKUP_FORMAT
+        ? await decryptHesabBackup(raw, passphrase)
+        : raw as HesabBackupExport;
       const workspace = await restoreHesabBackup(parsed, currentRole);
       setJournals(workspace.journals);
       setInvoices(workspace.invoices);
