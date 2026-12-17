@@ -1,29 +1,50 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ACCOUNT_MATRIX_COLUMNS,
   CASHFLOW_SPARKLINES,
   LIQUIDITY_7_DAYS,
   OVERVIEW_6MONTH_LEDGER,
   STITCH_IMAGES,
+  computeRoleOverviewInsights,
+  formatMillionsLtr,
   formatRial,
   toPersianDigits,
 } from '../data/accountingData';
-import { JournalEntry, ModuleId } from '../types';
+import {
+  AccountInspectPayload,
+  FifoBatch,
+  InvoiceItem,
+  JournalEntry,
+  ModuleId,
+  UserRoleId,
+} from '../types';
 import { IsometricWarehouseSvg } from './BackgroundScene';
 
 interface OverviewWorkspaceProps {
   journals: JournalEntry[];
-  invoiceCount: number;
+  invoices: InvoiceItem[];
+  batches: FifoBatch[];
+  currentRole: UserRoleId;
+  fiscalClosed: boolean;
   onNavigate: (module: ModuleId) => void;
+  onNavigateZone: (module: ModuleId, zoneFilter?: string) => void;
   onOpenNewJournal: () => void;
+  onOpenBankReconcile: () => void;
+  onInspectAccount: (acct: AccountInspectPayload) => void;
   triggerLoad: (cb?: () => void) => void;
 }
 
 export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   journals,
-  invoiceCount,
+  invoices,
+  batches,
+  currentRole,
+  fiscalClosed,
   onNavigate,
+  onNavigateZone,
   onOpenNewJournal,
+  onOpenBankReconcile,
+  onInspectAccount,
   triggerLoad,
 }) => {
   const [activeSparkId, setActiveSparkId] = useState<string>('net');
@@ -36,7 +57,23 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   const [highlightSummary, setHighlightSummary] = useState(false);
   const [mobileHeroDayErr, setMobileHeroDayErr] = useState(false);
   const [mobileHeroNightErr, setMobileHeroNightErr] = useState(false);
-  const [mobileSheet, setMobileSheet] = useState<{ title: string; body: string } | null>(null);
+  const [hoveredCallout, setHoveredCallout] = useState<'journals' | 'moadian' | 'bank' | null>(null);
+  const [hoveredHotspot, setHoveredHotspot] = useState<'customs' | 'warehouse' | 'fleet' | null>(null);
+
+  const invoiceCount = invoices.length;
+  const roleInsights = useMemo(
+    () => computeRoleOverviewInsights(currentRole, journals, invoices, batches, fiscalClosed),
+    [currentRole, journals, invoices, batches, fiscalClosed]
+  );
+
+  const totalFifoValue = useMemo(
+    () => batches.reduce((sum, b) => sum + b.qtyRemaining * b.unitCost, 0),
+    [batches]
+  );
+  const customsBatchCount = useMemo(
+    () => batches.filter((b) => b.status === 'in_customs').length,
+    [batches]
+  );
 
   const activeSpark =
     CASHFLOW_SPARKLINES.find((s) => s.id === activeSparkId) ?? CASHFLOW_SPARKLINES[2];
@@ -116,6 +153,39 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             </button>
           </div>
 
+            <div className="relative z-10 flex items-center gap-1.5 justify-between">
+              <button
+                type="button"
+                onClick={() => onNavigateZone('inventory', 'customs')}
+                className="flex-1 inline-flex items-center justify-center gap-1 bg-surface-container-lowest/85 border border-outline-variant rounded-md px-1.5 py-1 glass-bento-inner cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-title-sm text-tertiary" aria-hidden="true">
+                  anchor
+                </span>
+                <span className="font-label text-label-sm text-on-surface truncate">اسکله و گمرک</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateZone('inventory', 'all')}
+                className="flex-1 inline-flex items-center justify-center gap-1 bg-surface-container-lowest/85 border border-outline-variant rounded-md px-1.5 py-1 glass-bento-inner cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-title-sm text-positive-text" aria-hidden="true">
+                  warehouse
+                </span>
+                <span className="font-label text-label-sm text-on-surface truncate">انبار FIFO</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateZone('assets', 'fleet')}
+                className="flex-1 inline-flex items-center justify-center gap-1 bg-surface-container-lowest/85 border border-outline-variant rounded-md px-1.5 py-1 glass-bento-inner cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-title-sm text-primary" aria-hidden="true">
+                  local_shipping
+                </span>
+                <span className="font-label text-label-sm text-on-surface truncate">ناوگان حمل</span>
+              </button>
+            </div>
+
           <a
             href="#financial-summary"
             onClick={handleHeroCalloutMobile}
@@ -143,10 +213,49 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           </a>
         </section>
 
-        {/* RIGHT (START) COLUMN: شاخص‌های حسابداری + گزارش دفاتر کل و معین */}
+        {/* RIGHT (START) COLUMN: میزکار هوشمند نقش + شاخص‌های حسابداری + گزارش دفاتر کل و معین */}
         <section className="lg:col-span-4 flex flex-col gap-gutter-md">
+          {/* Role-Adaptive Priority Focus Card */}
+          <article className="bento-reveal bg-surface-container-lowest/45 border border-outline-variant rounded-lg px-gutter-md py-gutter-sm shadow-sm flex flex-col gap-1.5 glass-bento">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-col min-w-0">
+                <h2 className="font-title text-title-sm text-on-surface truncate">
+                  {roleInsights.headline}
+                </h2>
+                <p className="font-label text-label-sm text-on-surface-variant truncate">
+                  {roleInsights.subtitle}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  roleInsights.secondaryAction === 'reconcile'
+                    ? onOpenBankReconcile()
+                    : roleInsights.secondaryAction === 'inventory_customs'
+                    ? onNavigateZone('inventory', 'customs')
+                    : onNavigate(roleInsights.primaryModule)
+                }
+                className="px-gutter-sm py-1 rounded-md bg-primary/90 text-on-primary font-label text-label-sm shrink-0 cursor-pointer hover:opacity-95 transition-opacity"
+              >
+                {roleInsights.primaryCtaLabel}
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-gutter-xs pt-1 border-t border-outline-variant">
+              {roleInsights.focusKpis.map((kpi) => (
+                <div key={kpi.label} className="flex flex-col">
+                  <span className="font-label text-label-sm text-on-surface-variant truncate">
+                    {kpi.label}
+                  </span>
+                  <span className={`font-title text-title-sm tabular-nums ${kpi.toneClass}`} dir="ltr">
+                    {kpi.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </article>
+
           {/* Card 1: Core Accounting & Journal Entries KPIs */}
-          <article className="bento-reveal live-card-glow bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md glass-bento">
+          <article className={`bento-reveal live-card-glow bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md glass-bento ${currentRole === 'warehouse' ? 'order-3' : 'order-1'}`}>
             <header className="flex items-center justify-between gap-gutter-sm">
               <h2 className="font-title text-title-md text-on-surface">
                 شاخص‌های حسابداری و اسناد روزنامه
@@ -276,7 +385,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           </article>
 
           {/* Card 2: Ledgers & General Accounts Status */}
-          <article className="bento-reveal live-card-glow flex-1 bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md glass-bento">
+          <article className={`bento-reveal live-card-glow flex-1 bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md glass-bento ${currentRole === 'warehouse' ? 'order-2' : 'order-2'}`}>
             <header className="flex items-center justify-between gap-gutter-sm">
               <h2 className="font-title text-title-md text-on-surface">گزارش دفاتر کل و معین</h2>
               <div className="flex items-center gap-gutter-xs">
@@ -352,8 +461,19 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
             <div className="flex flex-col gap-gutter-sm">
               {(ledgerFilter === 'all' || ledgerFilter === 'active') && (
-                <div className="bg-surface-container-low/30 border border-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm glass-bento-inner">
-                  <div className="flex items-center justify-between gap-gutter-sm">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onInspectAccount({
+                      code: 'GL-10100',
+                      title: 'خزانه مرکزی و بانک‌ها',
+                      balanceLabel: '384.2M',
+                      groupLabel: 'دارایی جاری',
+                    })
+                  }
+                  className="bg-surface-container-low/30 border border-outline-variant hover:border-primary/40 rounded-md p-gutter-md flex flex-col gap-gutter-sm glass-bento-inner text-right cursor-pointer transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-gutter-sm w-full">
                     <div className="flex items-center gap-gutter-sm">
                       <span className="w-8 h-8 rounded-md bg-surface-container-lowest border border-outline-variant flex items-center justify-center text-on-surface-variant">
                         <span className="material-symbols-outlined text-title-md" aria-hidden="true">
@@ -374,12 +494,23 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
                     <div className="h-full w-3/4 rounded-full bg-primary/85 progress-fill" />
                   </div>
-                </div>
+                </button>
               )}
 
               {(ledgerFilter === 'all' || ledgerFilter === 'active') && (
-                <div className="hidden lg:flex bg-surface-container-low/30 border border-outline-variant rounded-md p-gutter-md flex-col gap-gutter-sm glass-bento-inner">
-                  <div className="flex items-center justify-between gap-gutter-sm">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onInspectAccount({
+                      code: 'GL-30100',
+                      title: 'بستانکاران و اسناد پرداختنی',
+                      balanceLabel: '315.4M',
+                      groupLabel: 'بدهی جاری',
+                    })
+                  }
+                  className="hidden lg:flex bg-surface-container-low/30 border border-outline-variant hover:border-primary/40 rounded-md p-gutter-md flex-col gap-gutter-sm glass-bento-inner text-right cursor-pointer transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-gutter-sm w-full">
                     <div className="flex items-center gap-gutter-sm">
                       <span className="w-8 h-8 rounded-md bg-surface-container-lowest border border-outline-variant flex items-center justify-center text-on-surface-variant">
                         <span className="material-symbols-outlined text-title-md" aria-hidden="true">
@@ -400,7 +531,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
                     <div className="h-full w-3/5 rounded-full bg-primary/85 progress-fill" />
                   </div>
-                </div>
+                </button>
               )}
 
               {(ledgerFilter === 'all' || ledgerFilter === 'full') && (
@@ -455,9 +586,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                       <tbody className="divide-y divide-outline-variant">
                         <tr
                           onClick={() =>
-                            setMobileSheet({
-                              title: 'جزئیات حساب: صندوق مرکزی',
-                              body: 'کد معین: 10101 · مانده فعلی: 12.4M ریال · وضعیت: متوازن',
+                            onInspectAccount({
+                              code: '10101',
+                              title: 'صندوق مرکزی',
+                              balanceLabel: '12.4M',
+                              groupLabel: 'وجوه نقد و بانک‌ها',
                             })
                           }
                           className="cursor-pointer transition-colors hover:bg-surface-container-low/60"
@@ -483,9 +616,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                         </tr>
                         <tr
                           onClick={() =>
-                            setMobileSheet({
-                              title: 'جزئیات حساب: چک‌های پرداختنی',
-                              body: 'کد معین: 30201 · مانده فعلی: 8.5M ریال · سررسید ۱۴۰۴/۰۹/۳۰',
+                            onInspectAccount({
+                              code: '30201',
+                              title: 'چک‌های پرداختنی',
+                              balanceLabel: '8.5M',
+                              groupLabel: 'بستانکاران و اسناد پرداختنی',
                             })
                           }
                           className="cursor-pointer transition-colors hover:bg-surface-container-low/60"
@@ -551,69 +686,220 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         <section className="lg:col-span-8 flex flex-col justify-between gap-gutter-md">
           {/* Open Isometric Stage with Floating Frosted Accounting Callouts (Desktop) */}
           <div className="hidden lg:flex flex-1 min-h-64 relative items-center justify-center py-gutter-xl">
-            <button
-              type="button"
-              onClick={() => onNavigate('ledger')}
-              className="flex items-center gap-gutter-sm bg-surface-container-lowest/45 border border-outline-variant rounded-md px-gutter-md py-gutter-sm glass-bento-callout hover:border-primary/50 transition-colors absolute top-6 end-6 cursor-pointer text-right"
+            <svg
+              className="absolute inset-0 w-full h-full pointer-events-none opacity-45"
+              viewBox="0 0 800 320"
+              fill="none"
+              aria-hidden="true"
             >
-              <span className="material-symbols-outlined text-title-md text-primary" aria-hidden="true">
-                receipt_long
-              </span>
-              <div className="flex flex-col">
-                <span className="font-label text-label-md text-on-surface">
-                  اسناد حسابداری در جریان
-                </span>
-                <span className="font-label text-label-sm text-on-surface-variant">
-                  ۴۲ سند روزنامه · در انتظار تایید
-                </span>
-              </div>
-            </button>
+              <path
+                d="M180 65 L350 135 M400 160 L615 245 M650 65 L470 130"
+                stroke="currentColor"
+                strokeWidth="1.2"
+                strokeDasharray="4 4"
+                className="text-primary/60"
+              />
+            </svg>
 
-            <button
-              type="button"
-              onClick={() => onNavigate('reports')}
-              className="w-72 bg-surface-container-lowest/45 border border-outline-variant rounded-lg p-gutter-md flex items-center justify-between gap-gutter-sm glass-bento-callout hover:border-primary transition-colors cursor-pointer text-right"
-            >
-              <div className="flex items-center gap-gutter-sm">
-                <span className="w-9 h-9 rounded-md bg-primary/90 text-on-primary flex items-center justify-center shrink-0">
-                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                    account_balance
+            <div className="relative z-10 flex items-center justify-center w-full h-full">
+              <div className="absolute top-6 end-6 flex flex-col items-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('ledger')}
+                  onMouseEnter={() => setHoveredCallout('journals')}
+                  onMouseLeave={() => setHoveredCallout(null)}
+                  onFocus={() => setHoveredCallout('journals')}
+                  onBlur={() => setHoveredCallout(null)}
+                  className="flex items-center gap-gutter-sm bg-surface-container-lowest/45 border border-outline-variant rounded-md px-gutter-md py-gutter-sm glass-bento-callout hover:border-primary/50 transition-colors cursor-pointer text-right"
+                >
+                  <span className="material-symbols-outlined text-title-md text-primary" aria-hidden="true">
+                    receipt_long
                   </span>
-                </span>
-                <div className="flex flex-col">
-                  <h3 className="font-title text-title-sm text-on-surface">
-                    همگام‌سازی مودیان و تراز کل
-                  </h3>
-                  <p className="font-label text-label-sm text-on-surface-variant">
-                    ID: 14040928-TX · تراز آزمایشی: متوازن
-                  </p>
-                </div>
+                  <div className="flex flex-col">
+                    <span className="font-label text-label-md text-on-surface">
+                      اسناد حسابداری در جریان
+                    </span>
+                    <span className="font-label text-label-sm text-on-surface-variant">
+                      {toPersianDigits(journals.length)} سند فعال · {toPersianDigits(pendingDrafts)} پیش‌نویس
+                    </span>
+                  </div>
+                </button>
+                {hoveredCallout === 'journals' && (
+                  <div className="w-64 rounded-md bg-surface-container-lowest/95 border border-outline-variant shadow-lg p-gutter-sm glass-bento-inner text-right">
+                    <span className="font-label text-label-sm text-primary block">
+                      آخرین سند: {journals[0]?.id}
+                    </span>
+                    <span className="font-body text-body-sm text-on-surface line-clamp-1">
+                      {journals[0]?.description}
+                    </span>
+                  </div>
+                )}
               </div>
-              <span className="material-symbols-outlined text-title-sm text-on-surface-variant" aria-hidden="true">
-                north_west
-              </span>
-            </button>
 
-            <button
-              type="button"
-              onClick={() => onNavigate('invoices')}
-              className="flex items-center gap-gutter-sm bg-surface-container-lowest/45 border border-outline-variant rounded-md px-gutter-md py-gutter-sm glass-bento-callout hover:border-success/50 transition-colors absolute bottom-6 start-6 cursor-pointer text-right"
-            >
-              <span
-                className="material-symbols-outlined text-title-md text-positive-text"
-                aria-hidden="true"
-              >
-                account_balance_wallet
-              </span>
-              <div className="flex flex-col">
-                <span className="font-label text-label-md text-on-surface">
-                  تطبیق حساب‌های بانکی
-                </span>
-                <span className="font-label text-label-sm text-on-surface-variant">
-                  ۷۲٪ تطبیق · ۳ حساب فعال
-                </span>
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('reports')}
+                  onMouseEnter={() => setHoveredCallout('moadian')}
+                  onMouseLeave={() => setHoveredCallout(null)}
+                  onFocus={() => setHoveredCallout('moadian')}
+                  onBlur={() => setHoveredCallout(null)}
+                  className="w-72 bg-surface-container-lowest/45 border border-outline-variant rounded-lg p-gutter-md flex items-center justify-between gap-gutter-sm glass-bento-callout hover:border-primary transition-colors cursor-pointer text-right"
+                >
+                  <div className="flex items-center gap-gutter-sm">
+                    <span className="w-9 h-9 rounded-md bg-primary/90 text-on-primary flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                        account_balance
+                      </span>
+                    </span>
+                    <div className="flex flex-col">
+                      <h3 className="font-title text-title-sm text-on-surface">
+                        همگام‌سازی مودیان و تراز کل
+                      </h3>
+                      <p className="font-label text-label-sm text-on-surface-variant">
+                        ID: 14040928-TX · تراز آزمایشی: متوازن
+                      </p>
+                    </div>
+                  </div>
+                  <span className="material-symbols-outlined text-title-sm text-on-surface-variant" aria-hidden="true">
+                    north_west
+                  </span>
+                </button>
+                {hoveredCallout === 'moadian' && (
+                  <div className="w-72 rounded-md bg-surface-container-lowest/95 border border-outline-variant shadow-lg px-gutter-md py-gutter-xs glass-bento-inner flex items-center justify-between">
+                    <span className="font-label text-label-sm text-on-surface">جمع گردش کل:</span>
+                    <span className="font-title text-title-sm text-positive-text tabular-nums">
+                      {formatRial(totalDebitSum)} ریال
+                    </span>
+                  </div>
+                )}
               </div>
-            </button>
+
+              <div className="absolute bottom-6 start-6 flex flex-col items-start gap-1.5">
+                {hoveredCallout === 'bank' && (
+                  <div className="w-64 rounded-md bg-surface-container-lowest/95 border border-outline-variant shadow-lg p-gutter-sm glass-bento-inner text-right">
+                    <span className="font-label text-label-sm text-positive-text block">
+                      آماده تطبیق خودکار CSV
+                    </span>
+                    <span className="font-body text-body-sm text-on-surface">
+                      {toPersianDigits(invoiceCount)} فاکتور ثبت‌شده در جریان وصول
+                    </span>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onNavigate('invoices')}
+                  onMouseEnter={() => setHoveredCallout('bank')}
+                  onMouseLeave={() => setHoveredCallout(null)}
+                  onFocus={() => setHoveredCallout('bank')}
+                  onBlur={() => setHoveredCallout(null)}
+                  className="flex items-center gap-gutter-sm bg-surface-container-lowest/45 border border-outline-variant rounded-md px-gutter-md py-gutter-sm glass-bento-callout hover:border-success/50 transition-colors cursor-pointer text-right"
+                >
+                  <span
+                    className="material-symbols-outlined text-title-md text-positive-text"
+                    aria-hidden="true"
+                  >
+                    account_balance_wallet
+                  </span>
+                  <div className="flex flex-col">
+                    <span className="font-label text-label-md text-on-surface">
+                      تطبیق حساب‌های بانکی
+                    </span>
+                    <span className="font-label text-label-sm text-on-surface-variant">
+                      ۷۲٪ تطبیق · ۳ حساب فعال
+                    </span>
+                  </div>
+                </button>
+              </div>
+
+              {/* Interactive Spatial Map Hotspots over Warehouse, Port/Customs & Fleet Bays */}
+              <div className="absolute top-6 start-6 flex flex-col items-start gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onNavigateZone('inventory', 'all')}
+                  onMouseEnter={() => setHoveredHotspot('warehouse')}
+                  onMouseLeave={() => setHoveredHotspot(null)}
+                  onFocus={() => setHoveredHotspot('warehouse')}
+                  onBlur={() => setHoveredHotspot(null)}
+                  aria-label="نقطه تعاملی سوله انبار مرکزی FIFO"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-surface-container-lowest/80 border border-outline-variant px-2.5 py-1 shadow-md glass-bento-callout hover:border-primary/60 cursor-pointer transition-transform hover:scale-105"
+                >
+                  <span className="w-2 h-2 rounded-full bg-success live-dot-success" aria-hidden="true" />
+                  <span className="material-symbols-outlined text-title-sm text-positive-text" aria-hidden="true">
+                    warehouse
+                  </span>
+                  <span className="font-label text-label-sm text-on-surface">انبار مرکزی FIFO</span>
+                </button>
+                {hoveredHotspot === 'warehouse' && (
+                  <div className="w-60 rounded-md bg-surface-container-lowest/95 border border-outline-variant shadow-lg p-gutter-sm glass-bento-inner text-right">
+                    <span className="font-label text-label-sm text-positive-text block">
+                      ارزش موجودی: {formatMillionsLtr(totalFifoValue)} ریال
+                    </span>
+                    <span className="font-body text-body-sm text-on-surface">
+                      {toPersianDigits(batches.length)} لایه فعال · کلیک برای کاردکس انبار
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="absolute bottom-6 end-6 flex flex-col items-end gap-1.5">
+                {hoveredHotspot === 'customs' && (
+                  <div className="w-60 rounded-md bg-surface-container-lowest/95 border border-outline-variant shadow-lg p-gutter-sm glass-bento-inner text-right">
+                    <span className="font-label text-label-sm text-tertiary block">
+                      مرکز هزینه گمرک (CC-103)
+                    </span>
+                    <span className="font-body text-body-sm text-on-surface">
+                      {toPersianDigits(customsBatchCount)} محموله در حال ترخیص · کلیک برای مشاهده
+                    </span>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onNavigateZone('inventory', 'customs')}
+                  onMouseEnter={() => setHoveredHotspot('customs')}
+                  onMouseLeave={() => setHoveredHotspot(null)}
+                  onFocus={() => setHoveredHotspot('customs')}
+                  onBlur={() => setHoveredHotspot(null)}
+                  aria-label="نقطه تعاملی اسکله و گمرک"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-surface-container-lowest/80 border border-outline-variant px-2.5 py-1 shadow-md glass-bento-callout hover:border-tertiary/60 cursor-pointer transition-transform hover:scale-105"
+                >
+                  <span className="w-2 h-2 rounded-full bg-tertiary" aria-hidden="true" />
+                  <span className="material-symbols-outlined text-title-sm text-tertiary" aria-hidden="true">
+                    anchor
+                  </span>
+                  <span className="font-label text-label-sm text-on-surface">اسکله و ترخیص گمرک</span>
+                </button>
+              </div>
+
+              <div className="absolute top-1/2 start-6 -translate-y-1/2 flex flex-col items-start gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onNavigateZone('assets', 'fleet')}
+                  onMouseEnter={() => setHoveredHotspot('fleet')}
+                  onMouseLeave={() => setHoveredHotspot(null)}
+                  onFocus={() => setHoveredHotspot('fleet')}
+                  onBlur={() => setHoveredHotspot(null)}
+                  aria-label="نقطه تعاملی ناوگان بارگیری و حمل"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-surface-container-lowest/80 border border-outline-variant px-2.5 py-1 shadow-md glass-bento-callout hover:border-primary/60 cursor-pointer transition-transform hover:scale-105"
+                >
+                  <span className="w-2 h-2 rounded-full bg-primary live-dot-primary" aria-hidden="true" />
+                  <span className="material-symbols-outlined text-title-sm text-primary" aria-hidden="true">
+                    local_shipping
+                  </span>
+                  <span className="font-label text-label-sm text-on-surface">ناوگان حمل و بارگیری</span>
+                </button>
+                {hoveredHotspot === 'fleet' && (
+                  <div className="w-60 rounded-md bg-surface-container-lowest/95 border border-outline-variant shadow-lg p-gutter-sm glass-bento-inner text-right">
+                    <span className="font-label text-label-sm text-primary block">
+                      مرکز هزینه ناوگان (CC-102)
+                    </span>
+                    <span className="font-body text-body-sm text-on-surface">
+                      دارایی‌های حمل‌ونقل و استهلاک · کلیک برای دفتر اموال ناوگان
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
 
           {/* Bottom 3-Card Core Accounting Row */}
@@ -843,53 +1129,13 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         type="button"
         onClick={onOpenNewJournal}
         aria-label="ثبت سریع سند روزنامه"
-        className="lg:hidden fixed bottom-4 start-4 z-30 inline-flex items-center gap-1.5 px-gutter-md py-2 rounded-full bg-primary text-on-primary shadow-lg border border-outline-variant cursor-pointer active:scale-95 transition-transform"
+        className="lg:hidden fixed bottom-5 start-4 z-30 inline-flex items-center gap-1.5 px-gutter-md py-2.5 rounded-full bg-primary text-on-primary shadow-xl ring-4 ring-surface/75 cursor-pointer active:scale-95 transition-transform no-print"
       >
         <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
           add
         </span>
         <span className="font-label text-label-sm">ثبت سند</span>
       </button>
-
-      {/* Mobile Account Detail Sheet */}
-      {mobileSheet && (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end">
-          <div
-            className="absolute inset-0 bg-black/40"
-            onClick={() => setMobileSheet(null)}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-full max-w-lg mx-auto rounded-t-lg bg-surface-container-lowest border-t border-outline-variant p-gutter-md flex flex-col gap-gutter-sm shadow-xl">
-            <div className="w-10 h-1 rounded-full bg-outline-variant mx-auto" />
-            <div className="flex items-center justify-between">
-              <h3 className="font-title text-title-md text-on-surface">{mobileSheet.title}</h3>
-              <button
-                type="button"
-                onClick={() => setMobileSheet(null)}
-                aria-label="بستن پنل"
-                className="w-7 h-7 rounded-full bg-surface-container-low text-on-surface flex items-center justify-center cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-                  close
-                </span>
-              </button>
-            </div>
-            <p className="font-body text-body-sm text-on-surface-variant">{mobileSheet.body}</p>
-            <div className="flex items-center justify-end gap-gutter-xs pt-gutter-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileSheet(null);
-                  onNavigate('ledger');
-                }}
-                className="px-gutter-md py-1.5 rounded-md bg-primary text-on-primary cursor-pointer"
-              >
-                <span className="font-label text-label-sm">مشاهده در دفتر کل</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 };

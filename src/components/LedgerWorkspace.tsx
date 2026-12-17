@@ -1,12 +1,20 @@
 import React, { useState } from 'react';
-import { formatMillionsLtr, formatRial, toPersianDigits } from '../data/accountingData';
-import { ChartAccount, JournalEntry } from '../types';
+import {
+  formatMillionsLtr,
+  formatRial,
+  getCostCenterLabel,
+  toPersianDigits,
+} from '../data/accountingData';
+import { AccountInspectPayload, ChartAccount, JournalEntry } from '../types';
 
 interface LedgerWorkspaceProps {
   accounts: ChartAccount[];
   journals: JournalEntry[];
   onOpenNewJournal: () => void;
   onFinalizeJournal: (id: string) => void;
+  onInspectAccount: (acct: AccountInspectPayload) => void;
+  onPrintJournal: (entry: JournalEntry) => void;
+  canApproveJournals: boolean;
   triggerLoad: (cb?: () => void) => void;
   highlightedId?: string;
 }
@@ -16,6 +24,9 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
   journals,
   onOpenNewJournal,
   onFinalizeJournal,
+  onInspectAccount,
+  onPrintJournal,
+  canApproveJournals,
   triggerLoad,
   highlightedId,
 }) => {
@@ -193,11 +204,20 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
 
               <div className="flex flex-col gap-gutter-xs lg:gap-gutter-sm">
                 {visibleAccounts.map((acc, idx) => (
-                  <div
+                  <button
                     key={acc.code}
+                    type="button"
+                    onClick={() =>
+                      onInspectAccount({
+                        code: acc.code,
+                        title: acc.title,
+                        balanceLabel: acc.balanceLabel,
+                        groupLabel: `${toPersianDigits(acc.subCount)} حساب معین`,
+                      })
+                    }
                     className={`${
                       idx >= 3 ? 'hidden lg:flex' : 'flex'
-                    } rounded-md bg-surface-container-lowest/85 border p-gutter-sm lg:p-gutter-md items-center justify-between gap-gutter-sm glass-bento-inner ${
+                    } rounded-md bg-surface-container-lowest/85 border p-gutter-sm lg:p-gutter-md items-center justify-between gap-gutter-sm glass-bento-inner text-right cursor-pointer hover:border-primary/50 transition-colors ${
                       highlightedId === acc.code ? 'border-primary ring-1 ring-primary' : 'border-outline-variant'
                     }`}
                   >
@@ -219,7 +239,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                     <span className="font-title text-title-sm text-on-surface tabular-nums" dir="ltr">
                       {acc.balanceLabel}
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             </article>
@@ -329,7 +349,14 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                             </span>
                           </td>
                           <td className="px-gutter-md py-gutter-sm">
-                            <span className="font-body text-body-sm text-on-surface">{jv.description}</span>
+                            <div className="flex flex-col">
+                              <span className="font-body text-body-sm text-on-surface">{jv.description}</span>
+                              {jv.costCenter && (
+                                <span className="font-label text-label-sm text-on-surface-variant">
+                                  مرکز هزینه: {getCostCenterLabel(jv.costCenter)}
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="px-gutter-md py-gutter-sm text-end">
                             <span className="font-body text-body-sm text-on-surface tabular-nums">
@@ -346,7 +373,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                               <span className="inline-flex px-gutter-sm py-0.5 rounded-sm bg-success-container text-on-success-container">
                                 <span className="font-label text-label-sm">قطعی</span>
                               </span>
-                            ) : (
+                            ) : canApproveJournals ? (
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -358,6 +385,13 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                               >
                                 <span className="font-label text-label-sm">پیش‌نویس · تایید</span>
                               </button>
+                            ) : (
+                              <span
+                                title="تایید سند نیازمند نقش حسابدار یا مدیر مالی است"
+                                className="inline-flex px-gutter-sm py-0.5 rounded-sm bg-surface-container text-on-surface-variant font-label text-label-sm"
+                              >
+                                پیش‌نویس (قفل دسترسی)
+                              </span>
                             )}
                           </td>
                         </tr>
@@ -411,22 +445,37 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
               {activeJournal && (
                 <div className="hidden lg:flex rounded-md bg-surface-container-lowest/90 border border-outline-variant p-gutter-md flex-col gap-gutter-sm glass-bento-inner">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-title text-title-sm text-on-surface">
-                      آرتیکل‌های سند فعال:{' '}
-                      <span className="font-mono text-primary" dir="ltr">
-                        {activeJournal.id}
+                    <div className="flex items-center gap-2">
+                      <span className="font-title text-title-sm text-on-surface">
+                        آرتیکل‌های سند فعال:{' '}
+                        <span className="font-mono text-primary" dir="ltr">
+                          {activeJournal.id}
+                        </span>
                       </span>
-                    </span>
-                    <div className="flex items-center gap-3">
-                      {activeJournal.status === 'draft' && (
+                      <span className="px-2 py-0.5 rounded-sm bg-surface-container text-on-surface-variant font-label text-label-sm">
+                        {getCostCenterLabel(activeJournal.costCenter)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {activeJournal.status === 'draft' && canApproveJournals && (
                         <button
                           type="button"
                           onClick={() => onFinalizeJournal(activeJournal.id)}
-                          className="px-gutter-sm py-0.5 rounded-sm bg-primary text-on-primary font-label text-label-sm cursor-pointer"
+                          className="px-gutter-sm py-1 rounded-sm bg-primary text-on-primary font-label text-label-sm cursor-pointer"
                         >
                           تایید قطعی سند
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => onPrintJournal(activeJournal)}
+                        className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-sm bg-surface-container-low border border-outline-variant text-on-surface hover:bg-surface-container font-label text-label-sm cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
+                          print
+                        </span>
+                        چاپ سند (A4)
+                      </button>
                       <span className="font-label text-label-sm text-positive-text">
                         بدهکار = بستانکار (متوازن)
                       </span>
@@ -497,8 +546,23 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                 </div>
               ))}
             </div>
-            <div className="flex items-center justify-end gap-gutter-xs pt-gutter-xs">
-              {sheetJournal.status === 'draft' ? (
+            <div className="flex items-center justify-between gap-gutter-xs pt-gutter-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = sheetJournal;
+                  setSheetJournal(null);
+                  onPrintJournal(target);
+                }}
+                className="inline-flex items-center gap-1 px-gutter-md py-1.5 rounded-md bg-surface-container-low border border-outline-variant text-on-surface cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
+                  print
+                </span>
+                <span className="font-label text-label-sm">چاپ A4</span>
+              </button>
+
+              {sheetJournal.status === 'draft' && canApproveJournals ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -515,7 +579,9 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                   onClick={() => setSheetJournal(null)}
                   className="px-gutter-md py-1.5 rounded-md bg-success-container text-on-success-container cursor-pointer"
                 >
-                  <span className="font-label text-label-sm">سند قطعی شده است</span>
+                  <span className="font-label text-label-sm">
+                    {sheetJournal.status === 'posted' ? 'سند قطعی شده است' : 'پیش‌نویس'}
+                  </span>
                 </button>
               )}
             </div>

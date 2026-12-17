@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { formatMillionsLtr, formatRial, parseNumericInput, toPersianDigits } from '../data/accountingData';
 import { FifoBatch } from '../types';
 
@@ -8,6 +8,7 @@ interface InventoryWorkspaceProps {
   onAddBatch: (batch: Omit<FifoBatch, 'id'>) => void;
   triggerLoad: (cb?: () => void) => void;
   highlightedId?: string;
+  initialCategory?: 'all' | 'raw' | 'finished' | 'customs';
 }
 
 export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
@@ -16,8 +17,15 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   onAddBatch,
   triggerLoad,
   highlightedId,
+  initialCategory = 'all',
 }) => {
-  const [categoryFilter, setCategoryFilter] = useState<'all' | 'raw' | 'finished' | 'customs'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'raw' | 'finished' | 'customs'>(
+    initialCategory
+  );
+
+  useEffect(() => {
+    setCategoryFilter(initialCategory);
+  }, [initialCategory]);
   const [dispatchModalOpen, setDispatchModalOpen] = useState(false);
   const [receiptModalOpen, setReceiptModalOpen] = useState(false);
   const [selectedSku, setSelectedSku] = useState<string>(batches[0]?.sku ?? 'SKU-RM-104');

@@ -4,28 +4,41 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AccountDrawer } from './components/AccountDrawer';
 import { AssetsWorkspace } from './components/AssetsWorkspace';
+import { AuditLogModal } from './components/AuditLogModal';
 import { BackgroundScene } from './components/BackgroundScene';
-import { QuickSearchModal, SettingsModal } from './components/GlobalModals';
+import { BankReconcileModal } from './components/BankReconcileModal';
+import { QuickSearchModal, SettingsModal, ShortcutsModal } from './components/GlobalModals';
 import { HeaderBar } from './components/HeaderBar';
 import { InventoryWorkspace } from './components/InventoryWorkspace';
 import { InvoicesWorkspace } from './components/InvoicesWorkspace';
 import { LedgerWorkspace } from './components/LedgerWorkspace';
 import { NewJournalModal } from './components/NewJournalModal';
 import { OverviewWorkspace } from './components/OverviewWorkspace';
+import { PrintDocumentModal } from './components/PrintDocumentModal';
 import { ReportsWorkspace } from './components/ReportsWorkspace';
 import {
   INITIAL_ACCOUNTS,
   INITIAL_ASSETS,
+  INITIAL_AUDIT_LOGS,
   INITIAL_CHECKS,
   INITIAL_FIFO_BATCHES,
   INITIAL_INVOICES,
   INITIAL_JOURNALS,
   INITIAL_NOTIFICATIONS,
   INITIAL_SETTINGS,
+  REPORT_DATASETS,
+  USER_ROLES,
+  buildClosingJournalEntry,
   formatMillionsLtr,
+  toPersianDigits,
 } from './data/accountingData';
+import { clearPersistedState, loadPersistedState, savePersistedState } from './data/storage';
 import {
+  AccountInspectPayload,
+  AuditCategory,
+  AuditLogEntry,
   CheckScheduleItem,
   FifoBatch,
   FiscalSettings,
@@ -34,55 +47,115 @@ import {
   JournalEntry,
   ModuleId,
   NotificationItem,
+  PrintDocPayload,
+  UserRoleId,
 } from './types';
 
+function formatAuditTimestamp(): string {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  return toPersianDigits(`۱۴۰۴/۰۹/۲۹ · ${hh}:${mm}`);
+}
+
 export default function App() {
+  const [initialCache] = useState(() => loadPersistedState());
+
   const [activeModule, setActiveModule] = useState<ModuleId>('overview');
-  const [isDark, setIsDark] = useState<boolean>(false);
+  const [isDark, setIsDark] = useState<boolean>(() => initialCache?.isDark ?? false);
+  const [currentRole, setCurrentRole] = useState<UserRoleId>(
+    () => initialCache?.currentRole ?? 'accountant'
+  );
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [highlightedId, setHighlightedId] = useState<string | undefined>(undefined);
 
-  const [journals, setJournals] = useState<JournalEntry[]>(INITIAL_JOURNALS);
-  const [invoices, setInvoices] = useState<InvoiceItem[]>(INITIAL_INVOICES);
-  const [checks, setChecks] = useState<CheckScheduleItem[]>(INITIAL_CHECKS);
+  const [journals, setJournals] = useState<JournalEntry[]>(
+    () => initialCache?.journals ?? INITIAL_JOURNALS
+  );
+  const [invoices, setInvoices] = useState<InvoiceItem[]>(
+    () => initialCache?.invoices ?? INITIAL_INVOICES
+  );
+  const [checks, setChecks] = useState<CheckScheduleItem[]>(
+    () => initialCache?.checks ?? INITIAL_CHECKS
+  );
   const [assets] = useState<FixedAsset[]>(INITIAL_ASSETS);
-  const [batches, setBatches] = useState<FifoBatch[]>(INITIAL_FIFO_BATCHES);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
-  const [settings, setSettings] = useState<FiscalSettings>(INITIAL_SETTINGS);
-  const [depreciationPosted, setDepreciationPosted] = useState<boolean>(false);
+  const [batches, setBatches] = useState<FifoBatch[]>(
+    () => initialCache?.batches ?? INITIAL_FIFO_BATCHES
+  );
+  const [notifications, setNotifications] = useState<NotificationItem[]>(
+    () => initialCache?.notifications ?? INITIAL_NOTIFICATIONS
+  );
+  const [settings, setSettings] = useState<FiscalSettings>(
+    () => initialCache?.settings ?? INITIAL_SETTINGS
+  );
+  const [depreciationPosted, setDepreciationPosted] = useState<boolean>(
+    () => initialCache?.depreciationPosted ?? false
+  );
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(
+    () => initialCache?.auditLogs ?? INITIAL_AUDIT_LOGS
+  );
 
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [newJournalOpen, setNewJournalOpen] = useState<boolean>(false);
+  const [bankReconcileOpen, setBankReconcileOpen] = useState<boolean>(false);
+  const [auditLogOpen, setAuditLogOpen] = useState<boolean>(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+  const [inventoryCategory, setInventoryCategory] = useState<'all' | 'raw' | 'finished' | 'customs'>('all');
+  const [assetFilter, setAssetFilter] = useState<'all' | 'machinery' | 'fleet' | 'it'>('all');
+  const [inspectAccount, setInspectAccount] = useState<AccountInspectPayload | null>(null);
+  const [printDoc, setPrintDoc] = useState<PrintDocPayload | null>(null);
 
   const loadTimerRef = useRef<number | null>(null);
+  const activeRoleMeta = USER_ROLES[currentRole];
+
+  const appendAuditLog = useCallback(
+    (action: string, entityId: string, category: AuditCategory, roleOverride?: UserRoleId) => {
+      const role = roleOverride ?? currentRole;
+      const entry: AuditLogEntry = {
+        id: `aud-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        timestamp: formatAuditTimestamp(),
+        actorRole: role,
+        actorLabel: USER_ROLES[role].label,
+        action,
+        entityId,
+        category,
+      };
+      setAuditLogs((prev) => [entry, ...prev].slice(0, 60));
+    },
+    [currentRole]
+  );
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
   }, [isDark]);
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setSearchOpen((prev) => !prev);
-      } else if (e.key === 'Escape') {
-        setSearchOpen(false);
-        setSettingsOpen(false);
-        setNewJournalOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (loadTimerRef.current) {
-        window.clearTimeout(loadTimerRef.current);
-      }
-    };
-  }, []);
+    savePersistedState({
+      version: 1,
+      isDark,
+      currentRole,
+      journals,
+      invoices,
+      checks,
+      batches,
+      notifications,
+      settings,
+      depreciationPosted,
+      auditLogs,
+    });
+  }, [
+    isDark,
+    currentRole,
+    journals,
+    invoices,
+    checks,
+    batches,
+    notifications,
+    settings,
+    depreciationPosted,
+    auditLogs,
+  ]);
 
   const triggerLoad = useCallback((cb?: () => void) => {
     if (loadTimerRef.current) {
@@ -105,35 +178,129 @@ export default function App() {
     [triggerLoad]
   );
 
+  const handleNavigateZone = useCallback(
+    (mod: ModuleId, zoneFilter?: string) => {
+      triggerLoad(() => {
+        if (mod === 'inventory') {
+          setInventoryCategory((zoneFilter as 'all' | 'raw' | 'finished' | 'customs') || 'all');
+        } else if (mod === 'assets') {
+          setAssetFilter((zoneFilter as 'all' | 'machinery' | 'fleet' | 'it') || 'all');
+        }
+        setActiveModule(mod);
+        setHighlightedId(undefined);
+      });
+    },
+    [triggerLoad]
+  );
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        setSearchOpen(false);
+        setSettingsOpen(false);
+        setNewJournalOpen(false);
+        setBankReconcileOpen(false);
+        setAuditLogOpen(false);
+        setShortcutsOpen(false);
+        setInspectAccount(null);
+        setPrintDoc(null);
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.isContentEditable;
+      if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const lower = e.key.toLowerCase();
+      if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+      } else if (lower === 'n') {
+        e.preventDefault();
+        setNewJournalOpen(true);
+      } else if (lower === 'd') {
+        e.preventDefault();
+        setIsDark((d) => !d);
+      } else if (['1', '2', '3', '4', '5', '6'].includes(e.key)) {
+        const modMap: ModuleId[] = ['overview', 'ledger', 'invoices', 'inventory', 'assets', 'reports'];
+        const targetMod = modMap[Number(e.key) - 1];
+        if (targetMod) {
+          e.preventDefault();
+          handleNavigate(targetMod);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleNavigate]);
+
+  useEffect(() => {
+    return () => {
+      if (loadTimerRef.current) {
+        window.clearTimeout(loadTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleChangeRole = useCallback(
+    (nextRole: UserRoleId) => {
+      setCurrentRole(nextRole);
+      appendAuditLog(
+        `تغییر نقش فعال به ${USER_ROLES[nextRole].label}`,
+        nextRole.toUpperCase(),
+        'fiscal',
+        nextRole
+      );
+    },
+    [appendAuditLog]
+  );
+
   const handleAddJournal = useCallback(
     (entry: Omit<JournalEntry, 'id'>) => {
       const nextSeq = 929 + journals.length - 4;
+      const finalStatus =
+        entry.status === 'posted' && !activeRoleMeta.canApproveJournals ? 'draft' : entry.status;
       const newEntry: JournalEntry = {
         ...entry,
+        status: finalStatus,
         id: `JV-1404-${String(nextSeq).padStart(4, '0')}`,
       };
       triggerLoad(() => {
         setJournals((prev) => [newEntry, ...prev]);
         setActiveModule('ledger');
         setHighlightedId(newEntry.id);
+        appendAuditLog(`ثبت سند روزنامه: ${newEntry.description}`, newEntry.id, 'journal');
       });
     },
-    [journals.length, triggerLoad]
+    [activeRoleMeta.canApproveJournals, appendAuditLog, journals.length, triggerLoad]
   );
 
   const handleFinalizeJournal = useCallback(
     (id: string) => {
+      if (!activeRoleMeta.canApproveJournals) return;
       triggerLoad(() => {
         setJournals((prev) =>
           prev.map((jv) => (jv.id === id ? { ...jv, status: 'posted' } : jv))
         );
+        appendAuditLog('تایید قطعی سند پیش‌نویس', id, 'journal');
       });
     },
-    [triggerLoad]
+    [activeRoleMeta.canApproveJournals, appendAuditLog, triggerLoad]
   );
 
   const handleSettleInvoice = useCallback(
     (id: string) => {
+      const target = invoices.find((inv) => inv.id === id);
       triggerLoad(() => {
         setInvoices((prev) =>
           prev.map((inv) =>
@@ -142,9 +309,36 @@ export default function App() {
               : inv
           )
         );
+        appendAuditLog(
+          `تسویه / وصول فاکتور ${target?.counterparty ?? ''}`,
+          target?.docNumber ?? id,
+          'invoice'
+        );
       });
     },
-    [triggerLoad]
+    [appendAuditLog, invoices, triggerLoad]
+  );
+
+  const handleBatchReconcile = useCallback(
+    (invoiceIds: string[]) => {
+      if (invoiceIds.length === 0) return;
+      const idSet = new Set(invoiceIds);
+      triggerLoad(() => {
+        setInvoices((prev) =>
+          prev.map((inv) =>
+            idSet.has(inv.id)
+              ? { ...inv, status: 'settled', statusLabel: 'تسویه بانکی (CSV)' }
+              : inv
+          )
+        );
+        appendAuditLog(
+          `تطبیق خودکار بانکی و تسویه ${toPersianDigits(invoiceIds.length)} فاکتور`,
+          `CSV-${toPersianDigits(invoiceIds.length)}`,
+          'invoice'
+        );
+      });
+    },
+    [appendAuditLog, triggerLoad]
   );
 
   const handleAddInvoice = useCallback(
@@ -155,59 +349,92 @@ export default function App() {
       };
       triggerLoad(() => {
         setInvoices((prev) => [created, ...prev]);
+        appendAuditLog(`صدور فاکتور جدید (${created.counterparty})`, created.docNumber, 'invoice');
       });
     },
-    [triggerLoad]
+    [appendAuditLog, triggerLoad]
   );
 
-  const handleToggleCheck = useCallback((id: string) => {
-    setChecks((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, settled: !c.settled } : c))
-    );
-  }, []);
+  const handleToggleCheck = useCallback(
+    (id: string) => {
+      const target = checks.find((c) => c.id === id);
+      setChecks((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, settled: !c.settled } : c))
+      );
+      if (target) {
+        appendAuditLog(
+          target.settled ? `بازگشت وضعیت چک (${target.title})` : `پاس شدن چک (${target.title})`,
+          target.ref.split(' ')[0] || id,
+          'invoice'
+        );
+      }
+    },
+    [appendAuditLog, checks]
+  );
 
-  const handleDispatchFifo = useCallback((sku: string, qty: number) => {
-    let remaining = qty;
-    let totalCost = 0;
+  const handleDispatchFifo = useCallback(
+    (sku: string, qty: number) => {
+      let remaining = qty;
+      let totalCost = 0;
 
-    setBatches((prev) =>
-      prev.map((batch) => {
-        if (batch.sku !== sku || batch.qtyRemaining <= 0 || remaining <= 0) {
-          return batch;
-        }
-        const take = Math.min(batch.qtyRemaining, remaining);
-        remaining -= take;
-        totalCost += take * batch.unitCost;
-        const nextQty = batch.qtyRemaining - take;
-        return {
-          ...batch,
-          qtyRemaining: nextQty,
-          status: nextQty > 0 && nextQty < 100 ? 'reorder' : batch.status,
+      setBatches((prev) =>
+        prev.map((batch) => {
+          if (batch.sku !== sku || batch.qtyRemaining <= 0 || remaining <= 0) {
+            return batch;
+          }
+          const take = Math.min(batch.qtyRemaining, remaining);
+          remaining -= take;
+          totalCost += take * batch.unitCost;
+          const nextQty = batch.qtyRemaining - take;
+          return {
+            ...batch,
+            qtyRemaining: nextQty,
+            status: nextQty > 0 && nextQty < 100 ? 'reorder' : batch.status,
+          };
+        })
+      );
+
+      if (totalCost > 0) {
+        const mLabel = formatMillionsLtr(totalCost);
+        const cogsJournal: JournalEntry = {
+          id: `JV-1404-FIFO-${String(Math.floor(100 + Math.random() * 899))}`,
+          date: '۱۴۰۴/۰۹/۲۹',
+          description: `بهای تمام‌شده حواله خروج FIFO (${sku})`,
+          debit: totalCost,
+          credit: totalCost,
+          status: 'posted',
+          costCenter: 'central_warehouse',
+          lines: [
+            {
+              accountCode: '۷۰۱۰۱',
+              accountTitle: 'بهای تمام‌شده کالای فروش‌رفته',
+              amount: `+${mLabel}`,
+              side: 'BD',
+              costCenter: 'central_warehouse',
+            },
+            {
+              accountCode: '۱۰۸۰۱',
+              accountTitle: 'موجودی مواد و کالا (FIFO)',
+              amount: `-${mLabel}`,
+              side: 'BS',
+              costCenter: 'central_warehouse',
+            },
+          ],
         };
-      })
-    );
+        setJournals((prev) => [cogsJournal, ...prev]);
+        appendAuditLog(`حواله خروج FIFO (${toPersianDigits(qty)} واحد)`, sku, 'inventory');
+      }
+    },
+    [appendAuditLog]
+  );
 
-    if (totalCost > 0) {
-      const mLabel = formatMillionsLtr(totalCost);
-      const cogsJournal: JournalEntry = {
-        id: `JV-1404-FIFO-${String(Math.floor(100 + Math.random() * 899))}`,
-        date: '۱۴۰۴/۰۹/۲۹',
-        description: `بهای تمام‌شده حواله خروج FIFO (${sku})`,
-        debit: totalCost,
-        credit: totalCost,
-        status: 'posted',
-        lines: [
-          { accountCode: '۷۰۱۰۱', accountTitle: 'بهای تمام‌شده کالای فروش‌رفته', amount: `+${mLabel}`, side: 'BD' },
-          { accountCode: '۱۰۸۰۱', accountTitle: 'موجودی مواد و کالا (FIFO)', amount: `-${mLabel}`, side: 'BS' },
-        ],
-      };
-      setJournals((prev) => [cogsJournal, ...prev]);
-    }
-  }, []);
-
-  const handleAddBatch = useCallback((batch: Omit<FifoBatch, 'id'>) => {
-    setBatches((prev) => [{ ...batch, id: `fifo-${Date.now()}` }, ...prev]);
-  }, []);
+  const handleAddBatch = useCallback(
+    (batch: Omit<FifoBatch, 'id'>) => {
+      setBatches((prev) => [{ ...batch, id: `fifo-${Date.now()}` }, ...prev]);
+      appendAuditLog(`رسید ورود لایه انبار (${batch.name})`, batch.sku, 'inventory');
+    },
+    [appendAuditLog]
+  );
 
   const handlePostDepreciation = useCallback(() => {
     if (depreciationPosted) return;
@@ -219,13 +446,46 @@ export default function App() {
       debit: 18_900_000,
       credit: 18_900_000,
       status: 'posted',
+      costCenter: 'fleet',
       lines: [
-        { accountCode: '۸۰۲۰۱', accountTitle: 'هزینه استهلاک دارایی‌ها', amount: '+18.9M', side: 'BD' },
-        { accountCode: '۱۵۹۰۰', accountTitle: 'استهلاک انباشته', amount: '-18.9M', side: 'BS' },
+        { accountCode: '۸۰۲۰۱', accountTitle: 'هزینه استهلاک دارایی‌ها', amount: '+18.9M', side: 'BD', costCenter: 'fleet' },
+        { accountCode: '۱۵۹۰۰', accountTitle: 'استهلاک انباشته', amount: '-18.9M', side: 'BS', costCenter: 'fleet' },
       ],
     };
     setJournals((prev) => [depEntry, ...prev]);
-  }, [depreciationPosted]);
+    appendAuditLog('صدور سند استهلاک ماهیانه دارایی‌های ثابت', depEntry.id, 'asset');
+  }, [appendAuditLog, depreciationPosted]);
+
+  const handleCloseFiscalYear = useCallback(() => {
+    if (settings.fiscalClosed || !activeRoleMeta.canCloseFiscalYear) return;
+    const closingEntry = buildClosingJournalEntry(settings.fiscalYear);
+    triggerLoad(() => {
+      setSettings((prev) => ({ ...prev, fiscalClosed: true }));
+      setJournals((prev) => [closingEntry, ...prev.filter((j) => j.id !== closingEntry.id)]);
+      appendAuditLog(
+        `بستن حساب‌های موقت پایان سال مالی ${settings.fiscalYear}`,
+        closingEntry.id,
+        'fiscal'
+      );
+    });
+  }, [activeRoleMeta.canCloseFiscalYear, appendAuditLog, settings.fiscalClosed, settings.fiscalYear, triggerLoad]);
+
+  const handleResetDemoData = useCallback(() => {
+    clearPersistedState();
+    triggerLoad(() => {
+      setIsDark(false);
+      setCurrentRole('accountant');
+      setJournals(INITIAL_JOURNALS);
+      setInvoices(INITIAL_INVOICES);
+      setChecks(INITIAL_CHECKS);
+      setBatches(INITIAL_FIFO_BATCHES);
+      setNotifications(INITIAL_NOTIFICATIONS);
+      setSettings(INITIAL_SETTINGS);
+      setDepreciationPosted(false);
+      setAuditLogs(INITIAL_AUDIT_LOGS);
+      setHighlightedId(undefined);
+    });
+  }, [triggerLoad]);
 
   const handleNotificationClick = useCallback(
     (notif: NotificationItem) => {
@@ -240,6 +500,28 @@ export default function App() {
   const handleMarkAllRead = useCallback(() => {
     setNotifications((prev) => prev.map((item) => ({ ...item, read: true })));
   }, []);
+
+  const handlePrintTrialReport = useCallback(
+    (tab: 'trial' | 'pnl' | 'bs') => {
+      const ds = REPORT_DATASETS[tab];
+      const titleMap = {
+        trial: 'تراز آزمایشی شش‌ستونی کل حساب‌ها',
+        pnl: 'صورت سود و زیان عملیاتی دوره',
+        bs: 'ترازنامه وضعیت مالی',
+      };
+      setPrintDoc({
+        kind: 'trial',
+        reportTitle: titleMap[tab],
+        fiscalYear: settings.fiscalYear,
+        rows: ds.rows,
+        totalLabel: ds.totalLabel,
+        totalDr: ds.totalDr,
+        totalCr: ds.totalCr,
+        badge: ds.badge,
+      });
+    },
+    [settings.fiscalYear]
+  );
 
   return (
     <div className="bg-surface text-on-surface font-body antialiased min-h-screen">
@@ -256,28 +538,36 @@ export default function App() {
           onMarkAllRead={handleMarkAllRead}
           onOpenSearch={() => setSearchOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenAuditLog={() => setAuditLogOpen(true)}
           fiscalYear={settings.fiscalYear}
+          currentRole={currentRole}
+          onChangeRole={handleChangeRole}
         />
 
         <div
-          className={`loading-shimmer mx-gutter-md lg:mx-gutter-lg mb-1 relative z-20 bg-surface-container-low/40 ${
+          className={`loading-shimmer mx-gutter-md lg:mx-gutter-lg mb-1 relative z-20 bg-surface-container-low/40 no-print ${
             isLoading ? 'is-active' : ''
           }`}
           aria-hidden="true"
         />
 
         <main
-          className={`data-stage relative z-10 flex-1 flex flex-col px-gutter-md lg:px-gutter-lg pb-gutter-xl lg:pb-gutter-lg ${
+          className={`data-stage relative z-10 flex-1 flex flex-col px-gutter-md lg:px-gutter-lg pb-24 lg:pb-gutter-lg no-print ${
             isLoading ? 'is-loading' : ''
           }`}
         >
-
           {activeModule === 'overview' && (
             <OverviewWorkspace
               journals={journals}
-              invoiceCount={invoices.length}
+              invoices={invoices}
+              batches={batches}
+              currentRole={currentRole}
+              fiscalClosed={Boolean(settings.fiscalClosed)}
               onNavigate={(mod) => handleNavigate(mod)}
+              onNavigateZone={handleNavigateZone}
               onOpenNewJournal={() => setNewJournalOpen(true)}
+              onOpenBankReconcile={() => setBankReconcileOpen(true)}
+              onInspectAccount={(acct) => setInspectAccount(acct)}
               triggerLoad={triggerLoad}
             />
           )}
@@ -288,6 +578,11 @@ export default function App() {
               journals={journals}
               onOpenNewJournal={() => setNewJournalOpen(true)}
               onFinalizeJournal={handleFinalizeJournal}
+              onInspectAccount={(acct) => setInspectAccount(acct)}
+              onPrintJournal={(entry) =>
+                setPrintDoc({ kind: 'journal', entry, fiscalYear: settings.fiscalYear })
+              }
+              canApproveJournals={activeRoleMeta.canApproveJournals}
               triggerLoad={triggerLoad}
               highlightedId={highlightedId}
             />
@@ -300,6 +595,16 @@ export default function App() {
               onSettleInvoice={handleSettleInvoice}
               onAddInvoice={handleAddInvoice}
               onToggleCheck={handleToggleCheck}
+              onOpenBankReconcile={() => setBankReconcileOpen(true)}
+              onPrintInvoice={(invoice) =>
+                setPrintDoc({
+                  kind: 'invoice',
+                  invoice,
+                  fiscalYear: settings.fiscalYear,
+                  vatRate: settings.vatRate,
+                })
+              }
+              canReconcileBank={activeRoleMeta.canReconcileBank}
               triggerLoad={triggerLoad}
             />
           )}
@@ -311,6 +616,7 @@ export default function App() {
               onAddBatch={handleAddBatch}
               triggerLoad={triggerLoad}
               highlightedId={highlightedId}
+              initialCategory={inventoryCategory}
             />
           )}
 
@@ -321,10 +627,23 @@ export default function App() {
               onPostDepreciation={handlePostDepreciation}
               triggerLoad={triggerLoad}
               highlightedId={highlightedId}
+              initialAssetFilter={assetFilter}
             />
           )}
 
-          {activeModule === 'reports' && <ReportsWorkspace triggerLoad={triggerLoad} />}
+          {activeModule === 'reports' && (
+            <ReportsWorkspace
+              journals={journals}
+              invoices={invoices}
+              fiscalYear={settings.fiscalYear}
+              fiscalClosed={Boolean(settings.fiscalClosed)}
+              canCloseFiscalYear={activeRoleMeta.canCloseFiscalYear}
+              onCloseFiscalYear={handleCloseFiscalYear}
+              onInspectAccount={(acct) => setInspectAccount(acct)}
+              onPrintTrialReport={handlePrintTrialReport}
+              triggerLoad={triggerLoad}
+            />
+          )}
         </main>
       </div>
 
@@ -334,16 +653,34 @@ export default function App() {
         accounts={INITIAL_ACCOUNTS}
         journals={journals}
         invoices={invoices}
+        checks={checks}
         assets={assets}
         batches={batches}
         onNavigate={handleNavigate}
+        onInspectAccount={(acct) => setInspectAccount(acct)}
+        onRunAction={(act) => {
+          if (act === 'new_journal') setNewJournalOpen(true);
+          else if (act === 'bank_reconcile') setBankReconcileOpen(true);
+          else if (act === 'toggle_theme') setIsDark((d) => !d);
+          else if (act === 'audit_log') setAuditLogOpen(true);
+          else if (act === 'shortcuts') setShortcutsOpen(true);
+        }}
       />
+
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         settings={settings}
-        onSave={(next) => triggerLoad(() => setSettings(next))}
+        onSave={(next) =>
+          triggerLoad(() => {
+            setSettings(next);
+            appendAuditLog('به‌روزرسانی تنظیمات قانونی ERP', `VAT-${next.vatRate}%`, 'fiscal');
+          })
+        }
+        onResetDemoData={handleResetDemoData}
+        activeRoleLabel={activeRoleMeta.label}
       />
 
       <NewJournalModal
@@ -351,6 +688,28 @@ export default function App() {
         onClose={() => setNewJournalOpen(false)}
         onSave={handleAddJournal}
         nextSequenceNumber={929 + Math.max(0, journals.length - 4)}
+      />
+
+      <AccountDrawer
+        account={inspectAccount}
+        journals={journals}
+        onClose={() => setInspectAccount(null)}
+        onJumpToJournal={(mod, jvId) => handleNavigate(mod, jvId)}
+      />
+
+      <PrintDocumentModal doc={printDoc} onClose={() => setPrintDoc(null)} />
+
+      <BankReconcileModal
+        open={bankReconcileOpen}
+        onClose={() => setBankReconcileOpen(false)}
+        invoices={invoices}
+        onApplyMatches={handleBatchReconcile}
+      />
+
+      <AuditLogModal
+        open={auditLogOpen}
+        onClose={() => setAuditLogOpen(false)}
+        logs={auditLogs}
       />
     </div>
   );

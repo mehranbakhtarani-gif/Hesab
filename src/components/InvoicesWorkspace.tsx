@@ -8,6 +8,9 @@ interface InvoicesWorkspaceProps {
   onSettleInvoice: (id: string) => void;
   onAddInvoice: (inv: Omit<InvoiceItem, 'id'>) => void;
   onToggleCheck: (id: string) => void;
+  onOpenBankReconcile: () => void;
+  onPrintInvoice: (inv: InvoiceItem) => void;
+  canReconcileBank: boolean;
   triggerLoad: (cb?: () => void) => void;
 }
 
@@ -17,9 +20,13 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   onSettleInvoice,
   onAddInvoice,
   onToggleCheck,
+  onOpenBankReconcile,
+  onPrintInvoice,
+  canReconcileBank,
   triggerLoad,
 }) => {
   const [filter, setFilter] = useState<'all' | 'ar' | 'ap'>('all');
+  const [checkViewMode, setCheckViewMode] = useState<'list' | 'calendar'>('list');
   const [selectedInvoice, setSelectedInvoice] = useState<InvoiceItem | null>(null);
   const [newModalOpen, setNewModalOpen] = useState(false);
   const [counterparty, setCounterparty] = useState('');
@@ -196,6 +203,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 </button>
               ))}
             </div>
+            <span className="font-label text-label-sm text-on-surface-variant truncate">{activeAging}</span>
           </article>
         </section>
 
@@ -234,6 +242,18 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                       </button>
                     );
                   })}
+                  <button
+                    type="button"
+                    disabled={!canReconcileBank}
+                    onClick={onOpenBankReconcile}
+                    title={canReconcileBank ? 'تطبیق خودکار صورتحساب بانکی' : 'نیازمند دسترسی حسابدار یا مدیر مالی'}
+                    className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-full bg-surface-container-low border border-outline-variant text-on-surface hover:bg-surface-container cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <span className="material-symbols-outlined text-title-sm text-positive-text" aria-hidden="true">
+                      account_balance
+                    </span>
+                    <span className="font-label text-label-sm">تطبیق بانکی (CSV)</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setNewModalOpen(true)}
@@ -367,48 +387,111 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           {/* Check & Due Schedule Sidebar (4 cols desktop) */}
           <section className="hidden lg:flex lg:col-span-4 flex-col gap-gutter-md">
             <article className="flex-1 bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md glass-bento">
-              <header className="flex items-center justify-between">
-                <h2 className="font-title text-title-md text-on-surface">سررسید چک‌ها و تعهدات</h2>
-                <span className="material-symbols-outlined text-title-md text-primary" aria-hidden="true">
-                  event_upcoming
-                </span>
-              </header>
-
-              <div className="flex flex-col gap-gutter-sm">
-                {checks.map((chk) => (
+              <header className="flex items-center justify-between gap-2">
+                <h2 className="font-title text-title-md text-on-surface">سررسید چک‌ها و صیاد</h2>
+                <div className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-surface-container-low border border-outline-variant">
                   <button
-                    key={chk.id}
                     type="button"
-                    onClick={() => onToggleCheck(chk.id)}
-                    className={`rounded-md bg-surface-container-lowest/85 border border-outline-variant p-gutter-md flex items-center justify-between glass-bento-inner text-right cursor-pointer hover:border-primary/40 transition-colors ${
-                      chk.settled ? 'opacity-65' : ''
+                    onClick={() => setCheckViewMode('list')}
+                    className={`px-2 py-0.5 rounded-full font-label text-label-sm cursor-pointer transition-colors ${
+                      checkViewMode === 'list' ? 'bg-primary text-on-primary' : 'text-on-surface-variant'
                     }`}
                   >
-                    <div className="flex flex-col">
-                      <span className="font-title text-title-sm text-on-surface">
-                        {chk.title} {chk.settled ? '· پاس شد' : ''}
-                      </span>
-                      <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
-                        {chk.ref}
-                      </span>
-                    </div>
-                    <span
-                      className={`font-title text-title-sm tabular-nums ${
-                        chk.settled
-                          ? 'text-positive-text line-through'
-                          : chk.tone === 'primary'
-                          ? 'text-primary'
-                          : chk.tone === 'success'
-                          ? 'text-positive-text'
-                          : 'text-on-surface'
-                      }`}
-                      dir="ltr"
-                    >
-                      {chk.amountLabel}
-                    </span>
+                    لیست
                   </button>
-                ))}
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => setCheckViewMode('calendar')}
+                    className={`px-2 py-0.5 rounded-full font-label text-label-sm cursor-pointer transition-colors ${
+                      checkViewMode === 'calendar' ? 'bg-primary text-on-primary' : 'text-on-surface-variant'
+                    }`}
+                  >
+                    تقویم صیاد
+                  </button>
+                </div>
+              </header>
+
+              {checkViewMode === 'list' ? (
+                <div className="flex flex-col gap-gutter-sm">
+                  {checks.map((chk) => (
+                    <button
+                      key={chk.id}
+                      type="button"
+                      onClick={() => onToggleCheck(chk.id)}
+                      className={`rounded-md bg-surface-container-lowest/85 border border-outline-variant p-gutter-md flex items-center justify-between glass-bento-inner text-right cursor-pointer hover:border-primary/40 transition-colors ${
+                        chk.settled ? 'opacity-65' : ''
+                      }`}
+                    >
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-title text-title-sm text-on-surface">
+                          {chk.title} {chk.settled ? '· پاس شد' : ''}
+                        </span>
+                        <span className="font-mono text-mono-sm text-on-surface-variant" dir="ltr">
+                          {chk.ref}
+                        </span>
+                      </div>
+                      <span
+                        className={`font-title text-title-sm tabular-nums ${
+                          chk.settled
+                            ? 'text-positive-text line-through'
+                            : chk.tone === 'primary'
+                            ? 'text-primary'
+                            : chk.tone === 'success'
+                            ? 'text-positive-text'
+                            : 'text-on-surface'
+                        }`}
+                        dir="ltr"
+                      >
+                        {chk.amountLabel}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-gutter-sm">
+                  {checks.map((chk) => (
+                    <div
+                      key={`${chk.id}-cal`}
+                      className="rounded-md bg-surface-container-lowest/85 border border-outline-variant p-gutter-sm flex flex-col gap-1.5 glass-bento-inner"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-container text-on-surface font-mono text-mono-sm">
+                          <span className="material-symbols-outlined text-label-md text-primary" aria-hidden="true">
+                            calendar_month
+                          </span>
+                          {chk.dueDateJalali ?? '۱۴۰۴/۱۰/۰۵'}
+                        </span>
+                        <span
+                          className={`inline-flex px-1.5 py-0.5 rounded-sm font-label text-label-sm ${
+                            chk.settled
+                              ? 'bg-success-container text-on-success-container'
+                              : chk.sayadStatus === 'registered'
+                              ? 'bg-tertiary-container text-on-tertiary-container'
+                              : 'bg-warning-container text-on-warning-container'
+                          }`}
+                        >
+                          {chk.settled
+                            ? 'پاس شده'
+                            : chk.sayadStatus === 'registered'
+                            ? 'ثبت‌شده در صیاد'
+                            : 'در انتظار تایید صیاد'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="font-title text-title-sm text-on-surface">{chk.title}</span>
+                        <button
+                          type="button"
+                          onClick={() => onToggleCheck(chk.id)}
+                          className="font-title text-title-sm text-primary tabular-nums cursor-pointer hover:underline"
+                          dir="ltr"
+                        >
+                          {chk.amountLabel}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </article>
           </section>
         </div>
@@ -453,7 +536,22 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 {formatRial(selectedInvoice.amount)} ریال
               </span>
             </div>
-            <div className="flex items-center justify-end gap-gutter-xs pt-gutter-xs">
+            <div className="flex items-center justify-between gap-gutter-xs pt-gutter-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  const inv = selectedInvoice;
+                  setSelectedInvoice(null);
+                  onPrintInvoice(inv);
+                }}
+                className="inline-flex items-center gap-1 px-gutter-md py-1.5 rounded-md bg-surface-container-low border border-outline-variant text-on-surface cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
+                  print
+                </span>
+                <span className="font-label text-label-sm">چاپ فاکتور رسمی</span>
+              </button>
+
               {selectedInvoice.status !== 'settled' ? (
                 <button
                   type="button"

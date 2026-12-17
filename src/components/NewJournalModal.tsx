@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { formatMillionsLtr, formatRial, parseNumericInput, toPersianDigits } from '../data/accountingData';
-import { JournalEntry } from '../types';
+import {
+  COST_CENTERS,
+  formatMillionsLtr,
+  formatRial,
+  parseNumericInput,
+  toPersianDigits,
+} from '../data/accountingData';
+import { CostCenter, JournalEntry } from '../types';
 
 interface NewJournalModalProps {
   open: boolean;
@@ -33,6 +39,7 @@ export const NewJournalModal: React.FC<NewJournalModalProps> = ({
   const [amountInput, setAmountInput] = useState('۲۵,۰۰۰,۰۰۰');
   const [debitAcct, setDebitAcct] = useState(DEBIT_ACCOUNTS[0].code);
   const [creditAcct, setCreditAcct] = useState(CREDIT_ACCOUNTS[0].code);
+  const [costCenter, setCostCenter] = useState<CostCenter>('central_warehouse');
   const [status, setStatus] = useState<'posted' | 'draft'>('posted');
   const [error, setError] = useState('');
 
@@ -42,6 +49,7 @@ export const NewJournalModal: React.FC<NewJournalModalProps> = ({
       setAmountInput('۲۵,۰۰۰,۰۰۰');
       setDebitAcct(DEBIT_ACCOUNTS[0].code);
       setCreditAcct(CREDIT_ACCOUNTS[0].code);
+      setCostCenter('central_warehouse');
       setStatus('posted');
       setError('');
     }
@@ -76,9 +84,22 @@ export const NewJournalModal: React.FC<NewJournalModalProps> = ({
       debit: parsedAmount,
       credit: parsedAmount,
       status,
+      costCenter,
       lines: [
-        { accountCode: drMeta.code, accountTitle: drMeta.title, amount: `+${mLabel}`, side: 'BD' },
-        { accountCode: crMeta.code, accountTitle: crMeta.title, amount: `-${mLabel}`, side: 'BS' },
+        {
+          accountCode: drMeta.code,
+          accountTitle: drMeta.title,
+          amount: `+${mLabel}`,
+          side: 'BD',
+          costCenter,
+        },
+        {
+          accountCode: crMeta.code,
+          accountTitle: crMeta.title,
+          amount: `-${mLabel}`,
+          side: 'BS',
+          costCenter,
+        },
       ],
     });
     onClose();
@@ -89,7 +110,7 @@ export const NewJournalModal: React.FC<NewJournalModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="ثبت سند روزنامه جدید"
-      className="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-on-surface/35 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-on-surface/35 backdrop-blur-sm no-print"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -182,17 +203,32 @@ export const NewJournalModal: React.FC<NewJournalModalProps> = ({
             </label>
 
             <label className="flex flex-col gap-1">
-              <span className="font-label text-label-sm text-on-surface-variant">نوع ثبت در دفتر</span>
+              <span className="font-label text-label-sm text-on-surface-variant">مرکز هزینه</span>
               <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as 'posted' | 'draft')}
+                value={costCenter}
+                onChange={(e) => setCostCenter(e.target.value as CostCenter)}
                 className="px-gutter-sm py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
               >
-                <option value="posted">ثبت قطعی</option>
-                <option value="draft">پیش‌نویس</option>
+                {COST_CENTERS.map((cc) => (
+                  <option key={cc.id} value={cc.id}>
+                    {cc.label}
+                  </option>
+                ))}
               </select>
             </label>
           </div>
+
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-sm text-on-surface-variant">نوع ثبت در دفتر</span>
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as 'posted' | 'draft')}
+              className="px-gutter-sm py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
+            >
+              <option value="posted">ثبت قطعی</option>
+              <option value="draft">پیش‌نویس</option>
+            </select>
+          </label>
 
           <div className="rounded-md bg-surface-container-low border border-outline-variant px-gutter-sm py-2 flex items-center justify-between">
             <span className="font-label text-label-sm text-on-surface-variant">وضعیت تراز آرتیکل‌ها:</span>

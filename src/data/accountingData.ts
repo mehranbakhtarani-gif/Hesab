@@ -1,13 +1,24 @@
 import {
+  AgingBucket,
+  AuditLogEntry,
+  BankTransaction,
   ChartAccount,
   CheckScheduleItem,
+  CostCenter,
+  CostCenterMeta,
   FifoBatch,
   FiscalSettings,
   FixedAsset,
   InvoiceItem,
   JournalEntry,
+  JournalLine,
   ModuleId,
+  MonthlyAnalyticsPoint,
   NotificationItem,
+  ReconcileMatch,
+  RoleInsightData,
+  UserRoleId,
+  UserRoleMeta,
 } from '../types';
 
 export const STITCH_IMAGES = {
@@ -24,10 +35,14 @@ export function toPersianDigits(input: string | number): string {
   return String(input).replace(/\d/g, (d) => PERSIAN_DIGITS[Number(d)] ?? d);
 }
 
-export function parseNumericInput(value: string): number {
-  const normalized = value
+export function toAsciiDigits(input: string): string {
+  return input
     .replace(/[۰-۹]/g, (d) => String(PERSIAN_DIGITS.indexOf(d)))
-    .replace(/[,،\s]/g, '');
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+}
+
+export function parseNumericInput(value: string): number {
+  const normalized = toAsciiDigits(value).replace(/[,،\s]/g, '');
   const parsed = Number(normalized);
   return Number.isFinite(parsed) ? parsed : 0;
 }
@@ -49,6 +64,71 @@ export const NAV_ITEMS: { id: ModuleId; label: string }[] = [
   { id: 'assets', label: 'خزانه‌داری' },
   { id: 'reports', label: 'گزارش‌ها' },
 ];
+
+export const USER_ROLES: Record<UserRoleId, UserRoleMeta> = {
+  accountant: {
+    id: 'accountant',
+    label: 'حسابدار ارشد',
+    title: 'ثبت اسناد، تطبیق بانکی و گزارش‌گیری',
+    canApproveJournals: true,
+    canCloseFiscalYear: false,
+    canManageInventory: true,
+    canReconcileBank: true,
+  },
+  manager: {
+    id: 'manager',
+    label: 'مدیر مالی',
+    title: 'دسترسی کامل تایید اسناد و بستن سال مالی',
+    canApproveJournals: true,
+    canCloseFiscalYear: true,
+    canManageInventory: true,
+    canReconcileBank: true,
+  },
+  warehouse: {
+    id: 'warehouse',
+    label: 'انباردار',
+    title: 'مدیریت لایه‌های FIFO و حواله خروج (بدون تایید سند)',
+    canApproveJournals: false,
+    canCloseFiscalYear: false,
+    canManageInventory: true,
+    canReconcileBank: false,
+  },
+};
+
+export const COST_CENTERS: CostCenterMeta[] = [
+  {
+    id: 'central_warehouse',
+    label: 'انبار مرکزی',
+    code: 'CC-101',
+    revenueBase: 412_000_000,
+    expenseBase: 238_000_000,
+  },
+  {
+    id: 'fleet',
+    label: 'ناوگان حمل',
+    code: 'CC-102',
+    revenueBase: 228_000_000,
+    expenseBase: 146_500_000,
+  },
+  {
+    id: 'customs',
+    label: 'بخش گمرک',
+    code: 'CC-103',
+    revenueBase: 196_000_000,
+    expenseBase: 118_000_000,
+  },
+  {
+    id: 'hq',
+    label: 'دفتر مرکزی',
+    code: 'CC-104',
+    revenueBase: 106_000_000,
+    expenseBase: 84_000_000,
+  },
+];
+
+export function getCostCenterLabel(costCenter?: CostCenter): string {
+  return COST_CENTERS.find((c) => c.id === costCenter)?.label ?? 'دفتر مرکزی';
+}
 
 export const INITIAL_ACCOUNTS: ChartAccount[] = [
   {
@@ -106,10 +186,11 @@ export const INITIAL_JOURNALS: JournalEntry[] = [
     debit: 148500000,
     credit: 148500000,
     status: 'posted',
+    costCenter: 'central_warehouse',
     lines: [
-      { accountCode: '۱۰۴۰۱', accountTitle: 'حساب‌های دریافتنی', amount: '+148.5M', side: 'BD' },
-      { accountCode: '۶۰۱۰۱', accountTitle: 'فروش محصولات', amount: '-135.0M', side: 'BS' },
-      { accountCode: '۳۰۴۰۱', accountTitle: 'مالیات ارزش افزوده', amount: '-13.5M', side: 'BS' },
+      { accountCode: '۱۰۴۰۱', accountTitle: 'حساب‌های دریافتنی', amount: '+148.5M', side: 'BD', costCenter: 'central_warehouse' },
+      { accountCode: '۶۰۱۰۱', accountTitle: 'فروش محصولات', amount: '-135.0M', side: 'BS', costCenter: 'central_warehouse' },
+      { accountCode: '۳۰۴۰۱', accountTitle: 'مالیات ارزش افزوده', amount: '-13.5M', side: 'BS', costCenter: 'hq' },
     ],
   },
   {
@@ -119,9 +200,10 @@ export const INITIAL_JOURNALS: JournalEntry[] = [
     debit: 62400000,
     credit: 62400000,
     status: 'posted',
+    costCenter: 'hq',
     lines: [
-      { accountCode: '۱۰۲۰۱', accountTitle: 'بانک ملت جاری مرکزی', amount: '+62.4M', side: 'BD' },
-      { accountCode: '۱۰۴۰۱', accountTitle: 'حساب‌های دریافتنی تجاری', amount: '-62.4M', side: 'BS' },
+      { accountCode: '۱۰۲۰۱', accountTitle: 'بانک ملت جاری مرکزی', amount: '+62.4M', side: 'BD', costCenter: 'hq' },
+      { accountCode: '۱۰۴۰۱', accountTitle: 'حساب‌های دریافتنی تجاری', amount: '-62.4M', side: 'BS', costCenter: 'hq' },
     ],
   },
   {
@@ -131,9 +213,10 @@ export const INITIAL_JOURNALS: JournalEntry[] = [
     debit: 18900000,
     credit: 18900000,
     status: 'draft',
+    costCenter: 'fleet',
     lines: [
-      { accountCode: '۸۰۲۰۱', accountTitle: 'هزینه استهلاک تجهیزات', amount: '+18.9M', side: 'BD' },
-      { accountCode: '۱۵۹۰۰', accountTitle: 'استهلاک انباشته', amount: '-18.9M', side: 'BS' },
+      { accountCode: '۸۰۲۰۱', accountTitle: 'هزینه استهلاک تجهیزات', amount: '+18.9M', side: 'BD', costCenter: 'fleet' },
+      { accountCode: '۱۵۹۰۰', accountTitle: 'استهلاک انباشته', amount: '-18.9M', side: 'BS', costCenter: 'fleet' },
     ],
   },
   {
@@ -143,9 +226,10 @@ export const INITIAL_JOURNALS: JournalEntry[] = [
     debit: 85000000,
     credit: 85000000,
     status: 'posted',
+    costCenter: 'customs',
     lines: [
-      { accountCode: '۳۰۱۰۱', accountTitle: 'بستانکاران تجاری', amount: '+85.0M', side: 'BD' },
-      { accountCode: '۳۰۲۰۱', accountTitle: 'اسناد پرداختنی صیادی', amount: '-85.0M', side: 'BS' },
+      { accountCode: '۳۰۱۰۱', accountTitle: 'بستانکاران تجاری', amount: '+85.0M', side: 'BD', costCenter: 'customs' },
+      { accountCode: '۳۰۲۰۱', accountTitle: 'اسناد پرداختنی صیادی', amount: '-85.0M', side: 'BS', costCenter: 'customs' },
     ],
   },
 ];
@@ -201,6 +285,8 @@ export const INITIAL_CHECKS: CheckScheduleItem[] = [
     amountLabel: '85.0M',
     tone: 'primary',
     settled: false,
+    sayadStatus: 'registered',
+    dueDateJalali: '۱۴۰۴/۰۹/۳۰',
   },
   {
     id: 'chk-2',
@@ -209,6 +295,8 @@ export const INITIAL_CHECKS: CheckScheduleItem[] = [
     amountLabel: '+148.5M',
     tone: 'success',
     settled: false,
+    sayadStatus: 'pending_confirm',
+    dueDateJalali: '۱۴۰۴/۱۰/۰۵',
   },
   {
     id: 'chk-3',
@@ -217,6 +305,8 @@ export const INITIAL_CHECKS: CheckScheduleItem[] = [
     amountLabel: '32.0M',
     tone: 'neutral',
     settled: false,
+    sayadStatus: 'registered',
+    dueDateJalali: '۱۴۰۴/۱۰/۱۰',
   },
 ];
 
@@ -330,7 +420,224 @@ export const INITIAL_SETTINGS: FiscalSettings = {
   vatRate: 10,
   costingMethod: 'FIFO',
   currencyUnit: 'IRR',
+  fiscalClosed: false,
 };
+
+export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
+  {
+    id: 'aud-1',
+    timestamp: '۱۴۰۴/۰۹/۲۸ · ۱۴:۲۰',
+    actorRole: 'accountant',
+    actorLabel: 'حسابدار ارشد',
+    action: 'صدور سند فروش مودیان #۴۴۱۲',
+    entityId: 'JV-1404-0928',
+    category: 'journal',
+  },
+  {
+    id: 'aud-2',
+    timestamp: '۱۴۰۴/۰۹/۲۷ · ۱۱:۰۵',
+    actorRole: 'manager',
+    actorLabel: 'مدیر مالی',
+    action: 'تایید تطبیق واریز بانک ملت',
+    entityId: 'JV-1404-0927',
+    category: 'invoice',
+  },
+  {
+    id: 'aud-3',
+    timestamp: '۱۴۰۴/۰۹/۲۵ · ۰۹:۴۵',
+    actorRole: 'warehouse',
+    actorLabel: 'انباردار',
+    action: 'ثبت رسید لایه جدید گرانول پلی‌اتیلن',
+    entityId: 'SKU-RM-104',
+    category: 'inventory',
+  },
+];
+
+export const SAMPLE_BANK_CSV = `تاریخ,شرح تراکنش,شماره پیگیری,مبلغ (ریال),نوع
+1404/09/28,واریز ساتنا شرکت پخش پارس نوین بابت INV-4412,REF-99104,148500000,CR
+1404/09/29,پرداخت پایا مجتمع صنعتی کاوه BILL-8821,REF-99108,85000000,DR
+1404/09/29,واریز علی‌الحساب گروه بازرگانی سپهر,REF-99112,210000000,CR
+1404/09/29,کارمزد خدمات انتقال وجه بانکی,REF-99115,450000,DR`;
+
+export function parseBankStatementCsv(csvText: string): BankTransaction[] {
+  const rawLines = csvText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const transactions: BankTransaction[] = [];
+
+  for (let i = 0; i < rawLines.length; i += 1) {
+    const row = rawLines[i];
+    const parts = row.split(',').map((p) => p.trim().replace(/^"|"$/g, ''));
+    if (parts.length < 4) continue;
+
+    // Skip header row if detected
+    const maybeAmount = parseNumericInput(parts[3]);
+    if (i === 0 && maybeAmount <= 0) continue;
+    if (maybeAmount <= 0) continue;
+
+    const dirRaw = toAsciiDigits(parts[4] ?? 'CR').toUpperCase();
+    const direction: 'CR' | 'DR' =
+      dirRaw.includes('DR') || dirRaw.includes('برداشت') || dirRaw.includes('بدهکار') ? 'DR' : 'CR';
+
+    transactions.push({
+      id: `bnk-${i + 1}`,
+      date: toPersianDigits(parts[0] || '۱۴۰۴/۰۹/۲۹'),
+      description: parts[1] || 'تراکنش بانکی',
+      reference: parts[2] || `REF-${1000 + i}`,
+      amount: maybeAmount,
+      direction,
+    });
+  }
+
+  return transactions;
+}
+
+export function matchBankTransactions(
+  transactions: BankTransaction[],
+  invoices: InvoiceItem[]
+): ReconcileMatch[] {
+  const usedInvoiceIds = new Set<string>();
+
+  return transactions.map((tx) => {
+    const expectedType: 'ar' | 'ap' = tx.direction === 'CR' ? 'ar' : 'ap';
+    const candidates = invoices.filter(
+      (inv) =>
+        inv.status !== 'settled' &&
+        !usedInvoiceIds.has(inv.id) &&
+        inv.type === expectedType
+    );
+
+    const exactMatch = candidates.find(
+      (inv) =>
+        (tx.description.toUpperCase().includes(inv.docNumber.toUpperCase()) ||
+          tx.description.includes(inv.counterparty)) &&
+        Math.abs(inv.amount - tx.amount) <= 1000
+    );
+
+    if (exactMatch) {
+      usedInvoiceIds.add(exactMatch.id);
+      return { transaction: tx, matchedInvoice: exactMatch, confidence: 'exact' };
+    }
+
+    const amountMatch = candidates.find((inv) => Math.abs(inv.amount - tx.amount) <= 1000);
+    if (amountMatch) {
+      usedInvoiceIds.add(amountMatch.id);
+      return { transaction: tx, matchedInvoice: amountMatch, confidence: 'amount' };
+    }
+
+    return { transaction: tx, matchedInvoice: null, confidence: 'unmatched' };
+  });
+}
+
+export function buildClosingJournalEntry(
+  fiscalYear: string,
+  revenueTotal = 942_000_000,
+  expenseTotal = 586_500_000
+): JournalEntry {
+  const netProfit = Math.max(0, revenueTotal - expenseTotal);
+  const totalBalance = Math.max(revenueTotal, expenseTotal + netProfit);
+  const yearAscii = toAsciiDigits(fiscalYear).replace(/\D/g, '') || '1404';
+
+  return {
+    id: `JV-${yearAscii}-CLOSE`,
+    date: `${toPersianDigits(yearAscii)}/۱۲/۲۹`,
+    description: `سند بستن حساب‌های موقت و انتقال سود دوره به انباشته (${toPersianDigits(yearAscii)})`,
+    debit: totalBalance,
+    credit: totalBalance,
+    status: 'posted',
+    costCenter: 'hq',
+    lines: [
+      {
+        accountCode: '۶۰۱۰۱',
+        accountTitle: 'بستن حساب فروش و درآمدها',
+        amount: `+${formatMillionsLtr(revenueTotal)}`,
+        side: 'BD',
+        costCenter: 'hq',
+      },
+      {
+        accountCode: '۷۰۱۰۱',
+        accountTitle: 'بستن بهای تمام‌شده و هزینه‌ها',
+        amount: `-${formatMillionsLtr(expenseTotal)}`,
+        side: 'BS',
+        costCenter: 'hq',
+      },
+      {
+        accountCode: '۵۰۲۰۱',
+        accountTitle: 'خلاصه سود و زیان / سود انباشته',
+        amount: `-${formatMillionsLtr(netProfit)}`,
+        side: 'BS',
+        costCenter: 'hq',
+      },
+    ],
+  };
+}
+
+export function filterAccountActivity(
+  journals: JournalEntry[],
+  accountCodeOrPrefix: string
+): { journal: JournalEntry; line: JournalLine }[] {
+  const digitsOnly = toAsciiDigits(accountCodeOrPrefix).replace(/\D/g, '');
+  if (!digitsOnly) return [];
+
+  // Match either exact 5-digit code OR 3-digit GL family prefix (e.g. GL-10100 -> 101 / 102 cash)
+  const prefix3 = digitsOnly.slice(0, 3);
+  const matches: { journal: JournalEntry; line: JournalLine }[] = [];
+
+  for (const journal of journals) {
+    for (const line of journal.lines) {
+      const lineDigits = toAsciiDigits(line.accountCode).replace(/\D/g, '');
+      const isCashFamily =
+        prefix3 === '101' && (lineDigits.startsWith('101') || lineDigits.startsWith('102'));
+      const isExpenseFamily =
+        prefix3 === '701' && (lineDigits.startsWith('701') || lineDigits.startsWith('80'));
+      const isLiabilityFamily =
+        prefix3 === '301' && (lineDigits.startsWith('301') || lineDigits.startsWith('302') || lineDigits.startsWith('304'));
+
+      if (
+        lineDigits === digitsOnly ||
+        lineDigits.startsWith(prefix3) ||
+        isCashFamily ||
+        isExpenseFamily ||
+        isLiabilityFamily
+      ) {
+        matches.push({ journal, line });
+      }
+    }
+  }
+
+  return matches;
+}
+
+export function computeCostCenterSummary(
+  journals: JournalEntry[]
+): {
+  id: CostCenter;
+  label: string;
+  code: string;
+  revenue: number;
+  expense: number;
+  marginPct: number;
+  journalCount: number;
+}[] {
+  return COST_CENTERS.map((cc) => {
+    const matching = journals.filter((j) => j.costCenter === cc.id);
+    const extraVolume = matching.slice(1).reduce((s, j) => s + j.debit * 0.25, 0);
+    const revenue = Math.round(cc.revenueBase + extraVolume);
+    const expense = cc.expenseBase;
+    const marginPct = revenue > 0 ? Math.round(((revenue - expense) / revenue) * 1000) / 10 : 0;
+    return {
+      id: cc.id,
+      label: cc.label,
+      code: cc.code,
+      revenue,
+      expense,
+      marginPct,
+      journalCount: matching.length,
+    };
+  });
+}
 
 export const CASHFLOW_SPARKLINES = [
   {
@@ -511,3 +818,196 @@ export const REPORTS_6MONTH_ANALYTICS = [
   { month: 'آبان', revH: 'h-24', expH: 'h-16', info: 'آبان: درآمد ۱۶۸M · هزینه ۱۱۱M · سود +۵۷M' },
   { month: 'آذر', revH: 'h-28', expH: 'h-16', info: 'آذر: درآمد ۱۷۸M · هزینه ۱۰۱.۵M · سود +۷۶.۵M' },
 ];
+
+export const REPORTS_12MONTH_ANALYTICS: MonthlyAnalyticsPoint[] = [
+  { month: 'فروردین', short: 'فرو', revenueM: 96, expenseM: 64, netM: 32, revH: 'h-12', expH: 'h-8', info: 'فروردین: درآمد ۹۶M · هزینه ۶۴M · سود +۳۲M' },
+  { month: 'اردیبهشت', short: 'ارد', revenueM: 112, expenseM: 71, netM: 41, revH: 'h-14', expH: 'h-9', info: 'اردیبهشت: درآمد ۱۱۲M · هزینه ۷۱M · سود +۴۱M' },
+  { month: 'خرداد', short: 'خرد', revenueM: 118, expenseM: 76, netM: 42, revH: 'h-15', expH: 'h-10', info: 'خرداد: درآمد ۱۱۸M · هزینه ۷۶M · سود +۴۲M' },
+  { month: 'تیر', short: 'تیر', revenueM: 124, expenseM: 78, netM: 46, revH: 'h-16', expH: 'h-10', info: 'تیر: درآمد ۱۲۴M · هزینه ۷۸M · سود +۴۶M' },
+  { month: 'مرداد', short: 'مرد', revenueM: 148, expenseM: 90, netM: 58, revH: 'h-20', expH: 'h-12', info: 'مرداد: درآمد ۱۴۸M · هزینه ۹۰M · سود +۵۸M' },
+  { month: 'شهریور', short: 'شهر', revenueM: 172, expenseM: 104, netM: 68, revH: 'h-24', expH: 'h-14', info: 'شهریور: درآمد ۱۷۲M · هزینه ۱۰۴M · سود +۶۸M' },
+  { month: 'مهر', short: 'مهر', revenueM: 152, expenseM: 102, netM: 50, revH: 'h-20', expH: 'h-14', info: 'مهر: درآمد ۱۵۲M · هزینه ۱۰۲M · سود +۵۰M' },
+  { month: 'آبان', short: 'آبان', revenueM: 168, expenseM: 111, netM: 57, revH: 'h-24', expH: 'h-16', info: 'آبان: درآمد ۱۶۸M · هزینه ۱۱۱M · سود +۵۷M' },
+  { month: 'آذر', short: 'آذر', revenueM: 178, expenseM: 101.5, netM: 76.5, revH: 'h-28', expH: 'h-16', info: 'آذر: درآمد ۱۷۸M · هزینه ۱۰۱.۵M · سود +۷۶.۵M' },
+  { month: 'دی (پیش‌بینی)', short: 'دی', revenueM: 184, expenseM: 105, netM: 79, revH: 'h-28', expH: 'h-16', info: 'دی (پیش‌بینی): درآمد ۱۸۴M · هزینه ۱۰۵M · سود +۷۹M' },
+  { month: 'بهمن (پیش‌بینی)', short: 'بهم', revenueM: 192, expenseM: 108, netM: 84, revH: 'h-28', expH: 'h-16', info: 'بهمن (پیش‌بینی): درآمد ۱۹۲M · هزینه ۱۰۸M · سود +۸۴M' },
+  { month: 'اسفند (پیش‌بینی)', short: 'اسف', revenueM: 210, expenseM: 118, netM: 92, revH: 'h-32', expH: 'h-20', info: 'اسفند (پیش‌بینی): درآمد ۲۱۰M · هزینه ۱۱۸M · سود +۹۲M' },
+];
+
+export function matchesSearchQuery(text: string, query: string): boolean {
+  const normalizedQuery = toAsciiDigits(query).trim().toLowerCase();
+  if (!normalizedQuery) return true;
+  const normalizedText = toAsciiDigits(text).toLowerCase();
+  return normalizedText.includes(normalizedQuery);
+}
+
+export function computeAgingBreakdown(invoices: InvoiceItem[]): {
+  buckets: AgingBucket[];
+  totalOpenAr: number;
+  overduePct: number;
+} {
+  const settledArReduction = invoices
+    .filter((i) => i.type === 'ar' && i.status === 'settled')
+    .reduce((sum, i) => sum + i.amount, 0);
+  const addedAr = invoices
+    .slice(4)
+    .filter((i) => i.type === 'ar')
+    .reduce((sum, i) => sum + i.amount, 0);
+  const totalOpenAr = Math.max(0, 482_900_000 + addedAr - settledArReduction);
+
+  const weights = [
+    {
+      id: '0-30' as const,
+      label: '۰-۳۰ روز',
+      rangeLabel: 'جاری و در موعد',
+      ratio: 0.64,
+      toneClass: 'text-positive-text',
+      bgClass: 'bg-success',
+      note: 'وصول جاری فاکتورهای مودیان (مانند پخش پارس نوین)',
+    },
+    {
+      id: '31-60' as const,
+      label: '۳۱-۶۰ روز',
+      rangeLabel: 'در جریان پیگیری',
+      ratio: 0.21,
+      toneClass: 'text-tertiary',
+      bgClass: 'bg-tertiary',
+      note: 'مطالبات در انتظار تسویه بانکی یا تایید چک صیادی',
+    },
+    {
+      id: '61-90' as const,
+      label: '۶۱-۹۰ روز',
+      rangeLabel: 'نیازمند یادآوری',
+      ratio: 0.1,
+      toneClass: 'text-warning',
+      bgClass: 'bg-warning',
+      note: 'مطالبات نیازمند ارسال اخطار مالی و تماس وصول',
+    },
+    {
+      id: '90+' as const,
+      label: 'بیش از ۹۰ روز',
+      rangeLabel: 'معوق و مشکوک‌الوصول',
+      ratio: 0.05,
+      toneClass: 'text-primary',
+      bgClass: 'bg-primary',
+      note: 'مطالبات معوق مشمول ذخیره مطالبات مشکوک‌الوصول',
+    },
+  ];
+
+  const buckets: AgingBucket[] = weights.map((w) => ({
+    id: w.id,
+    label: w.label,
+    rangeLabel: w.rangeLabel,
+    amount: Math.round(totalOpenAr * w.ratio),
+    pct: Math.round(w.ratio * 100),
+    toneClass: w.toneClass,
+    bgClass: w.bgClass,
+    note: w.note,
+  }));
+
+  return {
+    buckets,
+    totalOpenAr,
+    overduePct: 15,
+  };
+}
+
+export function computeRoleOverviewInsights(
+  role: UserRoleId,
+  journals: JournalEntry[],
+  invoices: InvoiceItem[],
+  batches: FifoBatch[],
+  fiscalClosed = false
+): RoleInsightData {
+  const draftCount = journals.filter((j) => j.status === 'draft').length;
+  const openInvoicesCount = invoices.filter((i) => i.status !== 'settled').length;
+  const totalFifoValue = batches.reduce((s, b) => s + b.qtyRemaining * b.unitCost, 0);
+  const customsBatches = batches.filter((b) => b.status === 'in_customs').length;
+  const reorderBatches = batches.filter((b) => b.status === 'reorder' || (b.qtyRemaining > 0 && b.qtyRemaining < 100)).length;
+
+  if (role === 'warehouse') {
+    return {
+      roleId: 'warehouse',
+      headline: 'میزکار اولویت انباردار و ترخیص گمرک',
+      subtitle: 'تمرکز بر گردش لایه‌های FIFO، کالاهای در نقطه سفارش و محموله‌های اسکله',
+      focusKpis: [
+        {
+          label: 'ارزش موجودی FIFO',
+          value: formatMillionsLtr(totalFifoValue),
+          toneClass: 'text-positive-text',
+        },
+        {
+          label: 'کالا در نقطه سفارش',
+          value: `${toPersianDigits(reorderBatches)} قلم`,
+          toneClass: 'text-warning',
+        },
+        {
+          label: 'محموله در گمرک',
+          value: `${toPersianDigits(customsBatches)} پارت`,
+          toneClass: 'text-tertiary',
+        },
+      ],
+      primaryCtaLabel: 'مدیریت انبار FIFO',
+      primaryModule: 'inventory',
+      secondaryCtaLabel: 'پیگیری اقلام گمرکی',
+      secondaryAction: 'inventory_customs',
+    };
+  }
+
+  if (role === 'manager') {
+    return {
+      roleId: 'manager',
+      headline: 'میزکار تصمیم‌گیری مدیر مالی',
+      subtitle: 'پایش اسناد منتظر تایید، حاشیه سود خالص و آمادگی بستن حساب‌های سال مالی',
+      focusKpis: [
+        {
+          label: 'سند منتظر تایید',
+          value: `${toPersianDigits(draftCount)} سند`,
+          toneClass: draftCount > 0 ? 'text-primary' : 'text-positive-text',
+        },
+        {
+          label: 'حاشیه سود عملیاتی',
+          value: '۳۷.۷٪',
+          toneClass: 'text-positive-text',
+        },
+        {
+          label: 'بستن سال مالی',
+          value: fiscalClosed ? 'بسته شد' : 'آماده تایید',
+          toneClass: fiscalClosed ? 'text-positive-text' : 'text-tertiary',
+        },
+      ],
+      primaryCtaLabel: 'تایید و گزارش‌های مالی',
+      primaryModule: 'reports',
+      secondaryCtaLabel: 'مشاهده اسناد پیش‌نویس',
+      secondaryAction: 'reports',
+    };
+  }
+
+  return {
+    roleId: 'accountant',
+    headline: 'میزکار عملیات حسابدار ارشد',
+    subtitle: 'ثبت روزانه اسناد متوازن، مغایرت‌گیری بانکی CSV و پایش سامانه مودیان',
+    focusKpis: [
+      {
+        label: 'فاکتورهای باز وصول',
+        value: `${toPersianDigits(openInvoicesCount)} فقره`,
+        toneClass: 'text-primary',
+      },
+      {
+        label: 'اسناد ثبت‌شده فعال',
+        value: `${toPersianDigits(journals.length)} سند`,
+        toneClass: 'text-tertiary',
+      },
+      {
+        label: 'تراز آزمایشی کل',
+        value: 'متوازن',
+        toneClass: 'text-positive-text',
+      },
+    ],
+    primaryCtaLabel: 'دفتر کل و اسناد',
+    primaryModule: 'ledger',
+    secondaryCtaLabel: 'تطبیق بانکی CSV',
+    secondaryAction: 'reconcile',
+  };
+}
+

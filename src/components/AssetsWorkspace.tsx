@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { formatMillionsLtr, formatRial } from '../data/accountingData';
 import { FixedAsset } from '../types';
 
@@ -8,6 +8,7 @@ interface AssetsWorkspaceProps {
   onPostDepreciation: () => void;
   triggerLoad: (cb?: () => void) => void;
   highlightedId?: string;
+  initialAssetFilter?: 'all' | 'machinery' | 'fleet' | 'it';
 }
 
 export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
@@ -16,8 +17,15 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   onPostDepreciation,
   triggerLoad,
   highlightedId,
+  initialAssetFilter = 'all',
 }) => {
-  const [assetFilter, setAssetFilter] = useState<'all' | 'machinery' | 'fleet' | 'it'>('all');
+  const [assetFilter, setAssetFilter] = useState<'all' | 'machinery' | 'fleet' | 'it'>(
+    initialAssetFilter
+  );
+
+  useEffect(() => {
+    setAssetFilter(initialAssetFilter);
+  }, [initialAssetFilter]);
   const [mobileView, setMobileView] = useState<'all' | 'summary' | 'table'>('all');
   const [depModalOpen, setDepModalOpen] = useState(false);
 

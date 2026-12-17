@@ -6,11 +6,34 @@ export type ModuleId =
   | 'assets'
   | 'reports';
 
+export type UserRoleId = 'accountant' | 'manager' | 'warehouse';
+
+export interface UserRoleMeta {
+  id: UserRoleId;
+  label: string;
+  title: string;
+  canApproveJournals: boolean;
+  canCloseFiscalYear: boolean;
+  canManageInventory: boolean;
+  canReconcileBank: boolean;
+}
+
+export type CostCenter = 'central_warehouse' | 'fleet' | 'customs' | 'hq';
+
+export interface CostCenterMeta {
+  id: CostCenter;
+  label: string;
+  code: string;
+  revenueBase: number;
+  expenseBase: number;
+}
+
 export interface JournalLine {
   accountCode: string;
   accountTitle: string;
   amount: string;
   side: 'BD' | 'BS';
+  costCenter?: CostCenter;
 }
 
 export interface JournalEntry {
@@ -20,6 +43,7 @@ export interface JournalEntry {
   debit: number;
   credit: number;
   status: 'posted' | 'draft';
+  costCenter?: CostCenter;
   lines: JournalLine[];
 }
 
@@ -51,6 +75,8 @@ export interface CheckScheduleItem {
   amountLabel: string;
   tone: 'primary' | 'success' | 'neutral';
   settled?: boolean;
+  sayadStatus?: 'registered' | 'pending_confirm';
+  dueDateJalali?: string;
 }
 
 export interface FixedAsset {
@@ -91,4 +117,87 @@ export interface FiscalSettings {
   vatRate: number;
   costingMethod: 'FIFO' | 'WeightedAverage';
   currencyUnit: 'IRR' | 'IRT';
+  fiscalClosed?: boolean;
 }
+
+export type AuditCategory = 'journal' | 'invoice' | 'inventory' | 'asset' | 'fiscal';
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  actorRole: UserRoleId;
+  actorLabel: string;
+  action: string;
+  entityId: string;
+  category: AuditCategory;
+}
+
+export interface BankTransaction {
+  id: string;
+  date: string;
+  description: string;
+  reference: string;
+  amount: number;
+  direction: 'CR' | 'DR';
+}
+
+export interface ReconcileMatch {
+  transaction: BankTransaction;
+  matchedInvoice: InvoiceItem | null;
+  confidence: 'exact' | 'amount' | 'unmatched';
+}
+
+export type PrintDocPayload =
+  | { kind: 'journal'; entry: JournalEntry; fiscalYear: string }
+  | { kind: 'invoice'; invoice: InvoiceItem; fiscalYear: string; vatRate: number }
+  | {
+      kind: 'trial';
+      reportTitle: string;
+      fiscalYear: string;
+      rows: [string, string, string, string, string, 'positive' | 'neutral' | 'primary'][];
+      totalLabel: string;
+      totalDr: string;
+      totalCr: string;
+      badge: string;
+    };
+
+export interface AccountInspectPayload {
+  code: string;
+  title: string;
+  balanceLabel?: string;
+  groupLabel?: string;
+}
+
+export interface MonthlyAnalyticsPoint {
+  month: string;
+  short: string;
+  revenueM: number;
+  expenseM: number;
+  netM: number;
+  revH: string;
+  expH: string;
+  info: string;
+}
+
+export interface AgingBucket {
+  id: '0-30' | '31-60' | '61-90' | '90+';
+  label: string;
+  rangeLabel: string;
+  amount: number;
+  pct: number;
+  toneClass: string;
+  bgClass: string;
+  note: string;
+}
+
+export interface RoleInsightData {
+  roleId: UserRoleId;
+  headline: string;
+  subtitle: string;
+  focusKpis: { label: string; value: string; toneClass: string }[];
+  primaryCtaLabel: string;
+  primaryModule: ModuleId;
+  secondaryCtaLabel: string;
+  secondaryAction: 'new_journal' | 'reconcile' | 'inventory_customs' | 'reports';
+}
+
