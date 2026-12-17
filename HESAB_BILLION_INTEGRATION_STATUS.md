@@ -190,7 +190,16 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 
 ## 2026-12-17 — PWA runtime inspection in headless Chromium
 - On the stable Pages URL, the browser reported `document.readyState=complete`, service-worker support, an activated registration at `/sw.js`, and an active controller.
-- The active cache is `hesab-shell-v2`.
+- The active cache was `hesab-shell-v2` during the initial runtime inspection; the corrected build now uses `hesab-shell-v3`.
 - The fetched web manifest reports `display=standalone`, `start_url=/`, `scope=/`, and the Hesab app name.
 - No browser console errors or page errors were captured during initial load.
 - Offline reload has not yet been verified; the first attempt was rate-limited by the browser service and was not retried. Physical Android installation remains pending.
+
+
+## 2026-12-17 — offline shell hardening (service worker v3)
+- Bumped the app-shell cache to `hesab-shell-v3`; install precaches absolute same-origin URLs for `/`, `/index.html`, the manifest and icon.
+- Navigation fallback now looks up absolute cache keys for the root/index shell and returns a small Persian offline diagnostic page (HTTP 503) only when no cached shell exists.
+- Updated the service-worker test harness to normalize Cache API absolute URLs and added regression tests for absolute precache keys and the empty-cache offline diagnostic.
+- CI run [50111515944](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50111515944) passed all steps: TypeScript validation, repository/domain tests, production build and PWA artifact validation.
+- Cloudflare Pages deployment [d76aa995](https://d76aa995.hesab-billion-integration-preview.pages.dev) completed successfully from commit `43163a1044bc8fff728d55978f304e7fb35bb506`.
+- Headless browser confirmed the stable preview loads with the Hesab title, active service-worker controller, `hesab-shell-v3` cache and cached `/index.html`. An attempted offline reload ended with Chromium `ERR_FAILED` and did not yield a verifiable post-navigation DOM; therefore true offline navigation remains **unverified**, not passed.
