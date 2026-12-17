@@ -60,8 +60,10 @@ export function buildSupplierInvoiceRecord(
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.invoiceDate) ||
       !Number.isFinite(Date.parse(input.invoiceDate)) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate) ||
+      !Number.isFinite(Date.parse(input.dueDate)) ||
       !Number.isFinite(Date.parse(createdAt))) {
-    throw new Error('تاریخ فاکتور یا زمان ثبت معتبر نیست.');
+    throw new Error('تاریخ فاکتور، سررسید یا زمان ثبت معتبر نیست.');
   }
   if (!input.lines.length) throw new Error('فاکتور باید حداقل یک ردیف داشته باشد.');
   if (existingInvoices.some((invoice) =>
