@@ -38,3 +38,34 @@ test('does not permit polling or deleting another device inbox', async () => {
   await assert.rejects(() => transport.inbox('device-B'), /محلی/);
   await assert.rejects(() => transport.removeAfterApply('device-B','m1'), /محلی/);
 });
+test('wraps a final-recipient envelope for exactly one configured relay hop', async () => {
+  const requests: Array<{url:string;init?:RequestInit}> = [];
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    requests.push({url:String(input),init});
+    return response({queued:true});
+  }) as typeof fetch;
+  const signer = async () => ({'X-Mesh-Timestamp':'1000','X-Mesh-Nonce':'1234567890abcdef','X-Mesh-Signature':'signed'});
+  const transport = new MeshPeerTransport('device-A',endpoint(8443),{
+    'device-B':endpoint(8444),'device-C':endpoint(8445),
+  },fetcher,signer,{'device-C':'device-B'});
+  await transport.enqueue('device-C','message-relay',{format:'hesab-sync-encrypted'} as never);
+  assert.match(requests[0].url,/node\.example:8444\/enqueue$/);
+  const body = JSON.parse(String(requests[0].init?.body));
+  assert.equal(body.to,'device-B');
+  const relay = JSON.parse(body.ciphertext);
+  assert.equal(relay.format,'hesab-mesh-relay-v1');
+  assert.equal(relay.originDeviceId,'device-A');
+  assert.equal(relay.targetDeviceId,'device-C');
+  assert.equal(relay.viaDeviceId,'device-B');
+  assert.equal(relay.hopCount,1);
+  assert.equal(relay.maxHops,2);
+});
+
+test('rejects relay routes that point to the destination or an unknown intermediary', () => {
+  assert.throws(() => new MeshPeerTransport('device-A',endpoint(8443),{
+    'device-B':endpoint(8444),'device-C':endpoint(8445),
+  },fetch,undefined,{'device-C':'device-C'}),/واسط/);
+  assert.throws(() => new MeshPeerTransport('device-A',endpoint(8443),{
+    'device-B':endpoint(8444),
+  },fetch,undefined,{'device-C':'device-C2'}),/واسط/);
+});
