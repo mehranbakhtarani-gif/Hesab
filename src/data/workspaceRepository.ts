@@ -10,8 +10,9 @@ import {
   USER_ROLES,
   formatMillionsLtr,
 } from './accountingData';
-import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type HesabOutboxRecord, type SyncTombstoneRecord, type WorkspaceMetaRecord } from './db';
-import { buildSyncBatch, type SyncBatch } from './syncProtocol';
+import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type HesabOutboxRecord, type SyncTombstoneRecord, type SyncInboxRecord, type WorkspaceMetaRecord } from './db';
+import { buildSyncBatch, validateSyncBatch, type SyncBatch, type SyncOperationPacket } from './syncProtocol';
+import { analyzeSyncConflict } from './syncConflict';
 import type {
   AuditLogEntry,
   CheckScheduleItem,
@@ -448,6 +449,117 @@ export async function finalizeJournalAtomically(
   );
 }
 
+
+export interface SyncInboxSummary {
+  accepted: number;
+  duplicates: number;
+  conflicts: number;
+  ready: number;
+}
+
+const SYNC_INBOX_PREFIX = 'sync.inbox:';
+
+async function readSyncEntityForInbox(
+  db: HesabDatabase,
+  packet: SyncOperationPacket,
+): Promise<{ record: unknown | null; tombstone: SyncTombstoneRecord | null }> {
+  if (packet.entityType === 'settings') return { record: null, tombstone: null };
+  const entityType = packet.entityType as TombstoneEntityType;
+  const [record, tombstone] = await Promise.all([
+    readTombstoneEntity(db, entityType, packet.entityId),
+    db.syncTombstones.get(`${entityType}:${packet.entityId}`),
+  ]);
+  return { record: record ?? null, tombstone: tombstone ?? null };
+}
+
+function getIncomingTombstone(packet: SyncOperationPacket): SyncTombstoneRecord | null {
+  if (packet.operation !== 'delete' || !packet.payload || typeof packet.payload !== 'object') return null;
+  const candidate = (packet.payload as { tombstone?: unknown }).tombstone;
+  if (!candidate || typeof candidate !== 'object') return null;
+  const tombstone = candidate as SyncTombstoneRecord;
+  if (tombstone.entityType !== packet.entityType || tombstone.entityId !== packet.entityId ||
+      tombstone.operationId !== packet.operationId || !tombstone.deletedAt) return null;
+  return tombstone;
+}
+
+/**
+ * Validates and stages remote mutations in workspaceMeta. It never mutates accounting
+ * tables automatically; financial conflicts remain visible for an explicit resolution step.
+ */
+export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSummary> {
+  const identity = await getOrCreateSyncIdentity();
+  const batch = validateSyncBatch(batchInput, {
+    workspaceId: identity.workspaceId,
+    targetDeviceId: identity.deviceId,
+  });
+  if (batch.sourceDeviceId === identity.deviceId) throw new Error('بسته همگام‌سازی نمی‌تواند از همین دستگاه دریافت شود.');
+  const db = await openHesabDatabase();
+  return db.transaction('rw', [
+    db.workspaceMeta, db.outbox, db.syncTombstones,
+    db.journals, db.invoices, db.checks, db.inventoryBatches, db.assets, db.notifications,
+  ], async () => {
+    let accepted = 0;
+    let duplicates = 0;
+    let conflicts = 0;
+    let ready = 0;
+    for (const packet of batch.operations) {
+      const key = `${SYNC_INBOX_PREFIX}${packet.operationId}`;
+      const existing = await db.workspaceMeta.get(key);
+      if (existing) {
+        const previous = existing.value as SyncInboxRecord;
+        if (JSON.stringify(previous.payload) !== JSON.stringify(packet.payload) ||
+            previous.sourceDeviceId !== batch.sourceDeviceId ||
+            previous.entityType !== packet.entityType || previous.entityId !== packet.entityId ||
+            previous.operation !== packet.operation) {
+          throw new Error('شناسه عملیات دریافتی قبلاً با محتوای متفاوت ثبت شده است.');
+        }
+        duplicates += 1;
+        continue;
+      }
+      const localOutbox = await db.outbox.get(packet.operationId);
+      if (localOutbox) throw new Error('تداخل شناسه عملیات با Outbox محلی شناسایی شد.');
+      const local = await readSyncEntityForInbox(db, packet);
+      const remoteTombstone = getIncomingTombstone(packet);
+      const remoteRecord = packet.operation === 'delete' ? null : packet.payload;
+      const analysis = analyzeSyncConflict({
+        entityType: packet.entityType,
+        entityId: packet.entityId,
+        localRecord: local.record,
+        remoteRecord,
+        localTombstone: local.tombstone,
+        remoteTombstone,
+      });
+      const unsupportedSettings = packet.entityType === 'settings';
+      const inboxRecord: SyncInboxRecord = {
+        operationId: packet.operationId,
+        workspaceId: batch.workspaceId,
+        sourceDeviceId: batch.sourceDeviceId,
+        entityType: packet.entityType,
+        entityId: packet.entityId,
+        operation: packet.operation,
+        payload: packet.payload,
+        createdAt: packet.createdAt,
+        receivedAt: new Date().toISOString(),
+        status: analysis.requiresUserChoice || unsupportedSettings ? 'conflict' : 'ready',
+        conflictKind: unsupportedSettings ? 'unsupported_settings_mapping' : analysis.kind,
+        conflictReason: unsupportedSettings ? 'نگاشت امن تنظیمات فضای کاری هنوز تعریف نشده است.' : undefined,
+      };
+      await db.workspaceMeta.add({ key, value: inboxRecord, updatedAt: inboxRecord.receivedAt });
+      accepted += 1;
+      if (inboxRecord.status === 'conflict') conflicts += 1;
+      else ready += 1;
+    }
+    return { accepted, duplicates, conflicts, ready };
+  });
+}
+
+/** Lists staged inbound operations for review; payloads are not applied by this read. */
+export async function listSyncInboxRecords(): Promise<SyncInboxRecord[]> {
+  const db = await openHesabDatabase();
+  const rows = await db.workspaceMeta.filter((item) => item.key.startsWith(SYNC_INBOX_PREFIX)).toArray();
+  return rows.map((item) => item.value as SyncInboxRecord)
+    .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
+}
 
 export interface HesabSyncIdentity {
   workspaceId: string;
