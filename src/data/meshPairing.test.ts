@@ -12,7 +12,7 @@ test('creates a short-lived pairing challenge with a random one-time ID', async 
   assert.equal(invite.version,1);
   assert.equal(invite.deviceId,'device-A');
   assert.match(invite.invitationId,/^[A-Za-z0-9_-]{43}$/);
-  assert.equal('bearerToken' in invite,false);
+  assert.equal(Object.hasOwn(invite,'bearerToken'),false);
   assert.equal(invite.expiresAt - invite.issuedAt,15*60*1000);
   assert.deepEqual(await parseMeshPairingInvitation(JSON.stringify(invite),10_001),invite);
 });
