@@ -23,6 +23,26 @@ import type {
   UserRoleId,
 } from '../types';
 
+export interface FixedAssetAccountMapping {
+  machineryAsset: { code: string; title: string };
+  fleetAsset: { code: string; title: string };
+  itAsset: { code: string; title: string };
+  accumulatedDepreciation: { code: string; title: string };
+  depreciationExpense: { code: string; title: string };
+  disposalLoss: { code: string; title: string };
+  disposalGain: { code: string; title: string };
+}
+
+export const DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING: FixedAssetAccountMapping = {
+  machineryAsset: { code: '۱۵۱۰۰', title: 'ماشین‌آلات و تجهیزات' },
+  fleetAsset: { code: '۱۵۲۰۰', title: 'وسائط نقلیه' },
+  itAsset: { code: '۱۵۳۰۰', title: 'تجهیزات رایانه‌ای' },
+  accumulatedDepreciation: { code: '۱۵۹۰۰', title: 'استهلاک انباشته دارایی‌های ثابت' },
+  depreciationExpense: { code: '۸۰۲۰۱', title: 'هزینه استهلاک دارایی‌ها' },
+  disposalLoss: { code: '۸۰۹۰۱', title: 'زیان واگذاری دارایی ثابت' },
+  disposalGain: { code: '۷۰۹۰۱', title: 'سود واگذاری دارایی ثابت' },
+};
+
 export interface HesabWorkspaceSnapshot {
   journals: JournalEntry[];
   invoices: InvoiceItem[];
@@ -35,6 +55,7 @@ export interface HesabWorkspaceSnapshot {
   auditLogs: AuditLogEntry[];
   isDark: boolean;
   currentRole: UserRoleId;
+  fixedAssetAccountMapping: FixedAssetAccountMapping;
 }
 
 const META_INITIALIZED = 'workspace.initialized';
@@ -42,6 +63,54 @@ const META_SETTINGS = 'workspace.settings';
 const META_DEPRECIATION = 'workspace.depreciationPosted';
 const META_THEME = 'workspace.isDark';
 const META_ROLE = 'workspace.currentRole';
+const META_FIXED_ASSET_ACCOUNTS = 'workspace.fixedAssetAccountMapping';
+
+function getFixedAssetAccount(mapping: FixedAssetAccountMapping, category: FixedAsset['category']) {
+  return category === 'fleet' ? mapping.fleetAsset : category === 'it' ? mapping.itAsset : mapping.machineryAsset;
+}
+
+function validateFixedAssetAccountMapping(mapping: FixedAssetAccountMapping): void {
+  const entries = Object.entries(mapping);
+  if (entries.length !== 7 || entries.some(([, account]) =>
+    !account || typeof account.code !== 'string' || !account.code.trim() ||
+    typeof account.title !== 'string' || !account.title.trim()
+  )) {
+    throw new Error('تمام کدها و عناوین حساب‌های دفتر اموال باید تکمیل شوند.');
+  }
+  const codes = entries.map(([, account]) => account.code.trim());
+  if (new Set(codes).size !== codes.length) {
+    throw new Error('کد حساب‌های دفتر اموال باید یکتا باشند.');
+  }
+}
+
+export async function updateFixedAssetAccountMappingAtomically(
+  mapping: FixedAssetAccountMapping,
+  actorRole: UserRoleId,
+): Promise<FixedAssetAccountMapping> {
+  validateFixedAssetAccountMapping(mapping);
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  const normalized = Object.fromEntries(Object.entries(mapping).map(([key, account]) => [
+    key, { code: account.code.trim(), title: account.title.trim() },
+  ])) as FixedAssetAccountMapping;
+  return db.transaction('rw', [db.workspaceMeta, db.auditEvents, db.outbox], async () => {
+    const previous = await db.workspaceMeta.get(META_FIXED_ASSET_ACCOUNTS);
+    await db.workspaceMeta.put({ key: META_FIXED_ASSET_ACCOUNTS, value: normalized, updatedAt: new Date().toISOString() });
+    await persistAuditAndOutbox(
+      db, operationId, 'settings', META_FIXED_ASSET_ACCOUNTS, 'update',
+      { before: previous?.value ?? DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING, after: normalized },
+      'به‌روزرسانی کدینگ حساب‌های دفتر اموال', 'asset', actorRole,
+    );
+    return normalized;
+  });
+}
+
+async function readFixedAssetAccountMapping(db: HesabDatabase): Promise<FixedAssetAccountMapping> {
+  const record = await db.workspaceMeta.get(META_FIXED_ASSET_ACCOUNTS);
+  const mapping = (record?.value as FixedAssetAccountMapping | undefined) ?? DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING;
+  validateFixedAssetAccountMapping(mapping);
+  return mapping;
+}
 
 function newOperationId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -153,6 +222,7 @@ export async function initializeHesabWorkspace(): Promise<HesabWorkspaceSnapshot
           { key: META_DEPRECIATION, value: false, updatedAt: now },
           { key: META_THEME, value: false, updatedAt: now },
           { key: META_ROLE, value: 'accountant', updatedAt: now },
+          { key: META_FIXED_ASSET_ACCOUNTS, value: DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING, updatedAt: now },
           { key: META_INITIALIZED, value: true, updatedAt: now },
         ]);
       }
@@ -172,6 +242,7 @@ export async function initializeHesabWorkspace(): Promise<HesabWorkspaceSnapshot
         META_DEPRECIATION,
         META_THEME,
         META_ROLE,
+        META_FIXED_ASSET_ACCOUNTS,
       ]);
       const values = new Map<string, unknown>();
       meta.forEach((item) => {
@@ -190,6 +261,7 @@ export async function initializeHesabWorkspace(): Promise<HesabWorkspaceSnapshot
         depreciationPosted: Boolean(values.get(META_DEPRECIATION)),
         isDark: Boolean(values.get(META_THEME)),
         currentRole: (values.get(META_ROLE) as UserRoleId | undefined) ?? 'accountant',
+        fixedAssetAccountMapping: (values.get(META_FIXED_ASSET_ACCOUNTS) as FixedAssetAccountMapping | undefined) ?? DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING,
       };
     },
   );
@@ -554,8 +626,8 @@ export async function acquireFixedAssetAtomically(
     status: 'posted',
     lines: [
       assetJournalLine(
-        asset.category === 'fleet' ? '۱۵۲۰۰' : asset.category === 'it' ? '۱۵۳۰۰' : '۱۵۱۰۰',
-        asset.category === 'fleet' ? 'وسائط نقلیه' : asset.category === 'it' ? 'تجهیزات رایانه‌ای' : 'ماشین‌آلات و تجهیزات',
+        getFixedAssetAccount(accountMapping, asset.category).code,
+        getFixedAssetAccount(accountMapping, asset.category).title,
         asset.cost,
         'BD',
       ),
@@ -565,7 +637,8 @@ export async function acquireFixedAssetAtomically(
   assertBalancedJournal(journal);
   const db = await openHesabDatabase();
   const operationId = newOperationId();
-  return db.transaction('rw', [db.assets, db.journals, db.auditEvents, db.outbox], async () => {
+  return db.transaction('rw', [db.workspaceMeta, db.assets, db.journals, db.auditEvents, db.outbox], async () => {
+    const accountMapping = await readFixedAssetAccountMapping(db);
     if (await db.assets.get(asset.id)) throw new Error('شناسه دارایی تکراری است.');
     if (await db.assets.where('tag').equals(asset.tag).first()) throw new Error('پلاک دارایی تکراری است.');
     if (await db.journals.get(journal.id)) throw new Error('سند تحصیل این دارایی قبلاً ثبت شده است.');
@@ -592,7 +665,8 @@ export async function disposeFixedAssetAtomically(
   }
   const db = await openHesabDatabase();
   const operationId = newOperationId();
-  return db.transaction('rw', [db.assets, db.journals, db.auditEvents, db.outbox], async () => {
+  return db.transaction('rw', [db.workspaceMeta, db.assets, db.journals, db.auditEvents, db.outbox], async () => {
+    const accountMapping = await readFixedAssetAccountMapping(db);
     const current = await db.assets.get(input.assetId);
     if (!current) throw new Error('دارایی موردنظر پیدا نشد.');
     if (current.disposedAt) throw new Error('این دارایی قبلاً واگذار شده است.');
@@ -606,19 +680,19 @@ export async function disposeFixedAssetAtomically(
       lines.push(assetJournalLine(input.debitAccountCode, input.debitAccountTitle, input.proceeds, 'BD'));
     }
     if (accumulated > 0) {
-      lines.push(assetJournalLine('۱۵۹۰۰', 'استهلاک انباشته دارایی‌های ثابت', accumulated, 'BD'));
+      lines.push(assetJournalLine(accountMapping.accumulatedDepreciation.code, accountMapping.accumulatedDepreciation.title, accumulated, 'BD'));
     }
     if (gainOrLoss < 0) {
-      lines.push(assetJournalLine('۸۰۹۰۱', 'زیان واگذاری دارایی ثابت', Math.abs(gainOrLoss), 'BD'));
+      lines.push(assetJournalLine(accountMapping.disposalLoss.code, accountMapping.disposalLoss.title, Math.abs(gainOrLoss), 'BD'));
     }
     lines.push(assetJournalLine(
-      current.category === 'fleet' ? '۱۵۲۰۰' : current.category === 'it' ? '۱۵۳۰۰' : '۱۵۱۰۰',
-      current.category === 'fleet' ? 'وسائط نقلیه' : current.category === 'it' ? 'تجهیزات رایانه‌ای' : 'ماشین‌آلات و تجهیزات',
+      getFixedAssetAccount(accountMapping, current.category).code,
+      getFixedAssetAccount(accountMapping, current.category).title,
       current.cost,
       'BS',
     ));
     if (gainOrLoss > 0) {
-      lines.push(assetJournalLine('۷۰۹۰۱', 'سود واگذاری دارایی ثابت', gainOrLoss, 'BS'));
+      lines.push(assetJournalLine(accountMapping.disposalGain.code, accountMapping.disposalGain.title, gainOrLoss, 'BS'));
     }
     const debit = input.proceeds + accumulated + Math.max(0, -gainOrLoss);
     const credit = current.cost + Math.max(0, gainOrLoss);
@@ -746,6 +820,7 @@ export async function postAssetDepreciationPeriodAtomically(
   const db = await openHesabDatabase();
   const operationId = newOperationId();
   return db.transaction('rw', [db.assets, db.journals, db.workspaceMeta, db.auditEvents, db.outbox], async () => {
+    const accountMapping = await readFixedAssetAccountMapping(db);
     const historyRecord = await db.workspaceMeta.get(META_ASSET_DEPRECIATION_PERIODS);
     const history = (historyRecord?.value as AssetDepreciationPeriod[] | undefined) ?? [];
     if (history.some((item) => item.period === period)) {
@@ -801,8 +876,8 @@ export async function postAssetDepreciationPeriodAtomically(
       snapshots.push({ before, after });
       total += charge;
       journalLines.push(
-        assetJournalLine('۸۰۲۰۱', `هزینه استهلاک دارایی‌ها - ${asset.name}`, charge, 'BD'),
-        assetJournalLine('۱۵۹۰۰', `استهلاک انباشته - ${asset.name}`, charge, 'BS'),
+        assetJournalLine(accountMapping.depreciationExpense.code, `${accountMapping.depreciationExpense.title} - ${asset.name}`, charge, 'BD'),
+        assetJournalLine(accountMapping.accumulatedDepreciation.code, `${accountMapping.accumulatedDepreciation.title} - ${asset.name}`, charge, 'BS'),
       );
     }
 
