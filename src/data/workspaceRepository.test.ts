@@ -1136,7 +1136,7 @@ test('inbound FIFO dispatch replays atomically against matching local layers wit
     assert.deepEqual(result, { status: 'applied', entityId: layer.sku, keptLocal: false });
     assert.equal((await db.inventoryBatches.get(layer.id))?.qtyRemaining, 6);
     assert.equal(await db.journals.count(), 1);
-    assert.equal(await db.journals.get('JV-FIFO-sync-fifo-dispatch')?.debit, 100);
+    assert.equal((await db.journals.get('JV-FIFO-sync-fifo-dispatch'))?.debit, 100);
     assert.equal(await db.outbox.get('sync-fifo-dispatch'), undefined);
     assert.equal(await db.auditEvents.where('id').equals('audit-sync-fifo-dispatch').count(), 1);
     await resolveSyncInboxOperation('sync-fifo-dispatch', 'warehouse');
