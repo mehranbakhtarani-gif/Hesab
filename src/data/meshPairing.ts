@@ -5,7 +5,7 @@ export type MeshPairingInvitation = {
   version: 1;
   deviceId: string;
   publicKeySpki: string;
-  bearerToken: string;
+  invitationId: string;
   issuedAt: number;
   expiresAt: number;
 };
@@ -32,7 +32,7 @@ export async function createMeshPairingInvitation(
     version: 1,
     deviceId,
     publicKeySpki,
-    bearerToken: encodeBase64Url(secret),
+    invitationId: encodeBase64Url(secret),
     issuedAt: now,
     expiresAt: now + MAX_INVITATION_MS,
   };
@@ -49,7 +49,7 @@ export async function parseMeshPairingInvitation(
   const invite = value as Record<string, unknown>;
   if (invite.version !== 1 || typeof invite.deviceId !== 'string' || !DEVICE_ID.test(invite.deviceId) ||
       typeof invite.publicKeySpki !== 'string' || invite.publicKeySpki.length > 2048 ||
-      typeof invite.bearerToken !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(invite.bearerToken) ||
+      typeof invite.invitationId !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(invite.invitationId) ||
       !Number.isSafeInteger(invite.issuedAt) || !Number.isSafeInteger(invite.expiresAt)) {
     throw new Error('فیلدهای دعوت‌نامه معتبر نیستند.');
   }
@@ -69,7 +69,7 @@ export async function parseMeshPairingInvitation(
     version: 1,
     deviceId: invite.deviceId,
     publicKeySpki: invite.publicKeySpki,
-    bearerToken: invite.bearerToken,
+    invitationId: invite.invitationId,
     issuedAt,
     expiresAt,
   };
