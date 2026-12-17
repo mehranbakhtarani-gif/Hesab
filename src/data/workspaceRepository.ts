@@ -507,3 +507,28 @@ export async function postDepreciationAtomically(
     return entry;
   });
 }
+
+
+export async function updateFiscalSettingsAtomically(
+  settings: FiscalSettings,
+  actorRole: UserRoleId,
+): Promise<FiscalSettings> {
+  if (!Number.isFinite(settings.vatRate) || settings.vatRate < 0 || settings.vatRate > 100) {
+    throw new Error('نرخ مالیات بر ارزش افزوده معتبر نیست.');
+  }
+  if (!settings.fiscalYear.trim()) throw new Error('سال مالی الزامی است.');
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.workspaceMeta, db.auditEvents, db.outbox], async () => {
+    await db.workspaceMeta.put({
+      key: META_SETTINGS,
+      value: settings,
+      updatedAt: new Date().toISOString(),
+    });
+    await persistAuditAndOutbox(
+      db, operationId, 'settings', META_SETTINGS, 'update', settings,
+      'به‌روزرسانی تنظیمات قانونی ERP', 'fiscal', actorRole,
+    );
+    return settings;
+  });
+}
