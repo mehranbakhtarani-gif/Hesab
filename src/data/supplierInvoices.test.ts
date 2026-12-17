@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSupplierInvoiceAccountingDraft, buildSupplierInvoiceRecord } from './supplierInvoices';
+import { buildSupplierInvoiceAccountingDraft, buildSupplierInvoicePaymentJournalDraft, buildSupplierInvoiceRecord, calculateSupplierInvoiceOutstanding } from './supplierInvoices';
+import type { SupplierInvoicePayment, SupplierInvoiceAccountMapping } from './supplierInvoices';
 import type { PurchaseOrderDraft } from './purchaseOrders';
 import type { SupplierInvoiceRecord } from './supplierInvoices';
 
@@ -10,6 +11,13 @@ const order: PurchaseOrderDraft = {
   lines: [{ sku: 'A-1', name: 'Raw material', category: 'raw', zone: 'A', quantity: 100,
     receivedQuantity: 60, receivedValue: 60000, estimatedUnitCost: 900, estimatedLineTotal: 90000 }],
   estimatedTotal: 90000,
+};
+
+const mapping: SupplierInvoiceAccountMapping = {
+  inventory: { code: '1401', title: 'Inventory' },
+  accountsPayable: { code: '2101', title: 'Accounts payable' },
+  purchasePriceVariance: { code: '5101', title: 'Purchase price variance' },
+  bank: { code: '1101', title: 'Operating bank' },
 };
 
 const input = {
@@ -56,6 +64,7 @@ test('supplier invoice produces a balanced draft AP journal with debit variance'
     inventory: { code: '1401', title: 'Inventory' },
     accountsPayable: { code: '2101', title: 'Accounts payable' },
     purchasePriceVariance: { code: '5101', title: 'Purchase price variance' },
+    bank: { code: '1101', title: 'Operating bank' },
   });
   assert.equal(draft.status, 'draft');
   assert.equal(draft.debit, 22000);
@@ -82,6 +91,7 @@ test('supplier invoice accounting mapping must be complete and unique', () => {
     inventory: { code: '1401', title: 'Inventory' },
     accountsPayable: { code: '1401', title: 'AP duplicate' },
     purchasePriceVariance: { code: '5101', title: 'Variance' },
+    bank: { code: '1101', title: 'Bank' },
   }));
 });
 
@@ -89,4 +99,52 @@ test('supplier invoice accepts prior invoices from other purchase orders without
   const prior = { ...buildSupplierInvoiceRecord(order, input), purchaseOrderId: 'PO-OTHER' } as SupplierInvoiceRecord;
   const result = buildSupplierInvoiceRecord(order, { ...input, id: 'SI-2', supplierInvoiceReference: 'INV-78', lines: [{ sku: 'A-1', quantity: 40, unitPrice: 1000 }] }, [prior]);
   assert.equal(result.lines[0].quantity, 40);
+});
+
+
+test('supplier invoice partial payments reduce outstanding balance without overpayment', () => {
+  const invoice = buildSupplierInvoiceRecord(order, input);
+  const payment: SupplierInvoicePayment = {
+    id: 'PAY-1', supplierInvoiceId: invoice.id, amount: 8000,
+    paymentDate: '2026-12-20', bankReference: 'TRX-001', createdAt: '2026-12-20T10:00:00.000Z',
+  };
+  assert.deepEqual(calculateSupplierInvoiceOutstanding(invoice, [payment]), {
+    paidAmount: 8000, outstandingAmount: 14000,
+  });
+  assert.deepEqual(calculateSupplierInvoiceOutstanding(invoice, [
+    payment, { ...payment, id: 'PAY-2', amount: 14000, bankReference: 'TRX-002' },
+  ]), { paidAmount: 22000, outstandingAmount: 0 });
+  assert.throws(() => calculateSupplierInvoiceOutstanding(invoice, [
+    payment, { ...payment, id: 'PAY-2', amount: 14001, bankReference: 'TRX-002' },
+  ]));
+});
+
+test('supplier invoice payment creates a balanced AP debit and bank credit journal draft', () => {
+  const invoice = buildSupplierInvoiceRecord(order, input);
+  const payment: SupplierInvoicePayment = {
+    id: 'PAY-1', supplierInvoiceId: invoice.id, amount: 8000,
+    paymentDate: '2026-12-20', bankReference: 'TRX-001', createdAt: '2026-12-20T10:00:00.000Z',
+  };
+  const draft = buildSupplierInvoicePaymentJournalDraft(invoice, payment, mapping);
+  assert.equal(draft.status, 'draft');
+  assert.equal(draft.debit, 8000);
+  assert.equal(draft.credit, 8000);
+  assert.equal(draft.lines[0].accountCode, '2101');
+  assert.equal(draft.lines[0].side, 'BD');
+  assert.equal(draft.lines[1].accountCode, '1101');
+  assert.equal(draft.lines[1].side, 'BS');
+});
+
+test('supplier invoice payment rejects invalid date, amount, reference and mismatched account mapping', () => {
+  const invoice = buildSupplierInvoiceRecord(order, input);
+  const payment: SupplierInvoicePayment = {
+    id: 'PAY-1', supplierInvoiceId: invoice.id, amount: 8000,
+    paymentDate: '2026-12-20', bankReference: 'TRX-001', createdAt: '2026-12-20T10:00:00.000Z',
+  };
+  assert.throws(() => buildSupplierInvoicePaymentJournalDraft(invoice, { ...payment, amount: 0 }, mapping));
+  assert.throws(() => buildSupplierInvoicePaymentJournalDraft(invoice, { ...payment, bankReference: ' ' }, mapping));
+  assert.throws(() => buildSupplierInvoicePaymentJournalDraft(invoice, { ...payment, paymentDate: '20/12/2026' }, mapping));
+  assert.throws(() => buildSupplierInvoicePaymentJournalDraft(invoice, payment, {
+    ...mapping, bank: { code: mapping.accountsPayable.code, title: 'Same account' },
+  }));
 });
