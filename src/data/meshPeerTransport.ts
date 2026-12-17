@@ -36,6 +36,19 @@ export class MeshPeerTransport {
     }
   }
 
+  async checkConnections(): Promise<Record<string, {ok: boolean; detail: string}>> {
+    const endpoints = new Map<string, MeshHttpTransport>([[this.localDeviceId, this.local], ...this.peers.entries()]);
+    const checks = await Promise.all(Array.from(endpoints, async ([deviceId, transport]) => {
+      try {
+        await transport.health();
+        return [deviceId, {ok: true, detail: 'سرور در دسترس است.'}] as const;
+      } catch (error) {
+        return [deviceId, {ok: false, detail: error instanceof Error ? error.message : String(error)}] as const;
+      }
+    }));
+    return Object.fromEntries(checks);
+  }
+
   async enqueue(to: string, id: string, envelope: MeshTransportEnvelope): Promise<void> {
     if (envelope.format === 'hesab-mesh-relay-v1') {
       const relayPeer = this.peers.get(to);
