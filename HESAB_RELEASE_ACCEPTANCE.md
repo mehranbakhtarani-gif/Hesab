@@ -151,5 +151,15 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [x] Headless Chromium loaded the deployed app at a mobile viewport and exposed the app root, header, navigation and overview workspace in the accessibility tree.
 - [x] Corrected the app title, header brand and background accessible description from Billion to Hesab.
 - [x] CI run 50109667777 passed.
-- [ ] Re-run the headless browser accessibility check against the latest completed deployment after the branding correction.
+- [x] Re-run the headless browser accessibility check against deployment 7af09b95 and the stable Pages URL; title, header, accessible image description and seven primary tabs identify/load correctly.
 - [ ] Perform install/standalone/offline-reload checks on a physical Android browser.
+
+
+## 2026-12-17 — corrected Hesab browser deployment
+- [x] Cloudflare Pages deployment 7af09b95 completed successfully from the integration branch.
+- [x] Stable preview URL returned HTTP 200 in a mobile Chromium session.
+- [x] Browser title, header brand and image accessible description show Hesab identity.
+- [x] Seven primary navigation tabs are present in the accessibility tree.
+- [ ] Physical Android install and standalone launch.
+- [ ] Offline reload and service-worker update on a physical browser.
+- [ ] Real two-device P2P sync acceptance.
