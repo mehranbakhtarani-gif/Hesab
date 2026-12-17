@@ -72,8 +72,11 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
     catch { return reply(503,{error:'replay_store_unavailable'}); }
     if (!nonceAccepted) return reply(409,{error:'replay'});
     if (!allowEnqueue(deviceId)) return reply(429,{error:'rate_limited'});
-  } else if (!timingSafeEqual(digest(authorization),expected)) {
-    return reply(401,{error:'unauthorized'});
+  } else {
+    const localTokenValid = timingSafeEqual(digest(authorization),expected);
+    const peerHealthTokenValid = req.method === 'GET' && url.pathname === '/health' &&
+      Object.values(peerTokens).some(token => timingSafeEqual(digest(authorization),digest('Bearer ' + token)));
+    if (!localTokenValid && !peerHealthTokenValid) return reply(401,{error:'unauthorized'});
   }
   try {
     if (req.method === 'GET' && url.pathname === '/health') return reply(200,{ok:true});
