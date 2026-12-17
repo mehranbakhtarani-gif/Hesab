@@ -1,15 +1,16 @@
 import https from 'node:https';
-import { readFileSync, mkdirSync, readdirSync, writeFileSync, unlinkSync } from 'node:fs';
+import { readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { isScopedToDevice, isValidDeviceId } from './device-scope.mjs';
 import { isAuthorizedPeer, parsePeerTokens } from './peer-auth.mjs';
 import { createPeerReplayGuard, parsePeerPublicKeys, verifyPeerSignature } from './peer-signatures.mjs';
+import { atomicStoreMessage, createRateLimiter, getSpoolUsage, positiveInteger, readSpoolMessages, removeSpoolMessage } from './spool-store.mjs';
 
 const {
   MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DEVICE_ID,
   MESH_PEER_TOKENS = '{}', MESH_PEER_PUBLIC_KEYS = '{}',
-  MESH_DIR = './mesh-spool', PORT = '8443'
+  MESH_DIR = './mesh-spool', PORT = '8443',\n  MESH_MAX_MESSAGES_PER_DEVICE = '1000', MESH_MAX_BYTES_PER_DEVICE = '20971520',\n  MESH_MAX_ENQUEUES_PER_MINUTE = '120'
 } = process.env;
 if (!MESH_TLS_KEY || !MESH_TLS_CERT || !MESH_TOKEN || MESH_TOKEN.length < 32 || !MESH_ORIGIN || !isValidDeviceId(MESH_DEVICE_ID)) {
   throw new Error('Set TLS key/cert, MESH_ORIGIN, a valid MESH_DEVICE_ID and a random MESH_TOKEN of at least 32 characters');
@@ -24,7 +25,7 @@ mkdirSync(MESH_DIR, { recursive: true, mode: 0o700 });
 const digest = s => createHash('sha256').update(s).digest();
 const expected = digest('Bearer ' + MESH_TOKEN);
 const validId = isValidDeviceId;
-const acceptNonce = createPeerReplayGuard();
+const acceptNonce = createPeerReplayGuard();\nconst allowEnqueue = createRateLimiter({limit:positiveInteger(MESH_MAX_ENQUEUES_PER_MINUTE,120,10000)});\nconst maxMessagesPerDevice = positiveInteger(MESH_MAX_MESSAGES_PER_DEVICE,1000,100000);\nconst maxBytesPerDevice = positiveInteger(MESH_MAX_BYTES_PER_DEVICE,20 * 1024 * 1024,1024 * 1024 * 1024);
 
 async function readBody(req, limit = 65536) {
   const chunks = [];
@@ -60,7 +61,7 @@ const server = https.createServer({key: readFileSync(MESH_TLS_KEY), cert: readFi
     const signed = verifyPeerSignature({deviceId,method:req.method,path:url.pathname,timestamp,nonce,body:rawBody,signature},peerPublicKeys);
     const tokenValid = isAuthorizedPeer(deviceId,authorization,peerTokens);
     if (!signed || !tokenValid) return reply(401, {error:'unauthorized_peer'});
-    if (!acceptNonce(deviceId,nonce,timestamp)) return reply(409, {error:'replay'});
+    if (!acceptNonce(deviceId,nonce,timestamp)) return reply(409, {error:'replay'});\n    if (!allowEnqueue(deviceId)) return reply(429, {error:'rate_limited'});
   } else if (!timingSafeEqual(digest(authorization), expected)) {
     return reply(401, {error:'unauthorized'});
   }
@@ -92,9 +93,15 @@ const server = https.createServer({key: readFileSync(MESH_TLS_KEY), cert: readFi
         return reply(200, {ok:true});
       }
       if (typeof data.ciphertext !== 'string' || !data.ciphertext || data.ciphertext.length > 60000) return reply(400, {error:'ciphertext'});
-      try { writeFileSync(file, JSON.stringify({to:data.to,id:data.id,senderDeviceId:req.headers['x-mesh-device'],ciphertext:data.ciphertext}), {flag:'wx',mode:0o600}); }
-      catch (error) { if (error.code !== 'EEXIST') throw error; }
-      return reply(200, {queued:true});
+      const record = JSON.stringify({to:data.to,id:data.id,senderDeviceId:req.headers['x-mesh-device'],ciphertext:data.ciphertext});
+      if (!existsSync(file)) {
+        const usage = getSpoolUsage(dir);
+        if (usage.messages >= maxMessagesPerDevice || usage.bytes + Buffer.byteLength(record) > maxBytesPerDevice)
+          return reply(507, {error:'spool_full'});
+      }
+      const stored = atomicStoreMessage(dir,data.id + '.json',record);
+      if (stored === 'conflict') return reply(409, {error:'message_id_conflict'});
+      return reply(200, {queued:true,duplicate:stored === 'duplicate'});
     }
     return reply(404, {error:'not found'});
   } catch { return reply(500, {error:'storage failure'}); }
