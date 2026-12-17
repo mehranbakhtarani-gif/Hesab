@@ -583,11 +583,13 @@ export async function settleInvoicesAtomically(
   ids: string[],
   actorRole: UserRoleId,
   label = 'تسویه بانکی (CSV)',
+  retryOperationId?: string,
 ): Promise<InvoiceItem[]> {
   const uniqueIds = [...new Set(ids)];
   if (uniqueIds.length === 0) return [];
   const db = await openHesabDatabase();
-  const operationId = newOperationId();
+  const operationId = retryOperationId?.trim() || newOperationId();
+  if (operationId.length > 200) throw new Error('شناسه تکرار عملیات بیش از حد طولانی است.');
   return db.transaction('rw', [db.invoices, db.auditEvents, db.outbox], async () => {
     const current = await db.invoices.bulkGet(uniqueIds);
     if (current.some((invoice) => !invoice)) {
@@ -598,6 +600,9 @@ export async function settleInvoicesAtomically(
       status: 'settled' as const,
       statusLabel: label,
     }));
+    if (await assertOperationRetry(db, operationId, 'invoice', `batch-${operationId}`, 'update', updated)) {
+      return updated;
+    }
     await db.invoices.bulkPut(updated);
     await persistAuditAndOutbox(
       db, operationId, 'invoice', `batch-${operationId}`, 'update', updated,
