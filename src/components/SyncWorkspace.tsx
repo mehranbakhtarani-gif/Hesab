@@ -59,6 +59,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
   const [pairingResponseOutput, setPairingResponseOutput] = useState('');
   const [pairingResponseInput, setPairingResponseInput] = useState('');
   const [pairingApprovedFingerprint, setPairingApprovedFingerprint] = useState('');
+  const [pairingIssuedToken, setPairingIssuedToken] = useState('');
   const [meshFingerprint, setMeshFingerprint] = useState('');
   const [meshConnectionResults, setMeshConnectionResults] = useState<Record<string, {ok: boolean; detail: string}>>({});
   const [relayTargetId, setRelayTargetId] = useState('');
@@ -263,9 +264,11 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
           ...packet.headers,'X-Mesh-Approved-Fingerprint':pairingApprovedFingerprint.trim().toLowerCase()},
         body:packet.body,
       });
-      const payload = await result.json() as {error?:string;paired?:boolean;reciprocalPeerConfirmationPending?:boolean};
+      const payload = await result.json() as {error?:string;paired?:boolean;issuedToken?:string;reciprocalPeerConfirmationPending?:boolean};
       if (!result.ok || !payload.paired) throw new Error(payload.error || 'پذیرش جفت‌سازی ناموفق بود.');
-      setNotice('اعتبارنامه همتا به‌صورت اتمیک روی این سرور نصب شد؛ تأیید جهت برگشت و health check دوطرفه هنوز باقی است.');
+      if (!payload.issuedToken) throw new Error('سرور همتا را نصب کرد اما توکن صادرشده را برنگرداند؛ وضعیت را در سرور بررسی کنید.');
+      setPairingIssuedToken(payload.issuedToken);
+      setNotice('اعتبارنامه همتا نصب شد. توکن صادرشده توسط همین سرور را از کانال امن به دستگاه مقابل بدهید؛ سپس همان فرایند را در جهت معکوس اجرا کنید.');
       setPairingResponseInput('');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'پذیرش پاسخ Pairing ناموفق بود.'); }
     finally { setBusy(false); }
@@ -424,6 +427,11 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
             <input value={pairingApprovedFingerprint} onChange={e=>setPairingApprovedFingerprint(e.target.value)} placeholder="64-character lowercase SHA-256" className="w-full rounded-lg border border-outline-variant bg-surface p-2 font-mono text-xs" dir="ltr" />
             <textarea value={pairingResponseInput} onChange={e=>setPairingResponseInput(e.target.value)} rows={7} placeholder="بسته پاسخ امضاشده را اینجا وارد کنید" className="w-full rounded-lg border border-outline-variant bg-surface p-2 font-mono text-[10px]" dir="ltr" />
             <button type="button" onClick={()=>void handleAcceptPairingResponse()} disabled={busy} className="rounded-lg border border-outline-variant px-3 py-2 text-xs disabled:opacity-50">تأیید اپراتور و نصب همتای مقابل</button>
+            {pairingIssuedToken && <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
+              <div className="text-xs font-semibold text-amber-900">توکن صادرشده توسط این سرور — فقط یک‌بار به دستگاه مقابل تحویل دهید</div>
+              <div className="break-all font-mono text-[10px] text-amber-950" dir="ltr">{pairingIssuedToken}</div>
+              <button type="button" onClick={()=>{void navigator.clipboard?.writeText(pairingIssuedToken).then(()=>setNotice('توکن کپی شد؛ آن را فقط از کانال امن به دستگاه مقابل منتقل کنید.')).catch(()=>setNotice('کپی خودکار در دسترس نیست؛ توکن را دستی منتقل کنید.'));}} className="rounded-lg border border-amber-400 px-3 py-2 text-xs text-amber-900">کپی توکن تحویلی</button>
+            </div>}
           </div>
           <button type="button" onClick={()=>void handleRotateMeshKey()} disabled={busy || meshActive} className="rounded-lg border border-outline-variant px-3 py-2 text-xs disabled:opacity-50">چرخش کلید دستگاه</button>
           <p className="text-xs text-on-surface-variant">کلید عمومی را در MESH_PEER_PUBLIC_KEYS سرورهای مقصد ثبت کنید و fingerprint را از یک کانال مورداعتماد تطبیق دهید. پس از چرخش، کلید قبلی را در همه سرورها لغو کنید. کلید خصوصی فقط به‌صورت CryptoKey غیرقابل‌استخراج در IndexedDB همین دستگاه نگهداری می‌شود.</p>
