@@ -108,3 +108,30 @@ export function markPurchaseOrderOrdered(
     ...(expectedDeliveryDate ? { expectedDeliveryDate } : {}),
   };
 }
+
+
+/** Pure order-balance transition used by atomic FIFO receipt persistence. */
+export function applyPurchaseOrderReceipt(
+  order: PurchaseOrderDraft,
+  sku: string,
+  quantity: number,
+): PurchaseOrderDraft {
+  if (order.status !== 'ordered' && order.status !== 'partially_received') {
+    throw new Error('دریافت کالا فقط برای سفارش‌گذاری‌شده امکان‌پذیر است.');
+  }
+  if (!Number.isSafeInteger(quantity) || quantity <= 0) throw new Error('مقدار دریافتی باید عدد صحیح مثبت باشد.');
+  const index = order.lines.findIndex((line) => line.sku === sku);
+  if (index < 0) throw new Error('قلم کالا در سفارش خرید پیدا نشد.');
+  const line = order.lines[index];
+  const received = line.receivedQuantity ?? 0;
+  const remaining = line.quantity - received;
+  if (quantity > remaining) throw new Error(`مقدار دریافتی از مانده سفارش بیشتر است. مانده: ${remaining}`);
+  const lines = order.lines.map((item, lineIndex) => lineIndex === index
+    ? { ...item, receivedQuantity: received + quantity }
+    : item);
+  return {
+    ...order,
+    lines,
+    status: lines.every((item) => (item.receivedQuantity ?? 0) >= item.quantity) ? 'received' : 'partially_received',
+  };
+}
