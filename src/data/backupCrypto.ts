@@ -62,7 +62,8 @@ function aad(envelope: Pick<HesabEncryptedBackup,
 export async function encryptHesabBackup(backup: HesabBackupExport, passphrase: string): Promise<HesabEncryptedBackup> {
   const clean = passphrase.trim();
   if (clean.length < 12) throw new Error('رمز پشتیبان باید حداقل ۱۲ نویسه داشته باشد.');
-  if (backup.format !== 'hesab-backup' || typeof backup.payloadJson !== 'string' ||
+  if (backup.format !== 'hesab-backup' || !Number.isInteger(backup.schemaVersion) ||
+      typeof backup.payloadJson !== 'string' ||
       new TextEncoder().encode(backup.payloadJson).byteLength > MAX_BACKUP_BYTES) {
     throw new Error('ساختار یا حجم فایل پشتیبان برای رمزگذاری معتبر نیست.');
   }
@@ -114,7 +115,7 @@ export async function decryptHesabBackup(raw: unknown, passphrase: string): Prom
     const salt = fromBase64(envelope.saltB64);
     const iv = fromBase64(envelope.ivB64);
     const ciphertext = fromBase64(envelope.ciphertextB64);
-    if (salt.length !== 16 || iv.length !== 12 || ciphertext.length < 16 || ciphertext.length > MAX_BACKUP_BYTES + 16) {
+    if (salt.length !== 16 || iv.length !== 12 || ciphertext.length < 16 || ciphertext.length > MAX_BACKUP_BYTES + 4096) {
       throw new Error('invalid encrypted backup lengths');
     }
     const key = await deriveKey(clean, salt);
@@ -125,7 +126,8 @@ export async function decryptHesabBackup(raw: unknown, passphrase: string): Prom
       throw new Error('backup plaintext checksum mismatch');
     }
     const parsed: unknown = JSON.parse(new TextDecoder().decode(plaintext));
-    if (!parsed || typeof parsed !== 'object' || (parsed as HesabBackupExport).format !== 'hesab-backup') {
+    if (!parsed || typeof parsed !== 'object' || (parsed as HesabBackupExport).format !== 'hesab-backup' ||
+        (parsed as HesabBackupExport).schemaVersion !== envelope.schemaVersion) {
       throw new Error('invalid backup payload');
     }
     return parsed as HesabBackupExport;
