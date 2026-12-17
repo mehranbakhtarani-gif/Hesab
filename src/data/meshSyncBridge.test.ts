@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MeshSyncBridge } from './meshSyncBridge';
+import type { SyncBatch } from './syncProtocol';
 
 const identity = { workspaceId: 'workspace-1', deviceId: 'device-A' };
 const batch = {
@@ -95,10 +96,10 @@ test('syncRound fans out one durable outbox batch to every peer in a three-devic
     enqueue: async (to: string) => { targets.push(to); },
   } as never, 'a sufficiently long passphrase', 'device-A', {
     identity: async () => identity,
-    prepareBatch: async (to: string, _limit: number, peers: string[]) => ({
+    prepareBatch: async (to: string, _limit: number, peers: string[]): Promise<SyncBatch> => ({
       ...batch, sourceDeviceId:'device-A', targetDeviceId:to,
-      operations:[{operationId:'op-' + to}], requiredPeerIds:peers,
-    }) as never,
+      operations:[{operationId:'op-' + to}],
+    } as unknown as SyncBatch),
     encryptBatch: async () => ({format:'encrypted-test'}) as never,
     markSent: async (to: string) => { sentTo.push(to); return 1; },
     markFailed: async () => 0, makeId: () => 'out-' + (++id),
