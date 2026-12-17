@@ -53,6 +53,87 @@ export interface FixedAssetReconciliationRow {
   normalSide: 'debit' | 'credit';
 }
 
+export interface FixedAssetDocumentCheck {
+  assetId: string;
+  tag: string;
+  name: string;
+  acquisitionJournalId: string;
+  acquisitionStatus: 'matched' | 'missing' | 'mismatch';
+  disposalStatus: 'not_disposed' | 'matched' | 'missing' | 'mismatch';
+}
+
+export interface UnlinkedFixedAssetLedgerLine {
+  journalId: string;
+  journalDescription: string;
+  accountCode: string;
+  amount: number;
+  side: 'BD' | 'BS';
+}
+
+function normalizeAccountingDigits(value: string): string {
+  return value
+    .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+    .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
+}
+
+function parseJournalLineAmount(value: string): number | null {
+  const normalized = normalizeAccountingDigits(value).replace(/[٬,،\s]/g, '').replace(/[−–]/g, '-');
+  const parsed = Number(normalized);
+  return Number.isSafeInteger(parsed) ? Math.abs(parsed) : null;
+}
+
+export function reconcileFixedAssetDocuments(
+  assets: FixedAsset[],
+  journals: JournalEntry[],
+  mapping: FixedAssetAccountMapping,
+): { checks: FixedAssetDocumentCheck[]; unlinkedLedgerLines: UnlinkedFixedAssetLedgerLine[] } {
+  validateFixedAssetAccountMapping(mapping);
+  const posted = journals.filter((journal) => journal.status === 'posted');
+  const controlCodes = new Set([
+    mapping.machineryAsset.code, mapping.fleetAsset.code, mapping.itAsset.code,
+    mapping.accumulatedDepreciation.code,
+  ].map((code) => normalizeAccountingDigits(code.trim())));
+  const recognizedJournalIds = new Set<string>();
+  const checks = assets.map((asset): FixedAssetDocumentCheck => {
+    const acquisitionJournalId = 'FA-ACQ-' + asset.id;
+    const acquisition = posted.find((journal) => journal.id === acquisitionJournalId);
+    let acquisitionStatus: FixedAssetDocumentCheck['acquisitionStatus'] = 'missing';
+    if (acquisition) {
+      recognizedJournalIds.add(acquisition.id);
+      const assetLine = acquisition.lines.find((line) =>
+        normalizeAccountingDigits(line.accountCode.trim()) === normalizeAccountingDigits(getFixedAssetAccount(mapping, asset.category).code.trim()) && line.side === 'BD');
+      acquisitionStatus = assetLine && parseJournalLineAmount(assetLine.amount) === asset.cost ? 'matched' : 'mismatch';
+    }
+    const disposed = Boolean(asset.disposedAt || asset.statusLabel === 'واگذار شده');
+    if (!disposed) {
+      return { assetId: asset.id, tag: asset.tag, name: asset.name, acquisitionJournalId, acquisitionStatus, disposalStatus: 'not_disposed' };
+    }
+    const disposal = posted.find((journal) => journal.id.startsWith('FA-DSP-' + asset.id + '-'));
+    let disposalStatus: FixedAssetDocumentCheck['disposalStatus'] = 'missing';
+    if (disposal) {
+      recognizedJournalIds.add(disposal.id);
+      const creditAssetLine = disposal.lines.find((line) =>
+        normalizeAccountingDigits(line.accountCode.trim()) === normalizeAccountingDigits(getFixedAssetAccount(mapping, asset.category).code.trim()) && line.side === 'BS');
+      disposalStatus = creditAssetLine && parseJournalLineAmount(creditAssetLine.amount) === asset.cost ? 'matched' : 'mismatch';
+    }
+    return { assetId: asset.id, tag: asset.tag, name: asset.name, acquisitionJournalId, acquisitionStatus, disposalStatus };
+  });
+  const unlinkedLedgerLines: UnlinkedFixedAssetLedgerLine[] = [];
+  for (const journal of posted) {
+    for (const line of journal.lines) {
+      if (!controlCodes.has(normalizeAccountingDigits(line.accountCode.trim()))) continue;
+      if (recognizedJournalIds.has(journal.id)) continue;
+      const amount = parseJournalLineAmount(line.amount);
+      if (amount === null) continue;
+      unlinkedLedgerLines.push({
+        journalId: journal.id, journalDescription: journal.description,
+        accountCode: line.accountCode, amount, side: line.side,
+      });
+    }
+  }
+  return { checks, unlinkedLedgerLines };
+}
+
 export function reconcileFixedAssetLedger(
   assets: FixedAsset[],
   journals: JournalEntry[],
@@ -75,8 +156,8 @@ export function reconcileFixedAssetLedger(
   for (const journal of journals) {
     if (journal.status !== 'posted') continue;
     for (const line of journal.lines) {
-      const amount = Math.abs(Number(String(line.amount).replace(/,/g, '')));
-      if (!Number.isFinite(amount)) continue;
+      const amount = parseJournalLineAmount(String(line.amount));
+      if (amount === null) continue;
       const signed = line.side === 'BD' ? amount : -amount;
       ledgerNetByCode.set(line.accountCode, (ledgerNetByCode.get(line.accountCode) ?? 0) + signed);
     }
