@@ -660,48 +660,9 @@ export function computeCostCenterSummary(
 }
 
 export const CASHFLOW_SPARKLINES = [
-  {
-    id: 'inflow',
-    label: 'ورودی نقدی',
-    displayValue: '42.8M',
-    readoutValue: '+۴۲.۸M ریال',
-    deltaDesktop: 'رشد +۱۴٪ نسبت به هفته قبل',
-    deltaMobile: 'رشد +۱۴٪',
-    toneClass: 'text-positive-text',
-    textToneClass: 'text-positive-text',
-    svgPath: 'M2 20L11 15L20 17L30 8L41 5',
-    svgArea: 'M2 20L11 15L20 17L30 8L41 5V22H2V20Z',
-    cx: 41,
-    cy: 5,
-  },
-  {
-    id: 'outflow',
-    label: 'خروجی نقدی',
-    displayValue: '18.4M',
-    readoutValue: '-۱۸.۴M ریال',
-    deltaDesktop: 'کاهش -۶٪ پرداخت‌های جاری',
-    deltaMobile: 'کاهش -۶٪',
-    toneClass: 'text-primary',
-    textToneClass: 'text-primary',
-    svgPath: 'M2 8L12 12L21 10L31 16L41 18',
-    svgArea: 'M2 8L12 12L21 10L31 16L41 18V22H2V8Z',
-    cx: 41,
-    cy: 18,
-  },
-  {
-    id: 'net',
-    label: 'خالص نقدینگی',
-    displayValue: '+24.4M',
-    readoutValue: '+۲۴.۴M ریال',
-    deltaDesktop: 'تراز نقدی مثبت و پایدار',
-    deltaMobile: 'پایدار',
-    toneClass: 'text-tertiary',
-    textToneClass: 'text-on-surface',
-    svgPath: 'M2 18L12 13L22 15L32 7L41 6',
-    svgArea: 'M2 18L12 13L22 15L32 7L41 6V22H2V18Z',
-    cx: 41,
-    cy: 6,
-  },
+  { id: 'inflow', textToneClass: 'text-positive-text' },
+  { id: 'outflow', textToneClass: 'text-primary' },
+  { id: 'net', textToneClass: 'text-on-surface' },
 ];
 
 export const LIQUIDITY_7_DAYS = [
