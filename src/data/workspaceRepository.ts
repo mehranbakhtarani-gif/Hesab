@@ -461,3 +461,49 @@ export async function dispatchFifoAtomically(
     },
   );
 }
+
+
+export async function toggleCheckAtomically(
+  id: string,
+  actorRole: UserRoleId,
+): Promise<CheckScheduleItem> {
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.checks, db.auditEvents, db.outbox], async () => {
+    const current = await db.checks.get(id);
+    if (!current) throw new Error('چک موردنظر پیدا نشد.');
+    const updated = { ...current, settled: !current.settled };
+    await db.checks.put(updated);
+    await persistAuditAndOutbox(
+      db, operationId, 'check', id, 'update', updated,
+      updated.settled ? `پاس شدن چک: ${current.title}` : `بازگشت وضعیت چک: ${current.title}`,
+      'invoice', actorRole,
+    );
+    return updated;
+  });
+}
+
+export async function postDepreciationAtomically(
+  entry: JournalEntry,
+  actorRole: UserRoleId,
+): Promise<JournalEntry> {
+  assertBalancedJournal(entry);
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.workspaceMeta, db.journals, db.auditEvents, db.outbox], async () => {
+    const posted = await db.workspaceMeta.get(META_DEPRECIATION);
+    if (posted?.value === true) throw new Error('استهلاک این دوره قبلاً ثبت شده است.');
+    if (await db.journals.get(entry.id)) throw new Error('شناسه سند استهلاک تکراری است.');
+    await db.journals.add(entry);
+    await db.workspaceMeta.put({
+      key: META_DEPRECIATION,
+      value: true,
+      updatedAt: new Date().toISOString(),
+    });
+    await persistAuditAndOutbox(
+      db, operationId, 'asset', entry.id, 'post', entry,
+      'صدور سند استهلاک ماهیانه دارایی‌های ثابت', 'asset', actorRole,
+    );
+    return entry;
+  });
+}
