@@ -28,6 +28,7 @@ import {
   prepareSyncBatch,
   acknowledgeSyncBatch,
   acknowledgeSyncReceipt,
+  markSyncBatchSent,
   markSyncBatchFailed,
   readSyncOutboxSummary,
   receiveSyncBatch,
@@ -595,12 +596,14 @@ test('sync outbox batches are durable, peer-scoped and require all configured ac
     assert.equal(first.targetDeviceId, 'peer-b');
     assert.ok(first.operations.some((item) => item.operationId === 'sync-outbox-create-001'));
 
+    await markSyncBatchSent('peer-b', ['sync-outbox-create-001']);
     const firstAck = await acknowledgeSyncBatch(identity.deviceId, 'peer-b', ['sync-outbox-create-001']);
     assert.equal(firstAck.acknowledged, 1);
     assert.equal((await db.outbox.get('sync-outbox-create-001'))?.status, 'pending');
 
     const second = await prepareSyncBatch('peer-c', 20);
     assert.ok(second.operations.some((item) => item.operationId === 'sync-outbox-create-001'));
+    await markSyncBatchSent('peer-c', ['sync-outbox-create-001']);
     const secondAck = await acknowledgeSyncBatch(identity.deviceId, 'peer-c', ['sync-outbox-create-001']);
     assert.equal(secondAck.completed, 1);
     const completed = await db.outbox.get('sync-outbox-create-001');
@@ -636,7 +639,10 @@ test('sync acknowledgements cannot complete an operation that was never sent to 
     assert.deepEqual(batch.operations.map((item) => item.operationId), ['sync-sent-operation']);
     const sent = await db.outbox.get('sync-sent-operation');
     const notSent = await db.outbox.get('sync-not-sent-operation');
-    assert.ok(sent?.sentToPeers?.includes('peer-ack-auth'));
+    assert.ok(!sent?.sentToPeers?.includes('peer-ack-auth'));
+    await markSyncBatchSent('peer-ack-auth', ['sync-sent-operation']);
+    const markedSent = await db.outbox.get('sync-sent-operation');
+    assert.ok(markedSent?.sentToPeers?.includes('peer-ack-auth'));
     assert.ok(!notSent?.sentToPeers?.includes('peer-ack-auth'));
     await assert.rejects(
       acknowledgeSyncBatch((await getOrCreateSyncIdentity()).deviceId, 'peer-ack-auth', ['sync-not-sent-operation']),
@@ -839,6 +845,7 @@ test('sync receipt envelope is validated before an outbox operation is marked sy
     const batch = await prepareSyncBatch('ack-peer');
     const receipt = createSyncAcknowledgement(batch, 'ack-peer');
     assert.equal(receipt.sourceDeviceId, identity.deviceId);
+    await markSyncBatchSent('ack-peer', batch.operations.map((item) => item.operationId));
     const result = await acknowledgeSyncReceipt(receipt);
     assert.equal(result.completed, 1);
     assert.equal((await db.outbox.get('sync-ack-envelope-op'))?.status, 'synced');
