@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { formatMillionsLtr, formatRial } from '../data/accountingData';
 import { FixedAsset } from '../types';
+import type { FixedAssetAccountMapping } from '../data/workspaceRepository';
 
 interface AssetsWorkspaceProps {
   assets: FixedAsset[];
@@ -10,6 +11,8 @@ interface AssetsWorkspaceProps {
   onUpdateAssetDepreciationTerms: (input: { assetId: string; acquisitionDate: string; usefulLifeMonths: number; salvageValue: number }) => void;
   onAcquireFixedAsset: (input: { asset: FixedAsset; date: string; creditAccountCode: string; creditAccountTitle: string }) => void;
   onDisposeFixedAsset: (input: { assetId: string; date: string; proceeds: number; debitAccountCode: string; debitAccountTitle: string }) => void;
+  fixedAssetAccountMapping: FixedAssetAccountMapping;
+  onUpdateFixedAssetAccountMapping: (mapping: FixedAssetAccountMapping) => void;
   triggerLoad: (cb?: () => void) => void;
   highlightedId?: string;
   initialAssetFilter?: 'all' | 'machinery' | 'fleet' | 'it';
@@ -23,6 +26,8 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   onUpdateAssetDepreciationTerms,
   onAcquireFixedAsset,
   onDisposeFixedAsset,
+  fixedAssetAccountMapping,
+  onUpdateFixedAssetAccountMapping,
   triggerLoad,
   highlightedId,
   initialAssetFilter = 'all',
@@ -42,7 +47,10 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   const [termsLife, setTermsLife] = useState('۶۰');
   const [termsSalvage, setTermsSalvage] = useState('۰');
   const [acquisitionOpen, setAcquisitionOpen] = useState(false);
+  const [accountMappingOpen, setAccountMappingOpen] = useState(false);
+  const [mappingDraft, setMappingDraft] = useState<FixedAssetAccountMapping>(fixedAssetAccountMapping);
   const [disposalAsset, setDisposalAsset] = useState<FixedAsset | null>(null);
+  useEffect(() => { setMappingDraft(fixedAssetAccountMapping); }, [fixedAssetAccountMapping]);
   const [newAssetTag, setNewAssetTag] = useState('');
   const [newAssetName, setNewAssetName] = useState('');
   const [newAssetCategory, setNewAssetCategory] = useState<FixedAsset['category']>('machinery');
@@ -225,6 +233,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                     دفتر اموال
                   </h2>
                   <div className="flex items-center gap-gutter-xs flex-wrap">
+                    <button type="button" onClick={() => { setMappingDraft(fixedAssetAccountMapping); setAccountMappingOpen(true); }} className="px-gutter-sm py-1 rounded-md border border-outline-variant text-primary font-label text-label-sm">کدینگ حساب‌ها</button>
                     <button type="button" onClick={() => setAcquisitionOpen(true)} className="px-gutter-sm py-1 rounded-md bg-primary text-on-primary font-label text-label-sm">تحصیل دارایی</button>
                     <button type="button" onClick={() => setDisposalAsset(assets.find((asset) => !asset.disposedAt && asset.statusLabel !== 'واگذار شده') ?? null)} disabled={!assets.some((asset) => !asset.disposedAt && asset.statusLabel !== 'واگذار شده')} className="px-gutter-sm py-1 rounded-md border border-outline-variant text-primary font-label text-label-sm disabled:opacity-40">واگذاری دارایی</button>
                     {[
@@ -433,6 +442,30 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
         )}
       </div>
 
+      {accountMappingOpen && (
+        <div role="dialog" aria-modal="true" aria-label="تنظیم کدینگ دفتر اموال" className="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-on-surface/35 backdrop-blur-sm" onClick={(event) => { if (event.target === event.currentTarget) setAccountMappingOpen(false); }}>
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg bg-surface-container-lowest border border-outline-variant shadow-xl p-gutter-lg flex flex-col gap-gutter-md">
+            <div className="flex items-center justify-between"><h3 className="font-title text-title-md text-on-surface">کدینگ حساب‌های دفتر اموال</h3><button type="button" onClick={() => setAccountMappingOpen(false)} aria-label="بستن" className="w-8 h-8 rounded-full bg-surface-container-low">×</button></div>
+            <p className="font-body text-body-sm text-on-surface-variant">این حساب‌ها در اسناد تحصیل، استهلاک دوره‌ای و واگذاری استفاده می‌شوند. کد و عنوان را دقیقاً مطابق سرفصل‌های دفتر کل سازمان وارد کنید. مقادیر اولیه صرفاً پیش‌فرض‌های فعلی برنامه‌اند و اعتبارسنجی آن‌ها با دفتر کل هنوز به اتصال فهرست رسمی حساب‌ها نیاز دارد.</p>
+            {([
+              ['machineryAsset', 'دارایی ماشین‌آلات'],
+              ['fleetAsset', 'دارایی ناوگان'],
+              ['itAsset', 'دارایی تجهیزات IT'],
+              ['accumulatedDepreciation', 'استهلاک انباشته'],
+              ['depreciationExpense', 'هزینه استهلاک'],
+              ['disposalLoss', 'زیان واگذاری'],
+              ['disposalGain', 'سود واگذاری'],
+            ] as const).map(([key, label]) => (
+              <div key={key} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-gutter-sm">
+                <label className="flex flex-col gap-1 font-label text-label-sm text-on-surface">{label}<input value={mappingDraft[key].code} onChange={(event) => setMappingDraft((prev) => ({ ...prev, [key]: { ...prev[key], code: event.target.value } }))} dir="ltr" className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" /></label>
+                <label className="flex flex-col gap-1 font-label text-label-sm text-on-surface">عنوان حساب<input value={mappingDraft[key].title} onChange={(event) => setMappingDraft((prev) => ({ ...prev, [key]: { ...prev[key], title: event.target.value } }))} className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" /></label>
+              </div>
+            ))}
+            <p className="font-body text-body-sm text-on-surface-variant">کدهای هفت‌گانه باید غیرخالی و یکتا باشند. ذخیره تنظیمات در فضای محلی، رویداد ممیزی و outbox ثبت می‌شود و در فایل پشتیبان نیز نگهداری خواهد شد.</p>
+            <button type="button" disabled={Object.values(mappingDraft).some((account) => !account.code.trim() || !account.title.trim()) || new Set(Object.values(mappingDraft).map((account) => account.code.trim())).size !== 7} onClick={() => { setAccountMappingOpen(false); triggerLoad(() => onUpdateFixedAssetAccountMapping(mappingDraft)); }} className="w-full py-2.5 rounded-md bg-primary text-on-primary font-label text-label-md disabled:opacity-40">ذخیره کدینگ حساب‌ها</button>
+          </div>
+        </div>
+      )}
       {acquisitionOpen && (
         <div role="dialog" aria-modal="true" aria-label="ثبت تحصیل دارایی" className="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-on-surface/35 backdrop-blur-sm" onClick={(event) => { if (event.target === event.currentTarget) setAcquisitionOpen(false); }}>
           <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-lg bg-surface-container-lowest border border-outline-variant shadow-xl p-gutter-lg flex flex-col gap-gutter-md">
