@@ -3,6 +3,7 @@ import { formatMillionsLtr, formatRial, parseNumericInput, toPersianDigits } fro
 import { FifoBatch } from '../types';
 import { buildInventoryReorderSuggestions, ReorderCoverage } from '../data/inventoryReorder';
 import { buildPurchaseOrderDraft, PurchaseOrderDraft } from '../data/purchaseOrders';
+import type { SupplierInvoiceAccountMapping, SupplierInvoiceInput, SupplierInvoiceRecord } from '../data/supplierInvoices';
 
 interface InventoryWorkspaceProps {
   batches: FifoBatch[];
@@ -14,6 +15,9 @@ interface InventoryWorkspaceProps {
   onApprovePurchaseOrder: (purchaseOrderId: string) => void;
   onMarkPurchaseOrderOrdered: (input: { purchaseOrderId: string; supplierName: string; supplierOrderReference: string; expectedDeliveryDate?: string }) => void;
   onReceivePurchaseOrderLine: (input: { purchaseOrderId: string; sku: string; quantity: number; actualUnitCost: number }) => void;
+  onCreateSupplierInvoice: (input: SupplierInvoiceInput, mapping: SupplierInvoiceAccountMapping) => void;
+  supplierInvoices: SupplierInvoiceRecord[];
+  canCreateSupplierInvoice: boolean;
   triggerLoad: (cb?: () => void) => void;
   highlightedId?: string;
   initialCategory?: 'all' | 'raw' | 'finished' | 'customs';
@@ -29,6 +33,9 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   onApprovePurchaseOrder,
   onMarkPurchaseOrderOrdered,
   onReceivePurchaseOrderLine,
+  onCreateSupplierInvoice,
+  supplierInvoices,
+  canCreateSupplierInvoice,
   triggerLoad,
   highlightedId,
   initialCategory = 'all',
@@ -52,6 +59,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [lastDispatchSummary, setLastDispatchSummary] = useState<string | null>(null);
   const [supplierInputs, setSupplierInputs] = useState<Record<string, { name: string; reference: string; expectedDate: string }>>({});
   const [receiptInputs, setReceiptInputs] = useState<Record<string, { quantity: string; unitCost: string }>>({});
+  const [supplierInvoiceInputs, setSupplierInvoiceInputs] = useState<Record<string, { reference: string; invoiceDate: string; dueDate: string; sku: string; quantity: string; unitPrice: string; inventoryCode: string; inventoryTitle: string; apCode: string; apTitle: string; varianceCode: string; varianceTitle: string }>>({});
 
 
 
@@ -434,6 +442,69 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                           </form>
                         );
                       })}
+                    </div>
+                  )}
+                  {(order.status === 'partially_received' || order.status === 'received') && (
+                    <div className="w-full mt-3 rounded-md border border-outline-variant p-3 flex flex-col gap-2">
+                      <h4 className="font-label text-label-sm text-on-surface">ثبت فاکتور تأمین‌کننده و تطبیق بهای خرید</h4>
+                      {(() => {
+                        const state = supplierInvoiceInputs[order.id] ?? {
+                          reference: '', invoiceDate: '', dueDate: '', sku: order.lines.find((line) => (line.receivedQuantity ?? 0) > 0)?.sku ?? '',
+                          quantity: '', unitPrice: '', inventoryCode: '', inventoryTitle: 'موجودی کالا',
+                          apCode: '', apTitle: 'حساب‌های پرداختنی تجاری', varianceCode: '', varianceTitle: 'مغایرت بهای خرید',
+                        };
+                        const update = (patch: Partial<typeof state>) => setSupplierInvoiceInputs((previous) => ({
+                          ...previous, [order.id]: { ...(previous[order.id] ?? state), ...patch },
+                        }));
+                        const line = order.lines.find((item) => item.sku === state.sku);
+                        const received = line?.receivedQuantity ?? 0;
+                        const billed = supplierInvoices.filter((invoice) => invoice.purchaseOrderId === order.id)
+                          .flatMap((invoice) => invoice.lines).filter((item) => item.sku === state.sku)
+                          .reduce((sum, item) => sum + item.quantity, 0);
+                        const availableToBill = Math.max(0, received - billed);
+                        const quantity = Number(state.quantity);
+                        const unitPrice = Number(state.unitPrice);
+                        const valid = canCreateSupplierInvoice && Boolean(state.reference.trim() && state.invoiceDate && state.dueDate && line &&
+                          Number.isSafeInteger(quantity) && quantity > 0 && quantity <= availableToBill &&
+                          Number.isSafeInteger(unitPrice) && unitPrice >= 0 &&
+                          state.inventoryCode.trim() && state.inventoryTitle.trim() &&
+                          state.apCode.trim() && state.apTitle.trim() &&
+                          state.varianceCode.trim() && state.varianceTitle.trim() &&
+                          new Set([state.inventoryCode.trim(), state.apCode.trim(), state.varianceCode.trim()]).size === 3);
+                        return (
+                          <form className="flex flex-col gap-2" onSubmit={(event) => {
+                            event.preventDefault();
+                            if (!valid) return;
+                            const id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `SI-${Date.now()}`;
+                            onCreateSupplierInvoice({
+                              id, supplierInvoiceReference: state.reference.trim(), invoiceDate: state.invoiceDate, dueDate: state.dueDate,
+                              supplierName: order.supplierName ?? '', purchaseOrderId: order.id,
+                              lines: [{ sku: state.sku, quantity, unitPrice }],
+                            }, {
+                              inventory: { code: state.inventoryCode.trim(), title: state.inventoryTitle.trim() },
+                              accountsPayable: { code: state.apCode.trim(), title: state.apTitle.trim() },
+                              purchasePriceVariance: { code: state.varianceCode.trim(), title: state.varianceTitle.trim() },
+                            });
+                          }}>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <label className="flex flex-col gap-1 text-xs text-on-surface-variant">شماره فاکتور<input required value={state.reference} onChange={(event) => update({ reference: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /></label>
+                              <label className="flex flex-col gap-1 text-xs text-on-surface-variant">کالا<select value={state.sku} onChange={(event) => update({ sku: event.target.value, quantity: '' })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface">{order.lines.filter((item) => (item.receivedQuantity ?? 0) > 0).map((item) => <option key={item.sku} value={item.sku}>{item.sku} · {item.name}</option>)}</select></label>
+                              <label className="flex flex-col gap-1 text-xs text-on-surface-variant">تاریخ فاکتور<input required type="date" value={state.invoiceDate} onChange={(event) => update({ invoiceDate: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /></label>
+                              <label className="flex flex-col gap-1 text-xs text-on-surface-variant">سررسید پرداخت<input required type="date" value={state.dueDate} onChange={(event) => update({ dueDate: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /></label>
+                              <label className="flex flex-col gap-1 text-xs text-on-surface-variant">مقدار فاکتور<input required type="number" min="1" max={availableToBill} step="1" value={state.quantity} onChange={(event) => update({ quantity: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /><span>مقدار دریافت‌شده فاکتورنشده: {toPersianDigits(availableToBill)}</span></label>
+                              <label className="flex flex-col gap-1 text-xs text-on-surface-variant">قیمت واحد فاکتور (ریال)<input required type="number" min="0" step="1" value={state.unitPrice} onChange={(event) => update({ unitPrice: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /></label>
+                            </div>
+                            <p className="text-xs text-on-surface-variant">کدینگ حساب‌ها را مطابق دفتر کل خود وارد کنید؛ کد پیش‌فرضی اعمال نمی‌شود.</p>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <label className="flex flex-col gap-1 text-xs text-on-surface-variant">کد حساب موجودی<input required value={state.inventoryCode} onChange={(event) => update({ inventoryCode: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /><input required aria-label="عنوان حساب موجودی" placeholder="عنوان حساب موجودی" value={state.inventoryTitle} onChange={(event) => update({ inventoryTitle: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /></label>
+                              <label className="flex flex-col gap-1 text-xs text-on-surface-variant">کد حساب پرداختنی<input required value={state.apCode} onChange={(event) => update({ apCode: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /><input required aria-label="عنوان حساب پرداختنی" placeholder="عنوان حساب پرداختنی" value={state.apTitle} onChange={(event) => update({ apTitle: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /></label>
+                              <label className="flex flex-col gap-1 text-xs text-on-surface-variant">کد مغایرت بهای خرید<input required value={state.varianceCode} onChange={(event) => update({ varianceCode: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /><input required aria-label="عنوان حساب مغایرت بهای خرید" placeholder="عنوان حساب مغایرت" value={state.varianceTitle} onChange={(event) => update({ varianceTitle: event.target.value })} className="rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" /></label>
+                            </div>
+                            <button type="submit" disabled={!valid} className="self-start px-gutter-sm py-1 rounded-md bg-primary text-on-primary font-label text-label-sm disabled:opacity-40">ثبت فاکتور و ایجاد سند پیش‌نویس</button>
+                            {!canCreateSupplierInvoice && <p className="text-xs text-error">نقش فعلی مجوز ثبت فاکتور ندارد.</p>}
+                          </form>
+                        );
+                      })()}
                     </div>
                   )}
                   {order.status === 'ordered' && (
