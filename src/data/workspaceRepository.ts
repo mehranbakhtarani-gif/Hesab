@@ -231,3 +231,9 @@ export async function finalizeJournalAtomically(
     'تأیید قطعی سند پیش‌نویس',
   );
 }
+
+
+export async function readAuditEvents(): Promise<AuditLogEntry[]> {
+  const db = await openHesabDatabase();
+  return db.auditEvents.orderBy('timestamp').reverse().toArray();
+}
