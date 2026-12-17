@@ -77,3 +77,94 @@ export function computeFinancialReportMetrics(journals: JournalEntry[]): Financi
     isTrialBalanced: Math.abs(trialDebit - trialCredit) < 0.5,
   };
 }
+
+
+export interface MonthlyFinancialPoint {
+  month: string;
+  short: string;
+  revenueM: number;
+  expenseM: number;
+  netM: number;
+  info: string;
+}
+
+const JALALI_MONTHS = [
+  'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
+  'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند',
+];
+
+export function computeMonthlyFinancialTrend(journals: JournalEntry[]): MonthlyFinancialPoint[] {
+  const periods = new Map<string, { revenue: number; expense: number }>();
+  for (const journal of journals) {
+    if (journal.status !== 'posted') continue;
+    const date = normalizeDigits(journal.date);
+    const [year, month] = date.split('/');
+    const monthIndex = Number(month) - 1;
+    if (!/^\d{4}$/.test(year ?? '') || monthIndex < 0 || monthIndex > 11) continue;
+    const key = `${year}/${String(monthIndex + 1).padStart(2, '0')}`;
+    const current = periods.get(key) ?? { revenue: 0, expense: 0 };
+    for (const line of journal.lines ?? []) {
+      const amount = parseAmount(line.amount);
+      const prefix = accountPrefix(line.accountCode);
+      if (prefix.startsWith('6')) current.revenue += line.side === 'BD' ? -amount : amount;
+      if (prefix.startsWith('7') || prefix.startsWith('8')) current.expense += line.side === 'BD' ? amount : -amount;
+    }
+    periods.set(key, current);
+  }
+  return Array.from(periods.entries()).sort(([left], [right]) => left.localeCompare(right)).map(([key, value]) => {
+    const monthIndex = Number(key.split('/')[1]) - 1;
+    const month = JALALI_MONTHS[monthIndex];
+    const revenueM = Math.max(0, value.revenue) / 1_000_000;
+    const expenseM = Math.max(0, value.expense) / 1_000_000;
+    const netM = revenueM - expenseM;
+    return {
+      month,
+      short: month.slice(0, 3),
+      revenueM,
+      expenseM,
+      netM,
+      info: `${month}: درآمد ${revenueM.toFixed(1)}M · هزینه ${expenseM.toFixed(1)}M · سود ${netM >= 0 ? '+' : ''}${netM.toFixed(1)}M`,
+    };
+  });
+}
+
+export interface LedgerReportRow {
+  code: string;
+  title: string;
+  debit: number;
+  credit: number;
+  balance: number;
+  tone: 'positive' | 'neutral' | 'primary';
+}
+
+export function computeLedgerReport(
+  journals: JournalEntry[],
+  tab: 'trial' | 'pnl' | 'bs',
+): { rows: LedgerReportRow[]; totalDebit: number; totalCredit: number; isBalanced: boolean } {
+  const accounts = new Map<string, { title: string; debit: number; credit: number }>();
+  for (const journal of journals) {
+    if (journal.status !== 'posted') continue;
+    for (const line of journal.lines ?? []) {
+      const code = normalizeDigits(line.accountCode).replace(/[^0-9]/g, '');
+      if (!code) continue;
+      const prefix = code[0];
+      if (tab === 'pnl' && !['6', '7', '8', '9'].includes(prefix)) continue;
+      if (tab === 'bs' && !['1', '2', '3', '4', '5'].includes(prefix)) continue;
+      const current = accounts.get(code) ?? { title: line.accountTitle, debit: 0, credit: 0 };
+      if (line.side === 'BD') current.debit += parseAmount(line.amount);
+      else current.credit += parseAmount(line.amount);
+      accounts.set(code, current);
+    }
+  }
+  const rows = Array.from(accounts.entries()).sort(([left], [right]) => left.localeCompare(right)).map(([code, value]) => ({
+    code,
+    title: value.title,
+    debit: value.debit,
+    credit: value.credit,
+    balance: value.debit - value.credit,
+    tone: code.startsWith('6') ? 'positive' as const : ['3', '4', '5'].includes(code[0]) ? 'primary' as const : 'neutral' as const,
+  }));
+  const totalDebit = rows.reduce((sum, row) => sum + row.debit, 0);
+  const totalCredit = rows.reduce((sum, row) => sum + row.credit, 0);
+  return { rows, totalDebit, totalCredit, isBalanced: Math.abs(totalDebit - totalCredit) < 0.5 };
+}
