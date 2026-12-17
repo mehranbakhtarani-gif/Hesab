@@ -1,11 +1,11 @@
 import https from 'node:https';
-import { readFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { isScopedToDevice, isValidDeviceId } from './device-scope.mjs';
 import { isAuthorizedHealthProbe, isAuthorizedPeer, parsePeerTokens } from './peer-auth.mjs';
 import { parsePeerPublicKeys, verifyPeerSignature } from './peer-signatures.mjs';
-import { atomicStoreMessage, cleanupOrphanTempFiles, createPersistentReplayGuard, createPersistentRateLimiter, getSpoolUsage, positiveInteger, readSpoolMessages, removeSpoolMessage } from './spool-store.mjs';
+import { atomicStoreMessage, cleanupOrphanTempFiles, compactSpoolMessages, createPersistentReplayGuard, createPersistentRateLimiter, getSpoolUsage, positiveInteger, readSpoolMessages, removeSpoolMessage } from './spool-store.mjs';
 import { readPeerRegistry } from './peer-registry.mjs';
 
 const {
@@ -14,7 +14,7 @@ const {
   MESH_DIR = './mesh-spool', MESH_PEER_REGISTRY_FILE, PORT = '8443',
   MESH_MAX_MESSAGES_PER_DEVICE = '1000',
   MESH_MAX_BYTES_PER_DEVICE = '20971520',
-  MESH_MAX_ENQUEUES_PER_MINUTE = '120',
+  MESH_MAX_ENQUEUES_PER_MINUTE = '120', MESH_SPOOL_RETENTION_DAYS = '0',
 } = process.env;
 if (!MESH_TLS_KEY || !MESH_TLS_CERT || !MESH_TOKEN || MESH_TOKEN.length < 32 || !MESH_ORIGIN || !isValidDeviceId(MESH_DEVICE_ID)) {
   throw new Error('Set TLS key/cert, MESH_ORIGIN, a valid MESH_DEVICE_ID and a random MESH_TOKEN of at least 32 characters');
@@ -37,7 +37,7 @@ const expected = digest('Bearer ' + MESH_TOKEN);
 const acceptNonce = createPersistentReplayGuard(join(MESH_DIR,'.replay'));
 const allowEnqueue = createPersistentRateLimiter(join(MESH_DIR,'.replay'),{limit:positiveInteger(MESH_MAX_ENQUEUES_PER_MINUTE,120,10000)});
 const maxMessagesPerDevice = positiveInteger(MESH_MAX_MESSAGES_PER_DEVICE,1000,100000);
-const maxBytesPerDevice = positiveInteger(MESH_MAX_BYTES_PER_DEVICE,20 * 1024 * 1024,1024 * 1024 * 1024);
+const maxBytesPerDevice = positiveInteger(MESH_MAX_BYTES_PER_DEVICE,20 * 1024 * 1024,1024 * 1024 * 1024);\nconst retentionDays = Number(MESH_SPOOL_RETENTION_DAYS);\nif (!Number.isSafeInteger(retentionDays) || retentionDays < 0 || retentionDays > 36500) throw new Error('MESH_SPOOL_RETENTION_DAYS must be 0..36500');\nif (retentionDays > 0) {\n  for (const entry of readdirSync(MESH_DIR,{withFileTypes:true})) {\n    if (entry.isDirectory() && !entry.name.startsWith('.')) {\n      compactSpoolMessages(join(MESH_DIR,entry.name),{retentionMs:retentionDays * 24 * 60 * 60 * 1000,maxMessages:maxMessagesPerDevice});\n    }\n  }\n}
 
 async function readBody(req, limit = 65536) {
   const chunks = [];
