@@ -14,7 +14,7 @@ function fixture(directory) {
   const publicKeySpki=publicKey.export({format:'der',type:'spki'}).toString('base64');
   const invitation={version:1,deviceId:'device-A',invitationId:Buffer.alloc(32,3).toString('base64url'),expiresAt:2_000_000};
   const response={version:1,invitationId:invitation.invitationId,inviterDeviceId:'device-A',responderDeviceId:'device-B',
-    publicKeySpki,token:Buffer.alloc(32,9).toString('base64url'),expiresAt:invitation.expiresAt};
+    publicKeySpki,expiresAt:invitation.expiresAt};
   const rawBody=JSON.stringify(response), timestamp=1_000_000, nonce='0123456789abcdef';
   const signature=sign(null,Buffer.from(canonicalPeerRequest('POST','/pairing/accept',timestamp,nonce,rawBody)),privateKey).toString('base64');
   const approvedFingerprint=createHash('sha256').update(Buffer.from(publicKeySpki,'base64')).digest('hex');
@@ -29,7 +29,8 @@ test('operator approval consumes the challenge and atomically installs both peer
     const result=acceptPairingResponse({...f,operatorApproved:true,now:1_000_000});
     const peer=readPeerRegistry(f.registryPath).peers['device-B'];
     assert.equal(result.deviceId,'device-B');
-    assert.equal(peer.token,JSON.parse(f.rawBody).token);
+    assert.equal(peer.token,result.token);
+    assert.match(result.token,/^[A-Za-z0-9_-]{43}$/);
     assert.equal(peer.publicKeySpki,JSON.parse(f.rawBody).publicKeySpki);
     assert.throws(()=>acceptPairingResponse({...f,operatorApproved:true,now:1_000_000}),/already consumed/);
   } finally { rmSync(directory,{recursive:true,force:true}); }
