@@ -536,13 +536,7 @@ export async function createPurchaseOrderDraftAtomically(
   actorRole: UserRoleId,
 ): Promise<PurchaseOrderDraft> {
   assertRoleCapability(actorRole, 'canManageInventory');
-  if (draft.status !== 'draft' || !draft.id.trim() || !draft.lines.length ||
-      !Number.isSafeInteger(draft.reorderPoint) || draft.reorderPoint <= 0 ||
-      !Number.isFinite(draft.estimatedTotal) || draft.estimatedTotal < 0 ||
-      draft.lines.some((line) => !line.sku.trim() || !line.zone.trim() || !['raw', 'finished'].includes(line.category) || !Number.isSafeInteger(line.quantity) ||
-        line.quantity <= 0 || !Number.isFinite(line.estimatedUnitCost) ||
-        line.estimatedUnitCost < 0 || !Number.isFinite(line.estimatedLineTotal) ||
-        line.estimatedLineTotal < 0)) {
+  if (draft.status !== 'draft' || !validateInboundPurchaseOrderRecord(draft)) {
     throw new Error('اطلاعات پیش‌نویس سفارش خرید معتبر نیست.');
   }
   const db = await openHesabDatabase();
