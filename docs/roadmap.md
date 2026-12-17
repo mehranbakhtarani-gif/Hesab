@@ -5,7 +5,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 ## Progress snapshot
 
-12 of 19 tracked milestones are complete (63%). This is engineering milestone progress, not a production-readiness score.
+13 of 20 tracked milestones are complete (65%). This is engineering milestone progress, not a production-readiness score.
 
 ## Completed
 
@@ -20,11 +20,11 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 - [x] Add the three-device configuration and manual sync controls to SyncWorkspace.
 - [x] Add foreground-only automatic sync every 30 seconds while the PWA page is visible; avoid overlapping rounds.
 - [x] Pass CI for TypeScript, repository tests, production build and PWA artifact validation on the preceding integration commits.
-- [x] Enforce each prototype node's `MESH_DEVICE_ID` on inbox, enqueue and ACK routes; add isolation tests and include them in CI (validated by the successful CI run for the server change).
+- [x] Enforce each prototype node's `MESH_DEVICE_ID` on inbox, enqueue and ACK routes; add isolation tests and include them in CI.\n- [x] Add per-peer bearer allowlists for enqueue, sender-device headers, token rotation/revocation through node configuration, and tests; validate with green CI.
 
 ## Remaining
 
-- [ ] Implement authenticated device identity, per-peer authorization, credential rotation and revocation; node-scoped bearer tokens are only a basic mailbox boundary.
+- [ ] Implement cryptographic device identity, signed pairing and request signatures; per-peer bearer credentials are an interim access-control layer, not proof of device identity.
 - [ ] Implement bounded multi-hop forwarding through the third node with deduplication, hop limits and replay protection.
 - [ ] Implement robust durable spool storage, atomic writes, quotas, rate limiting, backup and crash recovery.
 - [ ] Add background-capable native companion/service integration; a PWA timer cannot guarantee work while the OS suspends the app.
