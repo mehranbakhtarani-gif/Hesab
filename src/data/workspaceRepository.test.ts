@@ -619,6 +619,38 @@ test('sync outbox batches are durable, peer-scoped and require all configured ac
   }
 });
 
+test('sync acknowledgements cannot complete an operation that was never sent to that peer', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const makeInvoice = (id: string, operationId: string) => createInvoiceAtomically({
+      id, counterparty: 'طرف حساب تست ACK', docNumber: id,
+      dueDate: '۱۴۰۵/۱۰/۰۱', amount: 10000,
+      type: 'ar', status: 'current', statusLabel: 'جاری',
+    }, 'accountant', operationId);
+    await makeInvoice('SYNC-SENT-001', 'sync-sent-operation');
+    await makeInvoice('SYNC-NOT-SENT-001', 'sync-not-sent-operation');
+    const batch = await prepareSyncBatch('peer-ack-auth', 1);
+    assert.deepEqual(batch.operations.map((item) => item.operationId), ['sync-sent-operation']);
+    const sent = await db.outbox.get('sync-sent-operation');
+    const notSent = await db.outbox.get('sync-not-sent-operation');
+    assert.ok(sent?.sentToPeers?.includes('peer-ack-auth'));
+    assert.ok(!notSent?.sentToPeers?.includes('peer-ack-auth'));
+    await assert.rejects(
+      acknowledgeSyncBatch((await getOrCreateSyncIdentity()).deviceId, 'peer-ack-auth', ['sync-not-sent-operation']),
+      /ارسال نشده است/,
+    );
+    assert.equal((await db.outbox.get('sync-not-sent-operation'))?.status, 'pending');
+    const accepted = await acknowledgeSyncBatch((await getOrCreateSyncIdentity()).deviceId, 'peer-ack-auth', ['sync-sent-operation']);
+    assert.equal(accepted.completed, 1);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
 test('failed sync transport attempts remain in the outbox and become retryable', async () => {
   closeHesabDatabase();
   await Dexie.delete('hesab_local_first');
