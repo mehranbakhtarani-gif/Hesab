@@ -6,7 +6,7 @@ import { isScopedToDevice, isValidDeviceId } from './device-scope.mjs';
 import { isAuthorizedHealthProbe, isAuthorizedPeer, parsePeerTokens } from './peer-auth.mjs';
 import { parsePeerPublicKeys, verifyPeerSignature } from './peer-signatures.mjs';
 import { atomicStoreMessage, cleanupOrphanTempFiles, compactSpoolMessages, createPersistentReplayGuard, createPersistentRateLimiter, getSpoolUsage, positiveInteger, readSpoolMessages, removeSpoolMessage } from './spool-store.mjs';
-import { readPeerRegistry } from './peer-registry.mjs';
+import { readPeerRegistry, revokePeerCredentials } from './peer-registry.mjs';
 import { acceptPairingResponse } from './pairing-acceptance.mjs';
 import { createPersistentPairingChallengeGuard } from './spool-store.mjs';
 import { readPairingChallenge, removePairingChallenge, savePairingChallenge } from './pairing-challenge-store.mjs';
@@ -78,7 +78,7 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
   const url = new URL(req.url,'https://localhost');
   const authorization = req.headers.authorization || '';
   let rawBody;
-  if (req.method === 'POST' && ['/pairing/challenge','/pairing/accept'].includes(url.pathname)) {
+  if (req.method === 'POST' && ['/pairing/challenge','/pairing/accept','/pairing/revoke'].includes(url.pathname)) {
     if (!timingSafeEqual(digest(authorization),expected)) return reply(401,{error:'operator_auth_required'});
     try { rawBody = await readBody(req,16_384); }
     catch (error) { return reply(error.statusCode || 400,{error:'body'}); }
@@ -94,6 +94,21 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
       }
     }
     if (!registryPath) return reply(503,{error:'durable_peer_registry_required'});
+    if (url.pathname === '/pairing/revoke') {
+      let request;
+      try { request = JSON.parse(rawBody); } catch { return reply(400,{error:'json'}); }
+      if (!request || typeof request.deviceId !== 'string' || !isValidDeviceId(request.deviceId) || request.deviceId === MESH_DEVICE_ID) {
+        return reply(400,{error:'device'});
+      }
+      try {
+        const registry = revokePeerCredentials(registryPath,request.deviceId);
+        peerTokens = Object.freeze(Object.fromEntries(Object.entries(registry.peers).map(([id,peer])=>[id,peer.token])));
+        peerPublicKeys = parsePeerPublicKeys(JSON.stringify(Object.fromEntries(Object.entries(registry.peers).map(([id,peer])=>[id,peer.publicKeySpki]))));
+        return reply(200,{localRevoked:true,deviceId:request.deviceId,remotePropagation:'pending',note:'This node revoked the peer; repeat authenticated revocation on every other node before declaring global revocation.'});
+      } catch (error) {
+        return reply(500,{error:error instanceof Error ? error.message : 'revoke_failed'});
+      }
+    }
     let response;
     try { response = JSON.parse(rawBody); }
     catch { return reply(400,{error:'json'}); }
