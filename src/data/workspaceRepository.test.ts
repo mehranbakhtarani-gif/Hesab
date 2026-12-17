@@ -232,6 +232,16 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
     await addInventoryBatchAtomically(retryBatch, 'warehouse', 'client-retry-batch-001');
     assert.equal(await db.inventoryBatches.where('id').equals(retryBatch.id).count(), 1);
     assert.equal(await db.outbox.where('entityId').equals(retryBatch.id).count(), 1);
+    const fifoFirst = await dispatchFifoAtomically(retryBatch.sku, 4, 'warehouse', 'client-retry-fifo-001');
+    const fifoRetry = await dispatchFifoAtomically(retryBatch.sku, 4, 'warehouse', 'client-retry-fifo-001');
+    assert.equal(fifoRetry.journal.id, fifoFirst.journal.id);
+    assert.equal(fifoRetry.totalCost, fifoFirst.totalCost);
+    assert.equal(await db.outbox.where('operationId').equals('client-retry-fifo-001').count(), 1);
+    assert.equal((await db.inventoryBatches.get(retryBatch.id))?.qtyRemaining, 8);
+    await assert.rejects(
+      dispatchFifoAtomically(retryBatch.sku, 3, 'warehouse', 'client-retry-fifo-001'),
+      /محتوای متفاوت/,
+    );
 
     const retryKey = 'client-retry-journal-001';
     await createJournalAtomically(testJournal, 'accountant', retryKey);
@@ -289,7 +299,26 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
       date: '۱۴۰۵/۰۹/۲۶',
       creditAccountCode: '۱۰۱۰۰',
       creditAccountTitle: 'بانک',
-    }, 'accountant');
+    }, 'accountant', 'client-retry-asset-acquire-001');
+    const acquisitionRetry = await acquireFixedAssetAtomically({
+      asset: {
+        id: 'asset-lifecycle-test',
+        tag: 'FA-TEST-001',
+        name: 'تجهیز آزمایشی',
+        cost: 100000,
+        nbv: 100000,
+        category: 'machinery',
+        statusLabel: 'فعال',
+        statusTone: 'success',
+        usefulLifeMonths: 60,
+        salvageValue: 10000,
+      },
+      date: '۱۴۰۵/۰۹/۲۶',
+      creditAccountCode: '۱۰۱۰۰',
+      creditAccountTitle: 'بانک',
+    }, 'accountant', 'client-retry-asset-acquire-001');
+    assert.equal(acquisitionRetry.journal.id, acquisition.journal.id);
+    assert.equal(await db.outbox.where('operationId').equals('client-retry-asset-acquire-001').count(), 1);
     assert.equal(acquisition.journal.debit, 100000);
     assert.equal(acquisition.journal.lines[0].accountCode, '۱۵۱۰۱');
     assert.equal((await db.assets.get('asset-lifecycle-test'))?.nbv, 100000);
@@ -300,7 +329,17 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
       proceeds: 90000,
       debitAccountCode: '۱۰۱۰۰',
       debitAccountTitle: 'بانک',
-    }, 'manager');
+    }, 'manager', 'client-retry-asset-dispose-001');
+    const disposalRetry = await disposeFixedAssetAtomically({
+      assetId: 'asset-lifecycle-test',
+      date: '۱۴۰۵/۰۹/۲۷',
+      proceeds: 90000,
+      debitAccountCode: '۱۰۱۰۰',
+      debitAccountTitle: 'بانک',
+    }, 'manager', 'client-retry-asset-dispose-001');
+    assert.equal(disposalRetry.journal.id, disposal.journal.id);
+    assert.equal(disposalRetry.gainOrLoss, disposal.gainOrLoss);
+    assert.equal(await db.outbox.where('operationId').equals('client-retry-asset-dispose-001').count(), 1);
     assert.equal(disposal.gainOrLoss, -10000);
     assert.ok(disposal.journal.lines.some((line) => line.accountCode === '۸۰۹۰۲'));
     assert.equal(disposal.journal.debit, disposal.journal.credit);
