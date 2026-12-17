@@ -22,6 +22,7 @@ export interface PeerSyncCallbacks {
   /** Resolve only after the inbound batch has been durably staged in the local inbox. */
   onBatch(batch: SyncBatch, peerId: string): Promise<void>;
   onReceipt(receipt: SyncAcknowledgement, peerId: string): Promise<void>;
+  getVectorClock(): Promise<Record<string, number>>;
   onError(error: string, peerId?: string): void;
 }
 
@@ -171,19 +172,23 @@ export class HesabPeerSyncTransport {
     this.connections.set(remoteId, connection);
     connection.on('open', () => {
       if (this.destroyed) return;
-      try {
-        const hello = createSyncHello({
-          workspaceId: this.identity.workspaceId,
-          deviceId: this.identity.deviceId,
-          vectorClock: {},
-        });
-        connection.send({ type: 'hesab:hello', hello });
-        this.callbacks.onStatus('connecting', remoteId, 'در حال مذاکره نسخه و قابلیت‌های پروتکل…');
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        this.callbacks.onError(detail, remoteId);
-        connection.close();
-      }
+      void (async () => {
+        try {
+          const vectorClock = await this.callbacks.getVectorClock();
+          if (this.destroyed || !connection.open) return;
+          const hello = createSyncHello({
+            workspaceId: this.identity.workspaceId,
+            deviceId: this.identity.deviceId,
+            vectorClock,
+          });
+          connection.send({ type: 'hesab:hello', hello });
+          this.callbacks.onStatus('connecting', remoteId, 'در حال مذاکره نسخه و قابلیت‌های پروتکل…');
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          this.callbacks.onError(detail, remoteId);
+          connection.close();
+        }
+      })();
     });
     connection.on('data', (message) => {
       void this.handleMessage(connection, message);
