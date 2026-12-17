@@ -1,5 +1,5 @@
 import { MeshInboxPump } from './meshInboxPump';
-import type { MeshHttpTransport, MeshQueuedMessage } from './meshHttpTransport';
+import type { MeshHttpTransport, MeshQueuedMessage, MeshRelayEnvelope } from './meshHttpTransport';
 import {
   decryptSyncAcknowledgement,
   decryptSyncBatch,
@@ -129,13 +129,39 @@ export class MeshSyncBridge {
     if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) {
       throw new Error('پاکت رمزگذاری‌شده دریافتی معتبر نیست.');
     }
+
+    let expectedSourceDeviceId = message.senderDeviceId;
+    const candidate = envelope as {format?: string};
+    if (candidate.format === 'hesab-mesh-relay-v1') {
+      const relay = envelope as MeshRelayEnvelope;
+      const ids = [relay.originDeviceId, relay.targetDeviceId, relay.viaDeviceId];
+      if (ids.some((id) => typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(id)) ||
+          new Set(ids).size !== 3 || relay.hopCount !== 1 || relay.maxHops !== 2 ||
+          !relay.payload || (relay.payload.format !== 'hesab-sync-encrypted' && relay.payload.format !== 'hesab-sync-ack-encrypted')) {
+        throw new Error('پاکت مسیریابی واسط معتبر نیست.');
+      }
+      if (relay.viaDeviceId === this.deviceId && relay.targetDeviceId !== this.deviceId) {
+        if (message.senderDeviceId !== relay.originDeviceId) throw new Error('هویت مبدأ با امضای فرستنده واسط مطابقت ندارد.');
+        await this.transport.enqueue(relay.targetDeviceId, message.id, relay);
+        return;
+      }
+      if (relay.targetDeviceId === this.deviceId && relay.viaDeviceId === message.senderDeviceId) {
+        expectedSourceDeviceId = relay.originDeviceId;
+        envelope = relay.payload;
+      } else {
+        throw new Error('مسیر پیام با دستگاه واسط یا مقصد محلی مطابقت ندارد.');
+      }
+    }
+
     const header = envelope as Partial<EncryptedSyncEnvelope> | Partial<EncryptedSyncAcknowledgement>;
     if (header.format === 'hesab-sync-encrypted') {
       const batch = await this.dependencies.decryptBatch(envelope, this.passphrase, {
         workspaceId: identity.workspaceId,
         targetDeviceId: identity.deviceId,
       });
-      if (batch.sourceDeviceId === identity.deviceId) throw new Error('مبدأ بسته با دستگاه محلی یکسان است.');
+      if (batch.sourceDeviceId !== expectedSourceDeviceId || batch.sourceDeviceId === identity.deviceId) {
+        throw new Error('هویت رمزنگاری‌شده مبدأ با فرستنده انتقال مطابقت ندارد.');
+      }
       await this.dependencies.receiveBatch(batch);
       const receipt = this.dependencies.createAcknowledgement(batch, identity.deviceId);
       const encrypted = await this.dependencies.encryptAcknowledgement(receipt, this.passphrase);
@@ -144,8 +170,8 @@ export class MeshSyncBridge {
     }
     if (header.format === 'hesab-sync-ack-encrypted') {
       if (typeof header.sourceDeviceId !== 'string' || header.sourceDeviceId !== identity.deviceId ||
-          typeof header.targetDeviceId !== 'string' || header.targetDeviceId === identity.deviceId) {
-        throw new Error('مقصد ACK با هویت دستگاه‌ها سازگار نیست.');
+          typeof header.targetDeviceId !== 'string' || header.targetDeviceId !== expectedSourceDeviceId) {
+        throw new Error('مقصد ACK با هویت رمزنگاری‌شده فرستنده مطابقت ندارد.');
       }
       const receipt = await this.dependencies.decryptAcknowledgement(envelope, this.passphrase, {
         workspaceId: identity.workspaceId,
