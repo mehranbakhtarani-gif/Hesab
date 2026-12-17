@@ -77,7 +77,7 @@ export function validateInboundPurchaseOrderRecord(value: unknown): boolean {
       !Number.isSafeInteger(value.reorderPoint) || Number(value.reorderPoint) <= 0 ||
       !Number.isFinite(value.estimatedTotal) || Number(value.estimatedTotal) < 0 ||
       !Array.isArray(value.lines) || value.lines.length === 0) return false;
-  const validDate = (date: unknown) => typeof date === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(date) &&
+  const validDate = (date: unknown) => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
     Number.isFinite(Date.parse(date + 'T00:00:00Z')) && new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) === date;
   if (value.approvedAt !== undefined && (typeof value.approvedAt !== 'string' || !Number.isFinite(Date.parse(value.approvedAt)))) return false;
   if (value.orderedAt !== undefined && (typeof value.orderedAt !== 'string' || !Number.isFinite(Date.parse(value.orderedAt)))) return false;
@@ -106,13 +106,13 @@ export function validateInboundPurchaseOrderRecord(value: unknown): boolean {
     if (rawLine.receivedValue !== undefined && (!Number.isSafeInteger(rawLine.receivedValue) || Number(rawLine.receivedValue) < 0)) return false;
     const batchIds = rawLine.receiptBatchIds === undefined ? [] : rawLine.receiptBatchIds;
     if (!Array.isArray(batchIds) || batchIds.some((id) => typeof id !== 'string' || !id.trim()) ||
-        new Set(batchIds).size !== batchIds.length || (Number(received) > 0 && batchIds.length === 0)) return false;
+        new Set(batchIds).size !== batchIds.length || (Number(received) > 0 && (batchIds.length === 0 || !Number.isSafeInteger(rawLine.receivedValue)))) return false;
     hasReceived ||= Number(received) > 0;
     hasRemaining ||= Number(received) < Number(rawLine.quantity);
     estimatedTotal += Number(rawLine.estimatedLineTotal);
     skus.add(rawLine.sku);
   }
-  if (!Number.isSafeInteger(estimatedTotal) && !Number.isFinite(estimatedTotal)) return false;
+  if (!Number.isSafeInteger(estimatedTotal)) return false;
   if (estimatedTotal !== value.estimatedTotal) return false;
   if (value.status === 'ordered' && hasReceived) return false;
   if (value.status === 'partially_received' && (!hasReceived || !hasRemaining)) return false;
