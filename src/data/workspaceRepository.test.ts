@@ -1685,6 +1685,8 @@ test('failed sync sends remain retryable and complete only after peer acknowledg
     await createInvoiceAtomically(invoice, 'accountant', 'sync-retry-operation');
     assert.equal(await markSyncBatchFailed(['sync-retry-operation'], 'network offline'), 1);
     assert.equal((await readSyncOutboxSummary()).retrying, 1);
+    const retryDb = await openHesabDatabase();
+    await retryDb.outbox.update('sync-retry-operation',{nextRetryAt:new Date(Date.now()-1000).toISOString()});
     const retryBatch = await prepareSyncBatch('retry-peer-device');
     assert.deepEqual(retryBatch.operations.map((item) => item.operationId), ['sync-retry-operation']);
     assert.equal(await markSyncBatchSent('retry-peer-device', ['sync-retry-operation']), 1);
@@ -1692,6 +1694,7 @@ test('failed sync sends remain retryable and complete only after peer acknowledg
     const ack = await acknowledgeSyncBatch(identity.deviceId, 'retry-peer-device', ['sync-retry-operation']);
     assert.equal(ack.completed, 1);
     assert.equal((await readSyncOutboxSummary()).synced, 1);
+    assert.equal((await retryDb.outbox.get('sync-retry-operation'))?.nextRetryAt, undefined);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
