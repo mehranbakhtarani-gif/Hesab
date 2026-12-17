@@ -2,12 +2,15 @@ import {
   HESAB_SYNC_PROTOCOL_VERSION,
   validateSyncBatch,
   validateSyncAcknowledgement,
+  MAX_SYNC_BATCH_BYTES,
   type SyncAcknowledgement,
   type SyncBatch,
 } from './syncProtocol';
 
 export const HESAB_ENCRYPTED_SYNC_FORMAT = 'hesab-sync-encrypted' as const;
 const KDF_ITERATIONS = 210_000;
+const MAX_ENCRYPTED_BATCH_BASE64_LENGTH = Math.ceil((MAX_SYNC_BATCH_BYTES + 16) * 4 / 3) + 8;
+const MAX_ENCRYPTED_ACK_BASE64_LENGTH = 64 * 1024;
 
 export interface EncryptedSyncEnvelope {
   format: typeof HESAB_ENCRYPTED_SYNC_FORMAT;
@@ -78,6 +81,11 @@ export async function encryptSyncBatch(
   batch: SyncBatch,
   passphrase: string,
 ): Promise<EncryptedSyncEnvelope> {
+  const validatedBatch = validateSyncBatch(batch);
+  const serializedBatch = JSON.stringify(validatedBatch);
+  if (new TextEncoder().encode(serializedBatch).byteLength > MAX_SYNC_BATCH_BYTES) {
+    throw new Error('حجم بسته همگام‌سازی از سقف ۲ مگابایت بیشتر است.');
+  }
   const cleanPassphrase = passphrase.trim();
   if (cleanPassphrase.length < 12) {
     throw new Error('عبارت مشترک رمزگذاری همگام‌سازی باید حداقل ۱۲ نویسه باشد.');
@@ -106,7 +114,7 @@ export async function encryptSyncBatch(
     name: 'AES-GCM',
     iv: iv as BufferSource,
     additionalData: buildAad(envelope) as BufferSource,
-  }, key, new TextEncoder().encode(JSON.stringify(batch)));
+  }, key, new TextEncoder().encode(serializedBatch));
   return { ...envelope, ciphertextB64: toBase64(new Uint8Array(ciphertext)) };
 }
 
@@ -178,7 +186,9 @@ export async function decryptSyncAcknowledgement(
       typeof envelope.workspaceId !== 'string' || typeof envelope.sourceDeviceId !== 'string' ||
       typeof envelope.targetDeviceId !== 'string' || typeof envelope.createdAt !== 'string' ||
       typeof envelope.saltB64 !== 'string' || typeof envelope.ivB64 !== 'string' ||
-      typeof envelope.ciphertextB64 !== 'string') {
+      typeof envelope.ciphertextB64 !== 'string' ||
+      envelope.saltB64.length !== 24 || envelope.ivB64.length !== 16 ||
+      envelope.ciphertextB64.length > MAX_ENCRYPTED_ACK_BASE64_LENGTH) {
     throw new Error('پارامترهای پاکت ACK ناقص یا ناسازگار هستند.');
   }
   if (envelope.workspaceId !== expected.workspaceId ||
@@ -230,7 +240,9 @@ export async function decryptSyncBatch(
       typeof envelope.createdAt !== 'string' ||
       typeof envelope.saltB64 !== 'string' ||
       typeof envelope.ivB64 !== 'string' ||
-      typeof envelope.ciphertextB64 !== 'string') {
+      typeof envelope.ciphertextB64 !== 'string' ||
+      envelope.saltB64.length !== 24 || envelope.ivB64.length !== 16 ||
+      envelope.ciphertextB64.length > MAX_ENCRYPTED_BATCH_BASE64_LENGTH) {
     throw new Error('پارامترهای پاکت رمزگذاری‌شده ناقص یا ناسازگار هستند.');
   }
   if (envelope.workspaceId !== expected.workspaceId || envelope.targetDeviceId !== expected.targetDeviceId) {
