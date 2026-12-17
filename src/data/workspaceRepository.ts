@@ -1103,7 +1103,11 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
       });
       const unsupportedSettings = packet.entityType === 'settings';
       const entityKey = `${packet.entityType}:${packet.entityId}`;
-      const dependencies = stagedForEntity.get(entityKey) ?? [];
+      const entityDependencies = stagedForEntity.get(entityKey) ?? [];
+      const dependencies = Array.from(new Set([
+        ...entityDependencies,
+        ...(packet.previousOperationId ? [packet.previousOperationId] : []),
+      ]));
       if (packet.originSequence !== undefined) {
         const sameSequence = priorInbox.map((item) => item.value as SyncInboxRecord).find((item) =>
           item.sourceDeviceId === batch.sourceDeviceId && item.originSequence === packet.originSequence &&
@@ -1140,7 +1144,7 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
       await db.workspaceMeta.add({ key, value: inboxRecord, updatedAt: inboxRecord.receivedAt });
       accepted += 1;
       stagedByOperationId.set(packet.operationId, inboxRecord);
-      stagedForEntity.set(entityKey, [...dependencies, packet.operationId]);
+      stagedForEntity.set(entityKey, [...entityDependencies, packet.operationId]);
       if (inboxRecord.status === 'conflict') conflicts += 1;
       else ready += 1;
     }
