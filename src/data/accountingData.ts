@@ -638,10 +638,22 @@ export function computeCostCenterSummary(
   journalCount: number;
 }[] {
   return COST_CENTERS.map((cc) => {
-    const matching = journals.filter((j) => j.costCenter === cc.id);
-    const extraVolume = matching.slice(1).reduce((s, j) => s + j.debit * 0.25, 0);
-    const revenue = Math.round(cc.revenueBase + extraVolume);
-    const expense = cc.expenseBase;
+    const matching = journals.filter((journal) => journal.status === 'posted' && journal.costCenter === cc.id);
+    let revenue = 0;
+    let expense = 0;
+    for (const journal of matching) {
+      for (const line of journal.lines ?? []) {
+        const code = toAsciiDigits(line.accountCode).replace(/[^0-9]/g, '');
+        const amountText = toAsciiDigits(line.amount).replace(/[٬,،\s]/g, '').replace(/[−–]/g, '-');
+        const multiplier = /m$/i.test(amountText) ? 1_000_000 : /k$/i.test(amountText) ? 1_000 : 1;
+        const amount = Math.abs(Number(amountText.replace(/[mMkK]$/, ''))) * multiplier;
+        if (!Number.isFinite(amount)) continue;
+        if (code.startsWith('6')) revenue += line.side === 'BS' ? amount : -amount;
+        if (code.startsWith('7') || code.startsWith('8')) expense += line.side === 'BD' ? amount : -amount;
+      }
+    }
+    revenue = Math.max(0, revenue);
+    expense = Math.max(0, expense);
     const marginPct = revenue > 0 ? Math.round(((revenue - expense) / revenue) * 1000) / 10 : 0;
     return {
       id: cc.id,
