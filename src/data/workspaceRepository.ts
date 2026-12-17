@@ -645,3 +645,171 @@ export async function closeFiscalYearAtomically(
     return { settings: updatedSettings, journal: closingEntry };
   });
 }
+
+
+export interface HesabBackupExport {
+  format: 'hesab-backup';
+  schemaVersion: number;
+  createdAt: string;
+  checksum: string;
+  payloadJson: string;
+}
+
+interface HesabBackupPayload {
+  schemaVersion: number;
+  exportedAt: string;
+  workspaceMeta: Awaited<ReturnType<HesabDatabase['workspaceMeta']['toArray']>>;
+  journals: JournalEntry[];
+  invoices: InvoiceItem[];
+  checks: CheckScheduleItem[];
+  inventoryBatches: FifoBatch[];
+  assets: FixedAsset[];
+  notifications: NotificationItem[];
+  auditEvents: AuditLogEntry[];
+  outbox: HesabOutboxRecord[];
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    throw new Error('رمزنگاری SHA-256 در این مرورگر در دسترس نیست؛ از مرورگر امن HTTPS استفاده کنید.');
+  }
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function isRecordArray(value: unknown): value is Record<string, unknown>[] {
+  return Array.isArray(value) && value.every((item) => item !== null && typeof item === 'object' && !Array.isArray(item));
+}
+
+function validateBackupPayload(value: unknown): asserts value is HesabBackupPayload {
+  if (!value || typeof value !== 'object') throw new Error('ساختار فایل پشتیبان معتبر نیست.');
+  const payload = value as Record<string, unknown>;
+  if (payload.schemaVersion !== 1) throw new Error('نسخه ساختار فایل پشتیبان با این نسخه Hesab سازگار نیست.');
+  const required = ['workspaceMeta', 'journals', 'invoices', 'checks', 'inventoryBatches', 'assets', 'notifications', 'auditEvents', 'outbox'];
+  for (const key of required) {
+    if (!isRecordArray(payload[key])) throw new Error(`بخش ${key} در فایل پشتیبان معتبر نیست.`);
+  }
+  const hasUniqueIds = (items: Record<string, unknown>[], key: string) =>
+    items.every((item) => typeof item[key] === 'string') &&
+    new Set(items.map((item) => item[key])).size === items.length;
+  for (const key of ['journals', 'invoices', 'checks', 'inventoryBatches', 'assets', 'notifications', 'auditEvents']) {
+    if (!hasUniqueIds(payload[key] as Record<string, unknown>[], 'id')) {
+      throw new Error(`شناسه‌های بخش ${key} تکراری یا نامعتبر هستند.`);
+    }
+  }
+  if (!hasUniqueIds(payload.workspaceMeta as Record<string, unknown>[], 'key')) {
+    throw new Error('کلیدهای metadata در فایل پشتیبان تکراری یا نامعتبر هستند.');
+  }
+  if (!hasUniqueIds(payload.outbox as Record<string, unknown>[], 'operationId')) {
+    throw new Error('شناسه عملیات‌های Outbox در فایل پشتیبان تکراری یا نامعتبر است.');
+  }
+}
+
+export async function createHesabBackup(
+  reason: HesabBackupRecord['reason'] = 'manual',
+): Promise<HesabBackupExport> {
+  const db = await openHesabDatabase();
+  const payload = await db.transaction(
+    'r',
+    [db.workspaceMeta, db.journals, db.invoices, db.checks, db.inventoryBatches, db.assets, db.notifications, db.auditEvents, db.outbox],
+    async (): Promise<HesabBackupPayload> => {
+      const [
+        workspaceMeta, journals, invoices, checks, inventoryBatches,
+        assets, notifications, auditEvents, outbox,
+      ] = await Promise.all([
+        db.workspaceMeta.toArray(),
+        db.journals.toArray(),
+        db.invoices.toArray(),
+        db.checks.toArray(),
+        db.inventoryBatches.toArray(),
+        db.assets.toArray(),
+        db.notifications.toArray(),
+        db.auditEvents.toArray(),
+        db.outbox.toArray(),
+      ]);
+      return {
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        workspaceMeta,
+        journals,
+        invoices,
+        checks,
+        inventoryBatches,
+        assets,
+        notifications,
+        auditEvents,
+        outbox,
+      };
+    },
+  );
+  const payloadJson = JSON.stringify(payload);
+  const checksum = await sha256Hex(payloadJson);
+  const createdAt = new Date().toISOString();
+  const id = `backup-${createdAt.replace(/[:.]/g, '-')}-${newOperationId()}`;
+  await db.backups.put({
+    id,
+    createdAt,
+    reason,
+    schemaVersion: 1,
+    checksum,
+    payloadJson,
+  });
+  return { format: 'hesab-backup', schemaVersion: 1, createdAt, checksum, payloadJson };
+}
+
+export async function restoreHesabBackup(
+  backup: HesabBackupExport,
+  actorRole: UserRoleId,
+): Promise<HesabWorkspaceSnapshot> {
+  if (backup.format !== 'hesab-backup' || backup.schemaVersion !== 1) {
+    throw new Error('قالب یا نسخه فایل پشتیبان شناخته‌شده نیست.');
+  }
+  const actualChecksum = await sha256Hex(backup.payloadJson);
+  if (actualChecksum !== backup.checksum) throw new Error('کنترل یکپارچگی فایل پشتیبان ناموفق بود؛ فایل تغییر کرده یا آسیب دیده است.');
+  let payload: unknown;
+  try {
+    payload = JSON.parse(backup.payloadJson);
+  } catch {
+    throw new Error('محتوای JSON فایل پشتیبان قابل خواندن نیست.');
+  }
+  validateBackupPayload(payload);
+  const db = await openHesabDatabase();
+
+  // Keep a recoverable snapshot of the current workspace before replacing it.
+  await createHesabBackup('pre_restore');
+  const operationId = newOperationId();
+  await db.transaction(
+    'rw',
+    [db.workspaceMeta, db.journals, db.invoices, db.checks, db.inventoryBatches, db.assets, db.notifications, db.auditEvents, db.outbox],
+    async () => {
+      await Promise.all([
+        db.workspaceMeta.clear(),
+        db.journals.clear(),
+        db.invoices.clear(),
+        db.checks.clear(),
+        db.inventoryBatches.clear(),
+        db.assets.clear(),
+        db.notifications.clear(),
+        db.auditEvents.clear(),
+        db.outbox.clear(),
+      ]);
+      await Promise.all([
+        db.workspaceMeta.bulkPut(payload.workspaceMeta),
+        db.journals.bulkPut(payload.journals),
+        db.invoices.bulkPut(payload.invoices),
+        db.checks.bulkPut(payload.checks),
+        db.inventoryBatches.bulkPut(payload.inventoryBatches),
+        db.assets.bulkPut(payload.assets),
+        db.notifications.bulkPut(payload.notifications),
+        db.auditEvents.bulkPut(payload.auditEvents),
+        db.outbox.bulkPut(payload.outbox),
+      ]);
+      await persistAuditAndOutbox(
+        db, operationId, 'settings', 'workspace.restore', 'update',
+        { checksum: backup.checksum, createdAt: backup.createdAt },
+        'بازیابی فضای کاری از فایل پشتیبان', 'fiscal', actorRole,
+      );
+    },
+  );
+  return initializeHesabWorkspace();
+}
