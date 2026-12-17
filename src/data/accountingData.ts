@@ -857,74 +857,86 @@ export function matchesSearchQuery(text: string, query: string): boolean {
   return normalizedText.includes(normalizedQuery);
 }
 
-export function computeAgingBreakdown(invoices: InvoiceItem[]): {
+function normalizeJalaliDate(value: string): [number, number, number] | null {
+  const normalized = value.replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+  const match = normalized.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
+  if (!match) return null;
+  const [, year, month, day] = match;
+  const parts = [Number(year), Number(month), Number(day)] as [number, number, number];
+  if (parts[1] < 1 || parts[1] > 12 || parts[2] < 1 || parts[2] > 31) return null;
+  return parts;
+}
+
+function jalaliToUtcDate(year: number, month: number, day: number): number {
+  let jy = year + 1595;
+  let days = -355668 + 365 * jy + Math.floor(jy / 33) * 8 +
+    Math.floor(((jy % 33) + 3) / 4) + day +
+    (month < 7 ? (month - 1) * 31 : (month - 7) * 30 + 186);
+  let gy = 400 * Math.floor(days / 146097);
+  days %= 146097;
+  if (days > 36524) {
+    gy += 100 * Math.floor(--days / 36524);
+    days %= 36524;
+    if (days >= 365) days += 1;
+  }
+  gy += 4 * Math.floor(days / 1461);
+  days %= 1461;
+  if (days > 365) {
+    gy += Math.floor((days - 1) / 365);
+    days = (days - 1) % 365;
+  }
+  let gd = days + 1;
+  const leap = gy % 4 === 0 && (gy % 100 !== 0 || gy % 400 === 0);
+  const monthDays = [0, 31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  let gm = 1;
+  while (gm <= 12 && gd > monthDays[gm]) {
+    gd -= monthDays[gm];
+    gm += 1;
+  }
+  return Date.UTC(gy, gm - 1, gd);
+}
+
+function currentJalaliDate(): string {
+  const parts = new Intl.DateTimeFormat('en-US-u-ca-persian', {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? '';
+  return `${get('year')}/${get('month')}/${get('day')}`;
+}
+
+export function computeAgingBreakdown(invoices: InvoiceItem[], asOfJalaliDate = currentJalaliDate()): {
   buckets: AgingBucket[];
   totalOpenAr: number;
   overduePct: number;
 } {
-  const settledArReduction = invoices
-    .filter((i) => i.type === 'ar' && i.status === 'settled')
-    .reduce((sum, i) => sum + i.amount, 0);
-  const addedAr = invoices
-    .slice(4)
-    .filter((i) => i.type === 'ar')
-    .reduce((sum, i) => sum + i.amount, 0);
-  const totalOpenAr = Math.max(0, 482_900_000 + addedAr - settledArReduction);
-
-  const weights = [
-    {
-      id: '0-30' as const,
-      label: '۰-۳۰ روز',
-      rangeLabel: 'جاری و در موعد',
-      ratio: 0.64,
-      toneClass: 'text-positive-text',
-      bgClass: 'bg-success',
-      note: 'وصول جاری فاکتورهای مودیان (مانند پخش پارس نوین)',
-    },
-    {
-      id: '31-60' as const,
-      label: '۳۱-۶۰ روز',
-      rangeLabel: 'در جریان پیگیری',
-      ratio: 0.21,
-      toneClass: 'text-tertiary',
-      bgClass: 'bg-tertiary',
-      note: 'مطالبات در انتظار تسویه بانکی یا تایید چک صیادی',
-    },
-    {
-      id: '61-90' as const,
-      label: '۶۱-۹۰ روز',
-      rangeLabel: 'نیازمند یادآوری',
-      ratio: 0.1,
-      toneClass: 'text-warning',
-      bgClass: 'bg-warning',
-      note: 'مطالبات نیازمند ارسال اخطار مالی و تماس وصول',
-    },
-    {
-      id: '90+' as const,
-      label: 'بیش از ۹۰ روز',
-      rangeLabel: 'معوق و مشکوک‌الوصول',
-      ratio: 0.05,
-      toneClass: 'text-primary',
-      bgClass: 'bg-primary',
-      note: 'مطالبات معوق مشمول ذخیره مطالبات مشکوک‌الوصول',
-    },
+  const asOf = normalizeJalaliDate(asOfJalaliDate);
+  if (!asOf) throw new Error('تاریخ مبنای گزارش سنی مطالبات معتبر نیست.');
+  const asOfUtc = jalaliToUtcDate(...asOf);
+  const bucketDefinitions = [
+    { id: '0-30' as const, label: '۰-۳۰ روز', rangeLabel: 'جاری و در موعد', toneClass: 'text-positive-text', bgClass: 'bg-success', note: 'مطالبات جاری یا با تأخیر حداکثر ۳۰ روز' },
+    { id: '31-60' as const, label: '۳۱-۶۰ روز', rangeLabel: 'در جریان پیگیری', toneClass: 'text-tertiary', bgClass: 'bg-tertiary', note: 'مطالبات با تأخیر ۳۱ تا ۶۰ روز' },
+    { id: '61-90' as const, label: '۶۱-۹۰ روز', rangeLabel: 'نیازمند یادآوری', toneClass: 'text-warning', bgClass: 'bg-warning', note: 'مطالبات با تأخیر ۶۱ تا ۹۰ روز' },
+    { id: '90+' as const, label: 'بیش از ۹۰ روز', rangeLabel: 'معوق و مشکوک‌الوصول', toneClass: 'text-primary', bgClass: 'bg-primary', note: 'مطالبات با تأخیر بیش از ۹۰ روز' },
   ];
-
-  const buckets: AgingBucket[] = weights.map((w) => ({
-    id: w.id,
-    label: w.label,
-    rangeLabel: w.rangeLabel,
-    amount: Math.round(totalOpenAr * w.ratio),
-    pct: Math.round(w.ratio * 100),
-    toneClass: w.toneClass,
-    bgClass: w.bgClass,
-    note: w.note,
+  const amounts = [0, 0, 0, 0];
+  const openReceivables = invoices.filter((invoice) => invoice.type === 'ar' && invoice.status !== 'settled');
+  for (const invoice of openReceivables) {
+    const due = normalizeJalaliDate(invoice.dueDate);
+    const ageDays = due ? Math.floor((asOfUtc - jalaliToUtcDate(...due)) / 86_400_000) : 0;
+    const bucketIndex = ageDays <= 30 ? 0 : ageDays <= 60 ? 1 : ageDays <= 90 ? 2 : 3;
+    amounts[bucketIndex] += invoice.amount;
+  }
+  const totalOpenAr = openReceivables.reduce((sum, invoice) => sum + invoice.amount, 0);
+  const buckets: AgingBucket[] = bucketDefinitions.map((definition, index) => ({
+    ...definition,
+    amount: amounts[index],
+    pct: totalOpenAr > 0 ? Math.round(amounts[index] / totalOpenAr * 100) : 0,
   }));
-
+  const overdueAmount = amounts.slice(1).reduce((sum, amount) => sum + amount, 0);
   return {
     buckets,
     totalOpenAr,
-    overduePct: 15,
+    overduePct: totalOpenAr > 0 ? Math.round(overdueAmount / totalOpenAr * 100) : 0,
   };
 }
 
