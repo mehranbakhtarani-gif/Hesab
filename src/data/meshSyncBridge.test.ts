@@ -13,7 +13,7 @@ function harness(format: string) {
   const removed: string[] = [];
   const enqueued: Array<{to:string; envelope:unknown}> = [];
   let received = 0, acknowledged = 0;
-  const envelope = { format, sourceDeviceId: 'device-B', targetDeviceId: 'device-A' };
+  const envelope = format === 'hesab-sync-ack-encrypted'\n    ? { format, sourceDeviceId: 'device-A', targetDeviceId: 'device-B' }\n    : { format, sourceDeviceId: 'device-B', targetDeviceId: 'device-A' };
   const bridge = new MeshSyncBridge({
     inbox: async () => [{ id: 'm1', to: 'device-A', ciphertext: JSON.stringify(envelope) }],
     removeAfterApply: async (_to: string, id: string) => { removed.push(id); },
