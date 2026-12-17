@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  atomicStoreMessage, cleanupOrphanTempFiles, createPersistentReplayGuard, createRateLimiter, getSpoolUsage,
+  atomicStoreMessage, cleanupOrphanTempFiles, createPersistentReplayGuard, createPersistentRateLimiter, createRateLimiter, getSpoolUsage,
   positiveInteger, readSpoolMessages, removeSpoolMessage,
 } from './spool-store.mjs';
 
@@ -91,4 +91,30 @@ test('startup recovery removes orphaned temporary files but preserves committed 
     assert.deepEqual(readdirSync(deviceDirectory),['m3.json']);
     assert.equal(readdirSync(replayDirectory).includes('.tmp-preserve'),true);
   } finally { rmSync(root,{recursive:true,force:true}); }
+});
+
+
+test('persistent per-sender rate limits survive process restart and expire by window', () => {
+  const directory = temporaryDirectory();
+  try {
+    const firstProcess = createPersistentRateLimiter(directory,{limit:2,windowMs:100});
+    assert.equal(firstProcess('device-A',1000),true);
+    assert.equal(firstProcess('device-A',1010),true);
+    assert.equal(firstProcess('device-A',1020),false);
+    const restartedProcess = createPersistentRateLimiter(directory,{limit:2,windowMs:100});
+    assert.equal(restartedProcess('device-A',1030),false);
+    assert.equal(restartedProcess('device-B',1030),true);
+    assert.equal(restartedProcess('device-A',1111),true);
+  } finally { rmSync(directory,{recursive:true,force:true}); }
+});
+
+test('persistent rate-limit state is private and backup-compatible', () => {
+  const directory = temporaryDirectory();
+  try {
+    const allow = createPersistentRateLimiter(directory,{limit:1});
+    assert.equal(allow('device-A',2000),true);
+    const name = readdirSync(directory).find(file => file.startsWith('rate-'));
+    assert.match(name,/^rate-[a-f0-9]{64}\\.json$/);
+    assert.equal(statSync(join(directory,name)).mode & 0o777,0o600);
+  } finally { rmSync(directory,{recursive:true,force:true}); }
 });
