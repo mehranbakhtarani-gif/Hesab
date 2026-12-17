@@ -1,7 +1,7 @@
 import type { JournalEntry } from '../types';
 import type { SyncTombstoneRecord } from './db';
 
-export type SyncConflictEntityType = SyncTombstoneRecord['entityType'] | 'supplier_payment';
+export type SyncConflictEntityType = SyncTombstoneRecord['entityType'] | 'supplier_payment' | 'supplier_invoice';
 export type SyncConflictKind = 'identical' | 'local_only' | 'remote_only' | 'modified' | 'deleted' | 'deleted_vs_modified';
 export type SyncConflictChoice = 'keep_local' | 'accept_remote';
 
@@ -69,6 +69,47 @@ export function validateInboundInvoiceRecord(value: unknown): boolean {
     typeof value.statusLabel === 'string' && value.statusLabel.trim().length > 0;
 }
 
+export function validateInboundSupplierInvoiceRecord(value: unknown): boolean {
+  if (!isRecord(value) || typeof value.id !== 'string' || !value.id.trim() ||
+      typeof value.supplierInvoiceReference !== 'string' || !value.supplierInvoiceReference.trim() ||
+      typeof value.supplierName !== 'string' || !value.supplierName.trim() ||
+      typeof value.purchaseOrderId !== 'string' || !value.purchaseOrderId.trim() ||
+      !['matched', 'price_variance'].includes(String(value.status)) ||
+      !Number.isSafeInteger(value.totalAmount) || Number(value.totalAmount) <= 0 ||
+      !Number.isSafeInteger(value.totalReceivedCostBasis) || Number(value.totalReceivedCostBasis) < 0 ||
+      !Number.isSafeInteger(value.totalPriceVariance) ||
+      value.totalPriceVariance !== Number(value.totalAmount) - Number(value.totalReceivedCostBasis) ||
+      typeof value.createdAt !== 'string' || !Number.isFinite(Date.parse(value.createdAt)) ||
+      !Array.isArray(value.lines) || value.lines.length === 0) return false;
+  const validDate = (date: unknown) => typeof date === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(date) &&
+    Number.isFinite(Date.parse(date + 'T00:00:00Z')) && new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) === date;
+  if (!validDate(value.invoiceDate) || !validDate(value.dueDate)) return false;
+  const skus = new Set<string>();
+  let billedTotal = 0;
+  let receivedTotal = 0;
+  let varianceTotal = 0;
+  for (const rawLine of value.lines) {
+    if (!isRecord(rawLine) || typeof rawLine.sku !== 'string' || !rawLine.sku.trim() ||
+        skus.has(rawLine.sku) || !Number.isSafeInteger(rawLine.quantity) || Number(rawLine.quantity) <= 0 ||
+        !Number.isSafeInteger(rawLine.unitPrice) || Number(rawLine.unitPrice) < 0 ||
+        !Number.isSafeInteger(rawLine.billedAmount) || Number(rawLine.billedAmount) < 0 ||
+        rawLine.billedAmount !== Number(rawLine.quantity) * Number(rawLine.unitPrice) ||
+        !Number.isFinite(rawLine.receivedAverageUnitCost) || Number(rawLine.receivedAverageUnitCost) < 0 ||
+        !Number.isSafeInteger(rawLine.receivedCostBasis) || Number(rawLine.receivedCostBasis) < 0 ||
+        rawLine.receivedCostBasis !== Math.round(Number(rawLine.quantity) * Number(rawLine.receivedAverageUnitCost)) ||
+        !Number.isSafeInteger(rawLine.priceVariance) ||
+        rawLine.priceVariance !== Number(rawLine.billedAmount) - Number(rawLine.receivedCostBasis)) return false;
+    skus.add(rawLine.sku);
+    billedTotal += Number(rawLine.billedAmount);
+    receivedTotal += Number(rawLine.receivedCostBasis);
+    varianceTotal += Number(rawLine.priceVariance);
+  }
+  return Number.isSafeInteger(billedTotal) && Number.isSafeInteger(receivedTotal) &&
+    Number.isSafeInteger(varianceTotal) && billedTotal === value.totalAmount &&
+    receivedTotal === value.totalReceivedCostBasis && varianceTotal === value.totalPriceVariance &&
+    value.status === (varianceTotal === 0 ? 'matched' : 'price_variance');
+}
+
 export function validateInboundSupplierPaymentRecord(value: unknown): boolean {
   if (!isRecord(value) || !isRecord(value.payment) || !isRecord(value.supplierInvoice)) return false;
   const payment = value.payment;
@@ -129,7 +170,7 @@ export function analyzeSyncConflict(input: SyncConflictInput): SyncConflictAnaly
     remoteDeleted,
     financialConflict: requiresUserChoice && (
       input.entityType === 'journal' || input.entityType === 'invoice' ||
-      input.entityType === 'check' || input.entityType === 'inventory' || input.entityType === 'supplier_payment'
+      input.entityType === 'check' || input.entityType === 'inventory' || input.entityType === 'supplier_payment' || input.entityType === 'supplier_invoice'
     ),
   };
 }
