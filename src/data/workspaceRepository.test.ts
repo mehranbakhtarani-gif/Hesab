@@ -731,6 +731,48 @@ test('sync acknowledgements cannot complete an operation that was never sent to 
   }
 });
 
+test('unacknowledged sync operations survive database reopen and are prepared again for the same peer', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    await createInvoiceAtomically({
+      id: 'SYNC-RESTART-INVOICE-001',
+      counterparty: 'طرف حساب بازیابی پس از راه‌اندازی',
+      docNumber: 'RESTART-001',
+      dueDate: '۱۴۰۵/۱۰/۰۱',
+      amount: 87500,
+      type: 'ar',
+      status: 'current',
+      statusLabel: 'جاری',
+    }, 'accountant', 'sync-restart-operation-001');
+
+    const firstAttempt = await prepareSyncBatch('peer-restart-recovery');
+    assert.deepEqual(firstAttempt.operations.map((item) => item.operationId), ['sync-restart-operation-001']);
+    await markSyncBatchSent('peer-restart-recovery', ['sync-restart-operation-001']);
+
+    // Simulate closing the application and opening a fresh database connection.
+    closeHesabDatabase();
+    const reopenedDb = await openHesabDatabase();
+    const persisted = await reopenedDb.outbox.get('sync-restart-operation-001');
+    assert.ok(persisted, 'the outbox record must remain durable across database reopen');
+    assert.equal(persisted?.status, 'pending');
+    assert.ok(persisted?.sentToPeers?.includes('peer-restart-recovery'));
+    assert.ok(!persisted?.deliveredToPeers?.includes('peer-restart-recovery'));
+
+    const recoveredAttempt = await prepareSyncBatch('peer-restart-recovery');
+    assert.deepEqual(
+      recoveredAttempt.operations.map((item) => item.operationId),
+      ['sync-restart-operation-001'],
+      'an operation without a durable peer receipt must be offered again after restart',
+    );
+    assert.deepEqual(recoveredAttempt.operations[0]?.payload, firstAttempt.operations[0]?.payload);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
 test('failed sync transport attempts remain in the outbox and become retryable', async () => {
   closeHesabDatabase();
   await Dexie.delete('hesab_local_first');
