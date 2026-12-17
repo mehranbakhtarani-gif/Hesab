@@ -5,7 +5,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 ## Progress snapshot
 
-13 of 20 tracked milestones are complete (65%). This is engineering milestone progress, not a production-readiness score.
+14 of 21 tracked milestones are complete (67%). This is engineering milestone progress, not a production-readiness score.
 
 ## Completed
 
@@ -21,11 +21,11 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 - [x] Add foreground-only automatic sync every 30 seconds while the PWA page is visible; avoid overlapping rounds.
 - [x] Pass CI for TypeScript, repository tests, production build and PWA artifact validation on the preceding integration commits.
 - [x] Enforce each prototype node's `MESH_DEVICE_ID` on inbox, enqueue and ACK routes; add isolation tests and include them in CI.
-- [x] Add per-peer bearer allowlists for enqueue, sender-device headers, token rotation/revocation through node configuration, and tests; validate with green CI.
+- [x] Add per-peer bearer allowlists for enqueue, sender-device headers, token rotation/revocation through node configuration, and tests; validate with green CI.\n- [x] Add per-device Ed25519 key generation, non-extractable IndexedDB private-key storage, signed enqueue requests and an in-process nonce replay guard; validate signature binding and PWA build in CI.
 
 ## Remaining
 
-- [ ] Implement cryptographic device identity, signed pairing and request signatures; per-peer bearer credentials are an interim access-control layer, not proof of device identity.
+- [ ] Add a signed device-pairing ceremony, durable replay history and managed key rotation/revocation; current public-key provisioning is manual and replay cache is in-memory.
 - [ ] Implement bounded multi-hop forwarding through the third node with deduplication, hop limits and replay protection.
 - [ ] Implement robust durable spool storage, atomic writes, quotas, rate limiting, backup and crash recovery.
 - [ ] Add background-capable native companion/service integration; a PWA timer cannot guarantee work while the OS suspends the app.
