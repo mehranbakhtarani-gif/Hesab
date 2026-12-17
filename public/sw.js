@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hesab-shell-v1';
+const CACHE_NAME = 'hesab-shell-v2';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -40,7 +40,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (url.pathname.startsWith('/assets/') || url.pathname === '/manifest.webmanifest' || url.pathname === '/icon.svg') {
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/src/assets/') || url.pathname === '/manifest.webmanifest' || url.pathname === '/icon.svg') {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;
