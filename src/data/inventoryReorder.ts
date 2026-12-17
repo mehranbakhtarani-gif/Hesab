@@ -24,6 +24,7 @@ export function buildInventoryReorderSuggestions(
   coverage: ReorderCoverage = '2x',
 ): InventoryReorderSuggestion[] {
   const multiplier: Record<ReorderCoverage, number> = { '1.5x': 1.5, '2x': 2, '3x': 3 };
+  if (!Object.prototype.hasOwnProperty.call(multiplier, coverage)) throw new Error('سیاست پوشش سفارش معتبر نیست.');
   const targetQty = Math.ceil(100 * multiplier[coverage]);
   const groups = new Map<string, FifoBatch[]>();
 
