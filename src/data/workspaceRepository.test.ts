@@ -27,6 +27,7 @@ import {
   reconcileFixedAssetLedger,
   reconcileFixedAssetDocuments,
   restoreHesabBackup,
+  resetHesabWorkspace,
   getOrCreateSyncIdentity,
   getLocalSyncVectorClock,
   prepareSyncBatch,
@@ -1443,6 +1444,27 @@ test('repository enforces invoice, check, asset, fiscal-settings, and backup cap
     assert.equal(await openHesabDatabase().then((db) => db.invoices.get(invoice.id)), undefined);
     await createInvoiceAtomically(invoice, 'accountant');
     assert.equal((await openHesabDatabase().then((db) => db.invoices.get(invoice.id)))?.id, invoice.id);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+
+test('workspace reset requires manager backup capability', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const invoice: Parameters<typeof createInvoiceAtomically>[0] = {
+      id: 'ROLE-GUARD-RESET-INVOICE', counterparty: 'طرف حساب', docNumber: 'RG-RESET',
+      dueDate: '۱۴۰۵/۱۰/۰۱', amount: 1500, type: 'ar', status: 'current', statusLabel: 'جاری',
+    };
+    await createInvoiceAtomically(invoice, 'accountant');
+    await assert.rejects(resetHesabWorkspace('accountant'), /بازیابی نسخه پشتیبان فقط با مجوز مدیر مالی/);
+    assert.equal((await openHesabDatabase().then((db) => db.invoices.get(invoice.id)))?.id, invoice.id);
+    const reset = await resetHesabWorkspace('manager');
+    assert.equal(reset.invoices.some((item) => item.id === invoice.id), false);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
