@@ -142,7 +142,7 @@ test('asset depreciation period is straight-line, atomic, and reverses the lates
     assert.equal(reversed.period, '1405/09');
     assert.equal(restored?.accumulatedDepreciation, 0);
     assert.equal(restored?.nbv, 100000);
-    assert.equal(await db.journals.get('FA-DEP-1405-09'), undefined);
+    assert.ok(await db.journals.get('FA-DEP-1405-09'));
     assert.ok(await db.journals.get('FA-DEP-REV-1405-09'));
     assert.equal((await db.workspaceMeta.get('assets.depreciationPeriods'))?.value instanceof Array
       ? ((await db.workspaceMeta.get('assets.depreciationPeriods'))?.value as unknown[]).length
