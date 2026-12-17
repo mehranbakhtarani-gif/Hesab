@@ -96,6 +96,6 @@ test('sync acknowledgements are scoped to the batch and expected device identiti
     workspaceId: 'other-workspace',
     sourceDeviceId: 'phone-ack',
     targetDeviceId: 'laptop-ack',
-  }), /ACK/);
+  }), /بسته تأیید دریافت/);
   assert.throws(() => createSyncAcknowledgement(batch, 'laptop-ack', ['not-in-batch']), /خارج از بسته/);
 });
