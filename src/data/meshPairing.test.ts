@@ -65,6 +65,6 @@ test('rejects reciprocal response creation for expired or self-pairing invitatio
   const publicKeySpki = publicKey.export({format:'der',type:'spki'}).toString('base64');
   const invitation = await createMeshPairingInvitation('device-A',publicKeySpki,30_000);
   const identity = {deviceId:'device-A',publicKeySpki,signRequest:async()=>({})};
-  await assert.rejects(createMeshPairingResponse(invitation,identity,invitation.expiresAt),/منقضی/);
-  await assert.rejects(createMeshPairingResponse(invitation,{...identity,deviceId:'device-B'},invitation.expiresAt+1),/منقضی/);
+  await assert.rejects(createMeshPairingResponse(invitation,identity,30_001),/هویت دستگاه/);
+  await assert.rejects(createMeshPairingResponse(invitation,{...identity,deviceId:'device-B'},invitation.expiresAt),/منقضی/);
 });
