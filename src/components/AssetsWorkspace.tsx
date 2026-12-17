@@ -5,7 +5,8 @@ import { FixedAsset } from '../types';
 interface AssetsWorkspaceProps {
   assets: FixedAsset[];
   depreciationPosted: boolean;
-  onPostDepreciation: () => void;
+  onPostAssetDepreciationPeriod: (period: string) => void;
+  onReverseAssetDepreciation: () => void;
   triggerLoad: (cb?: () => void) => void;
   highlightedId?: string;
   initialAssetFilter?: 'all' | 'machinery' | 'fleet' | 'it';
@@ -14,7 +15,8 @@ interface AssetsWorkspaceProps {
 export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   assets,
   depreciationPosted,
-  onPostDepreciation,
+  onPostAssetDepreciationPeriod,
+  onReverseAssetDepreciation,
   triggerLoad,
   highlightedId,
   initialAssetFilter = 'all',
@@ -28,6 +30,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   }, [initialAssetFilter]);
   const [mobileView, setMobileView] = useState<'all' | 'summary' | 'table'>('all');
   const [depModalOpen, setDepModalOpen] = useState(false);
+  const [depreciationPeriod, setDepreciationPeriod] = useState('۱۴۰۵/۰۹');
 
   const visibleAssets =
     assetFilter === 'all' ? assets : assets.filter((a) => a.category === assetFilter);
@@ -387,61 +390,23 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
         )}
       </div>
 
-      {/* Depreciation Journal Preview Modal */}
+      {/* Asset depreciation period controls */}
       {depModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="پیش‌نمایش سند استهلاک ماه آذر"
-          className="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-on-surface/35 backdrop-blur-sm"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setDepModalOpen(false);
-          }}
-        >
+        <div role="dialog" aria-modal="true" aria-label="ثبت استهلاک دارایی‌ها" className="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-on-surface/35 backdrop-blur-sm" onClick={(event) => { if (event.target === event.currentTarget) setDepModalOpen(false); }}>
           <div className="w-full max-w-md rounded-lg bg-surface-container-lowest border border-outline-variant shadow-xl p-gutter-lg flex flex-col gap-gutter-md">
             <div className="flex items-center justify-between">
-              <h3 className="font-title text-title-md text-on-surface">
-                پیش‌نمایش سند استهلاک آذر ۱۴۰۴
-              </h3>
-              <button
-                type="button"
-                onClick={() => setDepModalOpen(false)}
-                aria-label="بستن"
-                className="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
-                  close
-                </span>
+              <h3 className="font-title text-title-md text-on-surface">ثبت استهلاک دوره‌ای دارایی‌ها</h3>
+              <button type="button" onClick={() => setDepModalOpen(false)} aria-label="بستن" className="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant cursor-pointer">
+                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">close</span>
               </button>
             </div>
-            <div className="flex flex-col gap-gutter-xs rounded-md bg-surface-container-low p-gutter-sm border border-outline-variant">
-              <div className="flex items-center justify-between">
-                <span className="font-body text-body-sm text-on-surface">
-                  ۸۰۲۰۱ · هزینه استهلاک دارایی‌ها
-                </span>
-                <span className="font-mono text-mono-sm text-primary tabular-nums" dir="ltr">
-                  +18.9M BD
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="font-body text-body-sm text-on-surface">
-                  ۱۵۹۰۰ · استهلاک انباشته
-                </span>
-                <span className="font-mono text-mono-sm text-positive-text tabular-nums" dir="ltr">
-                  -18.9M BS
-                </span>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setDepModalOpen(false);
-                triggerLoad(() => onPostDepreciation());
-              }}
-              className="w-full py-2.5 rounded-md bg-primary text-on-primary font-label text-label-md shadow-sm cursor-pointer"
-            >
-              تایید و صدور سند در دفتر کل
-            </button>
+            <label className="flex flex-col gap-1 font-label text-label-sm text-on-surface">
+              دوره مالی (سال/ماه شمسی)
+              <input value={depreciationPeriod} onChange={(event) => setDepreciationPeriod(event.target.value)} placeholder="۱۴۰۵/۰۹" inputMode="numeric" className="w-full rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2 font-mono text-body-md text-on-surface" dir="ltr" />
+            </label>
+            <p className="font-body text-body-sm text-on-surface-variant">فقط دارایی‌هایی محاسبه می‌شوند که تاریخ تحصیل و عمر مفید معتبر داشته باشند. مبلغ بر اساس روش خط مستقیم و ارزش اسقاط ثبت‌شده محاسبه می‌شود.</p>
+            <button type="button" onClick={() => { setDepModalOpen(false); triggerLoad(() => onPostAssetDepreciationPeriod(depreciationPeriod)); }} className="w-full py-2.5 rounded-md bg-primary text-on-primary font-label text-label-md shadow-sm cursor-pointer">محاسبه و ثبت سند دوره</button>
+            <button type="button" onClick={() => { setDepModalOpen(false); triggerLoad(() => onReverseAssetDepreciation()); }} className="w-full py-2 rounded-md border border-outline-variant text-on-surface font-label text-label-sm cursor-pointer">برگشت آخرین دوره استهلاک</button>
           </div>
         </div>
       )}
