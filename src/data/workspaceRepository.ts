@@ -493,6 +493,8 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
     targetDeviceId: identity.deviceId,
   });
   if (batch.sourceDeviceId === identity.deviceId) throw new Error('بسته همگام‌سازی نمی‌تواند از همین دستگاه دریافت شود.');
+  const localVector = await getLocalSyncVectorClock();
+  const causalRelation = compareVersionVectors(localVector, batch.vectorClock);
   const db = await openHesabDatabase();
   return db.transaction('rw', [
     db.workspaceMeta, db.outbox, db.syncTombstones,
@@ -543,6 +545,7 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
         receivedAt: new Date().toISOString(),
         status: analysis.requiresUserChoice || unsupportedSettings ? 'conflict' : 'ready',
         conflictKind: unsupportedSettings ? 'unsupported_settings_mapping' : analysis.kind,
+        causalRelation,
         conflictReason: unsupportedSettings ? 'نگاشت امن تنظیمات فضای کاری هنوز تعریف نشده است.' : undefined,
       };
       await db.workspaceMeta.add({ key, value: inboxRecord, updatedAt: inboxRecord.receivedAt });
