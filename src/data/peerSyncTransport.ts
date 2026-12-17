@@ -124,9 +124,13 @@ export class HesabPeerSyncTransport {
       throw new Error('مبدأ بسته با شناسه این دستگاه مطابقت ندارد.');
     }
     const envelope = await encryptSyncBatch(validated, this.passphrase);
-    connection.send({ type: 'hesab:batch', envelope });
-    // Persist the handoff only after DataConnection.send accepts the packet.
+    // Persist the expected peer and send attempt before the remote can reply with an ACK.
+    // Otherwise a fast receiver can acknowledge before sentToPeers is durable locally.
     await beforeSend?.();
+    if (!connection.open || !this.handshakenPeers.has(remoteDeviceId)) {
+      throw new Error('ارتباط همتا پیش از ارسال بسته قطع شد؛ عملیات برای تلاش مجدد نگه داشته شد.');
+    }
+    connection.send({ type: 'hesab:batch', envelope });
   }
 
   disconnect(remoteDeviceId: string): void {
