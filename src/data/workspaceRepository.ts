@@ -13,7 +13,7 @@ import {
 import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type HesabOutboxRecord, type SyncTombstoneRecord, type SyncInboxRecord, type WorkspaceMetaRecord } from './db';
 import { buildSyncBatch, validateSyncBatch, validateSyncAcknowledgement, compareVersionVectors, type SyncAcknowledgement, type SyncBatch, type SyncOperationPacket } from './syncProtocol';
 import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, type SyncConflictChoice } from './syncConflict';
-import { approvePurchaseOrder, type PurchaseOrderDraft } from './purchaseOrders';
+import { approvePurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderDraft } from './purchaseOrders';
 import type {
   AuditLogEntry,
   CheckScheduleItem,
@@ -273,6 +273,40 @@ export async function approvePurchaseOrderAtomically(
       operationId, 'تأیید مدیریتی سفارش خرید (بدون ارسال به تأمین‌کننده)', purchaseOrderId, actorRole, 'inventory',
     ));
     return approved;
+  });
+}
+
+
+/** Stores supplier confirmation entered by the user; no external dispatch is performed. */
+export async function markPurchaseOrderOrderedAtomically(
+  purchaseOrderId: string,
+  supplierName: string,
+  supplierOrderReference: string,
+  actorRole: UserRoleId,
+  expectedDeliveryDate?: string,
+): Promise<PurchaseOrderDraft> {
+  if (actorRole !== 'manager') throw new Error('ثبت سفارش نزد تأمین‌کننده فقط با مجوز مدیر مالی امکان‌پذیر است.');
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.workspaceMeta, db.auditEvents], async () => {
+    const current = await db.workspaceMeta.get(META_PURCHASE_ORDERS);
+    const orders = Array.isArray(current?.value) ? current.value as PurchaseOrderDraft[] : [];
+    const index = orders.findIndex((order) => order.id === purchaseOrderId);
+    if (index < 0) throw new Error('سفارش خرید موردنظر پیدا نشد.');
+    const ordered = markPurchaseOrderOrdered(
+      orders[index], actorRole, supplierName, supplierOrderReference, new Date().toISOString(), expectedDeliveryDate,
+    );
+    const next = [...orders];
+    next[index] = ordered;
+    await db.workspaceMeta.put({
+      key: META_PURCHASE_ORDERS,
+      value: next,
+      updatedAt: new Date().toISOString(),
+    });
+    await db.auditEvents.put(makeAuditEvent(
+      operationId, 'ثبت سفارش نزد تأمین‌کننده با اطلاعات واردشده', purchaseOrderId, actorRole, 'inventory',
+    ));
+    return ordered;
   });
 }
 
