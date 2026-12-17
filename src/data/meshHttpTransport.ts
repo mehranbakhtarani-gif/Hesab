@@ -40,7 +40,7 @@ export class MeshHttpTransport {
   async enqueue(to: string, id: string, envelope: MeshTransportEnvelope): Promise<void> {
     if (!ID.test(to) || !ID.test(id)) throw new Error('Invalid mesh ID');
     if (envelope.format === 'hesab-mesh-relay-v1') {
-      if (envelope.viaDeviceId !== to || envelope.originDeviceId === to ||
+      if ((envelope.viaDeviceId !== to && envelope.targetDeviceId !== to) || envelope.originDeviceId === to ||
           envelope.targetDeviceId === to || envelope.targetDeviceId === envelope.originDeviceId ||
           envelope.hopCount !== 1 || envelope.maxHops !== 2 ||
           (envelope.payload.format !== 'hesab-sync-encrypted' && envelope.payload.format !== 'hesab-sync-ack-encrypted')) {
