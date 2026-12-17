@@ -1846,3 +1846,53 @@ test('supplier payment sync waits for posted journals, deduplicates, and applies
     await Dexie.delete('hesab_local_first');
   }
 });
+
+
+test('sync promotes an identical local journal draft to posted but rejects changed posted content', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const draft: JournalEntry = { ...testJournal, id: 'SYNC-POST-SAFE-1', status: 'draft' };
+    const posted: JournalEntry = { ...draft, status: 'posted' };
+    await db.journals.add(draft);
+    const safeBatch = buildSyncBatch({
+      workspaceId: identity.workspaceId, sourceDeviceId: 'journal-post-peer',
+      targetDeviceId: identity.deviceId, operationOrder: ['journal-post-safe-op'],
+      outbox: [{
+        operationId: 'journal-post-safe-op', entityType: 'journal',
+        entityId: posted.id, operation: 'post', payload: posted,
+        status: 'pending', createdAt: '2026-12-17T10:00:00.000Z',
+        updatedAt: '2026-12-17T10:00:00.000Z', retryCount: 0,
+      }],
+    });
+    await receiveSyncBatch(safeBatch);
+    await resolveSyncInboxOperation('journal-post-safe-op', 'manager');
+    assert.equal((await db.journals.get(posted.id))?.status, 'posted');
+
+    const secondDraft: JournalEntry = { ...testJournal, id: 'SYNC-POST-SAFE-2', status: 'draft' };
+    const changedPosted: JournalEntry = { ...secondDraft, description: 'محتوای تغییر یافته', status: 'posted' };
+    await db.journals.add(secondDraft);
+    const changedBatch = buildSyncBatch({
+      workspaceId: identity.workspaceId, sourceDeviceId: 'journal-post-peer-2',
+      targetDeviceId: identity.deviceId, operationOrder: ['journal-post-changed-op'],
+      outbox: [{
+        operationId: 'journal-post-changed-op', entityType: 'journal',
+        entityId: changedPosted.id, operation: 'post', payload: changedPosted,
+        status: 'pending', createdAt: '2026-12-17T10:01:00.000Z',
+        updatedAt: '2026-12-17T10:01:00.000Z', retryCount: 0,
+      }],
+    });
+    await receiveSyncBatch(changedBatch);
+    await assert.rejects(
+      resolveSyncInboxOperation('journal-post-changed-op', 'manager'),
+      /با پیش‌نویس محلی تفاوت محتوایی دارد/,
+    );
+    assert.equal((await db.journals.get(secondDraft.id))?.status, 'draft');
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
