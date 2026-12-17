@@ -365,7 +365,7 @@ export const BackgroundScene: React.FC<BackgroundSceneProps> = ({ activeModule }
       {!dayError && (
         <img
           src={STITCH_IMAGES.warehouseDay}
-          alt="نمای سه‌بعدی ایزومتریک زنجیره تامین، گمرک و انبار مرکزی بیلیون حساب"
+          alt="نمای سه‌بعدی ایزومتریک زنجیره تامین، گمرک و انبار مرکزی حساب"
           onError={() => setDayError(true)}
           className="absolute inset-0 w-full h-full object-cover object-center opacity-60 lg:opacity-100 warehouse-day-img"
         />
