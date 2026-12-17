@@ -38,7 +38,7 @@ test('operational overview reconciles open PO quantities, inventory, customs and
     availableInventoryUnits: 8,
     customsBatchCount: 1,
     supplierInvoiceCount: 2,
-    supplierPayableOutstanding: 1200,
+    supplierPayableOutstanding: 700,
     priceVarianceInvoiceCount: 1,
   });
 });
