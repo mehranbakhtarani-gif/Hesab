@@ -43,7 +43,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 - [x] Add opt-in spool retention/compaction with a disabled-by-default retention window, mailbox count cap and durable deletion; add automated tests. Crash-recovery acceptance testing remains open.
 - [ ] Add background-capable native companion/service integration; a PWA timer cannot guarantee work while the OS suspends the app.
 - [ ] Validate all three pairwise links and fallback behavior on the intended Iranian mobile carriers and during international connectivity disruption.
-- [ ] Complete accounting conflict, duplicate delivery, missing-event, restart/retry and recovery acceptance tests.
+- [x] Complete accounting sync acceptance coverage for financial conflicts, duplicate inbox delivery, causal gaps/missing events, restart/retry and local recovery; covered by repository, protocol, conflict and delivery test suites.
 - [ ] Publish and verify a standalone PWA release after real-device acceptance tests.
 
 ## Architecture constraints
