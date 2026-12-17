@@ -51,6 +51,7 @@ export interface SyncInboxRecord {
   operation: HesabOutboxRecord['operation'];
   payload: unknown;
   createdAt: string;
+  originSequence?: number;
   receivedAt: string;
   status: 'ready' | 'conflict' | 'applied' | 'rejected';
   conflictKind?: string;
