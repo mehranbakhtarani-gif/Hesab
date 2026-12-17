@@ -12,13 +12,13 @@
 | IndexedDB and offline repository | 94% | Dexie workspace, atomic writes, audit/outbox, hydration gate; browser reload/quota drills remain |
 | Backup and recovery | 98% | SHA-256 verified backup, pre-restore snapshot, AES-256-GCM/PBKDF2 encrypted export/import; full recovery drill remains |
 | Security, roles and audit | 84% | Repository capability checks, financial conflict authorization and audit trail; no authenticated server-side identity yet |
-| P2P sync and conflict handling | 90% | Encrypted PeerJS/WebRTC transport, durable inbox/outbox, ACK validation, protocol v3 operation sequence/frontier, domain-aware FIFO replay; physical device mesh tests remain |
+| P2P sync and conflict handling | 95% | Encrypted PeerJS/WebRTC transport, durable inbox/outbox, ACK validation, protocol v5, purchase-order/supplier-invoice/payment events, FIFO receipt dependencies and conflict controls; physical device mesh tests remain |
 | Dashboards and reports | 90% | Fixed-asset lifecycle and reconciliation; additional Billion operational dashboards and ledger-derived KPIs remain |
-| PWA | 90% | Manifest, service worker, offline navigation fallback, install prompt and offline status; target-origin and device installation checks remain |
-| Final integration | 90% | Core repository and UI paths connected; full regression across all modules remains |
-| QA and release | 75% | CI covers TypeScript, repository tests, production build and PWA artifacts; browser, device, restore and release drills remain |
+| PWA | 92% | Manifest, service worker, offline navigation fallback, install prompt and offline status; stable Pages URL and mobile headless browser verified; physical install/standalone/offline reload remain |
+| Final integration | 93% | Core repository, P2P purchasing lifecycle, Hesab product identity and Pages preview connected; full regression across all modules remains |
+| QA and release | 82% | CI covers TypeScript, repository tests, production build and PWA artifacts; headless mobile Chromium verified; physical device, offline and recovery drills remain |
 
-The engineering implementation roadmap is now **approximately 90% complete**. Automated QA covers TypeScript, repository/domain tests, production build and PWA artifacts. Production validation is lower because real-device PWA installation, two-/three-device P2P and recovery drills have not yet been performed. It is an engineering estimate, not a measured coverage metric. It does not count physical-device or production deployment work as complete.
+The engineering implementation roadmap is now **approximately 92% complete**. Automated QA covers TypeScript, repository/domain tests, production build and PWA artifacts. Production validation is lower because real-device PWA installation, two-/three-device P2P and recovery drills have not yet been performed. It is an engineering estimate, not a measured coverage metric. It does not count physical-device or production deployment work as complete.
 
 ## Recent completed work
 
@@ -57,7 +57,7 @@ The branch workflow runs:
 A green CI run proves these automated checks only. It does not prove browser installation, offline operation on a physical phone, P2P connectivity or production recovery.
 
 ## Release acceptance
-The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEPTANCE.md`. The implementation milestone is 90%; production release is still blocked by the unchecked manual device/browser tests listed there.
+The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEPTANCE.md`. The implementation milestone is 92%; production release is still blocked by the unchecked manual device/browser tests listed there.
 
 ## Next implementation order
 
