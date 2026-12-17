@@ -69,3 +69,24 @@ test('rejects relay routes that point to the destination or an unknown intermedi
     'device-B':endpoint(8444),
   },fetch,undefined,{'device-C':'device-C2'}),/واسط/);
 });
+
+
+test('checks local and both peer endpoints independently', async () => {
+  const checked: string[] = [];
+  const fetcher = (async (input: RequestInfo | URL) => {
+    const url = String(input); checked.push(url);
+    return url.includes(':8445/')
+      ? new Response(JSON.stringify({error:'offline'}), {status:503})
+      : response({ok:true});
+  }) as typeof fetch;
+  const transport = new MeshPeerTransport('device-A', endpoint(8443), {
+    'device-B':endpoint(8444), 'device-C':endpoint(8445),
+  }, fetcher);
+  const result = await transport.checkConnections();
+  assert.deepEqual(Object.keys(result).sort(), ['device-A','device-B','device-C']);
+  assert.equal(result['device-A'].ok, true);
+  assert.equal(result['device-B'].ok, true);
+  assert.equal(result['device-C'].ok, false);
+  assert.match(result['device-C'].detail, /503/);
+  assert.equal(checked.length, 3);
+});
