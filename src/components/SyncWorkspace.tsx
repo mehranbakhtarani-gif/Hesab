@@ -275,6 +275,38 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
     finally { setBusy(false); }
   };
 
+  const handleRecoverPairingToken = async () => {
+    if (!localMeshUrl.trim() || localMeshToken.length < 32 || !pairingResponseInput.trim() || !pairingApprovedFingerprint.trim()) {
+      setNotice('برای بازیابی توکن، آدرس سرور، توکن اپراتور، بسته پاسخ و fingerprint تأییدشده لازم است.'); return;
+    }
+    setBusy(true);
+    try {
+      const packet = JSON.parse(pairingResponseInput) as {body?:string};
+      if (typeof packet.body !== 'string') throw new Error('بسته پاسخ Pairing ساختار معتبر ندارد.');
+      const response = JSON.parse(packet.body) as {invitationId?:string;responderDeviceId?:string};
+      if (typeof response.invitationId !== 'string' || typeof response.responderDeviceId !== 'string') {
+        throw new Error('شناسه دعوت‌نامه یا دستگاه در پاسخ Pairing موجود نیست.');
+      }
+      const result = await fetch(localMeshUrl.trim().replace(/\/$/, '') + '/pairing/recover', {
+        method:'POST',
+        headers:{Authorization:'Bearer ' + localMeshToken,'Content-Type':'application/json'},
+        body:JSON.stringify({
+          invitationId:response.invitationId,
+          deviceId:response.responderDeviceId,
+          fingerprint:pairingApprovedFingerprint.trim().toLowerCase(),
+        }),
+      });
+      const payload = await result.json() as {error?:string;recovered?:boolean;issuedToken?:string};
+      if (!result.ok || !payload.recovered || !payload.issuedToken) {
+        throw new Error(payload.error || 'بازیابی توکن Pairing ناموفق بود.');
+      }
+      setPairingIssuedToken(payload.issuedToken);
+      setNotice('توکن ثبت‌شده بازیابی شد. آن را فقط از کانال امن به دستگاه مقابل تحویل دهید.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'بازیابی توکن Pairing ناموفق بود.');
+    } finally { setBusy(false); }
+  };
+
   const handleRotateMeshKey = async () => {
     if (!identity || meshActive) { setNotice('برای چرخش کلید، ابتدا مش را متوقف کنید.'); return; }
     setBusy(true);
@@ -428,6 +460,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
             <input value={pairingApprovedFingerprint} onChange={e=>setPairingApprovedFingerprint(e.target.value)} placeholder="64-character lowercase SHA-256" className="w-full rounded-lg border border-outline-variant bg-surface p-2 font-mono text-xs" dir="ltr" />
             <textarea value={pairingResponseInput} onChange={e=>setPairingResponseInput(e.target.value)} rows={7} placeholder="بسته پاسخ امضاشده را اینجا وارد کنید" className="w-full rounded-lg border border-outline-variant bg-surface p-2 font-mono text-[10px]" dir="ltr" />
             <button type="button" onClick={()=>void handleAcceptPairingResponse()} disabled={busy} className="rounded-lg border border-outline-variant px-3 py-2 text-xs disabled:opacity-50">تأیید اپراتور و نصب همتای مقابل</button>
+            {pairingResponseInput.trim() && <button type="button" onClick={()=>void handleRecoverPairingToken()} disabled={busy} className="rounded-lg border border-outline-variant px-3 py-2 text-xs disabled:opacity-50">بازیابی توکن در صورت قطع پاسخ سرور</button>}
             {pairingIssuedToken && <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
               <div className="text-xs font-semibold text-amber-900">توکن صادرشده توسط این سرور — فقط یک‌بار به دستگاه مقابل تحویل دهید</div>
               <div className="break-all font-mono text-[10px] text-amber-950" dir="ltr">{pairingIssuedToken}</div>
