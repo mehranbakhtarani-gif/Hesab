@@ -2230,8 +2230,8 @@ test('sync preserves causal ordering when the outbox is delivered in bounded bat
       operation: 'update',
       payload: { theme: 'dark' },
       status: 'pending',
-      createdAt: '2026-12-17T00:00:00.500Z',
-      updatedAt: '2026-12-17T00:00:00.500Z',
+      createdAt: '2099-12-17T00:00:00.500Z',
+      updatedAt: '2099-12-17T00:00:00.500Z',
       retryCount: 0,
     });
 
