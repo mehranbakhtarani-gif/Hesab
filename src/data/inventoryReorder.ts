@@ -5,6 +5,8 @@ export type ReorderCoverage = '1.5x' | '2x' | '3x';
 export interface InventoryReorderSuggestion {
   sku: string;
   name: string;
+  category: 'raw' | 'finished';
+  zone: string;
   availableQty: number;
   targetQty: number;
   recommendedQty: number;
@@ -46,6 +48,8 @@ export function buildInventoryReorderSuggestions(
     return {
       sku,
       name: layers[0]?.name ?? sku,
+      category: layers[0]?.category === 'finished' ? 'finished' : 'raw',
+      zone: layers[0]?.zone ?? 'انبار مرکزی',
       availableQty,
       targetQty,
       recommendedQty,
