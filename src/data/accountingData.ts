@@ -13,7 +13,6 @@ import {
   JournalEntry,
   JournalLine,
   ModuleId,
-  MonthlyAnalyticsPoint,
   NotificationItem,
   ReconcileMatch,
   RoleInsightData,
