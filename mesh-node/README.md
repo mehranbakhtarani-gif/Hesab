@@ -23,3 +23,12 @@ node mesh-node/backup-cli.mjs restore ./secure-backups/node-a-2026-12-18.json ./
 ```
 
 Backup files are created with restrictive permissions and checksums for every included file. Restore validates all paths and checksums before writing, uses atomic immutable writes, and refuses conflicting message IDs. Keep backups encrypted at rest and protected; although message bodies are end-to-end encrypted, backup metadata still contains device IDs and replay state.
+
+
+### Mailbox retention and compaction
+
+```bash
+MESH_SPOOL_RETENTION_DAYS=30
+```
+
+The default is `0` (disabled), so queued messages are never removed by age unless the operator explicitly configures a retention window. On startup, each device mailbox is compacted: messages older than the configured number of days are deleted, then the oldest remaining messages are removed if the mailbox exceeds `MESH_MAX_MESSAGES_PER_DEVICE`. Configure retention only after defining the maximum acceptable offline/recovery window; expired queued messages may represent undelivered operations and cannot be recovered from the node after deletion. The compaction writes directory metadata durably. This does not replace business-level reconciliation or an external backup.
