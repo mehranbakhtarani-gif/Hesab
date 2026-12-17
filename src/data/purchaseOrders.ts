@@ -5,7 +5,10 @@ export type PurchaseOrderStatus = 'draft' | 'approved' | 'ordered' | 'partially_
 export interface PurchaseOrderLine {
   sku: string;
   name: string;
+  category: 'raw' | 'finished';
+  zone: string;
   quantity: number;
+  receivedQuantity?: number;
   estimatedUnitCost: number;
   estimatedLineTotal: number;
 }
@@ -46,7 +49,10 @@ export function buildPurchaseOrderDraft(
       return {
         sku: row.sku,
         name: row.name,
+        category: row.category,
+        zone: row.zone,
         quantity: row.recommendedQty,
+        receivedQuantity: 0,
         estimatedUnitCost: row.weightedUnitCost,
         estimatedLineTotal: Math.round(row.recommendedQty * row.weightedUnitCost),
       };
