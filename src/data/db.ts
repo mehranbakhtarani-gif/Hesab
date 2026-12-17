@@ -36,6 +36,7 @@ export interface HesabOutboxRecord {
   updatedAt: string;
   retryCount: number;
   deliveredToPeers?: string[];
+  sentToPeers?: string[];
   requiredPeers?: string[];
   acknowledgedAt?: string;
   lastError?: string;
