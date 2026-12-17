@@ -13,6 +13,7 @@ interface InventoryWorkspaceProps {
   canApprovePurchaseOrders: boolean;
   onApprovePurchaseOrder: (purchaseOrderId: string) => void;
   onMarkPurchaseOrderOrdered: (input: { purchaseOrderId: string; supplierName: string; supplierOrderReference: string; expectedDeliveryDate?: string }) => void;
+  onReceivePurchaseOrderLine: (input: { purchaseOrderId: string; sku: string; quantity: number; actualUnitCost: number }) => void;
   triggerLoad: (cb?: () => void) => void;
   highlightedId?: string;
   initialCategory?: 'all' | 'raw' | 'finished' | 'customs';
@@ -27,6 +28,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   canApprovePurchaseOrders,
   onApprovePurchaseOrder,
   onMarkPurchaseOrderOrdered,
+  onReceivePurchaseOrderLine,
   triggerLoad,
   highlightedId,
   initialCategory = 'all',
@@ -49,6 +51,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [dispatchError, setDispatchError] = useState<string>('');
   const [lastDispatchSummary, setLastDispatchSummary] = useState<string | null>(null);
   const [supplierInputs, setSupplierInputs] = useState<Record<string, { name: string; reference: string; expectedDate: string }>>({});
+  const [receiptInputs, setReceiptInputs] = useState<Record<string, { quantity: string; unitCost: string }>>({});
+
 
 
   // New batch receipt form state
@@ -396,6 +400,41 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                       </label>
                       <button type="submit" disabled={!canApprovePurchaseOrders} className="px-gutter-sm py-1 rounded-md bg-primary text-on-primary font-label text-label-sm disabled:opacity-40">ثبت سفارش‌گذاری</button>
                     </form>
+                  )}
+                  {(order.status === 'ordered' || order.status === 'partially_received') && (
+                    <div className="w-full mt-2 flex flex-col gap-2">
+                      {order.lines.filter((line) => (line.receivedQuantity ?? 0) < line.quantity).map((line) => {
+                        const receiptKey = `${order.id}:${line.sku}`;
+                        const input = receiptInputs[receiptKey] ?? { quantity: '', unitCost: String(line.estimatedUnitCost) };
+                        const remaining = line.quantity - (line.receivedQuantity ?? 0);
+                        return (
+                          <form
+                            key={receiptKey}
+                            className="flex flex-wrap items-end gap-gutter-sm border-t border-outline-variant pt-2"
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              onReceivePurchaseOrderLine({
+                                purchaseOrderId: order.id,
+                                sku: line.sku,
+                                quantity: Number(input.quantity),
+                                actualUnitCost: Number(input.unitCost),
+                              });
+                            }}
+                          >
+                            <div className="text-xs text-on-surface-variant w-full">{line.sku} · مانده سفارش: {toPersianDigits(remaining)} واحد · دریافتی: {toPersianDigits(line.receivedQuantity ?? 0)}</div>
+                            <label className="flex flex-col gap-1 text-xs text-on-surface-variant">
+                              مقدار دریافتی
+                              <input required type="number" min="1" max={remaining} step="1" value={input.quantity} onChange={(event) => setReceiptInputs((previous) => ({ ...previous, [receiptKey]: { ...input, quantity: event.target.value } }))} className="w-28 rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" />
+                            </label>
+                            <label className="flex flex-col gap-1 text-xs text-on-surface-variant">
+                              بهای واقعی واحد (ریال)
+                              <input required type="number" min="0" step="1" value={input.unitCost} onChange={(event) => setReceiptInputs((previous) => ({ ...previous, [receiptKey]: { ...input, unitCost: event.target.value } }))} className="w-36 rounded border border-outline-variant bg-surface px-2 py-1 text-on-surface" />
+                            </label>
+                            <button type="submit" disabled={!Number.isSafeInteger(Number(input.quantity)) || Number(input.quantity) <= 0 || Number(input.quantity) > remaining || !Number.isFinite(Number(input.unitCost)) || Number(input.unitCost) < 0} className="px-gutter-sm py-1 rounded-md bg-primary text-on-primary font-label text-label-sm disabled:opacity-40">ثبت رسید FIFO</button>
+                          </form>
+                        );
+                      })}
+                    </div>
                   )}
                   {order.status === 'ordered' && (
                     <div className="w-full text-xs text-on-surface-variant mt-1">
