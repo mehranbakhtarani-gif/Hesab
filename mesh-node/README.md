@@ -12,3 +12,14 @@ Endpoints: authenticated GET /health, GET /inbox?device=ID, POST /enqueue with {
 Ed25519 signatures authenticate the configured device key and bind each enqueue to its exact body and route. The in-memory nonce cache rejects duplicate requests while the process is running; timestamp validation limits replay after restart, but replay state is not persisted. Bearer credentials remain an additional transport access-control layer. This does not yet provide a signed pairing ceremony, key rotation protocol, hardware-backed key storage, quotas, rate limits, atomic spool durability or crash recovery. Do not expose this prototype publicly or use real financial data.
 
 The PWA supports a bounded one-intermediary route for a three-device topology. Configure A's final destination C via B, configure C's ACK destination A via B, and leave B's relay-route fields empty while giving B direct endpoints for A and C. B forwards the signed, end-to-end encrypted relay envelope unchanged; it does not decrypt accounting content. The path requires A-to-B and B-to-C reachability and does not work if B is offline. It is not a general peer-discovery or arbitrary multi-hop routing protocol. A phone browser cannot host this Node service. Android requires a native companion or suitable managed runtime; iOS background restrictions make continuous hosting unreliable. CGNAT can prevent inbound access. Test domestic carrier connectivity and certificate trust on the actual devices. Without a reachable path, keep changes queued locally.
+
+## Local spool backup and restore
+
+Stop the mesh node before running a backup or restore so the snapshot is consistent. Back up the entire node spool (mailbox plus replay history) to a file outside the spool directory:
+
+```sh
+node mesh-node/backup-cli.mjs backup ./mesh-spool ./secure-backups/node-a-2026-12-18.json
+node mesh-node/backup-cli.mjs restore ./secure-backups/node-a-2026-12-18.json ./mesh-spool
+```
+
+Backup files are created with restrictive permissions and checksums for every included file. Restore validates all paths and checksums before writing, uses atomic immutable writes, and refuses conflicting message IDs. Keep backups encrypted at rest and protected; although message bodies are end-to-end encrypted, backup metadata still contains device IDs and replay state.
