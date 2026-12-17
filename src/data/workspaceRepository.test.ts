@@ -1586,3 +1586,52 @@ test('encrypted backup restores a real local workspace after destructive reset',
     await Dexie.delete('hesab_local_first');
   }
 });
+
+
+test('IndexedDB workspace records survive repository close and reopen', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const invoice = {
+      id: 'PERSIST-REOPEN-INVOICE', counterparty: 'مشتری پایدار', docNumber: 'PERSIST-1',
+      dueDate: '۱۴۰۵/۱۰/۰۱', amount: 640000, type: 'ar' as const,
+      status: 'current' as const, statusLabel: 'جاری',
+    };
+    await createInvoiceAtomically(invoice, 'accountant');
+    closeHesabDatabase();
+    const reopened = await openHesabDatabase();
+    assert.equal((await reopened.invoices.get(invoice.id))?.amount, 640000);
+    assert.equal((await reopened.outbox.toArray()).some((item) => item.entityId === invoice.id), true);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+test('failed sync sends remain retryable and complete only after peer acknowledgement', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const identity = await getOrCreateSyncIdentity();
+    const invoice = {
+      id: 'SYNC-RETRY-INVOICE', counterparty: 'مشتری همگام‌سازی', docNumber: 'SYNC-RETRY-1',
+      dueDate: '۱۴۰۵/۱۰/۰۱', amount: 420000, type: 'ar' as const,
+      status: 'current' as const, statusLabel: 'جاری',
+    };
+    await createInvoiceAtomically(invoice, 'accountant', 'sync-retry-operation');
+    assert.equal(await markSyncBatchFailed(['sync-retry-operation'], 'network offline'), 1);
+    assert.equal((await readSyncOutboxSummary()).retrying, 1);
+    const retryBatch = await prepareSyncBatch('retry-peer-device');
+    assert.deepEqual(retryBatch.operations.map((item) => item.operationId), ['sync-retry-operation']);
+    assert.equal(await markSyncBatchSent('retry-peer-device', ['sync-retry-operation']), 1);
+    await assert.rejects(acknowledgeSyncBatch(identity.deviceId, 'unapproved-peer', ['sync-retry-operation']), /فهرست مقصدهای مجاز/);
+    const ack = await acknowledgeSyncBatch(identity.deviceId, 'retry-peer-device', ['sync-retry-operation']);
+    assert.equal(ack.completed, 1);
+    assert.equal((await readSyncOutboxSummary()).synced, 1);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
