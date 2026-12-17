@@ -252,7 +252,7 @@ export async function createSupplierInvoiceAtomically(
       status: 'draft',
       lines: journalDraft.lines,
     };
-    if (await assertOperationRetry(db, operationId, 'invoice', payableId, 'create', { supplierInvoice, payable, journal })) {
+    if (await assertOperationRetry(db, operationId, 'invoice', payableId, 'create', payable)) {
       const currentPayable = await db.invoices.get(payableId);
       const currentJournal = await db.journals.get(journal.id);
       if (currentPayable && currentJournal) return { supplierInvoice, payable: currentPayable, journal: currentJournal };
@@ -267,7 +267,7 @@ export async function createSupplierInvoiceAtomically(
     await db.journals.add(journal);
     await persistAuditAndOutbox(
       db, operationId, 'invoice', payableId, 'create',
-      { supplierInvoice, payable, journal },
+      payable,
       `ثبت فاکتور تأمین‌کننده ${supplierInvoice.supplierInvoiceReference} و ایجاد پیش‌نویس سند پرداختنی`,
       'invoice', actorRole,
     );
