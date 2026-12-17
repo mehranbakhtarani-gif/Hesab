@@ -76,6 +76,32 @@ test('PeerJS transport validates handshake and persists handoff before encrypted
   assert.equal(h.peer.destroyed, true);
 });
 
+test('PeerJS transport keeps the durable handoff when the network send fails', async () => {
+  const h = createHarness();
+  h.transport.start();
+  h.peer.emit('open');
+  h.transport.connect('laptop-transport');
+  h.connection.openConnection();
+  await flushAsyncHandlers();
+  h.connection.receive({ type: 'hesab:hello', hello: createSyncHello({
+    workspaceId: 'workspace-transport', deviceId: 'laptop-transport', vectorClock: {},
+  }) });
+  await flushAsyncHandlers();
+
+  const originalSend = h.connection.send.bind(h.connection);
+  h.connection.send = (message: unknown) => {
+    if ((message as { type?: string }).type === 'hesab:batch') throw new Error('simulated network failure');
+    originalSend(message);
+  };
+  const events: string[] = [];
+  await assert.rejects(
+    h.transport.sendBatch('laptop-transport', makeBatch(), async () => { events.push('durable-handoff'); }),
+    /simulated network failure/,
+  );
+  assert.deepEqual(events, ['durable-handoff']);
+  h.transport.destroy();
+});
+
 test('PeerJS transport blocks sends before handshake and rejects a mismatched workspace hello', async () => {
   const h = createHarness();
   h.transport.start();
