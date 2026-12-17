@@ -687,7 +687,14 @@ export default function App() {
         onRunAction={(act) => {
           if (act === 'new_journal') setNewJournalOpen(true);
           else if (act === 'bank_reconcile') setBankReconcileOpen(true);
-          else if (act === 'toggle_theme') setIsDark((d) => !d);
+          else if (act === 'toggle_theme') {
+            const nextTheme = !isDark;
+            void updateWorkspacePreferencesAtomically({ isDark: nextTheme }, currentRole)
+              .then(() => setIsDark(nextTheme))
+              .catch((error: unknown) => {
+                setWorkspaceError(error instanceof Error ? error.message : 'ذخیره پوسته ناموفق بود.');
+              });
+          }
           else if (act === 'audit_log') setAuditLogOpen(true);
           else if (act === 'shortcuts') setShortcutsOpen(true);
         }}
