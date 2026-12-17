@@ -1,13 +1,11 @@
-import { MeshHttpTransport, type MeshQueuedMessage } from './meshHttpTransport';
-import type { MeshEnvelope } from './meshHttpTransport';
+import { MeshHttpTransport, type MeshQueuedMessage, type MeshEnvelope, type MeshTransportEnvelope } from './meshHttpTransport';
 import type { MeshRequestSigner } from './meshDeviceIdentity';
 
 export type MeshNodeEndpoint = { baseUrl: string; token: string };
 
 /**
- * Direct peer transport for a symmetric mesh: outgoing messages go to the
- * recipient's own node endpoint; inbox polling and ACK deletion stay local.
- * Every peer endpoint must be independently reachable over trusted HTTPS.
+ * Direct peer transport with one explicitly configured relay hop for three-node paths.
+ * A relay packet remains end-to-end encrypted and is forwarded unchanged by the middle node.
  */
 export class MeshPeerTransport {
   private readonly local: MeshHttpTransport;
@@ -19,21 +17,50 @@ export class MeshPeerTransport {
     peerEndpoints: Record<string, MeshNodeEndpoint>,
     fetcher: typeof fetch = fetch,
     signer?: MeshRequestSigner,
+    private readonly relayRoutes: Record<string, string> = {},
   ) {
-    if (!localDeviceId.trim()) throw new Error('شناسه دستگاه محلی الزامی است.');
+    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(localDeviceId)) throw new Error('شناسه دستگاه محلی معتبر نیست.');
     this.local = new MeshHttpTransport(localEndpoint.baseUrl, localEndpoint.token, fetcher);
     this.peers = new Map();
     for (const [deviceId, endpoint] of Object.entries(peerEndpoints)) {
-      if (!deviceId.trim() || deviceId === localDeviceId || this.peers.has(deviceId)) {
+      if (!/^[a-zA-Z0-9_-]{1,80}$/.test(deviceId) || deviceId === localDeviceId || this.peers.has(deviceId)) {
         throw new Error('فهرست endpoint دستگاه‌های همتا معتبر نیست.');
       }
       this.peers.set(deviceId, new MeshHttpTransport(endpoint.baseUrl, endpoint.token, fetcher, localDeviceId, signer));
     }
+    for (const [targetId, viaId] of Object.entries(relayRoutes)) {
+      if (!/^[a-zA-Z0-9_-]{1,80}$/.test(targetId) || !/^[a-zA-Z0-9_-]{1,80}$/.test(viaId) ||
+          targetId === localDeviceId || viaId === localDeviceId || targetId === viaId || !this.peers.has(viaId)) {
+        throw new Error('مسیر واسط باید یک دستگاه همتای مستقل و قابل دسترس باشد.');
+      }
+    }
   }
 
-  async enqueue(to: string, id: string, envelope: MeshEnvelope): Promise<void> {
+  async enqueue(to: string, id: string, envelope: MeshTransportEnvelope): Promise<void> {
+    if (envelope.format === 'hesab-mesh-relay-v1') {
+      const relayPeer = this.peers.get(to);
+      if (!relayPeer) throw new Error('دستگاه واسط در فهرست همتاها تعریف نشده است.');
+      await relayPeer.enqueue(to, id, envelope);
+      return;
+    }
+    const viaId = this.relayRoutes[to];
+    if (viaId) {
+      const relayPeer = this.peers.get(viaId);
+      if (!relayPeer) throw new Error('مسیر واسط برای مقصد پیکربندی نشده است.');
+      const relayEnvelope = {
+        format: 'hesab-mesh-relay-v1' as const,
+        originDeviceId: this.localDeviceId,
+        targetDeviceId: to,
+        viaDeviceId: viaId,
+        hopCount: 1 as const,
+        maxHops: 2 as const,
+        payload: envelope as MeshEnvelope,
+      };
+      await relayPeer.enqueue(viaId, id, relayEnvelope);
+      return;
+    }
     const peer = this.peers.get(to);
-    if (!peer) throw new Error('برای دستگاه مقصد endpoint مستقیم و تأییدشده تعریف نشده است.');
+    if (!peer) throw new Error('برای مقصد نه endpoint مستقیم و نه مسیر واسط تعریف شده است.');
     await peer.enqueue(to, id, envelope);
   }
 
