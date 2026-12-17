@@ -108,7 +108,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </div>
             <div className="flex flex-col">
               <span className="font-title text-title-md text-on-surface leading-none whitespace-nowrap">
-                بیلیون حساب
+                حساب
               </span>
               <span className="font-label text-label-sm text-on-surface-variant whitespace-nowrap mt-0.5">
                 سال مالی {fiscalYear} · هسته ERP
