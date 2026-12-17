@@ -15,7 +15,7 @@ import {
   encryptSyncBatch,
 } from './syncCrypto';
 
-export type PeerSyncStatus = 'offline' | 'connecting' | 'online' | 'error';
+export type PeerSyncStatus = 'offline' | 'ready' | 'connecting' | 'online' | 'error';
 
 export interface PeerSyncCallbacks {
   onStatus(status: PeerSyncStatus, peerId?: string, detail?: string): void;
@@ -74,7 +74,7 @@ export class HesabPeerSyncTransport {
     this.peer = peer;
     peer.on('open', () => {
       if (this.destroyed) return;
-      this.callbacks.onStatus('online', this.identity.deviceId);
+      this.callbacks.onStatus('ready', this.identity.deviceId, 'سرویس سیگنالینگ آماده است؛ هنوز به دستگاهی متصل نشده‌اید.');
     });
     peer.on('connection', (connection) => {
       if (this.destroyed) {
