@@ -618,6 +618,11 @@ export async function resolveSyncInboxOperation(
     if (analysis.requiresUserChoice && !choice) {
       throw new Error('این عملیات تعارض دارد؛ انتخاب نسخه محلی یا نسخه دستگاه مقابل الزامی است.');
     }
+    if (analysis.financialConflict && choice === 'accept_remote' &&
+        (packet.entityType === 'journal' || packet.entityType === 'invoice' || packet.entityType === 'check') &&
+        actorRole !== 'manager') {
+      throw new Error('جایگزینی نسخه همتا در تعارض اسناد مالی فقط با مجوز مدیر مالی امکان‌پذیر است.');
+    }
     const resolution = resolveSyncConflict({
       entityType: packet.entityType,
       entityId: packet.entityId,
