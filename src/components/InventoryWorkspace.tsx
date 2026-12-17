@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { formatMillionsLtr, formatRial, parseNumericInput, toPersianDigits } from '../data/accountingData';
 import { FifoBatch } from '../types';
+import { buildInventoryReorderSuggestions, ReorderCoverage } from '../data/inventoryReorder';
 
 interface InventoryWorkspaceProps {
   batches: FifoBatch[];
@@ -22,6 +23,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'raw' | 'finished' | 'customs'>(
     initialCategory
   );
+  const [reorderCoverage, setReorderCoverage] = useState<ReorderCoverage>('2x');
 
   useEffect(() => {
     setCategoryFilter(initialCategory);
@@ -40,6 +42,11 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [newQty, setNewQty] = useState('250');
   const [newUnitCost, setNewUnitCost] = useState('940000');
   const [newZone, setNewZone] = useState('سالن A · قفسه ۵');
+
+  const reorderSuggestions = useMemo(
+    () => buildInventoryReorderSuggestions(batches, reorderCoverage),
+    [batches, reorderCoverage],
+  );
 
   const visibleBatches = useMemo(
     () =>
@@ -266,6 +273,70 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             </button>
           </div>
         )}
+
+        <section className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md glass-bento">
+          <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 className="font-title text-title-md text-on-surface">برنامه هوشمند تأمین موجودی</h2>
+              <p className="font-body text-body-sm text-on-surface-variant mt-1">
+                تجمیع لایه‌های FIFO بر اساس کد کالا؛ محموله‌های گمرکی تا زمان ترخیص از موجودی قابل سفارش کسر نمی‌شوند.
+              </p>
+            </div>
+            <label className="flex items-center gap-gutter-xs font-label text-label-sm text-on-surface">
+              پوشش هدف
+              <select
+                value={reorderCoverage}
+                onChange={(event) => setReorderCoverage(event.target.value as ReorderCoverage)}
+                className="rounded-md border border-outline-variant bg-surface-container-lowest px-gutter-sm py-1 text-on-surface"
+              >
+                <option value="1.5x">۱٫۵ برابر نقطه سفارش</option>
+                <option value="2x">۲ برابر نقطه سفارش</option>
+                <option value="3x">۳ برابر نقطه سفارش</option>
+              </select>
+            </label>
+          </header>
+          <div className="flex flex-wrap items-center gap-gutter-md">
+            <span className="font-label text-label-sm text-on-surface">اقلام نیازمند تأمین: {toPersianDigits(reorderSuggestions.length)}</span>
+            <span className="font-label text-label-sm text-on-surface-variant">مبنای محاسبه: نقطه سفارش فعلی Hesab، معادل ۱۰۰ واحد</span>
+          </div>
+          {reorderSuggestions.length === 0 ? (
+            <p className="font-body text-body-sm text-on-surface-variant">با سیاست پوشش انتخاب‌شده، قلمی نیازمند سفارش مجدد نیست.</p>
+          ) : (
+            <div className="overflow-x-auto rounded-md border border-outline-variant">
+              <table className="w-full text-right border-collapse">
+                <thead>
+                  <tr className="bg-surface-container-low border-b border-outline-variant">
+                    <th className="px-gutter-sm py-gutter-sm font-label text-label-sm text-on-surface-variant">کد / کالا</th>
+                    <th className="px-gutter-sm py-gutter-sm font-label text-label-sm text-on-surface-variant">موجودی قابل استفاده</th>
+                    <th className="px-gutter-sm py-gutter-sm font-label text-label-sm text-on-surface-variant">مقدار پیشنهادی</th>
+                    <th className="px-gutter-sm py-gutter-sm font-label text-label-sm text-on-surface-variant">میانگین بهای لایه‌ها</th>
+                    <th className="px-gutter-sm py-gutter-sm font-label text-label-sm text-on-surface-variant">برآورد هزینه (ریال)</th>
+                    <th className="px-gutter-sm py-gutter-sm font-label text-label-sm text-on-surface-variant">وضعیت</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant">
+                  {reorderSuggestions.map((row) => (
+                    <tr key={row.sku}>
+                      <td className="px-gutter-sm py-gutter-sm">
+                        <div className="font-label text-label-sm text-on-surface">{row.sku}</div>
+                        <div className="font-body text-body-xs text-on-surface-variant">{row.name}</div>
+                      </td>
+                      <td className="px-gutter-sm py-gutter-sm font-body text-body-sm tabular-nums">{toPersianDigits(row.availableQty)}</td>
+                      <td className="px-gutter-sm py-gutter-sm font-label text-label-sm text-primary tabular-nums">{toPersianDigits(row.recommendedQty)}</td>
+                      <td className="px-gutter-sm py-gutter-sm font-body text-body-sm tabular-nums">{formatRial(Math.round(row.weightedUnitCost))}</td>
+                      <td className="px-gutter-sm py-gutter-sm font-body text-body-sm tabular-nums">{formatRial(Math.round(row.estimatedCost))}</td>
+                      <td className="px-gutter-sm py-gutter-sm">
+                        <span className={row.urgency === 'out_of_stock' ? 'text-error font-label text-label-sm' : 'text-warning font-label text-label-sm'}>
+                          {row.urgency === 'out_of_stock' ? 'اتمام موجودی' : 'نیاز به سفارش'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
         {/* Main 12-Col Bento Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md flex-1 items-stretch">
