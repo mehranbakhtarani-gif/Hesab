@@ -114,7 +114,7 @@ test('persistent rate-limit state is private and backup-compatible', () => {
     const allow = createPersistentRateLimiter(directory,{limit:1});
     assert.equal(allow('device-A',2000),true);
     const name = readdirSync(directory).find(file => file.startsWith('rate-'));
-    assert.match(name,/^rate-[a-f0-9]{64}\\.json$/);
+    assert.match(name,/^rate-[a-f0-9]{64}\.json$/);
     assert.equal(statSync(join(directory,name)).mode & 0o777,0o600);
   } finally { rmSync(directory,{recursive:true,force:true}); }
 });
