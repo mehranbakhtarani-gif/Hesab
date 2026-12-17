@@ -5,7 +5,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 ## Progress snapshot
 
-15 of 22 tracked milestones are complete (68%). This is engineering milestone progress, not a production-readiness score.
+16 of 23 tracked milestones are complete (70%). This is engineering milestone progress, not a production-readiness score.
 
 ## Completed
 
@@ -23,13 +23,13 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 - [x] Enforce each prototype node's `MESH_DEVICE_ID` on inbox, enqueue and ACK routes; add isolation tests and include them in CI.
 - [x] Add per-peer bearer allowlists for enqueue, sender-device headers, token rotation/revocation through node configuration, and tests; validate with green CI.
 - [x] Add per-device Ed25519 key generation, non-extractable IndexedDB private-key storage, signed enqueue requests and an in-process nonce replay guard; validate signature binding and PWA build in CI.
-- [x] Add PWA-mediated one-intermediary forwarding for three-node paths, preserve the original encrypted envelope, verify authenticated origin/relay/final target, and route final ACKs back through the same intermediary; add tests and pass CI.
+- [x] Add PWA-mediated one-intermediary forwarding for three-node paths, preserve the original encrypted envelope, verify authenticated origin/relay/final target, and route final ACKs back through the same intermediary; add tests and pass CI.\n- [x] Add atomic spool writes with file/directory fsync, immutable idempotent message IDs, durable deletion, per-device message/byte quotas and per-sender enqueue rate limits; test and pass CI.
 
 ## Remaining
 
 - [ ] Add a signed device-pairing ceremony, durable replay history and managed key rotation/revocation; current public-key provisioning is manual and replay cache is in-memory.
 - [ ] Extend relay durability with persisted replay history, relay queue recovery and automated retry/backoff across process restarts; current one-hop forwarding is PWA-mediated.
-- [ ] Implement robust durable spool storage, atomic writes, quotas, rate limiting, backup and crash recovery.
+- [ ] Add spool backup/restore, orphan-temp cleanup, retention/compaction and automated crash-recovery acceptance tests; current quotas and rate limiter are local to each process.
 - [ ] Add background-capable native companion/service integration; a PWA timer cannot guarantee work while the OS suspends the app.
 - [ ] Validate all three pairwise links and fallback behavior on the intended Iranian mobile carriers and during international connectivity disruption.
 - [ ] Complete accounting conflict, duplicate delivery, missing-event, restart/retry and recovery acceptance tests.
