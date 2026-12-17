@@ -384,8 +384,8 @@ interface SettingsModalProps {
   settings: FiscalSettings;
   onSave: (next: FiscalSettings) => void;
   onResetDemoData: () => void;
-  onCreateBackup: () => void;
-  onRestoreBackup: (file: File) => void;
+  onCreateBackup: (passphrase: string) => void;
+  onRestoreBackup: (file: File, passphrase: string) => void;
   activeRoleLabel: string;
 }
 
@@ -401,11 +401,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [draft, setDraft] = useState<FiscalSettings>(settings);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [backupPassphrase, setBackupPassphrase] = useState('');
 
   useEffect(() => {
     if (open) {
       setDraft(settings);
       setConfirmReset(false);
+      setBackupPassphrase('');
     }
   }, [open, settings]);
 
@@ -516,12 +518,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex items-center justify-between gap-2">
             <div className="flex flex-col">
               <span className="font-label text-label-sm text-on-surface">پشتیبان‌گیری و بازیابی</span>
-              <span className="font-label text-label-xs text-on-surface-variant">فایل JSON شامل اطلاعات مالی؛ بدون رمزگذاری</span>
+              <span className="font-label text-label-xs text-on-surface-variant">رمزگذاری AES-256-GCM؛ رمز حداقل ۱۲ نویسه و فقط در همین فرم نگهداری می‌شود.</span>
             </div>
-            <button type="button" onClick={onCreateBackup} className="px-gutter-sm py-1.5 rounded-md bg-primary text-on-primary font-label text-label-sm cursor-pointer">
-              دریافت پشتیبان
-            </button>
           </div>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-sm text-on-surface-variant">رمز فایل پشتیبان</span>
+            <input
+              type="password"
+              value={backupPassphrase}
+              minLength={12}
+              autoComplete="new-password"
+              onChange={(event) => setBackupPassphrase(event.target.value)}
+              placeholder="حداقل ۱۲ نویسه"
+              className="px-gutter-md py-2 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={backupPassphrase.trim().length < 12}
+            onClick={() => onCreateBackup(backupPassphrase)}
+            className="w-full px-gutter-sm py-2 rounded-md bg-primary text-on-primary font-label text-label-sm disabled:opacity-40"
+          >
+            دریافت پشتیبان رمزگذاری‌شده
+          </button>
           <label className="flex items-center justify-center px-gutter-sm py-2 rounded-md bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-sm cursor-pointer">
             بازیابی از فایل پشتیبان
             <input
@@ -530,7 +549,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               className="sr-only"
               onChange={(event) => {
                 const file = event.target.files?.[0];
-                if (file) onRestoreBackup(file);
+                if (file) onRestoreBackup(file, backupPassphrase);
                 event.currentTarget.value = '';
               }}
             />
