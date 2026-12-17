@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { analyzeSyncConflict, resolveSyncConflict } from './syncConflict';
+import type { SyncTombstoneRecord } from './db';
+
+const localTombstone: SyncTombstoneRecord = {
+  id: 'invoice:inv-1',
+  entityType: 'invoice',
+  entityId: 'inv-1',
+  deletedAt: '2026-12-17T01:00:00.000Z',
+  deletedByDevice: 'phone-a',
+  revision: 3,
+  operationId: 'delete-op-1',
+  deletedRecord: { id: 'inv-1', amount: 100 },
+};
+
+const remoteTombstone: SyncTombstoneRecord = {
+  ...localTombstone,
+  deletedAt: '2026-12-17T01:05:00.000Z',
+  deletedByDevice: 'laptop-b',
+  revision: 4,
+  operationId: 'delete-op-2',
+};
+
+test('sync conflict analysis ignores volatile sync metadata but detects business changes', () => {
+  const result = analyzeSyncConflict({
+    entityType: 'invoice',
+    entityId: 'inv-1',
+    localRecord: { id: 'inv-1', amount: 100, updatedAt: 'a', deviceId: 'phone' },
+    remoteRecord: { id: 'inv-1', amount: 100, updatedAt: 'b', deviceId: 'laptop' },
+  });
+  assert.equal(result.kind, 'identical');
+  const changed = analyzeSyncConflict({
+    entityType: 'invoice',
+    entityId: 'inv-1',
+    localRecord: { id: 'inv-1', amount: 100 },
+    remoteRecord: { id: 'inv-1', amount: 120 },
+  });
+  assert.equal(changed.kind, 'modified');
+  assert.equal(changed.requiresUserChoice, true);
+  assert.equal(changed.financialConflict, true);
+});
+
+test('deleted-versus-modified conflicts preserve the selected tombstone or active record', () => {
+  const input = {
+    entityType: 'invoice' as const,
+    entityId: 'inv-1',
+    localRecord: null,
+    remoteRecord: { id: 'inv-1', amount: 150 },
+    localTombstone,
+  };
+  assert.equal(analyzeSyncConflict(input).kind, 'deleted_vs_modified');
+  const keepDelete = resolveSyncConflict(input, 'keep_local');
+  assert.equal(keepDelete.ok, true);
+  assert.equal(keepDelete.record, null);
+  assert.equal(keepDelete.tombstone?.id, localTombstone.id);
+
+  const acceptRemote = resolveSyncConflict(input, 'accept_remote');
+  assert.equal(acceptRemote.ok, true);
+  assert.deepEqual(acceptRemote.record, { id: 'inv-1', amount: 150 });
+  assert.equal(acceptRemote.tombstone, null);
+});
+
+test('converged deletions retain a tombstone and do not resurrect records', () => {
+  const input = {
+    entityType: 'invoice' as const,
+    entityId: 'inv-1',
+    localRecord: null,
+    remoteRecord: null,
+    localTombstone,
+    remoteTombstone,
+  };
+  assert.equal(analyzeSyncConflict(input).kind, 'deleted');
+  const result = resolveSyncConflict(input, 'accept_remote');
+  assert.equal(result.ok, true);
+  assert.equal(result.record, null);
+  assert.equal(result.tombstone?.deletedByDevice, 'laptop-b');
+});
+
+test('posted journal conflicts are blocked from last-write-wins replacement', () => {
+  const result = resolveSyncConflict({
+    entityType: 'journal',
+    entityId: 'j-1',
+    localRecord: { id: 'j-1', status: 'posted', debit: 100, credit: 100 },
+    remoteRecord: { id: 'j-1', status: 'posted', debit: 200, credit: 200 },
+  }, 'accept_remote');
+  assert.equal(result.ok, false);
+  assert.ok(result.reason?.includes('سند قطعی'));
+});
