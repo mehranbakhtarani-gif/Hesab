@@ -1,7 +1,7 @@
 import type { JournalEntry } from '../types';
 import type { SyncTombstoneRecord } from './db';
 
-export type SyncConflictEntityType = SyncTombstoneRecord['entityType'] | 'supplier_payment' | 'supplier_invoice';
+export type SyncConflictEntityType = SyncTombstoneRecord['entityType'] | 'supplier_payment' | 'supplier_invoice' | 'purchase_order';
 export type SyncConflictKind = 'identical' | 'local_only' | 'remote_only' | 'modified' | 'deleted' | 'deleted_vs_modified';
 export type SyncConflictChoice = 'keep_local' | 'accept_remote';
 
@@ -67,6 +67,57 @@ export function validateInboundInvoiceRecord(value: unknown): boolean {
     (value.type === 'ar' || value.type === 'ap') &&
     ['current', 'due_soon', 'pending', 'settled'].includes(String(value.status)) &&
     typeof value.statusLabel === 'string' && value.statusLabel.trim().length > 0;
+}
+
+export function validateInboundPurchaseOrderRecord(value: unknown): boolean {
+  if (!isRecord(value) || typeof value.id !== 'string' || !value.id.trim() ||
+      typeof value.createdAt !== 'string' || !Number.isFinite(Date.parse(value.createdAt)) ||
+      !['draft', 'approved', 'ordered', 'partially_received', 'received', 'cancelled'].includes(String(value.status)) ||
+      !['1.5x', '2x', '3x'].includes(String(value.coverage)) ||
+      !Number.isSafeInteger(value.reorderPoint) || Number(value.reorderPoint) <= 0 ||
+      !Number.isFinite(value.estimatedTotal) || Number(value.estimatedTotal) < 0 ||
+      !Array.isArray(value.lines) || value.lines.length === 0) return false;
+  const validDate = (date: unknown) => typeof date === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(date) &&
+    Number.isFinite(Date.parse(date + 'T00:00:00Z')) && new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) === date;
+  if (value.approvedAt !== undefined && (typeof value.approvedAt !== 'string' || !Number.isFinite(Date.parse(value.approvedAt)))) return false;
+  if (value.orderedAt !== undefined && (typeof value.orderedAt !== 'string' || !Number.isFinite(Date.parse(value.orderedAt)))) return false;
+  if (value.expectedDeliveryDate !== undefined && !validDate(value.expectedDeliveryDate)) return false;
+  if (['approved', 'ordered', 'partially_received', 'received'].includes(String(value.status)) &&
+      (value.approvedBy !== 'manager' || typeof value.approvedAt !== 'string')) return false;
+  if (['ordered', 'partially_received', 'received'].includes(String(value.status)) &&
+      (typeof value.supplierName !== 'string' || !value.supplierName.trim() ||
+       typeof value.supplierOrderReference !== 'string' || !value.supplierOrderReference.trim() ||
+       typeof value.orderedAt !== 'string')) return false;
+  const skus = new Set<string>();
+  let estimatedTotal = 0;
+  let hasReceived = false;
+  let hasRemaining = false;
+  for (const rawLine of value.lines) {
+    if (!isRecord(rawLine) || typeof rawLine.sku !== 'string' || !rawLine.sku.trim() ||
+        skus.has(rawLine.sku) || typeof rawLine.name !== 'string' || !rawLine.name.trim() ||
+        !['raw', 'finished'].includes(String(rawLine.category)) ||
+        typeof rawLine.zone !== 'string' || !rawLine.zone.trim() ||
+        !Number.isSafeInteger(rawLine.quantity) || Number(rawLine.quantity) <= 0 ||
+        !Number.isFinite(rawLine.estimatedUnitCost) || Number(rawLine.estimatedUnitCost) < 0 ||
+        !Number.isSafeInteger(rawLine.estimatedLineTotal) || Number(rawLine.estimatedLineTotal) < 0 ||
+        rawLine.estimatedLineTotal !== Math.round(Number(rawLine.quantity) * Number(rawLine.estimatedUnitCost))) return false;
+    const received = rawLine.receivedQuantity === undefined ? 0 : rawLine.receivedQuantity;
+    if (!Number.isSafeInteger(received) || Number(received) < 0 || Number(received) > Number(rawLine.quantity)) return false;
+    if (rawLine.receivedValue !== undefined && (!Number.isSafeInteger(rawLine.receivedValue) || Number(rawLine.receivedValue) < 0)) return false;
+    const batchIds = rawLine.receiptBatchIds === undefined ? [] : rawLine.receiptBatchIds;
+    if (!Array.isArray(batchIds) || batchIds.some((id) => typeof id !== 'string' || !id.trim()) ||
+        new Set(batchIds).size !== batchIds.length || (Number(received) > 0 && batchIds.length === 0)) return false;
+    hasReceived ||= Number(received) > 0;
+    hasRemaining ||= Number(received) < Number(rawLine.quantity);
+    estimatedTotal += Number(rawLine.estimatedLineTotal);
+    skus.add(rawLine.sku);
+  }
+  if (!Number.isSafeInteger(estimatedTotal) && !Number.isFinite(estimatedTotal)) return false;
+  if (estimatedTotal !== value.estimatedTotal) return false;
+  if (value.status === 'ordered' && hasReceived) return false;
+  if (value.status === 'partially_received' && (!hasReceived || !hasRemaining)) return false;
+  if (value.status === 'received' && hasRemaining) return false;
+  return true;
 }
 
 export function validateInboundSupplierInvoiceRecord(value: unknown): boolean {
@@ -171,7 +222,7 @@ export function analyzeSyncConflict(input: SyncConflictInput): SyncConflictAnaly
     remoteDeleted,
     financialConflict: requiresUserChoice && (
       input.entityType === 'journal' || input.entityType === 'invoice' ||
-      input.entityType === 'check' || input.entityType === 'inventory' || input.entityType === 'supplier_payment' || input.entityType === 'supplier_invoice'
+      input.entityType === 'check' || input.entityType === 'inventory' || input.entityType === 'supplier_payment' || input.entityType === 'supplier_invoice' || input.entityType === 'purchase_order'
     ),
   };
 }
