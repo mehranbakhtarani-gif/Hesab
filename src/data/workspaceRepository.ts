@@ -1295,14 +1295,15 @@ export async function resolveSyncInboxOperation(
       const payableId = `AP-${supplierInvoice.id}`;
       const payable = await db.invoices.get(payableId);
       if (!payable || payable.type !== 'ap') throw new Error('ابتدا فاکتور پرداختنی متناظر را از همگام‌سازی دریافت و اعمال کنید.');
+      if (payable.amount !== supplierInvoice.totalAmount) throw new Error('مبلغ فاکتور پرداختنی با اطلاعات فاکتور تأمین‌کننده مغایرت دارد.');
       const liabilityJournal = await db.journals.get(`AP-INV-${supplierInvoice.id}`);
       const paymentJournal = await db.journals.get(`AP-PAY-${payment.id}`);
-      if (!liabilityJournal || liabilityJournal.status !== 'posted' || !paymentJournal || paymentJournal.status !== 'posted') {
+      if (!liabilityJournal || liabilityJournal.status !== 'posted' || liabilityJournal.debit !== supplierInvoice.totalAmount || liabilityJournal.credit !== supplierInvoice.totalAmount || !paymentJournal || paymentJournal.status !== 'posted' || paymentJournal.id !== `AP-PAY-${payment.id}` || paymentJournal.debit !== payment.amount || paymentJournal.credit !== payment.amount) {
         throw new Error('پرداخت تا زمان اعمال سند شناسایی بدهی و سند پرداخت قطعی‌شده در دفتر کل در صف انتظار می‌ماند.');
       }
       if (payment.reversedAt) {
         const reversal = payment.reversalJournalId ? await db.journals.get(payment.reversalJournalId) : undefined;
-        if (!reversal || reversal.status !== 'posted') throw new Error('تأیید برگشت پرداخت بدون سند برگشت قطعی‌شده مجاز نیست.');
+        if (!reversal || reversal.status !== 'posted' || reversal.id !== `AP-PAY-REV-${payment.id}` || reversal.debit !== payment.amount || reversal.credit !== payment.amount) throw new Error('تأیید برگشت پرداخت بدون سند برگشت قطعی‌شده و متوازن مجاز نیست.');
       }
       const duplicateReference = currentPayments.some((item) =>
         item.id !== payment.id && item.bankReference.trim().toLocaleLowerCase() === payment.bankReference.trim().toLocaleLowerCase()
