@@ -79,3 +79,15 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [ ] Manual browser test of manager approval and audit trail.
 - [ ] Server-enforced authorization before production use.
 - [ ] Supplier dispatch and goods receipt lifecycle.
+
+
+## 2026-12-17 — supplier confirmation acceptance
+- [x] Supplier confirmation requires prior manager approval.
+- [x] Only manager can mark the approved order as ordered.
+- [x] Supplier name and supplier order reference are mandatory.
+- [x] Optional expected delivery date is format-validated.
+- [x] Supplier confirmation and audit event persist atomically.
+- [x] TypeScript, domain tests, production build and PWA validation pass (run 50097295060).
+- [ ] Manual browser test of approval and supplier confirmation.
+- [ ] Partial/full goods receipt and FIFO layer reconciliation.
+- [ ] Server-enforced authorization before production use.
