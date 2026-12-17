@@ -50,6 +50,32 @@ export function readSpoolMessages(directory, limit = 100) {
   });
 }
 
+/** Remove only expired mailbox records; disabled unless an operator configures a positive retention window. */
+export function compactSpoolMessages(directory, {retentionMs, maxMessages = Infinity, now = Date.now()} = {}) {
+  if (!Number.isSafeInteger(now) || !Number.isSafeInteger(retentionMs) || retentionMs <= 0 ||
+      !(maxMessages === Infinity || (Number.isSafeInteger(maxMessages) && maxMessages > 0))) {
+    throw new Error('Invalid spool retention configuration');
+  }
+  if (!existsSync(directory)) return {removed:0,remaining:0};
+  const entries = readdirSync(directory).filter(name => MESSAGE_FILE.test(name)).map(name => {
+    const path = join(directory,name);
+    const info = statSync(path);
+    return {name,path,mtimeMs:info.mtimeMs,isFile:info.isFile()};
+  }).filter(item => item.isFile).sort((a,b) => a.mtimeMs - b.mtimeMs || a.name.localeCompare(b.name));
+  const expired = new Set(entries.filter(item => now - item.mtimeMs >= retentionMs).map(item => item.name));
+  let remaining = entries.filter(item => !expired.has(item.name));
+  const excess = Math.max(0,remaining.length - maxMessages);
+  for (const item of remaining.slice(0,excess)) expired.add(item.name);
+  let removed = 0;
+  for (const item of entries) {
+    if (!expired.has(item.name)) continue;
+    unlinkSync(item.path);
+    removed++;
+  }
+  if (removed) syncDirectory(directory);
+  return {removed,remaining:entries.length-removed};
+}
+
 export function getSpoolUsage(directory) {
   if (!existsSync(directory)) return {messages:0,bytes:0};
   let messages = 0, bytes = 0;
