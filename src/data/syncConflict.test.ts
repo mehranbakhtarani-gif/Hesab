@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, validateInboundSupplierPaymentRecord } from './syncConflict';
+import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, validateInboundSupplierPaymentRecord, validateInboundSupplierInvoiceRecord } from './syncConflict';
 import type { SyncTombstoneRecord } from './db';
 
 const localTombstone: SyncTombstoneRecord = {
@@ -266,4 +266,33 @@ test('supplier payment differences are classified as financial conflicts', () =>
   });
   assert.equal(result.kind, 'modified');
   assert.equal(result.financialConflict, true);
+});
+
+
+test('supplier invoice sync validator checks ISO dates, line arithmetic and aggregate variance', () => {
+  const invoice = {
+    id: 'SI-VALID-1', supplierInvoiceReference: 'INV-VALID-1',
+    invoiceDate: '2026-12-17', dueDate: '2027-01-17',
+    supplierName: 'Supplier Co', purchaseOrderId: 'PO-VALID-1',
+    status: 'price_variance', totalAmount: 200,
+    totalReceivedCostBasis: 180, totalPriceVariance: 20,
+    createdAt: '2026-12-17T10:00:00.000Z',
+    lines: [{
+      sku: 'SKU-1', quantity: 2, unitPrice: 100, billedAmount: 200,
+      receivedAverageUnitCost: 90, receivedCostBasis: 180, priceVariance: 20,
+    }],
+  };
+  assert.equal(validateInboundSupplierInvoiceRecord(invoice), true);
+  assert.equal(validateInboundSupplierInvoiceRecord({
+    ...invoice, dueDate: '2026-02-31',
+  }), false);
+  assert.equal(validateInboundSupplierInvoiceRecord({
+    ...invoice, totalPriceVariance: 19,
+  }), false);
+  assert.equal(validateInboundSupplierInvoiceRecord({
+    ...invoice, lines: [{ ...invoice.lines[0], billedAmount: 199 }],
+  }), false);
+  assert.equal(validateInboundSupplierInvoiceRecord({
+    ...invoice, lines: [invoice.lines[0], invoice.lines[0]],
+  }), false);
 });
