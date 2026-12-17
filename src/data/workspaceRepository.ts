@@ -704,7 +704,9 @@ export async function prepareSyncBatch(
   ).limit(limit).toArray();
   await db.transaction('rw', db.outbox, async () => {
     for (const item of candidates) {
-      await db.outbox.update(item.operationId, { requiredPeers: peers, updatedAt: new Date().toISOString() });
+      if (!item.requiredPeers?.length) {
+        await db.outbox.update(item.operationId, { requiredPeers: peers, updatedAt: new Date().toISOString() });
+      }
     }
   });
   return buildSyncBatch({
