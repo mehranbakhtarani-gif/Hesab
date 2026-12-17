@@ -41,10 +41,20 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   const visibleAssets =
     assetFilter === 'all' ? assets : assets.filter((a) => a.category === assetFilter);
 
-  const totalCost = 2_840_000_000;
-  const accumulatedDep = depreciationPosted ? 431_500_000 : 412_600_000;
-  const nbvTotal = totalCost - accumulatedDep;
-  const nbvPct = depreciationPosted ? '۸۴.۸٪' : '۸۵.۴٪';
+  const totalCost = assets.reduce((sum, asset) => sum + Math.max(0, asset.cost || 0), 0);
+  const accumulatedDep = assets.reduce((sum, asset) => {
+    const recorded = asset.accumulatedDepreciation ?? Math.max(0, asset.cost - asset.nbv);
+    return sum + Math.max(0, recorded);
+  }, 0);
+  const nbvTotal = assets.reduce((sum, asset) => sum + Math.max(0, asset.nbv || 0), 0);
+  const activeAssetCount = assets.filter((asset) => !asset.disposedAt && asset.statusLabel !== 'واگذار شده').length;
+  const nbvPct = totalCost > 0 ? ((nbvTotal / totalCost) * 100).toLocaleString('fa-IR', { maximumFractionDigits: 1 }) + '٪' : '—';
+  const categoryBreakdown = [
+    { id: 'fleet', label: 'ناوگان حمل و لجستیک', value: assets.filter((asset) => asset.category === 'fleet').reduce((sum, asset) => sum + Math.max(0, asset.cost || 0), 0), tone: 'bg-primary' },
+    { id: 'machinery', label: 'ماشین‌آلات و تجهیزات انبار', value: assets.filter((asset) => asset.category === 'machinery').reduce((sum, asset) => sum + Math.max(0, asset.cost || 0), 0), tone: 'bg-tertiary' },
+    { id: 'it', label: 'تجهیزات IT و اداری', value: assets.filter((asset) => asset.category === 'it').reduce((sum, asset) => sum + Math.max(0, asset.cost || 0), 0), tone: 'bg-warning' },
+  ];
+  const categoryTotal = categoryBreakdown.reduce((sum, item) => sum + item.value, 0);
 
   return (
     <>
@@ -118,11 +128,11 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               <span className="font-label text-label-sm text-on-surface">بهای تمام‌شده دارایی‌های ثابت</span>
               <div className="flex items-baseline gap-gutter-xs">
                 <span className="font-headline text-headline-lg text-on-surface tabular-nums" dir="ltr">
-                  2,840.0M
+                  {formatMillionsLtr(totalCost)}
                 </span>
                 <span className="font-label text-label-sm text-on-surface">ریال</span>
               </div>
-              <span className="font-label text-label-sm text-on-surface">۱۴۸ پلاک فعال در دفتر اموال</span>
+              <span className="font-label text-label-sm text-on-surface">{activeAssetCount.toLocaleString('fa-IR')} پلاک فعال در دفتر اموال</span>
             </div>
             <span className="w-11 h-11 rounded-md bg-surface-container-lowest/90 border border-outline-variant flex items-center justify-center text-tertiary">
               <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
@@ -136,14 +146,12 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               <span className="font-label text-label-sm text-on-surface">استهلاک انباشته (GL-15900)</span>
               <div className="flex items-baseline gap-gutter-xs">
                 <span className="font-headline text-headline-lg text-primary tabular-nums" dir="ltr">
-                  {accumulatedDep === 412_600_000 ? '412.6M' : '431.5M'}
+                  {formatMillionsLtr(accumulatedDep)}
                 </span>
                 <span className="font-label text-label-sm text-on-surface">ریال</span>
               </div>
               <span className="font-label text-label-sm text-on-surface">
-                {depreciationPosted
-                  ? 'سند استهلاک آذر قطعی شد (JV-1404-0930)'
-                  : 'استهلاک ماه جاری: ۱۸.۹M ریال'}
+                {`${assets.filter((asset) => asset.usefulLifeMonths && asset.acquisitionDate && !asset.disposedAt).length.toLocaleString('fa-IR')} دارایی دارای برنامه استهلاک`}
               </span>
             </div>
             <span className="w-11 h-11 rounded-md bg-surface-container-lowest/90 border border-outline-variant flex items-center justify-center text-primary">
@@ -158,12 +166,12 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               <span className="font-label text-label-sm text-on-surface">ارزش دفتری خالص (NBV)</span>
               <div className="flex items-baseline gap-gutter-xs">
                 <span className="font-headline text-headline-lg text-positive-text tabular-nums" dir="ltr">
-                  {nbvTotal === 2_427_400_000 ? '2,427.4M' : '2,408.5M'}
+                  {formatMillionsLtr(nbvTotal)}
                 </span>
                 <span className="font-label text-label-sm text-on-surface">ریال</span>
               </div>
               <span className="font-label text-label-sm text-positive-text">
-                {nbvPct} ارزش دفتری باقی‌مانده
+                {nbvPct} نسبت ارزش دفتری به بهای تمام‌شده
               </span>
             </div>
             <svg className="w-20 h-11 text-tertiary shrink-0" viewBox="0 0 80 44" fill="none" aria-hidden="true">
@@ -358,37 +366,20 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                 </header>
 
                 <div className="flex flex-col gap-gutter-md">
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-body text-body-sm text-on-surface">ناوگان حمل و لجستیک</span>
-                      <span className="font-label text-label-sm text-on-surface tabular-nums">۳۹٪</span>
-                    </div>
-                    <div className="w-full h-2 rounded-full bg-surface-container overflow-hidden">
-                      <div className="h-full w-2/5 rounded-full bg-primary progress-fill" />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-body text-body-sm text-on-surface">
-                        ماشین‌آلات و تجهیزات انبار
-                      </span>
-                      <span className="font-label text-label-sm text-on-surface tabular-nums">۳۴٪</span>
-                    </div>
-                    <div className="w-full h-2 rounded-full bg-surface-container overflow-hidden">
-                      <div className="h-full w-1/3 rounded-full bg-tertiary progress-fill" />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-body text-body-sm text-on-surface">تجهیزات IT و اداری</span>
-                      <span className="font-label text-label-sm text-on-surface tabular-nums">۲۷٪</span>
-                    </div>
-                    <div className="w-full h-2 rounded-full bg-surface-container overflow-hidden">
-                      <div className="h-full w-1/4 rounded-full bg-warning progress-fill" />
-                    </div>
-                  </div>
+                  {categoryBreakdown.map((item) => {
+                    const percent = categoryTotal > 0 ? (item.value / categoryTotal) * 100 : 0;
+                    return (
+                      <div key={item.id} className="flex flex-col gap-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-body text-body-sm text-on-surface">{item.label}</span>
+                          <span className="font-label text-label-sm text-on-surface tabular-nums">{percent.toLocaleString('fa-IR', { maximumFractionDigits: 1 })}٪</span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-surface-container overflow-hidden">
+                          <div className={`h-full rounded-full progress-fill ${item.tone}`} style={{ width: `${percent}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 <div className="rounded-md bg-surface-container-lowest/90 border border-outline-variant p-gutter-md flex items-center justify-between gap-2 glass-bento-inner">
