@@ -95,6 +95,7 @@ test('PeerJS transport blocks sends before handshake and rejects a mismatched wo
 
 test('PeerJS transport closes connections with invalid remote identifiers', () => {
   const h = createHarness();
+  h.transport.start();
   const invalid = new FakeConnection('bad peer id');
   h.peer.emit('connection', invalid);
   assert.equal(invalid.open, false);
