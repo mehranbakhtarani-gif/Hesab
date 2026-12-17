@@ -10,7 +10,10 @@ import { atomicStoreMessage, createRateLimiter, getSpoolUsage, positiveInteger, 
 const {
   MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DEVICE_ID,
   MESH_PEER_TOKENS = '{}', MESH_PEER_PUBLIC_KEYS = '{}',
-  MESH_DIR = './mesh-spool', PORT = '8443',\n  MESH_MAX_MESSAGES_PER_DEVICE = '1000', MESH_MAX_BYTES_PER_DEVICE = '20971520',\n  MESH_MAX_ENQUEUES_PER_MINUTE = '120'
+  MESH_DIR = './mesh-spool', PORT = '8443',
+  MESH_MAX_MESSAGES_PER_DEVICE = '1000',
+  MESH_MAX_BYTES_PER_DEVICE = '20971520',
+  MESH_MAX_ENQUEUES_PER_MINUTE = '120',
 } = process.env;
 if (!MESH_TLS_KEY || !MESH_TLS_CERT || !MESH_TOKEN || MESH_TOKEN.length < 32 || !MESH_ORIGIN || !isValidDeviceId(MESH_DEVICE_ID)) {
   throw new Error('Set TLS key/cert, MESH_ORIGIN, a valid MESH_DEVICE_ID and a random MESH_TOKEN of at least 32 characters');
@@ -21,11 +24,13 @@ if (Object.keys(peerPublicKeys).length === 0) throw new Error('MESH_PEER_PUBLIC_
 if (Object.keys(peerPublicKeys).some(deviceId => !peerTokens[deviceId]) || Object.keys(peerTokens).some(deviceId => !peerPublicKeys[deviceId])) {
   throw new Error('MESH_PEER_TOKENS and MESH_PEER_PUBLIC_KEYS must contain the same sender device IDs');
 }
-mkdirSync(MESH_DIR, { recursive: true, mode: 0o700 });
-const digest = s => createHash('sha256').update(s).digest();
+mkdirSync(MESH_DIR, {recursive:true, mode:0o700});
+const digest = value => createHash('sha256').update(value).digest();
 const expected = digest('Bearer ' + MESH_TOKEN);
-const validId = isValidDeviceId;
-const acceptNonce = createPeerReplayGuard();\nconst allowEnqueue = createRateLimiter({limit:positiveInteger(MESH_MAX_ENQUEUES_PER_MINUTE,120,10000)});\nconst maxMessagesPerDevice = positiveInteger(MESH_MAX_MESSAGES_PER_DEVICE,1000,100000);\nconst maxBytesPerDevice = positiveInteger(MESH_MAX_BYTES_PER_DEVICE,20 * 1024 * 1024,1024 * 1024 * 1024);
+const acceptNonce = createPeerReplayGuard();
+const allowEnqueue = createRateLimiter({limit:positiveInteger(MESH_MAX_ENQUEUES_PER_MINUTE,120,10000)});
+const maxMessagesPerDevice = positiveInteger(MESH_MAX_MESSAGES_PER_DEVICE,1000,100000);
+const maxBytesPerDevice = positiveInteger(MESH_MAX_BYTES_PER_DEVICE,20 * 1024 * 1024,1024 * 1024 * 1024);
 
 async function readBody(req, limit = 65536) {
   const chunks = [];
@@ -38,72 +43,75 @@ async function readBody(req, limit = 65536) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-const server = https.createServer({key: readFileSync(MESH_TLS_KEY), cert: readFileSync(MESH_TLS_CERT)}, async (req, res) => {
-  const reply = (code, obj) => {
+const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileSync(MESH_TLS_CERT)}, async (req,res) => {
+  const reply = (code,obj) => {
     res.writeHead(code, {'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':MESH_ORIGIN,'Vary':'Origin'});
     res.end(JSON.stringify(obj));
   };
-  if (req.headers.origin && req.headers.origin !== MESH_ORIGIN) return reply(403, {error:'origin'});
+  if (req.headers.origin && req.headers.origin !== MESH_ORIGIN) return reply(403,{error:'origin'});
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {'Access-Control-Allow-Origin':MESH_ORIGIN,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,X-Mesh-Device,X-Mesh-Timestamp,X-Mesh-Nonce,X-Mesh-Signature','Vary':'Origin'});
     return res.end();
   }
-  const url = new URL(req.url, 'https://localhost');
+  const url = new URL(req.url,'https://localhost');
   const authorization = req.headers.authorization || '';
   let rawBody;
   if (req.method === 'POST' && url.pathname === '/enqueue') {
     try { rawBody = await readBody(req); }
-    catch (error) { return reply(error.statusCode || 400, {error:'body'}); }
+    catch (error) { return reply(error.statusCode || 400,{error:'body'}); }
     const deviceId = req.headers['x-mesh-device'];
     const timestamp = req.headers['x-mesh-timestamp'];
     const nonce = req.headers['x-mesh-nonce'];
     const signature = req.headers['x-mesh-signature'];
     const signed = verifyPeerSignature({deviceId,method:req.method,path:url.pathname,timestamp,nonce,body:rawBody,signature},peerPublicKeys);
     const tokenValid = isAuthorizedPeer(deviceId,authorization,peerTokens);
-    if (!signed || !tokenValid) return reply(401, {error:'unauthorized_peer'});
-    if (!acceptNonce(deviceId,nonce,timestamp)) return reply(409, {error:'replay'});\n    if (!allowEnqueue(deviceId)) return reply(429, {error:'rate_limited'});
-  } else if (!timingSafeEqual(digest(authorization), expected)) {
-    return reply(401, {error:'unauthorized'});
+    if (!signed || !tokenValid) return reply(401,{error:'unauthorized_peer'});
+    if (!acceptNonce(deviceId,nonce,timestamp)) return reply(409,{error:'replay'});
+    if (!allowEnqueue(deviceId)) return reply(429,{error:'rate_limited'});
+  } else if (!timingSafeEqual(digest(authorization),expected)) {
+    return reply(401,{error:'unauthorized'});
   }
   try {
-    if (req.method === 'GET' && url.pathname === '/health') return reply(200, {ok:true});
+    if (req.method === 'GET' && url.pathname === '/health') return reply(200,{ok:true});
     if (req.method === 'GET' && url.pathname === '/inbox') {
       const device = url.searchParams.get('device');
-      if (!validId(device)) return reply(400, {error:'device'});
-      if (!isScopedToDevice(device, MESH_DEVICE_ID)) return reply(403, {error:'device_scope'});
-      const dir = join(MESH_DIR, device);
-      mkdirSync(dir, {recursive:true, mode:0o700});
-      const messages = readdirSync(dir).filter(f => /^[a-zA-Z0-9_-]+\.json$/.test(f)).slice(0,100).map(f => JSON.parse(readFileSync(join(dir,f),'utf8')));
-      return reply(200, {messages});
+      if (!isValidDeviceId(device)) return reply(400,{error:'device'});
+      if (!isScopedToDevice(device,MESH_DEVICE_ID)) return reply(403,{error:'device_scope'});
+      const dir = join(MESH_DIR,device);
+      mkdirSync(dir,{recursive:true,mode:0o700});
+      return reply(200,{messages:readSpoolMessages(dir,100)});
     }
     if (req.method === 'POST' && ['/enqueue','/ack'].includes(url.pathname)) {
       if (rawBody === undefined) {
         try { rawBody = await readBody(req); }
-        catch (error) { return reply(error.statusCode || 400, {error:'body'}); }
+        catch (error) { return reply(error.statusCode || 400,{error:'body'}); }
       }
       let data;
-      try { data = JSON.parse(rawBody); } catch { return reply(400, {error:'json'}); }
-      if (!data || !validId(data.to) || !validId(data.id)) return reply(400, {error:'id'});
-      if (!isScopedToDevice(data.to, MESH_DEVICE_ID)) return reply(403, {error:'device_scope'});
-      const dir = join(MESH_DIR, data.to);
-      mkdirSync(dir, {recursive:true, mode:0o700});
-      const file = join(dir, data.id + '.json');
+      try { data = JSON.parse(rawBody); } catch { return reply(400,{error:'json'}); }
+      if (!data || !isValidDeviceId(data.to) || !isValidDeviceId(data.id)) return reply(400,{error:'id'});
+      if (!isScopedToDevice(data.to,MESH_DEVICE_ID)) return reply(403,{error:'device_scope'});
+      const dir = join(MESH_DIR,data.to);
+      mkdirSync(dir,{recursive:true,mode:0o700});
       if (url.pathname === '/ack') {
-        try { unlinkSync(file); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-        return reply(200, {ok:true});
+        removeSpoolMessage(dir,data.id + '.json');
+        return reply(200,{ok:true});
       }
-      if (typeof data.ciphertext !== 'string' || !data.ciphertext || data.ciphertext.length > 60000) return reply(400, {error:'ciphertext'});
+      if (typeof data.ciphertext !== 'string' || !data.ciphertext || data.ciphertext.length > 60000) return reply(400,{error:'ciphertext'});
       const record = JSON.stringify({to:data.to,id:data.id,senderDeviceId:req.headers['x-mesh-device'],ciphertext:data.ciphertext});
+      const file = join(dir,data.id + '.json');
       if (!existsSync(file)) {
         const usage = getSpoolUsage(dir);
-        if (usage.messages >= maxMessagesPerDevice || usage.bytes + Buffer.byteLength(record) > maxBytesPerDevice)
-          return reply(507, {error:'spool_full'});
+        if (usage.messages >= maxMessagesPerDevice || usage.bytes + Buffer.byteLength(record) > maxBytesPerDevice) {
+          return reply(507,{error:'spool_full'});
+        }
       }
       const stored = atomicStoreMessage(dir,data.id + '.json',record);
-      if (stored === 'conflict') return reply(409, {error:'message_id_conflict'});
-      return reply(200, {queued:true,duplicate:stored === 'duplicate'});
+      if (stored === 'conflict') return reply(409,{error:'message_id_conflict'});
+      return reply(200,{queued:true,duplicate:stored === 'duplicate'});
     }
-    return reply(404, {error:'not found'});
-  } catch { return reply(500, {error:'storage failure'}); }
+    return reply(404,{error:'not found'});
+  } catch {
+    return reply(500,{error:'storage failure'});
+  }
 });
-server.listen(Number(PORT), '0.0.0.0', () => console.log('Mesh node HTTPS listening on', PORT));
+server.listen(Number(PORT),'0.0.0.0',() => console.log('Mesh node HTTPS listening on',PORT));
