@@ -171,12 +171,13 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
     if (!identity) { setNotice('شناسه دستگاه محلی هنوز آماده نیست.'); return; }
     setBusy(true);
     try {
+      const signingIdentity = await getOrCreateMeshSigningIdentity(identity.deviceId);
       const transport = new MeshPeerTransport(identity.deviceId,
         {baseUrl: localMeshUrl.trim(), token: localMeshToken},
         {
           [peerOneId.trim()]: {baseUrl: peerOneUrl.trim(), token: peerOneToken},
           [peerTwoId.trim()]: {baseUrl: peerTwoUrl.trim(), token: peerTwoToken},
-        });
+        },fetch,signingIdentity.signRequest);
       const results = await transport.checkConnections();
       setMeshConnectionResults(results);
       const online = Object.values(results).filter((item) => item.ok).length;
