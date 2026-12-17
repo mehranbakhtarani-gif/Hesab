@@ -138,3 +138,22 @@ export function createPersistentReplayGuard(directory, {ttlMs = 10 * 60 * 1000, 
     }
   };
 }
+
+/** Remove incomplete atomic-write staging files left by an interrupted process. */
+export function cleanupOrphanTempFiles(rootDirectory) {
+  if (!existsSync(rootDirectory)) return 0;
+  let removed = 0;
+  for (const entry of readdirSync(rootDirectory,{withFileTypes:true})) {
+    if (!entry.isDirectory() || entry.name === '.replay') continue;
+    const directory = join(rootDirectory,entry.name);
+    let changed = false;
+    for (const child of readdirSync(directory,{withFileTypes:true})) {
+      if (!child.isFile() || !child.name.startsWith('.tmp-')) continue;
+      unlinkSync(join(directory,child.name));
+      removed++;
+      changed = true;
+    }
+    if (changed) syncDirectory(directory);
+  }
+  return removed;
+}
