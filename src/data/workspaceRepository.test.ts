@@ -14,6 +14,7 @@ import {
   updateAssetDepreciationTermsAtomically,
   updateFixedAssetAccountMappingAtomically,
   reconcileFixedAssetLedger,
+  reconcileFixedAssetDocuments,
   restoreHesabBackup,
 } from './workspaceRepository';
 import type { JournalEntry } from '../types';
@@ -68,6 +69,64 @@ test('fixed asset reconciliation compares active subledger balances with posted 
   assert.equal(accumulated?.subledgerBalance, 10000);
   assert.equal(accumulated?.ledgerBalance, 10000);
   assert.equal(accumulated?.difference, 0);
+});
+
+test('fixed asset document reconciliation traces lifecycle journals and flags unlinked ledger lines', () => {
+  const mapping = {
+    machineryAsset: { code: '15100', title: 'ماشین‌آلات' },
+    fleetAsset: { code: '15200', title: 'ناوگان' },
+    itAsset: { code: '15300', title: 'تجهیزات IT' },
+    accumulatedDepreciation: { code: '15900', title: 'استهلاک انباشته' },
+    depreciationExpense: { code: '80201', title: 'هزینه استهلاک' },
+    disposalLoss: { code: '80901', title: 'زیان واگذاری' },
+    disposalGain: { code: '70901', title: 'سود واگذاری' },
+  };
+  const assets = [
+    { id: 'live-1', tag: 'L-1', name: 'دارایی فعال', cost: 100000, nbv: 90000, category: 'machinery' as const, statusLabel: 'فعال', statusTone: 'success' as const },
+    { id: 'sold-1', tag: 'S-1', name: 'دارایی واگذار شده', cost: 30000, nbv: 0, category: 'machinery' as const, statusLabel: 'واگذار شده', statusTone: 'warning' as const, disposedAt: '۱۴۰۵/۰۹/۰۱' },
+  ];
+  const journals: JournalEntry[] = [
+    {
+      id: 'FA-ACQ-live-1', date: '۱۴۰۵/۰۸/۰۱', description: 'تحصیل دارایی فعال',
+      debit: 100000, credit: 100000, status: 'posted',
+      lines: [
+        { accountCode: '۱۵۱۰۰', accountTitle: 'ماشین‌آلات', amount: '+۱۰۰٬۰۰۰', side: 'BD' },
+        { accountCode: '101', accountTitle: 'بانک', amount: '-۱۰۰٬۰۰۰', side: 'BS' },
+      ],
+    },
+    {
+      id: 'FA-ACQ-sold-1', date: '۱۴۰۵/۰۷/۰۱', description: 'تحصیل دارایی واگذار شده',
+      debit: 30000, credit: 30000, status: 'posted',
+      lines: [
+        { accountCode: '15100', accountTitle: 'ماشین‌آلات', amount: '+30000', side: 'BD' },
+        { accountCode: '101', accountTitle: 'بانک', amount: '-30000', side: 'BS' },
+      ],
+    },
+    {
+      id: 'FA-DSP-sold-1-op1', date: '۱۴۰۵/۰۹/۰۱', description: 'واگذاری دارایی',
+      debit: 30000, credit: 30000, status: 'posted',
+      lines: [
+        { accountCode: '15900', accountTitle: 'استهلاک', amount: '+30000', side: 'BD' },
+        { accountCode: '15100', accountTitle: 'ماشین‌آلات', amount: '-30000', side: 'BS' },
+      ],
+    },
+    {
+      id: 'MANUAL-ASSET-POSTING', date: '۱۴۰۵/۰۹/۰۲', description: 'ثبت دستی کنترل نشده',
+      debit: 5000, credit: 5000, status: 'posted',
+      lines: [
+        { accountCode: '15100', accountTitle: 'ماشین‌آلات', amount: '+۵٬۰۰۰', side: 'BD' },
+        { accountCode: '301', accountTitle: 'سرمایه', amount: '-۵٬۰۰۰', side: 'BS' },
+      ],
+    },
+  ];
+  const result = reconcileFixedAssetDocuments(assets, journals, mapping);
+  assert.deepEqual(result.checks.map((check) => [check.acquisitionStatus, check.disposalStatus]), [
+    ['matched', 'not_disposed'],
+    ['matched', 'matched'],
+  ]);
+  assert.equal(result.unlinkedLedgerLines.length, 1);
+  assert.equal(result.unlinkedLedgerLines[0].journalId, 'MANUAL-ASSET-POSTING');
+  assert.equal(result.unlinkedLedgerLines[0].amount, 5000);
 });
 
 test('workspace persistence, journal atomicity, and backup restore round-trip', async () => {
