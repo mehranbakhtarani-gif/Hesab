@@ -92,7 +92,7 @@ const server = https.createServer({key: readFileSync(MESH_TLS_KEY), cert: readFi
         return reply(200, {ok:true});
       }
       if (typeof data.ciphertext !== 'string' || !data.ciphertext || data.ciphertext.length > 60000) return reply(400, {error:'ciphertext'});
-      try { writeFileSync(file, JSON.stringify({to:data.to,id:data.id,ciphertext:data.ciphertext}), {flag:'wx',mode:0o600}); }
+      try { writeFileSync(file, JSON.stringify({to:data.to,id:data.id,senderDeviceId:req.headers['x-mesh-device'],ciphertext:data.ciphertext}), {flag:'wx',mode:0o600}); }
       catch (error) { if (error.code !== 'EEXIST') throw error; }
       return reply(200, {queued:true});
     }
