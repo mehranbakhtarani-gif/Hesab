@@ -1190,6 +1190,11 @@ test('sync receipt envelope is validated before an outbox operation is marked sy
     const result = await acknowledgeSyncReceipt(receipt);
     assert.equal(result.completed, 1);
     assert.equal((await db.outbox.get('sync-ack-envelope-op'))?.status, 'synced');
+
+    const duplicateReceipt = await acknowledgeSyncReceipt(receipt);
+    assert.deepEqual(duplicateReceipt, { acknowledged: 0, completed: 0 });
+    assert.equal((await db.outbox.get('sync-ack-envelope-op'))?.status, 'synced');
+
     await assert.rejects(acknowledgeSyncReceipt({
       ...receipt,
       sourceDeviceId: 'spoofed-origin',
