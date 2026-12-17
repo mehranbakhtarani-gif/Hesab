@@ -94,7 +94,7 @@ export function validateSyncAcknowledgement(value: unknown, expected: {
 }
 
 
-const ENTITY_TYPES = new Set(['journal', 'invoice', 'check', 'inventory', 'asset', 'settings', 'notification', 'supplier_payment']);
+const ENTITY_TYPES = new Set(['journal', 'invoice', 'check', 'inventory', 'asset', 'settings', 'notification', 'supplier_payment', 'supplier_invoice']);
 const OPERATIONS = new Set(['create', 'update', 'delete', 'post', 'reverse']);
 const MAX_BATCH_OPERATIONS = 200;
 const MAX_ID_LENGTH = 200;
