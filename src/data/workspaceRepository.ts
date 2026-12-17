@@ -1181,10 +1181,10 @@ export async function resolveSyncInboxOperation(
       }
     }
     if (inbox.status === 'rejected') throw new Error('این عملیات دریافتی قبلاً رد شده است.');
-    if (actorRole === 'warehouse' && inbox.entityType !== 'inventory') {
+    if (actorRole === 'warehouse' && inbox.entityType !== 'inventory' && inbox.entityType !== 'purchase_order') {
       throw new Error('نقش انباردار فقط مجاز به تعیین‌تکلیف عملیات انبار است.');
     }
-    if (inbox.entityType === 'inventory' && !role.canManageInventory) {
+    if ((inbox.entityType === 'inventory' || inbox.entityType === 'purchase_order') && !role.canManageInventory) {
       throw new Error('نقش کاربری مجوز مدیریت عملیات انبار را ندارد.');
     }
     if (inbox.entityType === 'inventory' && inbox.operation === 'post' && choice === 'keep_local') {
