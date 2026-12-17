@@ -145,3 +145,11 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [ ] Verify purchase-order approval and partial/final receipt on two physical devices.
 - [ ] Verify out-of-order delivery where purchase-order receipt metadata arrives before FIFO batches.
 - [ ] Verify supplier invoice and payment metadata apply only after their purchase-order/FIFO/AP prerequisites.
+
+
+## 2026-12-17 — headless mobile browser QA
+- [x] Headless Chromium loaded the deployed app at a mobile viewport and exposed the app root, header, navigation and overview workspace in the accessibility tree.
+- [x] Corrected the app title, header brand and background accessible description from Billion to Hesab.
+- [x] CI run 50109667777 passed.
+- [ ] Re-run the headless browser accessibility check against the latest completed deployment after the branding correction.
+- [ ] Perform install/standalone/offline-reload checks on a physical Android browser.
