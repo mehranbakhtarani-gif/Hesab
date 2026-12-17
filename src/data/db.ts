@@ -52,6 +52,7 @@ export interface SyncInboxRecord {
   payload: unknown;
   createdAt: string;
   originSequence?: number;
+  previousOperationId?: string;
   receivedAt: string;
   status: 'ready' | 'conflict' | 'applied' | 'rejected';
   conflictKind?: string;
