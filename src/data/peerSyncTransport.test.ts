@@ -141,6 +141,13 @@ class NetworkPeer extends EventEmitter {
 async function settleNetwork() {
   for (let index = 0; index < 8; index += 1) await new Promise(resolve => setTimeout(resolve, 0));
 }
+async function waitForNetworkCondition(predicate: () => boolean): Promise<boolean> {
+  for (let index = 0; index < 150; index += 1) {
+    if (predicate()) return true;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  return predicate();
+}
 
 test('two independent PeerJS transports exchange encrypted batch and durable receipt over a simulated network', async () => {
   const peers = new Map<string, NetworkPeer>();
@@ -210,7 +217,8 @@ test('two independent PeerJS transports exchange encrypted batch and durable rec
     }],
   });
   await transportA.sendBatch('laptop-peer-b', batch, async () => { handoff.push('persisted'); });
-  await settleNetwork();
+  const receiptArrived = await waitForNetworkCondition(() => receiptsAtA.length === 1 || errors.length > 0);
+  assert.equal(receiptArrived, true, 'the simulated encrypted receipt should arrive or report a transport error');
 
   assert.deepEqual(handoff, ['persisted']);
   assert.deepEqual(receivedAtB, ['two-peer-operation-1']);
