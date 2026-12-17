@@ -9,7 +9,7 @@ test('routes outbound messages to the recipient node and keeps inbox local', asy
   const requests: Array<{url:string;init?:RequestInit}> = [];
   const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input); requests.push({url,init});
-    if (url.includes('/inbox?')) return response({messages:[{id:'m1',to:'device-A',ciphertext:'opaque'}]});
+    if (url.includes('/inbox?')) return response({messages:[{id:'m1',to:'device-A',senderDeviceId:'device-B',ciphertext:'opaque'}]});
     return response({ok:true});
   }) as typeof fetch;
   const signer = async () => ({'X-Mesh-Timestamp':'1000','X-Mesh-Nonce':'1234567890abcdef','X-Mesh-Signature':'signed'});
