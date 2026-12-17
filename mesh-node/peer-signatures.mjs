@@ -35,3 +35,18 @@ export function verifyPeerSignature({deviceId, method, path, timestamp, nonce, b
   const canonical = canonicalPeerRequest(method, path, time, nonce, body);
   return verify(null, Buffer.from(canonical), peerKeys[deviceId], bytes);
 }
+
+/** In-process replay guard. Timestamp validation still bounds replay after a process restart. */
+export function createPeerReplayGuard({ttlMs = 5 * 60 * 1000, maxEntries = 20000} = {}) {
+  const seen = new Map();
+  return function accept(deviceId, nonce, timestamp, now = Date.now()) {
+    for (const [key, expiresAt] of seen) {
+      if (expiresAt <= now) seen.delete(key);
+    }
+    if (seen.size >= maxEntries) return false;
+    const key = deviceId + ':' + nonce;
+    if (seen.has(key)) return false;
+    seen.set(key, Math.min(Number(timestamp) + ttlMs, now + ttlMs));
+    return true;
+  };
+}
