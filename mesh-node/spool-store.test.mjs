@@ -69,7 +69,7 @@ test('persistent replay guard fails closed at its configured capacity', () => {
   try {
     const accept = createPersistentReplayGuard(directory,{maxEntries:1,cleanupIntervalMs:0});
     assert.equal(accept('device-A','nonce-one',1000,1000),true);
-    assert.equal(accept('device-A','nonce-two',1000,1000),false);
+    assert.throws(() => accept('device-A','nonce-two',1000,1000),/capacity/);
   } finally { rmSync(directory,{recursive:true,force:true}); }
 });
 
