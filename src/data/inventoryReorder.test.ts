@@ -42,3 +42,17 @@ test('coverage policy changes target quantities and fully stocked SKUs are omitt
 test('invalid coverage policy fails closed', () => {
   assert.throws(() => buildInventoryReorderSuggestions(batches, '4x' as never));
 });
+
+
+test('custom reorder point changes target and estimated purchase quantity', () => {
+  const raw = buildInventoryReorderSuggestions(batches, '2x', 250).find((row) => row.sku === 'RAW-1');
+  assert.ok(raw);
+  assert.equal(raw.targetQty, 500);
+  assert.equal(raw.recommendedQty, 440);
+});
+
+test('zero, negative, fractional and unsafe reorder points are rejected', () => {
+  for (const point of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => buildInventoryReorderSuggestions(batches, '2x', point));
+  }
+});
