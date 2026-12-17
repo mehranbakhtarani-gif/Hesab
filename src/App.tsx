@@ -38,7 +38,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { acquireFixedAssetAtomically, addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, disposeFixedAssetAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFixedAssetAccountMappingAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, createPurchaseOrderDraftAtomically, approvePurchaseOrderAtomically, markPurchaseOrderOrderedAtomically, readPurchaseOrders, type HesabBackupExport, type FixedAssetAccountMapping, DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING } from './data/workspaceRepository';
+import { acquireFixedAssetAtomically, addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, disposeFixedAssetAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFixedAssetAccountMappingAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, createPurchaseOrderDraftAtomically, approvePurchaseOrderAtomically, markPurchaseOrderOrderedAtomically, receivePurchaseOrderLineAtomically, readPurchaseOrders, type HesabBackupExport, type FixedAssetAccountMapping, DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -470,6 +470,30 @@ export default function App() {
       });
   }, [currentRole]);
 
+  const handleReceivePurchaseOrderLine = useCallback((input: {
+    purchaseOrderId: string;
+    sku: string;
+    quantity: number;
+    actualUnitCost: number;
+  }) => {
+    void receivePurchaseOrderLineAtomically(
+      input.purchaseOrderId,
+      input.sku,
+      input.quantity,
+      input.actualUnitCost,
+      currentRole,
+    )
+      .then(({ order, batch }) => {
+        setPurchaseOrders((previous) => previous.map((item) => item.id === order.id ? order : item));
+        setBatches((previous) => [batch, ...previous.filter((item) => item.id !== batch.id)]);
+        setWorkspaceMessage(`رسید ${input.quantity} واحد از ${input.sku} در لایه FIFO ${batch.id} ثبت شد.`);
+        void readAuditEvents().then(setAuditLogs);
+      })
+      .catch((error: unknown) => {
+        setWorkspaceError(error instanceof Error ? error.message : 'ثبت رسید سفارش خرید ناموفق بود.');
+      });
+  }, [currentRole]);
+
   const handlePostAssetDepreciationPeriod = useCallback((period: string) => {
     void postAssetDepreciationPeriodAtomically(period, currentRole)
       .then((result) => {
@@ -826,6 +850,7 @@ export default function App() {
               canApprovePurchaseOrders={currentRole === 'manager'}
               onApprovePurchaseOrder={handleApprovePurchaseOrder}
               onMarkPurchaseOrderOrdered={handleMarkPurchaseOrderOrdered}
+              onReceivePurchaseOrderLine={handleReceivePurchaseOrderLine}
               triggerLoad={triggerLoad}
               highlightedId={highlightedId}
               initialCategory={inventoryCategory}
