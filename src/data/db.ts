@@ -64,7 +64,7 @@ export interface SyncInboxRecord {
 
 export interface SyncTombstoneRecord {
   id: string;
-  entityType: HesabOutboxRecord['entityType'];
+  entityType: Exclude<HesabOutboxRecord['entityType'], 'settings' | 'supplier_payment'>;
   entityId: string;
   deletedAt: string;
   deletedByDevice: string;
