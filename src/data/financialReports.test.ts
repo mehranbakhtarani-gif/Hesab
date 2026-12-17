@@ -10,7 +10,7 @@ const journals: JournalEntry[] = [{
     { accountCode: '۱۰۱۰۱', accountTitle: 'نقد', amount: '+600,000', side: 'BD' },
     { accountCode: '۳۰۱۰۱', accountTitle: 'بدهی', amount: '-200,000', side: 'BS' },
     { accountCode: '۶۰۱۰۱', accountTitle: 'درآمد', amount: '-500,000', side: 'BS' },
-    { accountCode: '۷۰۱۰۱', accountTitle: 'هزینه', amount: '+300,000', side: 'BD' },
+    { accountCode: '۸۰۱۰۱', accountTitle: 'هزینه', amount: '+300,000', side: 'BD' },
   ],
 }];
 
