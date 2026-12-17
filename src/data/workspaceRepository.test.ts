@@ -825,6 +825,51 @@ test('sync inbox applies new records and requires explicit choice for financial 
 });
 
 
+test('warehouse role cannot apply financial inbox records', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const batch = buildSyncBatch({
+      workspaceId: identity.workspaceId,
+      sourceDeviceId: 'financial-peer-02',
+      targetDeviceId: identity.deviceId,
+      outbox: [{
+        operationId: 'warehouse-financial-denied',
+        entityType: 'invoice',
+        entityId: 'WAREHOUSE-DENIED-INVOICE',
+        operation: 'create',
+        payload: {
+          id: 'WAREHOUSE-DENIED-INVOICE',
+          counterparty: 'طرف حساب',
+          docNumber: 'WH-DENIED-01',
+          dueDate: '۱۴۰۵/۱۰/۰۱',
+          amount: 10000,
+          type: 'ar',
+          status: 'current',
+          statusLabel: 'جاری',
+        },
+        status: 'pending',
+        createdAt: '2026-12-17T00:00:00.000Z',
+        updatedAt: '2026-12-17T00:00:00.000Z',
+        retryCount: 0,
+      }],
+    });
+    await receiveSyncBatch(batch);
+    await assert.rejects(
+      resolveSyncInboxOperation('warehouse-financial-denied', 'warehouse'),
+      /فقط مجاز به تعیین‌تکلیف عملیات انبار است/,
+    );
+    assert.equal(await db.invoices.get('WAREHOUSE-DENIED-INVOICE'), undefined);
+    assert.equal((await listSyncInboxRecords()).find((item) => item.operationId === 'warehouse-financial-denied')?.status, 'ready');
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
 test('sync receipt envelope is validated before an outbox operation is marked synced', async () => {
   closeHesabDatabase();
   await Dexie.delete('hesab_local_first');
