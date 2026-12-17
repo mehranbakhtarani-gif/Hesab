@@ -18,10 +18,13 @@ const server = https.createServer({key: readFileSync(MESH_TLS_KEY), cert: readFi
   const reply = (code, obj) => { res.writeHead(code, {'Content-Type':'application/json', 'Cache-Control':'no-store', 'Access-Control-Allow-Origin':MESH_ORIGIN, 'Vary':'Origin'}); res.end(JSON.stringify(obj)); };
   if (req.headers.origin && req.headers.origin !== MESH_ORIGIN) return reply(403, {error:'origin'});
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, {'Access-Control-Allow-Origin':MESH_ORIGIN,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type','Vary':'Origin'}); return res.end();
+    res.writeHead(204, {'Access-Control-Allow-Origin':MESH_ORIGIN,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,X-Mesh-Device','Vary':'Origin'}); return res.end();
   }
-  if (!timingSafeEqual(digest(req.headers.authorization || ''), expected)) return reply(401, {error:'unauthorized'});
   const url = new URL(req.url, 'https://localhost');
+  const authorization = req.headers.authorization || '';
+  if (req.method === 'POST' && url.pathname === '/enqueue') {
+    if (!isAuthorizedPeer(req.headers['x-mesh-device'], authorization, peerTokens)) return reply(401, {error:'unauthorized_peer'});
+  } else if (!timingSafeEqual(digest(authorization), expected)) return reply(401, {error:'unauthorized'});
   try {
     if (req.method === 'GET' && url.pathname === '/health') return reply(200, {ok:true});
     if (req.method === 'GET' && url.pathname === '/inbox') {
