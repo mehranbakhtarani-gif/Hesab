@@ -50,3 +50,17 @@ export async function getOrCreateMeshSigningIdentity(deviceId: string): Promise<
   };
   return { deviceId, publicKeySpki, signRequest };
 }
+
+export async function rotateMeshSigningIdentity(deviceId: string): Promise<MeshSigningIdentity> {
+  const db = await openHesabDatabase();
+  await db.workspaceMeta.delete(META_KEY);
+  return getOrCreateMeshSigningIdentity(deviceId);
+}
+
+export async function fingerprintMeshPublicKey(publicKeySpki: string): Promise<string> {
+  const binary = atob(publicKeySpki);
+  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+  const hex = Array.from(digest.slice(0,12), (byte) => byte.toString(16).padStart(2,'0').toUpperCase()).join('');
+  return hex.match(/.{1,4}/g)?.join('-') ?? hex;
+}
