@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {
   buildSyncBatch,
   compareVersionVectors,
+  createSyncAcknowledgement,
   createSyncHello,
   validateSyncBatch,
+  validateSyncAcknowledgement,
 } from './syncProtocol';
 
 test('version vector comparison distinguishes ahead and concurrent devices', () => {
@@ -63,4 +65,37 @@ test('sync batches validate workspace, target, operation ids and origin identity
     ...batch,
     operations: [{ ...batch.operations[0], originDeviceId: 'forged-device' }],
   }), /مبدأ عملیات/);
+});
+
+test('sync acknowledgements are scoped to the batch and expected device identities', () => {
+  const batch = buildSyncBatch({
+    workspaceId: 'workspace-ack',
+    sourceDeviceId: 'phone-ack',
+    targetDeviceId: 'laptop-ack',
+    outbox: [{
+      operationId: 'ack-op-1',
+      entityType: 'journal',
+      entityId: 'journal-1',
+      operation: 'create',
+      payload: { id: 'journal-1' },
+      status: 'pending',
+      createdAt: '2026-12-17T00:00:00.000Z',
+      updatedAt: '2026-12-17T00:00:00.000Z',
+      retryCount: 0,
+    }],
+  });
+  const ack = createSyncAcknowledgement(batch, 'laptop-ack');
+  assert.equal(ack.operationIds[0], 'ack-op-1');
+  assert.equal(validateSyncAcknowledgement(ack, {
+    workspaceId: 'workspace-ack',
+    sourceDeviceId: 'phone-ack',
+    targetDeviceId: 'laptop-ack',
+  }).targetDeviceId, 'laptop-ack');
+  assert.throws(() => createSyncAcknowledgement(batch, 'other-device'), /مقصد بسته/);
+  assert.throws(() => validateSyncAcknowledgement(ack, {
+    workspaceId: 'other-workspace',
+    sourceDeviceId: 'phone-ack',
+    targetDeviceId: 'laptop-ack',
+  }), /ACK/);
+  assert.throws(() => createSyncAcknowledgement(batch, 'laptop-ack', ['not-in-batch']), /خارج از بسته/);
 });
