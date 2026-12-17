@@ -5,7 +5,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 ## Progress snapshot
 
-24 of 31 tracked milestones are complete (77%). This is engineering milestone progress, not a production-readiness score.
+27 of 32 tracked milestones are complete (84%). This is engineering milestone progress, not a production-readiness score.
 
 ## Completed
 
