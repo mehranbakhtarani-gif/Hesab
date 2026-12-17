@@ -1670,6 +1670,15 @@ test('supplier payment repository atomically records partial and final payment, 
       id: 'AP-SI-PAY-1', counterparty: 'Supplier Co', docNumber: 'INV-PAY-1',
       dueDate: '2027-01-16', amount: 22000, type: 'ap', status: 'pending', statusLabel: 'در انتظار پرداخت',
     });
+    await db.journals.add({
+      id: 'AP-INV-SI-PAY-1', date: '2026-12-17', description: 'Supplier invoice recognition',
+      debit: 22000, credit: 22000, status: 'posted',
+      lines: [
+        { accountCode: '1401', accountTitle: 'Inventory', amount: '20000', side: 'BD' },
+        { accountCode: '5101', accountTitle: 'Variance', amount: '2000', side: 'BD' },
+        { accountCode: '2101', accountTitle: 'Accounts payable', amount: '22000', side: 'BS' },
+      ],
+    });
 
     const firstInput = {
       id: 'PAY-PART-1', supplierInvoiceId: supplierInvoice.id, amount: 8000,
