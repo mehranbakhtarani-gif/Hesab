@@ -18,6 +18,7 @@ import {
   restoreHesabBackup,
 } from './workspaceRepository';
 import type { JournalEntry } from '../types';
+import { reconcileFixedAssetDepreciation } from './fixedAssetDepreciationReconciliation';
 
 const testJournal: JournalEntry = {
   id: 'TEST-JOURNAL-ATOMIC-001',
@@ -127,6 +128,55 @@ test('fixed asset document reconciliation traces lifecycle journals and flags un
   assert.equal(result.unlinkedLedgerLines.length, 1);
   assert.equal(result.unlinkedLedgerLines[0].journalId, 'MANUAL-ASSET-POSTING');
   assert.equal(result.unlinkedLedgerLines[0].amount, 5000);
+});
+
+
+test('depreciation reconciliation checks subledger balance, reversal pairing, and orphan reversals', () => {
+  const mapping = {
+    machineryAsset: { code: '15100', title: 'ماشین‌آلات' },
+    fleetAsset: { code: '15200', title: 'ناوگان' },
+    itAsset: { code: '15300', title: 'تجهیزات IT' },
+    accumulatedDepreciation: { code: '15900', title: 'استهلاک انباشته' },
+    depreciationExpense: { code: '80201', title: 'هزینه استهلاک' },
+    disposalLoss: { code: '80901', title: 'زیان واگذاری' },
+    disposalGain: { code: '70901', title: 'سود واگذاری' },
+  };
+  const assets = [{
+    id: 'dep-a', tag: 'D-1', name: 'دارایی مستهلک‌شونده', cost: 100000, nbv: 91000,
+    category: 'machinery' as const, statusLabel: 'فعال', statusTone: 'success' as const,
+    accumulatedDepreciation: 9000,
+  }];
+  const original: JournalEntry = {
+    id: 'FA-DEP-1405-09', date: '۱۴۰۵/۰۹/۳۰', description: 'استهلاک دوره',
+    debit: 9000, credit: 9000, status: 'posted',
+    lines: [
+      { accountCode: '80201', accountTitle: 'هزینه استهلاک', amount: '+۹٬۰۰۰', side: 'BD' },
+      { accountCode: '15900', accountTitle: 'استهلاک انباشته', amount: '-۹٬۰۰۰', side: 'BS' },
+    ],
+  };
+  const reversal: JournalEntry = {
+    id: 'FA-DEP-REV-1405-09', date: original.date, description: 'برگشت استهلاک',
+    debit: 9000, credit: 9000, status: 'posted',
+    lines: [
+      { accountCode: '80201', accountTitle: 'هزینه استهلاک', amount: '-۹٬۰۰۰', side: 'BS' },
+      { accountCode: '15900', accountTitle: 'استهلاک انباشته', amount: '+۹٬۰۰۰', side: 'BD' },
+    ],
+  };
+  const postedResult = reconcileFixedAssetDepreciation(assets, [original], mapping);
+  assert.equal(postedResult.subledgerAccumulated, 9000);
+  assert.equal(postedResult.ledgerAccumulated, 9000);
+  assert.equal(postedResult.difference, 0);
+  assert.equal(postedResult.periods[0].status, 'posted');
+
+  const reversedResult = reconcileFixedAssetDepreciation(
+    [{ ...assets[0], accumulatedDepreciation: 0, nbv: 100000 }],
+    [original, reversal], mapping,
+  );
+  assert.equal(reversedResult.ledgerAccumulated, 0);
+  assert.equal(reversedResult.periods[0].status, 'reversed');
+
+  const orphanResult = reconcileFixedAssetDepreciation([], [reversal], mapping);
+  assert.deepEqual(orphanResult.orphanReversals, ['FA-DEP-REV-1405-09']);
 });
 
 test('workspace persistence, journal atomicity, and backup restore round-trip', async () => {
