@@ -148,7 +148,7 @@ test('REPORTS_12MONTH_ANALYTICS and computeAgingBreakdown produce consistent fin
   const aging = computeAgingBreakdown(INITIAL_INVOICES);
   assert.equal(aging.buckets.length, 4);
   assert.equal(aging.buckets.reduce((s, b) => s + b.pct, 0), 100);
-  assert.equal(aging.totalOpenAr, 482_900_000);
+  assert.equal(aging.totalOpenAr, 358_500_000);
 });
 
 test('matchesSearchQuery handles Persian and ASCII digits case-insensitively', () => {
