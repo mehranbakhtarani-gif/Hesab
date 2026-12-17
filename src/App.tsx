@@ -867,6 +867,7 @@ export default function App() {
             <InvoicesWorkspace
               invoices={invoices}
               checks={checks}
+              journals={journals}
               supplierInvoices={supplierInvoices}
               supplierInvoicePayments={supplierInvoicePayments}
               onRecordSupplierPayment={handleRecordSupplierPayment}
