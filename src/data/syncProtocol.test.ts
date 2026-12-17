@@ -92,6 +92,18 @@ test('sync batches validate workspace, target, operation ids and origin identity
     workspaceId: 'workspace-1',
     targetDeviceId: 'laptop-1',
   }).operations.length, 1);
+  assert.equal(batch.operations[0].originSequence, 1);
+  const laterBatch = buildSyncBatch({
+    workspaceId: 'workspace-1', sourceDeviceId: 'phone-1', targetDeviceId: 'laptop-1',
+    operationOrder: ['earlier-op', 'later-op'],
+    outbox: [{
+      operationId: 'later-op', entityType: 'invoice', entityId: 'invoice-2', operation: 'update',
+      payload: { id: 'invoice-2' }, status: 'pending', createdAt: '2026-12-17T00:00:01.000Z',
+      updatedAt: '2026-12-17T00:00:01.000Z', retryCount: 0,
+    }],
+  });
+  assert.equal(laterBatch.operations[0].originSequence, 2);
+  assert.equal(laterBatch.operations[0].previousOperationId, 'earlier-op');
   assert.deepEqual(batch.vectorClock, {});
   const withVector = buildSyncBatch({
     workspaceId: 'workspace-1', sourceDeviceId: 'phone-1', targetDeviceId: 'laptop-1',
@@ -113,6 +125,10 @@ test('sync batches validate workspace, target, operation ids and origin identity
     ...batch,
     operations: [{ ...batch.operations[0], originDeviceId: 'forged-device' }],
   }), /مبدأ عملیات/);
+  assert.throws(() => validateSyncBatch({
+    ...batch,
+    operations: [{ ...batch.operations[0], originSequence: 0 }],
+  }), /ساختار معتبر/);
 });
 
 test('sync acknowledgements are scoped to the batch and expected device identities', () => {
