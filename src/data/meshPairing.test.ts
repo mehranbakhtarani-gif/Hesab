@@ -5,7 +5,7 @@ import { createMeshPairingInvitation, parseMeshPairingInvitation } from './meshP
 
 Object.defineProperty(globalThis, 'crypto', {value:webcrypto, configurable:true});
 
-test('creates short-lived pairing invitation with a strong random bearer credential', async () => {
+test('creates a short-lived pairing challenge with a random one-time ID', async () => {
   const {publicKey} = generateKeyPairSync('ed25519');
   const publicKeySpki = publicKey.export({format:'der',type:'spki'}).toString('base64');
   const invite = await createMeshPairingInvitation('device-A',publicKeySpki,10_000);
@@ -17,7 +17,7 @@ test('creates short-lived pairing invitation with a strong random bearer credent
   assert.deepEqual(await parseMeshPairingInvitation(JSON.stringify(invite),10_001),invite);
 });
 
-test('rejects expired, malformed, overlong and invalid-key pairing invitations', async () => {
+test('rejects expired, malformed and invalid-key pairing challenges', async () => {
   const {publicKey} = generateKeyPairSync('ed25519');
   const publicKeySpki = publicKey.export({format:'der',type:'spki'}).toString('base64');
   const invite = await createMeshPairingInvitation('device-A',publicKeySpki,10_000);
