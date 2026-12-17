@@ -24,6 +24,11 @@ import {
   reconcileFixedAssetLedger,
   reconcileFixedAssetDocuments,
   restoreHesabBackup,
+  getOrCreateSyncIdentity,
+  prepareSyncBatch,
+  acknowledgeSyncBatch,
+  markSyncBatchFailed,
+  readSyncOutboxSummary,
 } from './workspaceRepository';
 import type { JournalEntry } from '../types';
 import { reconcileFixedAssetDepreciation } from './fixedAssetDepreciationReconciliation';
@@ -553,6 +558,86 @@ test('soft deletion creates durable tombstones and restore clears them atomicall
     );
     assert.equal((restoreRetry as typeof invoice).id, invoice.id);
     assert.equal(await db.outbox.where('operationId').equals('tombstone-restore-op-001').count(), 1);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+
+test('sync outbox batches are durable, peer-scoped and require all configured acknowledgements', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const invoice = {
+      id: 'SYNC-INVOICE-001',
+      counterparty: 'طرف حساب همگام‌سازی',
+      docNumber: 'SYNC-001',
+      dueDate: '۱۴۰۵/۱۰/۰۱',
+      amount: 89000,
+      type: 'ar' as const,
+      status: 'current' as const,
+      statusLabel: 'جاری',
+    };
+    await createInvoiceAtomically(invoice, 'accountant', 'sync-outbox-create-001');
+
+    const first = await prepareSyncBatch('peer-b', 20, ['peer-b', 'peer-c']);
+    assert.equal(first.workspaceId, identity.workspaceId);
+    assert.equal(first.sourceDeviceId, identity.deviceId);
+    assert.equal(first.targetDeviceId, 'peer-b');
+    assert.ok(first.operations.some((item) => item.operationId === 'sync-outbox-create-001'));
+
+    const firstAck = await acknowledgeSyncBatch(identity.deviceId, 'peer-b', ['sync-outbox-create-001']);
+    assert.equal(firstAck.acknowledged, 1);
+    assert.equal((await db.outbox.get('sync-outbox-create-001'))?.status, 'pending');
+
+    const second = await prepareSyncBatch('peer-c', 20, ['peer-b', 'peer-c']);
+    assert.ok(second.operations.some((item) => item.operationId === 'sync-outbox-create-001'));
+    const secondAck = await acknowledgeSyncBatch(identity.deviceId, 'peer-c', ['sync-outbox-create-001']);
+    assert.equal(secondAck.completed, 1);
+    const completed = await db.outbox.get('sync-outbox-create-001');
+    assert.equal(completed?.status, 'synced');
+    assert.deepEqual(completed?.deliveredToPeers?.sort(), ['peer-b', 'peer-c']);
+
+    await assert.rejects(
+      acknowledgeSyncBatch('forged-origin', 'peer-b', ['sync-outbox-create-001']),
+      /دستگاه مبدأ دیگری/,
+    );
+    const summary = await readSyncOutboxSummary();
+    assert.ok(summary.synced >= 1);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+test('failed sync transport attempts remain in the outbox and become retryable', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    await createInvoiceAtomically({
+      id: 'SYNC-RETRY-INVOICE-001',
+      counterparty: 'طرف حساب تلاش مجدد',
+      docNumber: 'SYNC-RETRY-001',
+      dueDate: '۱۴۰۵/۱۰/۰۱',
+      amount: 45000,
+      type: 'ar',
+      status: 'current',
+      statusLabel: 'جاری',
+    }, 'accountant', 'sync-retry-create-001');
+    const changed = await markSyncBatchFailed(['sync-retry-create-001'], 'peer connection lost');
+    assert.equal(changed, 1);
+    const row = await db.outbox.get('sync-retry-create-001');
+    assert.equal(row?.status, 'retrying');
+    assert.equal(row?.retryCount, 1);
+    assert.equal(row?.lastError, 'peer connection lost');
+    const retryBatch = await prepareSyncBatch('peer-retry');
+    assert.ok(retryBatch.operations.some((item) => item.operationId === 'sync-retry-create-001'));
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
