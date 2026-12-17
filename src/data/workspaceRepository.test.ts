@@ -13,6 +13,7 @@ import {
   closeFiscalYearAtomically,
   createJournalAtomically,
   createInvoiceAtomically,
+  recordSupplierInvoicePaymentAtomically,
   toggleCheckAtomically,
   updateFiscalSettingsAtomically,
   settleInvoiceAtomically,
@@ -41,6 +42,9 @@ import {
   resolveSyncInboxOperation,
 } from './workspaceRepository';
 import type { JournalEntry } from '../types';
+import { buildSupplierInvoiceRecord } from './supplierInvoices';
+import type { SupplierInvoiceAccountMapping } from './supplierInvoices';
+import type { PurchaseOrderDraft } from './purchaseOrders';
 import { reconcileFixedAssetDepreciation } from './fixedAssetDepreciationReconciliation';
 import { buildSyncBatch, createSyncAcknowledgement } from './syncProtocol';
 import { encryptHesabBackup, decryptHesabBackup } from './backupCrypto';
@@ -1630,6 +1634,71 @@ test('failed sync sends remain retryable and complete only after peer acknowledg
     const ack = await acknowledgeSyncBatch(identity.deviceId, 'retry-peer-device', ['sync-retry-operation']);
     assert.equal(ack.completed, 1);
     assert.equal((await readSyncOutboxSummary()).synced, 1);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+test('supplier payment repository atomically records partial and final payment, AP balance and draft journals', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const order: PurchaseOrderDraft = {
+      id: 'PO-PAY-1', createdAt: '2026-12-17T00:00:00.000Z', status: 'partially_received',
+      coverage: '2x', reorderPoint: 100, supplierName: 'Supplier Co', supplierOrderReference: 'SUP-1',
+      lines: [{ sku: 'A-1', name: 'Raw material', category: 'raw', zone: 'A', quantity: 100,
+        receivedQuantity: 60, receivedValue: 60000, estimatedUnitCost: 900, estimatedLineTotal: 90000 }],
+      estimatedTotal: 90000,
+    };
+    const supplierInvoice = buildSupplierInvoiceRecord(order, {
+      id: 'SI-PAY-1', supplierInvoiceReference: 'INV-PAY-1', invoiceDate: '2026-12-17',
+      dueDate: '2027-01-16', supplierName: 'Supplier Co', purchaseOrderId: order.id,
+      lines: [{ sku: 'A-1', quantity: 20, unitPrice: 1100 }],
+    });
+    const mapping: SupplierInvoiceAccountMapping = {
+      inventory: { code: '1401', title: 'Inventory' },
+      accountsPayable: { code: '2101', title: 'Accounts payable' },
+      purchasePriceVariance: { code: '5101', title: 'Purchase price variance' },
+      bank: { code: '1101', title: 'Operating bank' },
+    };
+    await db.workspaceMeta.put({ key: 'purchasing.supplierInvoices', value: [supplierInvoice], updatedAt: new Date().toISOString() });
+    await db.workspaceMeta.put({ key: 'purchasing.supplierInvoiceAccountMapping', value: mapping, updatedAt: new Date().toISOString() });
+    await db.invoices.add({
+      id: 'AP-SI-PAY-1', counterparty: 'Supplier Co', docNumber: 'INV-PAY-1',
+      dueDate: '2027-01-16', amount: 22000, type: 'ap', status: 'pending', statusLabel: 'در انتظار پرداخت',
+    });
+
+    const firstInput = {
+      id: 'PAY-PART-1', supplierInvoiceId: supplierInvoice.id, amount: 8000,
+      paymentDate: '2026-12-20', bankReference: 'TRX-PART-1',
+    };
+    const first = await recordSupplierInvoicePaymentAtomically(firstInput, 'accountant', 'supplier-payment-op-1');
+    assert.equal(first.paidAmount, 8000);
+    assert.equal(first.outstandingAmount, 14000);
+    assert.equal(first.payable.status, 'pending');
+    assert.equal(first.journal.status, 'draft');
+    assert.equal(first.journal.debit, 8000);
+    assert.equal(first.journal.credit, 8000);
+
+    const retried = await recordSupplierInvoicePaymentAtomically(firstInput, 'accountant', 'supplier-payment-op-1');
+    assert.equal(retried.paidAmount, 8000);
+    assert.equal(retried.outstandingAmount, 14000);
+    assert.equal((await db.journals.where('id').equals('AP-PAY-PAY-PART-1').count()), 1);
+
+    const second = await recordSupplierInvoicePaymentAtomically({
+      id: 'PAY-PART-2', supplierInvoiceId: supplierInvoice.id, amount: 14000,
+      paymentDate: '2026-12-21', bankReference: 'TRX-PART-2',
+    }, 'accountant', 'supplier-payment-op-2');
+    assert.equal(second.paidAmount, 22000);
+    assert.equal(second.outstandingAmount, 0);
+    assert.equal(second.payable.status, 'settled');
+    await assert.rejects(recordSupplierInvoicePaymentAtomically({
+      id: 'PAY-OVER', supplierInvoiceId: supplierInvoice.id, amount: 1,
+      paymentDate: '2026-12-22', bankReference: 'TRX-OVER',
+    }, 'accountant', 'supplier-payment-op-over'), /مانده بدهی/);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
