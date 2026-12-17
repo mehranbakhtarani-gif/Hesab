@@ -170,3 +170,10 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - Tests cover purchase-order packet validation, FIFO prerequisite staging, lifecycle regression rejection, durable create/approval/order/receipt outbox events and supplier-invoice reconciliation against received PO data.
 - CI run [50108405656](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50108405656) passed on commit `b53cad1aa3bc5bea56c17965bfd6adec57f995c3`: TypeScript, repository/domain tests, production build and PWA artifact validation.
 - Remaining: real two-device validation of order approval, receipt, supplier invoice and payment replication; PWA install/offline tests; server-enforced authorization.
+
+
+## 2026-12-17 — headless mobile browser QA and product identity correction
+- A Cloudflare Browser Run headless Chromium session loaded the deployed PWA at a 390×844 mobile viewport with JavaScript enabled. The accessibility tree contained the app root, header controls, all primary navigation tabs and the overview workspace; the earlier blank-screen failure was not reproduced.
+- That browser inspection exposed a product-identity defect: the rendered document title and header still said `بیلیون حساب`. Corrected `index.html`, `HeaderBar` and the background image's accessible description to identify the destination product as `حساب`; the manifest already used Hesab.
+- CI run [50109667777](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50109667777) passed on commit `88478e4dd7778c7091f3878fa9dd0212ab4a44e0`.
+- The corrected branding is committed, but the latest Cloudflare Pages deployment is still pending. Re-run the headless accessibility check against the completed deployment before marking this acceptance item complete.
