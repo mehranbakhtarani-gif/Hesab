@@ -9,6 +9,7 @@ export interface PurchaseOrderLine {
   zone: string;
   quantity: number;
   receivedQuantity?: number;
+  receivedValue?: number;
   estimatedUnitCost: number;
   estimatedLineTotal: number;
 }
@@ -115,11 +116,13 @@ export function applyPurchaseOrderReceipt(
   order: PurchaseOrderDraft,
   sku: string,
   quantity: number,
+  actualUnitCost = 0,
 ): PurchaseOrderDraft {
   if (order.status !== 'ordered' && order.status !== 'partially_received') {
     throw new Error('دریافت کالا فقط برای سفارش‌گذاری‌شده امکان‌پذیر است.');
   }
   if (!Number.isSafeInteger(quantity) || quantity <= 0) throw new Error('مقدار دریافتی باید عدد صحیح مثبت باشد.');
+  if (!Number.isSafeInteger(actualUnitCost) || actualUnitCost < 0) throw new Error('بهای واقعی واحد باید عدد صحیح نامنفی باشد.');
   const index = order.lines.findIndex((line) => line.sku === sku);
   if (index < 0) throw new Error('قلم کالا در سفارش خرید پیدا نشد.');
   const line = order.lines[index];
@@ -127,7 +130,7 @@ export function applyPurchaseOrderReceipt(
   const remaining = line.quantity - received;
   if (quantity > remaining) throw new Error(`مقدار دریافتی از مانده سفارش بیشتر است. مانده: ${remaining}`);
   const lines = order.lines.map((item, lineIndex) => lineIndex === index
-    ? { ...item, receivedQuantity: received + quantity }
+    ? { ...item, receivedQuantity: received + quantity, receivedValue: (item.receivedValue ?? 0) + quantity * actualUnitCost }
     : item);
   return {
     ...order,
