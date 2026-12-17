@@ -1807,6 +1807,7 @@ export async function acknowledgeSyncBatch(
         status: isComplete ? 'synced' : 'pending',
         acknowledgedAt: isComplete ? now : current.acknowledgedAt,
         updatedAt: now,
+        nextRetryAt: undefined,
         lastError: undefined,
       });
       if (!wasDelivered) acknowledged += 1;
