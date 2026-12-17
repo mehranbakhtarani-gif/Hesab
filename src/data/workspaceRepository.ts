@@ -436,7 +436,6 @@ export async function finalizeJournalAtomically(
   const db = await openHesabDatabase();
   const current = await db.journals.get(id);
   if (!current) throw new Error('سند موردنظر پیدا نشد.');
-  if (current.status !== 'draft') throw new Error('این سند قبلاً قطعی شده است.');
   const posted = { ...current, status: 'posted' as const };
   return commitJournalOperation(
     db,
