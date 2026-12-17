@@ -43,6 +43,7 @@ import {
   listSyncInboxRecords,
   resolveSyncInboxOperation,
   readSupplierInvoicePayments,
+  readSupplierInvoices,
 } from './workspaceRepository';
 import type { JournalEntry } from '../types';
 import { buildSupplierInvoiceRecord, calculateSupplierInvoiceOutstanding } from './supplierInvoices';
@@ -1742,6 +1743,10 @@ test('supplier payment sync waits for posted journals, deduplicates, and applies
       id: 'SI-SYNC-REMOTE', supplierName: 'Supplier Sync Co',
       supplierInvoiceReference: 'INV-SYNC-REMOTE', totalAmount: 20000,
     } as SupplierInvoiceRecord;
+    await db.workspaceMeta.put({
+      key: 'purchasing.supplierInvoices', value: [supplierInvoice],
+      updatedAt: '2026-12-17T10:00:00.000Z',
+    });
     await db.invoices.add({
       id: 'AP-SI-SYNC-REMOTE', counterparty: supplierInvoice.supplierName,
       docNumber: supplierInvoice.supplierInvoiceReference, dueDate: '2027-01-17',
@@ -1891,6 +1896,65 @@ test('sync promotes an identical local journal draft to posted but rejects chang
       /با پیش‌نویس محلی تفاوت محتوایی دارد/,
     );
     assert.equal((await db.journals.get(secondDraft.id))?.status, 'draft');
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+
+test('supplier invoice metadata sync waits for its AP records and preserves duplicate reference controls', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const supplierInvoice = {
+      id: 'SI-SUPPLIER-META-SYNC', supplierInvoiceReference: 'INV-META-1',
+      invoiceDate: '2026-12-17', dueDate: '2027-01-17',
+      supplierName: 'Supplier Metadata Co', purchaseOrderId: 'PO-META-1',
+      status: 'price_variance' as const, totalAmount: 200,
+      totalReceivedCostBasis: 180, totalPriceVariance: 20,
+      createdAt: '2026-12-17T10:00:00.000Z',
+      lines: [{
+        sku: 'SKU-META-1', quantity: 2, unitPrice: 100, billedAmount: 200,
+        receivedAverageUnitCost: 90, receivedCostBasis: 180, priceVariance: 20,
+      }],
+    };
+    await db.invoices.add({
+      id: 'AP-SI-SUPPLIER-META-SYNC', counterparty: supplierInvoice.supplierName,
+      docNumber: supplierInvoice.supplierInvoiceReference, dueDate: supplierInvoice.dueDate,
+      amount: supplierInvoice.totalAmount, type: 'ap', status: 'pending', statusLabel: 'در انتظار پرداخت',
+    });
+    const batch = buildSyncBatch({
+      workspaceId: identity.workspaceId, sourceDeviceId: 'supplier-invoice-peer',
+      targetDeviceId: identity.deviceId, operationOrder: ['supplier-invoice-meta-op'],
+      outbox: [{
+        operationId: 'supplier-invoice-meta-op', entityType: 'supplier_invoice',
+        entityId: supplierInvoice.id, operation: 'create', payload: supplierInvoice,
+        status: 'pending', createdAt: supplierInvoice.createdAt,
+        updatedAt: supplierInvoice.createdAt, retryCount: 0,
+      }],
+    });
+    await receiveSyncBatch(batch);
+    await assert.rejects(
+      resolveSyncInboxOperation('supplier-invoice-meta-op', 'accountant'),
+      /سند شناسایی بدهی متناظر را دریافت کنید/,
+    );
+    assert.equal((await readSupplierInvoices()).length, 0);
+    await db.journals.add({
+      id: 'AP-INV-SI-SUPPLIER-META-SYNC', date: supplierInvoice.invoiceDate,
+      description: 'Supplier invoice recognition', debit: 200, credit: 200,
+      status: 'draft', lines: [
+        { accountCode: '1401', accountTitle: 'Inventory', amount: '180', side: 'BD' },
+        { accountCode: '5101', accountTitle: 'Variance', amount: '20', side: 'BD' },
+        { accountCode: '2101', accountTitle: 'AP', amount: '200', side: 'BS' },
+      ],
+    });
+    await resolveSyncInboxOperation('supplier-invoice-meta-op', 'accountant');
+    assert.equal((await readSupplierInvoices())[0]?.id, supplierInvoice.id);
+    assert.equal((await readSupplierInvoices())[0]?.totalPriceVariance, 20);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
