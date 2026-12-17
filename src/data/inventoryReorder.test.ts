@@ -11,7 +11,8 @@ const batches: FifoBatch[] = [
 ];
 
 test('reorder plan groups FIFO layers and computes weighted replacement cost', () => {
-  const [raw] = buildInventoryReorderSuggestions(batches, '2x');
+  const raw = buildInventoryReorderSuggestions(batches, '2x').find((row) => row.sku === 'RAW-1');
+  assert.ok(raw);
   assert.equal(raw.sku, 'RAW-1');
   assert.equal(raw.availableQty, 60);
   assert.equal(raw.targetQty, 200);
