@@ -598,7 +598,7 @@ test('sync outbox batches are durable, peer-scoped and require all configured ac
     assert.equal(firstAck.acknowledged, 1);
     assert.equal((await db.outbox.get('sync-outbox-create-001'))?.status, 'pending');
 
-    const second = await prepareSyncBatch('peer-c', 20, ['peer-b', 'peer-c']);
+    const second = await prepareSyncBatch('peer-c', 20);
     assert.ok(second.operations.some((item) => item.operationId === 'sync-outbox-create-001'));
     const secondAck = await acknowledgeSyncBatch(identity.deviceId, 'peer-c', ['sync-outbox-create-001']);
     assert.equal(secondAck.completed, 1);
