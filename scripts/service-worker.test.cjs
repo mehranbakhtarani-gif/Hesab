@@ -115,3 +115,69 @@ test('service worker install precaches absolute root and index shell URLs', asyn
   assert.equal(await (await harness.caches.match('https://hesab.test/')).text(), '/');
   assert.equal(await (await harness.caches.match('https://hesab.test/index.html')).text(), '/index.html');
 });
+
+
+test('service worker caches the production JavaScript bundle for offline app startup', async () => {
+  let online = true;
+  let networkCalls = 0;
+  const harness = createServiceWorkerHarness(async (request) => {
+    networkCalls += 1;
+    if (!online) throw new Error('offline');
+    return new Response('compiled-app-bundle', { status: 200 });
+  });
+  const handler = harness.listeners.get('fetch');
+  const request = new Request('https://hesab.test/assets/index-abc123.js');
+  const firstEvent = {
+    request,
+    respondWith(promise) { this.response = promise; },
+  };
+  handler(firstEvent);
+  assert.equal(await (await firstEvent.response).text(), 'compiled-app-bundle');
+
+  online = false;
+  const offlineEvent = {
+    request,
+    respondWith(promise) { this.response = promise; },
+  };
+  handler(offlineEvent);
+  assert.equal(await (await offlineEvent.response).text(), 'compiled-app-bundle');
+  assert.equal(networkCalls, 1);
+});
+
+test('service worker refreshes the cached HTML shell after a successful online navigation', async () => {
+  let html = '<main>release A</main>';
+  const harness = createServiceWorkerHarness(async () => new Response(html, { status: 200 }));
+  const handler = harness.listeners.get('fetch');
+  const navigate = () => ({
+    request: { method: 'GET', url: 'https://hesab.test/', mode: 'navigate' },
+    respondWith(promise) { this.response = promise; },
+  });
+
+  const first = navigate();
+  handler(first);
+  assert.equal(await (await first.response).text(), '<main>release A</main>');
+
+  html = '<main>release B</main>';
+  const second = navigate();
+  handler(second);
+  assert.equal(await (await second.response).text(), '<main>release B</main>');
+  assert.equal(
+    await (await harness.caches.match('https://hesab.test/index.html')).text(),
+    '<main>release B</main>',
+  );
+});
+
+test('service worker does not intercept cross-origin or non-GET requests', async () => {
+  const harness = createServiceWorkerHarness(async () => new Response('network'));
+  const handler = harness.listeners.get('fetch');
+  let intercepted = false;
+  handler({
+    request: new Request('https://other.test/assets/app.js'),
+    respondWith() { intercepted = true; },
+  });
+  handler({
+    request: new Request('https://hesab.test/api/write', { method: 'POST' }),
+    respondWith() { intercepted = true; },
+  });
+  assert.equal(intercepted, false);
+});
