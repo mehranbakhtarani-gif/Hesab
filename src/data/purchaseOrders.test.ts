@@ -69,12 +69,14 @@ test('partial receipts update outstanding quantity and final receipt closes the 
   const draft = buildPurchaseOrderDraft(suggestions, '2x', 100, 'PO-RECEIPT-1');
   const approved = approvePurchaseOrder(draft, 'manager');
   const ordered = markPurchaseOrderOrdered(approved, 'manager', 'Supplier', 'REF-1');
-  const partial = applyPurchaseOrderReceipt(ordered, 'A-1', 60);
+  const partial = applyPurchaseOrderReceipt(ordered, 'A-1', 60, 800);
   assert.equal(partial.status, 'partially_received');
   assert.equal(partial.lines[0].receivedQuantity, 60);
-  const completed = applyPurchaseOrderReceipt(partial, 'A-1', 115);
+  assert.equal(partial.lines[0].receivedValue, 48000);
+  const completed = applyPurchaseOrderReceipt(partial, 'A-1', 115, 900);
   assert.equal(completed.status, 'received');
   assert.equal(completed.lines[0].receivedQuantity, 175);
+  assert.equal(completed.lines[0].receivedValue, 151500);
 });
 
 test('receipt transition rejects un-ordered, excessive, zero and unknown SKU receipts', () => {
