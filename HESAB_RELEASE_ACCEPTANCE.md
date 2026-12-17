@@ -168,7 +168,19 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 ## 2026-12-17 — PWA runtime checks
 - [x] Manifest fetched in Chromium and reports `display=standalone`, root start URL/scope and Hesab app name.
 - [x] Service worker `/sw.js` is activated and controls the page.
-- [x] Cache `hesab-shell-v2` exists after initial load.
+- [x] Cache `hesab-shell-v3` exists after the corrected build loads.
 - [x] No browser console errors or uncaught page errors during initial load.
 - [ ] Offline reload after switching the browser context offline.
+- [ ] Physical Android install and standalone launch.
+
+
+## 2026-12-17 — service worker v3 hardening
+- [x] Cache version bumped to `hesab-shell-v3`.
+- [x] App-shell precache uses absolute same-origin URLs and is covered by a regression test.
+- [x] Offline navigation fallback checks cached absolute `/index.html` and root keys.
+- [x] Empty-cache fallback returns a readable Persian offline diagnostic page.
+- [x] CI run 50111515944 passed all checks.
+- [x] Cloudflare Pages deployment d76aa995 completed from commit 43163a1044bc8fff728d55978f304e7fb35bb506.
+- [x] Headless browser confirmed active controller and cached index shell under v3.
+- [ ] Verify a full offline navigation reload in a real browser; headless Chromium's offline reload attempt returned ERR_FAILED without a verifiable DOM.
 - [ ] Physical Android install and standalone launch.
