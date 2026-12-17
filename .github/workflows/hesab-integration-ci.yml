@@ -28,7 +28,9 @@ jobs:
       - name: Repository domain tests
         run: npm test
       - name: Mesh node security tests
-        run: node --test mesh-node/*.test.mjs
+        run: |
+          node --check mesh-node/server.mjs
+          node --test mesh-node/*.test.mjs
       - name: Production build
         run: npm run build
       - name: PWA artifact validation
