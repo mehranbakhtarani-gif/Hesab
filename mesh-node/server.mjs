@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { isScopedToDevice, isValidDeviceId } from './device-scope.mjs';
 import { isAuthorizedPeer, parsePeerTokens } from './peer-auth.mjs';
-import { createPeerReplayGuard, parsePeerPublicKeys, verifyPeerSignature } from './peer-signatures.mjs';
-import { atomicStoreMessage, createRateLimiter, getSpoolUsage, positiveInteger, readSpoolMessages, removeSpoolMessage } from './spool-store.mjs';
+import { parsePeerPublicKeys, verifyPeerSignature } from './peer-signatures.mjs';
+import { atomicStoreMessage, createPersistentReplayGuard, createRateLimiter, getSpoolUsage, positiveInteger, readSpoolMessages, removeSpoolMessage } from './spool-store.mjs';
 
 const {
   MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DEVICE_ID,
@@ -27,7 +27,7 @@ if (Object.keys(peerPublicKeys).some(deviceId => !peerTokens[deviceId]) || Objec
 mkdirSync(MESH_DIR, {recursive:true, mode:0o700});
 const digest = value => createHash('sha256').update(value).digest();
 const expected = digest('Bearer ' + MESH_TOKEN);
-const acceptNonce = createPeerReplayGuard();
+const acceptNonce = createPersistentReplayGuard(join(MESH_DIR,'.replay'));
 const allowEnqueue = createRateLimiter({limit:positiveInteger(MESH_MAX_ENQUEUES_PER_MINUTE,120,10000)});
 const maxMessagesPerDevice = positiveInteger(MESH_MAX_MESSAGES_PER_DEVICE,1000,100000);
 const maxBytesPerDevice = positiveInteger(MESH_MAX_BYTES_PER_DEVICE,20 * 1024 * 1024,1024 * 1024 * 1024);
@@ -66,7 +66,7 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
     const signed = verifyPeerSignature({deviceId,method:req.method,path:url.pathname,timestamp,nonce,body:rawBody,signature},peerPublicKeys);
     const tokenValid = isAuthorizedPeer(deviceId,authorization,peerTokens);
     if (!signed || !tokenValid) return reply(401,{error:'unauthorized_peer'});
-    if (!acceptNonce(deviceId,nonce,timestamp)) return reply(409,{error:'replay'});
+    let nonceAccepted = false;\n    try { nonceAccepted = acceptNonce(deviceId,nonce,timestamp); }\n    catch { return reply(503,{error:'replay_store_unavailable'}); }\n    if (!nonceAccepted) return reply(409,{error:'replay'});
     if (!allowEnqueue(deviceId)) return reply(429,{error:'rate_limited'});
   } else if (!timingSafeEqual(digest(authorization),expected)) {
     return reply(401,{error:'unauthorized'});
