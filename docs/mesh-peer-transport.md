@@ -8,6 +8,12 @@ The PWA creates an Ed25519 key pair for the current Hesab device ID. The private
 
 Each outbound `POST /enqueue` carries the device ID, timestamp, random nonce and Ed25519 signature. The signature binds method, path, timestamp, nonce and SHA-256 of the exact serialized body. The server requires both the bearer credential and signature. Configure the reverse direction separately. Revoke a peer by removing its ID from both maps; restart the node after changing configuration.
 
+## One-relay three-device route
+
+The PWA can optionally configure one final destination and one intermediary device. For A-to-C through B, A wraps the original encrypted batch in a bounded relay envelope addressed to B. B validates the authenticated origin and forwards the unchanged envelope to C. C unwraps it only when the authenticated sender is B and the final target is C. The encrypted ACK follows the reverse route: C sends an ACK envelope via B to A. The intermediary never decrypts accounting data and its enqueue acceptance is not treated as final delivery. Configure the route on A as target C via B, and on C as target A via B; leave relay-route fields empty on B, which needs direct endpoints for A and C.
+
+The relay is deliberately limited to one intermediary (`hopCount=1`, `maxHops=2`) and the origin, intermediary and target must all be distinct. The relay wrapper is validated at each endpoint, while the inner sync batch/ACK remains end-to-end encrypted and its source/target identities are checked after decryption.
+
 ## Delivery semantics
 
 - `syncRound` polls the local inbox first, then attempts a batch to each configured peer.
@@ -19,7 +25,7 @@ Each outbound `POST /enqueue` carries the device ID, timestamp, random nonce and
 
 ## Limits and safety
 
-This is direct endpoint routing, not automatic multi-hop forwarding. If A cannot reach C, A cannot yet route through B. Every peer endpoint must be independently reachable over trusted HTTPS. Carrier CGNAT, firewalls, DNS, certificate trust, battery restrictions and OS background suspension can prevent connectivity. A PWA cannot host the Node service itself; use a separately managed host or native companion.
+The relay requires A to reach B and B to reach C; it does not solve the case where B is offline or B cannot reach C. Every configured peer endpoint must be reachable over trusted HTTPS. Carrier CGNAT, firewalls, DNS, certificate trust, battery restrictions and OS background suspension can prevent connectivity. A PWA cannot host the Node service itself; use a separately managed host or native companion.
 
 The nonce replay cache is in-memory and is lost on server restart; timestamp validation limits the replay window but does not provide durable replay history. The server remains a prototype; do not expose it to the public internet or use real financial data until signed pairing, durable replay controls, quotas, rate limiting, atomic durable storage, backup and security testing are complete.
 
