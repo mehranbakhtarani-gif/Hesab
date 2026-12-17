@@ -96,7 +96,7 @@ test('syncRound fans out one durable outbox batch to every peer in a three-devic
     enqueue: async (to: string) => { targets.push(to); },
   } as never, 'a sufficiently long passphrase', 'device-A', {
     identity: async () => identity,
-    prepareBatch: async (to: string, _limit: number, peers: string[]): Promise<SyncBatch> => ({
+    prepareBatch: async (to: string, _limit?: number, _peers?: string[]): Promise<SyncBatch> => ({
       ...batch, sourceDeviceId:'device-A', targetDeviceId:to,
       operations:[{operationId:'op-' + to}],
     } as unknown as SyncBatch),
