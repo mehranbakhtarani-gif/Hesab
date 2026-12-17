@@ -1098,24 +1098,30 @@ test('malformed inbound FIFO receipts remain staged and never reach inventory st
 });
 
 
-test('inbound FIFO dispatch replays atomically against matching local layers without outbox echo', async () => {
+test('inbound FIFO dispatch replays atomically across multiple matching layers without outbox echo', async () => {
   closeHesabDatabase();
   await Dexie.delete('hesab_local_first');
   try {
     await initializeHesabWorkspace();
     const db = await openHesabDatabase();
     const identity = await getOrCreateSyncIdentity();
-    const layer = {
-      id: 'SYNC-FIFO-LAYER-01', sku: 'SYNC-FIFO-SKU', name: 'لایه تست FIFO',
+    const firstLayer = {
+      id: 'SYNC-FIFO-LAYER-01', sku: 'SYNC-FIFO-SKU', name: 'لایه اول FIFO',
       category: 'raw' as const, receivedDate: '۱۴۰۵/۰۱/۰۱',
-      qtyRemaining: 10, unitCost: 25, zone: 'A-01', status: 'available' as const,
+      qtyRemaining: 3, unitCost: 25, zone: 'A-01', status: 'available' as const,
     };
-    await addInventoryBatchAtomically(layer, 'warehouse', 'sync-fifo-layer-create');
-    await dispatchFifoAtomically(layer.sku, 4, 'warehouse', 'sync-fifo-dispatch');
+    const secondLayer = {
+      id: 'SYNC-FIFO-LAYER-02', sku: 'SYNC-FIFO-SKU', name: 'لایه دوم FIFO',
+      category: 'raw' as const, receivedDate: '۱۴۰۵/۰۱/۰۲',
+      qtyRemaining: 10, unitCost: 40, zone: 'A-02', status: 'available' as const,
+    };
+    await addInventoryBatchAtomically(firstLayer, 'warehouse', 'sync-fifo-layer-create-1');
+    await addInventoryBatchAtomically(secondLayer, 'warehouse', 'sync-fifo-layer-create-2');
+    await dispatchFifoAtomically(firstLayer.sku, 4, 'warehouse', 'sync-fifo-dispatch');
     const sourceOperation = await db.outbox.get('sync-fifo-dispatch');
     assert.ok(sourceOperation);
     const payload = sourceOperation!.payload;
-    await db.inventoryBatches.put(layer);
+    await db.inventoryBatches.bulkPut([firstLayer, secondLayer]);
     await db.journals.delete('JV-FIFO-sync-fifo-dispatch');
     await db.outbox.delete('sync-fifo-dispatch');
     await db.auditEvents.delete('audit-sync-fifo-dispatch');
@@ -1133,10 +1139,11 @@ test('inbound FIFO dispatch replays atomically against matching local layers wit
     const received = await receiveSyncBatch(batch);
     assert.equal(received.ready, 1);
     const result = await resolveSyncInboxOperation('sync-fifo-dispatch', 'warehouse');
-    assert.deepEqual(result, { status: 'applied', entityId: layer.sku, keptLocal: false });
-    assert.equal((await db.inventoryBatches.get(layer.id))?.qtyRemaining, 6);
+    assert.deepEqual(result, { status: 'applied', entityId: firstLayer.sku, keptLocal: false });
+    assert.equal((await db.inventoryBatches.get(firstLayer.id))?.qtyRemaining, 0);
+    assert.equal((await db.inventoryBatches.get(secondLayer.id))?.qtyRemaining, 9);
     assert.equal(await db.journals.where('id').equals('JV-FIFO-sync-fifo-dispatch').count(), 1);
-    assert.equal((await db.journals.get('JV-FIFO-sync-fifo-dispatch'))?.debit, 100);
+    assert.equal((await db.journals.get('JV-FIFO-sync-fifo-dispatch'))?.debit, 115);
     assert.equal(await db.outbox.get('sync-fifo-dispatch'), undefined);
     assert.equal(await db.auditEvents.where('id').equals('audit-sync-sync-fifo-dispatch').count(), 1);
     await resolveSyncInboxOperation('sync-fifo-dispatch', 'warehouse');
