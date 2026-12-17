@@ -617,28 +617,28 @@ export async function acquireFixedAssetAtomically(
       (normalizedAsset.salvageValue ?? 0) >= normalizedAsset.cost) {
     throw new Error('ارزش اسقاط باید نامنفی و کمتر از بهای تمام‌شده باشد.');
   }
-  const journal: JournalEntry = {
-    id: `FA-ACQ-${asset.id}`,
-    date,
-    description: `تحصیل دارایی ثابت: ${asset.name}`,
-    debit: asset.cost,
-    credit: asset.cost,
-    status: 'posted',
-    lines: [
-      assetJournalLine(
-        getFixedAssetAccount(accountMapping, asset.category).code,
-        getFixedAssetAccount(accountMapping, asset.category).title,
-        asset.cost,
-        'BD',
-      ),
-      assetJournalLine(creditAccountCode, creditAccountTitle, asset.cost, 'BS'),
-    ],
-  };
-  assertBalancedJournal(journal);
   const db = await openHesabDatabase();
   const operationId = newOperationId();
   return db.transaction('rw', [db.workspaceMeta, db.assets, db.journals, db.auditEvents, db.outbox], async () => {
     const accountMapping = await readFixedAssetAccountMapping(db);
+    const journal: JournalEntry = {
+      id: `FA-ACQ-${asset.id}`,
+      date,
+      description: `تحصیل دارایی ثابت: ${asset.name}`,
+      debit: asset.cost,
+      credit: asset.cost,
+      status: 'posted',
+      lines: [
+        assetJournalLine(
+          getFixedAssetAccount(accountMapping, asset.category).code,
+          getFixedAssetAccount(accountMapping, asset.category).title,
+          asset.cost,
+          'BD',
+        ),
+        assetJournalLine(creditAccountCode, creditAccountTitle, asset.cost, 'BS'),
+      ],
+    };
+    assertBalancedJournal(journal);
     if (await db.assets.get(asset.id)) throw new Error('شناسه دارایی تکراری است.');
     if (await db.assets.where('tag').equals(asset.tag).first()) throw new Error('پلاک دارایی تکراری است.');
     if (await db.journals.get(journal.id)) throw new Error('سند تحصیل این دارایی قبلاً ثبت شده است.');
