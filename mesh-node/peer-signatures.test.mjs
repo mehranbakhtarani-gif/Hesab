@@ -30,9 +30,9 @@ test('accepts only valid Ed25519 SPKI keys', () => {
 test('rejects duplicate nonce values per device and bounds replay cache', () => {
   const accept = createPeerReplayGuard({ttlMs:1000,maxEntries:2});
   const now = 1_000_000;
-  assert.equal(accept('device-A','nonce-000000000001',now,now),true);
-  assert.equal(accept('device-A','nonce-000000000001',now,now),false);
-  assert.equal(accept('device-B','nonce-000000000001',now,now),true);
-  assert.equal(accept('device-C','nonce-000000000001',now,now),false);
-  assert.equal(accept('device-C','nonce-000000000002',now,now+1001),true);
+  assert.equal(accept('device-A','1234567890abcdef',now,now),true);
+  assert.equal(accept('device-A','1234567890abcdef',now,now),false);
+  assert.equal(accept('device-B','1234567890abcdef',now,now),true);
+  assert.equal(accept('device-C','1234567890abcdef',now,now),false);
+  assert.equal(accept('device-C','1234567890abcdee',now,now+1001),true);
 });
