@@ -511,7 +511,7 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
       .toArray();
     for (const item of priorInbox) {
       const prior = item.value as SyncInboxRecord;
-      if (prior.sourceDeviceId !== batch.sourceDeviceId || prior.status === 'applied' || prior.status === 'rejected') continue;
+      if (prior.sourceDeviceId !== batch.sourceDeviceId || prior.status === 'applied') continue;
       const entityKey = `${prior.entityType}:${prior.entityId}`;
       const ids = stagedForEntity.get(entityKey) ?? [];
       ids.push(prior.operationId);
