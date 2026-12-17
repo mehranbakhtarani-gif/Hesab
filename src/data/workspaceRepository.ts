@@ -12,7 +12,7 @@ import {
 } from './accountingData';
 import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type HesabOutboxRecord, type SyncTombstoneRecord, type SyncInboxRecord, type WorkspaceMetaRecord } from './db';
 import { buildSyncBatch, validateSyncBatch, validateSyncAcknowledgement, compareVersionVectors, type SyncAcknowledgement, type SyncBatch, type SyncOperationPacket } from './syncProtocol';
-import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, validateInboundSupplierPaymentRecord, validateInboundSupplierInvoiceRecord, type SyncConflictChoice } from './syncConflict';
+import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, validateInboundSupplierPaymentRecord, validateInboundSupplierInvoiceRecord, validateInboundPurchaseOrderRecord, type SyncConflictChoice } from './syncConflict';
 import { applyPurchaseOrderReceipt, approvePurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderDraft } from './purchaseOrders';
 import { buildSupplierInvoiceAccountingDraft, buildSupplierInvoicePaymentJournalDraft, buildSupplierInvoicePaymentReversalJournalDraft, buildSupplierInvoiceRecord, calculateSupplierInvoiceOutstanding, type SupplierInvoiceAccountMapping, type SupplierInvoiceInput, type SupplierInvoicePayment, type SupplierInvoicePaymentInput, type SupplierInvoiceRecord } from './supplierInvoices';
 import type {
@@ -547,7 +547,7 @@ export async function createPurchaseOrderDraftAtomically(
   }
   const db = await openHesabDatabase();
   const operationId = newOperationId();
-  return db.transaction('rw', [db.workspaceMeta, db.auditEvents], async () => {
+  return db.transaction('rw', [db.workspaceMeta, db.auditEvents, db.outbox], async () => {
     const current = await db.workspaceMeta.get(META_PURCHASE_ORDERS);
     const orders = Array.isArray(current?.value) ? current.value as PurchaseOrderDraft[] : [];
     if (orders.some((order) => order.id === draft.id)) throw new Error('شناسه سفارش خرید تکراری است.');
@@ -557,9 +557,10 @@ export async function createPurchaseOrderDraftAtomically(
       value: next,
       updatedAt: new Date().toISOString(),
     });
-    await db.auditEvents.put(makeAuditEvent(
-      operationId, 'ایجاد پیش‌نویس سفارش خرید از برنامه تأمین', draft.id, actorRole, 'inventory',
-    ));
+    await persistAuditAndOutbox(
+      db, `${operationId}:purchase-order`, 'purchase_order', draft.id, 'create', draft,
+      'ایجاد پیش‌نویس سفارش خرید از برنامه تأمین', 'inventory', actorRole,
+    );
     return draft;
   });
 }
@@ -573,7 +574,7 @@ export async function approvePurchaseOrderAtomically(
   if (actorRole !== 'manager') throw new Error('تأیید سفارش خرید فقط با مجوز مدیر مالی امکان‌پذیر است.');
   const db = await openHesabDatabase();
   const operationId = newOperationId();
-  return db.transaction('rw', [db.workspaceMeta, db.auditEvents], async () => {
+  return db.transaction('rw', [db.workspaceMeta, db.auditEvents, db.outbox], async () => {
     const current = await db.workspaceMeta.get(META_PURCHASE_ORDERS);
     const orders = Array.isArray(current?.value) ? current.value as PurchaseOrderDraft[] : [];
     const index = orders.findIndex((order) => order.id === purchaseOrderId);
@@ -586,9 +587,10 @@ export async function approvePurchaseOrderAtomically(
       value: next,
       updatedAt: new Date().toISOString(),
     });
-    await db.auditEvents.put(makeAuditEvent(
-      operationId, 'تأیید مدیریتی سفارش خرید (بدون ارسال به تأمین‌کننده)', purchaseOrderId, actorRole, 'inventory',
-    ));
+    await persistAuditAndOutbox(
+      db, operationId, 'purchase_order', purchaseOrderId, 'update', approved,
+      'تأیید مدیریتی سفارش خرید (بدون ارسال به تأمین‌کننده)', 'inventory', actorRole,
+    );
     return approved;
   });
 }
@@ -605,7 +607,7 @@ export async function markPurchaseOrderOrderedAtomically(
   if (actorRole !== 'manager') throw new Error('ثبت سفارش نزد تأمین‌کننده فقط با مجوز مدیر مالی امکان‌پذیر است.');
   const db = await openHesabDatabase();
   const operationId = newOperationId();
-  return db.transaction('rw', [db.workspaceMeta, db.auditEvents], async () => {
+  return db.transaction('rw', [db.workspaceMeta, db.auditEvents, db.outbox], async () => {
     const current = await db.workspaceMeta.get(META_PURCHASE_ORDERS);
     const orders = Array.isArray(current?.value) ? current.value as PurchaseOrderDraft[] : [];
     const index = orders.findIndex((order) => order.id === purchaseOrderId);
@@ -620,9 +622,10 @@ export async function markPurchaseOrderOrderedAtomically(
       value: next,
       updatedAt: new Date().toISOString(),
     });
-    await db.auditEvents.put(makeAuditEvent(
-      operationId, 'ثبت سفارش نزد تأمین‌کننده با اطلاعات واردشده', purchaseOrderId, actorRole, 'inventory',
-    ));
+    await persistAuditAndOutbox(
+      db, operationId, 'purchase_order', purchaseOrderId, 'update', ordered,
+      'ثبت سفارش نزد تأمین‌کننده با اطلاعات واردشده', 'inventory', actorRole,
+    );
     return ordered;
   });
 }
@@ -657,9 +660,10 @@ export async function receivePurchaseOrderLineAtomically(
     }
     const line = order.lines.find((item) => item.sku === sku);
     if (!line) throw new Error('قلم کالا در سفارش خرید پیدا نشد.');
-    const nextOrder = applyPurchaseOrderReceipt(order, sku, quantity, actualUnitCost);
+    const batchId = `RCV-${operationId}`;
+    const nextOrder = applyPurchaseOrderReceipt(order, sku, quantity, actualUnitCost, batchId);
     const batch: FifoBatch = {
-      id: `RCV-${operationId}`,
+      id: batchId,
       sku: line.sku,
       name: line.name,
       category: line.category,
@@ -680,6 +684,10 @@ export async function receivePurchaseOrderLineAtomically(
     await persistAuditAndOutbox(
       db, operationId, 'inventory', batch.id, 'create', batch,
       `دریافت ${quantity} واحد از سفارش خرید ${purchaseOrderId} (${sku})`, 'inventory', actorRole,
+    );
+    await persistAuditAndOutbox(
+      db, `${operationId}:purchase-order`, 'purchase_order', nextOrder.id, 'update', nextOrder,
+      `به‌روزرسانی وضعیت دریافت سفارش خرید ${purchaseOrderId}`, 'inventory', actorRole,
     );
     return { order: nextOrder, batch };
   });
@@ -976,6 +984,11 @@ async function readSyncEntityForInbox(
   packet: SyncOperationPacket,
 ): Promise<{ record: unknown | null; tombstone: SyncTombstoneRecord | null }> {
   if (packet.entityType === 'settings') return { record: null, tombstone: null };
+  if (packet.entityType === 'purchase_order') {
+    const ordersMeta = await db.workspaceMeta.get(META_PURCHASE_ORDERS);
+    const orders = Array.isArray(ordersMeta?.value) ? ordersMeta.value as PurchaseOrderDraft[] : [];
+    return { record: orders.find((item) => item.id === packet.entityId) ?? null, tombstone: null };
+  }
   if (packet.entityType === 'supplier_invoice') {
     const invoicesMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICES);
     const invoices = Array.isArray(invoicesMeta?.value) ? invoicesMeta.value as SupplierInvoiceRecord[] : [];
@@ -1070,6 +1083,10 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
       }
       if (packet.operation !== 'delete' && packet.entityType === 'check' && !validateInboundCheckRecord(packet.payload)) {
         throw new Error('چک دریافتی ساختار معتبر ندارد؛ هیچ تغییری اعمال نشد.');
+      }
+      if (packet.entityType === 'purchase_order' &&
+          (packet.operation === 'delete' || !validateInboundPurchaseOrderRecord(packet.payload))) {
+        throw new Error('سفارش خرید دریافتی ساختار معتبر ندارد؛ حذف آن از مسیر همگام‌سازی مجاز نیست.');
       }
       if (packet.entityType === 'supplier_invoice' &&
           (packet.operation === 'delete' || !validateInboundSupplierInvoiceRecord(packet.payload))) {
@@ -1277,6 +1294,62 @@ export async function resolveSyncInboxOperation(
       ));
       return { status: 'applied', entityId: sku, keptLocal: false };
     }
+    if (inbox.entityType === 'purchase_order') {
+      if (inbox.operation === 'delete') throw new Error('حذف سفارش خرید از مسیر همگام‌سازی مجاز نیست.');
+      if (!validateInboundPurchaseOrderRecord(inbox.payload)) throw new Error('ساختار سفارش خرید دریافتی معتبر نیست.');
+      const remoteOrder = inbox.payload as PurchaseOrderDraft;
+      if (remoteOrder.id !== inbox.entityId) throw new Error('شناسه سفارش خرید با شناسه عملیات مطابقت ندارد.');
+      if (choice === 'keep_local') {
+        const updatedAt = new Date().toISOString();
+        await db.workspaceMeta.put({ ...meta, value: { ...inbox, status: 'applied', conflictReason: undefined }, updatedAt });
+        await db.auditEvents.put(makeAuditEvent(`sync-${operationId}`, 'سفارش خرید همتا با حفظ نسخه محلی رد شد', remoteOrder.id, actorRole, 'inventory'));
+        return { status: 'applied', entityId: remoteOrder.id, keptLocal: true };
+      }
+      const ordersMeta = await db.workspaceMeta.get(META_PURCHASE_ORDERS);
+      const currentOrders = Array.isArray(ordersMeta?.value) ? ordersMeta.value as PurchaseOrderDraft[] : [];
+      const currentOrder = currentOrders.find((item) => item.id === remoteOrder.id) ?? null;
+      const analysis = analyzeSyncConflict({
+        entityType: 'purchase_order', entityId: remoteOrder.id,
+        localRecord: currentOrder, remoteRecord: remoteOrder,
+        localTombstone: null, remoteTombstone: null,
+      });
+      if (analysis.requiresUserChoice && !choice) throw new Error('سفارش خرید تعارض دارد؛ انتخاب نسخه محلی یا نسخه دستگاه مقابل الزامی است.');
+      if (analysis.financialConflict && choice === 'accept_remote' && actorRole !== 'manager') {
+        throw new Error('پذیرش تغییرات متعارض سفارش خرید فقط با مجوز مدیر مالی امکان‌پذیر است.');
+      }
+      if (currentOrder) {
+        const stableLines = (order: PurchaseOrderDraft) => order.lines.map((line) => ({
+          sku: line.sku, name: line.name, category: line.category, zone: line.zone,
+          quantity: line.quantity, estimatedUnitCost: line.estimatedUnitCost,
+          estimatedLineTotal: line.estimatedLineTotal,
+        }));
+        if (JSON.stringify(stableLines(currentOrder)) !== JSON.stringify(stableLines(remoteOrder))) {
+          throw new Error('تغییر اقلام، مقدار یا برآورد بهای سفارش موجود از مسیر همگام‌سازی عمومی مجاز نیست.');
+        }
+        const currentReceived = new Map(currentOrder.lines.map((line) => [line.sku, line.receivedQuantity ?? 0]));
+        if (remoteOrder.lines.some((line) => (line.receivedQuantity ?? 0) < (currentReceived.get(line.sku) ?? 0))) {
+          throw new Error('مقدار دریافت‌شده سفارش در همگام‌سازی قابل کاهش نیست.');
+        }
+        const rank: Record<PurchaseOrderDraft['status'], number> = {
+          draft: 0, approved: 1, ordered: 2, partially_received: 3, received: 4, cancelled: 5,
+        };
+        if (rank[remoteOrder.status] < rank[currentOrder.status]) throw new Error('بازگشت وضعیت سفارش خرید به مرحله قبلی مجاز نیست.');
+      }
+      for (const line of remoteOrder.lines) {
+        for (const batchId of line.receiptBatchIds ?? []) {
+          const batch = await db.inventoryBatches.get(batchId);
+          if (!batch || batch.sku !== line.sku || batch.category !== line.category || batch.zone !== line.zone) {
+            throw new Error('ابتدا لایه FIFO متناظر با دریافت سفارش خرید را اعمال کنید؛ سفارش نباید جلوتر از موجودی ثبت شود.');
+          }
+        }
+      }
+      const nextOrders = [remoteOrder, ...currentOrders.filter((item) => item.id !== remoteOrder.id)];
+      const updatedAt = new Date().toISOString();
+      await db.workspaceMeta.put({ key: META_PURCHASE_ORDERS, value: nextOrders, updatedAt });
+      await db.workspaceMeta.put({ ...meta, value: { ...inbox, status: 'applied', conflictReason: undefined }, updatedAt });
+      await db.auditEvents.put(makeAuditEvent(`sync-${operationId}`, 'اعمال سفارش خرید از دستگاه همتا', remoteOrder.id, actorRole, 'inventory'));
+      return { status: 'applied', entityId: remoteOrder.id, keptLocal: false };
+    }
     if (inbox.entityType === 'supplier_invoice') {
       if (inbox.operation === 'delete') throw new Error('حذف فاکتور تأمین‌کننده از مسیر همگام‌سازی مجاز نیست.');
       if (!validateInboundSupplierInvoiceRecord(inbox.payload)) throw new Error('ساختار فاکتور تأمین‌کننده دریافتی معتبر نیست.');
@@ -1299,6 +1372,29 @@ export async function resolveSyncInboxOperation(
       if (analysis.requiresUserChoice && !choice) throw new Error('فاکتور تأمین‌کننده تعارض دارد؛ انتخاب نسخه محلی یا نسخه دستگاه مقابل الزامی است.');
       if (analysis.financialConflict && choice === 'accept_remote' && actorRole !== 'manager') {
         throw new Error('جایگزینی فاکتور تأمین‌کننده در تعارض مالی فقط با مجوز مدیر مالی امکان‌پذیر است.');
+      }
+      const purchaseOrdersMeta = await db.workspaceMeta.get(META_PURCHASE_ORDERS);
+      const purchaseOrders = Array.isArray(purchaseOrdersMeta?.value) ? purchaseOrdersMeta.value as PurchaseOrderDraft[] : [];
+      const purchaseOrder = purchaseOrders.find((item) => item.id === supplierInvoice.purchaseOrderId);
+      if (!purchaseOrder || (purchaseOrder.status !== 'partially_received' && purchaseOrder.status !== 'received') ||
+          purchaseOrder.supplierName?.trim().toLocaleLowerCase() !== supplierInvoice.supplierName.trim().toLocaleLowerCase()) {
+        throw new Error('ابتدا سفارش خرید و دریافت‌های FIFO متناظر را همگام‌سازی کنید؛ فاکتور بدون سفارش دریافت‌شده اعمال نمی‌شود.');
+      }
+      for (const line of supplierInvoice.lines) {
+        const orderLine = purchaseOrder.lines.find((item) => item.sku === line.sku);
+        const alreadyBilled = localInvoices
+          .filter((item) => item.purchaseOrderId === purchaseOrder.id)
+          .flatMap((item) => item.lines)
+          .filter((item) => item.sku === line.sku)
+          .reduce((sum, item) => sum + item.quantity, 0);
+        const receivedQty = orderLine?.receivedQuantity ?? 0;
+        const receivedValue = orderLine?.receivedValue ?? 0;
+        const expectedAverage = receivedQty > 0 ? receivedValue / receivedQty : 0;
+        if (!orderLine || line.quantity > receivedQty - alreadyBilled ||
+            line.receivedCostBasis !== Math.round(line.quantity * expectedAverage) ||
+            Math.abs(line.receivedAverageUnitCost - expectedAverage) > 0.000001) {
+          throw new Error(`ردیف فاکتور با مقدار و بهای دریافت‌شده سفارش خرید مطابقت ندارد: ${line.sku}`);
+        }
       }
       const payable = await db.invoices.get(`AP-${supplierInvoice.id}`);
       const liabilityJournal = await db.journals.get(`AP-INV-${supplierInvoice.id}`);
