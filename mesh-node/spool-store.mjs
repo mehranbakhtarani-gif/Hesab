@@ -233,11 +233,11 @@ export function createPersistentRateLimiter(directory, {limit = 120, windowMs = 
 /** Persist one-time pairing challenge consumption; callers must verify the signed handshake before consuming. */
 export function createPersistentPairingChallengeGuard(directory, {maxEntries = 50_000} = {}) {
   mkdirSync(directory,{recursive:true,mode:0o700});
-  return function consume(invitationId, expiresAt, now = Date.now()) {
+  const fileFor = invitationId => join(directory,createHash('sha256').update(invitationId).digest('hex')+'.json');
+  const consume = function(invitationId, expiresAt, now = Date.now()) {
     if (typeof invitationId !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(invitationId) ||
         !Number.isSafeInteger(expiresAt) || !Number.isSafeInteger(now) || expiresAt <= now) return false;
-    const name = createHash('sha256').update(invitationId).digest('hex') + '.json';
-    const target = join(directory,name);
+    const target = fileFor(invitationId);
     const entries = readdirSync(directory).filter(file => /^[a-f0-9]{64}\.json$/.test(file));
     if (entries.length >= maxEntries) {
       for (const file of entries) {
@@ -266,4 +266,15 @@ export function createPersistentPairingChallengeGuard(directory, {maxEntries = 5
       if (fd !== undefined) closeSync(fd);
     }
   };
+  consume.isConsumed = function(invitationId, expiresAt, now = Date.now()) {
+    if (typeof invitationId !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(invitationId) ||
+        !Number.isSafeInteger(expiresAt) || !Number.isSafeInteger(now)) return false;
+    const target = fileFor(invitationId);
+    if (!existsSync(target)) return false;
+    let state;
+    try { state = JSON.parse(readFileSync(target,'utf8')); }
+    catch { throw new Error('Pairing challenge replay store is corrupt'); }
+    return state.expiresAt === expiresAt && Number.isSafeInteger(state.consumedAt) && state.expiresAt > now;
+  };
+  return consume;
 }
