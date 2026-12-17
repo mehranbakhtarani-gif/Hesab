@@ -70,9 +70,17 @@ export function useStorageHealth() {
   const requestPersistence = useCallback(async () => {
     const storage = (navigator as Navigator & { storage?: StorageManagerExtended }).storage;
     if (!storage?.persist) return false;
-    const granted = await storage.persist();
-    await refresh();
-    return granted;
+    try {
+      const granted = await storage.persist();
+      await refresh();
+      return granted;
+    } catch (error) {
+      setHealth((current) => ({
+        ...current,
+        error: error instanceof Error ? error.message : 'درخواست ماندگاری داده ناموفق بود.',
+      }));
+      return false;
+    }
   }, [refresh]);
 
   return { ...health, usagePercent: storageUsagePercent(health.usage, health.quota), refresh, requestPersistence };
