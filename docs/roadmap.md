@@ -38,7 +38,8 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 ## Remaining
 
 - [ ] Complete reciprocal pairing: public challenges are registered through an operator-authenticated endpoint; the responder creates a signed credential offer locally; the receiver validates signature and independently approved fingerprint, consumes the challenge once, atomically installs credentials and refreshes its live allowlist. Still missing are reverse-direction credential installation, bilateral signed health confirmation, resumable partial-handshake handling and coordinated remote revocation. See [mesh-pairing-protocol.md](./mesh-pairing-protocol.md).
-- [ ] Add relay queue recovery and automated retry/backoff across process restarts; current one-hop forwarding is PWA-mediated and requires the PWA on the intermediary to be active.
+- [x] Persist exponential retry/backoff timestamps for sync outbox failures and unacknowledged handoffs; defer resend until due, clear the schedule after ACK, and verify state survives IndexedDB close/reopen.
+- [ ] Add autonomous relay queue recovery on the intermediary after process restarts; current one-hop forwarding is PWA-mediated and requires the PWA on the intermediary to be active.
 - [x] Add opt-in spool retention/compaction with a disabled-by-default retention window, mailbox count cap and durable deletion; add automated tests. Crash-recovery acceptance testing remains open.
 - [ ] Add background-capable native companion/service integration; a PWA timer cannot guarantee work while the OS suspends the app.
 - [ ] Validate all three pairwise links and fallback behavior on the intended Iranian mobile carriers and during international connectivity disruption.
