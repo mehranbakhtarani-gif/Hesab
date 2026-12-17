@@ -1,10 +1,23 @@
-const CACHE_NAME = 'hesab-shell-v2';
+const CACHE_NAME = 'hesab-shell-v3';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
+const shellUrl = (path) => new URL(path, self.location.origin).href;
+
+async function getAppShellFallback() {
+  const cache = await caches.open(CACHE_NAME);
+  const index = await cache.match(shellUrl('/index.html'));
+  if (index) return index;
+  const root = await cache.match(shellUrl('/'));
+  if (root) return root;
+  return new Response(
+    '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>حساب آفلاین</title><main><h1>حساب در حالت آفلاین</h1><p>پوسته برنامه در این دستگاه هنوز ذخیره نشده است. برای بارگذاری کامل، یک بار با اینترنت صفحه را باز کنید.</p></main></html>',
+    { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+  );
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL))
+      .then((cache) => cache.addAll(APP_SHELL.map(shellUrl)))
       .then(() => self.skipWaiting()),
   );
 });
@@ -26,17 +39,19 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            void caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
-          }
-          return response;
-        })
-        .catch(async () => (await caches.match('/index.html')) || (await caches.match('/'))),
-    );
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(request);
+        if (response.ok) {
+          const copy = response.clone();
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(shellUrl('/index.html'), copy);
+        }
+        return response;
+      } catch {
+        return getAppShellFallback();
+      }
+    })());
     return;
   }
 
@@ -44,14 +59,15 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;
-        return fetch(request).then((response) => {
+        return fetch(request).then(async (response) => {
           if (response.ok) {
             const copy = response.clone();
-            void caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            const cache = await caches.open(CACHE_NAME);
+            await cache.put(request, copy);
           }
           return response;
-        });
-      }),
+        }),
+      ),
     );
   }
 });
