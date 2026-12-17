@@ -34,7 +34,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { addInventoryBatchAtomically, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, finalizeJournalAtomically, initializeHesabWorkspace, postDepreciationAtomically, readAuditEvents, resetHesabWorkspace, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically } from './data/workspaceRepository';
+import { addInventoryBatchAtomically, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, finalizeJournalAtomically, initializeHesabWorkspace, postDepreciationAtomically, readAuditEvents, resetHesabWorkspace, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateFiscalSettingsAtomically } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -674,12 +674,16 @@ export default function App() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         settings={settings}
-        onSave={(next) =>
-          triggerLoad(() => {
-            setSettings(next);
-            appendAuditLog('به‌روزرسانی تنظیمات قانونی ERP', `VAT-${next.vatRate}%`, 'fiscal');
-          })
-        }
+        onSave={(next) => {
+          void updateFiscalSettingsAtomically(next, currentRole)
+            .then((committed) => {
+              setSettings(committed);
+              void readAuditEvents().then(setAuditLogs);
+            })
+            .catch((error: unknown) => {
+              setWorkspaceError(error instanceof Error ? error.message : 'ذخیره تنظیمات در حافظه پایدار ناموفق بود.');
+            });
+        }}
         onResetDemoData={handleResetDemoData}
         activeRoleLabel={activeRoleMeta.label}
       />
