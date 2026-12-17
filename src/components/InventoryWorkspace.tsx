@@ -320,6 +320,36 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             <span className="font-label text-label-sm text-on-surface">اقلام نیازمند تأمین: {toPersianDigits(reorderSuggestions.length)}</span>
             <span className="font-label text-label-sm text-on-surface-variant">مبنای محاسبه: {validReorderPoint ? toPersianDigits(reorderPoint) : '—'} واحد × ضریب پوشش</span>
           </div>
+          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <p className="font-body text-body-xs text-on-surface-variant">این مرحله فقط پیش‌نویس قابل بازبینی می‌سازد؛ سفارش برای تأمین‌کننده ارسال یا قطعی نمی‌شود.</p>
+            <button
+              type="button"
+              disabled={!validReorderPoint || reorderSuggestions.length === 0}
+              onClick={() => {
+                const id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                  ? `PO-${crypto.randomUUID()}` : `PO-${Date.now()}`;
+                try {
+                  onCreatePurchaseOrder(buildPurchaseOrderDraft(reorderSuggestions, reorderCoverage, reorderPoint, id));
+                } catch (error) {
+                  setLastDispatchSummary(error instanceof Error ? error.message : 'ایجاد پیش‌نویس سفارش ناموفق بود.');
+                }
+              }}
+              className="px-gutter-md py-2 rounded-md bg-primary text-on-primary font-label text-label-sm disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              ایجاد پیش‌نویس سفارش خرید
+            </button>
+          </div>
+          {purchaseOrders.length > 0 && (
+            <div className="rounded-md border border-outline-variant p-gutter-sm flex flex-col gap-gutter-xs">
+              <h3 className="font-label text-label-md text-on-surface">پیش‌نویس‌های سفارش خرید</h3>
+              {purchaseOrders.map((order) => (
+                <div key={order.id} className="flex flex-wrap items-center justify-between gap-gutter-sm text-body-sm">
+                  <span className="font-label text-on-surface">{order.id} · {toPersianDigits(order.lines.length)} قلم</span>
+                  <span className="text-on-surface-variant">{formatRial(Math.round(order.estimatedTotal))} ریال · پیش‌نویس</span>
+                </div>
+              ))}
+            </div>
+          )}
           {!validReorderPoint ? (
             <p role="alert" className="font-body text-body-sm text-error">نقطه سفارش باید عدد صحیح مثبت باشد.</p>
           ) : reorderSuggestions.length === 0 ? (
