@@ -1720,8 +1720,10 @@ export async function prepareSyncBatch(
   const allOutbox = await db.outbox.orderBy('createdAt').toArray();
   allOutbox.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.operationId.localeCompare(b.operationId));
   const causalOutbox = allOutbox.filter((item) => item.entityType !== 'settings');
+  const nowMs = Date.now();
   const candidates = allOutbox.filter((item) =>
     (item.status === 'pending' || item.status === 'retrying') &&
+    (!item.nextRetryAt || !Number.isFinite(Date.parse(item.nextRetryAt)) || Date.parse(item.nextRetryAt) <= nowMs) &&
     !(item.deliveredToPeers ?? []).includes(targetDeviceId)
   ).slice(0, limit);
   await db.transaction('rw', db.outbox, async () => {
@@ -1759,7 +1761,10 @@ export async function markSyncBatchSent(targetDeviceId: string, operationIds: st
         throw new Error('دستگاه مقصد در فهرست همتایان مجاز عملیات نیست.');
       }
       const sentToPeers = Array.from(new Set([...(current.sentToPeers ?? []), targetDeviceId]));
-      await db.outbox.update(operationId, { sentToPeers, updatedAt: new Date().toISOString() });
+      const now = new Date();
+      const retryCount = current.retryCount + 1;
+      const delayMs = Math.min(15_000 * (2 ** Math.min(retryCount - 1, 8)), 60 * 60 * 1000);
+      await db.outbox.update(operationId, { sentToPeers, retryCount, updatedAt: now.toISOString(), nextRetryAt: new Date(now.getTime() + delayMs).toISOString() });
       marked += 1;
     }
     return marked;
@@ -1837,10 +1842,13 @@ export async function markSyncBatchFailed(
     for (const operationId of operationIds) {
       const current = await db.outbox.get(operationId);
       if (!current || current.status === 'synced') continue;
+      const retryCount = current.retryCount + 1;
+      const delayMs = Math.min(15_000 * (2 ** Math.min(retryCount - 1, 8)), 60 * 60 * 1000);
       await db.outbox.update(operationId, {
         status: 'retrying',
-        retryCount: current.retryCount + 1,
+        retryCount,
         updatedAt: now,
+        nextRetryAt: new Date(Date.parse(now) + delayMs).toISOString(),
         lastError: safeReason,
       });
       updated += 1;
