@@ -20,6 +20,7 @@ interface SyncWorkspaceProps {
 
 const STATUS_LABELS = {
   offline: 'آفلاین',
+  ready: 'آماده اتصال',
   connecting: 'در حال اتصال',
   online: 'متصل',
   error: 'خطا',
@@ -30,7 +31,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
   const [workspaceInput, setWorkspaceInput] = useState('');
   const [peerInput, setPeerInput] = useState('');
   const [passphrase, setPassphrase] = useState('');
-  const [status, setStatus] = useState<'offline' | 'connecting' | 'online' | 'error'>('offline');
+  const [status, setStatus] = useState<'offline' | 'ready' | 'connecting' | 'online' | 'error'>('offline');
   const [statusDetail, setStatusDetail] = useState('');
   const [inbox, setInbox] = useState<Awaited<ReturnType<typeof listSyncInboxRecords>>>([]);
   const [outbox, setOutbox] = useState({ pending: 0, retrying: 0, synced: 0, conflict: 0 });
