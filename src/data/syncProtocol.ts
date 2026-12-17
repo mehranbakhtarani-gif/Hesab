@@ -3,6 +3,7 @@ import type { HesabOutboxRecord } from './db';
 export const HESAB_SYNC_FORMAT = 'hesab-sync-batch' as const;
 export const HESAB_SYNC_PROTOCOL_VERSION = 2;
 export const MAX_SYNC_VECTOR_DEVICES = 50;
+export const MAX_SYNC_BATCH_BYTES = 2 * 1024 * 1024;
 
 export interface SyncHello {
   format: 'hesab-sync-hello';
@@ -196,6 +197,15 @@ export function validateSyncBatch(value: unknown, expected?: {
   }
   if (!Array.isArray(value.operations) || value.operations.length > MAX_BATCH_OPERATIONS) {
     throw new Error('تعداد عملیات بسته همگام‌سازی خارج از محدوده مجاز است.');
+  }
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(value);
+  } catch {
+    throw new Error('محتوای بسته همگام‌سازی قابل سریال‌سازی نیست.');
+  }
+  if (new TextEncoder().encode(serialized).byteLength > MAX_SYNC_BATCH_BYTES) {
+    throw new Error('حجم بسته همگام‌سازی از سقف ۲ مگابایت بیشتر است.');
   }
   compareVersionVectors(value.vectorClock as Record<string, number>, {});
   const seen = new Set<string>();
