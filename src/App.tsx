@@ -20,6 +20,7 @@ import { OverviewWorkspace } from './components/OverviewWorkspace';
 import { PrintDocumentModal } from './components/PrintDocumentModal';
 import { ReportsWorkspace } from './components/ReportsWorkspace';
 import { SyncWorkspace } from './components/SyncWorkspace';
+import type { PurchaseOrderDraft } from './data/purchaseOrders';
 import { PWAStatusBanner } from './components/PWAStatusBanner';
 import {
   INITIAL_ACCOUNTS,
@@ -37,7 +38,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { acquireFixedAssetAtomically, addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, disposeFixedAssetAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFixedAssetAccountMappingAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, type HesabBackupExport, type FixedAssetAccountMapping, DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING } from './data/workspaceRepository';
+import { acquireFixedAssetAtomically, addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, disposeFixedAssetAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFixedAssetAccountMappingAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, createPurchaseOrderDraftAtomically, readPurchaseOrders, type HesabBackupExport, type FixedAssetAccountMapping, DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -147,6 +148,9 @@ export default function App() {
         setAssets(workspace.assets);
         setFixedAssetAccountMapping(workspace.fixedAssetAccountMapping);
         setBatches(workspace.batches);
+        void readPurchaseOrders().then(setPurchaseOrders).catch((error: unknown) => {
+          setWorkspaceError(error instanceof Error ? error.message : 'خواندن پیش‌نویس‌های سفارش خرید ناموفق بود.');
+        });
         setNotifications(workspace.notifications);
         setSettings(workspace.settings);
         setDepreciationPosted(workspace.depreciationPosted);
@@ -417,6 +421,18 @@ export default function App() {
     },
     [currentRole]
   );
+
+  const handleCreatePurchaseOrder = useCallback((draft: PurchaseOrderDraft) => {
+    void createPurchaseOrderDraftAtomically(draft, currentRole)
+      .then((created) => {
+        setPurchaseOrders((previous) => [created, ...previous.filter((order) => order.id !== created.id)]);
+        setWorkspaceMessage(`پیش‌نویس سفارش خرید ${created.id} ذخیره شد؛ هنوز تأیید یا برای تأمین‌کننده ارسال نشده است.`);
+        void readAuditEvents().then(setAuditLogs);
+      })
+      .catch((error: unknown) => {
+        setWorkspaceError(error instanceof Error ? error.message : 'ذخیره پیش‌نویس سفارش خرید ناموفق بود.');
+      });
+  }, [currentRole]);
 
   const handlePostAssetDepreciationPeriod = useCallback((period: string) => {
     void postAssetDepreciationPeriodAtomically(period, currentRole)
@@ -769,6 +785,8 @@ export default function App() {
               batches={batches}
               onDispatchFifo={handleDispatchFifo}
               onAddBatch={handleAddBatch}
+              purchaseOrders={purchaseOrders}
+              onCreatePurchaseOrder={handleCreatePurchaseOrder}
               triggerLoad={triggerLoad}
               highlightedId={highlightedId}
               initialCategory={inventoryCategory}
