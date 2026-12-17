@@ -6,17 +6,18 @@ const ID = /^[a-zA-Z0-9_-]{1,80}$/;
 
 export class MeshHttpTransport {
   private base: string;
-  constructor(base: string, private token: string, private fetcher: typeof fetch = fetch) {
+  constructor(base: string, private token: string, private fetcher: typeof fetch = fetch, private senderDeviceId?: string) {
     const url = new URL(base);
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
       throw new Error('Mesh endpoint must be a clean HTTPS URL');
     if (token.length < 32) throw new Error('Mesh token is too short');
+    if (senderDeviceId !== undefined && !ID.test(senderDeviceId)) throw new Error('Invalid sender device ID');
     this.base = url.href.replace(/\/$/, '');
   }
   private async request(path: string, body?: unknown): Promise<unknown> {
     const response = await this.fetcher(this.base + path, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json' },
+      headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json', ...(this.senderDeviceId ? { 'X-Mesh-Device': this.senderDeviceId } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: 'error', cache: 'no-store',
     });
