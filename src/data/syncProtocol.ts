@@ -280,7 +280,7 @@ export function buildSyncBatch(params: {
       payload: item.payload,
       createdAt: item.createdAt,
       originSequence,
-      previousOperationId: originSequence > 1 ? operationOrder[originSequence - 2] : undefined,
+      ...(originSequence > 1 ? { previousOperationId: operationOrder[originSequence - 2] } : {}),
     };
   });
   return validateSyncBatch({
