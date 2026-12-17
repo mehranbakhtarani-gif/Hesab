@@ -7,6 +7,9 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   let buildAssetsForServiceWorker: string[] = [];
   return {
+    // Relative asset URLs keep the PWA functional both at the domain root and
+    // under project paths such as https://owner.github.io/Hesab/.
+    base: './',
     plugins: [
       react(),
       tailwindcss(),
@@ -35,7 +38,7 @@ export default defineConfig(() => {
           buildAssetsForServiceWorker = Object.values(bundle)
             .filter((item) => item.type === 'chunk' ||
               (item.type === 'asset' && item.fileName.endsWith('.css')))
-            .map((item) => '/' + item.fileName);
+            .map((item) => item.fileName);
         },
         closeBundle(): void {
           const serviceWorkerPath = path.resolve(__dirname, 'dist/sw.js');
