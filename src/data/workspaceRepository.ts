@@ -652,6 +652,57 @@ export async function disposeFixedAssetAtomically(
   });
 }
 
+export type FixedAssetDepreciationTermsInput = {
+  assetId: string;
+  acquisitionDate: string;
+  usefulLifeMonths: number;
+  salvageValue: number;
+};
+
+/** Adds or updates depreciation metadata without re-acquiring or re-posting the asset. */
+export async function updateAssetDepreciationTermsAtomically(
+  input: FixedAssetDepreciationTermsInput,
+  actorRole: UserRoleId,
+): Promise<FixedAsset> {
+  const acquisitionPeriod = normalizeJalaliPeriod(input.acquisitionDate);
+  if (!Number.isInteger(input.usefulLifeMonths) || input.usefulLifeMonths < 1 || input.usefulLifeMonths > 1200) {
+    throw new Error('عمر مفید باید بین ۱ تا ۱۲۰۰ ماه باشد.');
+  }
+  if (!Number.isSafeInteger(input.salvageValue) || input.salvageValue < 0) {
+    throw new Error('ارزش اسقاط باید عدد صحیح و نامنفی باشد.');
+  }
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.assets, db.auditEvents, db.outbox], async () => {
+    const current = await db.assets.get(input.assetId);
+    if (!current) throw new Error('دارایی موردنظر پیدا نشد.');
+    if (current.disposedAt || current.statusLabel === 'واگذار شده') {
+      throw new Error('برای دارایی واگذارشده نمی‌توان برنامه استهلاک تعریف کرد.');
+    }
+    if (input.salvageValue >= current.cost) {
+      throw new Error('ارزش اسقاط باید کمتر از بهای تمام‌شده باشد.');
+    }
+    const accumulated = current.accumulatedDepreciation ?? Math.max(0, current.cost - current.nbv);
+    if (accumulated > current.cost - input.salvageValue || current.nbv < input.salvageValue) {
+      throw new Error('ارزش اسقاط جدید از ارزش دفتری فعلی بیشتر است یا با استهلاک انباشته سازگار نیست.');
+    }
+    const updated: FixedAsset = {
+      ...current,
+      acquisitionDate: input.acquisitionDate.trim(),
+      usefulLifeMonths: input.usefulLifeMonths,
+      salvageValue: input.salvageValue,
+      accumulatedDepreciation: accumulated,
+    };
+    await db.assets.put(updated);
+    await persistAuditAndOutbox(
+      db, operationId, 'asset', current.id, 'update',
+      { before: current, after: updated, acquisitionPeriod },
+      `به‌روزرسانی برنامه استهلاک دارایی ${current.name}`, 'asset', actorRole,
+    );
+    return updated;
+  });
+}
+
 type AssetDepreciationPeriod = {
   period: string;
   journalId: string;
