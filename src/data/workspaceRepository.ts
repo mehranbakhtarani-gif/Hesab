@@ -587,7 +587,88 @@ export async function resolveSyncInboxOperation(
       throw new Error('نقش کاربری مجوز مدیریت عملیات انبار را ندارد.');
     }
     if (inbox.entityType === 'inventory' && inbox.operation === 'post') {
-      throw new Error('حواله FIFO دریافتی تا زمان پیاده‌سازی اعمال رویدادمحور و بازاجرای کنترل‌شده قابل اعمال نیست؛ موجودی محلی بدون تغییر باقی می‌ماند.');
+      const payload = inbox.payload as {
+        request?: { sku?: unknown; qty?: unknown };
+        result?: { journal?: JournalEntry; totalCost?: unknown };
+        consumedLayers?: Array<{ id?: unknown; qtyConsumed?: unknown; unitCost?: unknown; qtyBefore?: unknown; qtyRemaining?: unknown }>;
+      };
+      const sku = payload?.request?.sku;
+      const qty = payload?.request?.qty;
+      const totalCost = payload?.result?.totalCost;
+      const journal = payload?.result?.journal;
+      const consumedLayers = payload?.consumedLayers;
+      if (typeof sku !== 'string' || !sku.trim() || sku !== inbox.entityId ||
+          typeof qty !== 'number' || !Number.isFinite(qty) || qty <= 0 ||
+          typeof totalCost !== 'number' || !Number.isFinite(totalCost) || totalCost < 0 ||
+          !Array.isArray(consumedLayers) || consumedLayers.length === 0 || !journal) {
+        throw new Error('رویداد حواله FIFO دریافتی ناقص یا نامعتبر است؛ موجودی محلی تغییر نکرد.');
+      }
+      if (journal.id !== `JV-FIFO-${operationId}` || journal.status !== 'posted' ||
+          Math.abs(journal.debit - totalCost) > 0.000001 ||
+          Math.abs(journal.credit - totalCost) > 0.000001 ||
+          !journal.description.includes(sku) ||
+          !journal.lines.some((line) => line.accountCode === '۷۰۱۰۱' && line.side === 'BD') ||
+          !journal.lines.some((line) => line.accountCode === '۱۰۸۰۱' && line.side === 'BS')) {
+        throw new Error('سند حسابداری حواله FIFO با شناسه یا مبلغ رویداد مطابقت ندارد.');
+      }
+      assertBalancedJournal(journal);
+      if (await db.journals.get(journal.id)) {
+        throw new Error('سند حواله FIFO با این شناسه از قبل وجود دارد؛ برای جلوگیری از ثبت تکراری عملیات متوقف شد.');
+      }
+      const layers = (await db.inventoryBatches.where('sku').equals(sku).toArray())
+        .filter((batch) => batch.status !== 'in_customs' && batch.qtyRemaining > 0)
+        .sort((a, b) => normalizeDateKey(a.receivedDate).localeCompare(normalizeDateKey(b.receivedDate)) || a.id.localeCompare(b.id));
+      let remaining = qty;
+      let recomputedCost = 0;
+      const changed: FifoBatch[] = [];
+      const expected: Array<{ id: string; qtyConsumed: number; unitCost: number; qtyBefore: number; qtyRemaining: number }> = [];
+      for (const layer of layers) {
+        if (remaining <= 1e-9) break;
+        const taken = Math.min(layer.qtyRemaining, remaining);
+        const nextQty = Math.max(0, layer.qtyRemaining - taken);
+        remaining -= taken;
+        recomputedCost += taken * layer.unitCost;
+        changed.push({
+          ...layer,
+          qtyRemaining: nextQty,
+          status: nextQty === 0 ? 'reorder' : nextQty < 100 ? 'reorder' : 'available',
+        });
+        expected.push({
+          id: layer.id, qtyConsumed: taken, unitCost: layer.unitCost,
+          qtyBefore: layer.qtyRemaining, qtyRemaining: nextQty,
+        });
+      }
+      if (remaining > 1e-7 || Math.abs(recomputedCost - totalCost) > 0.000001 ||
+          expected.length !== consumedLayers.length) {
+        throw new Error('موجودی یا بهای تمام‌شده FIFO دستگاه‌ها متفاوت است؛ حواله اعمال نشد.');
+      }
+      for (let index = 0; index < expected.length; index += 1) {
+        const actual = consumedLayers[index];
+        const calculated = expected[index];
+        if (!actual || actual.id !== calculated.id ||
+            actual.qtyConsumed !== calculated.qtyConsumed ||
+            actual.unitCost !== calculated.unitCost ||
+            actual.qtyBefore !== calculated.qtyBefore ||
+            actual.qtyRemaining !== calculated.qtyRemaining) {
+          throw new Error('لایه‌های مصرف FIFO با موجودی محلی تطبیق ندارند؛ حواله اعمال نشد.');
+        }
+      }
+      await db.inventoryBatches.bulkPut(changed);
+      await db.journals.add(journal);
+      const updatedAt = new Date().toISOString();
+      await db.workspaceMeta.put({
+        ...meta,
+        value: { ...inbox, status: 'applied', conflictReason: undefined },
+        updatedAt,
+      });
+      await db.auditEvents.put(makeAuditEvent(
+        `sync-${operationId}`,
+        'بازاجرای کنترل‌شده حواله FIFO دریافتی',
+        sku,
+        actorRole,
+        'inventory',
+      ));
+      return { status: 'applied', entityId: sku, keptLocal: false };
     }
     if (inbox.entityType === 'journal' && !role.canApproveJournals) {
       throw new Error('نقش کاربری مجوز اعمال تغییرات اسناد حسابداری را ندارد.');
@@ -1346,7 +1427,20 @@ export async function dispatchFifoAtomically(
       await db.journals.add(journal);
       await persistAuditAndOutbox(
         db, operationId, 'inventory', sku, 'post',
-        { request: { sku, qty }, result: { journal, totalCost }, consumedLayers: changed.map((batch) => ({ id: batch.id, qtyRemaining: batch.qtyRemaining })) },
+        {
+          request: { sku, qty },
+          result: { journal, totalCost },
+          consumedLayers: changed.map((batch) => {
+            const before = fifoLayers.find((layer) => layer.id === batch.id);
+            return {
+              id: batch.id,
+              qtyConsumed: (before?.qtyRemaining ?? 0) - batch.qtyRemaining,
+              unitCost: batch.unitCost,
+              qtyBefore: before?.qtyRemaining ?? 0,
+              qtyRemaining: batch.qtyRemaining,
+            };
+          }),
+        },
         `حواله خروج FIFO (${qty} واحد)`, 'inventory', actorRole,
       );
       return { batches: await db.inventoryBatches.toArray(), journal, totalCost };
