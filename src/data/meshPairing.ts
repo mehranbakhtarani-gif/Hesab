@@ -1,5 +1,6 @@
 const DEVICE_ID = /^[a-zA-Z0-9_-]{1,80}$/;
-const MAX_INVITATION_MS = 15 * 60 * 1000;\nimport type { MeshSigningIdentity } from './meshDeviceIdentity';
+const MAX_INVITATION_MS = 15 * 60 * 1000;;
+import type { MeshSigningIdentity } from './meshDeviceIdentity';
 
 export type MeshPairingInvitation = {
   version: 1;
