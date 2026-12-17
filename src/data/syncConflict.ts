@@ -58,6 +58,10 @@ function hasConsumedInventory(value: unknown): boolean {
     typeof value.qtyReceived === 'number' && value.qtyRemaining < value.qtyReceived;
 }
 
+function hasRemainingInventory(value: unknown): boolean {
+  return isRecord(value) && typeof value.qtyRemaining === 'number' && value.qtyRemaining > 0;
+}
+
 export function analyzeSyncConflict(input: SyncConflictInput): SyncConflictAnalysis {
   const localDeleted = Boolean(input.localTombstone);
   const remoteDeleted = Boolean(input.remoteTombstone);
@@ -108,6 +112,14 @@ export function resolveSyncConflict(
   if (input.entityType === 'check' && analysis.requiresUserChoice &&
       (hasSettledCheck(input.localRecord) || hasSettledCheck(input.remoteRecord))) {
     return { ok: false, reason: 'چک تعیین‌تکلیف‌شده در همگام‌سازی قابل جایگزینی نیست.', record: null, tombstone: null };
+  }
+  if (input.entityType === 'asset' && analysis.requiresUserChoice &&
+      (input.localRecord !== null && input.localRecord !== undefined || input.remoteTombstone)) {
+    return { ok: false, reason: 'دارایی ثابت از مسیر همگام‌سازی حذف نمی‌شود؛ واگذاری و سند خروج باید ثبت شود.', record: null, tombstone: null };
+  }
+  if (input.entityType === 'inventory' && analysis.requiresUserChoice && input.remoteTombstone &&
+      hasRemainingInventory(input.localRecord)) {
+    return { ok: false, reason: 'لایه انبار دارای موجودی باقی‌مانده قابل حذف از مسیر همگام‌سازی نیست.', record: null, tombstone: null };
   }
   if (input.entityType === 'inventory' && analysis.requiresUserChoice &&
       (hasConsumedInventory(input.localRecord) || hasConsumedInventory(input.remoteRecord))) {
