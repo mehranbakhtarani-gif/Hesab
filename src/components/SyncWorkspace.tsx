@@ -53,6 +53,8 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
   const [peerTwoToken, setPeerTwoToken] = useState('');
   const [meshActive, setMeshActive] = useState(false);
   const [meshPublicKey, setMeshPublicKey] = useState('');
+  const [relayTargetId, setRelayTargetId] = useState('');
+  const [relayViaId, setRelayViaId] = useState('');
 
   const refresh = useCallback(async () => {
     const [nextInbox, nextOutbox, nextIdentity] = await Promise.all([
@@ -167,12 +169,14 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
     try {
       const signingIdentity = await getOrCreateMeshSigningIdentity(identity.deviceId);
       setMeshPublicKey(signingIdentity.publicKeySpki);
+      if (Boolean(relayTargetId.trim()) !== Boolean(relayViaId.trim())) throw new Error('برای مسیر واسط، هم شناسه مقصد و هم شناسه دستگاه واسط را وارد کنید.');
+      const relayRoutes = relayTargetId.trim() ? { [relayTargetId.trim()]: relayViaId.trim() } : {};
       const transport = new MeshPeerTransport(identity.deviceId,
         { baseUrl: localMeshUrl.trim(), token: localMeshToken },
         {
           [peerOneId.trim()]: { baseUrl: peerOneUrl.trim(), token: peerOneToken },
           [peerTwoId.trim()]: { baseUrl: peerTwoUrl.trim(), token: peerTwoToken },
-        }, fetch, signingIdentity.signRequest);
+        }, fetch, signingIdentity.signRequest, relayRoutes);
       meshBridgeRef.current = new MeshSyncBridge(transport, passphrase, identity.deviceId);
       setMeshActive(true);
       setPassphrase('');
@@ -322,6 +326,12 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
             <input aria-label="آدرس سرور دستگاه سوم" value={peerTwoUrl} onChange={e=>setPeerTwoUrl(e.target.value)} placeholder="https://node-c.example:8443" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
             <input aria-label="توکن سرور دستگاه سوم" type="password" value={peerTwoToken} onChange={e=>setPeerTwoToken(e.target.value)} placeholder="توکن مجاز این دستگاه در سرور C" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
           </div>
+        </div>
+        <div className="grid gap-3 rounded-xl border border-dashed border-outline-variant p-3 md:grid-cols-2">
+          <div className="md:col-span-2 text-sm font-semibold">مسیر واسط اختیاری (برای عبور از یک دستگاه)</div>
+          <input aria-label="شناسه مقصد از مسیر واسط" value={relayTargetId} onChange={e=>setRelayTargetId(e.target.value)} placeholder="شناسه مقصد نهایی؛ مثلاً C" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
+          <input aria-label="شناسه دستگاه واسط" value={relayViaId} onChange={e=>setRelayViaId(e.target.value)} placeholder="شناسه دستگاه واسط؛ مثلاً B" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
+          <p className="md:col-span-2 text-xs leading-5 text-on-surface-variant">مثال: روی A مقصد C و واسط B را تعیین کنید؛ روی C برای پاسخ ACK مقصد A و واسط B را تعیین کنید. روی B مسیر واسط تعریف نکنید؛ B باید endpoint مستقیم A و C را داشته باشد.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={()=>void handleStartMesh()} disabled={busy || meshActive} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-on-primary disabled:opacity-50">راه‌اندازی مش مستقیم</button>
