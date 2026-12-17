@@ -34,7 +34,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { createJournalAtomically, finalizeJournalAtomically, initializeHesabWorkspace, readAuditEvents, resetHesabWorkspace } from './data/workspaceRepository';
+import { addInventoryBatchAtomically, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, finalizeJournalAtomically, initializeHesabWorkspace, readAuditEvents, resetHesabWorkspace, settleInvoiceAtomically, settleInvoicesAtomically } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -311,59 +311,53 @@ export default function App() {
 
   const handleSettleInvoice = useCallback(
     (id: string) => {
-      const target = invoices.find((inv) => inv.id === id);
       triggerLoad(() => {
-        setInvoices((prev) =>
-          prev.map((inv) =>
-            inv.id === id
-              ? { ...inv, status: 'settled', statusLabel: 'تسویه شده' }
-              : inv
-          )
-        );
-        appendAuditLog(
-          `تسویه / وصول فاکتور ${target?.counterparty ?? ''}`,
-          target?.docNumber ?? id,
-          'invoice'
-        );
+        void settleInvoiceAtomically(id, currentRole)
+          .then((updated) => {
+            setInvoices((prev) => prev.map((invoice) => invoice.id === id ? updated : invoice));
+            void readAuditEvents().then(setAuditLogs);
+          })
+          .catch((error: unknown) => {
+            setWorkspaceError(error instanceof Error ? error.message : 'تسویه فاکتور در حافظه پایدار ناموفق بود.');
+          });
       });
     },
-    [appendAuditLog, invoices, triggerLoad]
+    [currentRole, triggerLoad]
   );
 
   const handleBatchReconcile = useCallback(
     (invoiceIds: string[]) => {
       if (invoiceIds.length === 0) return;
-      const idSet = new Set(invoiceIds);
       triggerLoad(() => {
-        setInvoices((prev) =>
-          prev.map((inv) =>
-            idSet.has(inv.id)
-              ? { ...inv, status: 'settled', statusLabel: 'تسویه بانکی (CSV)' }
-              : inv
-          )
-        );
-        appendAuditLog(
-          `تطبیق خودکار بانکی و تسویه ${toPersianDigits(invoiceIds.length)} فاکتور`,
-          `CSV-${toPersianDigits(invoiceIds.length)}`,
-          'invoice'
-        );
+        void settleInvoicesAtomically(invoiceIds, currentRole)
+          .then((updated) => {
+            const byId = new Map(updated.map((invoice) => [invoice.id, invoice]));
+            setInvoices((prev) => prev.map((invoice) => byId.get(invoice.id) ?? invoice));
+            void readAuditEvents().then(setAuditLogs);
+          })
+          .catch((error: unknown) => {
+            setWorkspaceError(error instanceof Error ? error.message : 'تطبیق بانکی در حافظه پایدار ناموفق بود.');
+          });
       });
     },
-    [appendAuditLog, triggerLoad]
+    [currentRole, triggerLoad]
   );
 
   const handleAddInvoice = useCallback(
     (inv: Omit<InvoiceItem, 'id'>) => {
-      const created: InvoiceItem = {
-        ...inv,
-        id: `inv-${Date.now()}`,
-      };
+      const created: InvoiceItem = { ...inv, id: `inv-${Date.now()}` };
       triggerLoad(() => {
-        setInvoices((prev) => [created, ...prev]);
-        appendAuditLog(`صدور فاکتور جدید (${created.counterparty})`, created.docNumber, 'invoice');
+        void createInvoiceAtomically(created, currentRole)
+          .then((committed) => {
+            setInvoices((prev) => [committed, ...prev.filter((item) => item.id !== committed.id)]);
+            void readAuditEvents().then(setAuditLogs);
+          })
+          .catch((error: unknown) => {
+            setWorkspaceError(error instanceof Error ? error.message : 'ثبت فاکتور در حافظه پایدار ناموفق بود.');
+          });
       });
     },
-    [appendAuditLog, triggerLoad]
+    [currentRole, triggerLoad]
   );
 
   const handleToggleCheck = useCallback(
@@ -385,66 +379,34 @@ export default function App() {
 
   const handleDispatchFifo = useCallback(
     (sku: string, qty: number) => {
-      let remaining = qty;
-      let totalCost = 0;
-
-      setBatches((prev) =>
-        prev.map((batch) => {
-          if (batch.sku !== sku || batch.qtyRemaining <= 0 || remaining <= 0) {
-            return batch;
-          }
-          const take = Math.min(batch.qtyRemaining, remaining);
-          remaining -= take;
-          totalCost += take * batch.unitCost;
-          const nextQty = batch.qtyRemaining - take;
-          return {
-            ...batch,
-            qtyRemaining: nextQty,
-            status: nextQty > 0 && nextQty < 100 ? 'reorder' : batch.status,
-          };
-        })
-      );
-
-      if (totalCost > 0) {
-        const mLabel = formatMillionsLtr(totalCost);
-        const cogsJournal: JournalEntry = {
-          id: `JV-1404-FIFO-${String(Math.floor(100 + Math.random() * 899))}`,
-          date: '۱۴۰۴/۰۹/۲۹',
-          description: `بهای تمام‌شده حواله خروج FIFO (${sku})`,
-          debit: totalCost,
-          credit: totalCost,
-          status: 'posted',
-          costCenter: 'central_warehouse',
-          lines: [
-            {
-              accountCode: '۷۰۱۰۱',
-              accountTitle: 'بهای تمام‌شده کالای فروش‌رفته',
-              amount: `+${mLabel}`,
-              side: 'BD',
-              costCenter: 'central_warehouse',
-            },
-            {
-              accountCode: '۱۰۸۰۱',
-              accountTitle: 'موجودی مواد و کالا (FIFO)',
-              amount: `-${mLabel}`,
-              side: 'BS',
-              costCenter: 'central_warehouse',
-            },
-          ],
-        };
-        setJournals((prev) => [cogsJournal, ...prev]);
-        appendAuditLog(`حواله خروج FIFO (${toPersianDigits(qty)} واحد)`, sku, 'inventory');
-      }
+      triggerLoad(() => {
+        void dispatchFifoAtomically(sku, qty, currentRole)
+          .then((result) => {
+            setBatches(result.batches);
+            setJournals((prev) => [result.journal, ...prev.filter((entry) => entry.id !== result.journal.id)]);
+            void readAuditEvents().then(setAuditLogs);
+          })
+          .catch((error: unknown) => {
+            setWorkspaceError(error instanceof Error ? error.message : 'حواله FIFO در حافظه پایدار ناموفق بود.');
+          });
+      });
     },
-    [appendAuditLog]
+    [currentRole, triggerLoad]
   );
 
   const handleAddBatch = useCallback(
     (batch: Omit<FifoBatch, 'id'>) => {
-      setBatches((prev) => [{ ...batch, id: `fifo-${Date.now()}` }, ...prev]);
-      appendAuditLog(`رسید ورود لایه انبار (${batch.name})`, batch.sku, 'inventory');
+      const created: FifoBatch = { ...batch, id: `fifo-${Date.now()}` };
+      void addInventoryBatchAtomically(created, currentRole)
+        .then((committed) => {
+          setBatches((prev) => [committed, ...prev.filter((item) => item.id !== committed.id)]);
+          void readAuditEvents().then(setAuditLogs);
+        })
+        .catch((error: unknown) => {
+          setWorkspaceError(error instanceof Error ? error.message : 'ثبت رسید انبار در حافظه پایدار ناموفق بود.');
+        });
     },
-    [appendAuditLog]
+    [currentRole]
   );
 
   const handlePostDepreciation = useCallback(() => {
