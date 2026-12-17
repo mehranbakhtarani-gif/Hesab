@@ -1464,7 +1464,7 @@ export async function createHesabBackup(
   const db = await openHesabDatabase();
   const payload = await db.transaction(
     'r',
-    [db.workspaceMeta, db.journals, db.invoices, db.checks, db.inventoryBatches, db.assets, db.notifications, db.auditEvents, db.outbox],
+    [db.workspaceMeta, db.journals, db.invoices, db.checks, db.inventoryBatches, db.assets, db.notifications, db.auditEvents, db.outbox, db.syncTombstones],
     async (): Promise<HesabBackupPayload> => {
       const [
         workspaceMeta, journals, invoices, checks, inventoryBatches,
