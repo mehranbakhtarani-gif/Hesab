@@ -16,8 +16,8 @@ function harness(format: string) {
   const envelope = { format, sourceDeviceId: 'device-B', targetDeviceId: 'device-A' };
   const bridge = new MeshSyncBridge({
     inbox: async () => [{ id: 'm1', to: 'device-A', ciphertext: JSON.stringify(envelope) }],
-    removeAfterApply: async (_to, id) => { removed.push(id); },
-    enqueue: async (to, _id, value) => { enqueued.push({to, envelope:value}); },
+    removeAfterApply: async (_to: string, id: string) => { removed.push(id); },
+    enqueue: async (to: string, _id: string, value: unknown) => { enqueued.push({to, envelope:value}); },
   } as never, 'a sufficiently long passphrase', 'device-A', {
     identity: async () => identity,
     decryptBatch: async () => batch as never,
