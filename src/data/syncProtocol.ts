@@ -30,6 +30,7 @@ export interface SyncBatch {
   sourceDeviceId: string;
   targetDeviceId: string;
   createdAt: string;
+  vectorClock: Record<string, number>;
   operations: SyncOperationPacket[];
 }
 
@@ -179,7 +180,7 @@ export function validateSyncBatch(value: unknown, expected?: {
   }
   if (!validId(value.workspaceId) || !validId(value.sourceDeviceId) ||
       !validId(value.targetDeviceId) || typeof value.createdAt !== 'string' ||
-      !Number.isFinite(Date.parse(value.createdAt))) {
+      !Number.isFinite(Date.parse(value.createdAt)) || !isObject(value.vectorClock)) {
     throw new Error('سربرگ بسته همگام‌سازی ناقص یا نامعتبر است.');
   }
   if (expected?.workspaceId && value.workspaceId !== expected.workspaceId) {
@@ -191,6 +192,7 @@ export function validateSyncBatch(value: unknown, expected?: {
   if (!Array.isArray(value.operations) || value.operations.length > MAX_BATCH_OPERATIONS) {
     throw new Error('تعداد عملیات بسته همگام‌سازی خارج از محدوده مجاز است.');
   }
+  compareVersionVectors(value.vectorClock as Record<string, number>, {});
   const seen = new Set<string>();
   for (const raw of value.operations) {
     if (!isObject(raw) || !validId(raw.operationId) || !validId(raw.originDeviceId) ||
@@ -213,6 +215,7 @@ export function buildSyncBatch(params: {
   sourceDeviceId: string;
   targetDeviceId: string;
   outbox: HesabOutboxRecord[];
+  vectorClock?: Record<string, number>;
   createdAt?: string;
 }): SyncBatch {
   if (!validId(params.workspaceId) || !validId(params.sourceDeviceId) || !validId(params.targetDeviceId)) {
@@ -237,6 +240,7 @@ export function buildSyncBatch(params: {
     sourceDeviceId: params.sourceDeviceId,
     targetDeviceId: params.targetDeviceId,
     createdAt: params.createdAt ?? new Date().toISOString(),
+    vectorClock: { ...(params.vectorClock ?? {}) },
     operations,
   });
 }
