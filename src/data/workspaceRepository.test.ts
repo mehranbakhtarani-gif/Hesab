@@ -997,3 +997,50 @@ test('sync receipt envelope is validated before an outbox operation is marked sy
     await Dexie.delete('hesab_local_first');
   }
 });
+
+
+test('inbound FIFO dispatch events fail closed until specialized replay is available', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const [localLayer] = await db.inventoryBatches.toArray();
+    assert.ok(localLayer);
+    const originalQty = localLayer.qtyRemaining;
+    const batch = buildSyncBatch({
+      workspaceId: identity.workspaceId,
+      sourceDeviceId: 'fifo-dispatch-peer',
+      targetDeviceId: identity.deviceId,
+      outbox: [{
+        operationId: 'remote-fifo-dispatch-event',
+        entityType: 'inventory',
+        entityId: localLayer.sku,
+        operation: 'post',
+        payload: {
+          request: { sku: localLayer.sku, qty: 1 },
+          result: { journal: { id: 'REMOTE-FIFO-JOURNAL' }, totalCost: localLayer.unitCost },
+          consumedLayers: [{ id: localLayer.id, qtyRemaining: originalQty - 1 }],
+        },
+        status: 'pending',
+        createdAt: '2026-12-17T00:00:00.000Z',
+        updatedAt: '2026-12-17T00:00:00.000Z',
+        retryCount: 0,
+      }],
+    });
+    await receiveSyncBatch(batch);
+    await assert.rejects(
+      resolveSyncInboxOperation('remote-fifo-dispatch-event', 'warehouse'),
+      /اعمال رویدادمحور و بازاجرای کنترل‌شده/,
+    );
+    assert.equal((await db.inventoryBatches.get(localLayer.id))?.qtyRemaining, originalQty);
+    assert.equal(
+      (await listSyncInboxRecords()).find((item) => item.operationId === 'remote-fifo-dispatch-event')?.status,
+      'ready',
+    );
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
