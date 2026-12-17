@@ -17,6 +17,11 @@ export interface UserRoleMeta {
   canCloseFiscalYear: boolean;
   canManageInventory: boolean;
   canReconcileBank: boolean;
+  canManageInvoices: boolean;
+  canManageAssets: boolean;
+  canManageChecks: boolean;
+  canManageFiscalSettings: boolean;
+  canManageBackups: boolean;
 }
 
 export type CostCenter = 'central_warehouse' | 'fleet' | 'customs' | 'hq';
