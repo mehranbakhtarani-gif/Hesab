@@ -32,7 +32,6 @@ export const ChequeCashflowCalendar: React.FC<Props> = ({ checks, onToggleCheck 
   const [year, setYear] = useState(today.year);
   const [month, setMonth] = useState(today.month);
   const [selectedDay, setSelectedDay] = useState<number | null>(today.day);
-  const [showSettled, setShowSettled] = useState(false);
   const monthLength = getCheckMonthLength(year, month);
   const offset = getCheckMonthWeekdayOffset(year, month);
   const grouped = useMemo(() => aggregateCheckCashflow(checks, year, month), [checks, year, month]);
@@ -40,7 +39,7 @@ export const ChequeCashflowCalendar: React.FC<Props> = ({ checks, onToggleCheck 
   const receivable = monthRows.reduce((sum, item) => sum + item.receivable, 0);
   const payable = monthRows.reduce((sum, item) => sum + item.payable, 0);
   const selected = selectedDay ? grouped[selectedDay] : undefined;
-  const visibleChecks = (selected?.checks ?? []).filter(check => showSettled || !check.settled);
+  const visibleChecks = selected?.checks ?? [];
 
   const moveMonth = (delta: number) => {
     const next = new Date(year, month - 1 + delta, 1);
@@ -99,13 +98,9 @@ export const ChequeCashflowCalendar: React.FC<Props> = ({ checks, onToggleCheck 
         })}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant pt-gutter-sm">
-        <label className="inline-flex items-center gap-2 font-label text-label-sm text-on-surface">
-          <input type="checkbox" checked={showSettled} onChange={event => setShowSettled(event.target.checked)} />
-          نمایش چک‌های تسویه‌شده در جزئیات
-        </label>
-        <span className="font-label text-label-sm text-on-surface-variant">مقادیر از مبلغ ثبت‌شده در فهرست چک‌ها استخراج می‌شوند.</span>
-      </div>
+      <p className="border-t border-outline-variant pt-gutter-sm font-label text-label-sm text-on-surface-variant">
+        چک‌های تسویه‌شده از جمع جریان نقدی کنار گذاشته می‌شوند.
+      </p>
 
       {selectedDay !== null && (
         <div className="flex flex-col gap-gutter-xs rounded-md border border-outline-variant bg-surface-container-low p-gutter-sm">
