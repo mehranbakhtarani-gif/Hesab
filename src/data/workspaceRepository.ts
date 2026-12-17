@@ -159,12 +159,13 @@ export function reconcileFixedAssetLedger(
       const amount = parseJournalLineAmount(String(line.amount));
       if (amount === null) continue;
       const signed = line.side === 'BD' ? amount : -amount;
-      ledgerNetByCode.set(line.accountCode, (ledgerNetByCode.get(line.accountCode) ?? 0) + signed);
+      const normalizedCode = normalizeAccountingDigits(line.accountCode.trim());
+      ledgerNetByCode.set(normalizedCode, (ledgerNetByCode.get(normalizedCode) ?? 0) + signed);
     }
   }
   return accountSpecs.map((spec) => {
     const account = mapping[spec.key];
-    const net = ledgerNetByCode.get(account.code) ?? 0;
+    const net = ledgerNetByCode.get(normalizeAccountingDigits(account.code.trim())) ?? 0;
     const ledgerBalance = spec.normalSide === 'debit' ? net : -net;
     return {
       key: spec.key,
