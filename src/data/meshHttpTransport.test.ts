@@ -29,3 +29,17 @@ test('HTTP errors propagate without acknowledging', async () => {
   const transport = new MeshHttpTransport('https://example.test', 'x'.repeat(32), fetcher);
   await assert.rejects(transport.inbox('device_A'), /503/);
 });
+
+
+test('health check verifies the authenticated endpoint response', async () => {
+  let requested = '';
+  const transport = new MeshHttpTransport('https://node.example', 'x'.repeat(32), (async (input) => {
+    requested = String(input);
+    return new Response(JSON.stringify({ok:true}), {status:200});
+  }) as typeof fetch);
+  await transport.health();
+  assert.equal(requested, 'https://node.example/health');
+  const unavailable = new MeshHttpTransport('https://node.example', 'x'.repeat(32), (async () =>
+    new Response(JSON.stringify({error:'offline'}), {status:503})) as typeof fetch);
+  await assert.rejects(unavailable.health(), /503/);
+});
