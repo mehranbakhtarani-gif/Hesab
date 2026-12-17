@@ -40,6 +40,7 @@ export function buildInventoryReorderSuggestions(
     const availableQty = availableLayers.reduce((sum, layer) => sum + layer.qtyRemaining, 0);
     const inventoryValue = availableLayers.reduce((sum, layer) => sum + layer.qtyRemaining * layer.unitCost, 0);
     const recommendedQty = Math.max(0, targetQty - availableQty);
+    const urgency: InventoryReorderSuggestion['urgency'] = availableQty <= 0 ? 'out_of_stock' : 'reorder';
     return {
       sku,
       name: layers[0]?.name ?? sku,
@@ -49,7 +50,7 @@ export function buildInventoryReorderSuggestions(
       weightedUnitCost: availableQty > 0 ? inventoryValue / availableQty : 0,
       estimatedCost: recommendedQty * (availableQty > 0 ? inventoryValue / availableQty : 0),
       layerCount: layers.length,
-      urgency: availableQty <= 0 ? 'out_of_stock' : 'reorder',
+      urgency,
     };
   })
     .filter((row) => row.recommendedQty > 0)
