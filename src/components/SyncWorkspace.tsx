@@ -240,7 +240,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
             {inbox.map((item) => (
               <div key={item.operationId} className="rounded-xl border border-outline-variant p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-sm font-semibold text-on-surface">{item.entityType} · {item.entityId}</div>
+                  <div className="text-sm font-semibold text-on-surface">{item.entityType === 'supplier_payment' ? 'پرداخت تأمین‌کننده' : item.entityType} · {item.entityId}</div>
                   <span className={`rounded-full px-2 py-1 text-xs ${item.status === 'conflict' ? 'bg-amber-100 text-amber-800' : 'bg-surface-container text-on-surface-variant'}`}>
                     {item.status === 'conflict' ? 'نیازمند تصمیم' : 'آماده اعمال'}
                   </span>
