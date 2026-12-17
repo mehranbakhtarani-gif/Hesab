@@ -38,7 +38,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { acquireFixedAssetAtomically, addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, disposeFixedAssetAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFixedAssetAccountMappingAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, createPurchaseOrderDraftAtomically, approvePurchaseOrderAtomically, readPurchaseOrders, type HesabBackupExport, type FixedAssetAccountMapping, DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING } from './data/workspaceRepository';
+import { acquireFixedAssetAtomically, addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, disposeFixedAssetAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFixedAssetAccountMappingAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, createPurchaseOrderDraftAtomically, approvePurchaseOrderAtomically, markPurchaseOrderOrderedAtomically, readPurchaseOrders, type HesabBackupExport, type FixedAssetAccountMapping, DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -447,6 +447,29 @@ export default function App() {
       });
   }, [currentRole]);
 
+  const handleMarkPurchaseOrderOrdered = useCallback((input: {
+    purchaseOrderId: string;
+    supplierName: string;
+    supplierOrderReference: string;
+    expectedDeliveryDate?: string;
+  }) => {
+    void markPurchaseOrderOrderedAtomically(
+      input.purchaseOrderId,
+      input.supplierName,
+      input.supplierOrderReference,
+      currentRole,
+      input.expectedDeliveryDate,
+    )
+      .then((ordered) => {
+        setPurchaseOrders((previous) => previous.map((order) => order.id === ordered.id ? ordered : order));
+        setWorkspaceMessage(`سفارش ${ordered.id} با اطلاعات تأمین‌کننده ثبت شد؛ هیچ پیام یا درخواست خارجی ارسال نشده است.`);
+        void readAuditEvents().then(setAuditLogs);
+      })
+      .catch((error: unknown) => {
+        setWorkspaceError(error instanceof Error ? error.message : 'ثبت اطلاعات سفارش نزد تأمین‌کننده ناموفق بود.');
+      });
+  }, [currentRole]);
+
   const handlePostAssetDepreciationPeriod = useCallback((period: string) => {
     void postAssetDepreciationPeriodAtomically(period, currentRole)
       .then((result) => {
@@ -802,6 +825,7 @@ export default function App() {
               onCreatePurchaseOrder={handleCreatePurchaseOrder}
               canApprovePurchaseOrders={currentRole === 'manager'}
               onApprovePurchaseOrder={handleApprovePurchaseOrder}
+              onMarkPurchaseOrderOrdered={handleMarkPurchaseOrderOrdered}
               triggerLoad={triggerLoad}
               highlightedId={highlightedId}
               initialCategory={inventoryCategory}
