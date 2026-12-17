@@ -87,3 +87,30 @@ test('posted journal conflicts are blocked from last-write-wins replacement', ()
   assert.equal(result.ok, false);
   assert.ok(result.reason?.includes('سند قطعی'));
 });
+
+test('settled invoices, settled checks and consumed inventory cannot be overwritten', () => {
+  const invoice = resolveSyncConflict({
+    entityType: 'invoice',
+    entityId: 'inv-settled',
+    localRecord: { id: 'inv-settled', status: 'settled', amount: 100 },
+    remoteRecord: { id: 'inv-settled', status: 'current', amount: 120 },
+  }, 'accept_remote');
+  assert.equal(invoice.ok, false);
+  assert.ok(invoice.reason?.includes('تسویه‌شده'));
+
+  const check = resolveSyncConflict({
+    entityType: 'check',
+    entityId: 'check-settled',
+    localRecord: { id: 'check-settled', settled: true },
+    remoteRecord: { id: 'check-settled', settled: false },
+  }, 'accept_remote');
+  assert.equal(check.ok, false);
+
+  const stock = resolveSyncConflict({
+    entityType: 'inventory',
+    entityId: 'batch-consumed',
+    localRecord: { id: 'batch-consumed', qtyReceived: 10, qtyRemaining: 3 },
+    remoteRecord: { id: 'batch-consumed', qtyReceived: 10, qtyRemaining: 8 },
+  }, 'accept_remote');
+  assert.equal(stock.ok, false);
+});
