@@ -110,7 +110,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
       const date = journal.date.replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
       const [year, month] = date.split('/');
       const monthIndex = Number(month) - 1;
-      if (!/^\\d{4}$/.test(year ?? '') || monthIndex < 0 || monthIndex > 11) continue;
+      if (!/^\d{4}$/.test(year ?? '') || monthIndex < 0 || monthIndex > 11) continue;
       const key = `${year}/${String(monthIndex + 1).padStart(2, '0')}`;
       const current = totals.get(key) ?? { debit: 0, credit: 0 };
       current.debit += journal.debit;
