@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeSyncConflict, resolveSyncConflict } from './syncConflict';
+import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord } from './syncConflict';
 import type { SyncTombstoneRecord } from './db';
 
 const localTombstone: SyncTombstoneRecord = {
@@ -209,4 +209,16 @@ test('invalid inbound FIFO receipt records are rejected before persistence', () 
   }, 'accept_remote');
   assert.equal(result.ok, false);
   assert.ok(result.reason?.includes('ساختار معتبر'));
+});
+
+
+test('inbound invoice and check validators reject malformed financial records', () => {
+  const invoice = { id: 'inv-validate', counterparty: 'طرف حساب', docNumber: 'INV-1', dueDate: '۱۴۰۵/۰۱/۰۱', amount: 100, type: 'ar', status: 'current', statusLabel: 'جاری' };
+  assert.equal(validateInboundInvoiceRecord(invoice), true);
+  assert.equal(validateInboundInvoiceRecord({ ...invoice, amount: -1 }), false);
+  assert.equal(validateInboundInvoiceRecord({ ...invoice, counterparty: '' }), false);
+  const check = { id: 'check-validate', title: 'چک', ref: 'CHK-1', amountLabel: '100', tone: 'primary', settled: false };
+  assert.equal(validateInboundCheckRecord(check), true);
+  assert.equal(validateInboundCheckRecord({ ...check, tone: 'unknown' }), false);
+  assert.equal(validateInboundCheckRecord({ ...check, amountLabel: '' }), false);
 });
