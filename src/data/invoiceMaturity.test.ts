@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyInvoiceMaturity, diffJalaliDays, summarizeInvoiceMaturity } from './invoiceMaturity';
+import { classifyInvoiceMaturity, diffJalaliDays, summarizeInvoiceMaturity, summarizeOpenInvoiceBalances } from './invoiceMaturity';
 import type { InvoiceItem } from '../types';
 
 const invoice = (overrides: Partial<InvoiceItem> = {}): InvoiceItem => ({
@@ -31,4 +31,14 @@ test('excludes settled invoices and invalid dates, and separates receivable/paya
   ], '1405/01/03');
   assert.deepEqual(summary.week, { count: 2, receivable: 120, payable: 80 });
   assert.equal(summary.later.count, 0);
+});
+
+test('summarizes open receivable and payable balances without seeded base amounts', () => {
+  assert.deepEqual(summarizeOpenInvoiceBalances([
+    invoice({ id: 'ar-open', amount: 125 }),
+    invoice({ id: 'ap-open', type: 'ap', amount: 75 }),
+    invoice({ id: 'settled', status: 'settled', amount: 900 }),
+    invoice({ id: 'invalid', amount: Number.NaN }),
+    invoice({ id: 'negative', amount: -5 }),
+  ]), { receivable: 125, payable: 75 });
 });
