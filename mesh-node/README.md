@@ -40,3 +40,6 @@ The authenticated `POST /pairing/revoke` endpoint removes both local credentials
 ### Durable sync retry schedule
 
 The browser outbox stores `nextRetryAt` and an attempt counter in IndexedDB. Failed sends and unacknowledged handoffs use capped exponential backoff (15 seconds, doubling per attempt, capped at one hour); a retry is not selected before its due time. A valid peer ACK clears the retry schedule. The state survives database close/reopen and remains separate from the server mailbox retention policy. This does not yet make an intermediary relay autonomous while its PWA is suspended.
+
+
+Remote `GET /health` probes authenticated with a peer token must also carry a valid Ed25519 request signature bound to method, path, timestamp, nonce and the empty request body. The local operator token may still probe the local node directly. Peer nonces are replay-checked and persisted by the node.
