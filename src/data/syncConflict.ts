@@ -53,11 +53,6 @@ function hasSettledCheck(value: unknown): boolean {
   return isRecord(value) && value.settled === true;
 }
 
-function hasConsumedInventory(value: unknown): boolean {
-  return isRecord(value) && typeof value.qtyRemaining === 'number' &&
-    typeof value.qtyReceived === 'number' && value.qtyRemaining < value.qtyReceived;
-}
-
 function hasRemainingInventory(value: unknown): boolean {
   return isRecord(value) && typeof value.qtyRemaining === 'number' && value.qtyRemaining > 0;
 }
@@ -121,9 +116,14 @@ export function resolveSyncConflict(
       hasRemainingInventory(input.localRecord)) {
     return { ok: false, reason: 'لایه انبار دارای موجودی باقی‌مانده قابل حذف از مسیر همگام‌سازی نیست.', record: null, tombstone: null };
   }
-  if (input.entityType === 'inventory' && analysis.requiresUserChoice &&
-      (hasConsumedInventory(input.localRecord) || hasConsumedInventory(input.remoteRecord))) {
-    return { ok: false, reason: 'لایه انبار دارای گردش مصرف‌شده باید با عملیات انبار تطبیق داده شود و قابل جایگزینی مستقیم نیست.', record: null, tombstone: null };
+  if (input.entityType === 'inventory' && choice === 'accept_remote' &&
+      analysis.requiresUserChoice && isRecord(input.localRecord) && isRecord(input.remoteRecord)) {
+    return {
+      ok: false,
+      reason: 'تغییر لایه FIFO موجود از مسیر همگام‌سازی عمومی مجاز نیست؛ مقدار باقیمانده، بهای واحد و گردش‌های مصرف باید از طریق رویدادهای تخصصی انبار همگام شوند.',
+      record: null,
+      tombstone: null,
+    };
   }
 
   if (input.entityType === 'journal' && analysis.requiresUserChoice &&
