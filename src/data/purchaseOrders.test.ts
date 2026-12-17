@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { approvePurchaseOrder, buildPurchaseOrderDraft } from './purchaseOrders';
+import { approvePurchaseOrder, buildPurchaseOrderDraft, markPurchaseOrderOrdered } from './purchaseOrders';
 import { buildInventoryReorderSuggestions } from './inventoryReorder';
 import type { FifoBatch } from '../types';
 
@@ -39,4 +39,27 @@ test('approved purchase orders cannot be approved a second time', () => {
   const draft = buildPurchaseOrderDraft(suggestions, '2x', 100, 'PO-APPROVE-2');
   const approved = approvePurchaseOrder(draft, 'manager');
   assert.throws(() => approvePurchaseOrder(approved, 'manager'));
+});
+
+
+test('manager can record supplier confirmation only after approval', () => {
+  const draft = buildPurchaseOrderDraft(suggestions, '2x', 100, 'PO-ORDER-1');
+  const approved = approvePurchaseOrder(draft, 'manager', '2026-12-17T01:00:00.000Z');
+  const ordered = markPurchaseOrderOrdered(
+    approved, 'manager', 'تأمین‌کننده نمونه', 'SUP-PO-204', '2026-12-17T02:00:00.000Z', '2027-01-15',
+  );
+  assert.equal(ordered.status, 'ordered');
+  assert.equal(ordered.supplierName, 'تأمین‌کننده نمونه');
+  assert.equal(ordered.supplierOrderReference, 'SUP-PO-204');
+  assert.equal(ordered.expectedDeliveryDate, '2027-01-15');
+});
+
+test('supplier confirmation rejects non-manager, unapproved orders and missing details', () => {
+  const draft = buildPurchaseOrderDraft(suggestions, '2x', 100, 'PO-ORDER-2');
+  assert.throws(() => markPurchaseOrderOrdered(draft, 'manager', 'Supplier', 'REF'));
+  const approved = approvePurchaseOrder(draft, 'manager');
+  assert.throws(() => markPurchaseOrderOrdered(approved, 'warehouse', 'Supplier', 'REF'));
+  assert.throws(() => markPurchaseOrderOrdered(approved, 'manager', '', 'REF'));
+  assert.throws(() => markPurchaseOrderOrdered(approved, 'manager', 'Supplier', ''));
+  assert.throws(() => markPurchaseOrderOrdered(approved, 'manager', 'Supplier', 'REF', undefined, '15/01/2027'));
 });
