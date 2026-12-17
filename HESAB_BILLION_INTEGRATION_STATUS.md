@@ -22,6 +22,8 @@ The engineering implementation roadmap is now **approximately 90% complete**. Au
 
 ## Recent completed work
 
+- User confirmed that the deployed HTTPS PWA page now opens successfully (2026-12-17); the production-origin open smoke check is recorded as passed. This does not yet verify installability, standalone launch, offline reload or service-worker update behavior.
+
 - Added bounded sync packet sizes before encryption/decryption.
 - Upgraded sync protocol to v3 with per-origin operation sequence metadata and predecessor links.
 - Version-vector components now represent contiguous applied operation frontiers, not raw inbox counts. Unsupported settings packets are excluded from that accounting frontier.
@@ -40,7 +42,7 @@ The engineering implementation roadmap is now **approximately 90% complete**. Au
 1. **Physical P2P validation:** no verified two- or three-device run yet. Test Android/desktop browsers with synthetic data, reconnects, duplicates, out-of-order packets and conflicts.
 2. **TURN and signaling:** PeerJS default signaling is used; no dedicated TURN service or locally trusted signaling deployment is provisioned.
 3. **Server-side authorization:** role metadata is local/client-side. Repository checks protect normal application workflows but are not a substitute for authenticated identities and server-enforced permissions.
-4. **PWA hosting origin:** the service worker currently assumes root scope `/`. Confirm the actual deployment origin/base path before publishing.
+4. **PWA hosting origin:** the service worker currently assumes root scope `/`. Confirm the final deployment origin/base path before publishing. The user confirmed the deployed HTTPS page opens; installation, standalone launch and offline reload are still pending.
 5. **Dashboard parity:** core executive, ledger, monthly, cost-center and receivables metrics are now data-derived; remaining Billion operational widgets still need parity review.
 6. **Recovery drill:** verify encrypted backup restore on a disposable workspace and compare record counts/checksums after reload.
 
