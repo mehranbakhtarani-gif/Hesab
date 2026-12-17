@@ -1,4 +1,5 @@
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
+import { persistPeerHandoffBeforeSend } from './syncDelivery';
 import type { HesabSyncIdentity } from './workspaceRepository';
 import {
   createSyncAcknowledgement,
@@ -126,11 +127,15 @@ export class HesabPeerSyncTransport {
     const envelope = await encryptSyncBatch(validated, this.passphrase);
     // Persist the expected peer and send attempt before the remote can reply with an ACK.
     // Otherwise a fast receiver can acknowledge before sentToPeers is durable locally.
-    await beforeSend?.();
-    if (!connection.open || !this.handshakenPeers.has(remoteDeviceId)) {
-      throw new Error('ارتباط همتا پیش از ارسال بسته قطع شد؛ عملیات برای تلاش مجدد نگه داشته شد.');
-    }
-    connection.send({ type: 'hesab:batch', envelope });
+    await persistPeerHandoffBeforeSend(
+      async () => {
+        await beforeSend?.();
+        if (!connection.open || !this.handshakenPeers.has(remoteDeviceId)) {
+          throw new Error('ارتباط همتا پیش از ارسال بسته قطع شد؛ عملیات برای تلاش مجدد نگه داشته شد.');
+        }
+      },
+      () => { connection.send({ type: 'hesab:batch', envelope }); },
+    );
   }
 
   disconnect(remoteDeviceId: string): void {
