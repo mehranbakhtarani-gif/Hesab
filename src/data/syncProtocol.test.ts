@@ -16,6 +16,11 @@ test('version vector comparison distinguishes ahead and concurrent devices', () 
   assert.equal(compareVersionVectors({ phone: 2 }, { phone: 2 }), 'equal');
   assert.equal(compareVersionVectors({ phone: 2, laptop: 1 }, { phone: 1, laptop: 2 }), 'concurrent');
   assert.throws(() => compareVersionVectors({ phone: -1 }, {}), /بردار نسخه/);
+  assert.throws(() => compareVersionVectors({ '': 1 }, {}), /شناسه دستگاه‌ها/);
+  assert.throws(() => compareVersionVectors(
+    Object.fromEntries(Array.from({ length: 51 }, (_, index) => [`device-${index}`, 1])),
+    {},
+  ), /تعداد یا شناسه دستگاه‌ها/);
 });
 
 test('sync hello advertises protocol capabilities and validates identity', () => {
