@@ -16,7 +16,7 @@ function encodeBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 }
 
-/** Create a short-lived, one-directional invitation. Share only through a trusted channel. */
+/** Create a public, short-lived pairing challenge. It contains no bearer credential. */
 export async function createMeshPairingInvitation(
   deviceId: string,
   publicKeySpki: string,
@@ -38,7 +38,7 @@ export async function createMeshPairingInvitation(
   };
 }
 
-/** Validate an invitation before its peer credentials are installed by an operator. */
+/** Validate the public challenge shape and expiry; this does not consume its ID or install peer credentials. */
 export async function parseMeshPairingInvitation(
   input: string,
   now = Date.now(),
