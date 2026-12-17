@@ -5,7 +5,7 @@ import { MeshInboxPump } from './meshInboxPump';
 test('failed application stays queued; successful application is removed', async () => {
   const removed: string[] = [];
   const pump = new MeshInboxPump({
-    inbox: async () => ['good','bad'].map(id => ({id,to:'A',ciphertext:'opaque'})),
+    inbox: async () => ['good','bad'].map(id => ({id,to:'A',senderDeviceId:'B',ciphertext:'opaque'})),
     removeAfterApply: async (_to, id) => { removed.push(id); },
   }, 'A', async m => { if (m.id === 'bad') throw new Error('invalid'); });
   assert.deepEqual(await pump.poll(), {applied:1,failed:1});
