@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import Dexie from 'dexie';
 import { closeHesabDatabase, openHesabDatabase } from './db';
 import {
-  createHesabBackup,
+  acquireFixedAssetAtomically,\n  disposeFixedAssetAtomically,\n  createHesabBackup,
   createJournalAtomically,
   initializeHesabWorkspace,
   restoreHesabBackup,
@@ -48,6 +48,38 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
     );
     assert.equal(await db.journals.get(invalidJournal.id), undefined);
     assert.equal(await db.outbox.where('entityId').equals(invalidJournal.id).count(), 0);
+
+    const acquisition = await acquireFixedAssetAtomically({
+      asset: {
+        id: 'asset-lifecycle-test',
+        tag: 'FA-TEST-001',
+        name: 'تجهیز آزمایشی',
+        cost: 100000,
+        nbv: 100000,
+        category: 'machinery',
+        statusLabel: 'فعال',
+        statusTone: 'success',
+        usefulLifeMonths: 60,
+        salvageValue: 10000,
+      },
+      date: '۱۴۰۵/۰۹/۲۶',
+      creditAccountCode: '۱۰۱۰۰',
+      creditAccountTitle: 'بانک',
+    }, 'accountant');
+    assert.equal(acquisition.journal.debit, 100000);
+    assert.equal((await db.assets.get('asset-lifecycle-test'))?.nbv, 100000);
+
+    const disposal = await disposeFixedAssetAtomically({
+      assetId: 'asset-lifecycle-test',
+      date: '۱۴۰۵/۰۹/۲۷',
+      proceeds: 90000,
+      debitAccountCode: '۱۰۱۰۰',
+      debitAccountTitle: 'بانک',
+    }, 'manager');
+    assert.equal(disposal.gainOrLoss, -10000);
+    assert.equal(disposal.journal.debit, disposal.journal.credit);
+    assert.equal(disposal.asset.nbv, 0);
+    assert.ok(disposal.asset.disposedAt);
 
     const backup = await createHesabBackup('manual');
     const laterJournal = { ...testJournal, id: 'TEST-JOURNAL-AFTER-BACKUP' };
