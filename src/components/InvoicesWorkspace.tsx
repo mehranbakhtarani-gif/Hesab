@@ -10,6 +10,8 @@ interface InvoicesWorkspaceProps {
   supplierInvoices: SupplierInvoiceRecord[];
   supplierInvoicePayments: SupplierInvoicePayment[];
   onRecordSupplierPayment: (input: SupplierInvoicePaymentInput) => void;
+  onReverseSupplierPayment: (paymentId: string) => void;
+  onConfirmSupplierPaymentReversal: (paymentId: string) => void;
   onSettleInvoice: (id: string) => void;
   onAddInvoice: (inv: Omit<InvoiceItem, 'id'>) => void;
   onToggleCheck: (id: string) => void;
@@ -27,6 +29,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   supplierInvoices,
   supplierInvoicePayments,
   onRecordSupplierPayment,
+  onReverseSupplierPayment,
+  onConfirmSupplierPaymentReversal,
   onSettleInvoice,
   onAddInvoice,
   onToggleCheck,
@@ -563,6 +567,27 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                       <span className="text-on-surface-variant">مانده بدهی</span>
                       <span className="tabular-nums">{formatRial(balance.outstandingAmount)} ریال</span>
                     </div>
+                    {supplierInvoicePayments.filter((payment) => payment.supplierInvoiceId === linkedSupplierInvoice.id).map((payment) => {
+                      const originalPaymentJournal = journals.find((entry) => entry.id === `AP-PAY-${payment.id}`);
+                      const reversalJournal = payment.reversalJournalId ? journals.find((entry) => entry.id === payment.reversalJournalId) : undefined;
+                      return (
+                        <div key={payment.id} className="border-t border-outline-variant pt-2 flex flex-col gap-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span>پرداخت · {payment.bankReference}</span>
+                            <span className="tabular-nums">{formatRial(payment.amount)} ریال</span>
+                          </div>
+                          {payment.reversedAt ? (
+                            <span className="text-xs text-warning">برگشت پرداخت ثبت شده</span>
+                          ) : payment.reversalJournalId ? (
+                            reversalJournal?.status === 'posted' ? (
+                              <button type="button" onClick={() => onConfirmSupplierPaymentReversal(payment.id)} className="self-start text-xs text-primary underline">اعمال برگشت در حساب پرداختنی</button>
+                            ) : <span className="text-xs text-on-surface-variant">سند برگشت در انتظار تأیید و ثبت قطعی است.</span>
+                          ) : originalPaymentJournal?.status === 'posted' ? (
+                            <button type="button" onClick={() => onReverseSupplierPayment(payment.id)} className="self-start text-xs text-error underline">ایجاد سند پیش‌نویس برگشت پرداخت</button>
+                          ) : <span className="text-xs text-on-surface-variant">سند پرداخت هنوز قطعی نشده است.</span>}
+                        </div>
+                      );
+                    })}
                   </>
                 );
               })()}
