@@ -6,6 +6,8 @@ import { closeHesabDatabase, openHesabDatabase } from './db';
 import {
   acquireFixedAssetAtomically,
   disposeFixedAssetAtomically,
+  deleteWorkspaceEntityAtomically,
+  restoreWorkspaceEntityFromTombstoneAtomically,
   dispatchFifoAtomically,
   createHesabBackup,
   createJournalAtomically,
@@ -503,6 +505,54 @@ test('existing asset can receive depreciation terms without creating a duplicate
       }, 'accountant'),
       /کمتر از بهای تمام‌شده/,
     );
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+
+test('soft deletion creates durable tombstones and restore clears them atomically', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const invoice = {
+      id: 'TOMBSTONE-INVOICE-001',
+      counterparty: 'طرف حساب حذف آزمایشی',
+      docNumber: 'TOMB-001',
+      dueDate: '۱۴۰۵/۱۰/۰۱',
+      amount: 125000,
+      type: 'ar' as const,
+      status: 'current' as const,
+      statusLabel: 'جاری',
+    };
+    await createInvoiceAtomically(invoice, 'accountant');
+    const tombstone = await deleteWorkspaceEntityAtomically(
+      'invoice', invoice.id, 'test-device-01', 'manager', 'tombstone-delete-op-001',
+    );
+    assert.equal(tombstone.entityId, invoice.id);
+    assert.equal(tombstone.deletedByDevice, 'test-device-01');
+    assert.equal(await db.invoices.get(invoice.id), undefined);
+    assert.equal((await db.syncTombstones.get(`invoice:${invoice.id}`))?.revision, 1);
+    const retry = await deleteWorkspaceEntityAtomically(
+      'invoice', invoice.id, 'test-device-01', 'manager', 'tombstone-delete-op-001',
+    );
+    assert.equal(retry.id, tombstone.id);
+    assert.equal(await db.outbox.where('operationId').equals('tombstone-delete-op-001').count(), 1);
+
+    const restored = await restoreWorkspaceEntityFromTombstoneAtomically(
+      'invoice', invoice.id, 'manager', 'tombstone-restore-op-001',
+    );
+    assert.equal((restored as typeof invoice).docNumber, invoice.docNumber);
+    assert.ok(await db.invoices.get(invoice.id));
+    assert.equal(await db.syncTombstones.get(`invoice:${invoice.id}`), undefined);
+    const restoreRetry = await restoreWorkspaceEntityFromTombstoneAtomically(
+      'invoice', invoice.id, 'manager', 'tombstone-restore-op-001',
+    );
+    assert.equal((restoreRetry as typeof invoice).id, invoice.id);
+    assert.equal(await db.outbox.where('operationId').equals('tombstone-restore-op-001').count(), 1);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
