@@ -8,6 +8,7 @@ import {
   disposeFixedAssetAtomically,
   createHesabBackup,
   createJournalAtomically,
+  finalizeJournalAtomically,
   initializeHesabWorkspace,
   postAssetDepreciationPeriodAtomically,
   reverseLatestAssetDepreciationAtomically,
@@ -197,6 +198,12 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
       createJournalAtomically({ ...testJournal, description: 'محتوای متفاوت' }, 'accountant', retryKey),
       /محتوای متفاوت/,
     );
+    const finalizeRetryKey = 'client-retry-finalize-001';
+    await finalizeJournalAtomically(testJournal.id, 'manager', finalizeRetryKey);
+    await finalizeJournalAtomically(testJournal.id, 'manager', finalizeRetryKey);
+    assert.equal((await db.journals.get(testJournal.id))?.status, 'posted');
+    assert.equal(await db.outbox.where('entityId').equals(testJournal.id).count(), 2);
+    assert.equal(await db.auditEvents.where('entityId').equals(testJournal.id).count(), 2);
 
     const invalidJournal = {
       ...testJournal,
