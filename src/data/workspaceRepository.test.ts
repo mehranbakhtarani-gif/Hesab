@@ -857,6 +857,7 @@ test('rejected inbound operations remain causal blockers for later updates to th
       workspaceId: identity.workspaceId,
       sourceDeviceId: 'rejected-order-peer',
       targetDeviceId: identity.deviceId,
+      operationOrder: ['rejected-order-create', 'rejected-order-update'],
       outbox: [{
         operationId: 'rejected-order-update',
         entityType: 'invoice',
@@ -928,6 +929,7 @@ test('incoming sync batches are validated, staged and deduplicated without auto-
       workspaceId: identity.workspaceId,
       sourceDeviceId: 'remote-device-01',
       targetDeviceId: identity.deviceId,
+      operationOrder: ['remote-invoice-conflict-001', 'remote-invoice-new-001'],
       outbox: [{
         operationId: 'remote-invoice-new-001',
         entityType: 'invoice',
@@ -986,6 +988,7 @@ test('sync inbox applies new records and requires explicit choice for financial 
       workspaceId: identity.workspaceId,
       sourceDeviceId: 'remote-resolver-device',
       targetDeviceId: identity.deviceId,
+      operationOrder: ['resolve-conflict-keep-local', 'resolve-conflict-accept-remote'],
       outbox: [{
         operationId,
         entityType: 'invoice',
