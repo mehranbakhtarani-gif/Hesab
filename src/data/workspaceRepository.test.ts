@@ -13,6 +13,7 @@ import {
   reverseLatestAssetDepreciationAtomically,
   updateAssetDepreciationTermsAtomically,
   updateFixedAssetAccountMappingAtomically,
+  reconcileFixedAssetLedger,
   restoreHesabBackup,
 } from './workspaceRepository';
 import type { JournalEntry } from '../types';
@@ -29,6 +30,45 @@ const testJournal: JournalEntry = {
     { accountCode: '301', accountTitle: 'سرمایه', amount: '-125000', side: 'BS' },
   ],
 };
+
+test('fixed asset reconciliation compares active subledger balances with posted ledger journals', () => {
+  const mapping = {
+    machineryAsset: { code: '15100', title: 'ماشین‌آلات' },
+    fleetAsset: { code: '15200', title: 'ناوگان' },
+    itAsset: { code: '15300', title: 'تجهیزات IT' },
+    accumulatedDepreciation: { code: '15900', title: 'استهلاک انباشته' },
+    depreciationExpense: { code: '80201', title: 'هزینه استهلاک' },
+    disposalLoss: { code: '80901', title: 'زیان واگذاری' },
+    disposalGain: { code: '70901', title: 'سود واگذاری' },
+  };
+  const assets = [
+    { id: 'a1', tag: 'A-1', name: 'ماشین ۱', cost: 100000, nbv: 90000, category: 'machinery' as const, statusLabel: 'فعال', statusTone: 'success' as const, accumulatedDepreciation: 10000 },
+    { id: 'a2', tag: 'A-2', name: 'ماشین ۲', cost: 50000, nbv: 50000, category: 'machinery' as const, statusLabel: 'فعال', statusTone: 'success' as const, accumulatedDepreciation: 0 },
+    { id: 'a3', tag: 'A-3', name: 'ماشین واگذار شده', cost: 30000, nbv: 0, category: 'machinery' as const, statusLabel: 'واگذار شده', statusTone: 'neutral' as const, disposedAt: '۱۴۰۵/۰۹/۰۱', accumulatedDepreciation: 30000 },
+  ];
+  const posted: JournalEntry = {
+    id: 'RECON-POSTED', date: '۱۴۰۵/۰۹/۲۶', description: 'گردش قطعی دفتر کل',
+    debit: 150000, credit: 150000, status: 'posted',
+    lines: [
+      { accountCode: '15100', accountTitle: 'ماشین‌آلات', amount: '+150000', side: 'BD' },
+      { accountCode: '15900', accountTitle: 'استهلاک انباشته', amount: '-10000', side: 'BS' },
+      { accountCode: '301', accountTitle: 'سرمایه', amount: '-140000', side: 'BS' },
+    ],
+  };
+  const draft: JournalEntry = {
+    ...posted, id: 'RECON-DRAFT', status: 'draft',
+    lines: [{ accountCode: '15100', accountTitle: 'ماشین‌آلات', amount: '+999999', side: 'BD' }],
+  };
+  const rows = reconcileFixedAssetLedger(assets, [posted, draft], mapping);
+  const machinery = rows.find((row) => row.key === 'machineryAsset');
+  const accumulated = rows.find((row) => row.key === 'accumulatedDepreciation');
+  assert.equal(machinery?.subledgerBalance, 150000);
+  assert.equal(machinery?.ledgerBalance, 150000);
+  assert.equal(machinery?.difference, 0);
+  assert.equal(accumulated?.subledgerBalance, 10000);
+  assert.equal(accumulated?.ledgerBalance, 10000);
+  assert.equal(accumulated?.difference, 0);
+});
 
 test('workspace persistence, journal atomicity, and backup restore round-trip', async () => {
   closeHesabDatabase();
