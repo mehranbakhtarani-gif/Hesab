@@ -1,0 +1,76 @@
+const DEVICE_ID = /^[a-zA-Z0-9_-]{1,80}$/;
+const MAX_INVITATION_MS = 15 * 60 * 1000;
+
+export type MeshPairingInvitation = {
+  version: 1;
+  deviceId: string;
+  publicKeySpki: string;
+  bearerToken: string;
+  issuedAt: number;
+  expiresAt: number;
+};
+
+function encodeBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/g, '');
+}
+
+/** Create a short-lived, one-directional invitation. Share only through a trusted channel. */
+export async function createMeshPairingInvitation(
+  deviceId: string,
+  publicKeySpki: string,
+  now = Date.now(),
+): Promise<MeshPairingInvitation> {
+  if (!DEVICE_ID.test(deviceId) || !Number.isSafeInteger(now) || !publicKeySpki) {
+    throw new Error('هویت دستگاه برای ساخت دعوت‌نامه معتبر نیست.');
+  }
+  const keyBytes = Uint8Array.from(atob(publicKeySpki), character => character.charCodeAt(0));
+  await crypto.subtle.importKey('spki', keyBytes, {name:'Ed25519'}, true, ['verify']);
+  const secret = crypto.getRandomValues(new Uint8Array(32));
+  return {
+    version: 1,
+    deviceId,
+    publicKeySpki,
+    bearerToken: encodeBase64Url(secret),
+    issuedAt: now,
+    expiresAt: now + MAX_INVITATION_MS,
+  };
+}
+
+/** Validate an invitation before its peer credentials are installed by an operator. */
+export async function parseMeshPairingInvitation(
+  input: string,
+  now = Date.now(),
+): Promise<MeshPairingInvitation> {
+  let value: unknown;
+  try { value = JSON.parse(input); } catch { throw new Error('قالب دعوت‌نامه قابل‌خواندن نیست.'); }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('ساختار دعوت‌نامه معتبر نیست.');
+  const invite = value as Record<string, unknown>;
+  if (invite.version !== 1 || typeof invite.deviceId !== 'string' || !DEVICE_ID.test(invite.deviceId) ||
+      typeof invite.publicKeySpki !== 'string' || invite.publicKeySpki.length > 2048 ||
+      typeof invite.bearerToken !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(invite.bearerToken) ||
+      !Number.isSafeInteger(invite.issuedAt) || !Number.isSafeInteger(invite.expiresAt)) {
+    throw new Error('فیلدهای دعوت‌نامه معتبر نیستند.');
+  }
+  const issuedAt = invite.issuedAt as number;
+  const expiresAt = invite.expiresAt as number;
+  if (!Number.isSafeInteger(now) || issuedAt > now + 60_000 || expiresAt <= now ||
+      expiresAt <= issuedAt || expiresAt - issuedAt > MAX_INVITATION_MS) {
+    throw new Error('دعوت‌نامه منقضی یا از نظر زمانی نامعتبر است.');
+  }
+  try {
+    const keyBytes = Uint8Array.from(atob(invite.publicKeySpki), character => character.charCodeAt(0));
+    await crypto.subtle.importKey('spki', keyBytes, {name:'Ed25519'}, true, ['verify']);
+  } catch {
+    throw new Error('کلید عمومی Ed25519 در دعوت‌نامه معتبر نیست.');
+  }
+  return {
+    version: 1,
+    deviceId: invite.deviceId,
+    publicKeySpki: invite.publicKeySpki,
+    bearerToken: invite.bearerToken,
+    issuedAt,
+    expiresAt,
+  };
+}
