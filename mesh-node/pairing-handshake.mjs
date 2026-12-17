@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, verify } from 'node:crypto';
+import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
 import { isValidDeviceId } from './device-scope.mjs';
 import { canonicalPeerRequest } from './peer-signatures.mjs';
 
@@ -23,7 +23,7 @@ export function validatePairingResponse({
   try { response = JSON.parse(rawBody); }
   catch { throw new Error('Invalid pairing response JSON'); }
 
-  const fields = ['version','invitationId','inviterDeviceId','responderDeviceId','publicKeySpki','token','expiresAt'];
+  const fields = ['version','invitationId','inviterDeviceId','responderDeviceId','publicKeySpki','expiresAt'];
   if (!response || typeof response !== 'object' || Array.isArray(response) ||
       Object.keys(response).length !== fields.length || fields.some(field => !Object.hasOwn(response,field))) {
     throw new Error('Invalid pairing response fields');
@@ -34,7 +34,6 @@ export function validatePairingResponse({
       response.responderDeviceId === response.inviterDeviceId ||
       response.expiresAt !== invitation.expiresAt ||
       response.expiresAt <= now ||
-      typeof response.token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(response.token) ||
       typeof response.publicKeySpki !== 'string' || response.publicKeySpki.length > 2048) {
     throw new Error('Pairing response does not match the active invitation');
   }
@@ -67,7 +66,7 @@ export function validatePairingResponse({
 
   return Object.freeze({
     deviceId:response.responderDeviceId,
-    token:response.token,
+    token:randomBytes(32).toString('base64url'),
     publicKeySpki:response.publicKeySpki,
     fingerprint,
     invitationId:response.invitationId,
