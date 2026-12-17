@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "Hesab | سامانه جامع مالی",
+  "short_name": "Hesab",
+  "description": "سامانه مالی و حسابداری Hesab با قابلیت کار در حالت آفلاین",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
