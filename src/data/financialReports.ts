@@ -49,8 +49,8 @@ export function computeFinancialReportMetrics(journals: JournalEntry[]): Financi
       else trialCredit += amount;
 
       const prefix = accountPrefix(line.accountCode);
-      if (prefix.startsWith('6')) revenue += isDebit ? -amount : amount;
-      if (prefix.startsWith('7') || prefix.startsWith('8')) expenses += isDebit ? amount : -amount;
+      if (prefix.startsWith('6') || prefix.startsWith('7')) revenue += isDebit ? -amount : amount;
+      if (prefix.startsWith('8')) expenses += isDebit ? amount : -amount;
       if (prefix.startsWith('1') || prefix.startsWith('2')) {
         totalAssets += isDebit ? amount : -amount;
         if (['10', '11', '12', '13', '14'].includes(prefix)) currentAssets += isDebit ? amount : -amount;
@@ -107,8 +107,8 @@ export function computeMonthlyFinancialTrend(journals: JournalEntry[]): MonthlyF
     for (const line of journal.lines ?? []) {
       const amount = parseAmount(line.amount);
       const prefix = accountPrefix(line.accountCode);
-      if (prefix.startsWith('6')) current.revenue += line.side === 'BD' ? -amount : amount;
-      if (prefix.startsWith('7') || prefix.startsWith('8')) current.expense += line.side === 'BD' ? amount : -amount;
+      if (prefix.startsWith('6') || prefix.startsWith('7')) current.revenue += line.side === 'BD' ? -amount : amount;
+      if (prefix.startsWith('8')) current.expense += line.side === 'BD' ? amount : -amount;
     }
     periods.set(key, current);
   }
