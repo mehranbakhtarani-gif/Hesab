@@ -79,7 +79,6 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   const totalDebitSum = metrics.totalDebit;
   const totalCreditSum = metrics.totalCredit;
 
-  const activeSpark = CASHFLOW_SPARKLINES.find((spark) => spark.id === activeSparkId) ?? CASHFLOW_SPARKLINES[2];
   const sparkMetrics = {
     inflow: { label: 'گردش بدهکار', value: totalDebitSum },
     outflow: { label: 'گردش بستانکار', value: totalCreditSum },
