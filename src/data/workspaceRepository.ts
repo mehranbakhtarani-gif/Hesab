@@ -287,7 +287,21 @@ function assertBalancedJournal(entry: JournalEntry): void {
   }
 }
 
-async function commitJournalOperation(
+async function assertRoleCapability(
+  actorRole: UserRoleId,
+  capability: 'canApproveJournals' | 'canCloseFiscalYear' | 'canManageInventory',
+): void {
+  if (!USER_ROLES[actorRole]?.[capability]) {
+    const messages = {
+      canApproveJournals: 'این نقش مجوز تأیید اسناد حسابداری را ندارد.',
+      canCloseFiscalYear: 'بستن سال مالی فقط با مجوز مدیر مالی امکان‌پذیر است.',
+      canManageInventory: 'این نقش مجوز عملیات انبار را ندارد.',
+    };
+    throw new Error(messages[capability]);
+  }
+}
+
+function commitJournalOperation(
   db: HesabDatabase,
   entry: JournalEntry,
   operationId: string,
@@ -296,6 +310,7 @@ async function commitJournalOperation(
   action: string,
 ): Promise<JournalEntry> {
   assertBalancedJournal(entry);
+  if (operation === 'post') assertRoleCapability(actorRole, 'canApproveJournals');
 
   return db.transaction('rw', db.journals, db.auditEvents, db.outbox, async () => {
     const priorOperation = await db.outbox.get(operationId);
@@ -1360,6 +1375,7 @@ export async function addInventoryBatchAtomically(
   actorRole: UserRoleId,
   retryOperationId?: string,
 ): Promise<FifoBatch> {
+  assertRoleCapability(actorRole, 'canManageInventory');
   if (!batch.sku.trim() || !batch.name.trim()) throw new Error('شناسه کالا و نام کالا الزامی است.');
   if (!Number.isFinite(batch.qtyRemaining) || batch.qtyRemaining <= 0) {
     throw new Error('مقدار رسید انبار باید بزرگ‌تر از صفر باشد.');
@@ -1402,6 +1418,7 @@ export async function dispatchFifoAtomically(
   actorRole: UserRoleId,
   retryOperationId?: string,
 ): Promise<FifoDispatchResult> {
+  assertRoleCapability(actorRole, 'canManageInventory');
   if (!sku.trim()) throw new Error('شناسه کالا الزامی است.');
   if (!Number.isFinite(qty) || qty <= 0) throw new Error('مقدار حواله باید بزرگ‌تر از صفر باشد.');
   const db = await openHesabDatabase();
@@ -2079,6 +2096,7 @@ export async function closeFiscalYearAtomically(
   closingEntry: JournalEntry,
   actorRole: UserRoleId,
 ): Promise<{ settings: FiscalSettings; journal: JournalEntry }> {
+  assertRoleCapability(actorRole, 'canCloseFiscalYear');
   assertBalancedJournal(closingEntry);
   const db = await openHesabDatabase();
   const journalOperationId = newOperationId();
