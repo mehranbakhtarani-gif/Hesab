@@ -258,3 +258,205 @@ export async function resetHesabWorkspace(): Promise<HesabWorkspaceSnapshot> {
   );
   return initializeHesabWorkspace();
 }
+
+
+function persistAuditAndOutbox(
+  db: HesabDatabase,
+  operationId: string,
+  entityType: HesabOutboxRecord['entityType'],
+  entityId: string,
+  operation: HesabOutboxRecord['operation'],
+  payload: unknown,
+  action: string,
+  category: AuditLogEntry['category'],
+  actorRole: UserRoleId,
+): Promise<void> {
+  const now = new Date().toISOString();
+  return Promise.all([
+    db.auditEvents.put(makeAuditEvent(operationId, action, entityId, actorRole, category)),
+    db.outbox.add({
+      operationId,
+      entityType,
+      entityId,
+      operation,
+      payload,
+      status: 'pending',
+      createdAt: now,
+      updatedAt: now,
+      retryCount: 0,
+    }),
+  ]).then(() => undefined);
+}
+
+export async function createInvoiceAtomically(
+  invoice: InvoiceItem,
+  actorRole: UserRoleId,
+): Promise<InvoiceItem> {
+  if (!Number.isFinite(invoice.amount) || invoice.amount <= 0) {
+    throw new Error('مبلغ فاکتور باید عددی معتبر و بزرگ‌تر از صفر باشد.');
+  }
+  if (!invoice.counterparty.trim() || !invoice.docNumber.trim()) {
+    throw new Error('طرف حساب و شماره فاکتور الزامی است.');
+  }
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.invoices, db.auditEvents, db.outbox], async () => {
+    if (await db.invoices.get(invoice.id)) throw new Error('شناسه فاکتور تکراری است.');
+    await db.invoices.add(invoice);
+    await persistAuditAndOutbox(
+      db, operationId, 'invoice', invoice.id, 'create', invoice,
+      `صدور فاکتور جدید: ${invoice.counterparty}`, 'invoice', actorRole,
+    );
+    return invoice;
+  });
+}
+
+export async function settleInvoiceAtomically(
+  id: string,
+  actorRole: UserRoleId,
+  label = 'تسویه شده',
+): Promise<InvoiceItem> {
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.invoices, db.auditEvents, db.outbox], async () => {
+    const current = await db.invoices.get(id);
+    if (!current) throw new Error('فاکتور موردنظر پیدا نشد.');
+    if (current.status === 'settled') return current;
+    const updated = { ...current, status: 'settled' as const, statusLabel: label };
+    await db.invoices.put(updated);
+    await persistAuditAndOutbox(
+      db, operationId, 'invoice', id, 'update', updated,
+      `تسویه / وصول فاکتور: ${current.counterparty}`, 'invoice', actorRole,
+    );
+    return updated;
+  });
+}
+
+export async function settleInvoicesAtomically(
+  ids: string[],
+  actorRole: UserRoleId,
+  label = 'تسویه بانکی (CSV)',
+): Promise<InvoiceItem[]> {
+  const uniqueIds = [...new Set(ids)];
+  if (uniqueIds.length === 0) return [];
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.invoices, db.auditEvents, db.outbox], async () => {
+    const current = await db.invoices.bulkGet(uniqueIds);
+    if (current.some((invoice) => !invoice)) {
+      throw new Error('حداقل یک فاکتور انتخاب‌شده دیگر وجود ندارد؛ هیچ تغییری اعمال نشد.');
+    }
+    const updated = (current as InvoiceItem[]).map((invoice) => ({
+      ...invoice,
+      status: 'settled' as const,
+      statusLabel: label,
+    }));
+    await db.invoices.bulkPut(updated);
+    await persistAuditAndOutbox(
+      db, operationId, 'invoice', `batch-${operationId}`, 'update', updated,
+      `تطبیق بانکی و تسویه ${updated.length} فاکتور`, 'invoice', actorRole,
+    );
+    return updated;
+  });
+}
+
+export async function addInventoryBatchAtomically(
+  batch: FifoBatch,
+  actorRole: UserRoleId,
+): Promise<FifoBatch> {
+  if (!batch.sku.trim() || !batch.name.trim()) throw new Error('شناسه کالا و نام کالا الزامی است.');
+  if (!Number.isFinite(batch.qtyRemaining) || batch.qtyRemaining <= 0) {
+    throw new Error('مقدار رسید انبار باید بزرگ‌تر از صفر باشد.');
+  }
+  if (!Number.isFinite(batch.unitCost) || batch.unitCost < 0) {
+    throw new Error('بهای واحد کالا معتبر نیست.');
+  }
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.inventoryBatches, db.auditEvents, db.outbox], async () => {
+    if (await db.inventoryBatches.get(batch.id)) throw new Error('شناسه لایه انبار تکراری است.');
+    await db.inventoryBatches.add(batch);
+    await persistAuditAndOutbox(
+      db, operationId, 'inventory', batch.id, 'create', batch,
+      `رسید ورود لایه انبار: ${batch.name}`, 'inventory', actorRole,
+    );
+    return batch;
+  });
+}
+
+function normalizeDateKey(value: string): string {
+  return value.replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+}
+
+export interface FifoDispatchResult {
+  batches: FifoBatch[];
+  journal: JournalEntry;
+  totalCost: number;
+}
+
+export async function dispatchFifoAtomically(
+  sku: string,
+  qty: number,
+  actorRole: UserRoleId,
+): Promise<FifoDispatchResult> {
+  if (!sku.trim()) throw new Error('شناسه کالا الزامی است.');
+  if (!Number.isFinite(qty) || qty <= 0) throw new Error('مقدار حواله باید بزرگ‌تر از صفر باشد.');
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction(
+    'rw',
+    [db.inventoryBatches, db.journals, db.auditEvents, db.outbox],
+    async () => {
+      const allBatches = await db.inventoryBatches.where('sku').equals(sku).toArray();
+      const fifoLayers = allBatches
+        .filter((batch) => batch.status !== 'in_customs' && batch.qtyRemaining > 0)
+        .sort((a, b) => normalizeDateKey(a.receivedDate).localeCompare(normalizeDateKey(b.receivedDate)) || a.id.localeCompare(b.id));
+      const available = fifoLayers.reduce((sum, batch) => sum + batch.qtyRemaining, 0);
+      if (available + 1e-9 < qty) {
+        throw new Error(`موجودی قابل حواله کافی نیست. موجودی قابل استفاده: ${available}`);
+      }
+
+      let remaining = qty;
+      let totalCost = 0;
+      const changed: FifoBatch[] = [];
+      for (const batch of fifoLayers) {
+        if (remaining <= 1e-9) break;
+        const taken = Math.min(batch.qtyRemaining, remaining);
+        remaining -= taken;
+        totalCost += taken * batch.unitCost;
+        const nextQty = Math.max(0, batch.qtyRemaining - taken);
+        const updated: FifoBatch = {
+          ...batch,
+          qtyRemaining: nextQty,
+          status: nextQty === 0 ? 'reorder' : nextQty < 100 ? 'reorder' : 'available',
+        };
+        changed.push(updated);
+      }
+      if (remaining > 1e-7) throw new Error('محاسبه FIFO کامل نشد؛ عملیات لغو شد.');
+
+      const costLabel = formatMillionsLtr(totalCost);
+      const journal: JournalEntry = {
+        id: `JV-FIFO-${operationId}`,
+        date: new Date().toLocaleDateString('fa-IR'),
+        description: `بهای تمام‌شده حواله خروج FIFO (${sku})`,
+        debit: totalCost,
+        credit: totalCost,
+        status: 'posted',
+        costCenter: 'central_warehouse',
+        lines: [
+          { accountCode: '۷۰۱۰۱', accountTitle: 'بهای تمام‌شده کالای فروش‌رفته', amount: `+${costLabel}`, side: 'BD', costCenter: 'central_warehouse' },
+          { accountCode: '۱۰۸۰۱', accountTitle: 'موجودی مواد و کالا (FIFO)', amount: `-${costLabel}`, side: 'BS', costCenter: 'central_warehouse' },
+        ],
+      };
+      assertBalancedJournal(journal);
+      await db.inventoryBatches.bulkPut(changed);
+      await db.journals.add(journal);
+      await persistAuditAndOutbox(
+        db, operationId, 'inventory', sku, 'post',
+        { sku, qty, totalCost, consumedLayers: changed.map((batch) => ({ id: batch.id, qtyRemaining: batch.qtyRemaining })), journal },
+        `حواله خروج FIFO (${qty} واحد)`, 'inventory', actorRole,
+      );
+      return { batches: await db.inventoryBatches.toArray(), journal, totalCost };
+    },
+  );
+}
