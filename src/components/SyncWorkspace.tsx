@@ -74,6 +74,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
   }, []);
 
   const handleStart = async () => {
+    if (meshBridgeRef.current) { setNotice('ابتدا مش مستقیم را متوقف کنید.'); return; }
     if (passphrase.trim().length < 12) {
       setNotice('عبارت مشترک باید حداقل ۱۲ نویسه داشته باشد.');
       return;
@@ -148,7 +149,6 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
           [peerOneId.trim()]: { baseUrl: peerOneUrl.trim(), token: peerOneToken },
           [peerTwoId.trim()]: { baseUrl: peerTwoUrl.trim(), token: peerTwoToken },
         });
-      meshBridgeRef.current?.poll();
       meshBridgeRef.current = new MeshSyncBridge(transport, passphrase, identity.deviceId);
       setMeshActive(true);
       setPassphrase('');
@@ -248,7 +248,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
           <label className="block text-xs text-on-surface-variant">شناسه دستگاه مقصد</label>
           <input value={peerInput} onChange={(event) => setPeerInput(event.target.value)} className="w-full rounded-lg border border-outline-variant bg-surface p-3 font-mono text-sm" dir="ltr" placeholder="شناسه دستگاه دیگر" />
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => void handleStart()} disabled={busy || Boolean(coordinatorRef.current)} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-on-primary disabled:opacity-50">
+            <button type="button" onClick={() => void handleStart()} disabled={busy || Boolean(coordinatorRef.current) || meshActive} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-on-primary disabled:opacity-50">
               شروع سرویس
             </button>
             <button type="button" onClick={handleConnect} disabled={!coordinatorRef.current || busy} className="rounded-lg border border-outline-variant px-3 py-2 text-sm disabled:opacity-50">
