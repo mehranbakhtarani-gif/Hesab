@@ -532,3 +532,116 @@ export async function updateFiscalSettingsAtomically(
     return settings;
   });
 }
+
+
+export async function updateWorkspacePreferencesAtomically(
+  patch: { isDark?: boolean; currentRole?: UserRoleId },
+  actorRole: UserRoleId,
+): Promise<void> {
+  if (patch.isDark === undefined && patch.currentRole === undefined) return;
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.workspaceMeta, db.auditEvents, db.outbox], async () => {
+    const now = new Date().toISOString();
+    const writes = [];
+    if (patch.isDark !== undefined) writes.push({ key: META_THEME, value: patch.isDark, updatedAt: now });
+    if (patch.currentRole !== undefined) writes.push({ key: META_ROLE, value: patch.currentRole, updatedAt: now });
+    await db.workspaceMeta.bulkPut(writes);
+    await persistAuditAndOutbox(
+      db, operationId, 'settings', 'workspace.preferences', 'update', patch,
+      patch.currentRole !== undefined
+        ? `تغییر نقش فعال به ${USER_ROLES[patch.currentRole].label}`
+        : `تغییر پوسته به حالت ${patch.isDark ? 'تیره' : 'روشن'}`,
+      'fiscal', actorRole,
+    );
+  });
+}
+
+export async function markNotificationReadAtomically(
+  id: string,
+  actorRole: UserRoleId,
+): Promise<NotificationItem> {
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.notifications, db.auditEvents, db.outbox], async () => {
+    const current = await db.notifications.get(id);
+    if (!current) throw new Error('اعلان موردنظر پیدا نشد.');
+    if (current.read) return current;
+    const updated = { ...current, read: true };
+    await db.notifications.put(updated);
+    await persistAuditAndOutbox(
+      db, operationId, 'notification', id, 'update', updated,
+      `خوانده‌شدن اعلان: ${current.title}`, 'fiscal', actorRole,
+    );
+    return updated;
+  });
+}
+
+export async function markAllNotificationsReadAtomically(
+  actorRole: UserRoleId,
+): Promise<NotificationItem[]> {
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.notifications, db.auditEvents, db.outbox], async () => {
+    const current = await db.notifications.toArray();
+    const unread = current.filter((item) => !item.read);
+    if (unread.length === 0) return current;
+    const updated = current.map((item) => ({ ...item, read: true }));
+    await db.notifications.bulkPut(updated);
+    await persistAuditAndOutbox(
+      db, operationId, 'notification', 'all', 'update', { ids: unread.map((item) => item.id) },
+      `خوانده‌شدن همه اعلان‌ها (${unread.length})`, 'fiscal', actorRole,
+    );
+    return updated;
+  });
+}
+
+export async function closeFiscalYearAtomically(
+  settings: FiscalSettings,
+  closingEntry: JournalEntry,
+  actorRole: UserRoleId,
+): Promise<{ settings: FiscalSettings; journal: JournalEntry }> {
+  assertBalancedJournal(closingEntry);
+  const db = await openHesabDatabase();
+  const journalOperationId = newOperationId();
+  const settingsOperationId = newOperationId();
+  return db.transaction('rw', [db.workspaceMeta, db.journals, db.auditEvents, db.outbox], async () => {
+    const currentSettings = await db.workspaceMeta.get(META_SETTINGS);
+    const persistedSettings = (currentSettings?.value as FiscalSettings | undefined) ?? settings;
+    if (persistedSettings.fiscalClosed) throw new Error('این سال مالی قبلاً بسته شده است.');
+    if (await db.journals.get(closingEntry.id)) throw new Error('سند اختتامیه با این شناسه قبلاً ثبت شده است.');
+    const updatedSettings = { ...persistedSettings, fiscalClosed: true };
+    const now = new Date().toISOString();
+    await db.journals.add(closingEntry);
+    await db.workspaceMeta.put({ key: META_SETTINGS, value: updatedSettings, updatedAt: now });
+    await db.auditEvents.bulkPut([
+      makeAuditEvent(journalOperationId, `ثبت سند اختتامیه سال مالی ${settings.fiscalYear}`, closingEntry.id, actorRole, 'fiscal'),
+      makeAuditEvent(settingsOperationId, `بستن سال مالی ${settings.fiscalYear}`, settings.fiscalYear, actorRole, 'fiscal'),
+    ]);
+    await db.outbox.bulkAdd([
+      {
+        operationId: journalOperationId,
+        entityType: 'journal',
+        entityId: closingEntry.id,
+        operation: 'post',
+        payload: closingEntry,
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+        retryCount: 0,
+      },
+      {
+        operationId: settingsOperationId,
+        entityType: 'settings',
+        entityId: META_SETTINGS,
+        operation: 'update',
+        payload: updatedSettings,
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+        retryCount: 0,
+      },
+    ]);
+    return { settings: updatedSettings, journal: closingEntry };
+  });
+}
