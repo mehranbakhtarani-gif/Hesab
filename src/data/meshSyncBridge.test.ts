@@ -172,3 +172,23 @@ test('relay node rejects a packet whose claimed origin differs from the signed s
   assert.deepEqual(await bridge.poll(),{applied:0,failed:1});
   assert.deepEqual(forwarded,[]);
 });
+
+test('origin device accepts an encrypted final ACK routed back through the same relay', async () => {
+  const relay = {
+    format:'hesab-mesh-relay-v1', originDeviceId:'device-C', targetDeviceId:'device-A',
+    viaDeviceId:'device-B', hopCount:1, maxHops:2,
+    payload:{format:'hesab-sync-ack-encrypted',sourceDeviceId:'device-A',targetDeviceId:'device-C'},
+  };
+  let acknowledged = 0;
+  const bridge = new MeshSyncBridge({
+    inbox: async () => [{id:'relay-ack',to:'device-A',senderDeviceId:'device-B',ciphertext:JSON.stringify(relay)}],
+    removeAfterApply: async () => {},
+    enqueue: async () => {},
+  } as never,'a sufficiently long passphrase','device-A',{
+    identity: async () => ({workspaceId:'workspace-1',deviceId:'device-A'}),
+    decryptAcknowledgement: async () => ({sourceDeviceId:'device-A',targetDeviceId:'device-C'}) as never,
+    acknowledgeReceipt: async () => {acknowledged++;},
+  });
+  assert.deepEqual(await bridge.poll(),{applied:1,failed:0});
+  assert.equal(acknowledged,1);
+});
