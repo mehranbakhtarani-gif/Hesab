@@ -81,7 +81,7 @@ export function validateInboundSupplierInvoiceRecord(value: unknown): boolean {
       value.totalPriceVariance !== Number(value.totalAmount) - Number(value.totalReceivedCostBasis) ||
       typeof value.createdAt !== 'string' || !Number.isFinite(Date.parse(value.createdAt)) ||
       !Array.isArray(value.lines) || value.lines.length === 0) return false;
-  const validDate = (date: unknown) => typeof date === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(date) &&
+  const validDate = (date: unknown) => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
     Number.isFinite(Date.parse(date + 'T00:00:00Z')) && new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) === date;
   if (!validDate(value.invoiceDate) || !validDate(value.dueDate)) return false;
   const skus = new Set<string>();
