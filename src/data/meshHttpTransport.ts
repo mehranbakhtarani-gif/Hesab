@@ -27,9 +27,10 @@ export class MeshHttpTransport {
   }
   private async request(path: string, body?: unknown): Promise<unknown> {
     const serialized = body === undefined ? undefined : JSON.stringify(body);
-    const signedHeaders = serialized !== undefined && this.signer ? await this.signer('POST', path, serialized) : {};
+    const method = body === undefined ? 'GET' : 'POST';
+    const signedHeaders = this.signer ? await this.signer(method,path,serialized ?? '') : {};
     const response = await this.fetcher(this.base + path, {
-      method: body === undefined ? 'GET' : 'POST',
+      method,
       headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json', ...(this.senderDeviceId ? { 'X-Mesh-Device': this.senderDeviceId } : {}), ...signedHeaders },
       body: serialized,
       redirect: 'error', cache: 'no-store',
