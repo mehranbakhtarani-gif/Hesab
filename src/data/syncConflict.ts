@@ -1,7 +1,7 @@
 import type { JournalEntry } from '../types';
 import type { SyncTombstoneRecord } from './db';
 
-export type SyncConflictEntityType = SyncTombstoneRecord['entityType'];
+export type SyncConflictEntityType = SyncTombstoneRecord['entityType'] | 'supplier_payment';
 export type SyncConflictKind = 'identical' | 'local_only' | 'remote_only' | 'modified' | 'deleted' | 'deleted_vs_modified';
 export type SyncConflictChoice = 'keep_local' | 'accept_remote';
 
@@ -69,6 +69,25 @@ export function validateInboundInvoiceRecord(value: unknown): boolean {
     typeof value.statusLabel === 'string' && value.statusLabel.trim().length > 0;
 }
 
+export function validateInboundSupplierPaymentRecord(value: unknown): boolean {
+  if (!isRecord(value) || !isRecord(value.payment) || !isRecord(value.supplierInvoice)) return false;
+  const payment = value.payment;
+  const invoice = value.supplierInvoice;
+  const validDate = (date: unknown) => typeof date === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(date) && Number.isFinite(Date.parse(date + 'T00:00:00Z'));
+  return typeof payment.id === 'string' && payment.id.trim().length > 0 &&
+    typeof payment.supplierInvoiceId === 'string' && payment.supplierInvoiceId === invoice.id &&
+    Number.isSafeInteger(payment.amount) && Number(payment.amount) > 0 &&
+    validDate(payment.paymentDate) &&
+    typeof payment.bankReference === 'string' && payment.bankReference.trim().length > 0 &&
+    typeof payment.createdAt === 'string' && Number.isFinite(Date.parse(payment.createdAt)) &&
+    typeof invoice.id === 'string' && invoice.id.trim().length > 0 &&
+    typeof invoice.supplierName === 'string' && invoice.supplierName.trim().length > 0 &&
+    typeof invoice.supplierInvoiceReference === 'string' && invoice.supplierInvoiceReference.trim().length > 0 &&
+    Number.isFinite(invoice.totalAmount) && Number(invoice.totalAmount) > 0 &&
+    (payment.reversalJournalId === undefined || (typeof payment.reversalJournalId === 'string' && payment.reversalJournalId.trim().length > 0)) &&
+    (payment.reversedAt === undefined || (typeof payment.reversedAt === 'string' && Number.isFinite(Date.parse(payment.reversedAt)) && typeof payment.reversalJournalId === 'string'));
+}
+
 export function validateInboundCheckRecord(value: unknown): boolean {
   if (!isRecord(value)) return false;
   return typeof value.id === 'string' && value.id.trim().length > 0 &&
@@ -110,7 +129,7 @@ export function analyzeSyncConflict(input: SyncConflictInput): SyncConflictAnaly
     remoteDeleted,
     financialConflict: requiresUserChoice && (
       input.entityType === 'journal' || input.entityType === 'invoice' ||
-      input.entityType === 'check' || input.entityType === 'inventory'
+      input.entityType === 'check' || input.entityType === 'inventory' || input.entityType === 'supplier_payment'
     ),
   };
 }
