@@ -21,6 +21,7 @@ import { PrintDocumentModal } from './components/PrintDocumentModal';
 import { ReportsWorkspace } from './components/ReportsWorkspace';
 import { SyncWorkspace } from './components/SyncWorkspace';
 import type { PurchaseOrderDraft } from './data/purchaseOrders';
+import type { SupplierInvoiceAccountMapping, SupplierInvoiceInput, SupplierInvoiceRecord } from './data/supplierInvoices';
 import { PWAStatusBanner } from './components/PWAStatusBanner';
 import {
   INITIAL_ACCOUNTS,
@@ -38,7 +39,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { acquireFixedAssetAtomically, addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, disposeFixedAssetAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFixedAssetAccountMappingAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, createPurchaseOrderDraftAtomically, approvePurchaseOrderAtomically, markPurchaseOrderOrderedAtomically, receivePurchaseOrderLineAtomically, readPurchaseOrders, type HesabBackupExport, type FixedAssetAccountMapping, DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING } from './data/workspaceRepository';
+import { acquireFixedAssetAtomically, addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, disposeFixedAssetAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFixedAssetAccountMappingAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, createPurchaseOrderDraftAtomically, approvePurchaseOrderAtomically, markPurchaseOrderOrderedAtomically, receivePurchaseOrderLineAtomically, readPurchaseOrders, type HesabBackupExport, type FixedAssetAccountMapping, DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING, createSupplierInvoiceAtomically, readSupplierInvoices } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -90,6 +91,7 @@ export default function App() {
     () => INITIAL_FIFO_BATCHES
   );
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderDraft[]>([]);
+  const [supplierInvoices, setSupplierInvoices] = useState<SupplierInvoiceRecord[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>(
     () => INITIAL_NOTIFICATIONS
   );
@@ -151,6 +153,9 @@ export default function App() {
         setBatches(workspace.batches);
         void readPurchaseOrders().then(setPurchaseOrders).catch((error: unknown) => {
           setWorkspaceError(error instanceof Error ? error.message : 'خواندن پیش‌نویس‌های سفارش خرید ناموفق بود.');
+        });
+        void readSupplierInvoices().then(setSupplierInvoices).catch((error: unknown) => {
+          setWorkspaceError(error instanceof Error ? error.message : 'خواندن فاکتورهای تأمین‌کننده ناموفق بود.');
         });
         setNotifications(workspace.notifications);
         setSettings(workspace.settings);
@@ -491,6 +496,20 @@ export default function App() {
       })
       .catch((error: unknown) => {
         setWorkspaceError(error instanceof Error ? error.message : 'ثبت رسید سفارش خرید ناموفق بود.');
+      });
+  }, [currentRole]);
+
+  const handleCreateSupplierInvoice = useCallback((input: SupplierInvoiceInput, mapping: SupplierInvoiceAccountMapping) => {
+    void createSupplierInvoiceAtomically(input, mapping, currentRole)
+      .then(({ supplierInvoice, payable, journal }) => {
+        setSupplierInvoices((previous) => [supplierInvoice, ...previous.filter((item) => item.id !== supplierInvoice.id)]);
+        setInvoices((previous) => [payable, ...previous.filter((item) => item.id !== payable.id)]);
+        setJournals((previous) => [journal, ...previous.filter((item) => item.id !== journal.id)]);
+        setWorkspaceMessage(`فاکتور ${supplierInvoice.supplierInvoiceReference} ذخیره شد؛ بدهی تأمین‌کننده و سند حسابداری در وضعیت پیش‌نویس قرار گرفتند.`);
+        void readAuditEvents().then(setAuditLogs);
+      })
+      .catch((error: unknown) => {
+        setWorkspaceError(error instanceof Error ? error.message : 'ثبت فاکتور تأمین‌کننده ناموفق بود.');
       });
   }, [currentRole]);
 
@@ -851,6 +870,9 @@ export default function App() {
               onApprovePurchaseOrder={handleApprovePurchaseOrder}
               onMarkPurchaseOrderOrdered={handleMarkPurchaseOrderOrdered}
               onReceivePurchaseOrderLine={handleReceivePurchaseOrderLine}
+              onCreateSupplierInvoice={handleCreateSupplierInvoice}
+              supplierInvoices={supplierInvoices}
+              canCreateSupplierInvoice={activeRoleMeta.canManageInvoices}
               triggerLoad={triggerLoad}
               highlightedId={highlightedId}
               initialCategory={inventoryCategory}
