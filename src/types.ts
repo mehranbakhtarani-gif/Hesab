@@ -30,8 +30,6 @@ export interface CostCenterMeta {
   id: CostCenter;
   label: string;
   code: string;
-  revenueBase: number;
-  expenseBase: number;
 }
 
 export interface JournalLine {
