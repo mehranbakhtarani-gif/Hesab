@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  atomicStoreMessage, cleanupOrphanTempFiles, createPersistentReplayGuard, createPersistentRateLimiter, createRateLimiter, getSpoolUsage,
+  atomicStoreMessage, cleanupOrphanTempFiles, createPersistentPairingChallengeGuard, createPersistentReplayGuard, createPersistentRateLimiter, createRateLimiter, getSpoolUsage,
   positiveInteger, readSpoolMessages, removeSpoolMessage,
 } from './spool-store.mjs';
 
@@ -116,5 +116,30 @@ test('persistent rate-limit state is private and backup-compatible', () => {
     const name = readdirSync(directory).find(file => file.startsWith('rate-'));
     assert.match(name,/^rate-[a-f0-9]{64}\.json$/);
     assert.equal(statSync(join(directory,name)).mode & 0o777,0o600);
+  } finally { rmSync(directory,{recursive:true,force:true}); }
+});
+
+
+test('persistent pairing challenge guard consumes an invitation only once across restarts', () => {
+  const directory = temporaryDirectory();
+  try {
+    const invitationId = 'A'.repeat(43);
+    const firstProcess = createPersistentPairingChallengeGuard(directory);
+    assert.equal(firstProcess(invitationId,5000,1000),true);
+    const restartedProcess = createPersistentPairingChallengeGuard(directory);
+    assert.equal(restartedProcess(invitationId,5000,1001),false);
+    assert.equal(restartedProcess('short',5000,1001),false);
+    assert.equal(restartedProcess('B'.repeat(43),1000,1001),false);
+    assert.equal(restartedProcess('B'.repeat(43),5000,1001),true);
+  } finally { rmSync(directory,{recursive:true,force:true}); }
+});
+
+test('persistent pairing challenge guard fails closed at capacity and reclaims expired IDs', () => {
+  const directory = temporaryDirectory();
+  try {
+    const consume = createPersistentPairingChallengeGuard(directory,{maxEntries:1});
+    assert.equal(consume('A'.repeat(43),1500,1000),true);
+    assert.throws(() => consume('B'.repeat(43),2500,1000),/capacity/);
+    assert.equal(consume('B'.repeat(43),2500,1500),true);
   } finally { rmSync(directory,{recursive:true,force:true}); }
 });
