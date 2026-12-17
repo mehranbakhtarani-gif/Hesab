@@ -14,6 +14,8 @@ import {
   createJournalAtomically,
   createInvoiceAtomically,
   recordSupplierInvoicePaymentAtomically,
+  createSupplierInvoicePaymentReversalAtomically,
+  confirmSupplierInvoicePaymentReversalAtomically,
   toggleCheckAtomically,
   updateFiscalSettingsAtomically,
   settleInvoiceAtomically,
@@ -42,7 +44,8 @@ import {
   resolveSyncInboxOperation,
 } from './workspaceRepository';
 import type { JournalEntry } from '../types';
-import { buildSupplierInvoiceRecord } from './supplierInvoices';
+import { buildSupplierInvoiceRecord, calculateSupplierInvoiceOutstanding } from './supplierInvoices';
+import type { SupplierInvoicePayment } from './supplierInvoices';
 import type { SupplierInvoiceAccountMapping } from './supplierInvoices';
 import type { PurchaseOrderDraft } from './purchaseOrders';
 import { reconcileFixedAssetDepreciation } from './fixedAssetDepreciationReconciliation';
@@ -1708,6 +1711,18 @@ test('supplier payment repository atomically records partial and final payment, 
       id: 'PAY-OVER', supplierInvoiceId: supplierInvoice.id, amount: 1,
       paymentDate: '2026-12-22', bankReference: 'TRX-OVER',
     }, 'accountant', 'supplier-payment-op-over'), /مانده بدهی/);
+
+    await finalizeJournalAtomically('AP-PAY-PAY-PART-1', 'manager', 'post-original-payment-for-reversal');
+    const reversal = await createSupplierInvoicePaymentReversalAtomically('PAY-PART-1', 'accountant');
+    assert.equal(reversal.journal.status, 'draft');
+    const storedPayments = (await db.workspaceMeta.get('purchasing.supplierInvoicePayments'))?.value as SupplierInvoicePayment[];
+    assert.equal(calculateSupplierInvoiceOutstanding(supplierInvoice, storedPayments).outstandingAmount, 0);
+    await finalizeJournalAtomically(reversal.journal.id, 'manager', 'post-supplier-payment-reversal');
+    const appliedReversal = await confirmSupplierInvoicePaymentReversalAtomically('PAY-PART-1', 'accountant');
+    assert.equal(appliedReversal.paidAmount, 14000);
+    assert.equal(appliedReversal.outstandingAmount, 8000);
+    assert.equal(appliedReversal.payable.status, 'pending');
+    await assert.rejects(confirmSupplierInvoicePaymentReversalAtomically('PAY-PART-2', 'accountant'), /پیش‌نویس سند برگشت/);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
