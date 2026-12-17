@@ -91,3 +91,16 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [ ] Manual browser test of approval and supplier confirmation.
 - [ ] Partial/full goods receipt and FIFO layer reconciliation.
 - [ ] Server-enforced authorization before production use.
+
+
+## 2026-12-17 — purchase-order goods receipt
+- [x] Partial receipt updates cumulative received quantity.
+- [x] Full receipt marks the order received only when every line is complete.
+- [x] FIFO layer uses actual received unit cost and the item's category/storage zone.
+- [x] Over-receipt and invalid state transitions are rejected by domain tests.
+- [x] Receipt, FIFO batch, audit and inventory outbox record persist atomically.
+- [x] TypeScript, domain tests, production build and PWA artifact validation pass (run 50097869919).
+- [ ] Manual browser test for partial then final receipt.
+- [ ] Supplier invoice/AP journal integration and price variance posting.
+- [ ] P2P replication of purchase-order state.
+- [ ] Server-enforced authorization before production use.
