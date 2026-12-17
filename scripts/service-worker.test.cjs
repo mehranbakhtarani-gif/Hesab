@@ -1,0 +1,97 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+function createServiceWorkerHarness(fetchImpl) {
+  const listeners = new Map();
+  const stores = new Map();
+  const cacheApi = {
+    async open(name) {
+      if (!stores.has(name)) {
+        const entries = new Map();
+        stores.set(name, {
+          async addAll(urls) {
+            for (const url of urls) {
+              const response = await fetchImpl(new Request('https://hesab.test' + url));
+              if (!response.ok) throw new Error('Precache failed: ' + url);
+              entries.set(url, response.clone());
+            }
+          },
+          async match(request) {
+            const key = typeof request === 'string' ? request : new URL(request.url).pathname;
+            const value = entries.get(key);
+            return value ? value.clone() : undefined;
+          },
+          async put(request, response) {
+            const key = typeof request === 'string' ? request : new URL(request.url).pathname;
+            entries.set(key, response.clone());
+          },
+        });
+      }
+      return stores.get(name);
+    },
+    async match(request) {
+      for (const cache of stores.values()) {
+        const result = await cache.match(request);
+        if (result) return result;
+      }
+      return undefined;
+    },
+    async keys() { return Array.from(stores.keys()); },
+    async delete(name) { return stores.delete(name); },
+  };
+  const self = {
+    location: { origin: 'https://hesab.test' },
+    addEventListener(type, handler) { listeners.set(type, handler); },
+    skipWaiting: async () => {},
+    clients: { claim: async () => {} },
+  };
+  const source = fs.readFileSync('public/sw.js', 'utf8');
+  vm.runInNewContext(source, {
+    self, caches: cacheApi, fetch: fetchImpl, URL, Promise, Request, Response,
+  });
+  return { listeners, stores, caches: cacheApi };
+}
+
+test('service worker caches copied local assets for repeat offline requests', async () => {
+  let networkCalls = 0;
+  const harness = createServiceWorkerHarness(async () => {
+    networkCalls += 1;
+    return new Response('local-image', { status: 200 });
+  });
+  const handler = harness.listeners.get('fetch');
+  const firstEvent = {
+    request: new Request('https://hesab.test/src/assets/images/brand.svg'),
+    respondWith(promise) { this.response = promise; },
+  };
+  handler(firstEvent);
+  assert.equal(await (await firstEvent.response).text(), 'local-image');
+  const secondEvent = {
+    request: new Request('https://hesab.test/src/assets/images/brand.svg'),
+    respondWith(promise) { this.response = promise; },
+  };
+  handler(secondEvent);
+  assert.equal(await (await secondEvent.response).text(), 'local-image');
+  assert.equal(networkCalls, 1);
+});
+
+test('service worker serves the cached application shell when navigation is offline', async () => {
+  const harness = createServiceWorkerHarness(async (request) => {
+    if (new URL(request.url).pathname === '/index.html') return new Response('<main>Hesab</main>');
+    return new Response('', { status: 200 });
+  });
+  const cache = await harness.caches.open('hesab-shell-v2');
+  await cache.put('/index.html', new Response('<main>Offline Hesab</main>'));
+  const handler = harness.listeners.get('fetch');
+  const event = {
+    request: new Request('https://hesab.test/reports/monthly', { mode: 'navigate' }),
+    respondWith(promise) { this.response = promise; },
+  };
+  const offlineHarness = createServiceWorkerHarness(async () => { throw new Error('offline'); });
+  const offlineCache = await offlineHarness.caches.open('hesab-shell-v2');
+  await offlineCache.put('/index.html', new Response('<main>Offline Hesab</main>'));
+  offlineHarness.listeners.get('fetch')(event);
+  assert.equal(await (await event.response).text(), '<main>Offline Hesab</main>');
+  assert.ok(handler);
+});
