@@ -1140,7 +1140,7 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
       await db.workspaceMeta.add({ key, value: inboxRecord, updatedAt: inboxRecord.receivedAt });
       accepted += 1;
       stagedByOperationId.set(packet.operationId, inboxRecord);
-      stagedForEntity.set(entityKey, [...entityDependencies, packet.operationId]);
+      stagedForEntity.set(entityKey, [...dependencies, packet.operationId]);
       if (inboxRecord.status === 'conflict') conflicts += 1;
       else ready += 1;
     }
