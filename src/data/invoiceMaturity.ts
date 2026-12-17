@@ -82,3 +82,12 @@ export function summarizeInvoiceMaturity(invoices: InvoiceItem[], todayJalali: s
   }
   return summary;
 }
+
+export function summarizeOpenInvoiceBalances(invoices: InvoiceItem[]): { receivable: number; payable: number } {
+  return invoices.reduce((totals, invoice) => {
+    if (invoice.status === 'settled' || !Number.isFinite(invoice.amount) || invoice.amount <= 0) return totals;
+    if (invoice.type === 'ar') totals.receivable += invoice.amount;
+    else totals.payable += invoice.amount;
+    return totals;
+  }, { receivable: 0, payable: 0 });
+}
