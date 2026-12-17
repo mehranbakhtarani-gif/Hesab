@@ -34,7 +34,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { acquireFixedAssetAtomically, addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, disposeFixedAssetAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, type HesabBackupExport } from './data/workspaceRepository';
+import { acquireFixedAssetAtomically, addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, disposeFixedAssetAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFixedAssetAccountMappingAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, type HesabBackupExport, type FixedAssetAccountMapping, DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -81,6 +81,7 @@ export default function App() {
     () => INITIAL_CHECKS
   );
   const [assets, setAssets] = useState<FixedAsset[]>(INITIAL_ASSETS);
+  const [fixedAssetAccountMapping, setFixedAssetAccountMapping] = useState<FixedAssetAccountMapping>(DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING);
   const [batches, setBatches] = useState<FifoBatch[]>(
     () => INITIAL_FIFO_BATCHES
   );
@@ -141,6 +142,7 @@ export default function App() {
         setInvoices(workspace.invoices);
         setChecks(workspace.checks);
         setAssets(workspace.assets);
+        setFixedAssetAccountMapping(workspace.fixedAssetAccountMapping);
         setBatches(workspace.batches);
         setNotifications(workspace.notifications);
         setSettings(workspace.settings);
@@ -465,6 +467,18 @@ export default function App() {
       });
   }, [currentRole]);
 
+  const handleUpdateFixedAssetAccountMapping = useCallback((mapping: FixedAssetAccountMapping) => {
+    void updateFixedAssetAccountMappingAtomically(mapping, currentRole)
+      .then((saved) => {
+        setFixedAssetAccountMapping(saved);
+        setWorkspaceMessage('کدینگ حساب‌های دفتر اموال ذخیره شد و از این پس در تحصیل، استهلاک و واگذاری استفاده می‌شود.');
+        void readAuditEvents().then(setAuditLogs);
+      })
+      .catch((error: unknown) => {
+        setWorkspaceError(error instanceof Error ? error.message : 'ذخیره کدینگ حساب‌های دفتر اموال ناموفق بود.');
+      });
+  }, [currentRole]);
+
   const handleUpdateAssetDepreciationTerms = useCallback((input: { assetId: string; acquisitionDate: string; usefulLifeMonths: number; salvageValue: number }) => {
     void updateAssetDepreciationTermsAtomically(input, currentRole)
       .then((updated) => {
@@ -754,6 +768,8 @@ export default function App() {
               onUpdateAssetDepreciationTerms={handleUpdateAssetDepreciationTerms}
               onAcquireFixedAsset={handleAcquireFixedAsset}
               onDisposeFixedAsset={handleDisposeFixedAsset}
+              fixedAssetAccountMapping={fixedAssetAccountMapping}
+              onUpdateFixedAssetAccountMapping={handleUpdateFixedAssetAccountMapping}
               triggerLoad={triggerLoad}
               highlightedId={highlightedId}
               initialAssetFilter={assetFilter}
