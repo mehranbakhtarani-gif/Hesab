@@ -41,6 +41,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
   const [notice, setNotice] = useState('');
   const coordinatorRef = useRef<HesabSyncCoordinator | null>(null);
   const meshBridgeRef = useRef<MeshSyncBridge | null>(null);
+  const meshRoundRunningRef = useRef(false);
   const [localMeshUrl, setLocalMeshUrl] = useState('');
   const [localMeshToken, setLocalMeshToken] = useState('');
   const [peerOneId, setPeerOneId] = useState('');
@@ -73,6 +74,25 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
     meshBridgeRef.current = null;
   }, []);
 
+  // Foreground-only polling: browsers may suspend timers when the PWA is backgrounded.
+  useEffect(() => {
+    if (!meshActive) return;
+    const runRound = async () => {
+      if (document.visibilityState !== 'visible' || meshRoundRunningRef.current || !meshBridgeRef.current) return;
+      meshRoundRunningRef.current = true;
+      try {
+        const result = await meshBridgeRef.current.syncRound([peerOneId.trim(), peerTwoId.trim()]);
+        const sentCount = Object.values(result.sent).reduce((sum, count) => sum + count, 0);
+        const errorCount = Object.keys(result.errors).length;
+        setNotice(`همگام‌سازی خودکار: ${result.received.applied} پیام دریافت؛ ${sentCount} عملیات ارسال؛ ${errorCount} خطا.`);
+        await refresh();
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : 'همگام‌سازی خودکار ناموفق بود.');
+      } finally { meshRoundRunningRef.current = false; }
+    };
+    const timer = window.setInterval(() => { void runRound(); }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [meshActive, peerOneId, peerTwoId, refresh]);
   const handleStart = async () => {
     if (meshBridgeRef.current) { setNotice('ابتدا مش مستقیم را متوقف کنید.'); return; }
     if (passphrase.trim().length < 12) {
@@ -159,6 +179,8 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
 
   const handleMeshRound = async () => {
     if (!meshBridgeRef.current) { setNotice('ابتدا تنظیمات مش مستقیم را راه‌اندازی کنید.'); return; }
+    if (meshRoundRunningRef.current) { setNotice('یک دور همگام‌سازی در حال اجراست.'); return; }
+    meshRoundRunningRef.current = true;
     setBusy(true);
     try {
       const result = await meshBridgeRef.current.syncRound([peerOneId.trim(), peerTwoId.trim()]);
@@ -167,7 +189,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
       setNotice(`دریافت: ${result.received.applied} پیام؛ ارسال: ${sentCount} عملیات؛ خطاها: ${Object.keys(result.errors).length}${errors ? ' — ' + errors : ''}`);
       await refresh();
     } catch (error) { setNotice(error instanceof Error ? error.message : 'اجرای دور مش ناموفق بود.'); }
-    finally { setBusy(false); }
+    finally { meshRoundRunningRef.current = false; setBusy(false); }
   };
 
   const handleStopMesh = () => {
@@ -271,7 +293,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
       <div className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 space-y-4">
         <div>
           <h2 className="font-semibold text-on-surface">شبکه مستقیم سه‌دستگاهی (سه سرور مستقل)</h2>
-          <p className="mt-1 text-xs leading-5 text-on-surface-variant">هر دستگاه endpoint و توکن مستقل دارد. اطلاعات توکن فقط در حافظه همین صفحه نگهداری می‌شود و در تنظیمات ذخیره نمی‌شود. ارتباط نیازمند HTTPS و دسترسی شبکه‌ای مستقیم است.</p>
+          <p className="mt-1 text-xs leading-5 text-on-surface-variant">هر دستگاه endpoint و توکن مستقل دارد. اطلاعات توکن فقط در حافظه همین صفحه نگهداری می‌شود و در تنظیمات ذخیره نمی‌شود. ارتباط نیازمند HTTPS و دسترسی شبکه‌ای مستقیم است. هنگام باز بودن و فعال بودن این صفحه، هر ۳۰ ثانیه یک دور همگام‌سازی اجرا می‌شود؛ مرورگر ممکن است در پس‌زمینه یا پس از قفل گوشی آن را متوقف کند.</p>
         </div>
         <div className="grid gap-3 md:grid-cols-3">
           <div className="space-y-2 rounded-xl bg-surface-container-low p-3">
