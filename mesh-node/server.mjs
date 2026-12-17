@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { isScopedToDevice, isValidDeviceId } from './device-scope.mjs';
 
-const { MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DIR = './mesh-spool', PORT = '8443' } = process.env;
-if (!MESH_TLS_KEY || !MESH_TLS_CERT || !MESH_TOKEN || MESH_TOKEN.length < 32 || !MESH_ORIGIN) {
-  throw new Error('Set TLS key/cert, MESH_ORIGIN and a random MESH_TOKEN of at least 32 characters');
+const { MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DEVICE_ID, MESH_DIR = './mesh-spool', PORT = '8443' } = process.env;
+if (!MESH_TLS_KEY || !MESH_TLS_CERT || !MESH_TOKEN || MESH_TOKEN.length < 32 || !MESH_ORIGIN || !isValidDeviceId(MESH_DEVICE_ID)) {
+  throw new Error('Set TLS key/cert, MESH_ORIGIN, a valid MESH_DEVICE_ID and a random MESH_TOKEN of at least 32 characters');
 }
 mkdirSync(MESH_DIR, { recursive: true, mode: 0o700 });
 const digest = s => createHash('sha256').update(s).digest();
@@ -25,6 +25,7 @@ const server = https.createServer({key: readFileSync(MESH_TLS_KEY), cert: readFi
     if (req.method === 'GET' && url.pathname === '/inbox') {
       const device = url.searchParams.get('device');
       if (!validId(device)) return reply(400, {error:'device'});
+      if (!isScopedToDevice(device, MESH_DEVICE_ID)) return reply(403, {error:'device_scope'});
       const dir = join(MESH_DIR, device);
       mkdirSync(dir, {recursive:true, mode:0o700});
       const messages = readdirSync(dir).filter(f => /^[a-zA-Z0-9_-]+\.json$/.test(f)).slice(0,100).map(f => JSON.parse(readFileSync(join(dir,f),'utf8')));
@@ -39,6 +40,7 @@ const server = https.createServer({key: readFileSync(MESH_TLS_KEY), cert: readFi
       }
       let data; try { data = JSON.parse(body); } catch { return reply(400, {error:'json'}); }
       if (!data || !validId(data.to) || !validId(data.id)) return reply(400, {error:'id'});
+      if (!isScopedToDevice(data.to, MESH_DEVICE_ID)) return reply(403, {error:'device_scope'});
       const dir = join(MESH_DIR, data.to);
       mkdirSync(dir, {recursive:true, mode:0o700});
       const file = join(dir, data.id + '.json');
