@@ -45,6 +45,10 @@ import {
   readSupplierInvoicePayments,
   readSupplierInvoices,
   readPurchaseOrders,
+  createPurchaseOrderDraftAtomically,
+  approvePurchaseOrderAtomically,
+  markPurchaseOrderOrderedAtomically,
+  receivePurchaseOrderLineAtomically,
 } from './workspaceRepository';
 import type { JournalEntry } from '../types';
 import { buildSupplierInvoiceRecord, calculateSupplierInvoiceOutstanding } from './supplierInvoices';
@@ -2096,6 +2100,40 @@ test('purchase order sync waits for matching FIFO receipts and rejects state reg
       /مقدار دریافت‌شده سفارش در همگام‌سازی قابل کاهش نیست/,
     );
     assert.equal((await readPurchaseOrders())[0]?.status, 'partially_received');
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+
+test('purchase order lifecycle emits durable create, approval, ordered and receipt sync events', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const draft: PurchaseOrderDraft = {
+      id: 'PO-OUTBOX-1', createdAt: '2026-12-17T09:00:00.000Z',
+      status: 'draft', coverage: '2x', reorderPoint: 100,
+      lines: [{
+        sku: 'SKU-OUTBOX-1', name: 'Raw material', category: 'raw', zone: 'A',
+        quantity: 5, receivedQuantity: 0, estimatedUnitCost: 100, estimatedLineTotal: 500,
+      }],
+      estimatedTotal: 500,
+    };
+    await createPurchaseOrderDraftAtomically(draft, 'accountant');
+    assert.equal((await db.outbox.where('entityType').equals('purchase_order').count()), 1);
+    await approvePurchaseOrderAtomically(draft.id, 'manager');
+    await markPurchaseOrderOrderedAtomically(draft.id, 'Supplier Outbox', 'SUP-OUTBOX-1', 'manager');
+    const receipt = await receivePurchaseOrderLineAtomically(draft.id, 'SKU-OUTBOX-1', 2, 90, 'warehouse');
+    assert.equal(receipt.order.status, 'partially_received');
+    assert.deepEqual(receipt.order.lines[0].receiptBatchIds, [receipt.batch.id]);
+    assert.equal(await db.outbox.where('entityType').equals('purchase_order').count(), 4);
+    assert.equal(await db.outbox.where('entityType').equals('inventory').count(), 1);
+    const outgoing = await prepareSyncBatch('purchase-order-outbox-peer', 50);
+    assert.equal(outgoing.operations.filter((item) => item.entityType === 'purchase_order').length, 4);
+    assert.equal(outgoing.operations.some((item) => item.entityType === 'inventory' && item.entityId === receipt.batch.id), true);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
