@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   ACCOUNT_MATRIX_COLUMNS,
   CASHFLOW_SPARKLINES,
-  LIQUIDITY_7_DAYS,
   OVERVIEW_6MONTH_LEDGER,
   STITCH_IMAGES,
   computeRoleOverviewInsights,
@@ -77,8 +76,29 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     [batches]
   );
 
-  const activeSpark =
-    CASHFLOW_SPARKLINES.find((s) => s.id === activeSparkId) ?? CASHFLOW_SPARKLINES[2];
+  const activeSpark = CASHFLOW_SPARKLINES.find((spark) => spark.id === activeSparkId) ?? CASHFLOW_SPARKLINES[2];
+  const sparkMetrics = {
+    inflow: { label: 'گردش بدهکار', value: totalDebitSum },
+    outflow: { label: 'گردش بستانکار', value: totalCreditSum },
+    net: { label: 'خالص گردش', value: totalDebitSum - totalCreditSum },
+  } as const;
+  const activeSparkMetric = sparkMetrics[activeSparkId as keyof typeof sparkMetrics] ?? sparkMetrics.net;
+  const recentJournalActivity = useMemo(() => {
+    const rows = journals.filter((journal) => journal.status === 'posted')
+      .slice().sort((left, right) => left.date.localeCompare(right.date)).slice(-7);
+    const maximum = Math.max(1, ...rows.map((journal) => Math.abs(journal.debit)));
+    return rows.map((journal, index) => {
+      const normalizedDate = journal.date.replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+      const day = normalizedDate.split('/')[2] || String(index + 1);
+      return {
+        id: journal.id,
+        short: toPersianDigits(day),
+        readout: `${journal.date} · ${formatMillionsLtr(journal.debit)} ریال`,
+        height: Math.max(12, Math.round(Math.abs(journal.debit) / maximum * 100)),
+      };
+    });
+  }, [journals]);
+  const activeRecentIndex = Math.min(selectedDayIdx, Math.max(0, recentJournalActivity.length - 1));
 
   const totalJournals = onlyPostedFilter ? metrics.postedJournals : metrics.totalJournals;
   const pendingDrafts = metrics.pendingDrafts;
@@ -336,31 +356,16 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                     }`}
                   >
                     <span className="font-label text-label-sm text-on-surface truncate">
-                      {spark.label}
+                      {sparkMetrics[spark.id as keyof typeof sparkMetrics].label}
                     </span>
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-1 w-full">
                       <span
                         className={`font-title text-title-sm tabular-nums ${spark.textToneClass}`}
                         dir="ltr"
                       >
-                        {spark.displayValue}
+                        {formatMillionsLtr(sparkMetrics[spark.id as keyof typeof sparkMetrics].value)}
                       </span>
-                      <svg
-                        className={`w-full lg:w-11 h-5 lg:h-6 shrink-0 ${spark.toneClass}`}
-                        viewBox="0 0 44 24"
-                        fill="none"
-                        aria-hidden="true"
-                      >
-                        <path d={spark.svgArea} fill="currentColor" fillOpacity="0.16" />
-                        <path
-                          d={spark.svgPath}
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                        <circle cx={spark.cx} cy={spark.cy} r="2.2" fill="currentColor" />
-                      </svg>
+                      <span className="font-label text-label-xs text-on-surface-variant">اسناد قطعی</span>
                     </div>
                   </button>
                 );
@@ -371,11 +376,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-success live-dot-success" aria-hidden="true" />
                 <span className="font-label text-label-sm text-on-surface">
-                  {activeSpark.label}: {activeSpark.readoutValue}
+                  {activeSparkMetric.label}: {formatRial(activeSparkMetric.value)} ریال
                 </span>
               </span>
               <span className="font-label text-label-sm text-positive-text">
-                {activeSpark.deltaDesktop}
+                مجموع اسناد قطعی ثبت‌شده
               </span>
             </div>
           </article>
@@ -948,29 +953,25 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                     نوسان نقدینگی ۷ روزه
                   </span>
                   <span className="font-label text-label-sm text-positive-text tabular-nums">
-                    {LIQUIDITY_7_DAYS[selectedDayIdx].readout}
+                    {recentJournalActivity.length ? recentJournalActivity[activeRecentIndex].readout : 'سند قطعی برای نمایش وجود ندارد'}
                   </span>
                 </div>
                 <div className="grid grid-cols-7 gap-1 items-end h-9">
-                  {LIQUIDITY_7_DAYS.map((day, idx) => {
-                    const active = selectedDayIdx === idx;
+                  {recentJournalActivity.map((day, idx) => {
+                    const active = activeRecentIndex === idx;
                     return (
                       <button
-                        key={day.short}
+                        key={day.id}
                         type="button"
                         aria-pressed={active}
                         onClick={() => setSelectedDayIdx(idx)}
                         onMouseEnter={() => setSelectedDayIdx(idx)}
+                        title={day.readout}
                         className="flex flex-col items-center justify-end h-full gap-0.5 cursor-pointer group"
                       >
                         <span
-                          className={`bar-col w-full ${day.heightClass} rounded-sm transition-colors ${
-                            active
-                              ? 'bg-primary live-bar-glow'
-                              : day.warning
-                              ? 'bg-warning/80 group-hover:bg-warning'
-                              : 'bg-tertiary/70 group-hover:bg-tertiary'
-                          }`}
+                          className={`bar-col w-full rounded-sm transition-colors ${active ? 'bg-primary live-bar-glow' : 'bg-tertiary/70 group-hover:bg-tertiary'}`}
+                          style={{ height: `${day.height}%` }}
                         />
                         <span className="font-label text-label-sm text-on-surface">{day.short}</span>
                       </button>
