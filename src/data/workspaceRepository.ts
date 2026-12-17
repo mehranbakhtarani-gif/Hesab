@@ -13,6 +13,7 @@ import {
 import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type HesabOutboxRecord, type SyncTombstoneRecord, type SyncInboxRecord, type WorkspaceMetaRecord } from './db';
 import { buildSyncBatch, validateSyncBatch, validateSyncAcknowledgement, compareVersionVectors, type SyncAcknowledgement, type SyncBatch, type SyncOperationPacket } from './syncProtocol';
 import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, type SyncConflictChoice } from './syncConflict';
+import type { PurchaseOrderDraft } from './purchaseOrders';
 import type {
   AuditLogEntry,
   CheckScheduleItem,
@@ -202,6 +203,50 @@ const META_DEPRECIATION = 'workspace.depreciationPosted';
 const META_THEME = 'workspace.isDark';
 const META_ROLE = 'workspace.currentRole';
 const META_FIXED_ASSET_ACCOUNTS = 'workspace.fixedAssetAccountMapping';
+
+const META_PURCHASE_ORDERS = 'inventory.purchaseOrders';
+
+/** Purchase drafts are persisted in workspace metadata and included in workspace backups. */
+export async function readPurchaseOrders(): Promise<PurchaseOrderDraft[]> {
+  const db = await openHesabDatabase();
+  const record = await db.workspaceMeta.get(META_PURCHASE_ORDERS);
+  return Array.isArray(record?.value) ? record.value as PurchaseOrderDraft[] : [];
+}
+
+/** Creates a durable draft only; it does not approve, send, or post a supplier order. */
+export async function createPurchaseOrderDraftAtomically(
+  draft: PurchaseOrderDraft,
+  actorRole: UserRoleId,
+): Promise<PurchaseOrderDraft> {
+  assertRoleCapability(actorRole, 'canManageInventory');
+  if (draft.status !== 'draft' || !draft.id.trim() || !draft.lines.length ||
+      !Number.isSafeInteger(draft.reorderPoint) || draft.reorderPoint <= 0 ||
+      !Number.isFinite(draft.estimatedTotal) || draft.estimatedTotal < 0 ||
+      draft.lines.some((line) => !line.sku.trim() || !Number.isSafeInteger(line.quantity) ||
+        line.quantity <= 0 || !Number.isFinite(line.estimatedUnitCost) ||
+        line.estimatedUnitCost < 0 || !Number.isFinite(line.estimatedLineTotal) ||
+        line.estimatedLineTotal < 0)) {
+    throw new Error('اطلاعات پیش‌نویس سفارش خرید معتبر نیست.');
+  }
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.workspaceMeta, db.auditEvents], async () => {
+    const current = await db.workspaceMeta.get(META_PURCHASE_ORDERS);
+    const orders = Array.isArray(current?.value) ? current.value as PurchaseOrderDraft[] : [];
+    if (orders.some((order) => order.id === draft.id)) throw new Error('شناسه سفارش خرید تکراری است.');
+    const next = [draft, ...orders];
+    await db.workspaceMeta.put({
+      key: META_PURCHASE_ORDERS,
+      value: next,
+      updatedAt: new Date().toISOString(),
+    });
+    await db.auditEvents.put(makeAuditEvent(
+      operationId, 'ایجاد پیش‌نویس سفارش خرید از برنامه تأمین', draft.id, actorRole, 'inventory',
+    ));
+    return draft;
+  });
+}
+
 
 function getFixedAssetAccount(mapping: FixedAssetAccountMapping, category: FixedAsset['category']) {
   return category === 'fleet' ? mapping.fleetAsset : category === 'it' ? mapping.itAsset : mapping.machineryAsset;
