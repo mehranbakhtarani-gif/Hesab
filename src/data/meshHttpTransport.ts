@@ -37,6 +37,10 @@ export class MeshHttpTransport {
     if (!response.ok) throw new Error('Mesh HTTP ' + response.status);
     return response.json();
   }
+  async health(): Promise<void> {
+    const result = await this.request('/health') as {ok?: unknown};
+    if (!result || result.ok !== true) throw new Error('پاسخ سلامت سرور معتبر نیست.');
+  }
   async enqueue(to: string, id: string, envelope: MeshTransportEnvelope): Promise<void> {
     if (!ID.test(to) || !ID.test(id)) throw new Error('Invalid mesh ID');
     if (envelope.format === 'hesab-mesh-relay-v1') {
