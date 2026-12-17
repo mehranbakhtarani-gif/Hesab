@@ -14,6 +14,7 @@ import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type Hes
 import { buildSyncBatch, validateSyncBatch, validateSyncAcknowledgement, compareVersionVectors, type SyncAcknowledgement, type SyncBatch, type SyncOperationPacket } from './syncProtocol';
 import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, type SyncConflictChoice } from './syncConflict';
 import { applyPurchaseOrderReceipt, approvePurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderDraft } from './purchaseOrders';
+import { buildSupplierInvoiceAccountingDraft, buildSupplierInvoiceRecord, type SupplierInvoiceAccountMapping, type SupplierInvoiceInput, type SupplierInvoiceRecord } from './supplierInvoices';
 import type {
   AuditLogEntry,
   CheckScheduleItem,
@@ -205,8 +206,78 @@ const META_ROLE = 'workspace.currentRole';
 const META_FIXED_ASSET_ACCOUNTS = 'workspace.fixedAssetAccountMapping';
 
 const META_PURCHASE_ORDERS = 'inventory.purchaseOrders';
+const META_SUPPLIER_INVOICES = 'purchasing.supplierInvoices';
 
 /** Purchase drafts are persisted in workspace metadata and included in workspace backups. */
+export async function readSupplierInvoices(): Promise<SupplierInvoiceRecord[]> {
+  const db = await openHesabDatabase();
+  const record = await db.workspaceMeta.get(META_SUPPLIER_INVOICES);
+  return Array.isArray(record?.value) ? record.value as SupplierInvoiceRecord[] : [];
+}
+
+/** Atomically stores supplier invoice, AP subledger item and a balanced journal draft. */
+export async function createSupplierInvoiceAtomically(
+  input: SupplierInvoiceInput,
+  mapping: SupplierInvoiceAccountMapping,
+  actorRole: UserRoleId,
+  retryOperationId?: string,
+): Promise<{ supplierInvoice: SupplierInvoiceRecord; payable: InvoiceItem; journal: JournalEntry }> {
+  assertRoleCapability(actorRole, 'canManageInvoices');
+  const db = await openHesabDatabase();
+  const operationId = retryOperationId?.trim() || newOperationId();
+  if (!operationId || operationId.length > 200) throw new Error('شناسه عملیات معتبر نیست.');
+  return db.transaction('rw', [db.workspaceMeta, db.invoices, db.journals, db.auditEvents, db.outbox], async () => {
+    const orderRecord = await db.workspaceMeta.get(META_PURCHASE_ORDERS);
+    const orders = Array.isArray(orderRecord?.value) ? orderRecord.value as PurchaseOrderDraft[] : [];
+    const order = orders.find((item) => item.id === input.purchaseOrderId);
+    if (!order) throw new Error('سفارش خرید مرتبط با فاکتور پیدا نشد.');
+    const invoiceRecord = await db.workspaceMeta.get(META_SUPPLIER_INVOICES);
+    const existing = Array.isArray(invoiceRecord?.value) ? invoiceRecord.value as SupplierInvoiceRecord[] : [];
+    const supplierInvoice = buildSupplierInvoiceRecord(order, input, existing);
+    const journalDraft = buildSupplierInvoiceAccountingDraft(supplierInvoice, mapping);
+    const payableId = `AP-${supplierInvoice.id}`;
+    const payable: InvoiceItem = {
+      id: payableId,
+      counterparty: supplierInvoice.supplierName,
+      docNumber: supplierInvoice.supplierInvoiceReference,
+      dueDate: supplierInvoice.dueDate,
+      amount: supplierInvoice.totalAmount,
+      type: 'ap',
+      status: 'pending',
+      statusLabel: 'در انتظار پرداخت',
+    };
+    const journal: JournalEntry = {
+      ...journalDraft,
+      status: 'draft',
+      lines: journalDraft.lines,
+    };
+    if (await assertOperationRetry(db, operationId, 'invoice', payableId, 'create', { supplierInvoice, payable, journal })) {
+      const currentPayable = await db.invoices.get(payableId);
+      const currentJournal = await db.journals.get(journal.id);
+      if (currentPayable && currentJournal) return { supplierInvoice, payable: currentPayable, journal: currentJournal };
+      throw new Error('عملیات قبلی ثبت شده اما اسناد مرتبط کامل نیستند.');
+    }
+    if (await db.invoices.get(payableId) || await db.journals.get(journal.id)) {
+      throw new Error('شناسه فاکتور یا سند حسابداری قبلاً ثبت شده است.');
+    }
+    const nextInvoices = [supplierInvoice, ...existing];
+    await db.workspaceMeta.put({ key: META_SUPPLIER_INVOICES, value: nextInvoices, updatedAt: new Date().toISOString() });
+    await db.invoices.add(payable);
+    await db.journals.add(journal);
+    await persistAuditAndOutbox(
+      db, operationId, 'invoice', payableId, 'create',
+      { supplierInvoice, payable, journal },
+      `ثبت فاکتور تأمین‌کننده ${supplierInvoice.supplierInvoiceReference} و ایجاد پیش‌نویس سند پرداختنی`,
+      'invoice', actorRole,
+    );
+    await persistAuditAndOutbox(
+      db, `${operationId}:journal`, 'journal', journal.id, 'create', journal,
+      'ایجاد پیش‌نویس سند حسابداری فاکتور تأمین‌کننده', 'journal', actorRole,
+    );
+    return { supplierInvoice, payable, journal };
+  });
+}
+
 export async function readPurchaseOrders(): Promise<PurchaseOrderDraft[]> {
   const db = await openHesabDatabase();
   const record = await db.workspaceMeta.get(META_PURCHASE_ORDERS);
