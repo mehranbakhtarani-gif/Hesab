@@ -667,7 +667,7 @@ function asciiDigits(value: string): string {
 }
 
 function normalizeJalaliPeriod(value: string): string {
-  const match = asciiDigits(value).match(/^(\\d{4})[/-](\\d{1,2})/);
+  const match = asciiDigits(value).match(/^(\d{4})[/-](\d{1,2})/);
   if (!match) throw new Error('دوره استهلاک باید به‌صورت سال/ماه شمسی وارد شود.');
   const year = Number(match[1]);
   const month = Number(match[2]);
@@ -811,7 +811,7 @@ export async function reverseLatestAssetDepreciationAtomically(
       status: 'posted',
       lines: originalJournal.lines.map((line) => ({
         ...line,
-        amount: line.amount.startsWith('+') ? line.amount.replace(/^\\+/, '-') : line.amount.replace(/^-/, '+'),
+        amount: line.amount.startsWith('+') ? line.amount.replace(/^\+/, '-') : line.amount.replace(/^-/, '+'),
         side: line.side === 'BD' ? 'BS' : 'BD',
       })),
     };
