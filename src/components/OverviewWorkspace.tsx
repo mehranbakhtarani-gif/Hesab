@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ACCOUNT_MATRIX_COLUMNS,
   CASHFLOW_SPARKLINES,
   OVERVIEW_6MONTH_LEDGER,
   STITCH_IMAGES,
@@ -50,7 +49,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   const [activeSparkId, setActiveSparkId] = useState<string>('net');
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'active' | 'full'>('all');
   const [selectedDayIdx, setSelectedDayIdx] = useState<number>(4);
-  const [selectedMatrixInfo, setSelectedMatrixInfo] = useState<string>('کد ۶۰۱۰۰ · معین ۵: ۳۸ سند (فعال)');
+  const [selectedMatrixInfo, setSelectedMatrixInfo] = useState<string>('');
   const [selectedMonthIdx, setSelectedMonthIdx] = useState<number>(5);
   const [periodMode, setPeriodMode] = useState<'month' | 'year'>('month');
   const [onlyPostedFilter, setOnlyPostedFilter] = useState(false);
@@ -104,6 +103,35 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     });
   }, [journals]);
   const activeRecentIndex = Math.min(selectedDayIdx, Math.max(0, recentJournalActivity.length - 1));
+  const accountMatrixColumns = useMemo(() => {
+    const accounts = new Map<string, { title: string; count: number }>();
+    for (const journal of journals) {
+      if (journal.status !== 'posted') continue;
+      for (const line of journal.lines ?? []) {
+        const code = line.accountCode.replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/[^0-9]/g, '');
+        if (!code) continue;
+        const current = accounts.get(code) ?? { title: line.accountTitle, count: 0 };
+        current.count += 1;
+        accounts.set(code, current);
+      }
+    }
+    const groups = new Map<string, Array<{ code: string; title: string; count: number }>>();
+    for (const [code, value] of accounts) {
+      const prefix = code.slice(0, 2);
+      const group = groups.get(prefix) ?? [];
+      group.push({ code, ...value });
+      groups.set(prefix, group);
+    }
+    return Array.from(groups.entries()).map(([code, cells]) => ({
+      code,
+      total: cells.reduce((sum, cell) => sum + cell.count, 0),
+      cells: cells.sort((left, right) => right.count - left.count).slice(0, 3).map((cell) => ({
+        val: cell.count,
+        tone: cell.count >= 5 ? 'active' as const : cell.count > 0 ? 'low' as const : 'closed' as const,
+        info: `کد ${toPersianDigits(cell.code)} · ${cell.title}: ${toPersianDigits(cell.count)} سند (فعال)`,
+      })),
+    })).sort((left, right) => right.total - left.total).slice(0, 4);
+  }, [journals]);
 
   const handleHeroCalloutMobile = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -1016,7 +1044,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               </header>
 
               <div className="grid grid-cols-4 gap-gutter-xs flex-1 items-center">
-                {ACCOUNT_MATRIX_COLUMNS.map((col) => (
+                {accountMatrixColumns.map((col) => (
                   <div key={col.code} className="flex flex-col gap-1">
                     <span className="font-mono text-mono-sm text-on-surface-variant text-center">
                       {col.code}
@@ -1056,7 +1084,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-warning" aria-hidden="true" />
                   <span className="font-label text-label-sm text-on-surface">
-                    {selectedMatrixInfo || 'کد ۶۰۱۰۰ · معین ۵: ۳۸ سند (فعال)'}
+                    {selectedMatrixInfo || (accountMatrixColumns.length ? 'برای مشاهده جزئیات، یکی از کدهای فعال را انتخاب کنید.' : 'هنوز سند قطعی برای ساخت ماتریس ثبت نشده است.')}
                   </span>
                 </span>
                 <span className="font-label text-label-sm text-on-surface-variant">لمس برای جزئیات</span>
