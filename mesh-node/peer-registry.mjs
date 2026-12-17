@@ -12,7 +12,8 @@ function validateRegistry(value) {
   for (const [deviceId, peer] of Object.entries(value.peers)) {
     if (!isValidDeviceId(deviceId) || !peer || typeof peer !== 'object' || Array.isArray(peer) ||
         typeof peer.token !== 'string' || peer.token.length < 32 ||
-        typeof peer.publicKeySpki !== 'string' || peer.publicKeySpki.length > 2048) {
+        typeof peer.publicKeySpki !== 'string' || peer.publicKeySpki.length > 2048 ||
+        (peer.pairingInvitationId !== undefined && (typeof peer.pairingInvitationId !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(peer.pairingInvitationId)))) {
       throw new Error('Invalid peer registry entry');
     }
     let key;
@@ -22,7 +23,8 @@ function validateRegistry(value) {
       throw new Error('Invalid Ed25519 public key for ' + deviceId);
     }
     if (key.asymmetricKeyType !== 'ed25519') throw new Error('Peer key must be Ed25519: ' + deviceId);
-    peers[deviceId] = Object.freeze({token:peer.token,publicKeySpki:peer.publicKeySpki});
+    peers[deviceId] = Object.freeze({token:peer.token,publicKeySpki:peer.publicKeySpki,
+      ...(peer.pairingInvitationId ? {pairingInvitationId:peer.pairingInvitationId} : {})});
   }
   return Object.freeze({version:1,peers:Object.freeze(peers)});
 }
@@ -44,7 +46,8 @@ export function readPeerRegistry(path) {
 export function installPeerCredentials(path, deviceId, {token,publicKeySpki}) {
   if (!isValidDeviceId(deviceId)) throw new Error('Invalid peer device ID');
   const current = readPeerRegistry(path);
-  const next = validateRegistry({version:1,peers:{...current.peers,[deviceId]:{token,publicKeySpki}}});
+  const pairingInvitationId = arguments[2]?.pairingInvitationId;
+  const next = validateRegistry({version:1,peers:{...current.peers,[deviceId]:{token,publicKeySpki,...(pairingInvitationId ? {pairingInvitationId} : {})}}});
   persist(path,next);
   return next;
 }
