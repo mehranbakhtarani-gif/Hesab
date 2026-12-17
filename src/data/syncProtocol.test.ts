@@ -99,6 +99,10 @@ test('sync batches validate workspace, target, operation ids and origin identity
   });
   assert.deepEqual(withVector.vectorClock, { 'phone-1': 3, 'tablet-1': 2 });
   assert.throws(() => validateSyncBatch({ ...batch, vectorClock: { 'phone-1': -1 } }), /بردار نسخه/);
+  assert.throws(() => validateSyncBatch({
+    ...batch,
+    operations: [{ ...batch.operations[0], payload: { blob: 'x'.repeat(2 * 1024 * 1024) } }],
+  }), /حجم بسته همگام‌سازی/);
   assert.throws(() => validateSyncBatch(batch, { workspaceId: 'other-workspace' }), /فضای کاری دیگری/);
   assert.throws(() => validateSyncBatch(batch, { targetDeviceId: 'tablet-1' }), /دستگاه دیگری/);
   assert.throws(() => validateSyncBatch({
