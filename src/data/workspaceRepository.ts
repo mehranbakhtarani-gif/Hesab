@@ -1265,6 +1265,7 @@ export async function resolveSyncInboxOperation(
       return { status: 'applied', entityId: sku, keptLocal: false };
     }
     if (inbox.entityType === 'supplier_payment') {
+      if (!role.canManageInvoices) throw new Error('نقش کاربری مجوز مدیریت پرداخت تأمین‌کننده را ندارد.');
       if (inbox.operation === 'delete') throw new Error('حذف سابقه پرداخت تأمین‌کننده از مسیر همگام‌سازی مجاز نیست.');
       if (!validateInboundSupplierPaymentRecord(inbox.payload)) throw new Error('ساختار رویداد پرداخت تأمین‌کننده معتبر نیست.');
       const payload = inbox.payload as { payment: SupplierInvoicePayment; supplierInvoice: SupplierInvoiceRecord };
@@ -1329,6 +1330,31 @@ export async function resolveSyncInboxOperation(
       await db.workspaceMeta.put({ ...meta, value: { ...inbox, status: 'applied', conflictReason: undefined }, updatedAt });
       await db.auditEvents.put(makeAuditEvent(`sync-${operationId}`, 'اعمال رویداد پرداخت تأمین‌کننده از دستگاه همتا', payment.id, actorRole, 'invoice'));
       return { status: 'applied', entityId: payment.id, keptLocal: false };
+    }
+    if (inbox.entityType === 'journal' && inbox.operation === 'post') {
+      if (!role.canApproveJournals) throw new Error('تأیید سند همگام‌سازی‌شده فقط با مجوز تأیید اسناد حسابداری امکان‌پذیر است.');
+      const remoteJournal = inbox.payload as JournalEntry;
+      if (!remoteJournal || remoteJournal.id !== inbox.entityId || remoteJournal.status !== 'posted') {
+        throw new Error('رویداد قطعی‌سازی سند همگام‌سازی‌شده معتبر نیست.');
+      }
+      const localJournal = await db.journals.get(inbox.entityId);
+      if (localJournal?.status === 'draft') {
+        const sameBusinessContent = localJournal.id === remoteJournal.id &&
+          localJournal.date === remoteJournal.date &&
+          localJournal.description === remoteJournal.description &&
+          localJournal.debit === remoteJournal.debit &&
+          localJournal.credit === remoteJournal.credit &&
+          JSON.stringify(localJournal.lines) === JSON.stringify(remoteJournal.lines);
+        if (!sameBusinessContent) throw new Error('سند قطعی همتا با پیش‌نویس محلی تفاوت محتوایی دارد؛ جایگزینی خودکار ممنوع است.');
+        assertBalancedJournal(remoteJournal);
+        await db.journals.put(remoteJournal);
+        const updatedAt = new Date().toISOString();
+        await db.workspaceMeta.put({ ...meta, value: { ...inbox, status: 'applied', conflictReason: undefined }, updatedAt });
+        await db.auditEvents.put(makeAuditEvent(
+          `sync-${operationId}`, 'قطعی‌سازی امن سند همسان دریافتی', inbox.entityId, actorRole, 'journal',
+        ));
+        return { status: 'applied', entityId: inbox.entityId, keptLocal: false };
+      }
     }
     if (inbox.entityType === 'journal' && !role.canApproveJournals) {
       throw new Error('نقش کاربری مجوز اعمال تغییرات اسناد حسابداری را ندارد.');
