@@ -1336,7 +1336,16 @@ export async function resolveSyncInboxOperation(
       const localInvoiceMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICES);
       const localSupplierInvoices = Array.isArray(localInvoiceMeta?.value) ? localInvoiceMeta.value as SupplierInvoiceRecord[] : [];
       const knownSupplierInvoice = localSupplierInvoices.find((item) => item.id === supplierInvoice.id);
-      if (!knownSupplierInvoice || JSON.stringify(knownSupplierInvoice) !== JSON.stringify(supplierInvoice)) {
+      if (!knownSupplierInvoice || knownSupplierInvoice.id !== supplierInvoice.id ||
+          knownSupplierInvoice.supplierName !== supplierInvoice.supplierName ||
+          knownSupplierInvoice.supplierInvoiceReference !== supplierInvoice.supplierInvoiceReference ||
+          knownSupplierInvoice.purchaseOrderId !== supplierInvoice.purchaseOrderId ||
+          knownSupplierInvoice.invoiceDate !== supplierInvoice.invoiceDate ||
+          knownSupplierInvoice.dueDate !== supplierInvoice.dueDate ||
+          knownSupplierInvoice.totalAmount !== supplierInvoice.totalAmount ||
+          knownSupplierInvoice.totalReceivedCostBasis !== supplierInvoice.totalReceivedCostBasis ||
+          knownSupplierInvoice.totalPriceVariance !== supplierInvoice.totalPriceVariance ||
+          JSON.stringify(knownSupplierInvoice.lines) !== JSON.stringify(supplierInvoice.lines)) {
         throw new Error('ابتدا رویداد فاکتور تأمین‌کننده متناظر را دریافت و اعمال کنید؛ اطلاعات فاکتور با رویداد پرداخت باید دقیقاً یکسان باشد.');
       }
       if (choice === 'keep_local') {
