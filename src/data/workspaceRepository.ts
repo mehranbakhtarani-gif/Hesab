@@ -750,7 +750,7 @@ export async function postAssetDepreciationPeriodAtomically(
       snapshots.push({ before, after });
       total += charge;
       journalLines.push(
-        assetJournalLine('۶۰۹۰۰', `هزینه استهلاک - ${asset.name}`, charge, 'BD'),
+        assetJournalLine('۸۰۲۰۱', `هزینه استهلاک دارایی‌ها - ${asset.name}`, charge, 'BD'),
         assetJournalLine('۱۵۹۰۰', `استهلاک انباشته - ${asset.name}`, charge, 'BS'),
       );
     }
