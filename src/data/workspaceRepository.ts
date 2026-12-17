@@ -704,9 +704,11 @@ export async function prepareSyncBatch(
   ).limit(limit).toArray();
   await db.transaction('rw', db.outbox, async () => {
     for (const item of candidates) {
-      if (!item.requiredPeers?.length) {
-        await db.outbox.update(item.operationId, { requiredPeers: peers, updatedAt: new Date().toISOString() });
-      }
+      await db.outbox.update(item.operationId, {
+        requiredPeers: item.requiredPeers?.length ? item.requiredPeers : peers,
+        sentToPeers: Array.from(new Set([...(item.sentToPeers ?? []), targetDeviceId])),
+        updatedAt: new Date().toISOString(),
+      });
     }
   });
   return buildSyncBatch({
@@ -741,6 +743,9 @@ export async function acknowledgeSyncBatch(
       if (!current) continue;
       const deliveredToPeers = Array.from(new Set([...(current.deliveredToPeers ?? []), targetDeviceId]));
       const requiredPeers = current.requiredPeers?.length ? current.requiredPeers : [targetDeviceId];
+      if (!(current.sentToPeers ?? []).includes(targetDeviceId)) {
+        throw new Error('تأییدیه برای عملیاتی دریافت شده که به این دستگاه ارسال نشده است.');
+      }
       if (!requiredPeers.includes(targetDeviceId)) throw new Error('این دستگاه در فهرست مقصدهای مجاز عملیات نیست.');
       const isComplete = requiredPeers.every((peer) => deliveredToPeers.includes(peer));
       const wasDelivered = (current.deliveredToPeers ?? []).includes(targetDeviceId);
