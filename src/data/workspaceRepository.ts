@@ -287,7 +287,7 @@ function assertBalancedJournal(entry: JournalEntry): void {
   }
 }
 
-async function assertRoleCapability(
+function assertRoleCapability(
   actorRole: UserRoleId,
   capability: 'canApproveJournals' | 'canCloseFiscalYear' | 'canManageInventory',
 ): void {
