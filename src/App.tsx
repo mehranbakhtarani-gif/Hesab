@@ -34,7 +34,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { addInventoryBatchAtomically, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, finalizeJournalAtomically, initializeHesabWorkspace, postDepreciationAtomically, readAuditEvents, resetHesabWorkspace, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateFiscalSettingsAtomically } from './data/workspaceRepository';
+import { addInventoryBatchAtomically, closeFiscalYearAtomically, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postDepreciationAtomically, readAuditEvents, resetHesabWorkspace, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -231,7 +231,12 @@ export default function App() {
         setNewJournalOpen(true);
       } else if (lower === 'd') {
         e.preventDefault();
-        setIsDark((d) => !d);
+        const nextTheme = !isDark;
+        void updateWorkspacePreferencesAtomically({ isDark: nextTheme }, currentRole)
+          .then(() => setIsDark(nextTheme))
+          .catch((error: unknown) => {
+            setWorkspaceError(error instanceof Error ? error.message : 'ذخیره پوسته ناموفق بود.');
+          });
       } else if (['1', '2', '3', '4', '5', '6'].includes(e.key)) {
         const modMap: ModuleId[] = ['overview', 'ledger', 'invoices', 'inventory', 'assets', 'reports'];
         const targetMod = modMap[Number(e.key) - 1];
@@ -243,7 +248,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleNavigate]);
+  }, [currentRole, handleNavigate, isDark]);
 
   useEffect(() => {
     return () => {
@@ -255,15 +260,16 @@ export default function App() {
 
   const handleChangeRole = useCallback(
     (nextRole: UserRoleId) => {
-      setCurrentRole(nextRole);
-      appendAuditLog(
-        `تغییر نقش فعال به ${USER_ROLES[nextRole].label}`,
-        nextRole.toUpperCase(),
-        'fiscal',
-        nextRole
-      );
+      void updateWorkspacePreferencesAtomically({ currentRole: nextRole }, currentRole)
+        .then(() => {
+          setCurrentRole(nextRole);
+          void readAuditEvents().then(setAuditLogs);
+        })
+        .catch((error: unknown) => {
+          setWorkspaceError(error instanceof Error ? error.message : 'ذخیره نقش فعال ناموفق بود.');
+        });
     },
-    [appendAuditLog]
+    [currentRole]
   );
 
   const handleAddJournal = useCallback(
@@ -436,15 +442,17 @@ export default function App() {
     if (settings.fiscalClosed || !activeRoleMeta.canCloseFiscalYear) return;
     const closingEntry = buildClosingJournalEntry(settings.fiscalYear);
     triggerLoad(() => {
-      setSettings((prev) => ({ ...prev, fiscalClosed: true }));
-      setJournals((prev) => [closingEntry, ...prev.filter((j) => j.id !== closingEntry.id)]);
-      appendAuditLog(
-        `بستن حساب‌های موقت پایان سال مالی ${settings.fiscalYear}`,
-        closingEntry.id,
-        'fiscal'
-      );
+      void closeFiscalYearAtomically(settings, closingEntry, currentRole)
+        .then((result) => {
+          setSettings(result.settings);
+          setJournals((prev) => [result.journal, ...prev.filter((entry) => entry.id !== result.journal.id)]);
+          void readAuditEvents().then(setAuditLogs);
+        })
+        .catch((error: unknown) => {
+          setWorkspaceError(error instanceof Error ? error.message : 'بستن سال مالی در حافظه پایدار ناموفق بود.');
+        });
     });
-  }, [activeRoleMeta.canCloseFiscalYear, appendAuditLog, settings.fiscalClosed, settings.fiscalYear, triggerLoad]);
+  }, [activeRoleMeta.canCloseFiscalYear, currentRole, settings, triggerLoad]);
 
   const handleResetDemoData = useCallback(() => {
     triggerLoad(() => {
@@ -472,17 +480,27 @@ export default function App() {
 
   const handleNotificationClick = useCallback(
     (notif: NotificationItem) => {
-      setNotifications((prev) =>
-        prev.map((item) => (item.id === notif.id ? { ...item, read: true } : item))
-      );
+      void markNotificationReadAtomically(notif.id, currentRole)
+        .then((updated) => {
+          setNotifications((prev) => prev.map((item) => item.id === notif.id ? updated : item));
+          void readAuditEvents().then(setAuditLogs);
+        })
+        .catch((error: unknown) => {
+          setWorkspaceError(error instanceof Error ? error.message : 'ذخیره وضعیت اعلان ناموفق بود.');
+        });
       handleNavigate(notif.targetModule);
     },
-    [handleNavigate]
+    [currentRole, handleNavigate]
   );
 
   const handleMarkAllRead = useCallback(() => {
-    setNotifications((prev) => prev.map((item) => ({ ...item, read: true })));
-  }, []);
+    void markAllNotificationsReadAtomically(currentRole)
+      .then(setNotifications)
+      .then(() => readAuditEvents().then(setAuditLogs))
+      .catch((error: unknown) => {
+        setWorkspaceError(error instanceof Error ? error.message : 'ذخیره وضعیت اعلان‌ها ناموفق بود.');
+      });
+  }, [currentRole]);
 
   const handlePrintTrialReport = useCallback(
     (tab: 'trial' | 'pnl' | 'bs') => {
@@ -533,7 +551,14 @@ export default function App() {
           activeModule={activeModule}
           onSelectModule={(mod) => handleNavigate(mod)}
           isDark={isDark}
-          onToggleTheme={() => setIsDark((d) => !d)}
+          onToggleTheme={() => {
+            const nextTheme = !isDark;
+            void updateWorkspacePreferencesAtomically({ isDark: nextTheme }, currentRole)
+              .then(() => setIsDark(nextTheme))
+              .catch((error: unknown) => {
+                setWorkspaceError(error instanceof Error ? error.message : 'ذخیره پوسته ناموفق بود.');
+              });
+          }}
           notifications={notifications}
           onNotificationClick={handleNotificationClick}
           onMarkAllRead={handleMarkAllRead}
