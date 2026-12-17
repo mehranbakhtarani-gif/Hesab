@@ -884,10 +884,12 @@ export function computeAgingBreakdown(invoices: InvoiceItem[], asOfJalaliDate = 
     { id: '90+' as const, label: 'بیش از ۹۰ روز', rangeLabel: 'معوق و مشکوک‌الوصول', toneClass: 'text-primary', bgClass: 'bg-primary', note: 'مطالبات با تأخیر بیش از ۹۰ روز' },
   ];
   const amounts = [0, 0, 0, 0];
+  let overdueAmount = 0;
   const openReceivables = invoices.filter((invoice) => invoice.type === 'ar' && invoice.status !== 'settled');
   for (const invoice of openReceivables) {
     const due = normalizeJalaliDate(invoice.dueDate);
     const ageDays = due ? Math.floor((asOfUtc - jalaliToUtcDate(...due)) / 86_400_000) : 0;
+    if (ageDays > 0) overdueAmount += invoice.amount;
     const bucketIndex = ageDays <= 30 ? 0 : ageDays <= 60 ? 1 : ageDays <= 90 ? 2 : 3;
     amounts[bucketIndex] += invoice.amount;
   }
@@ -897,7 +899,6 @@ export function computeAgingBreakdown(invoices: InvoiceItem[], asOfJalaliDate = 
     amount: amounts[index],
     pct: totalOpenAr > 0 ? Math.round(amounts[index] / totalOpenAr * 100) : 0,
   }));
-  const overdueAmount = amounts.slice(1).reduce((sum, amount) => sum + amount, 0);
   return {
     buckets,
     totalOpenAr,
