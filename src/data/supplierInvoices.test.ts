@@ -79,6 +79,7 @@ test('supplier invoice produces a balanced draft journal when billed price is be
     inventory: { code: '1401', title: 'Inventory' },
     accountsPayable: { code: '2101', title: 'Accounts payable' },
     purchasePriceVariance: { code: '5101', title: 'Purchase price variance' },
+    bank: { code: '1101', title: 'Operating bank' },
   });
   assert.equal(draft.debit, 20000);
   assert.equal(draft.credit, 20000);
