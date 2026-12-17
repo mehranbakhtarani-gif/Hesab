@@ -44,6 +44,7 @@ import {
   resolveSyncInboxOperation,
   readSupplierInvoicePayments,
   readSupplierInvoices,
+  readPurchaseOrders,
 } from './workspaceRepository';
 import type { JournalEntry } from '../types';
 import { buildSupplierInvoiceRecord, calculateSupplierInvoiceOutstanding } from './supplierInvoices';
@@ -2023,6 +2024,78 @@ test('supplier invoice metadata sync waits for its AP records and preserves dupl
       /شماره فاکتور این تأمین‌کننده در فضای کاری مقصد تکراری است/,
     );
     assert.equal((await readSupplierInvoices()).length, 1);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+
+test('purchase order sync waits for matching FIFO receipts and rejects state regression', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const order: PurchaseOrderDraft = {
+      id: 'PO-P2P-1', createdAt: '2026-12-17T09:00:00.000Z',
+      status: 'partially_received', coverage: '2x', reorderPoint: 100,
+      approvedAt: '2026-12-17T09:01:00.000Z', approvedBy: 'manager',
+      supplierName: 'Supplier P2P', supplierOrderReference: 'SUP-P2P-1',
+      orderedAt: '2026-12-17T09:02:00.000Z',
+      lines: [{
+        sku: 'SKU-P2P-1', name: 'Raw material', category: 'raw', zone: 'A',
+        quantity: 5, receivedQuantity: 2, receivedValue: 180,
+        receiptBatchIds: ['RCV-P2P-1'], estimatedUnitCost: 100, estimatedLineTotal: 500,
+      }],
+      estimatedTotal: 500,
+    };
+    const batch = buildSyncBatch({
+      workspaceId: identity.workspaceId, sourceDeviceId: 'purchase-order-peer',
+      targetDeviceId: identity.deviceId, operationOrder: ['purchase-order-create-op'],
+      outbox: [{
+        operationId: 'purchase-order-create-op', entityType: 'purchase_order',
+        entityId: order.id, operation: 'create', payload: order,
+        status: 'pending', createdAt: order.createdAt, updatedAt: order.createdAt, retryCount: 0,
+      }],
+    });
+    await receiveSyncBatch(batch);
+    await assert.rejects(
+      resolveSyncInboxOperation('purchase-order-create-op', 'warehouse'),
+      /ابتدا لایه FIFO متناظر/,
+    );
+    assert.equal((await readPurchaseOrders()).length, 0);
+    await db.inventoryBatches.add({
+      id: 'RCV-P2P-1', sku: 'SKU-P2P-1', name: 'Raw material', category: 'raw',
+      receivedDate: '2026-12-17', qtyRemaining: 2, unitCost: 90, zone: 'A', status: 'available',
+    });
+    await resolveSyncInboxOperation('purchase-order-create-op', 'warehouse');
+    assert.equal((await readPurchaseOrders())[0]?.id, order.id);
+    assert.equal((await readPurchaseOrders())[0]?.status, 'partially_received');
+
+    const staleOrder: PurchaseOrderDraft = {
+      ...order, status: 'ordered',
+      lines: [{
+        ...order.lines[0], receivedQuantity: 0, receivedValue: 0, receiptBatchIds: [],
+      }],
+    };
+    const staleBatch = buildSyncBatch({
+      workspaceId: identity.workspaceId, sourceDeviceId: 'purchase-order-peer-stale',
+      targetDeviceId: identity.deviceId, operationOrder: ['purchase-order-stale-op'],
+      outbox: [{
+        operationId: 'purchase-order-stale-op', entityType: 'purchase_order',
+        entityId: staleOrder.id, operation: 'update', payload: staleOrder,
+        status: 'pending', createdAt: '2026-12-17T11:00:00.000Z',
+        updatedAt: '2026-12-17T11:00:00.000Z', retryCount: 0,
+      }],
+    });
+    await receiveSyncBatch(staleBatch);
+    await assert.rejects(
+      resolveSyncInboxOperation('purchase-order-stale-op', 'manager', 'accept_remote'),
+      /بازگشت وضعیت سفارش خرید به مرحله قبلی/,
+    );
+    assert.equal((await readPurchaseOrders())[0]?.status, 'partially_received');
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
