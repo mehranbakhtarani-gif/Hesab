@@ -35,6 +35,10 @@ export interface HesabOutboxRecord {
   createdAt: string;
   updatedAt: string;
   retryCount: number;
+  deliveredToPeers?: string[];
+  requiredPeers?: string[];
+  acknowledgedAt?: string;
+  lastError?: string;
 }
 
 export interface SyncTombstoneRecord {
