@@ -52,7 +52,7 @@ test('failed processing retains the mailbox message for retry', async () => {
   const h = harness('hesab-sync-encrypted');
   const bridge = new MeshSyncBridge({
     inbox: async () => [{id:'m2',to:'device-A',ciphertext:'not-json'}],
-    removeAfterApply: async (_to,id) => { h.removed.push(id); },
+    removeAfterApply: async (_to: string, id: string) => { h.removed.push(id); },
     enqueue: async () => {},
   } as never, 'a sufficiently long passphrase', 'device-A');
   assert.deepEqual(await bridge.poll(), {applied:0, failed:1});
