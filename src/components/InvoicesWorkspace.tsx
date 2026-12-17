@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { formatMillionsLtr, formatRial, parseNumericInput, toPersianDigits } from '../data/accountingData';
 import { CheckScheduleItem, InvoiceItem, JournalEntry } from '../types';
+import { InvoiceMaturityBucket, classifyInvoiceMaturity } from '../data/invoiceMaturity';
+import { InvoiceMaturityTimeline } from './InvoiceMaturityTimeline';
 import { calculateSupplierInvoiceOutstanding, type SupplierInvoicePayment, type SupplierInvoicePaymentInput, type SupplierInvoiceRecord } from '../data/supplierInvoices';
 
 interface InvoicesWorkspaceProps {
@@ -42,6 +44,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
 }) => {
   const [filter, setFilter] = useState<'all' | 'ar' | 'ap'>('all');
   const [checkViewMode, setCheckViewMode] = useState<'list' | 'calendar'>('list');
+  const [activeMaturityBucket, setActiveMaturityBucket] = useState<InvoiceMaturityBucket>('all');
   const [selectedInvoice, setSelectedInvoice] = useState<InvoiceItem | null>(null);
   const [newModalOpen, setNewModalOpen] = useState(false);
   const [counterparty, setCounterparty] = useState('');
@@ -52,8 +55,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().slice(0, 10));
   const [paymentReference, setPaymentReference] = useState('');
 
-  const visibleInvoices =
-    filter === 'all' ? invoices : invoices.filter((inv) => inv.type === filter);
+  const visibleInvoices = (filter === 'all' ? invoices : invoices.filter((inv) => inv.type === filter))
+    .filter((invoice) => activeMaturityBucket === 'all' || classifyInvoiceMaturity(invoice) === activeMaturityBucket);
 
   // Base balances aligned with Stitch designs, adjusting as invoices are settled/added
   const settledArReduction = invoices
@@ -224,6 +227,12 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
             <span className="font-label text-label-sm text-on-surface-variant truncate">{activeAging}</span>
           </article>
         </section>
+
+        <InvoiceMaturityTimeline
+          invoices={invoices}
+          activeBucket={activeMaturityBucket}
+          onSelectBucket={setActiveMaturityBucket}
+        />
 
         {/* Main 12-Col Bento Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md flex-1 items-stretch">
