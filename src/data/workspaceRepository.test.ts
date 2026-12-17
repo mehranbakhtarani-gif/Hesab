@@ -760,6 +760,8 @@ test('unacknowledged sync operations survive database reopen and are prepared ag
     assert.ok(persisted?.sentToPeers?.includes('peer-restart-recovery'));
     assert.ok(!persisted?.deliveredToPeers?.includes('peer-restart-recovery'));
 
+    assert.equal((await prepareSyncBatch('peer-restart-recovery')).operations.length,0,'retry must wait for its persisted backoff window');
+    await reopenedDb.outbox.update('sync-restart-operation-001',{nextRetryAt:new Date(Date.now()-1000).toISOString()});
     const recoveredAttempt = await prepareSyncBatch('peer-restart-recovery');
     assert.deepEqual(
       recoveredAttempt.operations.map((item) => item.operationId),
@@ -795,6 +797,7 @@ test('failed sync transport attempts remain in the outbox and become retryable',
     assert.equal(row?.status, 'retrying');
     assert.equal(row?.retryCount, 1);
     assert.equal(row?.lastError, 'peer connection lost');
+    await db.outbox.update('sync-retry-create-001',{nextRetryAt:new Date(Date.now()-1000).toISOString()});
     const retryBatch = await prepareSyncBatch('peer-retry');
     assert.ok(retryBatch.operations.some((item) => item.operationId === 'sync-retry-create-001'));
   } finally {
