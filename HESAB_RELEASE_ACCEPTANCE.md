@@ -192,3 +192,28 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [x] Fabricated bank reconciliation percentage removed.
 - [x] UI integration commit 50129616497 passed TypeScript, repository/domain tests, production build and PWA artifact validation.
 - [ ] Verify the displayed account balances against a manual ledger report using a non-empty synthetic workspace.
+
+
+## 2026-12-17 — sync ordering, conflict revalidation and deployment gate
+- [x] Duplicate peer receipts are idempotent; repeated ACK does not increment acknowledged/completed counters or regress a synced operation.
+- [x] Durable outbox survives closing and reopening the local database; an unacknowledged operation is offered again with the same operation ID and payload.
+- [x] A simulated pair of independent PeerJS transports exchanges an encrypted batch and durable receipt.
+- [x] Failed network send preserves the durable handoff for retry.
+- [x] Reconnect requires a fresh handshake before sending resumes.
+- [x] Bounded outbox batches preserve per-origin sequence and predecessor metadata.
+- [x] Inbox conflict is revalidated at apply time; a local edit made after staging cannot be overwritten without explicit resolution.
+- [x] CI run 50148299483 passed TypeScript, repository/domain tests, production build and PWA artifact validation.
+- [x] Cloudflare Pages deployment 2aa17178 completed successfully from commit a476bfbaee1508a05a61db3adb62c5bb6380d4de.
+- [ ] Validate encrypted sync between two physical devices; simulated transport is not equivalent to real WebRTC acceptance.
+- [ ] Validate conflict resolution, reconnect and duplicate delivery on two physical devices using synthetic data.
+
+## 2026-12-17 — server authorization readiness assessment
+- [x] Repository inspection confirms the current role (accountant, manager, warehouse) is stored as a local workspace preference in IndexedDB.
+- [x] Repository capability checks protect application workflows from accidental unauthorized actions in the client.
+- [x] Repository inventory contains no server API, authentication middleware, tenant identity service, database migrations, or row-level security policy.
+- [ ] Select and provision the authoritative backend/authentication provider before implementing server authorization.
+- [ ] Bind each authenticated user to a server-issued workspace/tenant membership and role; never trust a role supplied by the browser.
+- [ ] Enforce tenant isolation and role capabilities in server endpoints/database policies for every financial mutation.
+- [ ] Make audit records append-only and server-attributed; validate idempotency keys and operation payloads on the server.
+- [ ] Add integration tests for unauthenticated, cross-tenant, downgraded-role, replayed and tampered requests.
+- [ ] Do not approve production use of multi-user financial data until server authorization and tenant isolation are independently tested.
