@@ -9,9 +9,11 @@ This checklist separates automated checks from tests that require a real browser
 - [x] Vite production build
 - [x] PWA manifest JSON validation
 - [x] Service-worker syntax validation
+- [x] Service-worker runtime tests for offline navigation and copied local asset caching
 - [x] PWA files present in production output
 - [x] IndexedDB persistence across repository close/reopen
 - [x] Failed outbox send remains retryable and completes only after a valid peer ACK
+- [x] Durable peer handoff is persisted before send, preventing a fast-ACK race
 - [x] Encrypted backup round-trip, tamper detection and weak-password rejection
 - [x] Full backup → workspace reset → encrypted restore test
 - [x] Inbound invoice/check/inventory payload validation
