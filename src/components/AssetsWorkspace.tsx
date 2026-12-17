@@ -335,8 +335,8 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                         <button type="button" onClick={() => {
                           setTermsAsset(asset);
                           setTermsDate(asset.acquisitionDate ?? '۱۴۰۵/۰۱/۰۱');
-                          setTermsLife(String(asset.usefulLifeMonths ?? ۶۰));
-                          setTermsSalvage(String(asset.salvageValue ?? ۰));
+                          setTermsLife(String(asset.usefulLifeMonths ?? 60));
+                          setTermsSalvage(String(asset.salvageValue ?? 0));
                         }} disabled={Boolean(asset.disposedAt)} className="mt-1 px-gutter-sm py-1 rounded-md border border-outline-variant text-primary font-label text-label-sm disabled:opacity-40">
                           {asset.usefulLifeMonths ? 'ویرایش برنامه' : 'تکمیل برنامه استهلاک'}
                         </button>
