@@ -11,6 +11,8 @@ export interface PurchaseOrderLine {
 }
 
 export interface PurchaseOrderDraft {
+  approvedAt?: string;
+  approvedBy?: 'manager';
   id: string;
   createdAt: string;
   status: PurchaseOrderStatus;
@@ -55,4 +57,17 @@ export function buildPurchaseOrderDraft(
     lines,
     estimatedTotal: lines.reduce((sum, line) => sum + line.estimatedLineTotal, 0),
   };
+}
+
+
+/** Manager-only state transition. Approval is internal and does not transmit the order. */
+export function approvePurchaseOrder(
+  order: PurchaseOrderDraft,
+  actorRole: 'accountant' | 'manager' | 'warehouse',
+  approvedAt = new Date().toISOString(),
+): PurchaseOrderDraft {
+  if (actorRole !== 'manager') throw new Error('تأیید سفارش خرید فقط با مجوز مدیر مالی امکان‌پذیر است.');
+  if (order.status !== 'draft') throw new Error('فقط پیش‌نویس سفارش قابل تأیید است.');
+  if (!Number.isFinite(Date.parse(approvedAt))) throw new Error('زمان تأیید سفارش معتبر نیست.');
+  return { ...order, status: 'approved', approvedAt, approvedBy: 'manager' };
 }
