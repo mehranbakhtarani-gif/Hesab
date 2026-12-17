@@ -586,6 +586,9 @@ export async function resolveSyncInboxOperation(
     if (inbox.entityType === 'inventory' && !role.canManageInventory) {
       throw new Error('نقش کاربری مجوز مدیریت عملیات انبار را ندارد.');
     }
+    if (inbox.entityType === 'inventory' && inbox.operation === 'post') {
+      throw new Error('حواله FIFO دریافتی تا زمان پیاده‌سازی اعمال رویدادمحور و بازاجرای کنترل‌شده قابل اعمال نیست؛ موجودی محلی بدون تغییر باقی می‌ماند.');
+    }
     if (inbox.entityType === 'journal' && !role.canApproveJournals) {
       throw new Error('نقش کاربری مجوز اعمال تغییرات اسناد حسابداری را ندارد.');
     }
