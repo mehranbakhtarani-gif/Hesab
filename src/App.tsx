@@ -142,6 +142,7 @@ export default function App() {
         setInvoices(workspace.invoices);
         setChecks(workspace.checks);
         setAssets(workspace.assets);
+      setFixedAssetAccountMapping(workspace.fixedAssetAccountMapping);
         setFixedAssetAccountMapping(workspace.fixedAssetAccountMapping);
         setBatches(workspace.batches);
         setNotifications(workspace.notifications);
@@ -547,6 +548,7 @@ export default function App() {
       setInvoices(workspace.invoices);
       setChecks(workspace.checks);
       setAssets(workspace.assets);
+      setFixedAssetAccountMapping(workspace.fixedAssetAccountMapping);
       setBatches(workspace.batches);
       setNotifications(workspace.notifications);
       setSettings(workspace.settings);
@@ -571,6 +573,7 @@ export default function App() {
           setInvoices(workspace.invoices);
           setChecks(workspace.checks);
           setAssets(workspace.assets);
+      setFixedAssetAccountMapping(workspace.fixedAssetAccountMapping);
           setBatches(workspace.batches);
           setNotifications(workspace.notifications);
           setSettings(workspace.settings);
