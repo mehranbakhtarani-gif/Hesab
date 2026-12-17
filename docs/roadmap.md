@@ -20,7 +20,8 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 - [x] Add the three-device configuration and manual sync controls to SyncWorkspace.
 - [x] Add foreground-only automatic sync every 30 seconds while the PWA page is visible; avoid overlapping rounds.
 - [x] Pass CI for TypeScript, repository tests, production build and PWA artifact validation on the preceding integration commits.
-- [x] Enforce each prototype node's `MESH_DEVICE_ID` on inbox, enqueue and ACK routes; add isolation tests and include them in CI.\n- [x] Add per-peer bearer allowlists for enqueue, sender-device headers, token rotation/revocation through node configuration, and tests; validate with green CI.
+- [x] Enforce each prototype node's `MESH_DEVICE_ID` on inbox, enqueue and ACK routes; add isolation tests and include them in CI.
+- [x] Add per-peer bearer allowlists for enqueue, sender-device headers, token rotation/revocation through node configuration, and tests; validate with green CI.
 
 ## Remaining
 
