@@ -32,3 +32,6 @@ MESH_SPOOL_RETENTION_DAYS=30
 ```
 
 The default is `0` (disabled), so queued messages are never removed by age unless the operator explicitly configures a retention window. On startup, each device mailbox is compacted: messages older than the configured number of days are deleted, then the oldest remaining messages are removed if the mailbox exceeds `MESH_MAX_MESSAGES_PER_DEVICE`. Configure retention only after defining the maximum acceptable offline/recovery window; expired queued messages may represent undelivered operations and cannot be recovered from the node after deletion. The compaction writes directory metadata durably. This does not replace business-level reconciliation or an external backup.
+
+
+The authenticated `POST /pairing/revoke` endpoint removes both local credentials for the specified peer and refreshes the in-memory allowlist. Its response deliberately says `remotePropagation: "pending"`: run the same authenticated revocation on every other node and verify the peer is absent everywhere before considering revocation globally complete. The endpoint does not claim remote propagation.
