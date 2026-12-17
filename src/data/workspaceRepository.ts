@@ -819,7 +819,6 @@ export async function reverseLatestAssetDepreciationAtomically(
     if (await db.journals.get(reversal.id)) throw new Error('سند برگشت این دوره قبلاً ثبت شده است.');
     for (const snapshot of latest.snapshots) await db.assets.put(snapshot.before);
     await db.journals.add(reversal);
-    await db.journals.delete(latest.journalId);
     const nextHistory = history.slice(0, -1);
     const now = new Date().toISOString();
     await db.workspaceMeta.put({ key: META_ASSET_DEPRECIATION_PERIODS, value: nextHistory, updatedAt: now });
