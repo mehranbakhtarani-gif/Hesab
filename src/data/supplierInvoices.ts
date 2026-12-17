@@ -10,6 +10,7 @@ export interface SupplierInvoiceInput {
   id: string;
   supplierInvoiceReference: string;
   invoiceDate: string;
+  dueDate: string;
   supplierName: string;
   purchaseOrderId: string;
   lines: SupplierInvoiceLineInput[];
@@ -116,5 +117,61 @@ export function buildSupplierInvoiceRecord(
     totalPriceVariance,
     createdAt,
     lines: lineResults,
+  };
+}
+
+export interface SupplierInvoiceAccountMapping {
+  inventory: { code: string; title: string };
+  accountsPayable: { code: string; title: string };
+  purchasePriceVariance: { code: string; title: string };
+}
+
+export interface SupplierInvoiceAccountingDraft {
+  journalId: string;
+  date: string;
+  description: string;
+  debit: number;
+  credit: number;
+  status: 'draft';
+  lines: Array<{ accountCode: string; accountTitle: string; amount: string; side: 'BD' | 'BS' }>;
+}
+
+/** Builds a balanced draft only; it never posts the journal to the ledger. */
+export function buildSupplierInvoiceAccountingDraft(
+  invoice: SupplierInvoiceRecord,
+  mapping: SupplierInvoiceAccountMapping,
+): SupplierInvoiceAccountingDraft {
+  const accounts = [mapping.inventory, mapping.accountsPayable, mapping.purchasePriceVariance];
+  if (accounts.some((account) => !account || !account.code.trim() || !account.title.trim()) ||
+      new Set(accounts.map((account) => account.code.trim())).size !== 3) {
+    throw new Error('کد و عنوان سه حساب موجودی، پرداختنی و مغایرت خرید باید تکمیل و یکتا باشند.');
+  }
+  if (!Number.isSafeInteger(invoice.totalAmount) || invoice.totalAmount <= 0 ||
+      !Number.isSafeInteger(invoice.totalReceivedCostBasis) || invoice.totalReceivedCostBasis < 0 ||
+      !Number.isSafeInteger(invoice.totalPriceVariance) ||
+      invoice.totalAmount !== invoice.totalReceivedCostBasis + invoice.totalPriceVariance) {
+    throw new Error('مبالغ فاکتور برای تهیه سند حسابداری معتبر نیستند.');
+  }
+  const lines: SupplierInvoiceAccountingDraft['lines'] = [];
+  if (invoice.totalReceivedCostBasis > 0) {
+    lines.push({ accountCode: mapping.inventory.code.trim(), accountTitle: mapping.inventory.title.trim(), amount: String(invoice.totalReceivedCostBasis), side: 'BD' });
+  }
+  if (invoice.totalPriceVariance > 0) {
+    lines.push({ accountCode: mapping.purchasePriceVariance.code.trim(), accountTitle: mapping.purchasePriceVariance.title.trim(), amount: String(invoice.totalPriceVariance), side: 'BD' });
+  } else if (invoice.totalPriceVariance < 0) {
+    lines.push({ accountCode: mapping.purchasePriceVariance.code.trim(), accountTitle: mapping.purchasePriceVariance.title.trim(), amount: String(Math.abs(invoice.totalPriceVariance)), side: 'BS' });
+  }
+  lines.push({ accountCode: mapping.accountsPayable.code.trim(), accountTitle: mapping.accountsPayable.title.trim(), amount: String(invoice.totalAmount), side: 'BS' });
+  const debit = lines.filter((line) => line.side === 'BD').reduce((sum, line) => sum + Number(line.amount), 0);
+  const credit = lines.filter((line) => line.side === 'BS').reduce((sum, line) => sum + Number(line.amount), 0);
+  if (!Number.isSafeInteger(debit) || debit !== credit) throw new Error('سند پیشنهادی فاکتور متوازن نیست.');
+  return {
+    journalId: `AP-INV-${invoice.id}`,
+    date: invoice.invoiceDate,
+    description: `ثبت فاکتور تأمین‌کننده ${invoice.supplierInvoiceReference} - ${invoice.supplierName}`,
+    debit,
+    credit,
+    status: 'draft',
+    lines,
   };
 }
