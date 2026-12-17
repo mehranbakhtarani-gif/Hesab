@@ -16,7 +16,7 @@ import type { UserRoleId } from '../types';
 import { MeshPeerTransport } from '../data/meshPeerTransport';
 import { MeshSyncBridge } from '../data/meshSyncBridge';
 import { fingerprintMeshPublicKey, getOrCreateMeshSigningIdentity, rotateMeshSigningIdentity } from '../data/meshDeviceIdentity';
-import { createMeshPairingInvitation } from '../data/meshPairing';
+import { createMeshPairingInvitation, createMeshPairingResponse, parseMeshPairingInvitation } from '../data/meshPairing';
 
 interface SyncWorkspaceProps {
   currentRole: UserRoleId;
@@ -55,6 +55,10 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
   const [meshActive, setMeshActive] = useState(false);
   const [meshPublicKey, setMeshPublicKey] = useState('');
   const [pairingInvitation, setPairingInvitation] = useState('');
+  const [pairingChallengeInput, setPairingChallengeInput] = useState('');
+  const [pairingResponseOutput, setPairingResponseOutput] = useState('');
+  const [pairingResponseInput, setPairingResponseInput] = useState('');
+  const [pairingApprovedFingerprint, setPairingApprovedFingerprint] = useState('');
   const [meshFingerprint, setMeshFingerprint] = useState('');
   const [meshConnectionResults, setMeshConnectionResults] = useState<Record<string, {ok: boolean; detail: string}>>({});
   const [relayTargetId, setRelayTargetId] = useState('');
@@ -211,17 +215,60 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
 
   const handleCreatePairingInvitation = async () => {
     if (!identity || meshActive) { setNotice('برای ساخت دعوت‌نامه، هویت دستگاه آماده و مش متوقف باشد.'); return; }
+    if (!localMeshUrl.trim() || localMeshToken.length < 32) { setNotice('برای ثبت چالش، آدرس سرور محلی و توکن اپراتور را ابتدا وارد کنید.'); return; }
     setBusy(true);
     try {
       const signingIdentity = await getOrCreateMeshSigningIdentity(identity.deviceId);
       const invitation = await createMeshPairingInvitation(identity.deviceId,signingIdentity.publicKeySpki);
+      const registration = await fetch(localMeshUrl.trim().replace(/\/$/,'') + '/pairing/challenge',{
+        method:'POST',headers:{Authorization:'Bearer ' + localMeshToken,'Content-Type':'application/json'},
+        body:JSON.stringify(invitation),
+      });
+      if (!registration.ok) throw new Error('ثبت چالش روی سرور محلی ناموفق بود: HTTP ' + registration.status);
       setMeshPublicKey(signingIdentity.publicKeySpki);
       setMeshFingerprint(await fingerprintMeshPublicKey(signingIdentity.publicKeySpki));
       setPairingInvitation(JSON.stringify(invitation,null,2));
-      setNotice('چالش عمومی ۱۵ دقیقه اعتبار دارد و توکن دسترسی در آن نیست. fingerprint را خارج از برنامه تأیید کنید؛ این مرحله به‌تنهایی Pairing را کامل نمی‌کند.');
+      setNotice('چالش ۱۵ دقیقه‌ای روی سرور ثبت شد. آن را به دستگاه مقابل بدهید و fingerprint را خارج از کانال مستقل تأیید کنید.');
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'ساخت دعوت‌نامه ناموفق بود.');
+      setNotice(error instanceof Error ? error.message : 'ساخت یا ثبت دعوت‌نامه ناموفق بود.');
     } finally { setBusy(false); }
+  };
+
+  const handlePreparePairingResponse = async () => {
+    if (!identity || meshActive || !pairingChallengeInput.trim()) { setNotice('چالش دستگاه دعوت‌کننده را وارد کنید و مش را متوقف نگه دارید.'); return; }
+    setBusy(true);
+    try {
+      const invitation = await parseMeshPairingInvitation(pairingChallengeInput);
+      const signingIdentity = await getOrCreateMeshSigningIdentity(identity.deviceId);
+      const result = await createMeshPairingResponse(invitation,signingIdentity);
+      setPairingResponseOutput(JSON.stringify({body:result.rawBody,headers:result.signatureHeaders,fingerprint:result.fingerprint},null,2));
+      setNotice('پاسخ امضاشده آماده شد. اثرانگشت را از کانال مستقل اعلام کنید و بسته را محرمانه به اپراتور دستگاه دعوت‌کننده برسانید.');
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'ساخت پاسخ Pairing ناموفق بود.'); }
+    finally { setBusy(false); }
+  };
+
+  const handleAcceptPairingResponse = async () => {
+    if (!localMeshUrl.trim() || localMeshToken.length < 32 || !pairingResponseInput.trim() || !pairingApprovedFingerprint.trim()) {
+      setNotice('آدرس سرور، توکن اپراتور، پاسخ امضاشده و fingerprint تأییدشده لازم است.'); return;
+    }
+    setBusy(true);
+    try {
+      const packet = JSON.parse(pairingResponseInput) as {body?:string;headers?:Record<string,string>};
+      if (typeof packet.body !== 'string' || !packet.headers || typeof packet.headers['X-Mesh-Signature'] !== 'string') {
+        throw new Error('بسته پاسخ Pairing ساختار معتبر ندارد.');
+      }
+      const result = await fetch(localMeshUrl.trim().replace(/\/$/,'') + '/pairing/accept',{
+        method:'POST',
+        headers:{Authorization:'Bearer ' + localMeshToken,'Content-Type':'application/json',
+          ...packet.headers,'X-Mesh-Approved-Fingerprint':pairingApprovedFingerprint.trim().toLowerCase()},
+        body:packet.body,
+      });
+      const payload = await result.json() as {error?:string;paired?:boolean;reciprocalPeerConfirmationPending?:boolean};
+      if (!result.ok || !payload.paired) throw new Error(payload.error || 'پذیرش جفت‌سازی ناموفق بود.');
+      setNotice('اعتبارنامه همتا به‌صورت اتمیک روی این سرور نصب شد؛ تأیید جهت برگشت و health check دوطرفه هنوز باقی است.');
+      setPairingResponseInput('');
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'پذیرش پاسخ Pairing ناموفق بود.'); }
+    finally { setBusy(false); }
   };
 
   const handleRotateMeshKey = async () => {
