@@ -17,6 +17,7 @@ interface InventoryWorkspaceProps {
   onReceivePurchaseOrderLine: (input: { purchaseOrderId: string; sku: string; quantity: number; actualUnitCost: number }) => void;
   onCreateSupplierInvoice: (input: SupplierInvoiceInput, mapping: SupplierInvoiceAccountMapping) => void;
   supplierInvoices: SupplierInvoiceRecord[];
+  supplierInvoiceAccountMapping: SupplierInvoiceAccountMapping;
   canCreateSupplierInvoice: boolean;
   triggerLoad: (cb?: () => void) => void;
   highlightedId?: string;
@@ -35,6 +36,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   onReceivePurchaseOrderLine,
   onCreateSupplierInvoice,
   supplierInvoices,
+  supplierInvoiceAccountMapping,
   canCreateSupplierInvoice,
   triggerLoad,
   highlightedId,
@@ -450,8 +452,9 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                       {(() => {
                         const state = supplierInvoiceInputs[order.id] ?? {
                           reference: '', invoiceDate: '', dueDate: '', sku: order.lines.find((line) => (line.receivedQuantity ?? 0) > 0)?.sku ?? '',
-                          quantity: '', unitPrice: '', inventoryCode: '', inventoryTitle: 'موجودی کالا',
-                          apCode: '', apTitle: 'حساب‌های پرداختنی تجاری', varianceCode: '', varianceTitle: 'مغایرت بهای خرید',
+                          quantity: '', unitPrice: '', inventoryCode: supplierInvoiceAccountMapping.inventory.code, inventoryTitle: supplierInvoiceAccountMapping.inventory.title,
+                          apCode: supplierInvoiceAccountMapping.accountsPayable.code, apTitle: supplierInvoiceAccountMapping.accountsPayable.title,
+                          varianceCode: supplierInvoiceAccountMapping.purchasePriceVariance.code, varianceTitle: supplierInvoiceAccountMapping.purchasePriceVariance.title,
                         };
                         const update = (patch: Partial<typeof state>) => setSupplierInvoiceInputs((previous) => ({
                           ...previous, [order.id]: { ...(previous[order.id] ?? state), ...patch },
