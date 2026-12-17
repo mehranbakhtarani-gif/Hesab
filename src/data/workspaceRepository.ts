@@ -535,12 +535,15 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
     let conflicts = 0;
     let ready = 0;
     const stagedForEntity = new Map<string, string[]>();
+    const stagedByOperationId = new Map<string, SyncInboxRecord>();
     const priorInbox = await db.workspaceMeta
       .filter((item) => item.key.startsWith(SYNC_INBOX_PREFIX))
       .toArray();
     for (const item of priorInbox) {
       const prior = item.value as SyncInboxRecord;
-      if (prior.sourceDeviceId !== batch.sourceDeviceId || prior.status === 'applied') continue;
+      if (prior.sourceDeviceId !== batch.sourceDeviceId) continue;
+      stagedByOperationId.set(prior.operationId, prior);
+      if (prior.status === 'applied') continue;
       const entityKey = `${prior.entityType}:${prior.entityId}`;
       const ids = stagedForEntity.get(entityKey) ?? [];
       ids.push(prior.operationId);
@@ -576,6 +579,11 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
       const unsupportedSettings = packet.entityType === 'settings';
       const entityKey = `${packet.entityType}:${packet.entityId}`;
       const dependencies = stagedForEntity.get(entityKey) ?? [];
+      const predecessor = packet.previousOperationId
+        ? stagedByOperationId.get(packet.previousOperationId)
+        : undefined;
+      const causalDependencies = packet.previousOperationId && predecessor?.status !== 'applied'
+        ? [packet.previousOperationId] : [];
       const inboxRecord: SyncInboxRecord = {
         operationId: packet.operationId,
         workspaceId: batch.workspaceId,
@@ -585,15 +593,17 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
         operation: packet.operation,
         payload: packet.payload,
         createdAt: packet.createdAt,
+        originSequence: packet.originSequence,
         receivedAt: new Date().toISOString(),
         status: analysis.requiresUserChoice || unsupportedSettings ? 'conflict' : 'ready',
         conflictKind: unsupportedSettings ? 'unsupported_settings_mapping' : analysis.kind,
         causalRelation,
-        dependsOnOperationIds: [...dependencies],
+        dependsOnOperationIds: Array.from(new Set([...dependencies, ...causalDependencies])),
         conflictReason: unsupportedSettings ? 'نگاشت امن تنظیمات فضای کاری هنوز تعریف نشده است.' : undefined,
       };
       await db.workspaceMeta.add({ key, value: inboxRecord, updatedAt: inboxRecord.receivedAt });
       accepted += 1;
+      stagedByOperationId.set(packet.operationId, inboxRecord);
       stagedForEntity.set(entityKey, [...dependencies, packet.operationId]);
       if (inboxRecord.status === 'conflict') conflicts += 1;
       else ready += 1;
@@ -848,11 +858,20 @@ export async function getLocalSyncVectorClock(): Promise<Record<string, number>>
   ]);
   const vector: Record<string, number> = {};
   vector[identity.deviceId] = outbox.length;
+  const appliedSequences = new Map<string, Set<number>>();
   for (const meta of metaRecords) {
     if (!meta.key.startsWith(SYNC_INBOX_PREFIX)) continue;
     const inbox = meta.value as SyncInboxRecord;
-    if (inbox.status !== 'applied') continue;
-    vector[inbox.sourceDeviceId] = (vector[inbox.sourceDeviceId] ?? 0) + 1;
+    if (inbox.status !== 'applied' || !Number.isSafeInteger(inbox.originSequence) ||
+        (inbox.originSequence ?? 0) < 1) continue;
+    const sequences = appliedSequences.get(inbox.sourceDeviceId) ?? new Set<number>();
+    sequences.add(inbox.originSequence as number);
+    appliedSequences.set(inbox.sourceDeviceId, sequences);
+  }
+  for (const [deviceId, sequences] of appliedSequences) {
+    let frontier = 0;
+    while (sequences.has(frontier + 1)) frontier += 1;
+    vector[deviceId] = frontier;
   }
   if (isVersionVector(stored?.value)) {
     for (const [deviceId, counter] of Object.entries(stored.value)) {
@@ -933,10 +952,12 @@ export async function prepareSyncBatch(
   const db = await openHesabDatabase();
   const identity = await getOrCreateSyncIdentity();
   const vectorClock = await getLocalSyncVectorClock();
-  const candidates = await db.outbox.orderBy('createdAt').filter((item) =>
+  const allOutbox = await db.outbox.orderBy('createdAt').toArray();
+  allOutbox.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.operationId.localeCompare(b.operationId));
+  const candidates = allOutbox.filter((item) =>
     (item.status === 'pending' || item.status === 'retrying') &&
     !(item.deliveredToPeers ?? []).includes(targetDeviceId)
-  ).limit(limit).toArray();
+  ).slice(0, limit);
   await db.transaction('rw', db.outbox, async () => {
     for (const item of candidates) {
       await db.outbox.update(item.operationId, {
@@ -950,6 +971,7 @@ export async function prepareSyncBatch(
     sourceDeviceId: identity.deviceId,
     targetDeviceId,
     outbox: candidates,
+    operationOrder: allOutbox.map((item) => item.operationId),
     vectorClock,
   });
 }
