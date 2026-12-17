@@ -2324,3 +2324,70 @@ test('sync blocks a later causal operation until its missing predecessor is appl
     await Dexie.delete('hesab_local_first');
   }
 });
+
+
+test('sync rechecks conflicts at apply time when local data changes after inbox staging', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const remoteInvoice = {
+      id: 'SYNC-STAGED-TOCTOU-INVOICE',
+      counterparty: 'طرف حساب همتا',
+      docNumber: 'TOCTOU-REMOTE-01',
+      dueDate: '۱۴۰۵/۱۰/۰۱',
+      amount: 125000,
+      type: 'ar' as const,
+      status: 'current' as const,
+      statusLabel: 'جاری',
+    };
+    const batch = buildSyncBatch({
+      workspaceId: identity.workspaceId,
+      sourceDeviceId: 'toctou-remote-device',
+      targetDeviceId: identity.deviceId,
+      outbox: [{
+        operationId: 'toctou-remote-invoice-create',
+        entityType: 'invoice',
+        entityId: remoteInvoice.id,
+        operation: 'create',
+        payload: remoteInvoice,
+        status: 'pending',
+        createdAt: '2026-12-17T12:00:00.000Z',
+        updatedAt: '2026-12-17T12:00:00.000Z',
+        retryCount: 0,
+      }],
+    });
+    const staged = await receiveSyncBatch(batch);
+    assert.deepEqual(staged, { accepted: 1, duplicates: 0, conflicts: 0, ready: 1 });
+    assert.equal(await db.invoices.get(remoteInvoice.id), undefined);
+
+    const concurrentLocalInvoice = {
+      ...remoteInvoice,
+      counterparty: 'طرف حساب محلی',
+      docNumber: 'TOCTOU-LOCAL-01',
+      amount: 100000,
+    };
+    await createInvoiceAtomically(concurrentLocalInvoice, 'accountant');
+
+    await assert.rejects(
+      resolveSyncInboxOperation('toctou-remote-invoice-create', 'manager'),
+      /انتخاب نسخه محلی یا نسخه دستگاه مقابل/,
+    );
+    assert.equal((await db.invoices.get(remoteInvoice.id))?.amount, 100000);
+    assert.equal(
+      (await listSyncInboxRecords()).find((item) => item.operationId === 'toctou-remote-invoice-create')?.status,
+      'ready',
+    );
+
+    const accepted = await resolveSyncInboxOperation(
+      'toctou-remote-invoice-create', 'manager', 'accept_remote',
+    );
+    assert.equal(accepted.keptLocal, false);
+    assert.equal((await db.invoices.get(remoteInvoice.id))?.amount, 125000);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
