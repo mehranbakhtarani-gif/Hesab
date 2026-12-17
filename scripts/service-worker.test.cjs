@@ -60,6 +60,7 @@ test('service worker caches copied local assets for repeat offline requests', as
     networkCalls += 1;
     return new Response('local-image', { status: 200 });
   });
+  const handler = harness.listeners.get('fetch');
   const firstEvent = {
     request: new Request('https://hesab.test/src/assets/images/brand.svg'),
     respondWith(promise) { this.response = promise; },
@@ -76,12 +77,6 @@ test('service worker caches copied local assets for repeat offline requests', as
 });
 
 test('service worker serves the cached application shell when navigation is offline', async () => {
-  const harness = createServiceWorkerHarness(async (request) => {
-    if (new URL(request.url).pathname === '/index.html') return new Response('<main>Hesab</main>');
-    return new Response('', { status: 200 });
-  });
-  const cache = await harness.caches.open('hesab-shell-v2');
-  await cache.put('/index.html', new Response('<main>Offline Hesab</main>'));
   const event = {
     request: { method: 'GET', url: 'https://hesab.test/reports/monthly', mode: 'navigate' },
     respondWith(promise) { this.response = promise; },
