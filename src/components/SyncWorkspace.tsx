@@ -1,0 +1,261 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  adoptSyncWorkspaceIdentity,
+  getOrCreateSyncIdentity,
+  listSyncInboxRecords,
+  readSyncOutboxSummary,
+  resolveSyncInboxOperation,
+  type HesabSyncIdentity,
+} from '../data/workspaceRepository';
+import {
+  createHesabSyncCoordinator,
+  type HesabSyncCoordinator,
+} from '../data/syncCoordinator';
+import type { SyncConflictChoice } from '../data/syncConflict';
+import type { UserRoleId } from '../types';
+
+interface SyncWorkspaceProps {
+  currentRole: UserRoleId;
+}
+
+const STATUS_LABELS = {
+  offline: 'آفلاین',
+  connecting: 'در حال اتصال',
+  online: 'متصل',
+  error: 'خطا',
+} as const;
+
+export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => {
+  const [identity, setIdentity] = useState<HesabSyncIdentity | null>(null);
+  const [workspaceInput, setWorkspaceInput] = useState('');
+  const [peerInput, setPeerInput] = useState('');
+  const [passphrase, setPassphrase] = useState('');
+  const [status, setStatus] = useState<'offline' | 'connecting' | 'online' | 'error'>('offline');
+  const [statusDetail, setStatusDetail] = useState('');
+  const [inbox, setInbox] = useState<Awaited<ReturnType<typeof listSyncInboxRecords>>>([]);
+  const [outbox, setOutbox] = useState({ pending: 0, retrying: 0, synced: 0, conflict: 0 });
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const coordinatorRef = useRef<HesabSyncCoordinator | null>(null);
+
+  const refresh = useCallback(async () => {
+    const [nextInbox, nextOutbox, nextIdentity] = await Promise.all([
+      listSyncInboxRecords(),
+      readSyncOutboxSummary(),
+      getOrCreateSyncIdentity(),
+    ]);
+    setInbox(nextInbox.filter((item) => item.status !== 'applied' && item.status !== 'rejected'));
+    setOutbox(nextOutbox);
+    setIdentity(nextIdentity);
+    setWorkspaceInput(nextIdentity.workspaceId);
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => () => {
+    coordinatorRef.current?.destroy();
+    coordinatorRef.current = null;
+  }, []);
+
+  const handleStart = async () => {
+    if (passphrase.trim().length < 12) {
+      setNotice('عبارت مشترک باید حداقل ۱۲ نویسه داشته باشد.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const coordinator = await createHesabSyncCoordinator(passphrase, {
+        onStatus: (nextStatus, peerId, detail) => {
+          setStatus(nextStatus);
+          setStatusDetail(detail || (peerId ? `دستگاه: ${peerId}` : ''));
+        },
+        onBatchReceived: async (summary, peerId) => {
+          setNotice(`از دستگاه ${peerId}: ${summary.accepted} عملیات دریافت شد؛ ${summary.conflicts} تعارض برای بررسی.`);
+          await refresh();
+        },
+        onReceiptReceived: async (summary, peerId) => {
+          setNotice(`تأیید دریافت از ${peerId}: ${summary.completed} عملیات تکمیل شد.`);
+          await refresh();
+        },
+        onError: (message) => setNotice(message),
+      });
+      coordinatorRef.current?.destroy();
+      coordinatorRef.current = coordinator;
+      coordinator.start();
+      setNotice('سرویس ارتباط P2P راه‌اندازی شد. شناسه دستگاه را با همتای مورداعتماد مبادله کنید.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'راه‌اندازی همگام‌سازی ناموفق بود.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConnect = () => {
+    try {
+      if (!peerInput.trim()) throw new Error('شناسه دستگاه مقصد را وارد کنید.');
+      coordinatorRef.current?.connect(peerInput.trim());
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'اتصال به دستگاه مقصد ناموفق بود.');
+    }
+  };
+
+  const handleSend = async () => {
+    if (!coordinatorRef.current || !peerInput.trim()) {
+      setNotice('ابتدا سرویس را راه‌اندازی و شناسه دستگاه مقصد را وارد کنید.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const count = await coordinatorRef.current.syncNow(peerInput.trim());
+      setNotice(count ? `${count} عملیات رمزگذاری‌شده برای دستگاه مقصد ارسال شد؛ تکمیل انتقال پس از ACK ثبت می‌شود.` : 'عملیات معوقی برای ارسال به این دستگاه وجود ندارد.');
+      await refresh();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'ارسال بسته همگام‌سازی ناموفق بود.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAdoptWorkspace = async () => {
+    if (!workspaceInput.trim()) {
+      setNotice('شناسه فضای کاری معتبر وارد کنید.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await adoptSyncWorkspaceIdentity(workspaceInput.trim());
+      await refresh();
+      setNotice('شناسه فضای کاری این دستگاه به‌روزرسانی شد. برای همگام‌سازی، هر دو دستگاه باید شناسه یکسان داشته باشند.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'تغییر شناسه فضای کاری ناموفق بود.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResolve = async (operationId: string, choice?: SyncConflictChoice) => {
+    setBusy(true);
+    try {
+      await resolveSyncInboxOperation(operationId, currentRole, choice);
+      setNotice('عملیات دریافتی با موفقیت تعیین‌تکلیف شد.');
+      await refresh();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'اعمال عملیات دریافتی ناموفق بود.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="space-y-5" dir="rtl">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-on-surface">همگام‌سازی چنددستگاهی</h1>
+          <p className="mt-1 text-sm text-on-surface-variant">
+            انتقال رمزگذاری‌شده عملیات از طریق WebRTC؛ داده‌های حسابداری قبل از تأیید وارد دفتر اصلی نمی‌شوند.
+          </p>
+        </div>
+        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${status === 'online' ? 'bg-emerald-100 text-emerald-800' : status === 'error' ? 'bg-red-100 text-red-800' : 'bg-surface-container text-on-surface-variant'}`}>
+          {STATUS_LABELS[status]}
+        </span>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 space-y-3">
+          <h2 className="font-semibold text-on-surface">هویت دستگاه و فضای کاری</h2>
+          <label className="block text-xs text-on-surface-variant">شناسه دستگاه محلی</label>
+          <div className="break-all rounded-lg bg-surface-container p-3 font-mono text-xs" dir="ltr">
+            {identity?.deviceId || 'در حال ایجاد شناسه…'}
+          </div>
+          <label className="block text-xs text-on-surface-variant">شناسه مشترک فضای کاری</label>
+          <input value={workspaceInput} onChange={(event) => setWorkspaceInput(event.target.value)} className="w-full rounded-lg border border-outline-variant bg-surface p-3 text-xs font-mono" dir="ltr" />
+          <button type="button" onClick={() => void handleAdoptWorkspace()} disabled={busy} className="rounded-lg border border-outline-variant px-3 py-2 text-sm hover:bg-surface-container disabled:opacity-50">
+            ثبت شناسه فضای کاری
+          </button>
+          <p className="text-xs leading-5 text-on-surface-variant">
+            شناسه فضای کاری و عبارت مشترک باید روی هر دو دستگاه یکسان باشند. شناسه دستگاه هر دستگاه مستقل است.
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 space-y-3">
+          <h2 className="font-semibold text-on-surface">اتصال به دستگاه همتا</h2>
+          <label className="block text-xs text-on-surface-variant">عبارت مشترک رمزگذاری (حداقل ۱۲ نویسه)</label>
+          <input type="password" autoComplete="new-password" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} className="w-full rounded-lg border border-outline-variant bg-surface p-3" dir="ltr" placeholder="عبارت مشترک را روی هر دو دستگاه وارد کنید" />
+          <label className="block text-xs text-on-surface-variant">شناسه دستگاه مقصد</label>
+          <input value={peerInput} onChange={(event) => setPeerInput(event.target.value)} className="w-full rounded-lg border border-outline-variant bg-surface p-3 font-mono text-sm" dir="ltr" placeholder="شناسه دستگاه دیگر" />
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => void handleStart()} disabled={busy || Boolean(coordinatorRef.current)} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-on-primary disabled:opacity-50">
+              شروع سرویس
+            </button>
+            <button type="button" onClick={handleConnect} disabled={!coordinatorRef.current || busy} className="rounded-lg border border-outline-variant px-3 py-2 text-sm disabled:opacity-50">
+              اتصال به همتا
+            </button>
+            <button type="button" onClick={() => void handleSend()} disabled={!coordinatorRef.current || busy} className="rounded-lg border border-outline-variant px-3 py-2 text-sm disabled:opacity-50">
+              ارسال تغییرات
+            </button>
+            <button type="button" onClick={() => { coordinatorRef.current?.destroy(); coordinatorRef.current = null; setStatus('offline'); setNotice('ارتباط P2P بسته شد.'); }} disabled={!coordinatorRef.current} className="rounded-lg border border-outline-variant px-3 py-2 text-sm disabled:opacity-50">
+              قطع ارتباط
+            </button>
+          </div>
+          {statusDetail && <p className="text-xs text-on-surface-variant">{statusDetail}</p>}
+          <p className="text-xs leading-5 text-on-surface-variant">
+            ارتباط اولیه به اینترنت برای سیگنالینگ PeerJS نیاز دارد؛ انتقال داده بین دو دستگاه پس از برقراری WebRTC به‌صورت مستقیم و رمزگذاری‌شده انجام می‌شود.
+          </p>
+        </div>
+      </div>
+
+      {notice && <div role="status" className="rounded-xl border border-outline-variant bg-surface-container-low p-3 text-sm text-on-surface">{notice}</div>}
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          ['در انتظار ارسال', outbox.pending],
+          ['نیازمند تلاش مجدد', outbox.retrying],
+          ['تأییدشده', outbox.synced],
+          ['تعارض Outbox', outbox.conflict],
+        ].map(([label, value]) => (
+          <div key={label} className="rounded-xl border border-outline-variant bg-surface-container-lowest p-3">
+            <div className="text-xs text-on-surface-variant">{label}</div>
+            <div className="mt-1 text-xl font-bold tabular-nums text-on-surface">{value}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="font-semibold text-on-surface">صندوق ورودی همگام‌سازی</h2>
+          <button type="button" onClick={() => void refresh()} disabled={busy} className="text-xs text-primary">به‌روزرسانی</button>
+        </div>
+        {inbox.length === 0 ? (
+          <p className="text-sm text-on-surface-variant">عملیات دریافتی تعیین‌تکلیف‌نشده‌ای وجود ندارد.</p>
+        ) : (
+          <div className="space-y-3">
+            {inbox.map((item) => (
+              <div key={item.operationId} className="rounded-xl border border-outline-variant p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm font-semibold text-on-surface">{item.entityType} · {item.entityId}</div>
+                  <span className={`rounded-full px-2 py-1 text-xs ${item.status === 'conflict' ? 'bg-amber-100 text-amber-800' : 'bg-surface-container text-on-surface-variant'}`}>
+                    {item.status === 'conflict' ? 'نیازمند تصمیم' : 'آماده اعمال'}
+                  </span>
+                </div>
+                <div className="mt-1 text-xs text-on-surface-variant" dir="ltr">{item.operationId}</div>
+                {item.conflictReason && <p className="mt-2 text-xs text-red-700">{item.conflictReason}</p>}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {item.status === 'conflict' ? (
+                    <>
+                      <button type="button" onClick={() => void handleResolve(item.operationId, 'keep_local')} disabled={busy} className="rounded-lg border border-outline-variant px-3 py-2 text-xs disabled:opacity-50">حفظ نسخه محلی</button>
+                      <button type="button" onClick={() => void handleResolve(item.operationId, 'accept_remote')} disabled={busy} className="rounded-lg border border-outline-variant px-3 py-2 text-xs disabled:opacity-50">پذیرش نسخه همتا</button>
+                    </>
+                  ) : (
+                    <button type="button" onClick={() => void handleResolve(item.operationId)} disabled={busy} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-50">اعمال عملیات دریافتی</button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+};
