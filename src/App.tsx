@@ -3,23 +3,23 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AccountDrawer } from './components/AccountDrawer';
 import { encryptHesabBackup, decryptHesabBackup, HESAB_ENCRYPTED_BACKUP_FORMAT } from './data/backupCrypto';
-import { AssetsWorkspace } from './components/AssetsWorkspace';
+const AssetsWorkspace = lazy(() => import('./components/AssetsWorkspace').then((module) => ({ default: module.AssetsWorkspace })));
 import { AuditLogModal } from './components/AuditLogModal';
 import { BackgroundScene } from './components/BackgroundScene';
 import { BankReconcileModal } from './components/BankReconcileModal';
 import { QuickSearchModal, SettingsModal, ShortcutsModal } from './components/GlobalModals';
 import { HeaderBar } from './components/HeaderBar';
-import { InventoryWorkspace } from './components/InventoryWorkspace';
-import { InvoicesWorkspace } from './components/InvoicesWorkspace';
-import { LedgerWorkspace } from './components/LedgerWorkspace';
+const InventoryWorkspace = lazy(() => import('./components/InventoryWorkspace').then((module) => ({ default: module.InventoryWorkspace })));
+const InvoicesWorkspace = lazy(() => import('./components/InvoicesWorkspace').then((module) => ({ default: module.InvoicesWorkspace })));
+const LedgerWorkspace = lazy(() => import('./components/LedgerWorkspace').then((module) => ({ default: module.LedgerWorkspace })));
 import { NewJournalModal } from './components/NewJournalModal';
-import { OverviewWorkspace } from './components/OverviewWorkspace';
+const OverviewWorkspace = lazy(() => import('./components/OverviewWorkspace').then((module) => ({ default: module.OverviewWorkspace })));
 import { PrintDocumentModal } from './components/PrintDocumentModal';
-import { ReportsWorkspace } from './components/ReportsWorkspace';
-import { SyncWorkspace } from './components/SyncWorkspace';
+const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
+const SyncWorkspace = lazy(() => import('./components/SyncWorkspace').then((module) => ({ default: module.SyncWorkspace })));
 import type { PurchaseOrderDraft } from './data/purchaseOrders';
 import type { SupplierInvoiceAccountMapping, SupplierInvoiceInput, SupplierInvoicePayment, SupplierInvoicePaymentInput, SupplierInvoiceRecord } from './data/supplierInvoices';
 import { PWAStatusBanner } from './components/PWAStatusBanner';
@@ -857,6 +857,7 @@ export default function App() {
             isLoading ? 'is-loading' : ''
           }`}
         >
+          <Suspense fallback={<div role="status" aria-live="polite" className="flex min-h-48 items-center justify-center text-sm text-on-surface-variant" dir="rtl">در حال بارگذاری بخش…</div>}>
           {activeModule === 'overview' && (
             <OverviewWorkspace
               journals={journals}
@@ -976,6 +977,7 @@ export default function App() {
               triggerLoad={triggerLoad}
             />
           )}
+          </Suspense>
         </main>
       </div>
 
