@@ -20,10 +20,13 @@ import { computeOverviewMetrics, computeTopAccountBalances } from '../data/overv
 import type { PurchaseOrderDraft } from '../data/purchaseOrders';
 import type { SupplierInvoicePayment, SupplierInvoiceRecord } from '../data/supplierInvoices';
 import { computeOperationalOverview } from '../data/operationalOverview';
+import { FinancialHeatmapCalendar } from './FinancialHeatmapCalendar';
 
 interface OverviewWorkspaceProps {
   journals: JournalEntry[];
   invoices: InvoiceItem[];
+  fiscalYear: string;
+  currencyUnit: 'IRR' | 'IRT';
   batches: FifoBatch[];
   purchaseOrders: PurchaseOrderDraft[];
   supplierInvoices: SupplierInvoiceRecord[];
@@ -41,6 +44,8 @@ interface OverviewWorkspaceProps {
 export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   journals,
   invoices,
+  fiscalYear,
+  currencyUnit,
   batches,
   purchaseOrders,
   supplierInvoices,
@@ -971,6 +976,8 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           </div>
         </section>
       </div>
+
+      <FinancialHeatmapCalendar invoices={invoices} fiscalYear={fiscalYear} currencyUnit={currencyUnit} />
 
       {/* Mobile One-Handed Quick Action FAB */}
       <button
