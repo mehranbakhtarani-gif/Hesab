@@ -76,6 +76,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     [batches]
   );
 
+  const totalJournals = onlyPostedFilter ? metrics.postedJournals : metrics.totalJournals;
+  const pendingDrafts = metrics.pendingDrafts;
+  const totalDebitSum = metrics.totalDebit;
+  const totalCreditSum = metrics.totalCredit;
+
   const activeSpark = CASHFLOW_SPARKLINES.find((spark) => spark.id === activeSparkId) ?? CASHFLOW_SPARKLINES[2];
   const sparkMetrics = {
     inflow: { label: 'گردش بدهکار', value: totalDebitSum },
@@ -99,11 +104,6 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     });
   }, [journals]);
   const activeRecentIndex = Math.min(selectedDayIdx, Math.max(0, recentJournalActivity.length - 1));
-
-  const totalJournals = onlyPostedFilter ? metrics.postedJournals : metrics.totalJournals;
-  const pendingDrafts = metrics.pendingDrafts;
-  const totalDebitSum = metrics.totalDebit;
-  const totalCreditSum = metrics.totalCredit;
 
   const handleHeroCalloutMobile = (e: React.MouseEvent) => {
     e.preventDefault();
