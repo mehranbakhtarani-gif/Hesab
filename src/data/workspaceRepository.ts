@@ -14,7 +14,7 @@ import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type Hes
 import { buildSyncBatch, validateSyncBatch, validateSyncAcknowledgement, compareVersionVectors, type SyncAcknowledgement, type SyncBatch, type SyncOperationPacket } from './syncProtocol';
 import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, type SyncConflictChoice } from './syncConflict';
 import { applyPurchaseOrderReceipt, approvePurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderDraft } from './purchaseOrders';
-import { buildSupplierInvoiceAccountingDraft, buildSupplierInvoiceRecord, type SupplierInvoiceAccountMapping, type SupplierInvoiceInput, type SupplierInvoiceRecord } from './supplierInvoices';
+import { buildSupplierInvoiceAccountingDraft, buildSupplierInvoicePaymentJournalDraft, buildSupplierInvoiceRecord, calculateSupplierInvoiceOutstanding, type SupplierInvoiceAccountMapping, type SupplierInvoiceInput, type SupplierInvoicePayment, type SupplierInvoicePaymentInput, type SupplierInvoiceRecord } from './supplierInvoices';
 import type {
   AuditLogEntry,
   CheckScheduleItem,
@@ -207,6 +207,7 @@ const META_FIXED_ASSET_ACCOUNTS = 'workspace.fixedAssetAccountMapping';
 
 const META_PURCHASE_ORDERS = 'inventory.purchaseOrders';
 const META_SUPPLIER_INVOICES = 'purchasing.supplierInvoices';
+const META_SUPPLIER_INVOICE_PAYMENTS = 'purchasing.supplierInvoicePayments';
 const META_SUPPLIER_INVOICE_MAPPING = 'purchasing.supplierInvoiceAccountMapping';
 
 /** Purchase drafts are persisted in workspace metadata and included in workspace backups. */
@@ -214,12 +215,91 @@ export const DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING: SupplierInvoiceAccountMap
   inventory: { code: '', title: 'موجودی کالا' },
   accountsPayable: { code: '', title: 'حساب‌های پرداختنی تجاری' },
   purchasePriceVariance: { code: '', title: 'مغایرت بهای خرید' },
+  bank: { code: '', title: 'بانک عملیاتی' },
 };
 
 export async function readSupplierInvoiceAccountMapping(): Promise<SupplierInvoiceAccountMapping> {
   const db = await openHesabDatabase();
   const record = await db.workspaceMeta.get(META_SUPPLIER_INVOICE_MAPPING);
   return (record?.value as SupplierInvoiceAccountMapping | undefined) ?? DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING;
+}
+
+export async function readSupplierInvoicePayments(): Promise<SupplierInvoicePayment[]> {
+  const db = await openHesabDatabase();
+  const record = await db.workspaceMeta.get(META_SUPPLIER_INVOICE_PAYMENTS);
+  return Array.isArray(record?.value) ? record.value as SupplierInvoicePayment[] : [];
+}
+
+/** Records a partial or final supplier payment and its balanced journal draft atomically. */
+export async function recordSupplierInvoicePaymentAtomically(
+  input: SupplierInvoicePaymentInput,
+  actorRole: UserRoleId,
+  retryOperationId?: string,
+): Promise<{ payment: SupplierInvoicePayment; payable: InvoiceItem; journal: JournalEntry; paidAmount: number; outstandingAmount: number }> {
+  assertRoleCapability(actorRole, 'canManageInvoices');
+  const db = await openHesabDatabase();
+  const operationId = retryOperationId?.trim() || newOperationId();
+  if (!operationId || operationId.length > 200) throw new Error('شناسه عملیات معتبر نیست.');
+  return db.transaction('rw', [db.workspaceMeta, db.invoices, db.journals, db.auditEvents, db.outbox], async () => {
+    const invoiceMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICES);
+    const supplierInvoices = Array.isArray(invoiceMeta?.value) ? invoiceMeta.value as SupplierInvoiceRecord[] : [];
+    const supplierInvoice = supplierInvoices.find((invoice) => invoice.id === input.supplierInvoiceId);
+    if (!supplierInvoice) throw new Error('فاکتور تأمین‌کننده برای این پرداخت پیدا نشد.');
+    const payableId = `AP-${supplierInvoice.id}`;
+    const payable = await db.invoices.get(payableId);
+    if (!payable || payable.type !== 'ap') throw new Error('سند پرداختنی متناظر با فاکتور پیدا نشد.');
+    const paymentsMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICE_PAYMENTS);
+    const payments = Array.isArray(paymentsMeta?.value) ? paymentsMeta.value as SupplierInvoicePayment[] : [];
+    const mappingMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICE_MAPPING);
+    const mapping = (mappingMeta?.value as SupplierInvoiceAccountMapping | undefined) ?? DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING;
+    const createdAt = new Date().toISOString();
+    const payment: SupplierInvoicePayment = { ...input, createdAt };
+    const journalDraft = buildSupplierInvoicePaymentJournalDraft(supplierInvoice, payment, mapping);
+    const existingReferences = payments.some((item) => item.bankReference.trim().toLocaleLowerCase() === payment.bankReference.trim().toLocaleLowerCase());
+    if (existingReferences) throw new Error('شماره مرجع بانکی این پرداخت قبلاً ثبت شده است.');
+    const balance = calculateSupplierInvoiceOutstanding(supplierInvoice, payments);
+    if (payment.amount > balance.outstandingAmount) throw new Error('مبلغ پرداخت از مانده بدهی بیشتر است.');
+    if (await assertOperationRetry(db, operationId, 'invoice', payableId, 'update', { payment, payable, journal: journalDraft })) {
+      const currentJournal = await db.journals.get(journalDraft.journalId);
+      const currentPayments = [...payments, payment];
+      const nextBalance = calculateSupplierInvoiceOutstanding(supplierInvoice, currentPayments);
+      if (currentJournal) return {
+        payment, payable, journal: currentJournal,
+        paidAmount: nextBalance.paidAmount, outstandingAmount: nextBalance.outstandingAmount,
+      };
+      throw new Error('عملیات قبلی ثبت شده اما سند پرداخت پیدا نشد.');
+    }
+    if (payments.some((item) => item.id === payment.id) || await db.journals.get(journalDraft.journalId)) {
+      throw new Error('شناسه پرداخت یا سند حسابداری تکراری است.');
+    }
+    const nextPayments = [payment, ...payments];
+    const nextBalance = calculateSupplierInvoiceOutstanding(supplierInvoice, nextPayments);
+    const updatedPayable: InvoiceItem = {
+      ...payable,
+      status: nextBalance.outstandingAmount === 0 ? 'settled' : 'pending',
+      statusLabel: nextBalance.outstandingAmount === 0 ? 'تسویه شده' : `پرداخت جزئی · مانده ${nextBalance.outstandingAmount.toLocaleString('fa-IR')} ریال`,
+    };
+    const journal: JournalEntry = {
+      id: journalDraft.journalId, date: journalDraft.date, description: journalDraft.description,
+      debit: journalDraft.debit, credit: journalDraft.credit, status: 'draft', lines: journalDraft.lines,
+    };
+    await db.workspaceMeta.put({ key: META_SUPPLIER_INVOICE_PAYMENTS, value: nextPayments, updatedAt: createdAt });
+    await db.invoices.put(updatedPayable);
+    await db.journals.add(journal);
+    await persistAuditAndOutbox(
+      db, operationId, 'invoice', payableId, 'update', updatedPayable,
+      `ثبت پرداخت ${payment.amount.toLocaleString('fa-IR')} ریال برای فاکتور ${supplierInvoice.supplierInvoiceReference}`,
+      'invoice', actorRole,
+    );
+    await persistAuditAndOutbox(
+      db, `${operationId}:journal`, 'journal', journal.id, 'create', journal,
+      'ایجاد پیش‌نویس سند پرداخت تأمین‌کننده', 'journal', actorRole,
+    );
+    return {
+      payment, payable: updatedPayable, journal,
+      paidAmount: nextBalance.paidAmount, outstandingAmount: nextBalance.outstandingAmount,
+    };
+  });
 }
 
 export async function readSupplierInvoices(): Promise<SupplierInvoiceRecord[]> {
