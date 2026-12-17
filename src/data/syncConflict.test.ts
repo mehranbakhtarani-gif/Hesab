@@ -114,3 +114,41 @@ test('settled invoices, settled checks and consumed inventory cannot be overwrit
   }, 'accept_remote');
   assert.equal(stock.ok, false);
 });
+
+test('remote tombstones cannot delete active fixed assets or inventory with remaining stock', () => {
+  const tombstone = {
+    id: 'asset:asset-1',
+    entityType: 'asset' as const,
+    entityId: 'asset-1',
+    deletedAt: '2026-12-17T00:00:00.000Z',
+    deletedByDevice: 'peer',
+    revision: 1,
+    operationId: 'asset-delete-op',
+    deletedRecord: { id: 'asset-1' },
+  };
+  const asset = resolveSyncConflict({
+    entityType: 'asset',
+    entityId: 'asset-1',
+    localRecord: { id: 'asset-1', cost: 100000, statusLabel: 'فعال' },
+    remoteRecord: null,
+    remoteTombstone: tombstone,
+  }, 'accept_remote');
+  assert.equal(asset.ok, false);
+  assert.ok(asset.reason?.includes('واگذاری'));
+
+  const inventory = resolveSyncConflict({
+    entityType: 'inventory',
+    entityId: 'batch-1',
+    localRecord: { id: 'batch-1', qtyReceived: 10, qtyRemaining: 10 },
+    remoteRecord: null,
+    remoteTombstone: {
+      ...tombstone,
+      id: 'inventory:batch-1',
+      entityType: 'inventory',
+      entityId: 'batch-1',
+      operationId: 'inventory-delete-op',
+    },
+  }, 'accept_remote');
+  assert.equal(inventory.ok, false);
+  assert.ok(inventory.reason?.includes('موجودی باقی‌مانده'));
+});
