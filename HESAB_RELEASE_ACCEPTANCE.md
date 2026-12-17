@@ -57,3 +57,14 @@ Use synthetic workspace data only. Do not use production financial records.
 ## Release gate
 
 Release is blocked until the manual PWA, two-device/three-device P2P and encrypted recovery checks above are completed on the final deployment origin. A green CI run is necessary but not sufficient.
+
+
+## 2026-12-17 — replenishment and purchase-order draft acceptance
+- [x] Configurable reorder point and coverage multipliers pass CI.
+- [x] Purchase-order draft generation and validation tests pass.
+- [x] TypeScript validation passes for the application integration.
+- [x] Repository domain tests pass.
+- [x] Production build and PWA artifact validation pass.
+- [ ] Manual browser acceptance of creating and reopening a saved purchase-order draft.
+- [ ] P2P replication of purchase-order drafts.
+- [ ] Approval, supplier dispatch and goods-receipt lifecycle.
