@@ -14,9 +14,9 @@
 | Security, roles and audit | 84% | Repository capability checks, financial conflict authorization and audit trail; no authenticated server-side identity yet |
 | P2P sync and conflict handling | 95% | Encrypted PeerJS/WebRTC transport, durable inbox/outbox, ACK validation, protocol v5, purchase-order/supplier-invoice/payment events, FIFO receipt dependencies and conflict controls; physical device mesh tests remain |
 | Dashboards and reports | 90% | Fixed-asset lifecycle and reconciliation; additional Billion operational dashboards and ledger-derived KPIs remain |
-| PWA | 92% | Manifest, service worker, offline navigation fallback, install prompt and offline status; stable Pages URL and mobile headless browser verified; physical install/standalone/offline reload remain |
+| PWA | 94% | Stable Pages URL verified in mobile Chromium; manifest is standalone, service worker is activated and controlling the page, `hesab-shell-v2` cache is present, and no console/page errors occurred; offline reload and physical install remain |
 | Final integration | 93% | Core repository, P2P purchasing lifecycle, Hesab product identity and Pages preview connected; full regression across all modules remains |
-| QA and release | 82% | CI covers TypeScript, repository tests, production build and PWA artifacts; headless mobile Chromium verified; physical device, offline and recovery drills remain |
+| QA and release | 84% | CI covers TypeScript, repository tests, production build and PWA artifacts; headless mobile Chromium verified app boot, manifest and active service worker; physical device, offline and recovery drills remain |
 
 The engineering implementation roadmap is now **approximately 92% complete**. Automated QA covers TypeScript, repository/domain tests, production build and PWA artifacts. Production validation is lower because real-device PWA installation, two-/three-device P2P and recovery drills have not yet been performed. It is an engineering estimate, not a measured coverage metric. It does not count physical-device or production deployment work as complete.
 
@@ -186,3 +186,11 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - Verified primary navigation tabs: نمای کلی، اسناد، فاکتورها، انبار FIFO، خزانه‌داری، گزارش‌ها، همگام‌سازی.
 - Exact deployed build tested: [7af09b95](https://7af09b95.hesab-billion-integration-preview.pages.dev), commit `88478e4dd7778c7091f3878fa9dd0212ab4a44e0`. The stable URL also resolved to the corrected branding.
 - This is headless mobile-browser acceptance only; it does not prove PWA installation, standalone launch, offline reload, service-worker update or physical-device P2P behavior.
+
+
+## 2026-12-17 — PWA runtime inspection in headless Chromium
+- On the stable Pages URL, the browser reported `document.readyState=complete`, service-worker support, an activated registration at `/sw.js`, and an active controller.
+- The active cache is `hesab-shell-v2`.
+- The fetched web manifest reports `display=standalone`, `start_url=/`, `scope=/`, and the Hesab app name.
+- No browser console errors or page errors were captured during initial load.
+- Offline reload has not yet been verified; the first attempt was rate-limited by the browser service and was not retried. Physical Android installation remains pending.
