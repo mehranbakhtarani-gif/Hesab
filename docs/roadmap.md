@@ -5,7 +5,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 ## Progress snapshot
 
-18 of 25 tracked milestones are complete (72%). This is engineering milestone progress, not a production-readiness score.
+19 of 26 tracked milestones are complete (73%). This is engineering milestone progress, not a production-readiness score.
 
 ## Completed
 
@@ -27,10 +27,11 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 - [x] Add atomic spool writes with file/directory fsync, immutable idempotent message IDs, durable deletion, startup cleanup of orphaned temp files, per-device message/byte quotas and per-sender enqueue rate limits; test and pass CI.
 - [x] Persist accepted request nonces with exclusive file creation, fsync, bounded retention and restart tests; CI validates duplicate rejection after process recreation.
 - [x] Add local spool backup/restore CLI with per-file checksums, path-traversal validation, immutable snapshots and idempotent atomic restore of mailbox and replay records.
+- [x] Display a SHA-256 device-key fingerprint and support safe local Ed25519 key rotation while retaining the old key until the replacement is generated; verify rotation and fingerprint changes in CI.
 
 ## Remaining
 
-- [ ] Add a signed device-pairing ceremony and managed key rotation/revocation; current public-key provisioning remains manual.
+- [ ] Add a signed device-pairing ceremony and coordinated revocation across peers; local key rotation exists, but every server's public-key allowlist must still be updated manually.
 - [ ] Add relay queue recovery and automated retry/backoff across process restarts; current one-hop forwarding is PWA-mediated and requires the PWA on the intermediary to be active.
 - [ ] Add spool retention/compaction and automated crash-recovery acceptance tests; the per-sender rate limiter remains process-local.
 - [ ] Add background-capable native companion/service integration; a PWA timer cannot guarantee work while the OS suspends the app.
