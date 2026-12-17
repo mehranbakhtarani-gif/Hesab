@@ -1339,6 +1339,14 @@ export async function resolveSyncInboxOperation(
       }
       const localJournal = await db.journals.get(inbox.entityId);
       if (localJournal?.status === 'draft') {
+        if (choice === 'keep_local') {
+          const updatedAt = new Date().toISOString();
+          await db.workspaceMeta.put({ ...meta, value: { ...inbox, status: 'applied', conflictReason: undefined }, updatedAt });
+          await db.auditEvents.put(makeAuditEvent(
+            `sync-${operationId}`, 'حفظ پیش‌نویس محلی در برابر رویداد قطعی‌سازی همتا', inbox.entityId, actorRole, 'journal',
+          ));
+          return { status: 'applied', entityId: inbox.entityId, keptLocal: true };
+        }
         const sameBusinessContent = localJournal.id === remoteJournal.id &&
           localJournal.date === remoteJournal.date &&
           localJournal.description === remoteJournal.description &&
