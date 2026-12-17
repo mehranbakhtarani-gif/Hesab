@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeOperationalOverview } from './operationalOverview';
-import type { FifoBatch } from '../types';
+import type { FifoBatch, JournalEntry } from '../types';
 import type { PurchaseOrderDraft } from './purchaseOrders';
 import type { SupplierInvoicePayment, SupplierInvoiceRecord } from './supplierInvoices';
 
@@ -28,9 +28,14 @@ const payments: SupplierInvoicePayment[] = [
   { id: 'P2', supplierInvoiceId: 'SI2', amount: 500, paymentDate: '2026-01-05', bankReference: 'REF2', createdAt: '2026-01-05' },
   { id: 'P3', supplierInvoiceId: 'SI1', amount: 100, paymentDate: '2026-01-06', bankReference: 'REF3', createdAt: '2026-01-06', reversedAt: '2026-01-07' },
 ];
+const paymentJournals: JournalEntry[] = [
+  { id: 'AP-PAY-P1', date: '2026-01-05', description: 'draft payment', debit: 300, credit: 300, status: 'draft', lines: [] },
+  { id: 'AP-PAY-P2', date: '2026-01-05', description: 'posted payment', debit: 500, credit: 500, status: 'posted', lines: [] },
+  { id: 'AP-PAY-P3', date: '2026-01-06', description: 'reversed payment', debit: 100, credit: 100, status: 'posted', lines: [] },
+];
 
 test('operational overview reconciles open PO quantities, inventory, customs and supplier AP', () => {
-  assert.deepEqual(computeOperationalOverview(batches, orders, invoices, payments), {
+  assert.deepEqual(computeOperationalOverview(batches, orders, invoices, payments, paymentJournals), {
     openPurchaseOrders: 1,
     unreceivedPurchaseQuantity: 6,
     unreceivedPurchaseValue: 300,
@@ -38,13 +43,13 @@ test('operational overview reconciles open PO quantities, inventory, customs and
     availableInventoryUnits: 8,
     customsBatchCount: 1,
     supplierInvoiceCount: 2,
-    supplierPayableOutstanding: 700,
+    supplierPayableOutstanding: 1000,
     priceVarianceInvoiceCount: 1,
   });
 });
 
 test('operational overview returns zero metrics for an empty workspace', () => {
-  assert.deepEqual(computeOperationalOverview([], [], [], []), {
+  assert.deepEqual(computeOperationalOverview([], [], [], [], []), {
     openPurchaseOrders: 0,
     unreceivedPurchaseQuantity: 0,
     unreceivedPurchaseValue: 0,
@@ -55,4 +60,14 @@ test('operational overview returns zero metrics for an empty workspace', () => {
     supplierPayableOutstanding: 0,
     priceVarianceInvoiceCount: 0,
   });
+});
+
+test('supplier payable excludes payment drafts until their payment journal is posted', () => {
+  const draftOnly: SupplierInvoicePayment[] = [
+    { id: 'DRAFT', supplierInvoiceId: 'SI1', amount: 400, paymentDate: '2026-01-08', bankReference: 'DRAFT-REF', createdAt: '2026-01-08' },
+  ];
+  const result = computeOperationalOverview([], [], [invoices[0]], draftOnly, [
+    { id: 'AP-PAY-DRAFT', date: '2026-01-08', description: 'draft', debit: 400, credit: 400, status: 'draft', lines: [] },
+  ]);
+  assert.equal(result.supplierPayableOutstanding, 1000);
 });
