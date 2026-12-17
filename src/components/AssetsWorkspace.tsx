@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { formatMillionsLtr, formatRial } from '../data/accountingData';
 import { FixedAsset, JournalEntry } from '../types';
-import { reconcileFixedAssetLedger, type FixedAssetAccountMapping } from '../data/workspaceRepository';
+import { reconcileFixedAssetDocuments, reconcileFixedAssetLedger, type FixedAssetAccountMapping } from '../data/workspaceRepository';
 
 interface AssetsWorkspaceProps {
   assets: FixedAsset[];
@@ -71,6 +71,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
     return Number(ascii);
   };
 
+  const documentReconciliation = reconcileFixedAssetDocuments(assets, journals, fixedAssetAccountMapping);
   const reconciliationRows = reconcileFixedAssetLedger(assets, journals, fixedAssetAccountMapping);
   const reconciliationHasDifferences = reconciliationRows.some((row) => row.difference !== 0);
 
@@ -253,6 +254,53 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
             </table>
           </div>
           <p className="font-body text-body-xs text-on-surface-variant">مبنای محاسبه: بهای تمام‌شده و استهلاک انباشته دارایی‌های واگذار‌نشده در برابر خالص گردش بدهکار/بستانکار اسناد قطعی. حساب‌های دارای کدینگ اشتباه یا ثبت‌های دستی خارج از دفتر اموال می‌توانند مغایرت ایجاد کنند.</p>
+        </section>
+
+        <section className="bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-sm">
+          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 className="font-title text-title-md text-on-surface">کنترل اسناد چرخه عمر دارایی</h2>
+              <p className="font-body text-body-sm text-on-surface-variant">سند تحصیل و واگذاری هر دارایی با شناسه عملیاتی آن کنترل می‌شود؛ ثبت‌های دفتر کل که به چرخه ثبت‌شده دارایی متصل نیستند جداگانه فهرست می‌شوند.</p>
+            </div>
+            <span className="font-label text-label-sm text-on-surface-variant">{documentReconciliation.checks.filter((item) => item.acquisitionStatus === 'matched' && (item.disposalStatus === 'not_disposed' || item.disposalStatus === 'matched')).length} از {documentReconciliation.checks.length} چرخه بدون مغایرت سندی</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-right min-w-[620px]">
+              <thead><tr className="border-b border-outline-variant text-on-surface-variant font-label text-label-sm">
+                <th className="py-2 px-2">دارایی / پلاک</th><th className="py-2 px-2">سند تحصیل</th><th className="py-2 px-2">سند واگذاری</th>
+              </tr></thead>
+              <tbody>
+                {documentReconciliation.checks.map((item) => (
+                  <tr key={item.assetId} className="border-b border-outline-variant/60 font-body text-body-sm text-on-surface">
+                    <td className="py-2 px-2"><div>{item.name}</div><div className="text-on-surface-variant text-xs" dir="ltr">{item.tag}</div></td>
+                    <td className="py-2 px-2">{item.acquisitionStatus === 'matched' ? <span className="text-positive-text">منطبق</span> : item.acquisitionStatus === 'missing' ? <span className="text-error">سند پیدا نشد</span> : <span className="text-error">مبلغ/حساب نامنطبق</span>}</td>
+                    <td className="py-2 px-2">{item.disposalStatus === 'not_disposed' ? <span className="text-on-surface-variant">—</span> : item.disposalStatus === 'matched' ? <span className="text-positive-text">منطبق</span> : item.disposalStatus === 'missing' ? <span className="text-error">سند پیدا نشد</span> : <span className="text-error">مبلغ/حساب نامنطبق</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="rounded-md border border-outline-variant p-gutter-sm flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-label text-label-sm text-on-surface">گردش‌های دفتر کل بدون پیوند به سند چرخه عمر دارایی</span>
+              <span className="font-label text-label-sm text-on-surface-variant">{documentReconciliation.unlinkedLedgerLines.length} ردیف</span>
+            </div>
+            {documentReconciliation.unlinkedLedgerLines.length === 0 ? (
+              <p className="font-body text-body-sm text-on-surface-variant">ردیف ثبت‌نشده یا دستی در حساب‌های کنترلی دارایی شناسایی نشد.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-right min-w-[520px]">
+                  <thead><tr className="text-on-surface-variant font-label text-label-xs"><th className="py-1 px-2">شناسه سند</th><th className="py-1 px-2">شرح</th><th className="py-1 px-2">کد حساب</th><th className="py-1 px-2">مبلغ</th></tr></thead>
+                  <tbody>{documentReconciliation.unlinkedLedgerLines.map((line, index) => (
+                    <tr key={line.journalId + line.accountCode + index} className="border-t border-outline-variant/60 font-body text-body-xs text-on-surface">
+                      <td className="py-2 px-2" dir="ltr">{line.journalId}</td><td className="py-2 px-2">{line.journalDescription}</td><td className="py-2 px-2" dir="ltr">{line.accountCode}</td><td className="py-2 px-2" dir="ltr">{line.side === 'BD' ? '+' : '-'}{formatMillionsLtr(line.amount)}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          <p className="font-body text-body-xs text-on-surface-variant">این کنترل، شناسه و مبلغ سرفصل دارایی در سند تحصیل/واگذاری را بررسی می‌کند. اسناد افتتاحیه، اصلاحی یا ثبت‌های دستی بدون پیوند خودکار به‌عنوان گردش نیازمند بررسی نشان داده می‌شوند؛ این وضعیت به‌تنهایی به معنی اشتباه بودن ثبت نیست.</p>
         </section>
 
         {/* Main 12-Col Bento Grid */}
