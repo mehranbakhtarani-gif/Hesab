@@ -1956,6 +1956,40 @@ test('supplier invoice metadata sync waits for its AP records and preserves dupl
     await resolveSyncInboxOperation('supplier-invoice-meta-op', 'accountant');
     assert.equal((await readSupplierInvoices())[0]?.id, supplierInvoice.id);
     assert.equal((await readSupplierInvoices())[0]?.totalPriceVariance, 20);
+
+    const duplicateInvoice = {
+      ...supplierInvoice, id: 'SI-SUPPLIER-META-DUP', purchaseOrderId: 'PO-META-DUP',
+    };
+    await db.invoices.add({
+      id: 'AP-SI-SUPPLIER-META-DUP', counterparty: duplicateInvoice.supplierName,
+      docNumber: duplicateInvoice.supplierInvoiceReference, dueDate: duplicateInvoice.dueDate,
+      amount: duplicateInvoice.totalAmount, type: 'ap', status: 'pending', statusLabel: 'در انتظار پرداخت',
+    });
+    await db.journals.add({
+      id: 'AP-INV-SI-SUPPLIER-META-DUP', date: duplicateInvoice.invoiceDate,
+      description: 'Duplicate supplier invoice recognition', debit: 200, credit: 200,
+      status: 'draft', lines: [
+        { accountCode: '1401', accountTitle: 'Inventory', amount: '180', side: 'BD' },
+        { accountCode: '5101', accountTitle: 'Variance', amount: '20', side: 'BD' },
+        { accountCode: '2101', accountTitle: 'AP', amount: '200', side: 'BS' },
+      ],
+    });
+    const duplicateBatch = buildSyncBatch({
+      workspaceId: identity.workspaceId, sourceDeviceId: 'supplier-invoice-peer-duplicate',
+      targetDeviceId: identity.deviceId, operationOrder: ['supplier-invoice-duplicate-op'],
+      outbox: [{
+        operationId: 'supplier-invoice-duplicate-op', entityType: 'supplier_invoice',
+        entityId: duplicateInvoice.id, operation: 'create', payload: duplicateInvoice,
+        status: 'pending', createdAt: duplicateInvoice.createdAt,
+        updatedAt: duplicateInvoice.createdAt, retryCount: 0,
+      }],
+    });
+    await receiveSyncBatch(duplicateBatch);
+    await assert.rejects(
+      resolveSyncInboxOperation('supplier-invoice-duplicate-op', 'accountant'),
+      /شماره فاکتور این تأمین‌کننده در فضای کاری مقصد تکراری است/,
+    );
+    assert.equal((await readSupplierInvoices()).length, 1);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
