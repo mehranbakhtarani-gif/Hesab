@@ -142,7 +142,6 @@ export default function App() {
         setInvoices(workspace.invoices);
         setChecks(workspace.checks);
         setAssets(workspace.assets);
-      setFixedAssetAccountMapping(workspace.fixedAssetAccountMapping);
         setFixedAssetAccountMapping(workspace.fixedAssetAccountMapping);
         setBatches(workspace.batches);
         setNotifications(workspace.notifications);
@@ -765,6 +764,7 @@ export default function App() {
           {activeModule === 'assets' && (
             <AssetsWorkspace
               assets={assets}
+              journals={journals}
               depreciationPosted={depreciationPosted}
               onPostAssetDepreciationPeriod={handlePostAssetDepreciationPeriod}
               onReverseAssetDepreciation={handleReverseAssetDepreciation}
