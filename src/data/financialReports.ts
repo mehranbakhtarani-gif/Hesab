@@ -80,6 +80,7 @@ export function computeFinancialReportMetrics(journals: JournalEntry[]): Financi
 
 
 export interface MonthlyFinancialPoint {
+  year: string;
   month: string;
   short: string;
   revenueM: number;
@@ -118,6 +119,7 @@ export function computeMonthlyFinancialTrend(journals: JournalEntry[]): MonthlyF
     const expenseM = Math.max(0, value.expense) / 1_000_000;
     const netM = revenueM - expenseM;
     return {
+      year: key.split('/')[0],
       month,
       short: month.slice(0, 3),
       revenueM,
