@@ -3,11 +3,13 @@ import { readFileSync, mkdirSync, readdirSync, writeFileSync, renameSync, unlink
 import { join } from 'node:path';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { isScopedToDevice, isValidDeviceId } from './device-scope.mjs';
+import { isAuthorizedPeer, parsePeerTokens } from './peer-auth.mjs';
 
-const { MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DEVICE_ID, MESH_DIR = './mesh-spool', PORT = '8443' } = process.env;
+const { MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DEVICE_ID, MESH_PEER_TOKENS = '{}', MESH_DIR = './mesh-spool', PORT = '8443' } = process.env;
 if (!MESH_TLS_KEY || !MESH_TLS_CERT || !MESH_TOKEN || MESH_TOKEN.length < 32 || !MESH_ORIGIN || !isValidDeviceId(MESH_DEVICE_ID)) {
   throw new Error('Set TLS key/cert, MESH_ORIGIN, a valid MESH_DEVICE_ID and a random MESH_TOKEN of at least 32 characters');
 }
+const peerTokens = parsePeerTokens(MESH_PEER_TOKENS);
 mkdirSync(MESH_DIR, { recursive: true, mode: 0o700 });
 const digest = s => createHash('sha256').update(s).digest();
 const expected = digest('Bearer ' + MESH_TOKEN);
