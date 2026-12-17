@@ -163,3 +163,12 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [ ] Physical Android install and standalone launch.
 - [ ] Offline reload and service-worker update on a physical browser.
 - [ ] Real two-device P2P sync acceptance.
+
+
+## 2026-12-17 — PWA runtime checks
+- [x] Manifest fetched in Chromium and reports `display=standalone`, root start URL/scope and Hesab app name.
+- [x] Service worker `/sw.js` is activated and controls the page.
+- [x] Cache `hesab-shell-v2` exists after initial load.
+- [x] No browser console errors or uncaught page errors during initial load.
+- [ ] Offline reload after switching the browser context offline.
+- [ ] Physical Android install and standalone launch.
