@@ -398,12 +398,9 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
 
                 {/* Mobile Trial Balance Summary Cards */}
                 <div className="lg:hidden flex flex-col gap-gutter-xs">
-                  {[
-                    { code: '10100', label: 'وجوه نقد و بانک‌ها', amount: '384.2M BD', tone: 'positive' },
-                    { code: '10400', label: 'حساب‌های دریافتنی', amount: '482.9M BD', tone: 'neutral' },
-                    { code: '30100', label: 'حساب‌های پرداختنی', amount: '315.4M BS', tone: 'primary' },
-                    { code: '60100', label: 'درآمد فروش و خدمات', amount: '942.0M BS', tone: 'positive' },
-                  ].map((row) => (
+                  {activeDataset.rows.slice(0, 4).map((entry) => ({
+                    code: entry[0], label: entry[1], amount: entry[4], tone: entry[5],
+                  })).map((row) => (
                     <button
                       key={row.code}
                       type="button"
