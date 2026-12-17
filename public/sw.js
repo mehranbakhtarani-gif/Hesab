@@ -2,7 +2,7 @@ const CACHE_NAME = 'hesab-shell-v5';
 const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 const BUILD_ASSETS = [];
 const scopeUrl = new URL(self.registration.scope);
-const shellUrl = (path) => new URL(path.replace(/^\\/+/, ''), scopeUrl).href;
+const shellUrl = (path) => new URL(path, scopeUrl).href;
 
 async function getAppShellFallback() {
   const cache = await caches.open(CACHE_NAME);
