@@ -30,7 +30,7 @@ test('sync hello advertises protocol capabilities and validates identity', () =>
     vectorClock: { 'phone-1': 3 },
     sentAt: '2026-12-17T00:00:00.000Z',
   });
-  assert.equal(hello.protocolVersion, 2);
+  assert.equal(hello.protocolVersion, 3);
   assert.ok(hello.capabilities.includes('tombstone-v1'));
   assert.throws(() => createSyncHello({
     workspaceId: '',
