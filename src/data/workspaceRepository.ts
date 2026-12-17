@@ -529,6 +529,8 @@ export async function acknowledgeSyncBatch(
     throw new Error('فهرست شناسه‌های ACK معتبر نیست.');
   }
   const db = await openHesabDatabase();
+  const identity = await getOrCreateSyncIdentity();
+  if (sourceDeviceId !== identity.deviceId) throw new Error('ACK برای دستگاه مبدأ دیگری صادر شده است.');
   return db.transaction('rw', db.outbox, async () => {
     let acknowledged = 0;
     let completed = 0;
@@ -538,6 +540,7 @@ export async function acknowledgeSyncBatch(
       if (!current) continue;
       const deliveredToPeers = Array.from(new Set([...(current.deliveredToPeers ?? []), targetDeviceId]));
       const requiredPeers = current.requiredPeers?.length ? current.requiredPeers : [targetDeviceId];
+      if (!requiredPeers.includes(targetDeviceId)) throw new Error('این دستگاه در فهرست مقصدهای مجاز عملیات نیست.');
       const isComplete = requiredPeers.every((peer) => deliveredToPeers.includes(peer));
       const wasDelivered = (current.deliveredToPeers ?? []).includes(targetDeviceId);
       await db.outbox.update(operationId, {
