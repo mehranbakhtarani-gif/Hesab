@@ -34,7 +34,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { createJournalAtomically, finalizeJournalAtomically, initializeHesabWorkspace, readAuditEvents } from './data/workspaceRepository';
+import { createJournalAtomically, finalizeJournalAtomically, initializeHesabWorkspace, readAuditEvents, resetHesabWorkspace } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -482,19 +482,26 @@ export default function App() {
   }, [activeRoleMeta.canCloseFiscalYear, appendAuditLog, settings.fiscalClosed, settings.fiscalYear, triggerLoad]);
 
   const handleResetDemoData = useCallback(() => {
-    clearPersistedState();
     triggerLoad(() => {
-      setIsDark(false);
-      setCurrentRole('accountant');
-      setJournals(INITIAL_JOURNALS);
-      setInvoices(INITIAL_INVOICES);
-      setChecks(INITIAL_CHECKS);
-      setBatches(INITIAL_FIFO_BATCHES);
-      setNotifications(INITIAL_NOTIFICATIONS);
-      setSettings(INITIAL_SETTINGS);
-      setDepreciationPosted(false);
-      setAuditLogs(INITIAL_AUDIT_LOGS);
-      setHighlightedId(undefined);
+      void resetHesabWorkspace()
+        .then((workspace) => {
+          setIsDark(workspace.isDark);
+          setCurrentRole(workspace.currentRole);
+          setJournals(workspace.journals);
+          setInvoices(workspace.invoices);
+          setChecks(workspace.checks);
+          setAssets(workspace.assets);
+          setBatches(workspace.batches);
+          setNotifications(workspace.notifications);
+          setSettings(workspace.settings);
+          setDepreciationPosted(workspace.depreciationPosted);
+          setAuditLogs(workspace.auditLogs);
+          setHighlightedId(undefined);
+          setWorkspaceError(null);
+        })
+        .catch((error: unknown) => {
+          setWorkspaceError(error instanceof Error ? error.message : 'بازنشانی فضای کاری ناموفق بود.');
+        });
     });
   }, [triggerLoad]);
 
