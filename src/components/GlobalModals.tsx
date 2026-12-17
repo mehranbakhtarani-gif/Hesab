@@ -422,7 +422,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex flex-col">
             <h3 className="font-title text-title-md text-on-surface">تنظیمات قانونی و هسته ERP</h3>
             <span className="font-label text-label-sm text-on-surface-variant">
-              نقش فعال: {activeRoleLabel} · ذخیره خودکار در حافظه مرورگر
+              نقش فعال: {activeRoleLabel} · ذخیره پایدار در فضای محلی Hesab
             </span>
           </div>
           <button
