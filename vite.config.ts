@@ -27,6 +27,33 @@ export default defineConfig(() => {
           }
         },
       },
+      {
+        name: 'inject-build-assets-into-service-worker',
+        apply: 'build',
+        generateBundle(_options, bundle): void {
+          const buildAssets = Object.values(bundle)
+            .filter((item) => item.type === 'chunk' ||
+              (item.type === 'asset' && item.fileName.endsWith('.css')))
+            .map((item) => '/' + item.fileName);
+          this.__hesabBuildAssets = buildAssets;
+        },
+        closeBundle(): void {
+          const serviceWorkerPath = path.resolve(__dirname, 'dist/sw.js');
+          if (!fs.existsSync(serviceWorkerPath)) {
+            throw new Error('Expected public/sw.js in the production output.');
+          }
+          const serviceWorker = fs.readFileSync(serviceWorkerPath, 'utf8');
+          const buildAssets = JSON.stringify(this.__hesabBuildAssets ?? []);
+          if (!serviceWorker.includes('const BUILD_ASSETS = [];')) {
+            throw new Error('Service worker build-assets injection marker is missing.');
+          }
+          fs.writeFileSync(
+            serviceWorkerPath,
+            serviceWorker.replace('const BUILD_ASSETS = [];', 'const BUILD_ASSETS = ' + buildAssets + ';'),
+            'utf8',
+          );
+        },
+      },
     ],
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
