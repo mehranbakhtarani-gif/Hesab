@@ -11,7 +11,7 @@ import {
   formatMillionsLtr,
 } from './accountingData';
 import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type HesabOutboxRecord, type SyncTombstoneRecord, type SyncInboxRecord, type WorkspaceMetaRecord } from './db';
-import { buildSyncBatch, validateSyncBatch, type SyncBatch, type SyncOperationPacket } from './syncProtocol';
+import { buildSyncBatch, validateSyncBatch, validateSyncAcknowledgement, type SyncAcknowledgement, type SyncBatch, type SyncOperationPacket } from './syncProtocol';
 import { analyzeSyncConflict, resolveSyncConflict, type SyncConflictChoice } from './syncConflict';
 import type {
   AuditLogEntry,
@@ -757,6 +757,19 @@ export async function acknowledgeSyncBatch(
     }
     return { acknowledged, completed };
   });
+}
+
+/** Validates the complete ACK envelope against this workspace and local origin before recording receipts. */
+export async function acknowledgeSyncReceipt(receiptInput: unknown): Promise<{ acknowledged: number; completed: number }> {
+  const identity = await getOrCreateSyncIdentity();
+  if (!receiptInput || typeof receiptInput !== 'object') throw new Error('بسته ACK معتبر نیست.');
+  const raw = receiptInput as Partial<SyncAcknowledgement>;
+  const receipt = validateSyncAcknowledgement(receiptInput, {
+    workspaceId: identity.workspaceId,
+    sourceDeviceId: identity.deviceId,
+    targetDeviceId: typeof raw.targetDeviceId === 'string' ? raw.targetDeviceId : '',
+  });
+  return acknowledgeSyncBatch(receipt.sourceDeviceId, receipt.targetDeviceId, receipt.operationIds);
 }
 
 /** Records a transport failure without dropping the operation from the durable outbox. */
