@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  atomicStoreMessage, createRateLimiter, getSpoolUsage,
+  atomicStoreMessage, createPersistentReplayGuard, createRateLimiter, getSpoolUsage,
   positiveInteger, readSpoolMessages, removeSpoolMessage,
 } from './spool-store.mjs';
 
@@ -50,4 +50,25 @@ test('positive configuration values are bounded and invalid values use safe defa
   assert.equal(positiveInteger('-1',5,20),5);
   assert.equal(positiveInteger('999',5,20),5);
   assert.equal(positiveInteger('1.5',5,20),5);
+});
+
+test('persistent replay guard rejects a nonce after process recreation and expires it safely', () => {
+  const directory = temporaryDirectory();
+  try {
+    const firstProcess = createPersistentReplayGuard(directory,{ttlMs:1000,maxEntries:10,cleanupIntervalMs:0});
+    assert.equal(firstProcess('device-A','nonce-one',1000,1000),true);
+    const restartedProcess = createPersistentReplayGuard(directory,{ttlMs:1000,maxEntries:10,cleanupIntervalMs:0});
+    assert.equal(restartedProcess('device-A','nonce-one',1001,1001),false);
+    assert.equal(restartedProcess('device-B','nonce-one',1001,1001),true);
+    assert.equal(restartedProcess('device-A','nonce-one',2000,2000),true);
+  } finally { rmSync(directory,{recursive:true,force:true}); }
+});
+
+test('persistent replay guard fails closed at its configured capacity', () => {
+  const directory = temporaryDirectory();
+  try {
+    const accept = createPersistentReplayGuard(directory,{maxEntries:1,cleanupIntervalMs:0});
+    assert.equal(accept('device-A','nonce-one',1000,1000),true);
+    assert.equal(accept('device-A','nonce-two',1000,1000),false);
+  } finally { rmSync(directory,{recursive:true,force:true}); }
 });
