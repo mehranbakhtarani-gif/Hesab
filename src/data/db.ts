@@ -55,6 +55,7 @@ export interface SyncInboxRecord {
   status: 'ready' | 'conflict' | 'applied' | 'rejected';
   conflictKind?: string;
   conflictReason?: string;
+  causalRelation?: 'equal' | 'local_ahead' | 'remote_ahead' | 'concurrent';
 }
 
 export interface SyncTombstoneRecord {
