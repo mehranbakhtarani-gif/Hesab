@@ -293,7 +293,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
       <div className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 space-y-4">
         <div>
           <h2 className="font-semibold text-on-surface">شبکه مستقیم سه‌دستگاهی (سه سرور مستقل)</h2>
-          <p className="mt-1 text-xs leading-5 text-on-surface-variant">هر دستگاه endpoint و توکن مستقل دارد. اطلاعات توکن فقط در حافظه همین صفحه نگهداری می‌شود و در تنظیمات ذخیره نمی‌شود. ارتباط نیازمند HTTPS و دسترسی شبکه‌ای مستقیم است. هنگام باز بودن و فعال بودن این صفحه، هر ۳۰ ثانیه یک دور همگام‌سازی اجرا می‌شود؛ مرورگر ممکن است در پس‌زمینه یا پس از قفل گوشی آن را متوقف کند.</p>
+          <p className="mt-1 text-xs leading-5 text-on-surface-variant">توکن محلی فقط برای صندوق همین دستگاه است؛ توکن هر همتا باید در MESH_PEER_TOKENS سرور مقصد، مقابل شناسه همین دستگاه ثبت شده باشد. اطلاعات توکن فقط در حافظه همین صفحه نگهداری می‌شود و در تنظیمات ذخیره نمی‌شود. ارتباط نیازمند HTTPS و دسترسی شبکه‌ای مستقیم است. هنگام باز بودن و فعال بودن این صفحه، هر ۳۰ ثانیه یک دور همگام‌سازی اجرا می‌شود؛ مرورگر ممکن است در پس‌زمینه یا پس از قفل گوشی آن را متوقف کند.</p>
         </div>
         <div className="grid gap-3 md:grid-cols-3">
           <div className="space-y-2 rounded-xl bg-surface-container-low p-3">
@@ -305,13 +305,13 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
             <div className="text-sm font-semibold">دستگاه دوم</div>
             <input aria-label="شناسه دستگاه دوم" value={peerOneId} onChange={e=>setPeerOneId(e.target.value)} placeholder="شناسه دستگاه B" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
             <input aria-label="آدرس سرور دستگاه دوم" value={peerOneUrl} onChange={e=>setPeerOneUrl(e.target.value)} placeholder="https://node-b.example:8443" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
-            <input aria-label="توکن سرور دستگاه دوم" type="password" value={peerOneToken} onChange={e=>setPeerOneToken(e.target.value)} placeholder="توکن سرور دستگاه دوم" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
+            <input aria-label="توکن سرور دستگاه دوم" type="password" value={peerOneToken} onChange={e=>setPeerOneToken(e.target.value)} placeholder="توکن مجاز این دستگاه در سرور B" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
           </div>
           <div className="space-y-2 rounded-xl bg-surface-container-low p-3">
             <div className="text-sm font-semibold">دستگاه سوم</div>
             <input aria-label="شناسه دستگاه سوم" value={peerTwoId} onChange={e=>setPeerTwoId(e.target.value)} placeholder="شناسه دستگاه C" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
             <input aria-label="آدرس سرور دستگاه سوم" value={peerTwoUrl} onChange={e=>setPeerTwoUrl(e.target.value)} placeholder="https://node-c.example:8443" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
-            <input aria-label="توکن سرور دستگاه سوم" type="password" value={peerTwoToken} onChange={e=>setPeerTwoToken(e.target.value)} placeholder="توکن سرور دستگاه سوم" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
+            <input aria-label="توکن سرور دستگاه سوم" type="password" value={peerTwoToken} onChange={e=>setPeerTwoToken(e.target.value)} placeholder="توکن مجاز این دستگاه در سرور C" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
