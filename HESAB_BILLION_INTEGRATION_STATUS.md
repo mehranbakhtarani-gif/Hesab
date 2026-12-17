@@ -103,7 +103,7 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - Over-receipt, zero/fractional quantities, missing SKUs and receipts against non-ordered orders are rejected.
 - Order status progresses from ordered → partially_received → received only when all lines are fully received.
 - CI for commit `883476bbc622f7e980be242701c8ca5e67138649`: TypeScript, repository domain tests, production build and PWA artifact validation succeeded (run 50097869919).
-- Limitation: this receipt path records inventory value and syncs the created FIFO layer, but does not yet create a supplier invoice or accounting payable journal. Purchase-order workflow metadata itself is local and not yet replicated as a P2P entity.
+- Limitation: this receipt path records inventory value and syncs the created FIFO layer; purchase order workflow metadata is now also replicated as a first-class P2P entity. Supplier invoice/AP journal creation is handled by the later purchasing workflow.
 ### Supplier invoice reconciliation groundwork (2026-12-17)
 - Purchase-order lines now accumulate actual received value (`receivedValue`) alongside received quantity. Atomic FIFO receipt passes the actual unit cost into the PO transition.
 - New pure domain module `src/data/supplierInvoices.ts` validates supplier invoice identity/date, supplier and PO match, duplicate supplier invoice references, SKU membership, and cumulative billed quantity against received-but-not-yet-invoiced quantity.
@@ -154,7 +154,19 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - The receiver validates invoice identity, ISO dates, unique SKU lines, line arithmetic, aggregate totals and variance before staging. It applies the metadata only after the matching AP payable and liability journal are present and agree on supplier, reference and total amount.
 - Duplicate supplier invoice references are rejected. Financial conflicts require manager authorization; delete packets for supplier invoice metadata are intentionally unsupported.
 - Supplier payment application now requires the matching supplier invoice metadata to have been applied first, and verifies the invoice identity and payable amount before checking posted liability/payment/reversal journals.
-- Bumped the sync protocol to v4 and added mandatory `supplier-invoice-v1` and `supplier-payment-v1` handshake capabilities so older protocol-v3 peers cannot silently accept an incompatible packet set.
+- Bumped the sync protocol to v4 for supplier invoices/payments and later to v5 for purchase orders; mandatory `supplier-invoice-v1`, `supplier-payment-v1` and `purchase-order-v1` handshake capabilities so older protocol-v3 peers cannot silently accept an incompatible packet set.
 - Automated tests cover supplier invoice payload validation, out-of-order AP prerequisites, duplicate supplier reference rejection, payment metadata prerequisites, journal posting and reversal guards.
 - CI run [50107032114](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50107032114) passed on commit `a797620ae6b8ceb5677fa9c214a61b43a1d84baa`: TypeScript, repository/domain tests, production build and PWA artifact validation.
 - Physical two-device validation remains pending. The current branch has not yet been confirmed live on the Cloudflare Pages deployment.
+
+
+## 2026-12-17 — purchase order lifecycle P2P replication (protocol v5)
+- Purchase orders now emit durable outbox events for draft creation, manager approval, supplier-order confirmation and partial/full receipt updates.
+- Receipt transitions now record the exact FIFO batch IDs on the affected purchase-order line. The receiver applies receipt metadata only after every referenced FIFO batch exists locally and matches the SKU, category and storage zone; it does not create duplicate inventory layers.
+- Inbound order validation checks lifecycle metadata, quantities, estimated totals, approval/supplier fields, receipt values and unique FIFO provenance. Received quantities and lifecycle state cannot regress; existing order lines and quantities are not silently replaced.
+- Supplier-invoice replication now depends on the corresponding received purchase order and its FIFO cost basis. The receiver validates billed quantity and received-cost basis against the synchronized order before accepting the invoice metadata.
+- Warehouse role may apply inventory and purchase-order metadata; manager authorization remains required to accept conflicting purchase-order financial changes. Supplier invoice/payment metadata remains separately controlled.
+- Protocol version is now v5 with mandatory `purchase-order-v1` handshake capability, preventing older peers from silently accepting the new entity type.
+- Tests cover purchase-order packet validation, FIFO prerequisite staging, lifecycle regression rejection, durable create/approval/order/receipt outbox events and supplier-invoice reconciliation against received PO data.
+- CI run [50108405656](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50108405656) passed on commit `b53cad1aa3bc5bea56c17965bfd6adec57f995c3`: TypeScript, repository/domain tests, production build and PWA artifact validation.
+- Remaining: real two-device validation of order approval, receipt, supplier invoice and payment replication; PWA install/offline tests; server-enforced authorization.
