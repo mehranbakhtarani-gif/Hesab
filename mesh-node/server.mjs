@@ -10,6 +10,7 @@ import { readPeerRegistry, revokePeerCredentials } from './peer-registry.mjs';
 import { acceptPairingResponse } from './pairing-acceptance.mjs';
 import { createPersistentPairingChallengeGuard } from './spool-store.mjs';
 import { readPairingChallenge, removePairingChallenge, savePairingChallenge } from './pairing-challenge-store.mjs';
+import { prunePairingRecoveryReceipts, readPairingRecoveryReceipt, savePairingRecoveryReceipt } from './pairing-recovery-store.mjs';
 
 const {
   MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DEVICE_ID,
@@ -39,6 +40,8 @@ const digest = value => createHash('sha256').update(value).digest();
 const expected = digest('Bearer ' + MESH_TOKEN);
 const acceptNonce = createPersistentReplayGuard(join(MESH_DIR,'.replay'));
 const pairingChallengeDirectory = join(MESH_DIR,'.pairing-challenges');
+const pairingRecoveryDirectory = join(MESH_DIR,'.pairing-receipts');
+prunePairingRecoveryReceipts(pairingRecoveryDirectory);
 const consumePairingChallenge = createPersistentPairingChallengeGuard(join(MESH_DIR,'.pairing-consumed'));
 const registryPath = MESH_PEER_REGISTRY_FILE || null;
 const allowEnqueue = createPersistentRateLimiter(join(MESH_DIR,'.replay'),{limit:positiveInteger(MESH_MAX_ENQUEUES_PER_MINUTE,120,10000)});
@@ -78,7 +81,7 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
   const url = new URL(req.url,'https://localhost');
   const authorization = req.headers.authorization || '';
   let rawBody;
-  if (req.method === 'POST' && ['/pairing/challenge','/pairing/accept','/pairing/revoke'].includes(url.pathname)) {
+  if (req.method === 'POST' && ['/pairing/challenge','/pairing/accept','/pairing/revoke','/pairing/recover'].includes(url.pathname)) {
     if (!timingSafeEqual(digest(authorization),expected)) return reply(401,{error:'operator_auth_required'});
     try { rawBody = await readBody(req,16_384); }
     catch (error) { return reply(error.statusCode || 400,{error:'body'}); }
@@ -94,6 +97,30 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
       }
     }
     if (!registryPath) return reply(503,{error:'durable_peer_registry_required'});
+    if (url.pathname === '/pairing/recover') {
+      let request;
+      try { request = JSON.parse(rawBody); } catch { return reply(400,{error:'json'}); }
+      if (!request || Object.keys(request).length !== 3 ||
+          typeof request.invitationId !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(request.invitationId) ||
+          typeof request.deviceId !== 'string' || !isValidDeviceId(request.deviceId) ||
+          typeof request.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(request.fingerprint)) {
+        return reply(400,{error:'recovery_request'});
+      }
+      try {
+        const receipt = readPairingRecoveryReceipt(pairingRecoveryDirectory,request.invitationId);
+        if (!receipt || receipt.deviceId !== request.deviceId || receipt.fingerprint !== request.fingerprint) {
+          return reply(404,{error:'pairing_recovery_not_found'});
+        }
+        const registry = readPeerRegistry(registryPath);
+        const peer = registry.peers[request.deviceId];
+        if (!peer) return reply(404,{error:'pairing_peer_revoked'});
+        const fingerprint = createHash('sha256').update(Buffer.from(peer.publicKeySpki,'base64')).digest('hex');
+        if (fingerprint !== receipt.fingerprint) return reply(404,{error:'pairing_recovery_identity_mismatch'});
+        return reply(200,{recovered:true,deviceId:request.deviceId,issuedToken:peer.token,expiresAt:receipt.expiresAt});
+      } catch (error) {
+        return reply(500,{error:error instanceof Error ? error.message : 'pairing_recovery_failed'});
+      }
+    }
     if (url.pathname === '/pairing/revoke') {
       let request;
       try { request = JSON.parse(rawBody); } catch { return reply(400,{error:'json'}); }
@@ -127,6 +154,12 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
         operatorApproved:true,
         registryPath,
         consumeChallenge:consumePairingChallenge,
+      });
+      const receiptCreatedAt = Date.now();
+      savePairingRecoveryReceipt(pairingRecoveryDirectory,{
+        version:1,invitationId:response.invitationId,deviceId:accepted.deviceId,
+        fingerprint:accepted.fingerprint,createdAt:receiptCreatedAt,
+        expiresAt:receiptCreatedAt + 24 * 60 * 60 * 1000,
       });
       const registry = readPeerRegistry(registryPath);
       peerTokens = Object.freeze(Object.fromEntries(Object.entries(registry.peers).map(([id,peer])=>[id,peer.token])));
