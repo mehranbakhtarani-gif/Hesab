@@ -10,6 +10,7 @@ export interface PurchaseOrderLine {
   quantity: number;
   receivedQuantity?: number;
   receivedValue?: number;
+  receiptBatchIds?: string[];
   estimatedUnitCost: number;
   estimatedLineTotal: number;
 }
@@ -117,6 +118,7 @@ export function applyPurchaseOrderReceipt(
   sku: string,
   quantity: number,
   actualUnitCost = 0,
+  receiptBatchId?: string,
 ): PurchaseOrderDraft {
   if (order.status !== 'ordered' && order.status !== 'partially_received') {
     throw new Error('دریافت کالا فقط برای سفارش‌گذاری‌شده امکان‌پذیر است.');
@@ -130,7 +132,7 @@ export function applyPurchaseOrderReceipt(
   const remaining = line.quantity - received;
   if (quantity > remaining) throw new Error(`مقدار دریافتی از مانده سفارش بیشتر است. مانده: ${remaining}`);
   const lines = order.lines.map((item, lineIndex) => lineIndex === index
-    ? { ...item, receivedQuantity: received + quantity, receivedValue: (item.receivedValue ?? 0) + quantity * actualUnitCost }
+    ? { ...item, receivedQuantity: received + quantity, receivedValue: (item.receivedValue ?? 0) + quantity * actualUnitCost, receiptBatchIds: receiptBatchId ? [...(item.receiptBatchIds ?? []), receiptBatchId] : item.receiptBatchIds }
     : item);
   return {
     ...order,
