@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSupplierInvoiceRecord } from './supplierInvoices';
+import { buildSupplierInvoiceAccountingDraft, buildSupplierInvoiceRecord } from './supplierInvoices';
 import type { PurchaseOrderDraft } from './purchaseOrders';
 import type { SupplierInvoiceRecord } from './supplierInvoices';
 
@@ -13,7 +13,7 @@ const order: PurchaseOrderDraft = {
 };
 
 const input = {
-  id: 'SI-1', supplierInvoiceReference: 'INV-77', invoiceDate: '2026-12-17',
+  id: 'SI-1', supplierInvoiceReference: 'INV-77', invoiceDate: '2026-12-17', dueDate: '2027-01-16',
   supplierName: 'Supplier Co', purchaseOrderId: 'PO-1',
   lines: [{ sku: 'A-1', quantity: 20, unitPrice: 1100 }],
 };
@@ -48,6 +48,41 @@ test('supplier invoice rejects invalid date, unknown SKU and duplicate SKU lines
   assert.throws(() => buildSupplierInvoiceRecord(order, { ...input, invoiceDate: '17/12/2026' }));
   assert.throws(() => buildSupplierInvoiceRecord(order, { ...input, lines: [{ sku: 'NOPE', quantity: 1, unitPrice: 10 }] }));
   assert.throws(() => buildSupplierInvoiceRecord(order, { ...input, lines: [input.lines[0], input.lines[0]] }));
+});
+
+test('supplier invoice produces a balanced draft AP journal with debit variance', () => {
+  const invoice = buildSupplierInvoiceRecord(order, input);
+  const draft = buildSupplierInvoiceAccountingDraft(invoice, {
+    inventory: { code: '1401', title: 'Inventory' },
+    accountsPayable: { code: '2101', title: 'Accounts payable' },
+    purchasePriceVariance: { code: '5101', title: 'Purchase price variance' },
+  });
+  assert.equal(draft.status, 'draft');
+  assert.equal(draft.debit, 22000);
+  assert.equal(draft.credit, 22000);
+  assert.equal(draft.lines.length, 3);
+  assert.equal(draft.lines[1].side, 'BD');
+});
+
+test('supplier invoice produces a balanced draft journal when billed price is below receipt cost', () => {
+  const invoice = buildSupplierInvoiceRecord(order, { ...input, lines: [{ sku: 'A-1', quantity: 20, unitPrice: 900 }] });
+  const draft = buildSupplierInvoiceAccountingDraft(invoice, {
+    inventory: { code: '1401', title: 'Inventory' },
+    accountsPayable: { code: '2101', title: 'Accounts payable' },
+    purchasePriceVariance: { code: '5101', title: 'Purchase price variance' },
+  });
+  assert.equal(draft.debit, 20000);
+  assert.equal(draft.credit, 20000);
+  assert.equal(draft.lines[1].side, 'BS');
+});
+
+test('supplier invoice accounting mapping must be complete and unique', () => {
+  const invoice = buildSupplierInvoiceRecord(order, input);
+  assert.throws(() => buildSupplierInvoiceAccountingDraft(invoice, {
+    inventory: { code: '1401', title: 'Inventory' },
+    accountsPayable: { code: '1401', title: 'AP duplicate' },
+    purchasePriceVariance: { code: '5101', title: 'Variance' },
+  }));
 });
 
 test('supplier invoice accepts prior invoices from other purchase orders without consuming this order quantity', () => {
