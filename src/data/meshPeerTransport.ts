@@ -18,6 +18,7 @@ export class MeshPeerTransport {
     localEndpoint: MeshNodeEndpoint,
     peerEndpoints: Record<string, MeshNodeEndpoint>,
     fetcher: typeof fetch = fetch,
+    signer?: MeshRequestSigner,
   ) {
     if (!localDeviceId.trim()) throw new Error('شناسه دستگاه محلی الزامی است.');
     this.local = new MeshHttpTransport(localEndpoint.baseUrl, localEndpoint.token, fetcher);
