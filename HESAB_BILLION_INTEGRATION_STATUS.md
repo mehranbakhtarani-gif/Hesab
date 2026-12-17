@@ -116,9 +116,9 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - Supplier invoice records are persisted in workspace metadata and included in workspace backup snapshots. The same atomic transaction creates an AP invoice item in the invoices table and a balanced journal draft in the journals table.
 - Journal draft uses user-supplied inventory, accounts-payable and purchase-price-variance accounts. The selected mapping is persisted locally and reused on later supplier invoices. If billed value exceeds actual receipt cost, variance is debited; if it is lower, variance is credited. The inventory debit is based on actual receipt cost and AP credit on billed amount.
 - The journal remains `draft`; no automatic ledger posting or supplier payment occurs. Taxes, freight, discounts, multiple currencies and invoice-level allocations are not yet modeled.
-- AP invoice and journal have outbox records. The richer supplier-invoice reconciliation record remains local metadata and is not yet a first-class P2P sync entity; only the AP invoice item and journal are queued through existing sync record types.
+- AP invoice and journal have outbox records. The richer supplier-invoice reconciliation record is persisted in workspace metadata and is now replicated as a first-class `supplier_invoice` entity after the matching AP item and liability journal are present on the receiving device.
 - CI run `50100435523` passed for commit `ac57162f9618dc9afac474c776b0a05491c6d98f`: TypeScript validation, repository domain tests, production build and PWA artifact validation all succeeded. Persistent account-mapping reuse was added afterward; its CI is pending.
-- Remaining: real browser acceptance, configure account mapping persistently rather than re-entering it per invoice, handle tax/freight/discount/FX, add supplier-invoice P2P protocol support, and validate AP settlement workflow end-to-end.
+- Remaining: real browser acceptance, configure account mapping persistently rather than re-entering it per invoice, handle tax/freight/discount/FX, and validate supplier-invoice/AP settlement replication end-to-end on physical devices.
 ## 2026-12-17 — supplier AP payment lifecycle
 - Added payment records for supplier invoices with positive integer amount, ISO payment date and unique bank reference. Supports partial payments and final settlement; cumulative payments cannot exceed invoice total.
 - Payment journal is balanced: debit supplier accounts payable, credit the configured bank account. It remains a draft and is not posted automatically.
@@ -147,3 +147,14 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - Automated tests cover payment validation, financial conflict classification, waiting for posted journals, duplicate packet idempotency, duplicate bank-reference rejection, payment reversal gating, AP balance restoration, and safe draft-to-posted journal promotion.
 - CI run [50105658586](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50105658586) passed on commit `02d26005b29ec3b71a65aa2cb1eed2cbe6104d9d`: TypeScript validation, repository/domain tests, production build and PWA artifact validation.
 - Remaining: real two-device acceptance of payment/reversal replication; the current branch has not yet been deployed to the Cloudflare Pages preview. Client-side roles are still not server-enforced.
+
+
+## 2026-12-17 — supplier invoice metadata P2P replication and protocol v4
+- Added `supplier_invoice` as a first-class sync entity. Creating a supplier invoice now writes a durable outbox event carrying its line-level reconciliation, received-cost basis and purchase-price variance data.
+- The receiver validates invoice identity, ISO dates, unique SKU lines, line arithmetic, aggregate totals and variance before staging. It applies the metadata only after the matching AP payable and liability journal are present and agree on supplier, reference and total amount.
+- Duplicate supplier invoice references are rejected. Financial conflicts require manager authorization; delete packets for supplier invoice metadata are intentionally unsupported.
+- Supplier payment application now requires the matching supplier invoice metadata to have been applied first, and verifies the invoice identity and payable amount before checking posted liability/payment/reversal journals.
+- Bumped the sync protocol to v4 and added mandatory `supplier-invoice-v1` and `supplier-payment-v1` handshake capabilities so older protocol-v3 peers cannot silently accept an incompatible packet set.
+- Automated tests cover supplier invoice payload validation, out-of-order AP prerequisites, duplicate supplier reference rejection, payment metadata prerequisites, journal posting and reversal guards.
+- CI run [50107032114](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50107032114) passed on commit `a797620ae6b8ceb5677fa9c214a61b43a1d84baa`: TypeScript, repository/domain tests, production build and PWA artifact validation.
+- Physical two-device validation remains pending. The current branch has not yet been confirmed live on the Cloudflare Pages deployment.
