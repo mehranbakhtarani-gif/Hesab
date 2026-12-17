@@ -34,7 +34,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, type HesabBackupExport } from './data/workspaceRepository';
+import { acquireFixedAssetAtomically, addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, disposeFixedAssetAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, type HesabBackupExport } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -427,6 +427,44 @@ export default function App() {
       });
   }, [currentRole]);
 
+  const handleAcquireFixedAsset = useCallback((input: {
+    asset: FixedAsset;
+    date: string;
+    creditAccountCode: string;
+    creditAccountTitle: string;
+  }) => {
+    void acquireFixedAssetAtomically(input, currentRole)
+      .then((result) => {
+        setAssets((prev) => [result.asset, ...prev]);
+        setJournals((prev) => [result.journal, ...prev]);
+        setWorkspaceMessage(`دارایی «${result.asset.name}» تحصیل و سند ${result.journal.id} ثبت شد.`);
+        void readAuditEvents().then(setAuditLogs);
+      })
+      .catch((error: unknown) => {
+        setWorkspaceError(error instanceof Error ? error.message : 'ثبت تحصیل دارایی ناموفق بود.');
+      });
+  }, [currentRole]);
+
+  const handleDisposeFixedAsset = useCallback((input: {
+    assetId: string;
+    date: string;
+    proceeds: number;
+    debitAccountCode: string;
+    debitAccountTitle: string;
+  }) => {
+    void disposeFixedAssetAtomically(input, currentRole)
+      .then((result) => {
+        setAssets((prev) => prev.map((asset) => asset.id === result.asset.id ? result.asset : asset));
+        setJournals((prev) => [result.journal, ...prev]);
+        const outcome = result.gainOrLoss >= 0 ? `سود واگذاری: ${formatMillionsLtr(result.gainOrLoss)} ریال` : `زیان واگذاری: ${formatMillionsLtr(Math.abs(result.gainOrLoss))} ریال`;
+        setWorkspaceMessage(`واگذاری دارایی «${result.asset.name}» ثبت شد. ${outcome}`);
+        void readAuditEvents().then(setAuditLogs);
+      })
+      .catch((error: unknown) => {
+        setWorkspaceError(error instanceof Error ? error.message : 'ثبت واگذاری دارایی ناموفق بود.');
+      });
+  }, [currentRole]);
+
   const handleUpdateAssetDepreciationTerms = useCallback((input: { assetId: string; acquisitionDate: string; usefulLifeMonths: number; salvageValue: number }) => {
     void updateAssetDepreciationTermsAtomically(input, currentRole)
       .then((updated) => {
@@ -714,6 +752,8 @@ export default function App() {
               onPostAssetDepreciationPeriod={handlePostAssetDepreciationPeriod}
               onReverseAssetDepreciation={handleReverseAssetDepreciation}
               onUpdateAssetDepreciationTerms={handleUpdateAssetDepreciationTerms}
+              onAcquireFixedAsset={handleAcquireFixedAsset}
+              onDisposeFixedAsset={handleDisposeFixedAsset}
               triggerLoad={triggerLoad}
               highlightedId={highlightedId}
               initialAssetFilter={assetFilter}
