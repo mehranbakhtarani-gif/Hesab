@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  atomicStoreMessage, createPersistentReplayGuard, createRateLimiter, getSpoolUsage,
+  atomicStoreMessage, cleanupOrphanTempFiles, createPersistentReplayGuard, createRateLimiter, getSpoolUsage,
   positiveInteger, readSpoolMessages, removeSpoolMessage,
 } from './spool-store.mjs';
 
@@ -72,3 +72,25 @@ test('persistent replay guard fails closed at its configured capacity', () => {
     assert.equal(accept('device-A','nonce-two',1000,1000),false);
   } finally { rmSync(directory,{recursive:true,force:true}); }
 });
+
+test('startup recovery removes orphaned temporary files but preserves committed messages', () => {
+  const root = temporaryDirectory();
+  try {
+    const deviceDirectory = join(root,'device-A');
+    const replayDirectory = join(root,'.replay');
+    const { mkdirSync, writeFileSync } = awaitlessFs();
+    mkdirSync(deviceDirectory);
+    mkdirSync(replayDirectory);
+    const committed = JSON.stringify({id:'m3',to:'device-A',senderDeviceId:'device-B',ciphertext:'opaque'});
+    atomicStoreMessage(deviceDirectory,'m3.json',committed);
+    writeFileSync(join(deviceDirectory,'.tmp-interrupted'),'partial');
+    writeFileSync(join(replayDirectory,'.tmp-preserve'),'marker');
+    assert.equal(cleanupOrphanTempFiles(root),1);
+    assert.deepEqual(readdirSync(deviceDirectory),['m3.json']);
+    assert.equal(readdirSync(replayDirectory).includes('.tmp-preserve'),true);
+  } finally { rmSync(root,{recursive:true,force:true}); }
+});
+
+function awaitlessFs() {
+  return requireFs;
+}
