@@ -566,9 +566,6 @@ export async function resolveSyncInboxOperation(
   if (!operationId.trim()) throw new Error('شناسه عملیات دریافتی الزامی است.');
   const role = USER_ROLES[actorRole];
   if (!role) throw new Error('نقش کاربری برای تعیین‌تکلیف عملیات همگام‌سازی معتبر نیست.');
-  if (actorRole === 'warehouse' && !role.canManageInventory) {
-    throw new Error('نقش انباردار مجوز مدیریت عملیات انبار را ندارد.');
-  }
   const db = await openHesabDatabase();
   return db.transaction('rw', [
     db.workspaceMeta, db.syncTombstones, db.auditEvents,
@@ -585,6 +582,22 @@ export async function resolveSyncInboxOperation(
     }
     if (inbox.entityType === 'inventory' && !role.canManageInventory) {
       throw new Error('نقش کاربری مجوز مدیریت عملیات انبار را ندارد.');
+    }
+    if (inbox.entityType === 'inventory' && inbox.operation === 'post' && choice === 'keep_local') {
+      const updatedAt = new Date().toISOString();
+      await db.workspaceMeta.put({
+        ...meta,
+        value: { ...inbox, status: 'applied', conflictReason: undefined },
+        updatedAt,
+      });
+      await db.auditEvents.put(makeAuditEvent(
+        `sync-${operationId}`,
+        'حل عملیات حواله FIFO دریافتی با حفظ موجودی محلی',
+        inbox.entityId,
+        actorRole,
+        'inventory',
+      ));
+      return { status: 'applied', entityId: inbox.entityId, keptLocal: true };
     }
     if (inbox.entityType === 'inventory' && inbox.operation === 'post') {
       const payload = inbox.payload as {
