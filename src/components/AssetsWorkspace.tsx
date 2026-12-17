@@ -8,6 +8,8 @@ interface AssetsWorkspaceProps {
   onPostAssetDepreciationPeriod: (period: string) => void;
   onReverseAssetDepreciation: () => void;
   onUpdateAssetDepreciationTerms: (input: { assetId: string; acquisitionDate: string; usefulLifeMonths: number; salvageValue: number }) => void;
+  onAcquireFixedAsset: (input: { asset: FixedAsset; date: string; creditAccountCode: string; creditAccountTitle: string }) => void;
+  onDisposeFixedAsset: (input: { assetId: string; date: string; proceeds: number; debitAccountCode: string; debitAccountTitle: string }) => void;
   triggerLoad: (cb?: () => void) => void;
   highlightedId?: string;
   initialAssetFilter?: 'all' | 'machinery' | 'fleet' | 'it';
@@ -19,6 +21,8 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   onPostAssetDepreciationPeriod,
   onReverseAssetDepreciation,
   onUpdateAssetDepreciationTerms,
+  onAcquireFixedAsset,
+  onDisposeFixedAsset,
   triggerLoad,
   highlightedId,
   initialAssetFilter = 'all',
@@ -37,6 +41,25 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   const [termsDate, setTermsDate] = useState('۱۴۰۵/۰۱/۰۱');
   const [termsLife, setTermsLife] = useState('۶۰');
   const [termsSalvage, setTermsSalvage] = useState('۰');
+  const [acquisitionOpen, setAcquisitionOpen] = useState(false);
+  const [disposalAsset, setDisposalAsset] = useState<FixedAsset | null>(null);
+  const [newAssetTag, setNewAssetTag] = useState('');
+  const [newAssetName, setNewAssetName] = useState('');
+  const [newAssetCategory, setNewAssetCategory] = useState<FixedAsset['category']>('machinery');
+  const [newAssetCost, setNewAssetCost] = useState('');
+  const [newAssetDate, setNewAssetDate] = useState('۱۴۰۵/۰۱/۰۱');
+  const [newAssetLife, setNewAssetLife] = useState('۶۰');
+  const [newAssetSalvage, setNewAssetSalvage] = useState('۰');
+  const [acquisitionCreditCode, setAcquisitionCreditCode] = useState('۱۰۲۰۱');
+  const [acquisitionCreditTitle, setAcquisitionCreditTitle] = useState('بانک ملت جاری مرکزی');
+  const [disposalDate, setDisposalDate] = useState('۱۴۰۵/۰۱/۰۱');
+  const [disposalProceeds, setDisposalProceeds] = useState('');
+  const [disposalDebitCode, setDisposalDebitCode] = useState('۱۰۲۰۱');
+  const [disposalDebitTitle, setDisposalDebitTitle] = useState('بانک ملت جاری مرکزی');
+  const parseAmount = (value: string) => {
+    const ascii = value.replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[،,\s]/g, '');
+    return Number(ascii);
+  };
 
   const visibleAssets =
     assetFilter === 'all' ? assets : assets.filter((a) => a.category === assetFilter);
@@ -202,6 +225,8 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                     دفتر اموال
                   </h2>
                   <div className="flex items-center gap-gutter-xs flex-wrap">
+                    <button type="button" onClick={() => setAcquisitionOpen(true)} className="px-gutter-sm py-1 rounded-md bg-primary text-on-primary font-label text-label-sm">تحصیل دارایی</button>
+                    <button type="button" onClick={() => setDisposalAsset(assets.find((asset) => !asset.disposedAt && asset.statusLabel !== 'واگذار شده') ?? null)} disabled={!assets.some((asset) => !asset.disposedAt && asset.statusLabel !== 'واگذار شده')} className="px-gutter-sm py-1 rounded-md border border-outline-variant text-primary font-label text-label-sm disabled:opacity-40">واگذاری دارایی</button>
                     {[
                       { id: 'all', desktopLabel: 'همه', mobileLabel: 'همه', desktopOnly: false },
                       { id: 'machinery', desktopLabel: 'ماشین‌آلات', mobileLabel: 'ماشین‌آلات', desktopOnly: false },
@@ -408,6 +433,50 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
         )}
       </div>
 
+      {acquisitionOpen && (
+        <div role="dialog" aria-modal="true" aria-label="ثبت تحصیل دارایی" className="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-on-surface/35 backdrop-blur-sm" onClick={(event) => { if (event.target === event.currentTarget) setAcquisitionOpen(false); }}>
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-lg bg-surface-container-lowest border border-outline-variant shadow-xl p-gutter-lg flex flex-col gap-gutter-md">
+            <div className="flex items-center justify-between"><h3 className="font-title text-title-md text-on-surface">ثبت تحصیل دارایی ثابت</h3><button type="button" onClick={() => setAcquisitionOpen(false)} aria-label="بستن" className="w-8 h-8 rounded-full bg-surface-container-low">×</button></div>
+            <label className="flex flex-col gap-1 font-label text-label-sm">پلاک دارایی<input value={newAssetTag} onChange={(event) => setNewAssetTag(event.target.value)} className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" /></label>
+            <label className="flex flex-col gap-1 font-label text-label-sm">شرح دارایی<input value={newAssetName} onChange={(event) => setNewAssetName(event.target.value)} className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" /></label>
+            <label className="flex flex-col gap-1 font-label text-label-sm">گروه دارایی<select value={newAssetCategory} onChange={(event) => setNewAssetCategory(event.target.value as FixedAsset['category'])} className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2"><option value="machinery">ماشین‌آلات</option><option value="fleet">ناوگان</option><option value="it">تجهیزات IT</option></select></label>
+            <label className="flex flex-col gap-1 font-label text-label-sm">بهای تمام‌شده (ریال)<input value={newAssetCost} onChange={(event) => setNewAssetCost(event.target.value)} inputMode="numeric" dir="ltr" className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" /></label>
+            <label className="flex flex-col gap-1 font-label text-label-sm">تاریخ تحصیل (شمسی)<input value={newAssetDate} onChange={(event) => setNewAssetDate(event.target.value)} dir="ltr" placeholder="۱۴۰۵/۰۱/۰۱" className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" /></label>
+            <label className="flex flex-col gap-1 font-label text-label-sm">عمر مفید (ماه)<input value={newAssetLife} onChange={(event) => setNewAssetLife(event.target.value)} inputMode="numeric" dir="ltr" className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" /></label>
+            <label className="flex flex-col gap-1 font-label text-label-sm">ارزش اسقاط (ریال)<input value={newAssetSalvage} onChange={(event) => setNewAssetSalvage(event.target.value)} inputMode="numeric" dir="ltr" className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" /></label>
+            <label className="flex flex-col gap-1 font-label text-label-sm">کد حساب بستانکار<input value={acquisitionCreditCode} onChange={(event) => setAcquisitionCreditCode(event.target.value)} dir="ltr" className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" /></label>
+            <label className="flex flex-col gap-1 font-label text-label-sm">عنوان حساب بستانکار<input value={acquisitionCreditTitle} onChange={(event) => setAcquisitionCreditTitle(event.target.value)} className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" /></label>
+            <p className="font-body text-body-sm text-on-surface-variant">ثبت نهایی، دارایی و سند بدهکار/بستانکار تحصیل را در یک تراکنش ذخیره می‌کند. کد حساب طرف بستانکار باید با سرفصل دفتر کل شما تطبیق داده شود.</p>
+            <button type="button" disabled={!newAssetTag.trim() || !newAssetName.trim() || !Number.isSafeInteger(parseAmount(newAssetCost)) || parseAmount(newAssetCost) <= 0 || !Number.isInteger(parseAmount(newAssetLife)) || parseAmount(newAssetLife) < 1 || !Number.isSafeInteger(parseAmount(newAssetSalvage)) || !acquisitionCreditCode.trim() || !acquisitionCreditTitle.trim()} onClick={() => {
+              const cost = parseAmount(newAssetCost), usefulLifeMonths = parseAmount(newAssetLife), salvageValue = parseAmount(newAssetSalvage);
+              const id = `fa-${Date.now()}`;
+              const asset: FixedAsset = { id, tag: newAssetTag.trim(), name: newAssetName.trim(), cost, nbv: cost, category: newAssetCategory, statusLabel: 'فعال', statusTone: 'success', acquisitionDate: newAssetDate.trim(), usefulLifeMonths, salvageValue, accumulatedDepreciation: 0 };
+              setAcquisitionOpen(false);
+              triggerLoad(() => onAcquireFixedAsset({ asset, date: newAssetDate.trim(), creditAccountCode: acquisitionCreditCode.trim(), creditAccountTitle: acquisitionCreditTitle.trim() }));
+              setNewAssetTag(''); setNewAssetName(''); setNewAssetCost('');
+            }} className="w-full py-2.5 rounded-md bg-primary text-on-primary font-label text-label-md disabled:opacity-40">ثبت تحصیل و صدور سند</button>
+          </div>
+        </div>
+      )}
+      {disposalAsset && (
+        <div role="dialog" aria-modal="true" aria-label="ثبت واگذاری دارایی" className="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-on-surface/35 backdrop-blur-sm" onClick={(event) => { if (event.target === event.currentTarget) setDisposalAsset(null); }}>
+          <div className="w-full max-w-md rounded-lg bg-surface-container-lowest border border-outline-variant shadow-xl p-gutter-lg flex flex-col gap-gutter-md">
+            <div className="flex items-center justify-between"><h3 className="font-title text-title-md text-on-surface">ثبت واگذاری دارایی</h3><button type="button" onClick={() => setDisposalAsset(null)} aria-label="بستن" className="w-8 h-8 rounded-full bg-surface-container-low">×</button></div>
+            <label className="flex flex-col gap-1 font-label text-label-sm">دارایی<select value={disposalAsset.id} onChange={(event) => setDisposalAsset(assets.find((asset) => asset.id === event.target.value) ?? null)} className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2">{assets.filter((asset) => !asset.disposedAt && asset.statusLabel !== 'واگذار شده').map((asset) => <option key={asset.id} value={asset.id}>{asset.tag} · {asset.name}</option>)}</select></label>
+            <p className="font-body text-body-sm text-on-surface-variant">ارزش دفتری فعلی: {formatRial(disposalAsset.nbv)} ریال</p>
+            <label className="flex flex-col gap-1 font-label text-label-sm">تاریخ واگذاری (شمسی)<input value={disposalDate} onChange={(event) => setDisposalDate(event.target.value)} dir="ltr" className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" /></label>
+            <label className="flex flex-col gap-1 font-label text-label-sm">عواید واگذاری (ریال)<input value={disposalProceeds} onChange={(event) => setDisposalProceeds(event.target.value)} inputMode="numeric" dir="ltr" className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" /></label>
+            <label className="flex flex-col gap-1 font-label text-label-sm">کد حساب بدهکار (بانک/دریافتنی)<input value={disposalDebitCode} onChange={(event) => setDisposalDebitCode(event.target.value)} dir="ltr" className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" /></label>
+            <label className="flex flex-col gap-1 font-label text-label-sm">عنوان حساب بدهکار<input value={disposalDebitTitle} onChange={(event) => setDisposalDebitTitle(event.target.value)} className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-2" /></label>
+            <p className="font-body text-body-sm text-on-surface-variant">سند واگذاری شامل حذف بهای تمام‌شده، تسویه استهلاک انباشته و شناسایی سود یا زیان واگذاری است. حساب‌های ثابت سود/زیان و دارایی باید پیش از استفاده عملیاتی با کدینگ دفتر کل تطبیق داده شوند.</p>
+            <button type="button" disabled={!Number.isSafeInteger(parseAmount(disposalProceeds)) || parseAmount(disposalProceeds) < 0 || !disposalDate.trim() || !disposalDebitCode.trim() || !disposalDebitTitle.trim()} onClick={() => {
+              const input = { assetId: disposalAsset.id, date: disposalDate.trim(), proceeds: parseAmount(disposalProceeds), debitAccountCode: disposalDebitCode.trim(), debitAccountTitle: disposalDebitTitle.trim() };
+              setDisposalAsset(null);
+              triggerLoad(() => onDisposeFixedAsset(input));
+            }} className="w-full py-2.5 rounded-md bg-primary text-on-primary font-label text-label-md disabled:opacity-40">ثبت واگذاری و سند حسابداری</button>
+          </div>
+        </div>
+      )}
       {/* Asset depreciation period controls */}
       {depModalOpen && (
         <div role="dialog" aria-modal="true" aria-label="ثبت استهلاک دارایی‌ها" className="fixed inset-0 z-50 flex items-center justify-center px-gutter-md bg-on-surface/35 backdrop-blur-sm" onClick={(event) => { if (event.target === event.currentTarget) setDepModalOpen(false); }}>
