@@ -5,7 +5,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 ## Progress snapshot
 
-24 of 30 tracked milestones are complete (80%). This is engineering milestone progress, not a production-readiness score.
+24 of 31 tracked milestones are complete (77%). This is engineering milestone progress, not a production-readiness score.
 
 ## Completed
 
@@ -35,7 +35,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 - [x] Generate and validate short-lived (15-minute) Ed25519 peer pairing invitations with cryptographically random bearer credentials; expose invitation generation in SyncWorkspace. Automatic peer installation and coordinated revocation remain open.\n\n## Remaining
 
-- [ ] Complete reciprocal signed pairing, secure invitation acceptance and coordinated token/public-key revocation across peers; invitation generation exists, but operators still install peer credentials manually.
+- [ ] Implement the reciprocal signed pairing handshake, atomic peer-registry installation and coordinated revocation. The security contract is documented in [mesh-pairing-protocol.md](./mesh-pairing-protocol.md); the current invitation generator is not production pairing.
 - [ ] Add relay queue recovery and automated retry/backoff across process restarts; current one-hop forwarding is PWA-mediated and requires the PWA on the intermediary to be active.
 - [ ] Add spool retention/compaction and automated crash-recovery acceptance tests; per-sender rate limiting is now persisted across process restarts.
 - [ ] Add background-capable native companion/service integration; a PWA timer cannot guarantee work while the OS suspends the app.
