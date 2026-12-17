@@ -144,6 +144,29 @@ export function createSyncHello(params: {
   };
 }
 
+/** Validates the peer capability handshake before any sync payload or receipt is accepted. */
+export function validateSyncHello(value: unknown, expected: {
+  workspaceId: string;
+  deviceId: string;
+}): SyncHello {
+  if (!isObject(value) || value.format !== 'hesab-sync-hello' ||
+      value.protocolVersion !== HESAB_SYNC_PROTOCOL_VERSION ||
+      value.workspaceId !== expected.workspaceId ||
+      value.deviceId !== expected.deviceId ||
+      typeof value.sentAt !== 'string' || !Number.isFinite(Date.parse(value.sentAt)) ||
+      !isObject(value.vectorClock) || !Array.isArray(value.capabilities)) {
+    throw new Error('معرفی دستگاه همگام‌سازی معتبر نیست یا با فضای کاری/نسخه پروتکل تطابق ندارد.');
+  }
+  compareVersionVectors(value.vectorClock as Record<string, number>, {});
+  const supported = new Set(['outbox-v1', 'tombstone-v1', 'conflict-resolution-v1']);
+  if (value.capabilities.some((capability) => typeof capability !== 'string' || !supported.has(capability)) ||
+      !['outbox-v1', 'tombstone-v1', 'conflict-resolution-v1'].every((capability) =>
+        (value.capabilities as unknown[]).includes(capability))) {
+    throw new Error('قابلیت‌های دستگاه همتا با پروتکل همگام‌سازی سازگار نیست.');
+  }
+  return value as unknown as SyncHello;
+}
+
 export function validateSyncBatch(value: unknown, expected?: {
   workspaceId?: string;
   targetDeviceId?: string;
