@@ -187,10 +187,16 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
     await initializeHesabWorkspace();
     const db = await openHesabDatabase();
 
-    await createJournalAtomically(testJournal, 'accountant');
+    const retryKey = 'client-retry-journal-001';
+    await createJournalAtomically(testJournal, 'accountant', retryKey);
+    await createJournalAtomically(testJournal, 'accountant', retryKey);
     assert.equal((await db.journals.get(testJournal.id))?.status, 'draft');
     assert.equal(await db.auditEvents.where('entityId').equals(testJournal.id).count(), 1);
     assert.equal(await db.outbox.where('entityId').equals(testJournal.id).count(), 1);
+    await assert.rejects(
+      createJournalAtomically({ ...testJournal, description: 'محتوای متفاوت' }, 'accountant', retryKey),
+      /محتوای متفاوت/,
+    );
 
     const invalidJournal = {
       ...testJournal,
