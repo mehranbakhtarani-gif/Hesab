@@ -126,6 +126,29 @@ export interface SupplierInvoiceAccountMapping {
   inventory: { code: string; title: string };
   accountsPayable: { code: string; title: string };
   purchasePriceVariance: { code: string; title: string };
+  bank: { code: string; title: string };
+}
+
+export interface SupplierInvoicePaymentInput {
+  id: string;
+  supplierInvoiceId: string;
+  amount: number;
+  paymentDate: string;
+  bankReference: string;
+}
+
+export interface SupplierInvoicePayment extends SupplierInvoicePaymentInput {
+  createdAt: string;
+}
+
+export interface SupplierInvoicePaymentJournalDraft {
+  journalId: string;
+  date: string;
+  description: string;
+  debit: number;
+  credit: number;
+  status: 'draft';
+  lines: Array<{ accountCode: string; accountTitle: string; amount: string; side: 'BD' | 'BS' }>;
 }
 
 export interface SupplierInvoiceAccountingDraft {
@@ -143,10 +166,10 @@ export function buildSupplierInvoiceAccountingDraft(
   invoice: SupplierInvoiceRecord,
   mapping: SupplierInvoiceAccountMapping,
 ): SupplierInvoiceAccountingDraft {
-  const accounts = [mapping.inventory, mapping.accountsPayable, mapping.purchasePriceVariance];
+  const accounts = [mapping.inventory, mapping.accountsPayable, mapping.purchasePriceVariance, mapping.bank];
   if (accounts.some((account) => !account || !account.code.trim() || !account.title.trim()) ||
-      new Set(accounts.map((account) => account.code.trim())).size !== 3) {
-    throw new Error('کد و عنوان سه حساب موجودی، پرداختنی و مغایرت خرید باید تکمیل و یکتا باشند.');
+      new Set(accounts.map((account) => account.code.trim())).size !== 4) {
+    throw new Error('کد و عنوان حساب‌های موجودی، پرداختنی، مغایرت خرید و بانک باید تکمیل و یکتا باشند.');
   }
   if (!Number.isSafeInteger(invoice.totalAmount) || invoice.totalAmount <= 0 ||
       !Number.isSafeInteger(invoice.totalReceivedCostBasis) || invoice.totalReceivedCostBasis < 0 ||
@@ -176,4 +199,50 @@ export function buildSupplierInvoiceAccountingDraft(
     status: 'draft',
     lines,
   };
+}
+
+/** Creates a balanced payment journal draft; payment itself is not posted to the ledger. */
+export function buildSupplierInvoicePaymentJournalDraft(
+  invoice: SupplierInvoiceRecord,
+  payment: SupplierInvoicePayment,
+  mapping: SupplierInvoiceAccountMapping,
+): SupplierInvoicePaymentJournalDraft {
+  if (!payment.id.trim() || payment.supplierInvoiceId !== invoice.id ||
+      !payment.bankReference.trim() ||
+      !/^\\d{4}-\\d{2}-\\d{2}$/.test(payment.paymentDate) ||
+      !Number.isFinite(Date.parse(payment.paymentDate)) ||
+      !Number.isSafeInteger(payment.amount) || payment.amount <= 0 ||
+      !Number.isFinite(Date.parse(payment.createdAt))) {
+    throw new Error('اطلاعات پرداخت تأمین‌کننده معتبر نیست.');
+  }
+  const bank = mapping.bank;
+  const payable = mapping.accountsPayable;
+  if (!bank?.code.trim() || !bank.title.trim() || !payable?.code.trim() || !payable.title.trim() ||
+      bank.code.trim() === payable.code.trim()) {
+    throw new Error('کد و عنوان حساب بانک و پرداختنی باید معتبر و متفاوت باشند.');
+  }
+  return {
+    journalId: `AP-PAY-${payment.id}`,
+    date: payment.paymentDate,
+    description: `پرداخت فاکتور ${invoice.supplierInvoiceReference} - مرجع ${payment.bankReference}`,
+    debit: payment.amount,
+    credit: payment.amount,
+    status: 'draft',
+    lines: [
+      { accountCode: payable.code.trim(), accountTitle: payable.title.trim(), amount: String(payment.amount), side: 'BD' },
+      { accountCode: bank.code.trim(), accountTitle: bank.title.trim(), amount: String(payment.amount), side: 'BS' },
+    ],
+  };
+}
+
+export function calculateSupplierInvoiceOutstanding(
+  invoice: SupplierInvoiceRecord,
+  payments: SupplierInvoicePayment[],
+): { paidAmount: number; outstandingAmount: number } {
+  const relevant = payments.filter((payment) => payment.supplierInvoiceId === invoice.id);
+  const paidAmount = relevant.reduce((sum, payment) => sum + payment.amount, 0);
+  if (!Number.isSafeInteger(paidAmount) || paidAmount < 0 || paidAmount > invoice.totalAmount) {
+    throw new Error('مجموع پرداخت‌های فاکتور از مبلغ معتبر آن بیشتر است.');
+  }
+  return { paidAmount, outstandingAmount: invoice.totalAmount - paidAmount };
 }
