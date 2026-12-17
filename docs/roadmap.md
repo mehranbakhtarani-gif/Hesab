@@ -1,0 +1,54 @@
+# Hesab × Billion capability integration roadmap
+
+Working branch: `integration/billion-capabilities`
+Scope: bring the required Billion capabilities into Hesab. Existing Hesab business data is not a migration constraint.
+
+## Progress snapshot
+
+25 of 31 tracked milestones are complete (81%). This is engineering milestone progress, not a production-readiness score.
+
+## Completed
+
+- [x] Inspect the existing Hesab local-first data and sync architecture.
+- [x] Define a symmetric three-device topology; no permanent master and no mandatory Cloudflare/Supabase dependency.
+- [x] Reuse encrypted sync batches and acknowledgement cryptography.
+- [x] Stage received batches in the durable local sync inbox before acknowledging them.
+- [x] Process encrypted acknowledgements and update sender outbox receipts.
+- [x] Add an encrypted outbound sender for pending outbox operations.
+- [x] Add a symmetric sync-round orchestrator for multiple peers.
+- [x] Add direct endpoint routing: send to a peer node, poll and acknowledge the local node.
+- [x] Add the three-device configuration and manual sync controls to SyncWorkspace.
+- [x] Add foreground-only automatic sync every 30 seconds while the PWA page is visible; avoid overlapping rounds.
+- [x] Pass CI for TypeScript, repository tests, production build and PWA artifact validation on the preceding integration commits.
+- [x] Enforce each prototype node's `MESH_DEVICE_ID` on inbox, enqueue and ACK routes; add isolation tests and include them in CI.
+- [x] Add per-peer bearer allowlists for enqueue, sender-device headers, token rotation/revocation through node configuration, and tests; validate with green CI.
+- [x] Add per-device Ed25519 key generation, non-extractable IndexedDB private-key storage, signed enqueue requests and an in-process nonce replay guard; validate signature binding and PWA build in CI.
+- [x] Add PWA-mediated one-intermediary forwarding for three-node paths, preserve the original encrypted envelope, verify authenticated origin/relay/final target, and route final ACKs back through the same intermediary; add tests and pass CI.
+- [x] Add atomic spool writes with file/directory fsync, immutable idempotent message IDs, durable deletion, startup cleanup of orphaned temp files, per-device message/byte quotas and per-sender enqueue rate limits; test and pass CI.
+- [x] Persist accepted request nonces with exclusive file creation, fsync, bounded retention and restart tests; CI validates duplicate rejection after process recreation.
+- [x] Add local spool backup/restore CLI with per-file checksums, path-traversal validation, immutable snapshots and idempotent atomic restore of mailbox and replay records.
+- [x] Display a SHA-256 device-key fingerprint and support safe local Ed25519 key rotation while retaining the old key until the replacement is generated; verify rotation and fingerprint changes in CI.
+- [x] Add a one-tap health check for the local node and both peer nodes, with independent per-device availability and HTTP error reporting; cover healthy and unavailable endpoints in tests.
+- [x] Port the Billion-style financial due-date heatmap into Hesab's overview, with receivable/payable modes, Jalali date grouping, open-item filtering and per-day document details; add aggregation tests.
+- [x] Replace the static cheque date list with an interactive Jalali cashflow calendar, monthly receivable/payable/net totals, per-day cheque details and settlement actions; validate date boundaries and aggregation with tests.
+- [x] Replace seeded AR/AP dashboard balances and static aging percentages with totals and maturity-bucket distributions calculated from open invoice records; add balance aggregation tests.
+
+- [x] Generate and validate short-lived (15-minute) Ed25519 pairing challenges with single-use random invitation IDs; expose challenge generation in SyncWorkspace. No bearer credential is embedded. This is prototype-only; reciprocal installation and coordinated revocation remain open.
+
+## Remaining
+
+- [ ] Complete reciprocal pairing: the public challenge is now registered through an operator-authenticated endpoint; a responder-side signed offer can be generated; the receiver validates the fingerprint/signature, consumes the challenge once, atomically installs credentials and refreshes its live allowlist. Still missing are reverse-direction credential installation, bilateral signed health confirmation, resumable partial-handshake handling and coordinated remote revocation. See [mesh-pairing-protocol.md](./mesh-pairing-protocol.md).
+- [ ] Add relay queue recovery and automated retry/backoff across process restarts; current one-hop forwarding is PWA-mediated and requires the PWA on the intermediary to be active.
+- [x] Add opt-in spool retention/compaction with a disabled-by-default retention window, mailbox count cap and durable deletion; add automated tests. Crash-recovery acceptance testing remains open.
+- [ ] Add background-capable native companion/service integration; a PWA timer cannot guarantee work while the OS suspends the app.
+- [ ] Validate all three pairwise links and fallback behavior on the intended Iranian mobile carriers and during international connectivity disruption.
+- [ ] Complete accounting conflict, duplicate delivery, missing-event, restart/retry and recovery acceptance tests.
+- [ ] Publish and verify a standalone PWA release after real-device acceptance tests.
+
+## Architecture constraints
+
+- Each peer endpoint must be reachable over trusted HTTPS for direct transport.
+- Carrier CGNAT, firewalls, DNS and certificate trust can prevent inbound reachability; three independent nodes do not by themselves guarantee a network path.
+- A PWA-mediated one-hop route through one configured intermediary is implemented for three devices. It requires the origin-to-intermediary and intermediary-to-target links to be reachable; it is not an autonomous background relay.
+- The current Node service is a prototype. Do not expose it publicly or use it for real financial data until the remaining security and durability work is complete.
+- A green CI validates the tested code paths, not real-world carrier connectivity, mobile background behavior or production security.
