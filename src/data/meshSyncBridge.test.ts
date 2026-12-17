@@ -18,7 +18,7 @@ function harness(format: string) {
     ? { format, sourceDeviceId: 'device-A', targetDeviceId: 'device-B' }
     : { format, sourceDeviceId: 'device-B', targetDeviceId: 'device-A' };
   const bridge = new MeshSyncBridge({
-    inbox: async () => [{ id: 'm1', to: 'device-A', ciphertext: JSON.stringify(envelope) }],
+    inbox: async () => [{ id: 'm1', to: 'device-A', senderDeviceId: 'device-B', ciphertext: JSON.stringify(envelope) }],
     removeAfterApply: async (_to: string, id: string) => { removed.push(id); },
     enqueue: async (to: string, _id: string, value: unknown) => { enqueued.push({to, envelope:value}); },
   } as never, 'a sufficiently long passphrase', 'device-A', {
@@ -52,7 +52,7 @@ test('encrypted ACK updates the durable outbox receipt before removing the messa
 test('failed processing retains the mailbox message for retry', async () => {
   const h = harness('hesab-sync-encrypted');
   const bridge = new MeshSyncBridge({
-    inbox: async () => [{id:'m2',to:'device-A',ciphertext:'not-json'}],
+    inbox: async () => [{id:'m2',to:'device-A',senderDeviceId:'device-B',ciphertext:'not-json'}],
     removeAfterApply: async (_to: string, id: string) => { h.removed.push(id); },
     enqueue: async () => {},
   } as never, 'a sufficiently long passphrase', 'device-A');
@@ -108,4 +108,67 @@ test('syncRound fans out one durable outbox batch to every peer in a three-devic
   assert.deepEqual(result, {received:{applied:0,failed:0},sent:{'device-B':1,'device-C':1},errors:{}});
   assert.deepEqual(targets, ['device-B','device-C']);
   assert.deepEqual(sentTo, ['device-B','device-C']);
+});
+test('middle device forwards a relay packet unchanged without acknowledging final delivery', async () => {
+  const relay = {
+    format:'hesab-mesh-relay-v1', originDeviceId:'device-A', targetDeviceId:'device-C',
+    viaDeviceId:'device-B', hopCount:1, maxHops:2,
+    payload:{format:'hesab-sync-encrypted', ciphertextB64:'end-to-end-ciphertext'},
+  };
+  const forwarded: Array<{to:string; value:unknown}> = [];
+  const removed: string[] = [];
+  const bridge = new MeshSyncBridge({
+    inbox: async () => [{id:'relay-1',to:'device-B',senderDeviceId:'device-A',ciphertext:JSON.stringify(relay)}],
+    removeAfterApply: async (_to:string,id:string) => {removed.push(id);},
+    enqueue: async (to:string,_id:string,value:unknown) => {forwarded.push({to,value});},
+  } as never,'a sufficiently long passphrase','device-B',{
+    identity: async () => ({workspaceId:'workspace-1',deviceId:'device-B'}),
+  });
+  assert.deepEqual(await bridge.poll(),{applied:1,failed:0});
+  assert.deepEqual(forwarded,[{to:'device-C',value:relay}]);
+  assert.deepEqual(removed,['relay-1']);
+});
+
+test('final relay recipient validates the middle hop and stages the original sender batch', async () => {
+  const relay = {
+    format:'hesab-mesh-relay-v1', originDeviceId:'device-A', targetDeviceId:'device-C',
+    viaDeviceId:'device-B', hopCount:1, maxHops:2,
+    payload:{format:'hesab-sync-encrypted', ciphertextB64:'end-to-end-ciphertext'},
+  };
+  const forwarded: Array<{to:string; value:unknown}> = [];
+  let received = 0;
+  const finalBatch = {...batch,sourceDeviceId:'device-A',targetDeviceId:'device-C'};
+  const bridge = new MeshSyncBridge({
+    inbox: async () => [{id:'relay-2',to:'device-C',senderDeviceId:'device-B',ciphertext:JSON.stringify(relay)}],
+    removeAfterApply: async () => {},
+    enqueue: async (to:string,_id:string,value:unknown) => {forwarded.push({to,value});},
+  } as never,'a sufficiently long passphrase','device-C',{
+    identity: async () => ({workspaceId:'workspace-1',deviceId:'device-C'}),
+    decryptBatch: async () => finalBatch as never,
+    receiveBatch: async () => {received++;},
+    createAcknowledgement: (() => ({sourceDeviceId:'device-A',targetDeviceId:'device-C'})) as never,
+    encryptAcknowledgement: async (value) => value as never,
+    makeId: () => 'ack-from-C',
+  });
+  assert.deepEqual(await bridge.poll(),{applied:1,failed:0});
+  assert.equal(received,1);
+  assert.equal(forwarded[0]?.to,'device-A');
+});
+
+test('relay node rejects a packet whose claimed origin differs from the signed sender', async () => {
+  const relay = {
+    format:'hesab-mesh-relay-v1', originDeviceId:'device-A', targetDeviceId:'device-C',
+    viaDeviceId:'device-B', hopCount:1, maxHops:2,
+    payload:{format:'hesab-sync-encrypted', ciphertextB64:'end-to-end-ciphertext'},
+  };
+  const forwarded: string[] = [];
+  const bridge = new MeshSyncBridge({
+    inbox: async () => [{id:'relay-3',to:'device-B',senderDeviceId:'device-X',ciphertext:JSON.stringify(relay)}],
+    removeAfterApply: async () => {},
+    enqueue: async (to:string) => {forwarded.push(to);},
+  } as never,'a sufficiently long passphrase','device-B',{
+    identity: async () => ({workspaceId:'workspace-1',deviceId:'device-B'}),
+  });
+  assert.deepEqual(await bridge.poll(),{applied:0,failed:1});
+  assert.deepEqual(forwarded,[]);
 });
