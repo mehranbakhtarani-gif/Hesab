@@ -188,3 +188,25 @@ test('FIFO batch updates cannot overwrite an existing stock layer, but keep-loca
   assert.equal(keepLocal.ok, true);
   assert.deepEqual(keepLocal.record, local);
 });
+
+
+test('invalid inbound FIFO receipt records are rejected before persistence', () => {
+  const result = resolveSyncConflict({
+    entityType: 'inventory',
+    entityId: 'fifo-invalid',
+    localRecord: null,
+    remoteRecord: {
+      id: 'fifo-invalid',
+      sku: 'SKU-X',
+      name: 'موجودی آزمایشی',
+      category: 'raw',
+      receivedDate: '2026-12-17',
+      qtyRemaining: -12,
+      unitCost: 500,
+      zone: 'A-1',
+      status: 'available',
+    },
+  }, 'accept_remote');
+  assert.equal(result.ok, false);
+  assert.ok(result.reason?.includes('ساختار معتبر'));
+});
