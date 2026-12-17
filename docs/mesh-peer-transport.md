@@ -1,23 +1,12 @@
 # Direct peer mesh transport
 
-`MeshPeerTransport` implements the transport contract consumed by `MeshSyncBridge` without a central mailbox. Each device runs its own HTTPS mesh-node service. Outgoing envelopes are posted directly to the intended recipient's endpoint; inbox polling and message deletion are performed only against the local device endpoint.
+`MeshPeerTransport` implements the transport contract consumed by `MeshSyncBridge` without a central mailbox. Each device runs its own HTTPS mesh-node service. Outgoing envelopes are posted directly to the intended recipient's endpoint; inbox polling and ACK deletion are performed only against the local device endpoint.
 
-## Configuration shape
+## Device identity and server configuration
 
-```ts
-const transport = new MeshPeerTransport(
-  localDeviceId,
-  { baseUrl: localNodeUrl, token: localNodeToken },
-  {
-    [peerBDeviceId]: { baseUrl: peerBNodeUrl, token: peerBAllowedSenderToken },
-    [peerCDeviceId]: { baseUrl: peerCNodeUrl, token: peerCAllowedSenderToken },
-  },
-);
-const bridge = new MeshSyncBridge(transport, workspacePassphrase, localDeviceId);
-const result = await bridge.syncRound([peerBDeviceId, peerCDeviceId]);
-```
+The PWA creates an Ed25519 key pair for the current Hesab device ID. The private key is imported as a non-extractable WebCrypto `CryptoKey` and stored in local IndexedDB; only the public SPKI key is displayed for provisioning. Copy that public key into `MESH_PEER_PUBLIC_KEYS` on each peer node that should accept this device. The peer's unique bearer token must also be present in that node's `MESH_PEER_TOKENS` map under the same device ID.
 
-The local node token is used only to poll and acknowledge the local mailbox. For outbound enqueue, the transport adds `X-Mesh-Device: <localDeviceId>`; the token entered for a peer must match the entry for this local device ID in that peer node's `MESH_PEER_TOKENS` JSON map. Configure the reverse direction separately on each node. Removing the device ID from a peer's map revokes its enqueue credential; replacing its token rotates it. Device IDs must satisfy the current transport's 1–80 character URL-safe identifier rule.
+Each outbound `POST /enqueue` carries the device ID, timestamp, random nonce and Ed25519 signature. The signature binds method, path, timestamp, nonce and SHA-256 of the exact serialized body. The server requires both the bearer credential and signature. Configure the reverse direction separately. Revoke a peer by removing its ID from both maps; restart the node after changing configuration.
 
 ## Delivery semantics
 
@@ -30,8 +19,8 @@ The local node token is used only to poll and acknowledge the local mailbox. For
 
 ## Limits and safety
 
-This is direct endpoint routing, not automatic multi-hop forwarding. If A cannot reach C, A cannot yet route through B. Every node must be independently reachable over trusted HTTPS. Mobile carrier CGNAT, firewalls, DNS, certificate trust, battery restrictions and OS background suspension can prevent connectivity. A PWA cannot host the Node service itself; use a separately managed host or native companion.
+This is direct endpoint routing, not automatic multi-hop forwarding. If A cannot reach C, A cannot yet route through B. Every peer endpoint must be independently reachable over trusted HTTPS. Carrier CGNAT, firewalls, DNS, certificate trust, battery restrictions and OS background suspension can prevent connectivity. A PWA cannot host the Node service itself; use a separately managed host or native companion.
 
-Per-peer bearer authorization is a transport access-control layer, not a signed device identity protocol. A compromised peer token can still submit arbitrary ciphertext. The server remains a prototype; do not expose it to the public internet or use real financial data until signed device identity, quotas, rate limiting, replay controls, atomic durable storage and security testing are implemented.
+The nonce replay cache is in-memory and is lost on server restart; timestamp validation limits the replay window but does not provide durable replay history. The server remains a prototype; do not expose it to the public internet or use real financial data until signed pairing, durable replay controls, quotas, rate limiting, atomic durable storage, backup and security testing are complete.
 
 Before production, test all three pairwise paths on the intended domestic carriers, then test offline/restart/retry, duplicate delivery, conflicting financial updates, credential revocation and loss of international connectivity.
