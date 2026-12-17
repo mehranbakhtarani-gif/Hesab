@@ -12,7 +12,7 @@ import {
 } from './accountingData';
 import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type HesabOutboxRecord, type SyncTombstoneRecord, type SyncInboxRecord, type WorkspaceMetaRecord } from './db';
 import { buildSyncBatch, validateSyncBatch, validateSyncAcknowledgement, compareVersionVectors, type SyncAcknowledgement, type SyncBatch, type SyncOperationPacket } from './syncProtocol';
-import { analyzeSyncConflict, resolveSyncConflict, type SyncConflictChoice } from './syncConflict';
+import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, type SyncConflictChoice } from './syncConflict';
 import type {
   AuditLogEntry,
   CheckScheduleItem,
@@ -567,6 +567,12 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
       }
       const localOutbox = await db.outbox.get(packet.operationId);
       if (localOutbox) throw new Error('تداخل شناسه عملیات با Outbox محلی شناسایی شد.');
+      if (packet.operation !== 'delete' && packet.entityType === 'invoice' && !validateInboundInvoiceRecord(packet.payload)) {
+        throw new Error('فاکتور دریافتی ساختار معتبر ندارد؛ هیچ تغییری اعمال نشد.');
+      }
+      if (packet.operation !== 'delete' && packet.entityType === 'check' && !validateInboundCheckRecord(packet.payload)) {
+        throw new Error('چک دریافتی ساختار معتبر ندارد؛ هیچ تغییری اعمال نشد.');
+      }
       const local = await readSyncEntityForInbox(db, packet);
       const remoteTombstone = getIncomingTombstone(packet);
       const remoteRecord = packet.operation === 'delete' ? null : packet.payload;
