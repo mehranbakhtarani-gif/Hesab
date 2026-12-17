@@ -94,3 +94,13 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - This is an internal record of a user-confirmed supplier order; it does not send an email/API request or create a goods receipt.
 - CI for commit `38e780c1ec4d99805ceb7b946523829ebb22bb29`: TypeScript, repository domain tests, production build and PWA artifact validation succeeded (run 50097295060).
 - Next lifecycle work: partial/full goods receipt with FIFO layer creation and order balance reconciliation.
+
+
+## 2026-12-17 — partial and complete purchase-order receipts
+- Purchase-order lines now retain inventory category, storage zone and cumulative received quantity.
+- Added atomic goods receipt: a partial/full receipt creates a FIFO inventory batch, updates the order line balance and order status, and writes inventory audit/outbox records in one IndexedDB transaction.
+- Actual received unit cost is entered at receipt time; it is used for the new FIFO layer instead of assuming the estimate.
+- Over-receipt, zero/fractional quantities, missing SKUs and receipts against non-ordered orders are rejected.
+- Order status progresses from ordered → partially_received → received only when all lines are fully received.
+- CI for commit `883476bbc622f7e980be242701c8ca5e67138649`: TypeScript, repository domain tests, production build and PWA artifact validation succeeded (run 50097869919).
+- Limitation: this receipt path records inventory value and syncs the created FIFO layer, but does not yet create a supplier invoice or accounting payable journal. Purchase-order workflow metadata itself is local and not yet replicated as a P2P entity.
