@@ -2324,3 +2324,47 @@ test('sync rechecks conflicts at apply time when local data changes after inbox 
     await Dexie.delete('hesab_local_first');
   }
 });
+
+
+test('mesh outbox persists exponential retry scheduling across database restart', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const operationId = 'MESH-RETRY-BACKOFF-001';
+    await createInvoiceAtomically({
+      id:'MESH-RETRY-INVOICE-001',
+      counterparty:'Retry backoff test',
+      docNumber:'MESH-RETRY-001',
+      dueDate:'۱۴۰۵/۱۰/۰۱',
+      amount:2500,
+      type:'ar',
+      status:'current',
+      statusLabel:'جاری',
+    },'accountant',operationId);
+    await markSyncBatchFailed([operationId],'temporary network outage');
+    let record = await db.outbox.get(operationId);
+    assert.equal(record?.status,'retrying');
+    assert.equal(record?.retryCount,1);
+    assert.ok(Date.parse(record?.nextRetryAt || '') > Date.now());
+    assert.equal((await prepareSyncBatch('retry-peer',50)).operations.some(item=>item.operationId===operationId),false);
+
+    await db.outbox.update(operationId,{nextRetryAt:new Date(Date.now()-1000).toISOString()});
+    const ready = await prepareSyncBatch('retry-peer',50);
+    assert.equal(ready.operations.some(item=>item.operationId===operationId),true);
+    await markSyncBatchSent('retry-peer',[operationId]);
+    record = await db.outbox.get(operationId);
+    assert.equal(record?.retryCount,2);
+    assert.ok(Date.parse(record?.nextRetryAt || '') > Date.now());
+
+    closeHesabDatabase();
+    const reopened = await openHesabDatabase();
+    const afterRestart = await reopened.outbox.get(operationId);
+    assert.equal(afterRestart?.retryCount,2);
+    assert.equal(afterRestart?.nextRetryAt,record?.nextRetryAt);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
