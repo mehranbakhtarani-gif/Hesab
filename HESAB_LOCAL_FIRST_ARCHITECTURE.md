@@ -108,9 +108,9 @@ The following paths are implemented on `integration/billion-capabilities` and co
 Current limitations and follow-up work:
 
 - The outbox is a durable local queue only. No P2P, cloud transport, trusted-device enrollment or multi-device conflict resolution is enabled.
-- Backup/restore UI and checksum verification are not implemented yet, despite the backup store being present in the schema.
+- Settings now expose JSON backup export and restore. The payload is SHA-256 checked, schema/record identifiers and core financial invariants are validated before restore, and a pre-restore snapshot is stored. Backup files are not encrypted; protect exported files as sensitive financial records.
 - Fixed-asset records are seeded and loaded from IndexedDB, but there is no complete asset lifecycle workflow (acquisition, disposal, depreciation schedule and reversal).
 - Several dashboard/report figures remain derived demo values; they must be reconciled to posted journal and subledger records before release.
-- The current CI checks TypeScript and Vite production compilation. It is not a substitute for repository-level domain tests, browser QA, reload testing, storage quota testing or multi-device drills.
+- The current CI checks TypeScript and Vite production compilation. It is not a substitute for repository-level domain tests, browser QA, reload/backup-restore round-trip testing, storage quota testing or multi-device drills.
 - Operation IDs are generated inside repository calls today. A caller-supplied retry token and replay-result contract is still required for end-to-end idempotent retries.
 - The app remains a local-first development build, not a production-ready accounting release.
