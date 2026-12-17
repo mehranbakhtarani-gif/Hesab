@@ -24,7 +24,7 @@ export interface SyncOperationPacket {
   payload: unknown;
   createdAt: string;
   /** Monotonic position in the originating device's durable outbox history. */
-  originSequence: number;
+  originSequence?: number;
   /** Immediate predecessor in the same device's outbox history. */
   previousOperationId?: string;
 }
@@ -218,16 +218,19 @@ export function validateSyncBatch(value: unknown, expected?: {
     if (!isObject(raw) || !validId(raw.operationId) || !validId(raw.originDeviceId) ||
         !validId(raw.entityId) || !ENTITY_TYPES.has(String(raw.entityType)) ||
         !OPERATIONS.has(String(raw.operation)) || typeof raw.createdAt !== 'string' ||
-        !Number.isSafeInteger(raw.originSequence) || Number(raw.originSequence) < 1 ||
-        (Number(raw.originSequence) === 1 && raw.previousOperationId !== undefined) ||
-        (Number(raw.originSequence) > 1 && !validId(raw.previousOperationId)) ||
+        (raw.entityType !== 'settings' && (!Number.isSafeInteger(raw.originSequence) || Number(raw.originSequence) < 1)) ||
+        (raw.entityType === 'settings' && raw.originSequence !== undefined) ||
+        (Number(raw.originSequence ?? 0) === 1 && raw.previousOperationId !== undefined) ||
+        (Number(raw.originSequence ?? 0) > 1 && !validId(raw.previousOperationId)) ||
         (raw.previousOperationId !== undefined && raw.previousOperationId === raw.operationId) ||
         !Number.isFinite(Date.parse(raw.createdAt)) || !Object.prototype.hasOwnProperty.call(raw, 'payload')) {
       throw new Error('یکی از عملیات‌های بسته همگام‌سازی ساختار معتبر ندارد.');
     }
     if (seen.has(raw.operationId)) throw new Error('شناسه عملیات در بسته همگام‌سازی تکراری است.');
-    if (Number(raw.originSequence) <= previousSequence) throw new Error('ترتیب شماره عملیات مبدأ در بسته معتبر نیست.');
-    previousSequence = Number(raw.originSequence);
+    if (raw.entityType !== 'settings') {
+      if (Number(raw.originSequence) <= previousSequence) throw new Error('ترتیب شماره عملیات مبدأ در بسته معتبر نیست.');
+      previousSequence = Number(raw.originSequence);
+    }
     seen.add(raw.operationId);
     if (raw.originDeviceId !== value.sourceDeviceId) {
       throw new Error('مبدأ عملیات با مبدأ بسته همگام‌سازی مطابقت ندارد.');
@@ -252,13 +255,20 @@ export function buildSyncBatch(params: {
   if (params.outbox.length > MAX_BATCH_OPERATIONS) {
     throw new Error(`هر بسته حداکثر می‌تواند ${MAX_BATCH_OPERATIONS} عملیات داشته باشد.`);
   }
-  const operationOrder = params.operationOrder ?? params.outbox.map((item) => item.operationId);
+  const operationOrder = params.operationOrder ?? params.outbox.filter((item) => item.entityType !== 'settings').map((item) => item.operationId);
   if (new Set(operationOrder).size !== operationOrder.length ||
       operationOrder.some((id) => !validId(id))) {
     throw new Error('ترتیب عملیات مبدأ همگام‌سازی معتبر نیست.');
   }
   const sequenceById = new Map(operationOrder.map((id, index) => [id, index + 1]));
   const operations = params.outbox.map((item) => {
+    if (item.entityType === 'settings') {
+      return {
+        operationId: item.operationId, originDeviceId: params.sourceDeviceId,
+        entityType: item.entityType, entityId: item.entityId, operation: item.operation,
+        payload: item.payload, createdAt: item.createdAt,
+      };
+    }
     const originSequence = sequenceById.get(item.operationId);
     if (!originSequence) throw new Error('عملیات بسته در تاریخچه Outbox مبدأ پیدا نشد.');
     return {
