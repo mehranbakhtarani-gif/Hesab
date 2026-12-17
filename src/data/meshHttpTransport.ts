@@ -1,0 +1,47 @@
+import type { EncryptedSyncEnvelope, EncryptedSyncAcknowledgement } from './syncCrypto';
+
+export type MeshEnvelope = EncryptedSyncEnvelope | EncryptedSyncAcknowledgement;
+export type MeshQueuedMessage = { id: string; to: string; ciphertext: string };
+const ID = /^[a-zA-Z0-9_-]{1,80}$/;
+
+export class MeshHttpTransport {
+  private base: string;
+  constructor(base: string, private token: string, private fetcher: typeof fetch = fetch) {
+    const url = new URL(base);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
+      throw new Error('Mesh endpoint must be a clean HTTPS URL');
+    if (token.length < 32) throw new Error('Mesh token is too short');
+    this.base = url.href.replace(/\/$/, '');
+  }
+  private async request(path: string, body?: unknown): Promise<unknown> {
+    const response = await this.fetcher(this.base + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: 'error', cache: 'no-store',
+    });
+    if (!response.ok) throw new Error('Mesh HTTP ' + response.status);
+    return response.json();
+  }
+  async enqueue(to: string, id: string, envelope: MeshEnvelope): Promise<void> {
+    if (!ID.test(to) || !ID.test(id)) throw new Error('Invalid mesh ID');
+    if (envelope.format !== 'hesab-sync-encrypted' && envelope.format !== 'hesab-sync-ack-encrypted')
+      throw new Error('Only encrypted sync envelopes are accepted');
+    const ciphertext = JSON.stringify(envelope);
+    if (ciphertext.length > 60000) throw new Error('Encrypted envelope exceeds prototype limit');
+    await this.request('/enqueue', {to, id, ciphertext});
+  }
+  async inbox(device: string): Promise<MeshQueuedMessage[]> {
+    if (!ID.test(device)) throw new Error('Invalid mesh ID');
+    const result = await this.request('/inbox?device=' + encodeURIComponent(device)) as {messages?: unknown};
+    if (!Array.isArray(result.messages)) throw new Error('Invalid mesh response');
+    return result.messages.filter((m): m is MeshQueuedMessage =>
+      !!m && typeof m === 'object' && m.to === device && typeof m.id === 'string' &&
+      ID.test(m.id) && typeof m.ciphertext === 'string' && m.ciphertext.length <= 60000);
+  }
+  /** Call only after decrypting, validating and durably applying the message. */
+  async removeAfterApply(to: string, id: string): Promise<void> {
+    if (!ID.test(to) || !ID.test(id)) throw new Error('Invalid mesh ID');
+    await this.request('/ack', {to, id});
+  }
+}
