@@ -37,6 +37,17 @@ export interface HesabOutboxRecord {
   retryCount: number;
 }
 
+export interface SyncTombstoneRecord {
+  id: string;
+  entityType: HesabOutboxRecord['entityType'];
+  entityId: string;
+  deletedAt: string;
+  deletedByDevice: string;
+  revision: number;
+  operationId: string;
+  deletedRecord: unknown;
+}
+
 export interface HesabBackupRecord {
   id: string;
   createdAt: string;
@@ -57,6 +68,7 @@ export class HesabDatabase extends Dexie {
   auditEvents!: Table<AuditLogEntry, string>;
   outbox!: Table<HesabOutboxRecord, string>;
   backups!: Table<HesabBackupRecord, string>;
+  syncTombstones!: Table<SyncTombstoneRecord, string>;
 
   constructor() {
     super('hesab_local_first');
@@ -72,6 +84,20 @@ export class HesabDatabase extends Dexie {
       auditEvents: '&id, timestamp, category, entityId',
       outbox: '&operationId, status, createdAt, entityType, entityId',
       backups: '&id, createdAt, reason',
+    });
+
+    this.version(2).stores({
+      workspaceMeta: '&key, updatedAt',
+      journals: '&id, status, date',
+      invoices: '&id, type, status, dueDate',
+      checks: '&id, dueDate, settled',
+      inventoryBatches: '&id, sku, receivedDate, status',
+      assets: '&id, tag, category',
+      notifications: '&id, read, targetModule',
+      auditEvents: '&id, timestamp, category, entityId',
+      outbox: '&operationId, status, createdAt, entityType, entityId',
+      backups: '&id, createdAt, reason',
+      syncTombstones: '&id, entityType, entityId, deletedAt, operationId',
     });
   }
 }
