@@ -248,6 +248,7 @@ export async function createSupplierInvoiceAtomically(
     };
     const journal: JournalEntry = {
       ...journalDraft,
+      id: journalDraft.journalId,
       status: 'draft',
       lines: journalDraft.lines,
     };
