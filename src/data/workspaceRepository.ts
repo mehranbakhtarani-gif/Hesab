@@ -610,10 +610,11 @@ export async function deleteWorkspaceEntityAtomically(
     await deleteTombstoneEntity(db, entityType, entityId);
     await db.syncTombstones.add(tombstone);
     await db.workspaceMeta.put({ key: 'sync.revision', value: revision, updatedAt: tombstone.deletedAt });
+    const auditCategory: AuditLogEntry['category'] = entityType === 'journal' ? 'journal' : entityType === 'invoice' || entityType === 'check' ? 'invoice' : entityType === 'inventory' ? 'inventory' : entityType === 'asset' ? 'asset' : 'fiscal';
     await persistAuditAndOutbox(
       db, operationId, entityType, entityId, 'delete',
       { request: { entityType, entityId, deviceId }, tombstone },
-      `حذف نرم و ثبت Tombstone برای ${entityType}:${entityId}`, 'system', actorRole,
+      `حذف نرم و ثبت Tombstone برای ${entityType}:${entityId}`, auditCategory, actorRole,
     );
     return tombstone;
   });
@@ -652,7 +653,7 @@ export async function restoreWorkspaceEntityFromTombstoneAtomically(
     await persistAuditAndOutbox(
       db, operationId, entityType, entityId, 'update',
       { request: { entityType, entityId }, restoredRecord, clearedTombstoneId: tombstone.id },
-      `بازیابی رکورد از Tombstone: ${entityType}:${entityId}`, 'system', actorRole,
+      `بازیابی رکورد از Tombstone: ${entityType}:${entityId}`, entityType === 'journal' ? 'journal' : entityType === 'invoice' || entityType === 'check' ? 'invoice' : entityType === 'inventory' ? 'inventory' : entityType === 'asset' ? 'asset' : 'fiscal', actorRole,
     );
     return restoredRecord;
   });
