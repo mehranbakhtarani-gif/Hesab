@@ -16,6 +16,7 @@ import type { UserRoleId } from '../types';
 import { MeshPeerTransport } from '../data/meshPeerTransport';
 import { MeshSyncBridge } from '../data/meshSyncBridge';
 import { fingerprintMeshPublicKey, getOrCreateMeshSigningIdentity, rotateMeshSigningIdentity } from '../data/meshDeviceIdentity';
+import { createMeshPairingInvitation } from '../data/meshPairing';
 
 interface SyncWorkspaceProps {
   currentRole: UserRoleId;
@@ -53,6 +54,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
   const [peerTwoToken, setPeerTwoToken] = useState('');
   const [meshActive, setMeshActive] = useState(false);
   const [meshPublicKey, setMeshPublicKey] = useState('');
+  const [pairingInvitation, setPairingInvitation] = useState('');
   const [meshFingerprint, setMeshFingerprint] = useState('');
   const [meshConnectionResults, setMeshConnectionResults] = useState<Record<string, {ok: boolean; detail: string}>>({});
   const [relayTargetId, setRelayTargetId] = useState('');
@@ -207,6 +209,21 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
     finally { setBusy(false); }
   };
 
+  const handleCreatePairingInvitation = async () => {
+    if (!identity || meshActive) { setNotice('برای ساخت دعوت‌نامه، هویت دستگاه آماده و مش متوقف باشد.'); return; }
+    setBusy(true);
+    try {
+      const signingIdentity = await getOrCreateMeshSigningIdentity(identity.deviceId);
+      const invitation = await createMeshPairingInvitation(identity.deviceId,signingIdentity.publicKeySpki);
+      setMeshPublicKey(signingIdentity.publicKeySpki);
+      setMeshFingerprint(await fingerprintMeshPublicKey(signingIdentity.publicKeySpki));
+      setPairingInvitation(JSON.stringify(invitation,null,2));
+      setNotice('دعوت‌نامه ۱۵ دقیقه اعتبار دارد. آن را فقط از کانال امن به مدیر دستگاه همتا بدهید؛ پس از انقضا دعوت‌نامه تازه بسازید.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'ساخت دعوت‌نامه ناموفق بود.');
+    } finally { setBusy(false); }
+  };
+
   const handleRotateMeshKey = async () => {
     if (!identity || meshActive) { setNotice('برای چرخش کلید، ابتدا مش را متوقف کنید.'); return; }
     setBusy(true);
@@ -342,6 +359,12 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
           <div className="text-sm font-semibold">کلید عمومی امضای این دستگاه (Ed25519)</div>
           <div className="break-all rounded-lg bg-surface-container p-2 font-mono text-[10px]" dir="ltr">{meshPublicKey}</div>
           <div className="text-xs font-semibold" dir="ltr">Fingerprint: {meshFingerprint}</div>
+          <button type="button" onClick={()=>void handleCreatePairingInvitation()} disabled={busy || meshActive} className="rounded-lg border border-outline-variant px-3 py-2 text-xs disabled:opacity-50">ساخت دعوت‌نامه امن ۱۵ دقیقه‌ای</button>
+          {pairingInvitation && <div className="space-y-2">
+            <label className="block text-xs text-on-surface-variant">دعوت‌نامه دستگاه — شامل توکن محرمانه؛ فقط از کانال امن منتقل شود</label>
+            <textarea readOnly value={pairingInvitation} rows={7} className="w-full rounded-lg border border-outline-variant bg-surface p-2 font-mono text-[10px]" dir="ltr" />
+            <button type="button" onClick={()=>{void navigator.clipboard?.writeText(pairingInvitation).then(()=>setNotice('دعوت‌نامه کپی شد. آن را فقط از کانال امن منتقل کنید.')).catch(()=>setNotice('کپی خودکار در دسترس نیست؛ متن دعوت‌نامه را دستی کپی کنید.'));}} className="rounded-lg border border-outline-variant px-3 py-2 text-xs">کپی دعوت‌نامه</button>
+          </div>}
           <button type="button" onClick={()=>void handleRotateMeshKey()} disabled={busy || meshActive} className="rounded-lg border border-outline-variant px-3 py-2 text-xs disabled:opacity-50">چرخش کلید دستگاه</button>
           <p className="text-xs text-on-surface-variant">کلید عمومی را در MESH_PEER_PUBLIC_KEYS سرورهای مقصد ثبت کنید و fingerprint را از یک کانال مورداعتماد تطبیق دهید. پس از چرخش، کلید قبلی را در همه سرورها لغو کنید. کلید خصوصی فقط به‌صورت CryptoKey غیرقابل‌استخراج در IndexedDB همین دستگاه نگهداری می‌شود.</p>
         </div>}
