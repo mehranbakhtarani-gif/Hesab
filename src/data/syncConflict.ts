@@ -57,6 +57,30 @@ function hasRemainingInventory(value: unknown): boolean {
   return isRecord(value) && typeof value.qtyRemaining === 'number' && value.qtyRemaining > 0;
 }
 
+export function validateInboundInvoiceRecord(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return typeof value.id === 'string' && value.id.trim().length > 0 &&
+    typeof value.counterparty === 'string' && value.counterparty.trim().length > 0 &&
+    typeof value.docNumber === 'string' && value.docNumber.trim().length > 0 &&
+    typeof value.dueDate === 'string' && value.dueDate.trim().length > 0 &&
+    Number.isFinite(value.amount) && Number(value.amount) >= 0 &&
+    (value.type === 'ar' || value.type === 'ap') &&
+    ['current', 'due_soon', 'pending', 'settled'].includes(String(value.status)) &&
+    typeof value.statusLabel === 'string' && value.statusLabel.trim().length > 0;
+}
+
+export function validateInboundCheckRecord(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return typeof value.id === 'string' && value.id.trim().length > 0 &&
+    typeof value.title === 'string' && value.title.trim().length > 0 &&
+    typeof value.ref === 'string' && value.ref.trim().length > 0 &&
+    typeof value.amountLabel === 'string' && value.amountLabel.trim().length > 0 &&
+    ['primary', 'success', 'neutral'].includes(String(value.tone)) &&
+    (value.settled === undefined || typeof value.settled === 'boolean') &&
+    (value.sayadStatus === undefined || ['registered', 'pending_confirm'].includes(String(value.sayadStatus))) &&
+    (value.dueDateJalali === undefined || typeof value.dueDateJalali === 'string');
+}
+
 export function analyzeSyncConflict(input: SyncConflictInput): SyncConflictAnalysis {
   const localDeleted = Boolean(input.localTombstone);
   const remoteDeleted = Boolean(input.remoteTombstone);
