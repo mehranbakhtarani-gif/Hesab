@@ -742,6 +742,74 @@ test('failed sync transport attempts remain in the outbox and become retryable',
 });
 
 
+test('inbound operations for the same entity must be applied in causal order', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const original = {
+      id: 'INBOX-ORDER-INVOICE-001',
+      counterparty: 'طرف حساب ترتیب',
+      docNumber: 'ORDER-001',
+      dueDate: '۱۴۰۵/۱۰/۰۱',
+      amount: 10000,
+      type: 'ar' as const,
+      status: 'current' as const,
+      statusLabel: 'جاری',
+    };
+    const updated = { ...original, amount: 20000 };
+    const batch = buildSyncBatch({
+      workspaceId: identity.workspaceId,
+      sourceDeviceId: 'ordered-remote-device',
+      targetDeviceId: identity.deviceId,
+      outbox: [
+        {
+          operationId: 'ordered-invoice-create',
+          entityType: 'invoice',
+          entityId: original.id,
+          operation: 'create',
+          payload: original,
+          status: 'pending',
+          createdAt: '2026-12-17T00:00:00.000Z',
+          updatedAt: '2026-12-17T00:00:00.000Z',
+          retryCount: 0,
+        },
+        {
+          operationId: 'ordered-invoice-update',
+          entityType: 'invoice',
+          entityId: original.id,
+          operation: 'update',
+          payload: updated,
+          status: 'pending',
+          createdAt: '2026-12-17T00:01:00.000Z',
+          updatedAt: '2026-12-17T00:01:00.000Z',
+          retryCount: 0,
+        },
+      ],
+    });
+    const received = await receiveSyncBatch(batch);
+    assert.equal(received.accepted, 2);
+    assert.deepEqual(
+      (await listSyncInboxRecords()).find((item) => item.operationId === 'ordered-invoice-update')?.dependsOnOperationIds,
+      ['ordered-invoice-create'],
+    );
+    await assert.rejects(
+      () => resolveSyncInboxOperation('ordered-invoice-update', 'manager', 'accept_remote'),
+      /پیش‌نیاز حل‌نشده/,
+    );
+    assert.equal(await db.invoices.get(original.id), undefined);
+    await resolveSyncInboxOperation('ordered-invoice-create', 'accountant');
+    assert.equal((await db.invoices.get(original.id))?.amount, 10000);
+    await resolveSyncInboxOperation('ordered-invoice-update', 'manager', 'accept_remote');
+    assert.equal((await db.invoices.get(original.id))?.amount, 20000);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
 test('incoming sync batches are validated, staged and deduplicated without auto-applying accounting data', async () => {
   closeHesabDatabase();
   await Dexie.delete('hesab_local_first');
