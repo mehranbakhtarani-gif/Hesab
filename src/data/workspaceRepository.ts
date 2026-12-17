@@ -331,10 +331,11 @@ export async function confirmSupplierInvoicePaymentReversalAtomically(
     };
     await db.workspaceMeta.put({ key: META_SUPPLIER_INVOICE_PAYMENTS, value: nextPayments, updatedAt: reversedPayment.reversedAt! });
     await db.invoices.put(updatedPayable);
-    await persistAuditAndOutbox(
-      db, operationId, 'invoice', payableId, 'update', updatedPayable,
-      `اعمال برگشت پرداخت فاکتور ${supplierInvoice.supplierInvoiceReference}`, 'invoice', actorRole,
-    );
+    await db.auditEvents.put(makeAuditEvent(
+      operationId,
+      `اعمال برگشت پرداخت فاکتور ${supplierInvoice.supplierInvoiceReference}`,
+      payableId, actorRole, 'invoice',
+    ));
     await persistAuditAndOutbox(
       db, `${operationId}:payment`, 'supplier_payment', reversedPayment.id, 'update',
       { payment: reversedPayment, supplierInvoice },
@@ -382,11 +383,11 @@ export async function recordSupplierInvoicePaymentAtomically(
       purchasePriceVariance: { ...DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING.purchasePriceVariance, ...savedMapping.purchasePriceVariance },
       bank: { ...DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING.bank, ...savedMapping.bank },
     };
-    const priorOperation = await db.outbox.get(operationId);
+    const priorOperation = await db.outbox.get(`${operationId}:payment`);
     if (priorOperation) {
       const priorPayment = payments.find((item) => item.id === input.id);
-      if (priorOperation.entityType !== 'invoice' || priorOperation.entityId !== payableId ||
-          priorOperation.operation !== 'update' || !priorPayment ||
+      if (priorOperation.entityType !== 'supplier_payment' || priorOperation.entityId !== input.id ||
+          priorOperation.operation !== 'create' || !priorPayment ||
           priorPayment.supplierInvoiceId !== input.supplierInvoiceId ||
           priorPayment.amount !== input.amount || priorPayment.paymentDate !== input.paymentDate ||
           priorPayment.bankReference !== input.bankReference) {
@@ -428,11 +429,11 @@ export async function recordSupplierInvoicePaymentAtomically(
     await db.workspaceMeta.put({ key: META_SUPPLIER_INVOICE_PAYMENTS, value: nextPayments, updatedAt: createdAt });
     await db.invoices.put(updatedPayable);
     await db.journals.add(journal);
-    await persistAuditAndOutbox(
-      db, operationId, 'invoice', payableId, 'update', updatedPayable,
+    await db.auditEvents.put(makeAuditEvent(
+      operationId,
       `ثبت پرداخت ${payment.amount.toLocaleString('fa-IR')} ریال برای فاکتور ${supplierInvoice.supplierInvoiceReference}`,
-      'invoice', actorRole,
-    );
+      payableId, actorRole, 'invoice',
+    ));
     await persistAuditAndOutbox(
       db, `${operationId}:journal`, 'journal', journal.id, 'create', journal,
       'ایجاد پیش‌نویس سند پرداخت تأمین‌کننده', 'journal', actorRole,
