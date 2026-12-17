@@ -15,7 +15,7 @@ import type { SyncConflictChoice } from '../data/syncConflict';
 import type { UserRoleId } from '../types';
 import { MeshPeerTransport } from '../data/meshPeerTransport';
 import { MeshSyncBridge } from '../data/meshSyncBridge';
-import { getOrCreateMeshSigningIdentity } from '../data/meshDeviceIdentity';
+import { fingerprintMeshPublicKey, getOrCreateMeshSigningIdentity, rotateMeshSigningIdentity } from '../data/meshDeviceIdentity';
 
 interface SyncWorkspaceProps {
   currentRole: UserRoleId;
@@ -53,6 +53,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
   const [peerTwoToken, setPeerTwoToken] = useState('');
   const [meshActive, setMeshActive] = useState(false);
   const [meshPublicKey, setMeshPublicKey] = useState('');
+  const [meshFingerprint, setMeshFingerprint] = useState('');
   const [relayTargetId, setRelayTargetId] = useState('');
   const [relayViaId, setRelayViaId] = useState('');
 
@@ -169,6 +170,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
     try {
       const signingIdentity = await getOrCreateMeshSigningIdentity(identity.deviceId);
       setMeshPublicKey(signingIdentity.publicKeySpki);
+      setMeshFingerprint(await fingerprintMeshPublicKey(signingIdentity.publicKeySpki));
       if (Boolean(relayTargetId.trim()) !== Boolean(relayViaId.trim())) throw new Error('برای مسیر واسط، هم شناسه مقصد و هم شناسه دستگاه واسط را وارد کنید.');
       const relayRoutes = relayTargetId.trim() ? { [relayTargetId.trim()]: relayViaId.trim() } : {};
       const transport = new MeshPeerTransport(identity.deviceId,
@@ -183,6 +185,19 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
       setNotice('حالت مش مستقیم آماده است. اجرای همگام‌سازی با دکمه «اجرای دور همگام‌سازی» انجام می‌شود.');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'راه‌اندازی مش مستقیم ناموفق بود.'); }
     finally { setBusy(false); }
+  };
+
+  const handleRotateMeshKey = async () => {
+    if (!identity || meshActive) { setNotice('برای چرخش کلید، ابتدا مش را متوقف کنید.'); return; }
+    setBusy(true);
+    try {
+      const rotated = await rotateMeshSigningIdentity(identity.deviceId);
+      setMeshPublicKey(rotated.publicKeySpki);
+      setMeshFingerprint(await fingerprintMeshPublicKey(rotated.publicKeySpki));
+      setNotice('کلید دستگاه تغییر کرد. کلید عمومی جدید را در MESH_PEER_PUBLIC_KEYS تمام همتاها جایگزین و کلید قبلی را لغو کنید.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'چرخش کلید دستگاه ناموفق بود.');
+    } finally { setBusy(false); }
   };
 
   const handleMeshRound = async () => {
@@ -306,7 +321,9 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
         {meshPublicKey && <div className="space-y-2 rounded-xl border border-outline-variant p-3">
           <div className="text-sm font-semibold">کلید عمومی امضای این دستگاه (Ed25519)</div>
           <div className="break-all rounded-lg bg-surface-container p-2 font-mono text-[10px]" dir="ltr">{meshPublicKey}</div>
-          <p className="text-xs text-on-surface-variant">این کلید عمومی را در MESH_PEER_PUBLIC_KEYS سرورهای مقصد، مقابل شناسه دستگاه فعلی ثبت کنید. کلید خصوصی فقط به‌صورت CryptoKey غیرقابل‌استخراج در IndexedDB همین دستگاه نگهداری می‌شود.</p>
+          <div className="text-xs font-semibold" dir="ltr">Fingerprint: {meshFingerprint}</div>
+          <button type="button" onClick={()=>void handleRotateMeshKey()} disabled={busy || meshActive} className="rounded-lg border border-outline-variant px-3 py-2 text-xs disabled:opacity-50">چرخش کلید دستگاه</button>
+          <p className="text-xs text-on-surface-variant">کلید عمومی را در MESH_PEER_PUBLIC_KEYS سرورهای مقصد ثبت کنید و fingerprint را از یک کانال مورداعتماد تطبیق دهید. پس از چرخش، کلید قبلی را در همه سرورها لغو کنید. کلید خصوصی فقط به‌صورت CryptoKey غیرقابل‌استخراج در IndexedDB همین دستگاه نگهداری می‌شود.</p>
         </div>}
         <div className="grid gap-3 md:grid-cols-3">
           <div className="space-y-2 rounded-xl bg-surface-container-low p-3">
