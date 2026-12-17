@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord } from './syncConflict';
+import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, validateInboundSupplierPaymentRecord } from './syncConflict';
 import type { SyncTombstoneRecord } from './db';
 
 const localTombstone: SyncTombstoneRecord = {
@@ -221,4 +221,49 @@ test('inbound invoice and check validators reject malformed financial records', 
   assert.equal(validateInboundCheckRecord(check), true);
   assert.equal(validateInboundCheckRecord({ ...check, tone: 'unknown' }), false);
   assert.equal(validateInboundCheckRecord({ ...check, amountLabel: '' }), false);
+});
+
+
+test('supplier payment sync packets validate payment identity, amount, dates and reversal linkage', () => {
+  const packet = {
+    payment: {
+      id: 'PAY-SYNC-1', supplierInvoiceId: 'SI-SYNC-1', amount: 1250,
+      paymentDate: '2026-12-17', bankReference: 'BANK-REF-1',
+      createdAt: '2026-12-17T10:00:00.000Z',
+    },
+    supplierInvoice: {
+      id: 'SI-SYNC-1', supplierName: 'Supplier Co', supplierInvoiceReference: 'INV-100',
+      totalAmount: 2500,
+    },
+  };
+  assert.equal(validateInboundSupplierPaymentRecord(packet), true);
+  assert.equal(validateInboundSupplierPaymentRecord({
+    ...packet, payment: { ...packet.payment, amount: -1 },
+  }), false);
+  assert.equal(validateInboundSupplierPaymentRecord({
+    ...packet, payment: { ...packet.payment, bankReference: ' ' },
+  }), false);
+  assert.equal(validateInboundSupplierPaymentRecord({
+    ...packet, payment: { ...packet.payment, paymentDate: '2026-02-31' },
+  }), false);
+  assert.equal(validateInboundSupplierPaymentRecord({
+    ...packet, payment: { ...packet.payment, reversedAt: '2026-12-17T11:00:00.000Z' },
+  }), false);
+  assert.equal(validateInboundSupplierPaymentRecord({
+    ...packet, payment: {
+      ...packet.payment, reversalJournalId: 'AP-PAY-REV-PAY-SYNC-1',
+      reversedAt: '2026-12-17T11:00:00.000Z',
+    },
+  }), true);
+});
+
+test('supplier payment differences are classified as financial conflicts', () => {
+  const result = analyzeSyncConflict({
+    entityType: 'supplier_payment',
+    entityId: 'PAY-SYNC-1',
+    localRecord: { payment: { id: 'PAY-SYNC-1', amount: 100 } },
+    remoteRecord: { payment: { id: 'PAY-SYNC-1', amount: 150 } },
+  });
+  assert.equal(result.kind, 'modified');
+  assert.equal(result.financialConflict, true);
 });
