@@ -699,7 +699,8 @@ export default function App() {
             <AssetsWorkspace
               assets={assets}
               depreciationPosted={depreciationPosted}
-              onPostAssetDepreciationPeriod={handlePostAssetDepreciationPeriod}\n              onReverseAssetDepreciation={handleReverseAssetDepreciation}
+              onPostAssetDepreciationPeriod={handlePostAssetDepreciationPeriod}
+              onReverseAssetDepreciation={handleReverseAssetDepreciation}
               triggerLoad={triggerLoad}
               highlightedId={highlightedId}
               initialAssetFilter={assetFilter}
