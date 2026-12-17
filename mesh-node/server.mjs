@@ -3,7 +3,7 @@ import { readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { isScopedToDevice, isValidDeviceId } from './device-scope.mjs';
-import { isAuthorizedPeer, parsePeerTokens } from './peer-auth.mjs';
+import { isAuthorizedHealthProbe, isAuthorizedPeer, parsePeerTokens } from './peer-auth.mjs';
 import { parsePeerPublicKeys, verifyPeerSignature } from './peer-signatures.mjs';
 import { atomicStoreMessage, cleanupOrphanTempFiles, createPersistentReplayGuard, createRateLimiter, getSpoolUsage, positiveInteger, readSpoolMessages, removeSpoolMessage } from './spool-store.mjs';
 
@@ -73,10 +73,11 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
     if (!nonceAccepted) return reply(409,{error:'replay'});
     if (!allowEnqueue(deviceId)) return reply(429,{error:'rate_limited'});
   } else {
-    const localTokenValid = timingSafeEqual(digest(authorization),expected);
-    const peerHealthTokenValid = req.method === 'GET' && url.pathname === '/health' &&
-      Object.values(peerTokens).some(token => timingSafeEqual(digest(authorization),digest('Bearer ' + token)));
-    if (!localTokenValid && !peerHealthTokenValid) return reply(401,{error:'unauthorized'});
+    const healthProbe = req.method === 'GET' && url.pathname === '/health';
+    const authorized = healthProbe
+      ? isAuthorizedHealthProbe(authorization,MESH_TOKEN,peerTokens)
+      : timingSafeEqual(digest(authorization),expected);
+    if (!authorized) return reply(401,{error:'unauthorized'});
   }
   try {
     if (req.method === 'GET' && url.pathname === '/health') return reply(200,{ok:true});
