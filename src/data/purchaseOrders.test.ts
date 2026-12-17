@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { approvePurchaseOrder, buildPurchaseOrderDraft, markPurchaseOrderOrdered } from './purchaseOrders';
+import { applyPurchaseOrderReceipt, approvePurchaseOrder, buildPurchaseOrderDraft, markPurchaseOrderOrdered } from './purchaseOrders';
 import { buildInventoryReorderSuggestions } from './inventoryReorder';
 import type { FifoBatch } from '../types';
 
@@ -62,4 +62,26 @@ test('supplier confirmation rejects non-manager, unapproved orders and missing d
   assert.throws(() => markPurchaseOrderOrdered(approved, 'manager', '', 'REF'));
   assert.throws(() => markPurchaseOrderOrdered(approved, 'manager', 'Supplier', ''));
   assert.throws(() => markPurchaseOrderOrdered(approved, 'manager', 'Supplier', 'REF', undefined, '15/01/2027'));
+});
+
+
+test('partial receipts update outstanding quantity and final receipt closes the order', () => {
+  const draft = buildPurchaseOrderDraft(suggestions, '2x', 100, 'PO-RECEIPT-1');
+  const approved = approvePurchaseOrder(draft, 'manager');
+  const ordered = markPurchaseOrderOrdered(approved, 'manager', 'Supplier', 'REF-1');
+  const partial = applyPurchaseOrderReceipt(ordered, 'A-1', 60);
+  assert.equal(partial.status, 'partially_received');
+  assert.equal(partial.lines[0].receivedQuantity, 60);
+  const completed = applyPurchaseOrderReceipt(partial, 'A-1', 115);
+  assert.equal(completed.status, 'received');
+  assert.equal(completed.lines[0].receivedQuantity, 175);
+});
+
+test('receipt transition rejects un-ordered, excessive, zero and unknown SKU receipts', () => {
+  const draft = buildPurchaseOrderDraft(suggestions, '2x', 100, 'PO-RECEIPT-2');
+  assert.throws(() => applyPurchaseOrderReceipt(draft, 'A-1', 1));
+  const ordered = markPurchaseOrderOrdered(approvePurchaseOrder(draft, 'manager'), 'manager', 'Supplier', 'REF-2');
+  assert.throws(() => applyPurchaseOrderReceipt(ordered, 'A-1', 176));
+  assert.throws(() => applyPurchaseOrderReceipt(ordered, 'A-1', 0));
+  assert.throws(() => applyPurchaseOrderReceipt(ordered, 'MISSING', 1));
 });
