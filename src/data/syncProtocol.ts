@@ -1,7 +1,7 @@
 import type { HesabOutboxRecord } from './db';
 
 export const HESAB_SYNC_FORMAT = 'hesab-sync-batch' as const;
-export const HESAB_SYNC_PROTOCOL_VERSION = 2;
+export const HESAB_SYNC_PROTOCOL_VERSION = 3;
 export const MAX_SYNC_VECTOR_DEVICES = 50;
 export const MAX_SYNC_BATCH_BYTES = 2 * 1024 * 1024;
 
@@ -23,6 +23,10 @@ export interface SyncOperationPacket {
   operation: HesabOutboxRecord['operation'];
   payload: unknown;
   createdAt: string;
+  /** Monotonic position in the originating device's durable outbox history. */
+  originSequence: number;
+  /** Immediate predecessor in the same device's outbox history. */
+  previousOperationId?: string;
 }
 
 export interface SyncBatch {
@@ -213,6 +217,8 @@ export function validateSyncBatch(value: unknown, expected?: {
     if (!isObject(raw) || !validId(raw.operationId) || !validId(raw.originDeviceId) ||
         !validId(raw.entityId) || !ENTITY_TYPES.has(String(raw.entityType)) ||
         !OPERATIONS.has(String(raw.operation)) || typeof raw.createdAt !== 'string' ||
+        !Number.isSafeInteger(raw.originSequence) || Number(raw.originSequence) < 1 ||
+        (raw.previousOperationId !== undefined && (!validId(raw.previousOperationId) || raw.previousOperationId === raw.operationId)) ||
         !Number.isFinite(Date.parse(raw.createdAt)) || !Object.prototype.hasOwnProperty.call(raw, 'payload')) {
       throw new Error('یکی از عملیات‌های بسته همگام‌سازی ساختار معتبر ندارد.');
     }
@@ -230,6 +236,8 @@ export function buildSyncBatch(params: {
   sourceDeviceId: string;
   targetDeviceId: string;
   outbox: HesabOutboxRecord[];
+  /** Complete, stable local outbox order, including operations not in this batch. */
+  operationOrder?: string[];
   vectorClock?: Record<string, number>;
   createdAt?: string;
 }): SyncBatch {
@@ -239,15 +247,27 @@ export function buildSyncBatch(params: {
   if (params.outbox.length > MAX_BATCH_OPERATIONS) {
     throw new Error(`هر بسته حداکثر می‌تواند ${MAX_BATCH_OPERATIONS} عملیات داشته باشد.`);
   }
-  const operations = params.outbox.map((item) => ({
-    operationId: item.operationId,
-    originDeviceId: params.sourceDeviceId,
-    entityType: item.entityType,
-    entityId: item.entityId,
-    operation: item.operation,
-    payload: item.payload,
-    createdAt: item.createdAt,
-  }));
+  const operationOrder = params.operationOrder ?? params.outbox.map((item) => item.operationId);
+  if (new Set(operationOrder).size !== operationOrder.length ||
+      operationOrder.some((id) => !validId(id))) {
+    throw new Error('ترتیب عملیات مبدأ همگام‌سازی معتبر نیست.');
+  }
+  const sequenceById = new Map(operationOrder.map((id, index) => [id, index + 1]));
+  const operations = params.outbox.map((item) => {
+    const originSequence = sequenceById.get(item.operationId);
+    if (!originSequence) throw new Error('عملیات بسته در تاریخچه Outbox مبدأ پیدا نشد.');
+    return {
+      operationId: item.operationId,
+      originDeviceId: params.sourceDeviceId,
+      entityType: item.entityType,
+      entityId: item.entityId,
+      operation: item.operation,
+      payload: item.payload,
+      createdAt: item.createdAt,
+      originSequence,
+      previousOperationId: originSequence > 1 ? operationOrder[originSequence - 2] : undefined,
+    };
+  });
   return validateSyncBatch({
     format: HESAB_SYNC_FORMAT,
     protocolVersion: HESAB_SYNC_PROTOCOL_VERSION,
