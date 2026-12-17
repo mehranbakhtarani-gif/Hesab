@@ -217,3 +217,14 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [ ] Make audit records append-only and server-attributed; validate idempotency keys and operation payloads on the server.
 - [ ] Add integration tests for unauthenticated, cross-tenant, downgraded-role, replayed and tampered requests.
 - [ ] Do not approve production use of multi-user financial data until server authorization and tenant isolation are independently tested.
+
+
+## 2026-12-18 — PWA base-path and cache recovery hardening
+- [x] Vite emits relative production asset URLs so the app can be served at a domain root or a project subpath.
+- [x] Manifest start URL, scope and icon paths are relative to the deployed app.
+- [x] Service-worker registration and cache paths are constrained to the registration scope; cache version advanced to v5 to invalidate older shell caches.
+- [x] Automated service-worker tests cover both root hosting and a GitHub Pages-style `/Hesab/` project path.
+- [x] CI run [50187683581](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50187683581) passed TypeScript, repository/domain tests, mesh security tests, production build and PWA artifact validation.
+- [x] Cloudflare Pages deployment [0e3c351c](https://0e3c351c.hesab-billion-integration-preview.pages.dev/) completed from commit `2a4adcc8a810a8b5503d7aa0c8c22833a1602303`.
+- [ ] Re-run mobile browser smoke test on the exact deployment and inspect console, loaded chunks and service-worker controller.
+- [ ] Verify physical Android installation, standalone launch and offline reload after the v5 cache update.
