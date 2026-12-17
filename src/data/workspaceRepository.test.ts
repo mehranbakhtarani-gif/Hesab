@@ -11,6 +11,7 @@ import {
   initializeHesabWorkspace,
   postAssetDepreciationPeriodAtomically,
   reverseLatestAssetDepreciationAtomically,
+  updateAssetDepreciationTermsAtomically,
   restoreHesabBackup,
 } from './workspaceRepository';
 import type { JournalEntry } from '../types';
@@ -147,6 +148,59 @@ test('asset depreciation period is straight-line, atomic, and reverses the lates
     assert.equal((await db.workspaceMeta.get('assets.depreciationPeriods'))?.value instanceof Array
       ? ((await db.workspaceMeta.get('assets.depreciationPeriods'))?.value as unknown[]).length
       : -1, 0);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+
+test('existing asset can receive depreciation terms without creating a duplicate acquisition journal', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const acquired = await acquireFixedAssetAtomically({
+      asset: {
+        id: 'asset-terms-test',
+        tag: 'FA-TERMS-001',
+        name: 'دارایی فاقد برنامه استهلاک',
+        cost: 240000,
+        nbv: 240000,
+        category: 'it',
+        statusLabel: 'فعال',
+        statusTone: 'success',
+      },
+      date: '۱۴۰۵/۰۱/۰۱',
+      creditAccountCode: '۱۰۱۰۰',
+      creditAccountTitle: 'بانک',
+    }, 'accountant');
+
+    const updated = await updateAssetDepreciationTermsAtomically({
+      assetId: acquired.asset.id,
+      acquisitionDate: '۱۴۰۵/۰۱/۰۱',
+      usefulLifeMonths: 24,
+      salvageValue: 24000,
+    }, 'accountant');
+
+    assert.equal(updated.usefulLifeMonths, 24);
+    assert.equal(updated.salvageValue, 24000);
+    assert.equal(updated.nbv, 240000);
+    assert.ok(await db.journals.get('FA-ACQ-asset-terms-test'));
+    assert.equal(await db.journals.where('id').equals('FA-ACQ-asset-terms-test').count(), 1);
+    assert.equal(await db.auditEvents.where('entityId').equals('asset-terms-test').count(), 2);
+
+    await assert.rejects(
+      updateAssetDepreciationTermsAtomically({
+        assetId: acquired.asset.id,
+        acquisitionDate: '۱۴۰۵/۰۱/۰۱',
+        usefulLifeMonths: 24,
+        salvageValue: 240000,
+      }, 'accountant'),
+      /کمتر از بهای تمام‌شده/,
+    );
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
