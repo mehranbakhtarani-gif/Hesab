@@ -298,6 +298,11 @@ async function commitJournalOperation(
   return db.transaction('rw', db.journals, db.auditEvents, db.outbox, async () => {
     const priorOperation = await db.outbox.get(operationId);
     if (priorOperation) {
+      if (priorOperation.entityType !== 'journal' || priorOperation.entityId !== entry.id ||
+          priorOperation.operation !== operation ||
+          JSON.stringify(priorOperation.payload) !== JSON.stringify(entry)) {
+        throw new Error('شناسه تکرار عملیات قبلاً برای محتوای متفاوتی استفاده شده است.');
+      }
       const existing = await db.journals.get(entry.id);
       if (existing) return existing;
       throw new Error('شناسه عملیات قبلاً مصرف شده اما سند متناظر پیدا نشد.');
@@ -406,12 +411,15 @@ export async function initializeHesabWorkspace(): Promise<HesabWorkspaceSnapshot
 export async function createJournalAtomically(
   entry: JournalEntry,
   actorRole: UserRoleId,
+  retryOperationId?: string,
 ): Promise<JournalEntry> {
+  const operationId = retryOperationId?.trim() || newOperationId();
+  if (operationId.length > 200) throw new Error('شناسه تکرار عملیات بیش از حد طولانی است.');
   const db = await openHesabDatabase();
   return commitJournalOperation(
     db,
     entry,
-    newOperationId(),
+    operationId,
     'create',
     actorRole,
     `ثبت سند روزنامه: ${entry.description}`,
@@ -421,7 +429,10 @@ export async function createJournalAtomically(
 export async function finalizeJournalAtomically(
   id: string,
   actorRole: UserRoleId,
+  retryOperationId?: string,
 ): Promise<JournalEntry> {
+  const operationId = retryOperationId?.trim() || newOperationId();
+  if (operationId.length > 200) throw new Error('شناسه تکرار عملیات بیش از حد طولانی است.');
   const db = await openHesabDatabase();
   const current = await db.journals.get(id);
   if (!current) throw new Error('سند موردنظر پیدا نشد.');
@@ -430,7 +441,7 @@ export async function finalizeJournalAtomically(
   return commitJournalOperation(
     db,
     posted,
-    newOperationId(),
+    operationId,
     'post',
     actorRole,
     'تأیید قطعی سند پیش‌نویس',
