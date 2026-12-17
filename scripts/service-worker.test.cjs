@@ -13,9 +13,10 @@ function createServiceWorkerHarness(fetchImpl) {
         stores.set(name, {
           async addAll(urls) {
             for (const url of urls) {
-              const response = await fetchImpl(new Request('https://hesab.test' + url));
+              const absoluteUrl = new URL(url, 'https://hesab.test').href;
+              const response = await fetchImpl(new Request(absoluteUrl));
               if (!response.ok) throw new Error('Precache failed: ' + url);
-              entries.set(url, response.clone());
+              entries.set(new URL(absoluteUrl).pathname, response.clone());
             }
           },
           async match(request) {
@@ -99,4 +100,18 @@ test('service worker returns a readable offline shell when the app cache is empt
   const response = await event.response;
   assert.equal(response.status, 503);
   assert.match(await response.text(), /حساب در حالت آفلاین/);
+});
+
+
+test('service worker install precaches absolute root and index shell URLs', async () => {
+  const harness = createServiceWorkerHarness(async (request) =>
+    new Response(new URL(request.url).pathname, { status: 200 }),
+  );
+  const event = {
+    waitUntil(promise) { this.promise = promise; },
+  };
+  harness.listeners.get('install')(event);
+  await event.promise;
+  assert.equal(await (await harness.caches.match('https://hesab.test/')).text(), '/');
+  assert.equal(await (await harness.caches.match('https://hesab.test/index.html')).text(), '/index.html');
 });
