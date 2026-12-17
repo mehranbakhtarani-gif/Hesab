@@ -13,6 +13,8 @@ import {
 } from '../data/syncCoordinator';
 import type { SyncConflictChoice } from '../data/syncConflict';
 import type { UserRoleId } from '../types';
+import { MeshPeerTransport } from '../data/meshPeerTransport';
+import { MeshSyncBridge } from '../data/meshSyncBridge';
 
 interface SyncWorkspaceProps {
   currentRole: UserRoleId;
@@ -38,6 +40,16 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const coordinatorRef = useRef<HesabSyncCoordinator | null>(null);
+  const meshBridgeRef = useRef<MeshSyncBridge | null>(null);
+  const [localMeshUrl, setLocalMeshUrl] = useState('');
+  const [localMeshToken, setLocalMeshToken] = useState('');
+  const [peerOneId, setPeerOneId] = useState('');
+  const [peerOneUrl, setPeerOneUrl] = useState('');
+  const [peerOneToken, setPeerOneToken] = useState('');
+  const [peerTwoId, setPeerTwoId] = useState('');
+  const [peerTwoUrl, setPeerTwoUrl] = useState('');
+  const [peerTwoToken, setPeerTwoToken] = useState('');
+  const [meshActive, setMeshActive] = useState(false);
 
   const refresh = useCallback(async () => {
     const [nextInbox, nextOutbox, nextIdentity] = await Promise.all([
@@ -58,6 +70,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
   useEffect(() => () => {
     coordinatorRef.current?.destroy();
     coordinatorRef.current = null;
+    meshBridgeRef.current = null;
   }, []);
 
   const handleStart = async () => {
@@ -120,6 +133,49 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
     }
   };
 
+  const handleStartMesh = async () => {
+    if (coordinatorRef.current) { setNotice('ابتدا ارتباط WebRTC را قطع کنید.'); return; }
+    if (!identity || passphrase.trim().length < 12) { setNotice('شناسه دستگاه و عبارت مشترک حداقل ۱۲ نویسه‌ای لازم است.'); return; }
+    if (!peerOneId.trim() || !peerTwoId.trim() || peerOneId.trim() === peerTwoId.trim() ||
+        peerOneId.trim() === identity.deviceId || peerTwoId.trim() === identity.deviceId) {
+      setNotice('برای شبکه سه‌دستگاهی، دو شناسه همتای متفاوت و غیرمحلی وارد کنید.'); return;
+    }
+    setBusy(true);
+    try {
+      const transport = new MeshPeerTransport(identity.deviceId,
+        { baseUrl: localMeshUrl.trim(), token: localMeshToken },
+        {
+          [peerOneId.trim()]: { baseUrl: peerOneUrl.trim(), token: peerOneToken },
+          [peerTwoId.trim()]: { baseUrl: peerTwoUrl.trim(), token: peerTwoToken },
+        });
+      meshBridgeRef.current?.poll();
+      meshBridgeRef.current = new MeshSyncBridge(transport, passphrase, identity.deviceId);
+      setMeshActive(true);
+      setPassphrase('');
+      setNotice('حالت مش مستقیم آماده است. اجرای همگام‌سازی با دکمه «اجرای دور همگام‌سازی» انجام می‌شود.');
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'راه‌اندازی مش مستقیم ناموفق بود.'); }
+    finally { setBusy(false); }
+  };
+
+  const handleMeshRound = async () => {
+    if (!meshBridgeRef.current) { setNotice('ابتدا تنظیمات مش مستقیم را راه‌اندازی کنید.'); return; }
+    setBusy(true);
+    try {
+      const result = await meshBridgeRef.current.syncRound([peerOneId.trim(), peerTwoId.trim()]);
+      const sentCount = Object.values(result.sent).reduce((sum, count) => sum + count, 0);
+      const errors = Object.entries(result.errors).map(([peer, message]) => `${peer}: ${message}`).join(' | ');
+      setNotice(`دریافت: ${result.received.applied} پیام؛ ارسال: ${sentCount} عملیات؛ خطاها: ${Object.keys(result.errors).length}${errors ? ' — ' + errors : ''}`);
+      await refresh();
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'اجرای دور مش ناموفق بود.'); }
+    finally { setBusy(false); }
+  };
+
+  const handleStopMesh = () => {
+    meshBridgeRef.current = null;
+    setMeshActive(false);
+    setLocalMeshToken(''); setPeerOneToken(''); setPeerTwoToken('');
+    setNotice('حالت مش مستقیم متوقف شد و توکن‌ها از حافظه رابط پاک شدند.');
+  };
   const handleAdoptWorkspace = async () => {
     if (coordinatorRef.current) {
       setNotice('برای تغییر فضای کاری، ابتدا ارتباط همگام‌سازی را قطع کنید.');
@@ -212,6 +268,38 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
         </div>
       </div>
 
+      <div className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 space-y-4">
+        <div>
+          <h2 className="font-semibold text-on-surface">شبکه مستقیم سه‌دستگاهی (سه سرور مستقل)</h2>
+          <p className="mt-1 text-xs leading-5 text-on-surface-variant">هر دستگاه endpoint و توکن مستقل دارد. اطلاعات توکن فقط در حافظه همین صفحه نگهداری می‌شود و در تنظیمات ذخیره نمی‌شود. ارتباط نیازمند HTTPS و دسترسی شبکه‌ای مستقیم است.</p>
+        </div>
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="space-y-2 rounded-xl bg-surface-container-low p-3">
+            <div className="text-sm font-semibold">این دستگاه</div>
+            <input aria-label="آدرس سرور محلی" value={localMeshUrl} onChange={e=>setLocalMeshUrl(e.target.value)} placeholder="https://node-a.example:8443" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
+            <input aria-label="توکن سرور محلی" type="password" value={localMeshToken} onChange={e=>setLocalMeshToken(e.target.value)} placeholder="توکن سرور محلی" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
+          </div>
+          <div className="space-y-2 rounded-xl bg-surface-container-low p-3">
+            <div className="text-sm font-semibold">دستگاه دوم</div>
+            <input aria-label="شناسه دستگاه دوم" value={peerOneId} onChange={e=>setPeerOneId(e.target.value)} placeholder="شناسه دستگاه B" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
+            <input aria-label="آدرس سرور دستگاه دوم" value={peerOneUrl} onChange={e=>setPeerOneUrl(e.target.value)} placeholder="https://node-b.example:8443" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
+            <input aria-label="توکن سرور دستگاه دوم" type="password" value={peerOneToken} onChange={e=>setPeerOneToken(e.target.value)} placeholder="توکن سرور دستگاه دوم" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
+          </div>
+          <div className="space-y-2 rounded-xl bg-surface-container-low p-3">
+            <div className="text-sm font-semibold">دستگاه سوم</div>
+            <input aria-label="شناسه دستگاه سوم" value={peerTwoId} onChange={e=>setPeerTwoId(e.target.value)} placeholder="شناسه دستگاه C" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
+            <input aria-label="آدرس سرور دستگاه سوم" value={peerTwoUrl} onChange={e=>setPeerTwoUrl(e.target.value)} placeholder="https://node-c.example:8443" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
+            <input aria-label="توکن سرور دستگاه سوم" type="password" value={peerTwoToken} onChange={e=>setPeerTwoToken(e.target.value)} placeholder="توکن سرور دستگاه سوم" className="w-full rounded-lg border border-outline-variant bg-surface p-2 text-xs" dir="ltr" />
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={()=>void handleStartMesh()} disabled={busy || meshActive} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-on-primary disabled:opacity-50">راه‌اندازی مش مستقیم</button>
+          <button type="button" onClick={()=>void handleMeshRound()} disabled={busy || !meshActive} className="rounded-lg border border-outline-variant px-3 py-2 text-sm disabled:opacity-50">اجرای دور همگام‌سازی</button>
+          <button type="button" onClick={handleStopMesh} disabled={!meshActive || busy} className="rounded-lg border border-outline-variant px-3 py-2 text-sm disabled:opacity-50">توقف مش مستقیم</button>
+          {meshActive && <span className="self-center text-xs text-emerald-700">مش مستقیم فعال در این نشست</span>}
+        </div>
+        <p className="text-xs leading-5 text-on-surface-variant">این نسخه ارسال مستقیم به هر endpoint را پیاده‌سازی می‌کند، نه مسیریابی خودکار چندمرحله‌ای از دستگاه B برای رسیدن به C. اگر مقصد از شبکه فعلی قابل دسترس نباشد، عملیات در Outbox باقی می‌ماند تا دور بعدی.</p>
+      </div>
       {notice && <div role="status" className="rounded-xl border border-outline-variant bg-surface-container-low p-3 text-sm text-on-surface">{notice}</div>}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
