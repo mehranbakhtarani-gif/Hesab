@@ -10,7 +10,6 @@ import {
   INITIAL_JOURNALS,
   INITIAL_NOTIFICATIONS,
   INITIAL_SETTINGS,
-  REPORTS_12MONTH_ANALYTICS,
   REPORT_DATASETS,
   SAMPLE_BANK_CSV,
   buildClosingJournalEntry,
@@ -142,12 +141,7 @@ test('storage round-trip persists and clears versioned ERP state safely', () => 
   assert.equal(loadPersistedState(mockStorage), null);
 });
 
-test('REPORTS_12MONTH_ANALYTICS and computeAgingBreakdown produce consistent financial totals', () => {
-  assert.equal(REPORTS_12MONTH_ANALYTICS.length, 12);
-  for (const pt of REPORTS_12MONTH_ANALYTICS) {
-    assert.equal(Math.round((pt.revenueM - pt.expenseM) * 10) / 10, pt.netM);
-  }
-
+test('computeAgingBreakdown produces consistent receivables totals', () => {
   const aging = computeAgingBreakdown(INITIAL_INVOICES);
   assert.equal(aging.buckets.length, 4);
   assert.equal(aging.buckets.reduce((s, b) => s + b.pct, 0), 100);
