@@ -252,6 +252,10 @@ export async function recordSupplierInvoicePaymentAtomically(
     const supplierInvoice = supplierInvoices.find((invoice) => invoice.id === input.supplierInvoiceId);
     if (!supplierInvoice) throw new Error('فاکتور تأمین‌کننده برای این پرداخت پیدا نشد.');
     const payableId = `AP-${supplierInvoice.id}`;
+    const supplierInvoiceJournal = await db.journals.get(`AP-INV-${supplierInvoice.id}`);
+    if (!supplierInvoiceJournal || supplierInvoiceJournal.status !== 'posted') {
+      throw new Error('ابتدا سند شناسایی بدهی فاکتور تأمین‌کننده را تأیید و قطعی کنید؛ سپس پرداخت ثبت می‌شود.');
+    }
     const payable = await db.invoices.get(payableId);
     if (!payable || payable.type !== 'ap') throw new Error('سند پرداختنی متناظر با فاکتور پیدا نشد.');
     const paymentsMeta = await db.workspaceMeta.get(META_SUPPLIER_INVOICE_PAYMENTS);
