@@ -1,4 +1,5 @@
 import type { EncryptedSyncEnvelope, EncryptedSyncAcknowledgement } from './syncCrypto';
+import type { MeshRequestSigner } from './meshDeviceIdentity';
 
 export type MeshEnvelope = EncryptedSyncEnvelope | EncryptedSyncAcknowledgement;
 export type MeshQueuedMessage = { id: string; to: string; ciphertext: string };
@@ -6,7 +7,7 @@ const ID = /^[a-zA-Z0-9_-]{1,80}$/;
 
 export class MeshHttpTransport {
   private base: string;
-  constructor(base: string, private token: string, private fetcher: typeof fetch = fetch, private senderDeviceId?: string) {
+  constructor(base: string, private token: string, private fetcher: typeof fetch = fetch, private senderDeviceId?: string, private signer?: MeshRequestSigner) {
     const url = new URL(base);
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
       throw new Error('Mesh endpoint must be a clean HTTPS URL');
