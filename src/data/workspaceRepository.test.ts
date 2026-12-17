@@ -1096,3 +1096,94 @@ test('malformed inbound FIFO receipts remain staged and never reach inventory st
     await Dexie.delete('hesab_local_first');
   }
 });
+
+
+test('inbound FIFO dispatch replays atomically against matching local layers without outbox echo', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const layer = {
+      id: 'SYNC-FIFO-LAYER-01', sku: 'SYNC-FIFO-SKU', name: 'لایه تست FIFO',
+      category: 'raw' as const, receivedDate: '۱۴۰۵/۰۱/۰۱',
+      qtyRemaining: 10, unitCost: 25, zone: 'A-01', status: 'available' as const,
+    };
+    await addInventoryBatchAtomically(layer, 'warehouse', 'sync-fifo-layer-create');
+    await dispatchFifoAtomically(layer.sku, 4, 'warehouse', 'sync-fifo-dispatch');
+    const sourceOperation = await db.outbox.get('sync-fifo-dispatch');
+    assert.ok(sourceOperation);
+    const payload = sourceOperation!.payload;
+    await db.inventoryBatches.put(layer);
+    await db.journals.delete('JV-FIFO-sync-fifo-dispatch');
+    await db.outbox.delete('sync-fifo-dispatch');
+    await db.auditEvents.delete('audit-sync-fifo-dispatch');
+
+    const batch = buildSyncBatch({
+      workspaceId: identity.workspaceId,
+      sourceDeviceId: 'fifo-source-device',
+      targetDeviceId: identity.deviceId,
+      outbox: [{
+        ...sourceOperation!,
+        operationId: 'sync-fifo-dispatch',
+        payload,
+      }],
+    });
+    const received = await receiveSyncBatch(batch);
+    assert.equal(received.ready, 1);
+    const result = await resolveSyncInboxOperation('sync-fifo-dispatch', 'warehouse');
+    assert.deepEqual(result, { status: 'applied', entityId: layer.sku, keptLocal: false });
+    assert.equal((await db.inventoryBatches.get(layer.id))?.qtyRemaining, 6);
+    assert.equal(await db.journals.count(), 1);
+    assert.equal(await db.journals.get('JV-FIFO-sync-fifo-dispatch')?.debit, 100);
+    assert.equal(await db.outbox.get('sync-fifo-dispatch'), undefined);
+    assert.equal(await db.auditEvents.where('id').equals('audit-sync-fifo-dispatch').count(), 1);
+    await resolveSyncInboxOperation('sync-fifo-dispatch', 'warehouse');
+    assert.equal(await db.journals.where('id').equals('JV-FIFO-sync-fifo-dispatch').count(), 1);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+test('inbound FIFO dispatch rejects divergent local layer cost without changing stock', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const layer = {
+      id: 'SYNC-FIFO-DIVERGENT-LAYER', sku: 'SYNC-FIFO-DIVERGENT', name: 'لایه واگرا',
+      category: 'raw' as const, receivedDate: '۱۴۰۵/۰۱/۰۱',
+      qtyRemaining: 10, unitCost: 25, zone: 'A-01', status: 'available' as const,
+    };
+    await addInventoryBatchAtomically(layer, 'warehouse', 'sync-fifo-divergent-layer-create');
+    await dispatchFifoAtomically(layer.sku, 4, 'warehouse', 'sync-fifo-divergent-dispatch');
+    const sourceOperation = await db.outbox.get('sync-fifo-divergent-dispatch');
+    assert.ok(sourceOperation);
+    await db.inventoryBatches.put({ ...layer, unitCost: 30 });
+    await db.journals.delete('JV-FIFO-sync-fifo-divergent-dispatch');
+    await db.outbox.delete('sync-fifo-divergent-dispatch');
+    await db.auditEvents.delete('audit-sync-fifo-divergent-dispatch');
+    const batch = buildSyncBatch({
+      workspaceId: identity.workspaceId,
+      sourceDeviceId: 'fifo-divergent-source',
+      targetDeviceId: identity.deviceId,
+      outbox: [sourceOperation!],
+    });
+    await receiveSyncBatch(batch);
+    await assert.rejects(
+      resolveSyncInboxOperation('sync-fifo-divergent-dispatch', 'warehouse'),
+      /موجودی یا بهای تمام‌شده FIFO دستگاه‌ها متفاوت است/,
+    );
+    assert.equal((await db.inventoryBatches.get(layer.id))?.qtyRemaining, 10);
+    assert.equal((await db.inventoryBatches.get(layer.id))?.unitCost, 30);
+    assert.equal(await db.journals.get('JV-FIFO-sync-fifo-divergent-dispatch'), undefined);
+    assert.equal((await listSyncInboxRecords()).find((item) => item.operationId === 'sync-fifo-divergent-dispatch')?.status, 'ready');
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
