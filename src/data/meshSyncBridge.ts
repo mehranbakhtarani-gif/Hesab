@@ -76,7 +76,7 @@ export class MeshSyncBridge {
     if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) {
       throw new Error('پاکت رمزگذاری‌شده دریافتی معتبر نیست.');
     }
-    const header = envelope as Partial<EncryptedSyncEnvelope & EncryptedSyncAcknowledgement>;
+    const header = envelope as Partial<EncryptedSyncEnvelope> | Partial<EncryptedSyncAcknowledgement>;
     if (header.format === 'hesab-sync-encrypted') {
       const batch = await this.dependencies.decryptBatch(envelope, this.passphrase, {
         workspaceId: identity.workspaceId,
