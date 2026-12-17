@@ -66,7 +66,10 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
     const signed = verifyPeerSignature({deviceId,method:req.method,path:url.pathname,timestamp,nonce,body:rawBody,signature},peerPublicKeys);
     const tokenValid = isAuthorizedPeer(deviceId,authorization,peerTokens);
     if (!signed || !tokenValid) return reply(401,{error:'unauthorized_peer'});
-    let nonceAccepted = false;\n    try { nonceAccepted = acceptNonce(deviceId,nonce,timestamp); }\n    catch { return reply(503,{error:'replay_store_unavailable'}); }\n    if (!nonceAccepted) return reply(409,{error:'replay'});
+    let nonceAccepted = false;
+    try { nonceAccepted = acceptNonce(deviceId,nonce,timestamp); }
+    catch { return reply(503,{error:'replay_store_unavailable'}); }
+    if (!nonceAccepted) return reply(409,{error:'replay'});
     if (!allowEnqueue(deviceId)) return reply(429,{error:'rate_limited'});
   } else if (!timingSafeEqual(digest(authorization),expected)) {
     return reply(401,{error:'unauthorized'});
