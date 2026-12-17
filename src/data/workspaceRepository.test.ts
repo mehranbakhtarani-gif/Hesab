@@ -9,6 +9,8 @@ import {
   createHesabBackup,
   createJournalAtomically,
   initializeHesabWorkspace,
+  postAssetDepreciationPeriodAtomically,
+  reverseLatestAssetDepreciationAtomically,
   restoreHesabBackup,
 } from './workspaceRepository';
 import type { JournalEntry } from '../types';
@@ -93,6 +95,58 @@ test('workspace persistence, journal atomicity, and backup restore round-trip', 
     assert.ok(!restored.journals.some((entry) => entry.id === laterJournal.id));
     assert.equal(await db.backups.where('reason').equals('pre_restore').count(), 1);
     assert.ok(await db.auditEvents.where('entityId').equals('workspace.restore').count());
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+
+test('asset depreciation period is straight-line, atomic, and reverses the latest period', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    await acquireFixedAssetAtomically({
+      asset: {
+        id: 'asset-depreciation-test',
+        tag: 'FA-DEP-TEST-001',
+        name: 'دارایی با عمر مفید ده‌ماهه',
+        cost: 100000,
+        nbv: 100000,
+        category: 'machinery',
+        statusLabel: 'فعال',
+        statusTone: 'success',
+        usefulLifeMonths: 10,
+        salvageValue: 10000,
+      },
+      date: '۱۴۰۵/۰۹/۰۱',
+      creditAccountCode: '۱۰۱۰۰',
+      creditAccountTitle: 'بانک',
+    }, 'accountant');
+
+    const posted = await postAssetDepreciationPeriodAtomically('۱۴۰۵/۰۹', 'accountant');
+    const depreciated = await db.assets.get('asset-depreciation-test');
+    assert.equal(posted.journal.debit, 9000);
+    assert.equal(depreciated?.accumulatedDepreciation, 9000);
+    assert.equal(depreciated?.nbv, 91000);
+    await assert.rejects(
+      postAssetDepreciationPeriodAtomically('۱۴۰۵/۰۹', 'accountant'),
+      /قبلاً ثبت/,
+    );
+
+    const reversed = await reverseLatestAssetDepreciationAtomically('manager');
+    const restored = await db.assets.get('asset-depreciation-test');
+    assert.equal(reversed.period, '1405/09');
+    assert.equal(restored?.accumulatedDepreciation, 0);
+    assert.equal(restored?.nbv, 100000);
+    assert.equal(await db.journals.get('FA-DEP-1405-09'), undefined);
+    assert.ok(await db.journals.get('FA-DEP-REV-1405-09'));
+    assert.equal((await db.workspaceMeta.get('assets.depreciationPeriods'))?.value instanceof Array
+      ? ((await db.workspaceMeta.get('assets.depreciationPeriods'))?.value as unknown[]).length
+      : -1, 0);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
