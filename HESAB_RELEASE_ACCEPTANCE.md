@@ -22,7 +22,7 @@ This checklist separates automated checks from tests that require a real browser
 
 ## Manual browser/PWA validation
 
-- [ ] Open the production build on the final HTTPS origin.
+- [x] Open the production build on the final HTTPS origin (user confirmed the deployed page opens on 2026-12-17).
 - [ ] Confirm manifest is loaded and the install prompt appears where supported.
 - [ ] Install on Android Chrome and desktop Chrome.
 - [ ] Launch from the installed app icon and verify standalone display.
