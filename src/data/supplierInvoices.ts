@@ -139,6 +139,8 @@ export interface SupplierInvoicePaymentInput {
 
 export interface SupplierInvoicePayment extends SupplierInvoicePaymentInput {
   createdAt: string;
+  reversalJournalId?: string;
+  reversedAt?: string;
 }
 
 export interface SupplierInvoicePaymentJournalDraft {
@@ -239,10 +241,41 @@ export function calculateSupplierInvoiceOutstanding(
   invoice: SupplierInvoiceRecord,
   payments: SupplierInvoicePayment[],
 ): { paidAmount: number; outstandingAmount: number } {
-  const relevant = payments.filter((payment) => payment.supplierInvoiceId === invoice.id);
+  const relevant = payments.filter((payment) => payment.supplierInvoiceId === invoice.id && !payment.reversedAt);
   const paidAmount = relevant.reduce((sum, payment) => sum + payment.amount, 0);
   if (!Number.isSafeInteger(paidAmount) || paidAmount < 0 || paidAmount > invoice.totalAmount) {
     throw new Error('مجموع پرداخت‌های فاکتور از مبلغ معتبر آن بیشتر است.');
   }
   return { paidAmount, outstandingAmount: invoice.totalAmount - paidAmount };
+}
+
+/** Builds the reversing journal for a posted supplier payment; it remains a draft. */
+export function buildSupplierInvoicePaymentReversalJournalDraft(
+  invoice: SupplierInvoiceRecord,
+  payment: SupplierInvoicePayment,
+  mapping: SupplierInvoiceAccountMapping,
+): SupplierInvoicePaymentJournalDraft {
+  if (!payment.id.trim() || payment.supplierInvoiceId !== invoice.id ||
+      !payment.reversalJournalId || payment.reversedAt ||
+      !Number.isSafeInteger(payment.amount) || payment.amount <= 0) {
+    throw new Error('اطلاعات برگشت پرداخت معتبر نیست یا قبلاً برگشت شده است.');
+  }
+  const bank = mapping.bank;
+  const payable = mapping.accountsPayable;
+  if (!bank?.code.trim() || !bank.title.trim() || !payable?.code.trim() || !payable.title.trim() ||
+      bank.code.trim() === payable.code.trim()) {
+    throw new Error('کد و عنوان حساب بانک و پرداختنی باید معتبر و متفاوت باشند.');
+  }
+  return {
+    journalId: payment.reversalJournalId,
+    date: new Date().toISOString().slice(0, 10),
+    description: `برگشت پرداخت فاکتور ${invoice.supplierInvoiceReference} - مرجع ${payment.bankReference}`,
+    debit: payment.amount,
+    credit: payment.amount,
+    status: 'draft',
+    lines: [
+      { accountCode: bank.code.trim(), accountTitle: bank.title.trim(), amount: String(payment.amount), side: 'BD' },
+      { accountCode: payable.code.trim(), accountTitle: payable.title.trim(), amount: String(payment.amount), side: 'BS' },
+    ],
+  };
 }
