@@ -6,6 +6,7 @@ import { closeHesabDatabase, openHesabDatabase } from './db';
 import {
   acquireFixedAssetAtomically,
   disposeFixedAssetAtomically,
+  dispatchFifoAtomically,
   createHesabBackup,
   createJournalAtomically,
   createInvoiceAtomically,
