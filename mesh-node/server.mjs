@@ -17,6 +17,9 @@ if (!MESH_TLS_KEY || !MESH_TLS_CERT || !MESH_TOKEN || MESH_TOKEN.length < 32 || 
 const peerTokens = parsePeerTokens(MESH_PEER_TOKENS);
 const peerPublicKeys = parsePeerPublicKeys(MESH_PEER_PUBLIC_KEYS);
 if (Object.keys(peerPublicKeys).length === 0) throw new Error('MESH_PEER_PUBLIC_KEYS must contain at least one trusted sender Ed25519 public key');
+if (Object.keys(peerPublicKeys).some(deviceId => !peerTokens[deviceId]) || Object.keys(peerTokens).some(deviceId => !peerPublicKeys[deviceId])) {
+  throw new Error('MESH_PEER_TOKENS and MESH_PEER_PUBLIC_KEYS must contain the same sender device IDs');
+}
 mkdirSync(MESH_DIR, { recursive: true, mode: 0o700 });
 const digest = s => createHash('sha256').update(s).digest();
 const expected = digest('Bearer ' + MESH_TOKEN);
