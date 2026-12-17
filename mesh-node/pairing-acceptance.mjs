@@ -31,6 +31,7 @@ export function acceptPairingResponse({
   return Object.freeze({
     deviceId: credentials.deviceId,
     fingerprint: credentials.fingerprint,
+    token: credentials.token,
     registry,
   });
 }
