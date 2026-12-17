@@ -12,7 +12,7 @@ import {
 } from './accountingData';
 import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type HesabOutboxRecord, type SyncTombstoneRecord, type SyncInboxRecord, type WorkspaceMetaRecord } from './db';
 import { buildSyncBatch, validateSyncBatch, type SyncBatch, type SyncOperationPacket } from './syncProtocol';
-import { analyzeSyncConflict } from './syncConflict';
+import { analyzeSyncConflict, resolveSyncConflict, type SyncConflictChoice } from './syncConflict';
 import type {
   AuditLogEntry,
   CheckScheduleItem,
@@ -550,6 +550,93 @@ export async function receiveSyncBatch(batchInput: unknown): Promise<SyncInboxSu
       else ready += 1;
     }
     return { accepted, duplicates, conflicts, ready };
+  });
+}
+
+/** Applies a staged inbound record only after explicit conflict choice when required. */
+export async function resolveSyncInboxOperation(
+  operationId: string,
+  actorRole: UserRoleId,
+  choice?: SyncConflictChoice,
+): Promise<{ status: 'applied'; entityId: string; keptLocal: boolean }> {
+  if (!operationId.trim()) throw new Error('شناسه عملیات دریافتی الزامی است.');
+  const db = await openHesabDatabase();
+  return db.transaction('rw', [
+    db.workspaceMeta, db.syncTombstones, db.auditEvents,
+    db.journals, db.invoices, db.checks, db.inventoryBatches, db.assets, db.notifications,
+  ], async () => {
+    const key = `${SYNC_INBOX_PREFIX}${operationId}`;
+    const meta = await db.workspaceMeta.get(key);
+    if (!meta) throw new Error('عملیات دریافتی در صندوق همگام‌سازی پیدا نشد.');
+    const inbox = meta.value as SyncInboxRecord;
+    if (inbox.status === 'applied') return { status: 'applied', entityId: inbox.entityId, keptLocal: choice === 'keep_local' };
+    if (inbox.status === 'rejected') throw new Error('این عملیات دریافتی قبلاً رد شده است.');
+    if (inbox.entityType === 'settings') throw new Error('اعمال تنظیمات همگام‌سازی‌شده تا زمان تعریف نگاشت امن مجاز نیست.');
+    if (inbox.entityType === 'asset' && (inbox.operation === 'post' || inbox.operation === 'reverse')) {
+      throw new Error('عملیات دوره‌ای دارایی باید از مسیر تخصصی چرخه عمر دارایی همگام‌سازی شود.');
+    }
+    const packet: SyncOperationPacket = {
+      operationId: inbox.operationId,
+      originDeviceId: inbox.sourceDeviceId,
+      entityType: inbox.entityType,
+      entityId: inbox.entityId,
+      operation: inbox.operation,
+      payload: inbox.payload,
+      createdAt: inbox.createdAt,
+    };
+    const local = await readSyncEntityForInbox(db, packet);
+    const remoteTombstone = getIncomingTombstone(packet);
+    if (packet.operation === 'delete' && !remoteTombstone) {
+      throw new Error('حذف دریافتی فاقد Tombstone معتبر است و اعمال نمی‌شود.');
+    }
+    const analysis = analyzeSyncConflict({
+      entityType: packet.entityType,
+      entityId: packet.entityId,
+      localRecord: local.record,
+      remoteRecord: packet.operation === 'delete' ? null : packet.payload,
+      localTombstone: local.tombstone,
+      remoteTombstone,
+    });
+    if (analysis.requiresUserChoice && !choice) {
+      throw new Error('این عملیات تعارض دارد؛ انتخاب نسخه محلی یا نسخه دستگاه مقابل الزامی است.');
+    }
+    const resolution = resolveSyncConflict({
+      entityType: packet.entityType,
+      entityId: packet.entityId,
+      localRecord: local.record,
+      remoteRecord: packet.operation === 'delete' ? null : packet.payload,
+      localTombstone: local.tombstone,
+      remoteTombstone,
+    }, choice ?? 'accept_remote');
+    if (!resolution.ok) throw new Error(resolution.reason ?? 'حل تعارض همگام‌سازی ناموفق بود.');
+
+    const keptLocal = choice === 'keep_local';
+    if (resolution.tombstone) {
+      await deleteTombstoneEntity(db, packet.entityType as TombstoneEntityType, packet.entityId);
+      await db.syncTombstones.put(resolution.tombstone);
+    } else if (resolution.record && typeof resolution.record === 'object') {
+      const recordId = (resolution.record as { id?: unknown }).id;
+      if (recordId !== packet.entityId) throw new Error('شناسه رکورد دریافتی با شناسه عملیات مطابقت ندارد.');
+      await putTombstoneEntity(db, packet.entityType as TombstoneEntityType, packet.entityId, resolution.record);
+      if (local.tombstone && !keptLocal) await db.syncTombstones.delete(local.tombstone.id);
+    } else {
+      throw new Error('نتیجه حل تعارض فاقد رکورد یا Tombstone معتبر است.');
+    }
+
+    const updatedAt = new Date().toISOString();
+    await db.workspaceMeta.put({
+      ...meta,
+      value: { ...inbox, status: 'applied', conflictReason: undefined },
+      updatedAt,
+    });
+    await db.auditEvents.put(makeAuditEvent(
+      `sync-${operationId}`,
+      keptLocal ? 'حل تعارض همگام‌سازی با حفظ نسخه محلی' : 'اعمال عملیات دریافتی همگام‌سازی',
+      packet.entityId,
+      actorRole,
+      getTombstoneAuditCategory(packet.entityType as TombstoneEntityType),
+    ));
+    return { status: 'applied', entityId: packet.entityId, keptLocal };
   });
 }
 
