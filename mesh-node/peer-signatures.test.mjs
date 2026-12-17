@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { canonicalPeerRequest, parsePeerPublicKeys, verifyPeerSignature } from './peer-signatures.mjs';
+import { canonicalPeerRequest, createPeerReplayGuard, parsePeerPublicKeys, verifyPeerSignature } from './peer-signatures.mjs';
 
 test('verifies Ed25519 signatures bound to sender, method, path, timestamp, nonce and body', () => {
   const {publicKey, privateKey} = generateKeyPairSync('ed25519');
@@ -25,4 +25,14 @@ test('accepts only valid Ed25519 SPKI keys', () => {
   assert.throws(() => parsePeerPublicKeys('[]'));
   assert.throws(() => parsePeerPublicKeys(JSON.stringify({'../device':'abc'})));
   assert.throws(() => parsePeerPublicKeys(JSON.stringify({'device-A':Buffer.from('not a key').toString('base64')})));
+});
+
+test('rejects duplicate nonce values per device and bounds replay cache', () => {
+  const accept = createPeerReplayGuard({ttlMs:1000,maxEntries:2});
+  const now = 1_000_000;
+  assert.equal(accept('device-A','nonce-000000000001',now,now),true);
+  assert.equal(accept('device-A','nonce-000000000001',now,now),false);
+  assert.equal(accept('device-B','nonce-000000000001',now,now),true);
+  assert.equal(accept('device-C','nonce-000000000001',now,now),false);
+  assert.equal(accept('device-C','nonce-000000000002',now,now+1001),true);
 });
