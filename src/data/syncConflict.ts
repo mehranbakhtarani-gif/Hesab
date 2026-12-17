@@ -152,6 +152,21 @@ export function resolveSyncConflict(
   if (input.remoteRecord === null || input.remoteRecord === undefined) {
     return { ok: false, reason: 'نسخه همتا برای بازیابی وجود ندارد.', record: null, tombstone: null };
   }
+  if (input.entityType === 'inventory') {
+    const remote = input.remoteRecord as Record<string, unknown>;
+    const validBatch = typeof remote.id === 'string' && remote.id.trim().length > 0 &&
+      typeof remote.sku === 'string' && remote.sku.trim().length > 0 &&
+      typeof remote.name === 'string' && remote.name.trim().length > 0 &&
+      ['raw', 'finished', 'customs'].includes(String(remote.category)) &&
+      typeof remote.receivedDate === 'string' && remote.receivedDate.trim().length > 0 &&
+      Number.isFinite(remote.qtyRemaining) && Number(remote.qtyRemaining) >= 0 &&
+      Number.isFinite(remote.unitCost) && Number(remote.unitCost) >= 0 &&
+      typeof remote.zone === 'string' && remote.zone.trim().length > 0 &&
+      ['available', 'reorder', 'in_customs'].includes(String(remote.status));
+    if (!validBatch) {
+      return { ok: false, reason: 'رسید انبار دریافتی ساختار معتبر ندارد؛ هیچ تغییری اعمال نشد.', record: null, tombstone: null };
+    }
+  }
   if (input.entityType === 'journal') {
     const remote = input.remoteRecord as JournalEntry;
     if (remote.status !== 'draft' && remote.status !== 'posted') {
