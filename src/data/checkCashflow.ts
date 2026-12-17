@@ -18,7 +18,7 @@ const LEAP_REMAINDERS = new Set([1, 5, 9, 13, 17, 22, 26, 30]);
 
 export function normalizeCheckDate(value: string): string | null {
   const ascii = value.trim().replace(/[۰-۹٠-٩]/g, digit => DIGITS[digit] ?? digit).replace(/[-.]/g, '/');
-  const match = /^(\\d{4})\\/(\\d{1,2})\\/(\\d{1,2})$/.exec(ascii);
+  const match = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(ascii);
   if (!match) return null;
   const year = Number(match[1]);
   const month = Number(match[2]);
@@ -52,8 +52,8 @@ export function getCheckMonthWeekdayOffset(year: number, month: number): number 
 }
 
 export function parseCheckAmountLabel(value: string): number | null {
-  const ascii = value.trim().replace(/[۰-۹٠-٩]/g, digit => DIGITS[digit] ?? digit).replace(/,/g, '').replace(/\\s/g, '');
-  const match = /^([+-]?)(\\d+(?:\\.\\d+)?)(M|m|میلیون)?$/.exec(ascii);
+  const ascii = value.trim().replace(/[۰-۹٠-٩]/g, digit => DIGITS[digit] ?? digit).replace(/,/g, '').replace(/\s/g, '');
+  const match = /^([+-]?)(\d+(?:\.\d+)?)(M|m|میلیون)?$/.exec(ascii);
   if (!match) return null;
   const amount = Number(match[2]) * (match[3] ? 1_000_000 : 1);
   return Number.isFinite(amount) && amount > 0 ? amount : null;
