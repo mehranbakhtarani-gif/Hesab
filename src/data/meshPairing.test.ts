@@ -53,7 +53,7 @@ test('creates a signed reciprocal credential offer without exporting the device 
   assert.equal(result.response.inviterDeviceId,'device-A');
   assert.equal(result.response.responderDeviceId,'device-B');
   assert.equal(result.response.invitationId,invitation.invitationId);
-  assert.match(result.response.token,/^[A-Za-z0-9_-]{43}$/);
+  assert.equal(Object.hasOwn(result.response,'token'),false);
   assert.equal(result.response.publicKeySpki,responderSpki);
   assert.match(result.fingerprint,/^[a-f0-9]{64}$/);
   assert.equal(Object.hasOwn(result,'privateKey'),false);
