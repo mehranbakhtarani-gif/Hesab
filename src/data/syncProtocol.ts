@@ -1,7 +1,7 @@
 import type { HesabOutboxRecord } from './db';
 
 export const HESAB_SYNC_FORMAT = 'hesab-sync-batch' as const;
-export const HESAB_SYNC_PROTOCOL_VERSION = 4;
+export const HESAB_SYNC_PROTOCOL_VERSION = 5;
 export const MAX_SYNC_VECTOR_DEVICES = 50;
 export const MAX_SYNC_BATCH_BYTES = 2 * 1024 * 1024;
 
@@ -12,7 +12,7 @@ export interface SyncHello {
   deviceId: string;
   sentAt: string;
   vectorClock: Record<string, number>;
-  capabilities: Array<'outbox-v1' | 'tombstone-v1' | 'conflict-resolution-v1' | 'supplier-invoice-v1' | 'supplier-payment-v1'>;
+  capabilities: Array<'outbox-v1' | 'tombstone-v1' | 'conflict-resolution-v1' | 'supplier-invoice-v1' | 'supplier-payment-v1' | 'purchase-order-v1'>;
 }
 
 export interface SyncOperationPacket {
@@ -151,7 +151,7 @@ export function createSyncHello(params: {
     deviceId: params.deviceId,
     sentAt: params.sentAt ?? new Date().toISOString(),
     vectorClock: { ...params.vectorClock },
-    capabilities: ['outbox-v1', 'tombstone-v1', 'conflict-resolution-v1', 'supplier-invoice-v1', 'supplier-payment-v1'],
+    capabilities: ['outbox-v1', 'tombstone-v1', 'conflict-resolution-v1', 'supplier-invoice-v1', 'supplier-payment-v1', 'purchase-order-v1'],
   };
 }
 
@@ -169,9 +169,9 @@ export function validateSyncHello(value: unknown, expected: {
     throw new Error('معرفی دستگاه همگام‌سازی معتبر نیست یا با فضای کاری/نسخه پروتکل تطابق ندارد.');
   }
   compareVersionVectors(value.vectorClock as Record<string, number>, {});
-  const supported = new Set(['outbox-v1', 'tombstone-v1', 'conflict-resolution-v1', 'supplier-invoice-v1', 'supplier-payment-v1']);
+  const supported = new Set(['outbox-v1', 'tombstone-v1', 'conflict-resolution-v1', 'supplier-invoice-v1', 'supplier-payment-v1', 'purchase-order-v1']);
   if (value.capabilities.some((capability) => typeof capability !== 'string' || !supported.has(capability)) ||
-      !['outbox-v1', 'tombstone-v1', 'conflict-resolution-v1', 'supplier-invoice-v1', 'supplier-payment-v1'].every((capability) =>
+      !['outbox-v1', 'tombstone-v1', 'conflict-resolution-v1', 'supplier-invoice-v1', 'supplier-payment-v1', 'purchase-order-v1'].every((capability) =>
         (value.capabilities as unknown[]).includes(capability))) {
     throw new Error('قابلیت‌های دستگاه همتا با پروتکل همگام‌سازی سازگار نیست.');
   }
