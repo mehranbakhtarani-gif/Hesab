@@ -640,8 +640,8 @@ export function computeCostCenterSummary(
         const multiplier = /m$/i.test(amountText) ? 1_000_000 : /k$/i.test(amountText) ? 1_000 : 1;
         const amount = Math.abs(Number(amountText.replace(/[mMkK]$/, ''))) * multiplier;
         if (!Number.isFinite(amount)) continue;
-        if (code.startsWith('6')) revenue += line.side === 'BS' ? amount : -amount;
-        if (code.startsWith('7') || code.startsWith('8')) expense += line.side === 'BD' ? amount : -amount;
+        if (code.startsWith('6') || code.startsWith('7')) revenue += line.side === 'BS' ? amount : -amount;
+        if (code.startsWith('8')) expense += line.side === 'BD' ? amount : -amount;
       }
     }
     revenue = Math.max(0, revenue);
