@@ -5,7 +5,7 @@ import { timingSafeEqual, createHash } from 'node:crypto';
 import { isScopedToDevice, isValidDeviceId } from './device-scope.mjs';
 import { isAuthorizedPeer, parsePeerTokens } from './peer-auth.mjs';
 import { parsePeerPublicKeys, verifyPeerSignature } from './peer-signatures.mjs';
-import { atomicStoreMessage, createPersistentReplayGuard, createRateLimiter, getSpoolUsage, positiveInteger, readSpoolMessages, removeSpoolMessage } from './spool-store.mjs';
+import { atomicStoreMessage, cleanupOrphanTempFiles, createPersistentReplayGuard, createRateLimiter, getSpoolUsage, positiveInteger, readSpoolMessages, removeSpoolMessage } from './spool-store.mjs';
 
 const {
   MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DEVICE_ID,
@@ -25,6 +25,7 @@ if (Object.keys(peerPublicKeys).some(deviceId => !peerTokens[deviceId]) || Objec
   throw new Error('MESH_PEER_TOKENS and MESH_PEER_PUBLIC_KEYS must contain the same sender device IDs');
 }
 mkdirSync(MESH_DIR, {recursive:true, mode:0o700});
+cleanupOrphanTempFiles(MESH_DIR);
 const digest = value => createHash('sha256').update(value).digest();
 const expected = digest('Bearer ' + MESH_TOKEN);
 const acceptNonce = createPersistentReplayGuard(join(MESH_DIR,'.replay'));
