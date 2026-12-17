@@ -109,7 +109,7 @@ export class HesabPeerSyncTransport {
     this.attachConnection(connection);
   }
 
-  async sendBatch(remoteDeviceId: string, batch: SyncBatch): Promise<void> {
+  async sendBatch(remoteDeviceId: string, batch: SyncBatch, beforeSend?: () => Promise<void>): Promise<void> {
     const connection = this.connections.get(remoteDeviceId);
     if (!connection?.open) throw new Error('ارتباط مستقیم با دستگاه مقصد برقرار نیست.');
     const validated = validateSyncBatch(batch, {
@@ -120,6 +120,7 @@ export class HesabPeerSyncTransport {
       throw new Error('مبدأ بسته با شناسه این دستگاه مطابقت ندارد.');
     }
     const envelope = await encryptSyncBatch(validated, this.passphrase);
+    await beforeSend?.();
     connection.send({ type: 'hesab:batch', envelope });
   }
 
