@@ -29,3 +29,7 @@ jobs:
         run: npm test
       - name: Production build
         run: npm run build
+      - name: PWA artifact validation
+        run: |
+          node --check public/sw.js
+          node -e "const fs=require('node:fs'); const manifest=JSON.parse(fs.readFileSync('public/manifest.webmanifest','utf8')); if (manifest.short_name !== 'Hesab' || manifest.start_url !== '/' || !manifest.icons?.length) process.exit(1); for (const file of ['dist/sw.js','dist/manifest.webmanifest','dist/icon.svg']) if (!fs.existsSync(file)) throw new Error('Missing PWA artifact: '+file);"
