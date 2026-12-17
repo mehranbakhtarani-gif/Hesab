@@ -222,7 +222,7 @@ export async function createPurchaseOrderDraftAtomically(
   if (draft.status !== 'draft' || !draft.id.trim() || !draft.lines.length ||
       !Number.isSafeInteger(draft.reorderPoint) || draft.reorderPoint <= 0 ||
       !Number.isFinite(draft.estimatedTotal) || draft.estimatedTotal < 0 ||
-      draft.lines.some((line) => !line.sku.trim() || !Number.isSafeInteger(line.quantity) ||
+      draft.lines.some((line) => !line.sku.trim() || !line.zone.trim() || !['raw', 'finished'].includes(line.category) || !Number.isSafeInteger(line.quantity) ||
         line.quantity <= 0 || !Number.isFinite(line.estimatedUnitCost) ||
         line.estimatedUnitCost < 0 || !Number.isFinite(line.estimatedLineTotal) ||
         line.estimatedLineTotal < 0)) {
@@ -307,6 +307,76 @@ export async function markPurchaseOrderOrderedAtomically(
       operationId, 'ثبت سفارش نزد تأمین‌کننده با اطلاعات واردشده', purchaseOrderId, actorRole, 'inventory',
     ));
     return ordered;
+  });
+}
+
+
+export interface PurchaseOrderReceiptResult {
+  order: PurchaseOrderDraft;
+  batch: FifoBatch;
+}
+
+/** Receives part or all of one ordered line, creates a FIFO layer and updates the order atomically. */
+export async function receivePurchaseOrderLineAtomically(
+  purchaseOrderId: string,
+  sku: string,
+  quantity: number,
+  actualUnitCost: number,
+  actorRole: UserRoleId,
+): Promise<PurchaseOrderReceiptResult> {
+  assertRoleCapability(actorRole, 'canManageInventory');
+  if (!Number.isSafeInteger(quantity) || quantity <= 0) throw new Error('مقدار دریافتی باید عدد صحیح مثبت باشد.');
+  if (!Number.isFinite(actualUnitCost) || actualUnitCost < 0) throw new Error('بهای واقعی واحد معتبر نیست.');
+  const db = await openHesabDatabase();
+  const operationId = newOperationId();
+  return db.transaction('rw', [db.workspaceMeta, db.inventoryBatches, db.auditEvents, db.outbox], async () => {
+    const current = await db.workspaceMeta.get(META_PURCHASE_ORDERS);
+    const orders = Array.isArray(current?.value) ? current.value as PurchaseOrderDraft[] : [];
+    const orderIndex = orders.findIndex((order) => order.id === purchaseOrderId);
+    if (orderIndex < 0) throw new Error('سفارش خرید موردنظر پیدا نشد.');
+    const order = orders[orderIndex];
+    if (order.status !== 'ordered' && order.status !== 'partially_received') {
+      throw new Error('دریافت کالا فقط برای سفارش‌گذاری‌شده امکان‌پذیر است.');
+    }
+    const lineIndex = order.lines.findIndex((line) => line.sku === sku);
+    if (lineIndex < 0) throw new Error('قلم کالا در سفارش خرید پیدا نشد.');
+    const line = order.lines[lineIndex];
+    const alreadyReceived = line.receivedQuantity ?? 0;
+    const remaining = line.quantity - alreadyReceived;
+    if (quantity > remaining) throw new Error(`مقدار دریافتی از مانده سفارش بیشتر است. مانده: ${remaining}`);
+    const batch: FifoBatch = {
+      id: `RCV-${operationId}`,
+      sku: line.sku,
+      name: line.name,
+      category: line.category,
+      receivedDate: new Date().toLocaleDateString('fa-IR'),
+      qtyRemaining: quantity,
+      unitCost: actualUnitCost,
+      zone: line.zone,
+      status: 'available',
+    };
+    const nextLines = order.lines.map((item, index) => index === lineIndex
+      ? { ...item, receivedQuantity: alreadyReceived + quantity }
+      : item);
+    const fullyReceived = nextLines.every((item) => (item.receivedQuantity ?? 0) >= item.quantity);
+    const nextOrder: PurchaseOrderDraft = {
+      ...order,
+      lines: nextLines,
+      status: fullyReceived ? 'received' : 'partially_received',
+    };
+    const nextOrders = [...orders];
+    nextOrders[orderIndex] = nextOrder;
+    await db.inventoryBatches.add(batch);
+    await db.workspaceMeta.put({
+      key: META_PURCHASE_ORDERS,
+      value: nextOrders,
+      updatedAt: new Date().toISOString(),
+    });
+    await persistAuditAndOutbox(
+      db, operationId, 'inventory', batch.id, 'create', batch,
+      `دریافت ${quantity} واحد از سفارش خرید ${purchaseOrderId} (${sku})`, 'inventory', actorRole,
+    );
+    return { order: nextOrder, batch };
   });
 }
 
