@@ -16,6 +16,7 @@ interface InvoicesWorkspaceProps {
   onOpenBankReconcile: () => void;
   onPrintInvoice: (inv: InvoiceItem) => void;
   canReconcileBank: boolean;
+  canManageInvoices: boolean;
   triggerLoad: (cb?: () => void) => void;
 }
 
@@ -32,6 +33,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   onOpenBankReconcile,
   onPrintInvoice,
   canReconcileBank,
+  canManageInvoices,
   triggerLoad,
 }) => {
   const [filter, setFilter] = useState<'all' | 'ar' | 'ap'>('all');
@@ -586,7 +588,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   const linked = supplierInvoices.find((invoice) => `AP-${invoice.id}` === selectedInvoice.id)!;
                   const balance = calculateSupplierInvoiceOutstanding(linked, supplierInvoicePayments);
                   const liabilityJournal = journals.find((entry) => entry.id === `AP-INV-${linked.id}`);
-                  return !liabilityJournal || liabilityJournal.status !== 'posted' ? (
+                  return !canManageInvoices ? (
+                    <span className="text-xs text-error">نقش فعلی مجوز ثبت پرداخت تأمین‌کننده را ندارد.</span>
+                  ) : !liabilityJournal || liabilityJournal.status !== 'posted' ? (
                     <span className="text-xs text-warning">برای ثبت پرداخت، ابتدا سند شناسایی بدهی تأمین‌کننده باید در دفتر کل تأیید و قطعی شود.</span>
                   ) : balance.outstandingAmount > 0 ? (
                     <form className="w-full flex flex-col gap-2" onSubmit={(event) => {
