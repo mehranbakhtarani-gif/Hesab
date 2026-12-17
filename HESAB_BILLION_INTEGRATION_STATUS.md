@@ -84,3 +84,13 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - Approval is internal only: no supplier email/API dispatch, accounting posting, inventory receipt or stock change occurs.
 - CI for commit `ca6f28d5e5f1142ad320d87674b2254f9d91e38f`: TypeScript, repository domain tests, production build and PWA artifact validation succeeded (run 50096870735).
 - Security limitation remains: role enforcement is client-side in this local-first app; production-grade authorization requires trusted server-side identity and policy enforcement.
+
+
+## 2026-12-17 — supplier confirmation and ordered state
+- Added a controlled approved → ordered transition. Only manager role can record the supplier confirmation.
+- Captures supplier name, supplier order reference, optional expected delivery date and order timestamp.
+- The transition is atomic with the inventory audit event in IndexedDB.
+- UI captures the supplier details for approved orders and displays them after registration.
+- This is an internal record of a user-confirmed supplier order; it does not send an email/API request or create a goods receipt.
+- CI for commit `38e780c1ec4d99805ceb7b946523829ebb22bb29`: TypeScript, repository domain tests, production build and PWA artifact validation succeeded (run 50097295060).
+- Next lifecycle work: partial/full goods receipt with FIFO layer creation and order balance reconciliation.
