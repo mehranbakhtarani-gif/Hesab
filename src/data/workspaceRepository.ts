@@ -603,12 +603,19 @@ export async function resolveSyncInboxOperation(
           !Array.isArray(consumedLayers) || consumedLayers.length === 0 || !journal) {
         throw new Error('رویداد حواله FIFO دریافتی ناقص یا نامعتبر است؛ موجودی محلی تغییر نکرد.');
       }
+      const costLabel = formatMillionsLtr(totalCost);
+      const debitLine = journal.lines?.[0];
+      const creditLine = journal.lines?.[1];
       if (journal.id !== `JV-FIFO-${operationId}` || journal.status !== 'posted' ||
+          typeof journal.date !== 'string' || !journal.date ||
+          journal.description !== `بهای تمام‌شده حواله خروج FIFO (${sku})` ||
           Math.abs(journal.debit - totalCost) > 0.000001 ||
           Math.abs(journal.credit - totalCost) > 0.000001 ||
-          !journal.description.includes(sku) ||
-          !journal.lines.some((line) => line.accountCode === '۷۰۱۰۱' && line.side === 'BD') ||
-          !journal.lines.some((line) => line.accountCode === '۱۰۸۰۱' && line.side === 'BS')) {
+          journal.lines?.length !== 2 ||
+          debitLine?.accountCode !== '۷۰۱۰۱' || debitLine.accountTitle !== 'بهای تمام‌شده کالای فروش‌رفته' ||
+          debitLine.amount !== `+${costLabel}` || debitLine.side !== 'BD' || debitLine.costCenter !== 'central_warehouse' ||
+          creditLine?.accountCode !== '۱۰۸۰۱' || creditLine.accountTitle !== 'موجودی مواد و کالا (FIFO)' ||
+          creditLine.amount !== `-${costLabel}` || creditLine.side !== 'BS' || creditLine.costCenter !== 'central_warehouse') {
         throw new Error('سند حسابداری حواله FIFO با شناسه یا مبلغ رویداد مطابقت ندارد.');
       }
       assertBalancedJournal(journal);
