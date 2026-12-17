@@ -17,11 +17,17 @@ import {
 } from '../types';
 import { IsometricWarehouseSvg } from './BackgroundScene';
 import { computeOverviewMetrics, computeTopAccountBalances } from '../data/overviewMetrics';
+import type { PurchaseOrderDraft } from '../data/purchaseOrders';
+import type { SupplierInvoicePayment, SupplierInvoiceRecord } from '../data/supplierInvoices';
+import { computeOperationalOverview } from '../data/operationalOverview';
 
 interface OverviewWorkspaceProps {
   journals: JournalEntry[];
   invoices: InvoiceItem[];
   batches: FifoBatch[];
+  purchaseOrders: PurchaseOrderDraft[];
+  supplierInvoices: SupplierInvoiceRecord[];
+  supplierInvoicePayments: SupplierInvoicePayment[];
   currentRole: UserRoleId;
   fiscalClosed: boolean;
   onNavigate: (module: ModuleId) => void;
@@ -36,6 +42,9 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   journals,
   invoices,
   batches,
+  purchaseOrders,
+  supplierInvoices,
+  supplierInvoicePayments,
   currentRole,
   fiscalClosed,
   onNavigate,
@@ -61,6 +70,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   const invoiceCount = invoices.length;
   const metrics = useMemo(() => computeOverviewMetrics(journals, invoices, batches), [journals, invoices, batches]);
   const topAccountBalances = useMemo(() => computeTopAccountBalances(journals, 5), [journals]);
+  const operationalOverview = useMemo(
+    () => computeOperationalOverview(batches, purchaseOrders, supplierInvoices, supplierInvoicePayments),
+    [batches, purchaseOrders, supplierInvoices, supplierInvoicePayments],
+  );
   const roleInsights = useMemo(
     () => computeRoleOverviewInsights(currentRole, journals, invoices, batches, fiscalClosed),
     [currentRole, journals, invoices, batches, fiscalClosed]
@@ -439,6 +452,38 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 مجموع اسناد قطعی ثبت‌شده
               </span>
             </div>
+          </article>
+
+          {/* Operational procurement, inventory and AP pulse */}
+          <article className="bento-reveal live-card-glow bg-surface-container-lowest/40 border border-outline-variant rounded-lg p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md glass-bento lg:col-span-2">
+            <header className="flex items-center justify-between gap-gutter-sm">
+              <div className="flex flex-col">
+                <h2 className="font-title text-title-md text-on-surface">نمای عملیاتی زنجیره تأمین</h2>
+                <span className="font-label text-label-sm text-on-surface-variant">محاسبه‌شده از سفارش‌ها، رسیدهای FIFO و فاکتورهای تأمین‌کننده</span>
+              </div>
+              <span className="material-symbols-outlined text-primary" aria-hidden="true">inventory_2</span>
+            </header>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-sm">
+              <button type="button" onClick={() => onNavigate('inventory')} className="rounded-md border border-outline-variant bg-surface-container-low/40 p-gutter-md text-right hover:border-primary/50 cursor-pointer">
+                <span className="font-label text-label-sm text-on-surface-variant">سفارش‌های باز خرید</span>
+                <span className="block font-title text-title-lg text-on-surface tabular-nums">{toPersianDigits(operationalOverview.openPurchaseOrders)}</span>
+                <span className="font-label text-label-sm text-on-surface-variant">{toPersianDigits(operationalOverview.unreceivedPurchaseQuantity)} واحد در انتظار دریافت</span>
+                <span className="block font-body text-body-sm text-on-surface mt-1">{formatMillionsLtr(operationalOverview.unreceivedPurchaseValue)} ریال ارزش برآوردی مانده</span>
+              </button>
+              <button type="button" onClick={() => onNavigate('inventory')} className="rounded-md border border-outline-variant bg-surface-container-low/40 p-gutter-md text-right hover:border-primary/50 cursor-pointer">
+                <span className="font-label text-label-sm text-on-surface-variant">اقلام نیازمند تأمین</span>
+                <span className="block font-title text-title-lg text-on-surface tabular-nums">{toPersianDigits(operationalOverview.reorderSkuCount)}</span>
+                <span className="font-label text-label-sm text-on-surface-variant">{toPersianDigits(operationalOverview.availableInventoryUnits)} واحد موجودی قابل استفاده</span>
+                <span className="block font-body text-body-sm text-on-surface mt-1">{toPersianDigits(operationalOverview.customsBatchCount)} لایه در گمرک</span>
+              </button>
+              <button type="button" onClick={() => onNavigate('invoices')} className="rounded-md border border-outline-variant bg-surface-container-low/40 p-gutter-md text-right hover:border-primary/50 cursor-pointer">
+                <span className="font-label text-label-sm text-on-surface-variant">مانده فاکتورهای تأمین‌کننده</span>
+                <span className="block font-title text-title-lg text-on-surface tabular-nums">{formatMillionsLtr(operationalOverview.supplierPayableOutstanding)}</span>
+                <span className="font-label text-label-sm text-on-surface-variant">ریال · {toPersianDigits(operationalOverview.supplierInvoiceCount)} فاکتور</span>
+                <span className="block font-body text-body-sm text-on-surface mt-1">{toPersianDigits(operationalOverview.priceVarianceInvoiceCount)} فاکتور دارای مغایرت قیمت</span>
+              </button>
+            </div>
+            <p className="font-label text-label-sm text-on-surface-variant">ماندهٔ پرداختنی با کسر پرداخت‌های قطعی و بدون احتساب پرداخت‌های برگشت‌خورده محاسبه می‌شود؛ ارزش سفارش‌های باز برآوردی است و جایگزین فاکتور قطعی نیست.</p>
           </article>
 
           {/* Data-derived general ledger balances */}
