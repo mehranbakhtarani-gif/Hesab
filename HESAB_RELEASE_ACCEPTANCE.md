@@ -104,3 +104,18 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [ ] Supplier invoice/AP journal integration and price variance posting.
 - [ ] P2P replication of purchase-order state.
 - [ ] Server-enforced authorization before production use.
+
+
+## 2026-12-17 — supplier payment P2P acceptance
+- [x] Supplier payment events are a first-class outbox/inbox entity.
+- [x] Invalid amount/date/invoice linkage and malformed reversal metadata are rejected before staging.
+- [x] Receiver waits for posted AP liability and payment journals before applying payment metadata.
+- [x] Receiver verifies journal totals against the payment and supplier-invoice amounts.
+- [x] Duplicate bank references and overpayment are rejected.
+- [x] Reversal is applied only after the matching posted reversal journal is present.
+- [x] AP outstanding balance is recalculated atomically from synchronized payment records.
+- [x] Safe draft-to-posted journal replication requires identical journal business content.
+- [x] CI run 50105658586 passed (TypeScript, repository/domain tests, production build and PWA artifacts).
+- [ ] Verify payment, partial payment, final settlement and reversal across two physical devices.
+- [ ] Verify out-of-order delivery where payment arrives before its posted journals, then apply after prerequisites arrive.
+- [ ] Verify manager-only resolution of conflicting payment records on two devices.
