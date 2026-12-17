@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function createServiceWorkerHarness(fetchImpl, buildAssets = []) {
+function createServiceWorkerHarness(fetchImpl, buildAssets = [], scopePath = '/') {
   const listeners = new Map();
   const stores = new Map();
   const cacheApi = {
@@ -13,14 +13,14 @@ function createServiceWorkerHarness(fetchImpl, buildAssets = []) {
         stores.set(name, {
           async addAll(urls) {
             for (const url of urls) {
-              const absoluteUrl = new URL(url, 'https://hesab.test').href;
+              const absoluteUrl = new URL(url, scope).href;
               const response = await fetchImpl(new Request(absoluteUrl));
               if (!response.ok) throw new Error('Precache failed: ' + url);
               entries.set(new URL(absoluteUrl).pathname, response.clone());
             }
           },
           async match(request) {
-            const key = typeof request === 'string' ? new URL(request, 'https://hesab.test').pathname : new URL(request.url).pathname;
+            const key = typeof request === 'string' ? new URL(request, scope).pathname : new URL(request.url).pathname;
             const value = entries.get(key);
             return value ? value.clone() : undefined;
           },
@@ -42,8 +42,10 @@ function createServiceWorkerHarness(fetchImpl, buildAssets = []) {
     async keys() { return Array.from(stores.keys()); },
     async delete(name) { return stores.delete(name); },
   };
+  const scope = 'https://hesab.test' + (scopePath.endsWith('/') ? scopePath : scopePath + '/');
   const self = {
     location: { origin: 'https://hesab.test' },
+    registration: { scope },
     addEventListener(type, handler) { listeners.set(type, handler); },
     skipWaiting: async () => {},
     clients: { claim: async () => {} },
@@ -186,10 +188,10 @@ test('service worker does not intercept cross-origin or non-GET requests', async
 
 test('service worker precaches every generated lazy JavaScript chunk and CSS file', async () => {
   const buildAssets = [
-    '/assets/index-main.js',
-    '/assets/InventoryWorkspace-lazy.js',
-    '/assets/SyncWorkspace-lazy.js',
-    '/assets/index-style.css',
+    'assets/index-main.js',
+    'assets/InventoryWorkspace-lazy.js',
+    'assets/SyncWorkspace-lazy.js',
+    'assets/index-style.css',
   ];
   const requested = [];
   const harness = createServiceWorkerHarness(async (request) => {
@@ -204,7 +206,7 @@ test('service worker precaches every generated lazy JavaScript chunk and CSS fil
   await installEvent.promise;
 
   for (const asset of buildAssets) {
-    const cached = await harness.caches.match('https://hesab.test' + asset);
+    const cached = await harness.caches.match('https://hesab.test/' + asset);
     assert.ok(cached, 'expected precached asset ' + asset);
     assert.equal(await cached.text(), 'cached:' + asset);
   }
@@ -216,7 +218,7 @@ test('service worker precaches every generated lazy JavaScript chunk and CSS fil
 
 test('lazy-loaded workspace chunks remain available after going offline before first visit', async () => {
   let online = true;
-  const lazyChunk = '/assets/AssetsWorkspace-lazy.js';
+  const lazyChunk = 'assets/AssetsWorkspace-lazy.js';
   const harness = createServiceWorkerHarness(async (request) => {
     if (!online) throw new Error('offline');
     return new Response('lazy-workspace-code', { status: 200 });
@@ -229,9 +231,39 @@ test('lazy-loaded workspace chunks remain available after going offline before f
 
   online = false;
   const event = {
-    request: new Request('https://hesab.test' + lazyChunk),
+    request: new Request('https://hesab.test/' + lazyChunk),
     respondWith(promise) { this.response = promise; },
   };
   harness.listeners.get('fetch')(event);
   assert.equal(await (await event.response).text(), 'lazy-workspace-code');
+});
+
+test('service worker installs and serves a GitHub Pages project-path PWA', async () => {
+  const requested = [];
+  const harness = createServiceWorkerHarness(async (request) => {
+    const url = new URL(request.url);
+    requested.push(url.pathname);
+    return new Response('asset:' + url.pathname, { status: 200 });
+  }, ['assets/index-main.js', 'assets/Workspace-lazy.js'], '/Hesab/');
+  const installEvent = { waitUntil(promise) { this.promise = promise; } };
+  harness.listeners.get('install')(installEvent);
+  await installEvent.promise;
+
+  assert.ok(await harness.caches.match('https://hesab.test/Hesab/'));
+  assert.ok(await harness.caches.match('https://hesab.test/Hesab/index.html'));
+  assert.ok(await harness.caches.match('https://hesab.test/Hesab/assets/index-main.js'));
+
+  const assetEvent = {
+    request: new Request('https://hesab.test/Hesab/assets/Workspace-lazy.js'),
+    respondWith(promise) { this.response = promise; },
+  };
+  harness.listeners.get('fetch')(assetEvent);
+  assert.match(await (await assetEvent.response).text(), /Workspace-lazy.js/);
+
+  let outsideScopeIntercepted = false;
+  harness.listeners.get('fetch')({
+    request: new Request('https://hesab.test/assets/not-this-app.js'),
+    respondWith() { outsideScopeIntercepted = true; },
+  });
+  assert.equal(outsideScopeIntercepted, false);
 });
