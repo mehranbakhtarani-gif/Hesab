@@ -10,6 +10,7 @@ import {
   restoreWorkspaceEntityFromTombstoneAtomically,
   dispatchFifoAtomically,
   createHesabBackup,
+  closeFiscalYearAtomically,
   createJournalAtomically,
   createInvoiceAtomically,
   settleInvoiceAtomically,
@@ -1370,6 +1371,51 @@ test('inbound FIFO dispatch rejects divergent local layer cost without changing 
     assert.equal((await db.inventoryBatches.get(layer.id))?.unitCost, 30);
     assert.equal(await db.journals.get('JV-FIFO-sync-fifo-divergent-dispatch'), undefined);
     assert.equal((await listSyncInboxRecords()).find((item) => item.operationId === 'sync-fifo-divergent-dispatch')?.status, 'ready');
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+
+test('repository enforces approval and fiscal-close role capabilities', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const draft: JournalEntry = {
+      ...testJournal,
+      id: 'ROLE-GUARD-JOURNAL',
+      description: 'سند آزمون محدودیت نقش',
+      status: 'draft',
+    };
+    await createJournalAtomically(draft, 'accountant', 'role-guard-create');
+    await assert.rejects(
+      finalizeJournalAtomically(draft.id, 'warehouse', 'role-guard-post-denied'),
+      /این نقش مجوز تأیید اسناد حسابداری را ندارد/,
+    );
+    assert.equal((await openHesabDatabase().then((db) => db.journals.get(draft.id)))?.status, 'draft');
+
+    const closingEntry: JournalEntry = {
+      ...testJournal,
+      id: 'ROLE-GUARD-CLOSING-JOURNAL',
+      description: 'سند اختتامیه آزمون',
+      status: 'posted',
+    };
+    const settings = {
+      fiscalYear: '۱۴۰۵',
+      moadianAutoSync: false,
+      vatRate: 10,
+      costingMethod: 'FIFO' as const,
+      currencyUnit: 'IRR' as const,
+    };
+    await assert.rejects(
+      closeFiscalYearAtomically(settings, closingEntry, 'accountant'),
+      /بستن سال مالی فقط با مجوز مدیر مالی امکان‌پذیر است/,
+    );
+    const closed = await closeFiscalYearAtomically(settings, closingEntry, 'manager');
+    assert.equal(closed.settings.fiscalClosed, true);
+    assert.equal((await openHesabDatabase().then((db) => db.journals.get(closingEntry.id)))?.status, 'posted');
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
