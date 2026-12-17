@@ -52,8 +52,14 @@ export async function getOrCreateMeshSigningIdentity(deviceId: string): Promise<
 }
 
 export async function rotateMeshSigningIdentity(deviceId: string): Promise<MeshSigningIdentity> {
+  if (!deviceId.trim() || !globalThis.crypto?.subtle) throw new Error('هویت رمزنگاری‌شده دستگاه در این محیط در دسترس نیست.');
+  const generated = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']) as CryptoKeyPair;
+  const publicDer = await crypto.subtle.exportKey('spki', generated.publicKey);
+  const privateDer = await crypto.subtle.exportKey('pkcs8', generated.privateKey);
+  const privateKey = await crypto.subtle.importKey('pkcs8', privateDer, { name: 'Ed25519' }, false, ['sign']);
+  const stored: StoredIdentity = { version:1, deviceId, privateKey, publicKeySpki:toBase64(publicDer) };
   const db = await openHesabDatabase();
-  await db.workspaceMeta.delete(META_KEY);
+  await db.workspaceMeta.put({key:META_KEY,value:stored,updatedAt:new Date().toISOString()});
   return getOrCreateMeshSigningIdentity(deviceId);
 }
 
