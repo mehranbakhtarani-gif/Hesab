@@ -119,3 +119,15 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [ ] Verify payment, partial payment, final settlement and reversal across two physical devices.
 - [ ] Verify out-of-order delivery where payment arrives before its posted journals, then apply after prerequisites arrive.
 - [ ] Verify manager-only resolution of conflicting payment records on two devices.
+
+
+## 2026-12-17 — supplier invoice metadata sync acceptance
+- [x] Supplier invoice reconciliation records are emitted as first-class outbox events.
+- [x] Protocol-v4 handshake requires supplier-invoice and supplier-payment capabilities.
+- [x] Supplier invoice line quantities, billed amounts, received-cost basis and variance totals are validated.
+- [x] Receiver waits for matching AP payable and liability journal before applying supplier invoice metadata.
+- [x] Duplicate supplier invoice references are rejected on the receiving device.
+- [x] Supplier payment sync requires the corresponding supplier invoice metadata to be applied first.
+- [x] CI run 50107032114 passed (TypeScript, repository/domain tests, production build and PWA artifacts).
+- [ ] Verify supplier invoice and payment metadata replication on two physical devices with out-of-order delivery.
+- [ ] Verify protocol-v3 peers are rejected at handshake and protocol-v4 peers connect successfully.
