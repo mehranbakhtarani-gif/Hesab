@@ -213,16 +213,21 @@ export function validateSyncBatch(value: unknown, expected?: {
   }
   compareVersionVectors(value.vectorClock as Record<string, number>, {});
   const seen = new Set<string>();
+  let previousSequence = 0;
   for (const raw of value.operations) {
     if (!isObject(raw) || !validId(raw.operationId) || !validId(raw.originDeviceId) ||
         !validId(raw.entityId) || !ENTITY_TYPES.has(String(raw.entityType)) ||
         !OPERATIONS.has(String(raw.operation)) || typeof raw.createdAt !== 'string' ||
         !Number.isSafeInteger(raw.originSequence) || Number(raw.originSequence) < 1 ||
-        (raw.previousOperationId !== undefined && (!validId(raw.previousOperationId) || raw.previousOperationId === raw.operationId)) ||
+        (Number(raw.originSequence) === 1 && raw.previousOperationId !== undefined) ||
+        (Number(raw.originSequence) > 1 && !validId(raw.previousOperationId)) ||
+        (raw.previousOperationId !== undefined && raw.previousOperationId === raw.operationId) ||
         !Number.isFinite(Date.parse(raw.createdAt)) || !Object.prototype.hasOwnProperty.call(raw, 'payload')) {
       throw new Error('یکی از عملیات‌های بسته همگام‌سازی ساختار معتبر ندارد.');
     }
     if (seen.has(raw.operationId)) throw new Error('شناسه عملیات در بسته همگام‌سازی تکراری است.');
+    if (Number(raw.originSequence) <= previousSequence) throw new Error('ترتیب شماره عملیات مبدأ در بسته معتبر نیست.');
+    previousSequence = Number(raw.originSequence);
     seen.add(raw.operationId);
     if (raw.originDeviceId !== value.sourceDeviceId) {
       throw new Error('مبدأ عملیات با مبدأ بسته همگام‌سازی مطابقت ندارد.');
