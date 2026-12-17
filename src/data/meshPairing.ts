@@ -87,7 +87,6 @@ export type MeshPairingResponse = {
   inviterDeviceId: string;
   responderDeviceId: string;
   publicKeySpki: string;
-  token: string;
   expiresAt: number;
 };
 
@@ -102,14 +101,12 @@ export async function createMeshPairingResponse(
       typeof identity.signRequest !== 'function') {
     throw new Error('هویت دستگاه پاسخ‌دهنده برای جفت‌سازی معتبر نیست.');
   }
-  const token = encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
   const response: MeshPairingResponse = {
     version:1,
     invitationId:invitation.invitationId,
     inviterDeviceId:invitation.deviceId,
     responderDeviceId:identity.deviceId,
     publicKeySpki:identity.publicKeySpki,
-    token,
     expiresAt:invitation.expiresAt,
   };
   const rawBody = JSON.stringify(response);
