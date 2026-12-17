@@ -17,7 +17,7 @@ test('persists a non-extractable Ed25519 key and signs requests verifiable by th
   const body = JSON.stringify({to:'device-B',id:'message-1',ciphertext:'opaque'});
   const headers = await identity.signRequest('POST','/enqueue',body);
   const bodyHash = createHash('sha256').update(body).digest('hex');
-  const canonical = ['POST','/enqueue',headers['X-Mesh-Timestamp'],headers['X-Mesh-Nonce'],bodyHash].join('\\n');
+  const canonical = ['POST','/enqueue',headers['X-Mesh-Timestamp'],headers['X-Mesh-Nonce'],bodyHash].join('\n');
   const publicKey = createPublicKey({key:Buffer.from(identity.publicKeySpki,'base64'),format:'der',type:'spki'});
   assert.equal(verify(null,Buffer.from(canonical),publicKey,Buffer.from(headers['X-Mesh-Signature'],'base64')),true);
   closeHesabDatabase();
