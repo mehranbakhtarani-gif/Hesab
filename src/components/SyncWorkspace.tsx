@@ -246,6 +246,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
                   </span>
                 </div>
                 <div className="mt-1 text-xs text-on-surface-variant" dir="ltr">{item.operationId}</div>
+                {item.causalRelation && <div className="mt-1 text-xs text-on-surface-variant">ترتیب تغییرات: {item.causalRelation === 'concurrent' ? 'هم‌زمان با تغییرات محلی' : item.causalRelation === 'remote_ahead' ? 'دستگاه همتا جلوتر است' : item.causalRelation === 'local_ahead' ? 'این دستگاه جلوتر است' : 'هم‌نسخه'}</div>}
                 {item.conflictReason && <p className="mt-2 text-xs text-red-700">{item.conflictReason}</p>}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {item.status === 'conflict' ? (
