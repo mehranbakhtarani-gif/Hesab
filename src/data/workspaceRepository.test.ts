@@ -1044,3 +1044,55 @@ test('inbound FIFO dispatch events fail closed until specialized replay is avail
     await Dexie.delete('hesab_local_first');
   }
 });
+
+
+test('malformed inbound FIFO receipts remain staged and never reach inventory storage', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const db = await openHesabDatabase();
+    const identity = await getOrCreateSyncIdentity();
+    const invalidReceipt = {
+      id: 'REMOTE-MALFORMED-FIFO-RECEIPT',
+      sku: 'RAW-REMOTE-01',
+      name: 'رسید نامعتبر',
+      category: 'raw',
+      receivedDate: '۱۴۰۵/۱۰/۰۱',
+      qtyRemaining: -5,
+      unitCost: 120,
+      zone: 'A-01',
+      status: 'available',
+    };
+    const batch = buildSyncBatch({
+      workspaceId: identity.workspaceId,
+      sourceDeviceId: 'malformed-fifo-peer',
+      targetDeviceId: identity.deviceId,
+      outbox: [{
+        operationId: 'malformed-fifo-receipt-operation',
+        entityType: 'inventory',
+        entityId: invalidReceipt.id,
+        operation: 'create',
+        payload: invalidReceipt,
+        status: 'pending',
+        createdAt: '2026-12-17T00:00:00.000Z',
+        updatedAt: '2026-12-17T00:00:00.000Z',
+        retryCount: 0,
+      }],
+    });
+    const staged = await receiveSyncBatch(batch);
+    assert.equal(staged.ready, 1);
+    await assert.rejects(
+      resolveSyncInboxOperation('malformed-fifo-receipt-operation', 'warehouse'),
+      /رسید انبار دریافتی ساختار معتبر ندارد/,
+    );
+    assert.equal(await db.inventoryBatches.get(invalidReceipt.id), undefined);
+    assert.equal(
+      (await listSyncInboxRecords()).find((item) => item.operationId === 'malformed-fifo-receipt-operation')?.status,
+      'ready',
+    );
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
