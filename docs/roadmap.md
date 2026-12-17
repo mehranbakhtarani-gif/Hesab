@@ -33,7 +33,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 - [x] Replace the static cheque date list with an interactive Jalali cashflow calendar, monthly receivable/payable/net totals, per-day cheque details and settlement actions; validate date boundaries and aggregation with tests.
 - [x] Replace seeded AR/AP dashboard balances and static aging percentages with totals and maturity-bucket distributions calculated from open invoice records; add balance aggregation tests.
 
-- [x] Generate and validate short-lived (15-minute) Ed25519 peer pairing invitations with cryptographically random bearer credentials; expose invitation generation in SyncWorkspace. Automatic peer installation and coordinated revocation remain open.\n\n## Remaining
+- [x] Generate and validate short-lived (15-minute) Ed25519 peer pairing invitations with cryptographically random bearer credentials; expose invitation generation in SyncWorkspace. This is prototype-only; reciprocal installation and coordinated revocation remain open.\n\n## Remaining
 
 - [ ] Implement the reciprocal signed pairing handshake, atomic peer-registry installation and coordinated revocation. The security contract is documented in [mesh-pairing-protocol.md](./mesh-pairing-protocol.md); the current invitation generator is not production pairing.
 - [ ] Add relay queue recovery and automated retry/backoff across process restarts; current one-hop forwarding is PWA-mediated and requires the PWA on the intermediary to be active.
