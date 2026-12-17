@@ -135,14 +135,7 @@ export async function initializeHesabWorkspace(): Promise<HesabWorkspaceSnapshot
 
   return db.transaction(
     'rw',
-    db.workspaceMeta,
-    db.journals,
-    db.invoices,
-    db.checks,
-    db.inventoryBatches,
-    db.assets,
-    db.notifications,
-    db.auditEvents,
+    [db.workspaceMeta, db.journals, db.invoices, db.checks, db.inventoryBatches, db.assets, db.notifications, db.auditEvents],
     async () => {
       const initialized = await db.workspaceMeta.get(META_INITIALIZED);
       if (!initialized) {
@@ -239,4 +232,29 @@ export async function finalizeJournalAtomically(
 export async function readAuditEvents(): Promise<AuditLogEntry[]> {
   const db = await openHesabDatabase();
   return db.auditEvents.orderBy('timestamp').reverse().toArray();
+}
+
+
+/** Clears the disposable demo workspace and recreates a clean baseline atomically. */
+export async function resetHesabWorkspace(): Promise<HesabWorkspaceSnapshot> {
+  const db = await openHesabDatabase();
+  await db.transaction(
+    'rw',
+    [db.workspaceMeta, db.journals, db.invoices, db.checks, db.inventoryBatches, db.assets, db.notifications, db.auditEvents, db.outbox, db.backups],
+    async () => {
+      await Promise.all([
+        db.workspaceMeta.clear(),
+        db.journals.clear(),
+        db.invoices.clear(),
+        db.checks.clear(),
+        db.inventoryBatches.clear(),
+        db.assets.clear(),
+        db.notifications.clear(),
+        db.auditEvents.clear(),
+        db.outbox.clear(),
+        db.backups.clear(),
+      ]);
+    },
+  );
+  return initializeHesabWorkspace();
 }
