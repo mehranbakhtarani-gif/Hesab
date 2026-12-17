@@ -16,16 +16,18 @@ export interface InventoryReorderSuggestion {
 
 /**
  * Builds deterministic, data-derived replenishment suggestions from FIFO layers.
- * The existing Hesab reorder threshold (100 units) is the baseline; coverage is
+ * The default Hesab reorder threshold (100 units) is configurable; coverage is
  * an explicit user-selected multiplier, not a sales forecast.
  */
 export function buildInventoryReorderSuggestions(
   batches: FifoBatch[],
   coverage: ReorderCoverage = '2x',
+  baseReorderPoint = 100,
 ): InventoryReorderSuggestion[] {
   const multiplier: Record<ReorderCoverage, number> = { '1.5x': 1.5, '2x': 2, '3x': 3 };
   if (!Object.prototype.hasOwnProperty.call(multiplier, coverage)) throw new Error('سیاست پوشش سفارش معتبر نیست.');
-  const targetQty = Math.ceil(100 * multiplier[coverage]);
+  if (!Number.isSafeInteger(baseReorderPoint) || baseReorderPoint <= 0) throw new Error('نقطه سفارش باید عدد صحیح مثبت باشد.');
+  const targetQty = Math.ceil(baseReorderPoint * multiplier[coverage]);
   const groups = new Map<string, FifoBatch[]>();
 
   for (const batch of batches) {
