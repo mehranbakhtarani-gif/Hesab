@@ -13,6 +13,8 @@ import {
   closeFiscalYearAtomically,
   createJournalAtomically,
   createInvoiceAtomically,
+  toggleCheckAtomically,
+  updateFiscalSettingsAtomically,
   settleInvoiceAtomically,
   settleInvoicesAtomically,
   addInventoryBatchAtomically,
@@ -1416,6 +1418,31 @@ test('repository enforces approval and fiscal-close role capabilities', async ()
     const closed = await closeFiscalYearAtomically(settings, closingEntry, 'manager');
     assert.equal(closed.settings.fiscalClosed, true);
     assert.equal((await openHesabDatabase().then((db) => db.journals.get(closingEntry.id)))?.status, 'posted');
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
+
+
+test('repository enforces invoice, check, asset, fiscal-settings, and backup capabilities', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const invoice: Parameters<typeof createInvoiceAtomically>[0] = {
+      id: 'ROLE-GUARD-INVOICE', counterparty: 'طرف حساب', docNumber: 'RG-1',
+      dueDate: '۱۴۰۵/۱۰/۰۱', amount: 1000, type: 'ar', status: 'current', statusLabel: 'جاری',
+    };
+    await assert.rejects(createInvoiceAtomically(invoice, 'warehouse'), /مجوز مدیریت فاکتورها/);
+    await assert.rejects(toggleCheckAtomically('missing-check', 'warehouse'), /مجوز تعیین‌تکلیف چک‌ها/);
+    await assert.rejects(acquireFixedAssetAtomically({} as never, 'warehouse'), /مجوز مدیریت دارایی‌های ثابت/);
+    await assert.rejects(updateFixedAssetAccountMappingAtomically({} as never, 'warehouse'), /مجوز مدیریت دارایی‌های ثابت/);
+    await assert.rejects(updateFiscalSettingsAtomically({} as never, 'accountant'), /فقط با مجوز مدیر مالی/);
+    await assert.rejects(restoreHesabBackup({} as never, 'accountant'), /فقط با مجوز مدیر مالی/);
+    assert.equal(await openHesabDatabase().then((db) => db.invoices.get(invoice.id)), undefined);
+    await createInvoiceAtomically(invoice, 'accountant');
+    assert.equal((await openHesabDatabase().then((db) => db.invoices.get(invoice.id)))?.id, invoice.id);
   } finally {
     closeHesabDatabase();
     await Dexie.delete('hesab_local_first');
