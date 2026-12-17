@@ -13,7 +13,7 @@ import {
 import { openHesabDatabase, type HesabBackupRecord, type HesabDatabase, type HesabOutboxRecord, type SyncTombstoneRecord, type SyncInboxRecord, type WorkspaceMetaRecord } from './db';
 import { buildSyncBatch, validateSyncBatch, validateSyncAcknowledgement, compareVersionVectors, type SyncAcknowledgement, type SyncBatch, type SyncOperationPacket } from './syncProtocol';
 import { analyzeSyncConflict, resolveSyncConflict, validateInboundInvoiceRecord, validateInboundCheckRecord, type SyncConflictChoice } from './syncConflict';
-import { approvePurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderDraft } from './purchaseOrders';
+import { applyPurchaseOrderReceipt, approvePurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderDraft } from './purchaseOrders';
 import type {
   AuditLogEntry,
   CheckScheduleItem,
@@ -338,12 +338,9 @@ export async function receivePurchaseOrderLineAtomically(
     if (order.status !== 'ordered' && order.status !== 'partially_received') {
       throw new Error('دریافت کالا فقط برای سفارش‌گذاری‌شده امکان‌پذیر است.');
     }
-    const lineIndex = order.lines.findIndex((line) => line.sku === sku);
-    if (lineIndex < 0) throw new Error('قلم کالا در سفارش خرید پیدا نشد.');
-    const line = order.lines[lineIndex];
-    const alreadyReceived = line.receivedQuantity ?? 0;
-    const remaining = line.quantity - alreadyReceived;
-    if (quantity > remaining) throw new Error(`مقدار دریافتی از مانده سفارش بیشتر است. مانده: ${remaining}`);
+    const line = order.lines.find((item) => item.sku === sku);
+    if (!line) throw new Error('قلم کالا در سفارش خرید پیدا نشد.');
+    const nextOrder = applyPurchaseOrderReceipt(order, sku, quantity);
     const batch: FifoBatch = {
       id: `RCV-${operationId}`,
       sku: line.sku,
@@ -354,15 +351,6 @@ export async function receivePurchaseOrderLineAtomically(
       unitCost: actualUnitCost,
       zone: line.zone,
       status: 'available',
-    };
-    const nextLines = order.lines.map((item, index) => index === lineIndex
-      ? { ...item, receivedQuantity: alreadyReceived + quantity }
-      : item);
-    const fullyReceived = nextLines.every((item) => (item.receivedQuantity ?? 0) >= item.quantity);
-    const nextOrder: PurchaseOrderDraft = {
-      ...order,
-      lines: nextLines,
-      status: fullyReceived ? 'received' : 'partially_received',
     };
     const nextOrders = [...orders];
     nextOrders[orderIndex] = nextOrder;
