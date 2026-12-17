@@ -844,9 +844,10 @@ test('rejected inbound operations remain causal blockers for later updates to th
       }],
     });
     await receiveSyncBatch(first);
-    await db.workspaceMeta.update('sync.inbox:rejected-order-create', (record) => {
-      const value = record.value as { status: string };
-      value.status = 'rejected';
+    const rejectedRecord = await db.workspaceMeta.get('sync.inbox:rejected-order-create');
+    assert.ok(rejectedRecord);
+    await db.workspaceMeta.update('sync.inbox:rejected-order-create', {
+      value: { ...(rejectedRecord.value as Record<string, unknown>), status: 'rejected' },
     });
     const later = buildSyncBatch({
       workspaceId: identity.workspaceId,
