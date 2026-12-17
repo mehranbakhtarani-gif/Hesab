@@ -132,7 +132,7 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
       peerTokens = Object.freeze(Object.fromEntries(Object.entries(registry.peers).map(([id,peer])=>[id,peer.token])));
       peerPublicKeys = parsePeerPublicKeys(JSON.stringify(Object.fromEntries(Object.entries(registry.peers).map(([id,peer])=>[id,peer.publicKeySpki]))));
       removePairingChallenge(pairingChallengeDirectory,response.invitationId);
-      return reply(200,{paired:true,deviceId:accepted.deviceId,fingerprint:accepted.fingerprint,localRegistryUpdated:true,reciprocalPeerConfirmationPending:true});
+      return reply(200,{paired:true,deviceId:accepted.deviceId,fingerprint:accepted.fingerprint,issuedToken:accepted.token,localRegistryUpdated:true,reciprocalPeerConfirmationPending:true});
     } catch (error) {
       return reply(400,{error:error instanceof Error ? error.message : 'pairing_rejected'});
     }
