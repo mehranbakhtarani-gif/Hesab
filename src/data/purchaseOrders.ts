@@ -13,6 +13,10 @@ export interface PurchaseOrderLine {
 export interface PurchaseOrderDraft {
   approvedAt?: string;
   approvedBy?: 'manager';
+  supplierName?: string;
+  supplierOrderReference?: string;
+  orderedAt?: string;
+  expectedDeliveryDate?: string;
   id: string;
   createdAt: string;
   status: PurchaseOrderStatus;
@@ -70,4 +74,31 @@ export function approvePurchaseOrder(
   if (order.status !== 'draft') throw new Error('فقط پیش‌نویس سفارش قابل تأیید است.');
   if (!Number.isFinite(Date.parse(approvedAt))) throw new Error('زمان تأیید سفارش معتبر نیست.');
   return { ...order, status: 'approved', approvedAt, approvedBy: 'manager' };
+}
+
+
+/** Records a user-confirmed supplier order; it does not call or message the supplier. */
+export function markPurchaseOrderOrdered(
+  order: PurchaseOrderDraft,
+  actorRole: 'accountant' | 'manager' | 'warehouse',
+  supplierName: string,
+  supplierOrderReference: string,
+  orderedAt = new Date().toISOString(),
+  expectedDeliveryDate?: string,
+): PurchaseOrderDraft {
+  if (actorRole !== 'manager') throw new Error('ثبت سفارش نزد تأمین‌کننده فقط با مجوز مدیر مالی امکان‌پذیر است.');
+  if (order.status !== 'approved') throw new Error('فقط سفارش تأییدشده قابل ثبت به‌عنوان سفارش‌گذاری‌شده است.');
+  if (!supplierName.trim() || !supplierOrderReference.trim()) throw new Error('نام تأمین‌کننده و شماره سفارش الزامی است.');
+  if (!Number.isFinite(Date.parse(orderedAt))) throw new Error('تاریخ سفارش‌گذاری معتبر نیست.');
+  if (expectedDeliveryDate && !/^\\d{4}-\\d{2}-\\d{2}$/.test(expectedDeliveryDate)) {
+    throw new Error('تاریخ مورد انتظار تحویل باید به‌صورت YYYY-MM-DD باشد.');
+  }
+  return {
+    ...order,
+    status: 'ordered',
+    supplierName: supplierName.trim(),
+    supplierOrderReference: supplierOrderReference.trim(),
+    orderedAt,
+    ...(expectedDeliveryDate ? { expectedDeliveryDate } : {}),
+  };
 }
