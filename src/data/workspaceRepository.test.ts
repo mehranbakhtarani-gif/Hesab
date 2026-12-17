@@ -25,6 +25,7 @@ import {
   reconcileFixedAssetDocuments,
   restoreHesabBackup,
   getOrCreateSyncIdentity,
+  getLocalSyncVectorClock,
   prepareSyncBatch,
   acknowledgeSyncBatch,
   acknowledgeSyncReceipt,
@@ -570,6 +571,55 @@ test('soft deletion creates durable tombstones and restore clears them atomicall
   }
 });
 
+
+test('local vector clock counts local mutations and only applied remote inbox operations', async () => {
+  closeHesabDatabase();
+  await Dexie.delete('hesab_local_first');
+  try {
+    await initializeHesabWorkspace();
+    const identity = await getOrCreateSyncIdentity();
+    const localInvoice = {
+      id: 'VECTOR-LOCAL-001', counterparty: 'طرف حساب', docNumber: 'VECTOR-LOCAL',
+      dueDate: '۱۴۰۵/۱۰/۰۱', amount: 12000, type: 'ar' as const,
+      status: 'current' as const, statusLabel: 'جاری',
+    };
+    await createInvoiceAtomically(localInvoice, 'accountant', 'vector-local-op');
+    const beforeRemote = await getLocalSyncVectorClock();
+    assert.equal(beforeRemote[identity.deviceId], 1);
+
+    const remoteBatch = buildSyncBatch({
+      workspaceId: identity.workspaceId,
+      sourceDeviceId: 'vector-peer-01',
+      targetDeviceId: identity.deviceId,
+      vectorClock: { 'vector-peer-01': 7, 'older-peer-02': 2 },
+      outbox: [{
+        operationId: 'vector-remote-op', entityType: 'invoice',
+        entityId: 'VECTOR-REMOTE-001', operation: 'create',
+        payload: {
+          id: 'VECTOR-REMOTE-001', counterparty: 'طرف حساب دور', docNumber: 'VECTOR-REMOTE',
+          dueDate: '۱۴۰۵/۱۰/۰۱', amount: 14000, type: 'ar',
+          status: 'current', statusLabel: 'جاری',
+        },
+        status: 'pending', createdAt: '2026-12-17T00:00:00.000Z',
+        updatedAt: '2026-12-17T00:00:00.000Z', retryCount: 0,
+      }],
+    });
+    await receiveSyncBatch(remoteBatch);
+    const stagedVector = await getLocalSyncVectorClock();
+    assert.equal(stagedVector['vector-peer-01'], undefined);
+    const db = await openHesabDatabase();
+    assert.deepEqual((await db.workspaceMeta.get('sync.peerVector:vector-peer-01'))?.value, {
+      'vector-peer-01': 7, 'older-peer-02': 2,
+    });
+    await resolveSyncInboxOperation('vector-remote-op', 'accountant');
+    const appliedVector = await getLocalSyncVectorClock();
+    assert.equal(appliedVector[identity.deviceId], 1);
+    assert.equal(appliedVector['vector-peer-01'], 1);
+  } finally {
+    closeHesabDatabase();
+    await Dexie.delete('hesab_local_first');
+  }
+});
 
 test('sync outbox batches are durable, peer-scoped and require all configured acknowledgements', async () => {
   closeHesabDatabase();
