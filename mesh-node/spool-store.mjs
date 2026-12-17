@@ -98,7 +98,7 @@ export function createPersistentReplayGuard(directory, {ttlMs = 10 * 60 * 1000, 
     if (now - lastCleanup < cleanupIntervalMs) return;
     let changed = false;
     for (const name of readdirSync(directory)) {
-      if (!/^[a-f0-9]{64}\\.json$/.test(name)) continue;
+      if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
       const path = join(directory,name);
       try {
         const value = JSON.parse(readFileSync(path,'utf8'));
@@ -117,7 +117,7 @@ export function createPersistentReplayGuard(directory, {ttlMs = 10 * 60 * 1000, 
   return function accept(deviceId, nonce, _timestamp, now = Date.now()) {
     if (typeof deviceId !== 'string' || typeof nonce !== 'string') return false;
     cleanup(now);
-    const names = readdirSync(directory).filter(name => /^[a-f0-9]{64}\\.json$/.test(name));
+    const names = readdirSync(directory).filter(name => /^[a-f0-9]{64}\.json$/.test(name));
     if (names.length >= maxEntries) return false;
     const name = createHash('sha256').update(deviceId + ':' + nonce).digest('hex') + '.json';
     const path = join(directory,name);
