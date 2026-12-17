@@ -39,7 +39,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { acquireFixedAssetAtomically, addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, disposeFixedAssetAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFixedAssetAccountMappingAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, createPurchaseOrderDraftAtomically, approvePurchaseOrderAtomically, markPurchaseOrderOrderedAtomically, receivePurchaseOrderLineAtomically, readPurchaseOrders, type HesabBackupExport, type FixedAssetAccountMapping, DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING, createSupplierInvoiceAtomically, readSupplierInvoices } from './data/workspaceRepository';
+import { acquireFixedAssetAtomically, addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, disposeFixedAssetAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postAssetDepreciationPeriodAtomically, reverseLatestAssetDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateAssetDepreciationTermsAtomically, updateFixedAssetAccountMappingAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, createPurchaseOrderDraftAtomically, approvePurchaseOrderAtomically, markPurchaseOrderOrderedAtomically, receivePurchaseOrderLineAtomically, readPurchaseOrders, type HesabBackupExport, type FixedAssetAccountMapping, DEFAULT_FIXED_ASSET_ACCOUNT_MAPPING, createSupplierInvoiceAtomically, readSupplierInvoices, readSupplierInvoiceAccountMapping, DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -92,6 +92,7 @@ export default function App() {
   );
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderDraft[]>([]);
   const [supplierInvoices, setSupplierInvoices] = useState<SupplierInvoiceRecord[]>([]);
+  const [supplierInvoiceAccountMapping, setSupplierInvoiceAccountMapping] = useState<SupplierInvoiceAccountMapping>(DEFAULT_SUPPLIER_INVOICE_ACCOUNT_MAPPING);
   const [notifications, setNotifications] = useState<NotificationItem[]>(
     () => INITIAL_NOTIFICATIONS
   );
@@ -156,6 +157,9 @@ export default function App() {
         });
         void readSupplierInvoices().then(setSupplierInvoices).catch((error: unknown) => {
           setWorkspaceError(error instanceof Error ? error.message : 'خواندن فاکتورهای تأمین‌کننده ناموفق بود.');
+        });
+        void readSupplierInvoiceAccountMapping().then(setSupplierInvoiceAccountMapping).catch((error: unknown) => {
+          setWorkspaceError(error instanceof Error ? error.message : 'خواندن کدینگ فاکتور تأمین‌کننده ناموفق بود.');
         });
         setNotifications(workspace.notifications);
         setSettings(workspace.settings);
@@ -502,6 +506,7 @@ export default function App() {
   const handleCreateSupplierInvoice = useCallback((input: SupplierInvoiceInput, mapping: SupplierInvoiceAccountMapping) => {
     void createSupplierInvoiceAtomically(input, mapping, currentRole)
       .then(({ supplierInvoice, payable, journal }) => {
+        setSupplierInvoiceAccountMapping(mapping);
         setSupplierInvoices((previous) => [supplierInvoice, ...previous.filter((item) => item.id !== supplierInvoice.id)]);
         setInvoices((previous) => [payable, ...previous.filter((item) => item.id !== payable.id)]);
         setJournals((previous) => [journal, ...previous.filter((item) => item.id !== journal.id)]);
@@ -872,6 +877,7 @@ export default function App() {
               onReceivePurchaseOrderLine={handleReceivePurchaseOrderLine}
               onCreateSupplierInvoice={handleCreateSupplierInvoice}
               supplierInvoices={supplierInvoices}
+              supplierInvoiceAccountMapping={supplierInvoiceAccountMapping}
               canCreateSupplierInvoice={activeRoleMeta.canManageInvoices}
               triggerLoad={triggerLoad}
               highlightedId={highlightedId}
