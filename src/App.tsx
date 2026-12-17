@@ -34,7 +34,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { addInventoryBatchAtomically, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, finalizeJournalAtomically, initializeHesabWorkspace, readAuditEvents, resetHesabWorkspace, settleInvoiceAtomically, settleInvoicesAtomically } from './data/workspaceRepository';
+import { addInventoryBatchAtomically, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, finalizeJournalAtomically, initializeHesabWorkspace, postDepreciationAtomically, readAuditEvents, resetHesabWorkspace, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -362,19 +362,16 @@ export default function App() {
 
   const handleToggleCheck = useCallback(
     (id: string) => {
-      const target = checks.find((c) => c.id === id);
-      setChecks((prev) =>
-        prev.map((c) => (c.id === id ? { ...c, settled: !c.settled } : c))
-      );
-      if (target) {
-        appendAuditLog(
-          target.settled ? `بازگشت وضعیت چک (${target.title})` : `پاس شدن چک (${target.title})`,
-          target.ref.split(' ')[0] || id,
-          'invoice'
-        );
-      }
+      void toggleCheckAtomically(id, currentRole)
+        .then((updated) => {
+          setChecks((prev) => prev.map((check) => check.id === id ? updated : check));
+          void readAuditEvents().then(setAuditLogs);
+        })
+        .catch((error: unknown) => {
+          setWorkspaceError(error instanceof Error ? error.message : 'به‌روزرسانی چک در حافظه پایدار ناموفق بود.');
+        });
     },
-    [appendAuditLog, checks]
+    [currentRole]
   );
 
   const handleDispatchFifo = useCallback(
@@ -411,7 +408,6 @@ export default function App() {
 
   const handlePostDepreciation = useCallback(() => {
     if (depreciationPosted) return;
-    setDepreciationPosted(true);
     const depEntry: JournalEntry = {
       id: 'JV-1404-0930',
       date: '۱۴۰۴/۰۹/۳۰',
@@ -425,9 +421,16 @@ export default function App() {
         { accountCode: '۱۵۹۰۰', accountTitle: 'استهلاک انباشته', amount: '-18.9M', side: 'BS', costCenter: 'fleet' },
       ],
     };
-    setJournals((prev) => [depEntry, ...prev]);
-    appendAuditLog('صدور سند استهلاک ماهیانه دارایی‌های ثابت', depEntry.id, 'asset');
-  }, [appendAuditLog, depreciationPosted]);
+    void postDepreciationAtomically(depEntry, currentRole)
+      .then((committed) => {
+        setDepreciationPosted(true);
+        setJournals((prev) => [committed, ...prev.filter((entry) => entry.id !== committed.id)]);
+        void readAuditEvents().then(setAuditLogs);
+      })
+      .catch((error: unknown) => {
+        setWorkspaceError(error instanceof Error ? error.message : 'ثبت استهلاک در حافظه پایدار ناموفق بود.');
+      });
+  }, [currentRole, depreciationPosted]);
 
   const handleCloseFiscalYear = useCallback(() => {
     if (settings.fiscalClosed || !activeRoleMeta.canCloseFiscalYear) return;
