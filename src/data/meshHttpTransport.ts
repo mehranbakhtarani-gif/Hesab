@@ -2,7 +2,7 @@ import type { EncryptedSyncEnvelope, EncryptedSyncAcknowledgement } from './sync
 import type { MeshRequestSigner } from './meshDeviceIdentity';
 
 export type MeshEnvelope = EncryptedSyncEnvelope | EncryptedSyncAcknowledgement;
-export type MeshQueuedMessage = { id: string; to: string; ciphertext: string };
+export type MeshRelayEnvelope = { format: 'hesab-mesh-relay-v1'; originDeviceId: string; targetDeviceId: string; viaDeviceId: string; hopCount: 1; maxHops: 2; payload: MeshEnvelope };\nexport type MeshTransportEnvelope = MeshEnvelope | MeshRelayEnvelope;\nexport type MeshQueuedMessage = { id: string; to: string; ciphertext: string; senderDeviceId: string };
 const ID = /^[a-zA-Z0-9_-]{1,80}$/;
 
 export class MeshHttpTransport {
@@ -27,7 +27,7 @@ export class MeshHttpTransport {
     if (!response.ok) throw new Error('Mesh HTTP ' + response.status);
     return response.json();
   }
-  async enqueue(to: string, id: string, envelope: MeshEnvelope): Promise<void> {
+  async enqueue(to: string, id: string, envelope: MeshTransportEnvelope): Promise<void> {
     if (!ID.test(to) || !ID.test(id)) throw new Error('Invalid mesh ID');
     if (envelope.format !== 'hesab-sync-encrypted' && envelope.format !== 'hesab-sync-ack-encrypted')
       throw new Error('Only encrypted sync envelopes are accepted');
