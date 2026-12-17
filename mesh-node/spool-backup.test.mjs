@@ -20,6 +20,7 @@ test('spool backup restores queued messages and persistent replay history idempo
     const backupPath = join(backupDir,'spool.backup.json');
     const created = createSpoolBackup(root,backupPath);
     assert.equal(created.fileCount,2);
+    assert.throws(() => createSpoolBackup(root,backupPath),/EEXIST/);
     assert.equal(restoreSpoolBackup(backupPath,restored).restored,2);
     assert.deepEqual(readSpoolMessages(join(restored,'device-A')),readSpoolMessages(join(root,'device-A')));
     const afterRestart = createPersistentReplayGuard(join(restored,'.replay'),{cleanupIntervalMs:0});
