@@ -94,8 +94,8 @@ export function positiveInteger(value, fallback, maximum) {
 export function createPersistentReplayGuard(directory, {ttlMs = 10 * 60 * 1000, maxEntries = 100_000, cleanupIntervalMs = 60_000} = {}) {
   mkdirSync(directory,{recursive:true,mode:0o700});
   let lastCleanup = 0;
-  function cleanup(now) {
-    if (now - lastCleanup < cleanupIntervalMs) return;
+  function cleanup(now, force = false) {
+    if (!force && now - lastCleanup < cleanupIntervalMs) return;
     let changed = false;
     for (const name of readdirSync(directory)) {
       if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
@@ -117,8 +117,12 @@ export function createPersistentReplayGuard(directory, {ttlMs = 10 * 60 * 1000, 
   return function accept(deviceId, nonce, _timestamp, now = Date.now()) {
     if (typeof deviceId !== 'string' || typeof nonce !== 'string') return false;
     cleanup(now);
-    const names = readdirSync(directory).filter(name => /^[a-f0-9]{64}\.json$/.test(name));
-    if (names.length >= maxEntries) return false;
+    let names = readdirSync(directory).filter(name => /^[a-f0-9]{64}\.json$/.test(name));
+    if (names.length >= maxEntries) {
+      cleanup(now,true);
+      names = readdirSync(directory).filter(name => /^[a-f0-9]{64}\.json$/.test(name));
+      if (names.length >= maxEntries) throw new Error('Persistent replay store capacity reached');
+    }
     const name = createHash('sha256').update(deviceId + ':' + nonce).digest('hex') + '.json';
     const path = join(directory,name);
     let fd;
