@@ -208,11 +208,11 @@ test('service worker precaches every generated lazy JavaScript chunk and CSS fil
   for (const asset of buildAssets) {
     const cached = await harness.caches.match('https://hesab.test/' + asset);
     assert.ok(cached, 'expected precached asset ' + asset);
-    assert.equal(await cached.text(), 'cached:' + asset);
+    assert.equal(await cached.text(), 'cached:/' + asset);
   }
   assert.deepEqual(
-    requested.filter((url) => buildAssets.includes(url)),
-    buildAssets,
+    requested.filter((url) => buildAssets.some((asset) => url === '/' + asset)),
+    buildAssets.map((asset) => '/' + asset),
   );
 });
 
