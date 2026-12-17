@@ -6,9 +6,9 @@ const endpoint = (port: number) => ({baseUrl:'https://node.example:' + port, tok
 function response(value: unknown) { return new Response(JSON.stringify(value), {status:200, headers:{'Content-Type':'application/json'}}); }
 
 test('routes outbound messages to the recipient node and keeps inbox local', async () => {
-  const requests: string[] = [];
+  const requests: Array<{url:string;init?:RequestInit}> = [];
   const fetcher = (async (input: RequestInfo | URL) => {
-    const url = String(input); requests.push(url);
+    const url = String(input); requests.push({url,init});
     if (url.includes('/inbox?')) return response({messages:[{id:'m1',to:'device-A',ciphertext:'opaque'}]});
     return response({ok:true});
   }) as typeof fetch;
@@ -17,9 +17,11 @@ test('routes outbound messages to the recipient node and keeps inbox local', asy
   const messages = await transport.inbox('device-A');
   await transport.removeAfterApply('device-A','m1');
   assert.equal(messages.length,1);
-  assert.match(requests[0],/^https:\/\/node\.example:8444\/enqueue$/);
-  assert.match(requests[1],/^https:\/\/node\.example:8443\/inbox/);
-  assert.match(requests[2],/^https:\/\/node\.example:8443\/ack$/);
+  assert.match(requests[0].url,/^https:\/\/node\.example:8444\/enqueue$/);
+  assert.equal(new Headers(requests[0].init?.headers).get('X-Mesh-Device'),'device-A');
+  assert.match(requests[1].url,/^https:\/\/node\.example:8443\/inbox/);
+  assert.equal(new Headers(requests[1].init?.headers).has('X-Mesh-Device'),false);
+  assert.match(requests[2].url,/^https:\/\/node\.example:8443\/ack$/);
 });
 
 test('does not silently fall back to another peer when a direct route is absent', async () => {
