@@ -27,3 +27,23 @@ test('receivables aging returns zero ratios for an empty open receivables ledger
   assert.equal(result.overduePct, 0);
   assert.deepEqual(result.buckets.map((bucket) => bucket.pct), [0, 0, 0, 0]);
 });
+
+
+test('cost center profitability is derived from posted journal lines, not static baselines', async () => {
+  const { computeCostCenterSummary } = await import('./accountingData');
+  const journal = {
+    id: 'CC-1', date: '۱۴۰۵/۰۱/۰۱', description: 'فروش مرکز هزینه', debit: 1000, credit: 1000,
+    status: 'posted' as const, costCenter: 'central_warehouse' as const,
+    lines: [
+      { accountCode: '۶۰۱۰۱', accountTitle: 'درآمد', amount: '-1,000', side: 'BS' as const },
+      { accountCode: '۷۰۱۰۱', accountTitle: 'هزینه', amount: '+400', side: 'BD' as const },
+    ],
+  };
+  const rows = computeCostCenterSummary([journal]);
+  const warehouse = rows.find((row) => row.id === 'central_warehouse');
+  assert.equal(warehouse?.revenue, 1000);
+  assert.equal(warehouse?.expense, 400);
+  assert.equal(warehouse?.marginPct, 60);
+  assert.equal(warehouse?.journalCount, 1);
+  assert.equal(rows.find((row) => row.id === 'fleet')?.revenue, 0);
+});
