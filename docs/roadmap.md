@@ -22,7 +22,8 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 - [x] Pass CI for TypeScript, repository tests, production build and PWA artifact validation on the preceding integration commits.
 - [x] Enforce each prototype node's `MESH_DEVICE_ID` on inbox, enqueue and ACK routes; add isolation tests and include them in CI.
 - [x] Add per-peer bearer allowlists for enqueue, sender-device headers, token rotation/revocation through node configuration, and tests; validate with green CI.
-- [x] Add per-device Ed25519 key generation, non-extractable IndexedDB private-key storage, signed enqueue requests and an in-process nonce replay guard; validate signature binding and PWA build in CI.\n- [x] Add PWA-mediated one-intermediary forwarding for three-node paths, preserve the original encrypted envelope, verify authenticated origin/relay/final target, and route final ACKs back through the same intermediary; add tests and pass CI.
+- [x] Add per-device Ed25519 key generation, non-extractable IndexedDB private-key storage, signed enqueue requests and an in-process nonce replay guard; validate signature binding and PWA build in CI.
+- [x] Add PWA-mediated one-intermediary forwarding for three-node paths, preserve the original encrypted envelope, verify authenticated origin/relay/final target, and route final ACKs back through the same intermediary; add tests and pass CI.
 
 ## Remaining
 
@@ -38,6 +39,6 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 - Each peer endpoint must be reachable over trusted HTTPS for direct transport.
 - Carrier CGNAT, firewalls, DNS and certificate trust can prevent inbound reachability; three independent nodes do not by themselves guarantee a network path.
-- Current direct transport does not relay through a third peer. If a route is unavailable, the sender must retain operations locally for retry.
+- A PWA-mediated one-hop route through one configured intermediary is implemented for three devices. It requires the origin-to-intermediary and intermediary-to-target links to be reachable; it is not an autonomous background relay.
 - The current Node service is a prototype. Do not expose it publicly or use it for real financial data until the remaining security and durability work is complete.
 - A green CI validates the tested code paths, not real-world carrier connectivity, mobile background behavior or production security.
