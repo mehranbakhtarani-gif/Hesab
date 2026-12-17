@@ -1785,6 +1785,33 @@ test('supplier payment sync waits for posted journals, deduplicates, and applies
     assert.equal(await db.workspaceMeta.get('purchasing.supplierInvoicePayments').then((item) =>
       (item?.value as SupplierInvoicePayment[]).length), 1);
 
+    const duplicatePayment: SupplierInvoicePayment = {
+      id: 'PAY-SYNC-DUP', supplierInvoiceId: supplierInvoice.id, amount: 1000,
+      paymentDate: '2026-12-17', bankReference: payment.bankReference,
+      createdAt: '2026-12-17T10:05:00.000Z',
+    };
+    await db.journals.add({
+      id: 'AP-PAY-PAY-SYNC-DUP', date: '2026-12-17', description: 'Duplicate payment reference',
+      debit: 1000, credit: 1000, status: 'posted', lines: [],
+    });
+    const duplicateBatch = buildSyncBatch({
+      workspaceId: identity.workspaceId, sourceDeviceId: 'remote-payment-device-duplicate',
+      targetDeviceId: identity.deviceId, operationOrder: ['remote-payment-duplicate'],
+      outbox: [{
+        operationId: 'remote-payment-duplicate', entityType: 'supplier_payment',
+        entityId: duplicatePayment.id, operation: 'create',
+        payload: { payment: duplicatePayment, supplierInvoice },
+        status: 'pending', createdAt: '2026-12-17T10:05:00.000Z',
+        updatedAt: '2026-12-17T10:05:00.000Z', retryCount: 0,
+      }],
+    });
+    await receiveSyncBatch(duplicateBatch);
+    await assert.rejects(
+      resolveSyncInboxOperation('remote-payment-duplicate', 'accountant'),
+      /شماره مرجع بانکی پرداخت دریافتی با پرداخت دیگری تکراری است/,
+    );
+    assert.equal((await readSupplierInvoicePayments()).length, 1);
+
     const reversedPayment: SupplierInvoicePayment = {
       ...payment, reversalJournalId: 'AP-PAY-REV-PAY-SYNC-REMOTE',
       reversedAt: '2026-12-17T12:00:00.000Z',
