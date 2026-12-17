@@ -71,8 +71,8 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   const metrics = useMemo(() => computeOverviewMetrics(journals, invoices, batches), [journals, invoices, batches]);
   const topAccountBalances = useMemo(() => computeTopAccountBalances(journals, 5), [journals]);
   const operationalOverview = useMemo(
-    () => computeOperationalOverview(batches, purchaseOrders, supplierInvoices, supplierInvoicePayments),
-    [batches, purchaseOrders, supplierInvoices, supplierInvoicePayments],
+    () => computeOperationalOverview(batches, purchaseOrders, supplierInvoices, supplierInvoicePayments, journals),
+    [batches, purchaseOrders, supplierInvoices, supplierInvoicePayments, journals],
   );
   const roleInsights = useMemo(
     () => computeRoleOverviewInsights(currentRole, journals, invoices, batches, fiscalClosed),
