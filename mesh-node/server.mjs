@@ -6,11 +6,12 @@ import { isScopedToDevice, isValidDeviceId } from './device-scope.mjs';
 import { isAuthorizedHealthProbe, isAuthorizedPeer, parsePeerTokens } from './peer-auth.mjs';
 import { parsePeerPublicKeys, verifyPeerSignature } from './peer-signatures.mjs';
 import { atomicStoreMessage, cleanupOrphanTempFiles, createPersistentReplayGuard, createPersistentRateLimiter, getSpoolUsage, positiveInteger, readSpoolMessages, removeSpoolMessage } from './spool-store.mjs';
+import { readPeerRegistry } from './peer-registry.mjs';
 
 const {
   MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DEVICE_ID,
   MESH_PEER_TOKENS = '{}', MESH_PEER_PUBLIC_KEYS = '{}',
-  MESH_DIR = './mesh-spool', PORT = '8443',
+  MESH_DIR = './mesh-spool', MESH_PEER_REGISTRY_FILE, PORT = '8443',
   MESH_MAX_MESSAGES_PER_DEVICE = '1000',
   MESH_MAX_BYTES_PER_DEVICE = '20971520',
   MESH_MAX_ENQUEUES_PER_MINUTE = '120',
@@ -18,8 +19,13 @@ const {
 if (!MESH_TLS_KEY || !MESH_TLS_CERT || !MESH_TOKEN || MESH_TOKEN.length < 32 || !MESH_ORIGIN || !isValidDeviceId(MESH_DEVICE_ID)) {
   throw new Error('Set TLS key/cert, MESH_ORIGIN, a valid MESH_DEVICE_ID and a random MESH_TOKEN of at least 32 characters');
 }
-const peerTokens = parsePeerTokens(MESH_PEER_TOKENS);
-const peerPublicKeys = parsePeerPublicKeys(MESH_PEER_PUBLIC_KEYS);
+const persistedRegistry = MESH_PEER_REGISTRY_FILE ? readPeerRegistry(MESH_PEER_REGISTRY_FILE) : null;
+const peerTokens = persistedRegistry
+  ? Object.freeze(Object.fromEntries(Object.entries(persistedRegistry.peers).map(([id,peer]) => [id,peer.token])))
+  : parsePeerTokens(MESH_PEER_TOKENS);
+const peerPublicKeys = persistedRegistry
+  ? parsePeerPublicKeys(JSON.stringify(Object.fromEntries(Object.entries(persistedRegistry.peers).map(([id,peer]) => [id,peer.publicKeySpki]))))
+  : parsePeerPublicKeys(MESH_PEER_PUBLIC_KEYS);
 if (Object.keys(peerPublicKeys).length === 0) throw new Error('MESH_PEER_PUBLIC_KEYS must contain at least one trusted sender Ed25519 public key');
 if (Object.keys(peerPublicKeys).some(deviceId => !peerTokens[deviceId]) || Object.keys(peerTokens).some(deviceId => !peerPublicKeys[deviceId])) {
   throw new Error('MESH_PEER_TOKENS and MESH_PEER_PUBLIC_KEYS must contain the same sender device IDs');
