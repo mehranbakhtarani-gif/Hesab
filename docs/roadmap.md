@@ -5,7 +5,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 ## Progress snapshot
 
-23 of 30 tracked milestones are complete (77%). This is engineering milestone progress, not a production-readiness score.
+24 of 30 tracked milestones are complete (80%). This is engineering milestone progress, not a production-readiness score.
 
 ## Completed
 
@@ -33,9 +33,9 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 - [x] Replace the static cheque date list with an interactive Jalali cashflow calendar, monthly receivable/payable/net totals, per-day cheque details and settlement actions; validate date boundaries and aggregation with tests.
 - [x] Replace seeded AR/AP dashboard balances and static aging percentages with totals and maturity-bucket distributions calculated from open invoice records; add balance aggregation tests.
 
-## Remaining
+- [x] Generate and validate short-lived (15-minute) Ed25519 peer pairing invitations with cryptographically random bearer credentials; expose invitation generation in SyncWorkspace. Automatic peer installation and coordinated revocation remain open.\n\n## Remaining
 
-- [ ] Add a signed device-pairing ceremony and coordinated revocation across peers; local key rotation exists, but every server's public-key allowlist must still be updated manually.
+- [ ] Complete reciprocal signed pairing, secure invitation acceptance and coordinated token/public-key revocation across peers; invitation generation exists, but operators still install peer credentials manually.
 - [ ] Add relay queue recovery and automated retry/backoff across process restarts; current one-hop forwarding is PWA-mediated and requires the PWA on the intermediary to be active.
 - [ ] Add spool retention/compaction and automated crash-recovery acceptance tests; per-sender rate limiting is now persisted across process restarts.
 - [ ] Add background-capable native companion/service integration; a PWA timer cannot guarantee work while the OS suspends the app.
