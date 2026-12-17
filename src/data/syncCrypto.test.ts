@@ -63,6 +63,12 @@ test('encrypted sync batch rejects weak pairing phrases', async () => {
     outbox: [],
   });
   await assert.rejects(encryptSyncBatch(batch, 'weak'), /حداقل ۱۲ نویسه/);
+  const oversized = { ...batch, operations: [{
+    operationId: 'oversized-op', originDeviceId: 'crypto-phone', entityType: 'invoice' as const,
+    entityId: 'oversized-invoice', operation: 'create' as const,
+    payload: { blob: 'x'.repeat(2 * 1024 * 1024) }, createdAt: new Date().toISOString(),
+  }] };
+  await assert.rejects(encryptSyncBatch(oversized, 'shared-secret-phrase-2026'), /حجم بسته همگام‌سازی/);
 });
 
 test('sync acknowledgement envelopes are encrypted and identity-bound', async () => {
