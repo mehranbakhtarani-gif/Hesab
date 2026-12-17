@@ -10,6 +10,8 @@ interface InventoryWorkspaceProps {
   onAddBatch: (batch: Omit<FifoBatch, 'id'>) => void;
   purchaseOrders: PurchaseOrderDraft[];
   onCreatePurchaseOrder: (draft: PurchaseOrderDraft) => void;
+  canApprovePurchaseOrders: boolean;
+  onApprovePurchaseOrder: (purchaseOrderId: string) => void;
   triggerLoad: (cb?: () => void) => void;
   highlightedId?: string;
   initialCategory?: 'all' | 'raw' | 'finished' | 'customs';
@@ -21,6 +23,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   onAddBatch,
   purchaseOrders,
   onCreatePurchaseOrder,
+  canApprovePurchaseOrders,
+  onApprovePurchaseOrder,
   triggerLoad,
   highlightedId,
   initialCategory = 'all',
@@ -343,9 +347,23 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             <div className="rounded-md border border-outline-variant p-gutter-sm flex flex-col gap-gutter-xs">
               <h3 className="font-label text-label-md text-on-surface">پیش‌نویس‌های سفارش خرید</h3>
               {purchaseOrders.map((order) => (
-                <div key={order.id} className="flex flex-wrap items-center justify-between gap-gutter-sm text-body-sm">
-                  <span className="font-label text-on-surface">{order.id} · {toPersianDigits(order.lines.length)} قلم</span>
-                  <span className="text-on-surface-variant">{formatRial(Math.round(order.estimatedTotal))} ریال · پیش‌نویس</span>
+                <div key={order.id} className="flex flex-wrap items-center justify-between gap-gutter-sm text-body-sm border-b border-outline-variant last:border-0 py-gutter-xs">
+                  <div className="flex flex-col gap-1">
+                    <span className="font-label text-on-surface">{order.id} · {toPersianDigits(order.lines.length)} قلم</span>
+                    <span className="text-on-surface-variant">{formatRial(Math.round(order.estimatedTotal))} ریال · {order.status === 'approved' ? 'تأییدشده' : order.status === 'draft' ? 'پیش‌نویس' : order.status}</span>
+                    {order.approvedAt && <span className="text-on-surface-variant text-xs">تأیید مدیر: {new Date(order.approvedAt).toLocaleString('fa-IR')}</span>}
+                  </div>
+                  {order.status === 'draft' && (
+                    <button
+                      type="button"
+                      disabled={!canApprovePurchaseOrders}
+                      title={canApprovePurchaseOrders ? 'تأیید مدیریتی سفارش' : 'فقط مدیر مالی می‌تواند سفارش را تأیید کند'}
+                      onClick={() => onApprovePurchaseOrder(order.id)}
+                      className="px-gutter-sm py-1 rounded-md border border-outline text-on-surface font-label text-label-sm disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      تأیید مدیر
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
