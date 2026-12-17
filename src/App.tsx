@@ -34,7 +34,7 @@ import {
   formatMillionsLtr,
   toPersianDigits,
 } from './data/accountingData';
-import { addInventoryBatchAtomically, closeFiscalYearAtomically, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postDepreciationAtomically, readAuditEvents, resetHesabWorkspace, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically } from './data/workspaceRepository';
+import { addInventoryBatchAtomically, closeFiscalYearAtomically, createHesabBackup, createInvoiceAtomically, createJournalAtomically, dispatchFifoAtomically, finalizeJournalAtomically, initializeHesabWorkspace, markAllNotificationsReadAtomically, markNotificationReadAtomically, postDepreciationAtomically, readAuditEvents, resetHesabWorkspace, restoreHesabBackup, settleInvoiceAtomically, settleInvoicesAtomically, toggleCheckAtomically, updateFiscalSettingsAtomically, updateWorkspacePreferencesAtomically, type HesabBackupExport } from './data/workspaceRepository';
 import {
   AccountInspectPayload,
   AuditCategory,
@@ -61,6 +61,7 @@ function formatAuditTimestamp(): string {
 export default function App() {
   const [isWorkspaceReady, setIsWorkspaceReady] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [workspaceMessage, setWorkspaceMessage] = useState<string | null>(null);
 
   const [activeModule, setActiveModule] = useState<ModuleId>('overview');
   const [isDark, setIsDark] = useState<boolean>(false);
@@ -454,6 +455,46 @@ export default function App() {
     });
   }, [activeRoleMeta.canCloseFiscalYear, currentRole, settings, triggerLoad]);
 
+  const handleCreateBackup = useCallback(() => {
+    void createHesabBackup('manual')
+      .then((backup) => {
+        const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `hesab-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+        link.click();
+        URL.revokeObjectURL(url);
+        setWorkspaceError(null);
+        setWorkspaceMessage('فایل پشتیبان با کنترل یکپارچگی SHA-256 ساخته شد.');
+      })
+      .catch((error: unknown) => {
+        setWorkspaceError(error instanceof Error ? error.message : 'ساخت فایل پشتیبان ناموفق بود.');
+      });
+  }, []);
+
+  const handleRestoreBackup = useCallback(async (file: File) => {
+    try {
+      const parsed = JSON.parse(await file.text()) as HesabBackupExport;
+      const workspace = await restoreHesabBackup(parsed, currentRole);
+      setJournals(workspace.journals);
+      setInvoices(workspace.invoices);
+      setChecks(workspace.checks);
+      setAssets(workspace.assets);
+      setBatches(workspace.batches);
+      setNotifications(workspace.notifications);
+      setSettings(workspace.settings);
+      setDepreciationPosted(workspace.depreciationPosted);
+      setAuditLogs(workspace.auditLogs);
+      setIsDark(workspace.isDark);
+      setCurrentRole(workspace.currentRole);
+      setWorkspaceError(null);
+      setWorkspaceMessage('بازیابی انجام شد؛ پیش از جایگزینی، یک نسخه پشتیبان از فضای قبلی نگهداری شد.');
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : 'بازیابی فایل پشتیبان ناموفق بود.');
+    }
+  }, [currentRole]);
+
   const handleResetDemoData = useCallback(() => {
     triggerLoad(() => {
       void resetHesabWorkspace()
@@ -544,6 +585,12 @@ export default function App() {
           <div role="alert" className="relative z-30 mx-gutter-md mt-3 rounded-lg border border-error/30 bg-error-container px-4 py-3 text-sm text-on-error-container" dir="rtl">
             {workspaceError}
             <button className="ms-3 underline" onClick={() => setWorkspaceError(null)}>بستن</button>
+          </div>
+        )}
+        {workspaceMessage && (
+          <div role="status" className="relative z-30 mx-gutter-md mt-3 rounded-lg border border-outline-variant bg-surface-container-low px-4 py-3 text-sm text-on-surface" dir="rtl">
+            {workspaceMessage}
+            <button className="ms-3 underline" onClick={() => setWorkspaceMessage(null)}>بستن</button>
           </div>
         )}
 
@@ -717,6 +764,8 @@ export default function App() {
             });
         }}
         onResetDemoData={handleResetDemoData}
+        onCreateBackup={handleCreateBackup}
+        onRestoreBackup={handleRestoreBackup}
         activeRoleLabel={activeRoleMeta.label}
       />
 
