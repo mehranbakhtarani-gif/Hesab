@@ -18,6 +18,7 @@ import { NewJournalModal } from './components/NewJournalModal';
 import { OverviewWorkspace } from './components/OverviewWorkspace';
 import { PrintDocumentModal } from './components/PrintDocumentModal';
 import { ReportsWorkspace } from './components/ReportsWorkspace';
+import { SyncWorkspace } from './components/SyncWorkspace';
 import {
   INITIAL_ACCOUNTS,
   INITIAL_ASSETS,
@@ -777,6 +778,10 @@ export default function App() {
               highlightedId={highlightedId}
               initialAssetFilter={assetFilter}
             />
+          )}
+
+          {activeModule === 'sync' && (
+            <SyncWorkspace currentRole={currentRole} />
           )}
 
           {activeModule === 'reports' && (
