@@ -340,7 +340,7 @@ export async function receivePurchaseOrderLineAtomically(
     }
     const line = order.lines.find((item) => item.sku === sku);
     if (!line) throw new Error('قلم کالا در سفارش خرید پیدا نشد.');
-    const nextOrder = applyPurchaseOrderReceipt(order, sku, quantity);
+    const nextOrder = applyPurchaseOrderReceipt(order, sku, quantity, actualUnitCost);
     const batch: FifoBatch = {
       id: `RCV-${operationId}`,
       sku: line.sku,
