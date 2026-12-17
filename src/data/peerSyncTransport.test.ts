@@ -257,3 +257,69 @@ test('two independent PeerJS transports exchange encrypted batch and durable rec
   transportA.destroy();
   transportB.destroy();
 });
+
+test('PeerJS transport requires a fresh handshake after disconnect and can resend the durable batch after reconnect', async () => {
+  const first = new FakeConnection('laptop-transport');
+  const second = new FakeConnection('laptop-transport');
+  const connections = [first, second];
+  const peer = new class extends EventEmitter {
+    destroyed = false;
+    open = true;
+    connect(_peerId: string) {
+      const connection = connections.shift();
+      if (!connection) throw new Error('no simulated connection remains');
+      return connection;
+    }
+    destroy() { this.destroyed = true; }
+  }();
+  const statuses: string[] = [];
+  const errors: string[] = [];
+  const transport = new HesabPeerSyncTransport(identity, 'shared-pairing-secret-2026', {
+    onStatus: status => statuses.push(status),
+    onBatch: async () => undefined,
+    onReceipt: async () => undefined,
+    getVectorClock: async () => ({ 'phone-transport': 3 }),
+    onError: message => errors.push(message),
+  }, {}, (() => peer as unknown as Peer) as (id: string, options: PeerOptions) => Peer);
+
+  const helloFromLaptop = () => ({
+    type: 'hesab:hello',
+    hello: createSyncHello({
+      workspaceId: 'workspace-transport',
+      deviceId: 'laptop-transport',
+      vectorClock: { 'laptop-transport': 5 },
+    }),
+  });
+
+  transport.start();
+  peer.emit('open');
+  transport.connect('laptop-transport');
+  first.openConnection();
+  await flushAsyncHandlers();
+  first.receive(helloFromLaptop());
+  await flushAsyncHandlers();
+  assert.ok(statuses.includes('online'));
+
+  transport.disconnect('laptop-transport');
+  assert.deepEqual(transport.getConnectedPeerIds(), []);
+
+  transport.connect('laptop-transport');
+  second.openConnection();
+  await flushAsyncHandlers();
+  await assert.rejects(
+    transport.sendBatch('laptop-transport', makeBatch()),
+    /مذاکره پروتکل را تکمیل نکرده است/,
+  );
+
+  second.receive(helloFromLaptop());
+  await flushAsyncHandlers();
+  const events: string[] = [];
+  await transport.sendBatch('laptop-transport', makeBatch(), async () => {
+    events.push('durable-handoff-reconfirmed');
+  });
+  assert.deepEqual(events, ['durable-handoff-reconfirmed']);
+  assert.equal((second.sent.at(-1) as { type: string }).type, 'hesab:batch');
+  assert.deepEqual(errors, []);
+  transport.destroy();
+});
+
