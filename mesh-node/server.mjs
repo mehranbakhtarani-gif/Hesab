@@ -3,7 +3,7 @@ import { readFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { isScopedToDevice, isValidDeviceId } from './device-scope.mjs';
-import { isAuthorizedHealthProbe, isAuthorizedPeer, parsePeerTokens } from './peer-auth.mjs';
+import { isAuthorizedPeer, parsePeerTokens } from './peer-auth.mjs';
 import { parsePeerPublicKeys, verifyPeerSignature } from './peer-signatures.mjs';
 import { atomicStoreMessage, cleanupOrphanTempFiles, compactSpoolMessages, createPersistentReplayGuard, createPersistentRateLimiter, getSpoolUsage, positiveInteger, readSpoolMessages, removeSpoolMessage } from './spool-store.mjs';
 import { readPeerRegistry, revokePeerCredentials } from './peer-registry.mjs';
@@ -154,9 +154,20 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
     if (!allowEnqueue(deviceId)) return reply(429,{error:'rate_limited'});
   } else {
     const healthProbe = req.method === 'GET' && url.pathname === '/health';
-    const authorized = healthProbe
-      ? isAuthorizedHealthProbe(authorization,MESH_TOKEN,peerTokens)
-      : timingSafeEqual(digest(authorization),expected);
+    let authorized = timingSafeEqual(digest(authorization),expected);
+    if (healthProbe && !authorized) {
+      const deviceId = req.headers['x-mesh-device'];
+      const timestamp = req.headers['x-mesh-timestamp'];
+      const nonce = req.headers['x-mesh-nonce'];
+      const signature = req.headers['x-mesh-signature'];
+      const signed = verifyPeerSignature({deviceId,method:'GET',path:url.pathname,timestamp,nonce,body:'',signature},peerPublicKeys);
+      const tokenValid = isAuthorizedPeer(deviceId,authorization,peerTokens);
+      if (signed && tokenValid) {
+        try { authorized = acceptNonce(deviceId,nonce,timestamp); }
+        catch { return reply(503,{error:'replay_store_unavailable'}); }
+        if (!authorized) return reply(409,{error:'replay'});
+      }
+    }
     if (!authorized) return reply(401,{error:'unauthorized'});
   }
   try {
