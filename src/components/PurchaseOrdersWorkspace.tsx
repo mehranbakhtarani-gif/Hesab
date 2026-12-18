@@ -33,9 +33,7 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
   const vendors = useMemo(() => parties.filter((party) => party.partyType === 'vendor' || party.partyType === 'both'), [parties]);
   const [orderNumber, setOrderNumber] = useState('');
   const [supplierPartyId, setSupplierPartyId] = useState(vendors[0]?.id ?? '');
-  const [itemId, setItemId] = useState(inventory[0]?.id ?? '');
-  const [quantity, setQuantity] = useState('1');
-  const [unitCost, setUnitCost] = useState('0');
+  const [orderLines, setOrderLines] = useState<Array<{ inventoryItemId: string; quantity: string; estimatedUnitCost: string }>>([{ inventoryItemId: inventory[0]?.id ?? '', quantity: '1', estimatedUnitCost: '0' }]);
   const [notes, setNotes] = useState('');
   const [expectedDate, setExpectedDate] = useState('');
   const [selectedOrderId, setSelectedOrderId] = useState('');
@@ -53,21 +51,31 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
 
   const createOrder = () => {
     const supplier = vendors.find((party) => party.id === supplierPartyId);
-    if (!supplier || !itemId) { setError('تأمین‌کننده و کالا را انتخاب کنید.'); return; }
-    const qty = Number(quantity);
-    const cost = Number(unitCost);
-    if (!Number.isSafeInteger(qty) || qty <= 0 || !Number.isSafeInteger(cost) || cost < 0) {
-      setError('مقدار باید عدد صحیح مثبت و بهای برآوردی عدد صحیح نامنفی باشد.'); return;
+    if (!supplier || !orderLines.length || orderLines.some((line) => !line.inventoryItemId)) {
+      setError('تأمین‌کننده و حداقل یک قلم کالا را انتخاب کنید.'); return;
+    }
+    const seen = new Set<string>();
+    const lines = [];
+    for (const line of orderLines) {
+      const qty = Number(line.quantity);
+      const cost = Number(line.estimatedUnitCost);
+      if (seen.has(line.inventoryItemId)) { setError('هر کالا باید فقط یک‌بار در سفارش درج شود.'); return; }
+      seen.add(line.inventoryItemId);
+      if (!Number.isSafeInteger(qty) || qty <= 0 || !Number.isSafeInteger(cost) || cost < 0) {
+        setError('مقدار هر قلم باید عدد صحیح مثبت و بهای برآوردی عدد صحیح نامنفی باشد.'); return;
+      }
+      lines.push({ inventoryItemId: line.inventoryItemId, quantity: qty, estimatedUnitCost: cost });
     }
     onCreate({
       orderNumber: orderNumber.trim() || `PO-${Date.now()}`,
       supplierPartyId,
-      lines: [{ inventoryItemId: itemId, quantity: qty, estimatedUnitCost: cost }],
+      lines,
       notes,
     });
     setError('');
     setOrderNumber('');
     setNotes('');
+    setOrderLines([{ inventoryItemId: inventory[0]?.id ?? '', quantity: '1', estimatedUnitCost: '0' }]);
   };
 
   const receive = async () => {
@@ -110,11 +118,20 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
             <option value="">انتخاب تأمین‌کننده</option>
             {vendors.map((party) => <option key={party.id} value={party.id}>{party.name}</option>)}
           </select>
-          <select value={itemId} onChange={(e) => setItemId(e.target.value)} className="min-w-0 rounded-lg border border-light-outline-variant bg-transparent px-2 py-2">
-            {inventory.map((item) => <option key={item.id} value={item.id}>{item.name} — {item.warehouse}</option>)}
-          </select>
-          <input type="number" min="1" step="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="مقدار" className="min-w-0 rounded-lg border border-light-outline-variant bg-transparent px-2 py-2" />
-          <input type="number" min="0" step="1" value={unitCost} onChange={(e) => setUnitCost(e.target.value)} placeholder="بهای برآوردی واحد" className="min-w-0 rounded-lg border border-light-outline-variant bg-transparent px-2 py-2" />
+          <div className="sm:col-span-2 lg:col-span-5 flex flex-col gap-2">
+            {orderLines.map((line, index) => (
+              <div key={index} className="grid grid-cols-1 sm:grid-cols-[minmax(0,2fr)_1fr_1fr_auto] gap-2">
+                <select value={line.inventoryItemId} onChange={(e) => setOrderLines((prev) => prev.map((row, i) => i === index ? { ...row, inventoryItemId: e.target.value } : row))} className="min-w-0 rounded-lg border border-light-outline-variant bg-transparent px-2 py-2">
+                  <option value="">انتخاب کالا</option>
+                  {inventory.filter((item) => item.id === line.inventoryItemId || !orderLines.some((row, i) => i !== index && row.inventoryItemId === item.id)).map((item) => <option key={item.id} value={item.id}>{item.name} — {item.warehouse}</option>)}
+                </select>
+                <input type="number" min="1" step="1" value={line.quantity} onChange={(e) => setOrderLines((prev) => prev.map((row, i) => i === index ? { ...row, quantity: e.target.value } : row))} placeholder="مقدار" className="min-w-0 rounded-lg border border-light-outline-variant bg-transparent px-2 py-2" />
+                <input type="number" min="0" step="1" value={line.estimatedUnitCost} onChange={(e) => setOrderLines((prev) => prev.map((row, i) => i === index ? { ...row, estimatedUnitCost: e.target.value } : row))} placeholder="بهای واحد" className="min-w-0 rounded-lg border border-light-outline-variant bg-transparent px-2 py-2" />
+                <button type="button" disabled={orderLines.length === 1} onClick={() => setOrderLines((prev) => prev.filter((_, i) => i !== index))} className="rounded-lg border border-light-outline-variant px-3 py-2 disabled:opacity-40">حذف</button>
+              </div>
+            ))}
+            <button type="button" disabled={orderLines.length >= inventory.length} onClick={() => setOrderLines((prev) => [...prev, { inventoryItemId: inventory.find((item) => !prev.some((row) => row.inventoryItemId === item.id))?.id ?? '', quantity: '1', estimatedUnitCost: '0' }])} className="self-start rounded-lg border border-light-outline-variant px-3 py-2">افزودن قلم سفارش</button>
+          </div>
           <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="توضیحات" className="min-w-0 rounded-lg border border-light-outline-variant bg-transparent px-2 py-2 sm:col-span-2" />
           <button type="button" onClick={createOrder} className="rounded-lg bg-cyan-700 px-3 py-2 font-semibold text-white">ایجاد پیش‌نویس سفارش</button>
         </div>
