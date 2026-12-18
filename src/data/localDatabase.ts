@@ -203,7 +203,7 @@ export async function writeRemoteLocalRecord(
   await db.transaction('rw', db.records, db.meta, async () => {
     const current = await db.records.get(recordKey);
     const pending = await db.outbox.where({ recordKey, status: 'pending' }).first();
-    if (pending) throw new Error(`رکورد ${recordKey} دارای تغییر ارسال‌نشده است.`);
+    if (current || pending) throw new Error(`رکورد ${recordKey} دارای تغییر ارسال‌نشده است.`);
     const currentRevision = await db.meta.get('localRevision');
     const revision = Number(currentRevision?.value ?? 0) + 1;
     await db.meta.put({ key: 'localRevision', value: revision });
@@ -211,7 +211,6 @@ export async function writeRemoteLocalRecord(
       key: recordKey, data, remoteVersion, revision, deleted: false,
       updatedAt: new Date().toISOString(),
     });
-    void current;
   });
 }
 
@@ -270,8 +269,9 @@ export async function listLocalSyncConflicts(): Promise<LocalSyncConflict[]> {
 export async function writeRemoteTombstone(recordKey: SharedRecordKey, remoteVersion: number): Promise<void> {
   const db = getDatabase();
   await db.transaction('rw', db.records, db.meta, async () => {
+    const current = await db.records.get(recordKey);
     const pending = await db.outbox.where({ recordKey, status: 'pending' }).first();
-    if (pending) throw new Error(`رکورد ${recordKey} دارای تغییر ارسال‌نشده است.`);
+    if (current || pending) throw new Error(`رکورد ${recordKey} از قبل محلی است یا تغییر ارسال‌نشده دارد.`);
     const currentRevision = await db.meta.get('localRevision');
     const revision = Number(currentRevision?.value ?? 0) + 1;
     await db.meta.put({ key: 'localRevision', value: revision });
