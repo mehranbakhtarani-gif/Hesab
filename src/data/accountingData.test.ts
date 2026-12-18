@@ -130,6 +130,26 @@ test('calculateInvoiceTotals VAT override applies consistently to every line', (
   assert.equal(result.grandTotal, 2_200);
 });
 
+test('trial balance derives movements and closing balances from selected journal status and date range', () => {
+  const opening = [{
+    code: '10101', title: 'صندوق', group: 'دارایی' as const,
+    openingDebit: 1_000, openingCredit: 0,
+    turnoverDebit: 0, turnoverCredit: 0, closingDebit: 1_000, closingCredit: 0,
+  }];
+  const journals: JournalEntry[] = [
+    { id: 'posted', docNumber: '1', date: '1405/01/05', description: 'دریافت', accountCode: '10101', accountName: 'صندوق', debit: 500, credit: 0, status: 'قطعی' },
+    { id: 'draft', docNumber: '2', date: '1405/01/06', description: 'پرداخت', accountCode: '10101', accountName: 'صندوق', debit: 0, credit: 200, status: 'پیش‌نویس' },
+    { id: 'outside', docNumber: '3', date: '1405/02/01', description: 'پرداخت', accountCode: '10101', accountName: 'صندوق', debit: 0, credit: 100, status: 'قطعی' },
+  ];
+  const postedOnly = buildTrialBalanceRows(opening, journals, false, '1405/01/01', '1405/01/31')[0];
+  assert.equal(postedOnly.turnoverDebit, 500);
+  assert.equal(postedOnly.turnoverCredit, 0);
+  assert.equal(postedOnly.closingDebit, 1_500);
+  const withDrafts = buildTrialBalanceRows(opening, journals, true, '1405/01/01', '1405/01/31')[0];
+  assert.equal(withDrafts.turnoverCredit, 200);
+  assert.equal(withDrafts.closingDebit, 1_300);
+});
+
 test('generateNextInvoiceNumber pads sequential invoice codes', () => {
   assert.equal(generateNextInvoiceNumber('INV-1404-', 418), 'INV-1404-0418');
   assert.equal(generateNextInvoiceNumber('F-', 5), 'F-0005');
