@@ -4,6 +4,7 @@ import {
   buildMessengerShareUrls,
   buildTrialBalanceRows,
   getUnmappedTrialBalanceLines,
+  buildAccountLedgerRows,
   getUnbalancedJournalDocuments,
   calculateInvoiceTotals,
   computeAgingBreakdown,
@@ -20,6 +21,30 @@ import { buildInvoiceFifoPostingPlan, consumeFifoStock, getFifoLayers, planFifoW
 import { buildInventoryAvailability, validateSaleInvoiceAvailability } from './inventoryAvailability';
 import { AccountNode, InventoryItem, InvoiceRecord, JournalEntry } from '../types';
 import { calculateBalanceSheetEquation } from './periodClose';
+
+test('account ledger uses detail line amounts and respects draft and date filters', () => {
+  const journals: JournalEntry[] = [
+    {
+      id: 'posted', docNumber: 'JV-10', date: '1405/01/10', description: 'سند قطعی',
+      accountCode: '10101', accountName: 'صندوق', debit: 900, credit: 0, status: 'قطعی',
+      lineItems: [
+        { accountCode: '1010101', accountName: 'صندوق شعبه یک', description: 'دریافت شعبه', debit: 120, credit: 0 },
+        { accountCode: '40101', accountName: 'درآمد', description: 'درآمد', debit: 0, credit: 120 },
+      ],
+    },
+    {
+      id: 'draft', docNumber: 'JV-11', date: '1405/01/11', description: 'پیش‌نویس',
+      accountCode: '1010101', accountName: 'صندوق شعبه یک', debit: 70, credit: 0, status: 'پیش‌نویس',
+    },
+  ];
+  const postedRows = buildAccountLedgerRows(journals, '10101', false, '1405/01/01', '1405/01/10');
+  assert.equal(postedRows.length, 1);
+  assert.equal(postedRows[0].debit, 120);
+  assert.equal(postedRows[0].credit, 0);
+  assert.equal(postedRows[0].docNumber, 'JV-10');
+  assert.equal(buildAccountLedgerRows(journals, '10101', false, '1405/01/01', '1405/01/09').length, 0);
+  assert.equal(buildAccountLedgerRows(journals, '10101', true).length, 2);
+});
 
 test('journal balance diagnostic aggregates all lines per document and excludes drafts by default', () => {
   const journals: JournalEntry[] = [
