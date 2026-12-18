@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { formatMoney, getTodayShamsi, matchesSearchQuery, toPersianDigits } from '../data/accountingData';
+import { formatMoney, matchesSearchQuery, toPersianDigits } from '../data/accountingData';
 import { calculateIranPayrollItem, runEnterpriseAuditChecks } from '../data/enterpriseEngines';
 import {
   AccountNode,
