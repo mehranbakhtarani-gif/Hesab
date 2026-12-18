@@ -387,7 +387,7 @@ export const NewJournalModal: React.FC<{
             <strong className="font-mono">{dupMatch.docNumber}</strong> ثبت شده است.
           </div>
         )}
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <label className="flex flex-col gap-1">
             <span className="font-semibold">تاریخ سند</span>
             <input type="text" value={date} onChange={(e) => setDate(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
@@ -405,7 +405,7 @@ export const NewJournalModal: React.FC<{
             <input type="text" value={costCenter} onChange={(e) => setCostCenter(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
           </label>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <label className="flex flex-col gap-1">
             <span className="font-semibold">حساب بدهکار (کد و نام)</span>
             <input type="text" value={debitCode} onChange={(e) => setDebitCode(e.target.value)} className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono mb-1" />
@@ -417,7 +417,7 @@ export const NewJournalModal: React.FC<{
             <input type="text" value={creditName} onChange={(e) => setCreditName(e.target.value)} className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
           </label>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <label className="flex flex-col gap-1">
             <span className="font-semibold">مبلغ متوازن (ریال)</span>
             <input type="number" min={1} value={amount} onChange={(e) => setAmount(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
