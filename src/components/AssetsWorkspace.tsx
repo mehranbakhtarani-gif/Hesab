@@ -799,7 +799,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-[13px] font-bold">تطبیق استهلاک دفتر اموال با دفتر کل</div>
-              <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">مانده تمام گردش‌های قطعی حساب ۲۰۱۹۹ · {toPersianDigits(depreciationReconciliation.postedLedgerLineCount)} ردیف دفتر کل</div>
+              <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">مانده خالص حساب ۲۰۱۹۹ با لحاظ اسناد قدیمی خروج در ۱۰۶۰۲ · {toPersianDigits(depreciationReconciliation.postedLedgerLineCount)} ردیف دفتر کل</div>
             </div>
             <span className={`text-[11px] font-bold rounded-full px-2.5 py-1 ${depreciationReconciliation.difference === 0 && depreciationReconciliation.unsupportedLines === 0 && depreciationReconciliation.duplicatePeriods.length === 0 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300'}`}>
               {depreciationReconciliation.difference === 0 && depreciationReconciliation.unsupportedLines === 0 && depreciationReconciliation.duplicatePeriods.length === 0 ? 'تراز است' : 'نیازمند بررسی'}
@@ -810,6 +810,11 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
             <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-2.5"><div className="text-light-on-surface-variant">مانده حساب ۲۰۱۹۹ در دفتر کل</div><strong>{formatMoney(depreciationReconciliation.ledgerAccumulated, currencyUnit)}</strong></div>
             <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-2.5"><div className="text-light-on-surface-variant">اختلاف</div><strong dir="ltr">{formatMoney(depreciationReconciliation.difference, currencyUnit)}</strong></div>
           </div>
+          {depreciationReconciliation.legacyDisposalDebit > 0 && (
+            <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              اسناد قدیمی خروج دارایی که استهلاک انباشته را از حساب ۱۰۶۰۲ خارج کرده‌اند: {formatMoney(depreciationReconciliation.legacyDisposalDebit, currencyUnit)}
+            </p>
+          )}
           {(depreciationReconciliation.duplicatePeriods.length > 0 || depreciationReconciliation.unsupportedLines > 0) && (
             <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-2">
               {depreciationReconciliation.duplicatePeriods.length > 0 ? `دوره‌های دارای بیش از یک سند استهلاک: ${depreciationReconciliation.duplicatePeriods.join('، ')}. ` : ''}
