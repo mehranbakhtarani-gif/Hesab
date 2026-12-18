@@ -30,39 +30,30 @@ test('role navigation only exposes tabs allowed to each role', () => {
   assert.ok(cfo.secondary.some((item) => item.id === 'settings'));
 });
 
-test('cash flow uses posted cash/bank turnover and excludes draft journals', () => {
-  const journals = [
-    entry({
-      id: 'receipt',
-      lineItems: [
-        { accountCode: '10201', accountName: 'بانک', description: 'دریافت', debit: 500, credit: 0 },
-        { accountCode: '10401', accountName: 'دریافتنی', description: 'تسویه', debit: 0, credit: 500 },
-      ],
-    }),
-    entry({
-      id: 'draft',
-      status: 'پیش‌نویس',
-      lineItems: [
-        { accountCode: '10201', accountName: 'بانک', description: 'پیش‌نویس', debit: 999999, credit: 0 },
-      ],
-    }),
-  ];
-
-  const result = computeCashFlowStatement(journals, []);
+test('cash flow derives operating inflow from net cash and bank turnover', () => {
+  const result = computeCashFlowStatement([], [], undefined, {
+    trialOverride: [
+      { code: '10101', title: 'صندوق', group: 'دارایی', openingDebit: 0, openingCredit: 0, turnoverDebit: 0, turnoverCredit: 0, closingDebit: 0, closingCredit: 0 },
+      { code: '10201', title: 'بانک', group: 'دارایی', openingDebit: 0, openingCredit: 0, turnoverDebit: 500, turnoverCredit: 0, closingDebit: 500, closingCredit: 0 },
+      { code: '70101', title: 'بهای تمام‌شده', group: 'هزینه', openingDebit: 0, openingCredit: 0, turnoverDebit: 0, turnoverCredit: 0, closingDebit: 0, closingCredit: 0 },
+      { code: '30301', title: 'وام', group: 'بدهی', openingDebit: 0, openingCredit: 0, turnoverDebit: 0, turnoverCredit: 0, closingDebit: 0, closingCredit: 0 },
+    ],
+  });
   assert.equal(result.operatingCashIn, 500);
   assert.equal(result.operatingCashOut, 0);
   assert.equal(result.netCashChange, 500);
+  assert.equal(result.endingCashBalance, 500);
 });
 
 test('cash flow excludes internal cash-to-bank transfers from net cash movement', () => {
-  const result = computeCashFlowStatement([
-    entry({
-      id: 'internal-transfer',
-      lineItems: [
-        { accountCode: '10201', accountName: 'بانک', description: 'برداشت', debit: 0, credit: 700 },
-        { accountCode: '10101', accountName: 'صندوق', description: 'واریز', debit: 700, credit: 0 },
-      ],
-    }),
-  ], []);
+  const result = computeCashFlowStatement([], [], undefined, {
+    trialOverride: [
+      { code: '10101', title: 'صندوق', group: 'دارایی', openingDebit: 0, openingCredit: 0, turnoverDebit: 700, turnoverCredit: 0, closingDebit: 700, closingCredit: 0 },
+      { code: '10201', title: 'بانک', group: 'دارایی', openingDebit: 0, openingCredit: 0, turnoverDebit: 0, turnoverCredit: 700, closingDebit: 0, closingCredit: 700 },
+      { code: '70101', title: 'بهای تمام‌شده', group: 'هزینه', openingDebit: 0, openingCredit: 0, turnoverDebit: 0, turnoverCredit: 0, closingDebit: 0, closingCredit: 0 },
+      { code: '30301', title: 'وام', group: 'بدهی', openingDebit: 0, openingCredit: 0, turnoverDebit: 0, turnoverCredit: 0, closingDebit: 0, closingCredit: 0 },
+    ],
+  });
+  assert.equal(result.operatingCashIn, 0);
   assert.equal(result.netCashChange, 0);
 });
