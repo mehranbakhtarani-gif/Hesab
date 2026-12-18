@@ -129,7 +129,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const [trialColsCount, setTrialColsCount] = useState<2 | 4 | 6 | 8>(6);
   const [search, setSearch] = useState('');
   const [groupFilter, setGroupFilter] = useState('همه');
-  const [includeDrafts, setIncludeDrafts] = useState(true);
+  const [includeDrafts, setIncludeDrafts] = useState(false);
   const [dateFrom, setDateFrom] = useState('1404/01/01');
   const [dateTo, setDateTo] = useState('1404/09/30');
   const [comparePeriods, setComparePeriods] = useState(false);
@@ -380,7 +380,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 checked={includeDrafts}
                 onChange={(e) => setIncludeDrafts(e.target.checked)}
               />
-              <span>با پیش‌نویس</span>
+              <span>شامل پیش‌نویس‌های غیرقطعی</span>
             </label>
             <button
               type="button"
