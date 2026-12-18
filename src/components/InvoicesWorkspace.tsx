@@ -143,7 +143,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [mixChequeDueDate, setMixChequeDueDate] = useState('');
   const mixedSettlementTotal = Math.max(0, Number(mixCash) || 0) + Math.max(0, Number(mixBank) || 0) + Math.max(0, Number(mixCheque) || 0);
   const mixedChequeAmount = Math.max(0, Number(mixCheque) || 0);
-  const mixedChequeDetailsValid = mixedChequeAmount === 0 || (!!mixChequeNumber.trim() && !!mixChequeBank.trim() && /^\d{4}\/\d{2}\/\d{2}$/.test(mixChequeDueDate.trim()));
+  const mixedChequeDetailsValid = mixedChequeAmount === 0 || (!!mixChequeNumber.trim() && !!mixChequeBank.trim() && /^[0-9۰-۹٠-٩]{4}\/[0-9۰-۹٠-٩]{2}\/[0-9۰-۹٠-٩]{2}$/.test(mixChequeDueDate.trim()));
   const mixedSettlementValid = !!mixedSettleTarget && mixedSettlementTotal > 0 && mixedSettlementTotal <= mixedSettleTarget.creditAmount && mixedChequeDetailsValid;
   const [consolidatedOpen, setConsolidatedOpen] = useState(false);
   const [consolidatedParty, setConsolidatedParty] = useState(parties[0]?.name ?? '');
