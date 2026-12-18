@@ -1233,6 +1233,7 @@ export default function App() {
           onOpenOfflineQueue={() => setOfflineQueueOpen(true)}
           onToggleZenMode={() => setZenTableMode((v) => !v)}
           onOpenSettings={() => {
+            if (!requirePermission('canManageSettings', 'بازکردن تنظیمات از داشبورد')) return;
             setSettingsInitialTab('profile');
             setSettingsModalOpen(true);
           }}
@@ -1242,8 +1243,17 @@ export default function App() {
           onOpenSystemHealth={() => setSystemHealthOpen(true)}
           onOpenShortcutHelp={() => setShortcutHelpOpen(true)}
           onOpenOnboarding={() => setOnboardingOpen(true)}
-          onOpenMobileQuickEntry={() => setMobileQuickEntryOpen(true)}
-          onOpenCashShift={() => setCashShiftCloseOpen(true)}
+          onOpenMobileQuickEntry={() => {
+            if (!userPrefs.permissions.canCreateVoucher && !userPrefs.permissions.canManageTreasury) {
+              requirePermission('canCreateVoucher', 'بازکردن ورود سریع عملیات');
+              return;
+            }
+            setMobileQuickEntryOpen(true);
+          }}
+          onOpenCashShift={() => {
+            if (!requirePermission('canManageTreasury', 'بازکردن مدیریت شیفت صندوق')) return;
+            setCashShiftCloseOpen(true);
+          }}
           onOpenPeriodClose={() => setPeriodCloseOpen(true)}
           onLockSession={() => requestSessionLock()}
         />
