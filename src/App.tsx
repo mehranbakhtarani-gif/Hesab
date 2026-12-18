@@ -666,7 +666,7 @@ function HesabApp() {
   }, [lockedFiscalYears]);
 
   const hasClosedPeriodMutation = useCallback((key: string, value: unknown) => {
-    if (key !== STORAGE_KEYS.journals && key !== STORAGE_KEYS.invoices) return false;
+    if ((key !== STORAGE_KEYS.journals && key !== STORAGE_KEYS.invoices) || !Array.isArray(value)) return false;
     const previous = loadStored<Array<{ id: string; date?: string }>>(key, []);
     const next = Array.isArray(value) ? value as Array<{ id: string; date?: string }> : [];
     const previousById = new Map(previous.map((row) => [row.id, JSON.stringify(row)]));
@@ -2724,6 +2724,15 @@ function HesabApp() {
           />
         )}
 
+        {activeTab === 'reports' && userPrefs.permissions.canCreateVoucher && (
+          <div className="mb-3 flex justify-end">
+            <button type="button" onClick={() => setPeriodCloseOpen(true)}
+              className="rounded-xl border border-light-outline-variant bg-light-surface-container-low px-4 py-2 text-xs font-bold dark:border-dark-outline-variant dark:bg-dark-surface-container">
+              چک‌لیست بستن دوره مالی
+            </button>
+          </div>
+        )}
+
         {activeTab === 'reports' && (
           <ReportsWorkspace
             company={company}
@@ -3731,6 +3740,25 @@ function HesabApp() {
           playAudioCue('success', audioEnabled);
         }}
         onNotify={showToast}
+      />
+
+      <PeriodCloseModal
+        open={periodCloseOpen}
+        onClose={() => setPeriodCloseOpen(false)}
+        onNavigate={(tab) => { setActiveTab(tab); setPeriodCloseOpen(false); }}
+        fiscalYear={company.fiscalYear}
+        currencyUnit={userPrefs.currencyUnit}
+        journals={journals}
+        accounts={accounts}
+        invoices={invoices}
+        inventory={inventory}
+        cheques={cheques}
+        isPeriodLocked={lockedFiscalYears.includes(company.fiscalYear)}
+        onLockPeriod={() => {
+          setLockedFiscalYears((prev) => prev.includes(company.fiscalYear) ? prev : [...prev, company.fiscalYear]);
+          appendAudit('قفل دوره مالی', 'عملیات پایان دوره', `سال مالی ${company.fiscalYear}`);
+          showToast(`دوره مالی ${toPersianDigits(company.fiscalYear)} قفل شد؛ تغییر یا حذف اسناد این سال مسدود است.`);
+        }}
       />
 
       <CashShiftCloseModal
