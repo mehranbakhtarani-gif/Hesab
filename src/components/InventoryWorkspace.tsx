@@ -207,6 +207,16 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
     [items, invoices]
   );
 
+  const stocktakeTarget = items.find((item) => item.id === stocktakeItemId);
+  const stocktakeCountValue = stocktakeCounted.trim() === '' ? NaN : Number(stocktakeCounted);
+  const stocktakeDiff = stocktakeTarget && Number.isFinite(stocktakeCountValue)
+    ? stocktakeCountValue - stocktakeTarget.qtyOnHand
+    : 0;
+  const stocktakeEstimatedValue = stocktakeTarget
+    ? Math.abs(stocktakeDiff) * stocktakeTarget.fifoUnitCost
+    : 0;
+  const stocktakeAvailability = stocktakeTarget ? availabilityByItem[stocktakeTarget.id] : undefined;
+
   const filteredItems = useMemo(() => {
     const list = items.filter((item) => {
       if (categoryFilter !== 'همه' && item.category !== categoryFilter) return false;
@@ -1058,16 +1068,26 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             </select>
             <label className="flex flex-col gap-1">
               <span>موجودی واقعی شمارش‌شده در انبار</span>
-              <input type="number" min={0} value={stocktakeCounted} onChange={(e) => setStocktakeCounted(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+              <input type="number" min={0} step="any" value={stocktakeCounted} onChange={(e) => setStocktakeCounted(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
+            <div className="grid grid-cols-2 gap-2 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container p-3">
+              <div><span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">موجودی سیستم</span><p className="font-bold font-mono">{toPersianDigits(stocktakeTarget?.qtyOnHand ?? 0)}</p></div>
+              <div><span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">موجودی شمارش‌شده</span><p className="font-bold font-mono">{Number.isFinite(stocktakeCountValue) ? toPersianDigits(stocktakeCountValue) : '—'}</p></div>
+              <div><span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">مغایرت تعدادی</span><p className={`font-bold font-mono ${stocktakeDiff < 0 ? 'text-rose-600' : stocktakeDiff > 0 ? 'text-emerald-600' : ''}`}>{Number.isFinite(stocktakeCountValue) ? `${stocktakeDiff > 0 ? '+' : ''}${toPersianDigits(stocktakeDiff)}` : '—'}</p></div>
+              <div><span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">ارزش برآوردی مغایرت</span><p className="font-bold font-mono sensitive-money">{Number.isFinite(stocktakeCountValue) ? formatMoney(stocktakeEstimatedValue, currencyUnit) : '—'}</p></div>
+              <div className="col-span-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                رزرو فعال: {toPersianDigits(stocktakeAvailability?.reserved ?? 0)} · موجودی آزاد: {toPersianDigits(stocktakeAvailability?.available ?? stocktakeTarget?.qtyOnHand ?? 0)}
+              </div>
+            </div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setStocktakeOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
               <button
                 type="button"
+                disabled={!stocktakeTarget || !Number.isFinite(stocktakeCountValue) || stocktakeCountValue < 0}
                 onClick={() => {
                   const target = items.find((i) => i.id === stocktakeItemId);
-                  if (!target) return;
-                  const counted = Math.max(0, Number(stocktakeCounted) || 0);
+                  const counted = stocktakeCounted.trim() === '' ? NaN : Number(stocktakeCounted);
+                  if (!target || !Number.isFinite(counted) || counted < 0) return;
                   const diff = counted - target.qtyOnHand;
                   if (diff !== 0) {
                     onAddMovement({
