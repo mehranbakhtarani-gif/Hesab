@@ -674,9 +674,14 @@ function HesabApp() {
 
   const hasClosedPeriodMutation = useCallback((key: string, value: unknown) => {
     if ((key !== STORAGE_KEYS.journals && key !== STORAGE_KEYS.invoices && key !== STORAGE_KEYS.cheques) || !Array.isArray(value)) return false;
-    const previous = loadStored<Array<{ id: string; date?: string }>>(key, []);
-    const next = value as Array<{ id: string; date?: string }>;
-    return detectClosedPeriodMutation(previous, next, isFiscalYearLocked);
+    const previous = loadStored<Array<{ id: string; date?: string; dueDate?: string }>>(key, []);
+    const next = value as Array<{ id: string; date?: string; dueDate?: string }>;
+    return detectClosedPeriodMutation(
+      previous,
+      next,
+      isFiscalYearLocked,
+      (row) => key === STORAGE_KEYS.cheques ? (row as { dueDate?: string }).dueDate ?? '' : row.date ?? '',
+    );
   }, [isFiscalYearLocked]);
 
   const persistDomainKey = useCallback(
