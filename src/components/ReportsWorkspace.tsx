@@ -876,7 +876,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               </section>
             ))}
             <p className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              مبنا: مانده باز ثبت‌شده هر فاکتور و سن ذخیره‌شده آن (daysOverdue). محاسبه سن از تاریخ سررسید و تاریخ روز هنوز مستقل نشده است.
+              مبنا: مانده باز ثبت‌شده هر فاکتور و اختلاف تاریخ سررسید شمسی با تاریخ مبنا؛ در صورت نامعتبر بودن تاریخ، از daysOverdue ذخیره‌شده استفاده می‌شود. اسناد برگشتی تا زمان پیاده‌سازی تهاتر بر اساس سند مرجع، جداگانه وارد جمع نمی‌شوند.
             </p>
           </div>
         )}
