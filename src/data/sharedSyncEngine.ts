@@ -1,5 +1,6 @@
 import {
   applySharedChanges,
+  normalizeRemoteDeviceId,
   fetchSharedSnapshot,
   getSavedSharedSession,
   pullSharedChanges,
@@ -41,11 +42,6 @@ function operationId(): string {
   throw new Error('ساخت شناسه یکتای عملیات همگام‌سازی ممکن نشد.');
 }
 
-function asDeviceId(value: unknown): SharedDeviceId {
-  if (value === 'mehran_mobile' || value === 'ehsan_mobile' || value === 'shop_laptop') return value;
-  return 'shop_laptop';
-}
-
 async function saveConflict(
   recordKey: SharedRecordKey,
   localData: unknown,
@@ -69,7 +65,7 @@ async function saveConflict(
     remoteData: remote?.record_data ?? null,
     remoteVersion: remote?.version ?? 0,
     remoteDeleted: Boolean(remote?.deleted_at),
-    remoteDevice: asDeviceId(remote?.updated_by_device),
+    remoteDevice: normalizeRemoteDeviceId(remote?.updated_by_device),
     createdAt: new Date().toISOString(),
     status: 'open',
   });
@@ -177,7 +173,7 @@ export async function runSharedSyncCycle(): Promise<SharedSyncResult> {
         for (const item of page.changes) {
           const event = item as {
             event_id: number; record_key: SharedRecordKey; record_version: number;
-            device_id: SharedDeviceId; event_type: 'upsert' | 'delete';
+            device_id: unknown; event_type: 'upsert' | 'delete';
             record_data: unknown; created_at: string;
           };
           const local = (await listLocalRecords()).find((row) => row.key === event.record_key);
@@ -185,7 +181,7 @@ export async function runSharedSyncCycle(): Promise<SharedSyncResult> {
             record_key: event.record_key,
             record_data: event.record_data,
             version: Number(event.record_version),
-            updated_by_device: asDeviceId(event.device_id),
+            updated_by_device: normalizeRemoteDeviceId(event.device_id),
             updated_at: event.created_at,
             deleted_at: event.event_type === 'delete' ? event.created_at : null,
           };
