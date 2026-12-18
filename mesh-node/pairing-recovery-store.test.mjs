@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readPairingRecoveryReceipt, prunePairingRecoveryReceipts, savePairingRecoveryReceipt } from './pairing-recovery-store.mjs';
+import { createHash, generateKeyPairSync } from 'node:crypto';
+import { installPeerCredentials, revokePeerCredentials } from './peer-registry.mjs';
+import { readPairingRecoveryReceipt, prunePairingRecoveryReceipts, recoverPairingToken, savePairingRecoveryReceipt } from './pairing-recovery-store.mjs';
 
 function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'hesab-pair-recovery-'));
@@ -56,4 +58,32 @@ test('expired, malformed and tampered receipts cannot be recovered', () => {
 function awaitHash(value) {
   return createHash('sha256').update(value).digest('hex');
 }
-import { createHash } from 'node:crypto';
+
+test('recovery returns only the active token for the exact invitation and approved key', () => {
+  const f = fixture();
+  try {
+    const {publicKey} = generateKeyPairSync('ed25519');
+    const publicKeySpki = publicKey.export({format:'der',type:'spki'}).toString('base64');
+    const fingerprint = createHash('sha256').update(Buffer.from(publicKeySpki,'base64')).digest('hex');
+    const receipt = {...f.receipt,fingerprint};
+    const registryPath = join(f.directory,'peers.json');
+    installPeerCredentials(registryPath,'device-B',{
+      token:'b'.repeat(43),publicKeySpki,pairingInvitationId:receipt.invitationId,
+    });
+    savePairingRecoveryReceipt(f.directory,receipt,receipt.createdAt);
+    const recovered = recoverPairingToken({
+      directory:f.directory,registryPath,invitationId:receipt.invitationId,
+      deviceId:'device-B',fingerprint,now:receipt.createdAt + 1,
+    });
+    assert.equal(recovered.token,'b'.repeat(43));
+    assert.throws(() => recoverPairingToken({
+      directory:f.directory,registryPath,invitationId:receipt.invitationId,
+      deviceId:'device-B',fingerprint:'0'.repeat(64),now:receipt.createdAt + 1,
+    }),/does not match/);
+    revokePeerCredentials(registryPath,'device-B');
+    assert.throws(() => recoverPairingToken({
+      directory:f.directory,registryPath,invitationId:receipt.invitationId,
+      deviceId:'device-B',fingerprint,now:receipt.createdAt + 1,
+    }),/revoked/);
+  } finally { rmSync(f.directory, {recursive: true, force: true}); }
+});
