@@ -8,8 +8,8 @@ const remote = (record_key: SharedRecord['record_key'], record_data: unknown, de
   record_key, record_data, version: 3, updated_by_device: 'mehran_mobile',
   updated_at: '2026-12-18T10:00:00.000Z', deleted_at,
 });
-const local = (key: LocalRecordRow['key'], data: unknown): LocalRecordRow => ({
-  key, data, revision: 1, updatedAt: '2026-12-18T09:00:00.000Z',
+const local = (key: LocalRecordRow['key'], data: unknown, deleted = false): LocalRecordRow => ({
+  key, data, revision: 1, updatedAt: '2026-12-18T09:00:00.000Z', deleted,
 });
 
 test('remote-only rows are safe to apply locally', () => {
@@ -46,4 +46,12 @@ test('a remote tombstone remains explicit even when local data is null', () => {
     [remote('invoices', null, '2026-12-18T10:00:00.000Z')],
   );
   assert.equal(result[0].kind, 'preserve_local_conflict');
+});
+
+test('matching local and remote tombstones are already in sync', () => {
+  const result = planSnapshotReconciliation(
+    [local('invoices', null, true)],
+    [remote('invoices', null, '2026-12-18T10:00:00.000Z')],
+  );
+  assert.equal(result[0].kind, 'already_in_sync');
 });
