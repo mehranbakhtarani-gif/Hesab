@@ -2363,6 +2363,29 @@ function HesabApp() {
                   return;
                 }
               }
+              if (status === 'تسویه شده' && target) {
+                const nextInvoices = invoices.map((inv) => inv.id === id ? { ...inv, status, paidAmount: inv.amount, creditAmount: 0 } : inv);
+                const settlement = target.creditAmount > 0 ? buildInvoiceSettlementJournal({
+                  invoice: target, cashIrr: 0, bankIrr: target.creditAmount, chequeIrr: 0,
+                  docNumber: generateNextDocNumber(journals),
+                }) : null;
+                if (target.creditAmount > 0 && !settlement) { showToast('تسویه فاکتور متوقف شد؛ سند دریافت ساخته نشد و هیچ تغییری اعمال نشد.'); return; }
+                const nextJournals = settlement ? [settlement, ...journals] : journals;
+                if (hasClosedPeriodMutation(STORAGE_KEYS.invoices, nextInvoices) ||
+                    (settlement && hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals))) {
+                  showToast('تسویه فاکتور به دلیل قفل بودن دوره مالی متوقف شد.'); return;
+                }
+                try {
+                  await saveStoredBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals });
+                } catch (error) {
+                  showToast(error instanceof Error ? `تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
+                }
+                setInvoices(nextInvoices); if (settlement) setJournals(nextJournals);
+                recordOfflineMutationAndBroadcast('invoices', `تسویه فاکتور ${target.invoiceNumber}`, target.partyName, STORAGE_KEYS.invoices, nextInvoices);
+                if (settlement) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+                appendAudit('تسویه فاکتور و ثبت سند دریافت', 'فاکتورها', target.invoiceNumber);
+                playAudioCue('success', audioEnabled); showToast(`فاکتور ${target.invoiceNumber} با ثبت اتمی تسویه شد.`); return;
+              }
               const undoSnap: UndoPayload = {
                 label: `تغییر وضعیت فاکتور به ${status}`,
                 journals,
@@ -2485,6 +2508,34 @@ function HesabApp() {
                 showToast(`${toPersianDigits(pendingTargets.length)} فاکتور به‌صورت اتمی ابطال شد و ${toPersianDigits(reversals.length)} سند معکوس ثبت شد.`);
                 return;
               }
+              if (status === 'تسویه شده') {
+                const nextInvoices = invoices.map((inv) => idSet.has(inv.id) ? { ...inv, status, paidAmount: inv.amount, creditAmount: 0 } : inv);
+                const newEntries: JournalEntry[] = []; let seqOffset = 0;
+                for (const inv of targets) {
+                  if (inv.creditAmount <= 0) continue;
+                  const settlement = buildInvoiceSettlementJournal({
+                    invoice: inv, cashIrr: 0, bankIrr: inv.creditAmount, chequeIrr: 0,
+                    docNumber: generateNextDocNumber(journals, seqOffset),
+                  });
+                  if (!settlement) { showToast(`تسویه گروهی متوقف شد: سند دریافت فاکتور ${inv.invoiceNumber} ساخته نشد؛ هیچ تغییری اعمال نشد.`); return; }
+                  newEntries.push(settlement); seqOffset += 1;
+                }
+                const nextJournals = newEntries.length ? [...newEntries, ...journals] : journals;
+                if (hasClosedPeriodMutation(STORAGE_KEYS.invoices, nextInvoices) ||
+                    (newEntries.length > 0 && hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals))) {
+                  showToast('تسویه گروهی به دلیل قفل بودن دوره مالی متوقف شد.'); return;
+                }
+                try {
+                  await saveStoredBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals });
+                } catch (error) {
+                  showToast(error instanceof Error ? `تسویه گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
+                }
+                setInvoices(nextInvoices); if (newEntries.length) setJournals(nextJournals);
+                recordOfflineMutationAndBroadcast('invoices', 'تسویه گروهی فاکتورها', `${targets.length} فاکتور`, STORAGE_KEYS.invoices, nextInvoices);
+                if (newEntries.length) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+                appendAudit('تسویه گروهی و ثبت اسناد دریافت', 'فاکتورها', `${toPersianDigits(targets.length)} فاکتور — ${toPersianDigits(newEntries.length)} سند دریافت`);
+                playAudioCue('success', audioEnabled); showToast(`${toPersianDigits(targets.length)} فاکتور به‌صورت اتمی تسویه شد.`); return;
+              }
               const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, journals, invoices, cheques };
               setInvoices((prev) =>
                 prev.map((inv) =>
@@ -2534,53 +2585,49 @@ function HesabApp() {
                 undoSnap
               );
             }}
-            onMixedSettleInvoice={(id, cashIrr, bankIrr, chequeIrr) => {
+            onMixedSettleInvoice={async (id, cashIrr, bankIrr, chequeIrr) => {
               const target = invoices.find((inv) => inv.id === id);
-              const undoSnap: UndoPayload = { label: 'تسویه ترکیبی فاکتور', journals, invoices, cheques };
+              if (!target) { showToast('فاکتور برای تسویه پیدا نشد.'); return; }
               const totalPaidNow = cashIrr + bankIrr + chequeIrr;
-              const settledNum = target?.invoiceNumber || '';
-              const settledParty = target?.partyName || '';
-              setInvoices((prev) =>
-                prev.map((inv) => {
-                  if (inv.id !== id) return inv;
-                  const newPaid = Math.min(inv.amount, inv.paidAmount + totalPaidNow);
-                  const newCredit = Math.max(0, inv.amount - newPaid);
-                  return {
-                    ...inv,
-                    paidAmount: newPaid,
-                    creditAmount: newCredit,
-                    status: newCredit === 0 ? 'تسویه شده' : 'تایید شده',
-                  };
-                })
-              );
-              if (target && totalPaidNow > 0) {
-                const stl = buildInvoiceSettlementJournal({
-                  invoice: target,
-                  cashIrr,
-                  bankIrr,
-                  chequeIrr,
-                  docNumber: generateNextDocNumber(journals),
+              if (!Number.isSafeInteger(totalPaidNow) || totalPaidNow <= 0 ||
+                  [cashIrr, bankIrr, chequeIrr].some((amount) => !Number.isSafeInteger(amount) || amount < 0)) {
+                showToast('مبلغ تسویه معتبر نیست؛ هیچ تغییری اعمال نشد.'); return;
+              }
+              if (totalPaidNow > target.creditAmount) { showToast('مبلغ دریافتی از مانده فاکتور بیشتر است؛ تسویه متوقف شد.'); return; }
+              const newPaid = Math.min(target.amount, target.paidAmount + totalPaidNow);
+              const newCredit = Math.max(0, target.amount - newPaid);
+              const nextInvoices = invoices.map((inv) => inv.id === id ? {
+                ...inv, paidAmount: newPaid, creditAmount: newCredit,
+                status: newCredit === 0 ? 'تسویه شده' : 'تایید شده',
+              } : inv);
+              const settlement = buildInvoiceSettlementJournal({
+                invoice: target, cashIrr, bankIrr, chequeIrr, docNumber: generateNextDocNumber(journals),
+              });
+              if (!settlement) { showToast('سند دریافت ساخته نشد؛ تسویه اعمال نشد.'); return; }
+              const nextJournals = [settlement, ...journals];
+              const nextCheques = chequeIrr > 0 ? [{
+                id: `chk-mix-${Date.now()}`, chequeNumber: `CHK-${String(Date.now()).slice(-5)}`,
+                party: target.partyName || 'مشتری', bank: 'بانک ملت', dueDate: getTodayShamsi(),
+                amount: chequeIrr, type: 'دریافتنی' as const, status: 'در جریان' as const,
+              }, ...cheques] : cheques;
+              if (hasClosedPeriodMutation(STORAGE_KEYS.invoices, nextInvoices) ||
+                  hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals)) {
+                showToast('تسویه به دلیل قفل بودن دوره مالی متوقف شد.'); return;
+              }
+              try {
+                await saveStoredBatch({
+                  [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals,
+                  ...(chequeIrr > 0 ? { [STORAGE_KEYS.cheques]: nextCheques } : {}),
                 });
-                if (stl) setJournals((prev) => [stl, ...prev]);
+              } catch (error) {
+                showToast(error instanceof Error ? `تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
               }
-              if (chequeIrr > 0) {
-                setCheques((prev) => [
-                  {
-                    id: `chk-mix-${Date.now()}`,
-                    chequeNumber: `CHK-${String(Date.now()).slice(-5)}`,
-                    party: settledParty || 'مشتری',
-                    bank: 'بانک ملت',
-                    dueDate: getTodayShamsi(),
-                    amount: chequeIrr,
-                    type: 'دریافتنی',
-                    status: 'در جریان',
-                  },
-                  ...prev,
-                ]);
-              }
-              appendAudit('تسویه ترکیبی (F9)', 'فاکتورها', `${settledNum} به مبلغ ${totalPaidNow} ریال`);
-              playAudioCue('success', audioEnabled);
-              showToast(`تسویه ترکیبی و سند خزانه برای ${settledNum || 'فاکتور'} ثبت شد.`, undoSnap);
+              setInvoices(nextInvoices); setJournals(nextJournals); if (chequeIrr > 0) setCheques(nextCheques);
+              recordOfflineMutationAndBroadcast('invoices', `تسویه فاکتور ${target.invoiceNumber}`, target.partyName, STORAGE_KEYS.invoices, nextInvoices);
+              broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+              if (chequeIrr > 0) broadcastDeltaSilently(STORAGE_KEYS.cheques, nextCheques);
+              appendAudit('تسویه ترکیبی و ثبت سند دریافت', 'فاکتورها', `${target.invoiceNumber} به مبلغ ${totalPaidNow} ریال`);
+              playAudioCue('success', audioEnabled); showToast(`تسویه ترکیبی فاکتور ${target.invoiceNumber} به‌صورت اتمی ثبت شد.`);
             }}
             onConvertProformaToSale={(inv) => {
               const nextNum = generateNextInvoiceNumber(
