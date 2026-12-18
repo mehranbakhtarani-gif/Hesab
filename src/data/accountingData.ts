@@ -974,32 +974,51 @@ export function calculateInvoiceTotals(params: {
   grandTotal: number;
   foreignAmount?: number;
 } {
-  let subtotal = 0;
-  let lineDiscountTotal = 0;
-  for (const item of params.items) {
-    const qty = Math.max(0, Number(item.quantity) || 0);
-    const price = Math.max(0, Number(item.unitPrice) || 0);
-    const rawLine = Math.round(qty * price);
-    const discPct = Math.min(100, Math.max(0, Number(item.discountPct) || 0));
-    const lineDisc = Math.round((rawLine * discPct) / 100);
-    subtotal += rawLine;
-    lineDiscountTotal += lineDisc;
-  }
-  const afterLineDisc = Math.max(0, subtotal - lineDiscountTotal);
-  const extraDiscPct = Math.min(100, Math.max(0, Number(params.invoiceDiscountPct) || 0));
-  const extraDisc = Math.round((afterLineDisc * extraDiscPct) / 100);
-  const totalDiscount = lineDiscountTotal + extraDisc;
-  const taxableBase = Math.max(0, subtotal - totalDiscount);
-  const vatRate =
-    params.vatRateOverridePct !== undefined
-      ? Math.max(0, params.vatRateOverridePct)
-      : params.items[0]?.vatPct ?? 10;
-  const vatAmount = Math.round((taxableBase * vatRate) / 100);
+  const lines = params.items.map((item) => {
+    const quantity = Math.max(0, Number(item.quantity) || 0);
+    const unitPrice = Math.max(0, Number(item.unitPrice) || 0);
+    const gross = Math.round(quantity * unitPrice);
+    const discountPct = Math.min(100, Math.max(0, Number(item.discountPct) || 0));
+    const discount = Math.round((gross * discountPct) / 100);
+    return {
+      gross,
+      afterLineDiscount: Math.max(0, gross - discount),
+      vatRate: params.vatRateOverridePct !== undefined
+        ? Math.max(0, Number(params.vatRateOverridePct) || 0)
+        : Math.max(0, Number(item.vatPct) || 0),
+    };
+  });
+
+  const subtotal = lines.reduce((sum, line) => sum + line.gross, 0);
+  const lineDiscountTotal = lines.reduce((sum, line) => sum + (line.gross - line.afterLineDiscount), 0);
+  const afterLineDiscount = lines.reduce((sum, line) => sum + line.afterLineDiscount, 0);
+  const invoiceDiscountPct = Math.min(100, Math.max(0, Number(params.invoiceDiscountPct) || 0));
+  const invoiceDiscount = Math.round((afterLineDiscount * invoiceDiscountPct) / 100);
+
+  // Allocate the invoice-level discount proportionally so each VAT rate is
+  // applied only to the taxable base of its own invoice lines.
+  let allocatedInvoiceDiscount = 0;
+  let vatAmount = 0;
+  let taxableBase = 0;
+  lines.forEach((line, index) => {
+    const isLast = index === lines.length - 1;
+    const allocation = isLast
+      ? invoiceDiscount - allocatedInvoiceDiscount
+      : afterLineDiscount > 0
+        ? Math.round((invoiceDiscount * line.afterLineDiscount) / afterLineDiscount)
+        : 0;
+    allocatedInvoiceDiscount += allocation;
+    const lineTaxableBase = Math.max(0, line.afterLineDiscount - allocation);
+    taxableBase += lineTaxableBase;
+    vatAmount += Math.round((lineTaxableBase * line.vatRate) / 100);
+  });
+
+  const discountAmount = lineDiscountTotal + invoiceDiscount;
   const grandTotal = taxableBase + vatAmount;
   const rate = params.exchangeRate && params.exchangeRate > 1 ? params.exchangeRate : undefined;
   return {
     subtotal,
-    discountAmount: totalDiscount,
+    discountAmount,
     vatAmount,
     grandTotal,
     foreignAmount: rate ? Number((grandTotal / rate).toFixed(2)) : undefined,
