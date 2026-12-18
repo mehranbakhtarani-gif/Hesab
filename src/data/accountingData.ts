@@ -1082,6 +1082,45 @@ export function getUnmappedTrialBalanceLines(
   return unmapped;
 }
 
+export interface AccountLedgerRow {
+  id: string;
+  docNumber: string;
+  date: string;
+  description: string;
+  debit: number;
+  credit: number;
+}
+
+export function buildAccountLedgerRows(
+  journals: JournalEntry[],
+  accountCode: string,
+  includeDrafts: boolean,
+  dateFrom?: string,
+  dateTo?: string,
+): AccountLedgerRow[] {
+  return journals.flatMap((journal) => {
+    if (!includeDrafts && journal.status !== 'قطعی') return [];
+    if (!isDateInShamsiRange(journal.date, dateFrom, dateTo)) return [];
+    const lines = journal.lineItems?.length ? journal.lineItems : [{
+      accountCode: journal.accountCode,
+      accountName: journal.accountName,
+      description: journal.description,
+      debit: journal.debit,
+      credit: journal.credit,
+    }];
+    return lines
+      .filter((line) => line.accountCode === accountCode || line.accountCode.startsWith(accountCode))
+      .map((line, index) => ({
+        id: `${journal.id}-${line.accountCode}-${index}`,
+        docNumber: journal.docNumber,
+        date: journal.date,
+        description: line.description || line.accountName || journal.description,
+        debit: Number(line.debit) || 0,
+        credit: Number(line.credit) || 0,
+      }));
+  });
+}
+
 export interface UnbalancedJournalDocument {
   docNumber: string;
   date: string;
@@ -1101,7 +1140,7 @@ export function getUnbalancedJournalDocuments(
   for (const journal of journals) {
     if (!includeDrafts && journal.status !== 'قطعی') continue;
     if (!isDateInShamsiRange(journal.date, dateFrom, dateTo)) continue;
-    const key = `${journal.date}| ${journal.docNumber}|${journal.status}`;
+    const key = `${journal.date}|${journal.docNumber}|${journal.status}`;
     const current = documents.get(key) ?? {
       docNumber: journal.docNumber,
       date: journal.date,
