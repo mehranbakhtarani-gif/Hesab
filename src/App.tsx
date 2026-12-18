@@ -864,6 +864,7 @@ export default function App() {
       return;
     }
     setRole(nextRole);
+    setActiveTab('overview');
     setUserPrefs((prev) => ({
       ...prev,
       permissions: { ...RBAC_ROLE_PRESETS[nextRole] },
@@ -882,6 +883,7 @@ export default function App() {
       return;
     }
     setRole(op.role);
+    setActiveTab('overview');
     setUserPrefs((prev) => ({
       ...prev,
       displayName: op.fullName,
@@ -1166,6 +1168,7 @@ export default function App() {
           themeMode={themeMode}
           onCycleThemeMode={handleCycleThemeMode}
           role={role}
+          permissions={userPrefs.permissions}
           onChangeRole={handleChangeRole}
           operatorName={userPrefs.displayName}
           operatorPhotoUrl={userPrefs.profilePhotoDataUrl}
