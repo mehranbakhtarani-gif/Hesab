@@ -53,6 +53,9 @@ test('rejects sale invoices, wrong supplier, over-billing and unreceived goods',
     order, invoice: invoice({ invoiceType: 'sale' }), existingInvoices: [], supplierParty: supplier,
   }).ok, false);
   assert.equal(validatePurchaseInvoiceMatch({
+    order, invoice: invoice({ stockPosted: true }), existingInvoices: [], supplierParty: supplier,
+  }).ok, false);
+  assert.equal(validatePurchaseInvoiceMatch({
     order, invoice: invoice({ partyName: 'تأمین‌کننده دیگر' }), existingInvoices: [],
   }).ok, false);
   assert.equal(validatePurchaseInvoiceMatch({
