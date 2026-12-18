@@ -186,7 +186,10 @@ export function saveStored<T>(key: string, value: T): void {
   let saved = false;
   try { window.localStorage.setItem(key, serialized); saved = true; } catch { /* local copy is authoritative for the UI */ }
   const recordKey = SHARED_STORAGE_KEY_MAP[key];
-  if (saved && recordKey && previous !== serialized) {
+  // A missing key is first-run initialization, not a user mutation. Do not
+  // turn seeded/default UI state into a shared business change. Once a key
+  // exists, later value changes are eligible for the local-first outbox.
+  if (saved && previous !== null && recordKey && previous !== serialized) {
     void persistLocalRecord(recordKey, storedValue, { enqueueForSync: true }).catch(() => undefined);
   }
 }
