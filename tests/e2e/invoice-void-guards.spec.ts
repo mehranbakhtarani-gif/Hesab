@@ -132,3 +132,48 @@ test('bulk invoice void fails atomically when any selected invoice belongs to a 
   const persisted = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
   expect(persisted.map((item: { status: string }) => item.status)).toEqual(['نیازمند اقدام', 'نیازمند اقدام']);
 });
+
+
+test('single invoice settlement persists invoice balance and balanced journal together', async ({ page }) => {
+  const row = invoice('test-single-settlement', 'INV-TEST-SETTLE-001', false);
+  await seedIsolatedInvoices(page, [row]);
+  await openInvoices(page);
+
+  await page.getByRole('button', { name: 'INV-TEST-SETTLE-001 فاکتور فروش رسمی', exact: true }).click();
+  await page.getByRole('button', { name: 'تسویه یکجا نقدی', exact: true }).click();
+
+  await expect(page.getByText('فاکتور INV-TEST-SETTLE-001 با ثبت اتمی تسویه شد.')).toBeVisible();
+  const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
+  const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
+  expect(persistedInvoices[0]).toMatchObject({ status: 'تسویه شده', paidAmount: 100000, creditAmount: 0 });
+  expect(persistedJournals).toHaveLength(1);
+  expect(persistedJournals[0].lineItems.reduce((sum: number, line: { debit: number }) => sum + line.debit, 0)).toBe(100000);
+  expect(persistedJournals[0].lineItems.reduce((sum: number, line: { credit: number }) => sum + line.credit, 0)).toBe(100000);
+});
+
+test('bulk invoice settlement persists all balances and journals together', async ({ page }) => {
+  const rows = [
+    invoice('test-bulk-settle-a', 'INV-TEST-SETTLE-002', false),
+    invoice('test-bulk-settle-b', 'INV-TEST-SETTLE-003', false),
+  ];
+  await seedIsolatedInvoices(page, rows);
+  await openInvoices(page);
+
+  await page.locator('table input[aria-label="انتخاب فاکتور INV-TEST-SETTLE-002"]').check();
+  await page.locator('table input[aria-label="انتخاب فاکتور INV-TEST-SETTLE-003"]').check();
+  await page.getByRole('button', { name: 'ثبت تسویه گروهی', exact: true }).click();
+
+  await expect(page.getByText('۲ فاکتور به‌صورت اتمی تسویه شد.')).toBeVisible();
+  const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
+  const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
+  expect(persistedInvoices.map((item: { status: string; paidAmount: number; creditAmount: number }) => item))
+    .toEqual(expect.arrayContaining([
+      expect.objectContaining({ status: 'تسویه شده', paidAmount: 100000, creditAmount: 0 }),
+      expect.objectContaining({ status: 'تسویه شده', paidAmount: 100000, creditAmount: 0 }),
+    ]));
+  expect(persistedJournals).toHaveLength(2);
+  for (const journal of persistedJournals) {
+    expect(journal.lineItems.reduce((sum: number, line: { debit: number }) => sum + line.debit, 0)).toBe(100000);
+    expect(journal.lineItems.reduce((sum: number, line: { credit: number }) => sum + line.credit, 0)).toBe(100000);
+  }
+});
