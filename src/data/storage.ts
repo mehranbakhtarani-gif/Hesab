@@ -148,10 +148,12 @@ export async function applyRemoteSharedRecord(record: SharedRecord): Promise<voi
     await writeRemoteTombstone(record.record_key, record.version);
     return;
   }
+  // Commit to IndexedDB first; its transaction rejects if a local row appeared
+  // after reconciliation. Only then mirror the accepted remote value to UI storage.
+  await writeRemoteLocalRecord(record.record_key, record.record_data, record.version);
   if (typeof window !== 'undefined') {
     window.localStorage.setItem(storageKey, JSON.stringify(record.record_data));
   }
-  await writeRemoteLocalRecord(record.record_key, record.record_data, record.version);
 }
 
 export const MAX_BACKUP_SNAPSHOTS = 10;
