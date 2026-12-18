@@ -45,6 +45,7 @@ import {
   INITIAL_MOVEMENTS,
   INITIAL_NOTIFICATIONS,
 } from './accountingData';
+import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
 
 export const STORAGE_KEYS = {
   journals: 'billion_hesab_journals_v2',
@@ -174,9 +175,9 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     notifications: loadStored(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS),
     filterPresets: loadStored(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS),
     costCenters: loadStored(STORAGE_KEYS.costCenters, INITIAL_COST_CENTERS),
-    accounts: loadStored(STORAGE_KEYS.accounts, []),
-    employees: loadStored(STORAGE_KEYS.employees, []),
-    importDossiers: loadStored(STORAGE_KEYS.importDossiers, []),
+    accounts: loadStored(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS),
+    employees: loadStored(STORAGE_KEYS.employees, INITIAL_EMPLOYEES),
+    importDossiers: loadStored(STORAGE_KEYS.importDossiers, INITIAL_IMPORT_DOSSIERS),
     parties: loadStored(STORAGE_KEYS.parties, []),
     operators: loadStored(STORAGE_KEYS.operators, []),
     aiModels: loadStored(STORAGE_KEYS.aiModels, []),
