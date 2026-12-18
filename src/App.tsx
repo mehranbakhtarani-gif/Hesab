@@ -1444,6 +1444,7 @@ export default function App() {
         {activeTab === 'invoices' && (
           <InvoicesWorkspace
             invoices={invoices}
+            purchaseOrders={purchaseOrders}
             inventory={inventory}
             accounts={accounts}
             parties={parties}
