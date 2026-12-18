@@ -1180,7 +1180,7 @@ export default function App() {
               setInvoices((prev) =>
                 prev.map((inv) =>
                   inv.id === id
-                    ? { ...inv, status, stockPosted: shouldPostStock ? true : inv.stockPosted }
+                    ? { ...inv, status, stockPosted: shouldPostStock ? true : inv.stockPosted, ...(shouldPostStock && stockPlan?.ok ? { fifoConsumptions: stockPlan.consumptions } : {}) }
                     : inv
                 )
               );
