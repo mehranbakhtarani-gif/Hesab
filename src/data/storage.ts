@@ -46,7 +46,8 @@ import {
   INITIAL_NOTIFICATIONS,
 } from './accountingData';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
-import { persistLocalRecord, seedLocalRecordIfMissing } from './localDatabase';
+import { persistLocalRecord, seedLocalRecordIfMissing, writeRemoteLocalRecord, writeRemoteTombstone } from './localDatabase';
+import type { SharedRecord, SharedRecordKey } from './sharedSync';
 
 export const STORAGE_KEYS = {
   journals: 'billion_hesab_journals_v2',
@@ -107,7 +108,7 @@ export function loadStored<T>(key: string, fallback: T): T {
   }
 }
 
-const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, import('./sharedSync').SharedRecordKey>> = {
+export const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, SharedRecordKey>> = {
   [STORAGE_KEYS.journals]: 'journals',
   [STORAGE_KEYS.invoices]: 'invoices',
   [STORAGE_KEYS.cheques]: 'cheques',
@@ -138,6 +139,21 @@ const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, import('./sharedSync').Sha
   'hesab_locked_fiscal_years': 'lockedFiscalYears',
 };
 
+
+export function applyRemoteSharedRecord(record: SharedRecord): void {
+  const storageKey = Object.entries(SHARED_STORAGE_KEY_MAP)
+    .find(([, sharedKey]) => sharedKey === record.record_key)?.[0];
+  if (!storageKey) throw new Error(`کلید ذخیره‌سازی ${record.record_key} شناخته‌شده نیست.`);
+  if (record.deleted_at) {
+    void writeRemoteTombstone(record.record_key, record.version);
+    return;
+  }
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(storageKey, JSON.stringify(record.record_data));
+  }
+  void writeRemoteLocalRecord(record.record_key, record.record_data, record.version);
+}
+
 export const MAX_BACKUP_SNAPSHOTS = 10;
 
 export function saveStored<T>(key: string, value: T): void {
@@ -155,7 +171,7 @@ export function saveStored<T>(key: string, value: T): void {
   const sharedKey = SHARED_STORAGE_KEY_MAP[key];
   if (sharedKey) {
     // Mirror only; do not enqueue defaults or claim cross-device synchronization.
-    void persistLocalRecord(sharedKey, storedValue).catch(() => undefined);
+    void persistLocalRecord(sharedKey, storedValue, { enqueueForSync: true }).catch(() => undefined);
   }
 }
 
