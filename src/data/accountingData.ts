@@ -1,5 +1,6 @@
 import {
   AgingBucketKey,
+  CostCenterRecord,
   AgingBucketSummary,
   AuditLogEntry,
   BankTransaction,
@@ -28,6 +29,8 @@ import {
   UserRole,
   WarehouseMovement,
 } from '../types';
+
+export const INITIAL_COST_CENTERS: CostCenterRecord[] = [];
 
 export const USER_ROLE_LABELS: Record<UserRole, string> = {
   chief_accountant: 'حسابدار ارشد',
