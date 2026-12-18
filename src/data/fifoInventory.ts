@@ -165,16 +165,11 @@ export type InvoiceFifoPostingResult =
  */
 export const buildInvoiceFifoPostingPlan = (
   inventory: InventoryItem[],
-  invoice: InvoiceRecord
+  invoice: InvoiceRecord,
+  sourceInvoices: InvoiceRecord[] = []
 ): InvoiceFifoPostingResult => {
   if (!invoice.items.length) return { ok: false, message: 'فاکتور فاقد ردیف کالاست و قابل ثبت در کاردکس نیست.' };
-  if (invoice.invoiceType === 'sale_return' || invoice.invoiceType === 'purchase_return') {
-    return {
-      ok: false,
-      message: 'ثبت برگشت کالا با FIFO تا زمان اتصال به فاکتور و لایه مبدأ مجاز نیست؛ ابتدا مرجع برگشت را مشخص کنید.',
-    };
-  }
-  if (!['sale', 'purchase', 'waste'].includes(invoice.invoiceType)) {
+  if (!['sale', 'purchase', 'waste', 'sale_return', 'purchase_return'].includes(invoice.invoiceType)) {
     return { ok: false, message: 'نوع فاکتور برای ثبت گردش FIFO پشتیبانی نمی‌شود.' };
   }
 
@@ -193,6 +188,100 @@ export const buildInvoiceFifoPostingPlan = (
   const invoiceDiscountFactor = afterLineDiscount > 0
     ? Math.max(0, Math.min(1, (afterLineDiscount - invoiceLevelDiscount) / afterLineDiscount))
     : 1;
+
+  if (invoice.invoiceType === 'sale_return' || invoice.invoiceType === 'purchase_return') {
+    const source = sourceInvoices.find((entry) => entry.id === invoice.sourceInvoiceId);
+    const expectedType = invoice.invoiceType === 'sale_return' ? 'sale' : 'purchase';
+    if (!source || source.invoiceType !== expectedType || !source.stockPosted) {
+      return { ok: false, message: 'فاکتور مبدأ معتبر و ثبت‌شده برای برگشت انتخاب نشده است.' };
+    }
+    const priorReturns = sourceInvoices.filter((entry) =>
+      entry.invoiceType === invoice.invoiceType && entry.sourceInvoiceId === source.id && entry.stockPosted
+    );
+    for (const line of invoice.items) {
+      if (!line.sourceLineId) return { ok: false, message: `ردیف ${line.productName} به ردیف فاکتور مبدأ متصل نشده است.` };
+      if (!Number.isFinite(line.quantity) || line.quantity <= 0) return { ok: false, message: 'مقدار برگشت باید عددی مثبت باشد.' };
+      const sourceLine = source.items.find((entry) => entry.id === line.sourceLineId && entry.sku === line.sku);
+      if (!sourceLine) return { ok: false, message: `ردیف مبدأ برای کالای ${line.sku} پیدا نشد.` };
+      const alreadyReturned = priorReturns.reduce((sum, entry) =>
+        sum + entry.items.filter((row) => row.sourceLineId === line.sourceLineId).reduce((n, row) => n + row.quantity, 0), 0
+      );
+      if (alreadyReturned + line.quantity > sourceLine.quantity + 1e-9) {
+        return { ok: false, message: `مقدار برگشت از مقدار ردیف فاکتور مبدأ بیشتر است؛ با احتساب برگشت‌های قبلی: ${alreadyReturned}.` };
+      }
+      const item = [...working.values()].find((entry) =>
+        entry.sku === line.sku && entry.warehouse === invoice.warehouse
+      );
+      if (!item) return { ok: false, message: `کالا با کد ${line.sku} در انبار انتخاب‌شده پیدا نشد.` };
+
+      if (invoice.invoiceType === 'purchase_return') {
+        const sourceLayerId = `fifo-${source.id}-${sourceLine.id}`;
+        const layers = getFifoLayers(item);
+        const sourceLayer = layers.find((layer) => layer.id === sourceLayerId);
+        if (!sourceLayer || !isValidLayer(sourceLayer) || sourceLayer.qtyRemaining + 1e-9 < line.quantity) {
+          return { ok: false, message: 'موجودی باقی‌مانده در لایه خرید مبدأ برای برگشت کافی نیست.' };
+        }
+        const updatedLayers = layers.map((layer) => layer.id === sourceLayerId
+          ? { ...layer, qtyRemaining: Math.max(0, layer.qtyRemaining - line.quantity) }
+          : layer);
+        working.set(item.id, withLayers(item, updatedLayers));
+        const totalCost = line.quantity * sourceLayer.unitCost;
+        inventoryCost += totalCost;
+        consumptions.push({
+          invoiceLineId: line.id, inventoryItemId: item.id, sku: line.sku,
+          layerId: sourceLayer.id, lotNumber: sourceLayer.lotNumber,
+          quantity: line.quantity, unitCost: sourceLayer.unitCost, totalCost,
+        });
+        movements.push({
+          id: `m-inv-${invoice.id}-${line.id}-return`, date, type: 'خروج',
+          sku: line.sku, itemName: item.name, qty: line.quantity,
+          unitCost: sourceLayer.unitCost, referenceDoc: invoice.invoiceNumber, warehouse: invoice.warehouse,
+        });
+      } else {
+        const sourceParts = (source.fifoConsumptions ?? []).filter((entry) => entry.invoiceLineId === sourceLine.id);
+        if (!sourceParts.length) return { ok: false, message: 'سابقه مصرف FIFO برای ردیف فاکتور فروش مبدأ موجود نیست.' };
+        let remaining = line.quantity;
+        for (const part of sourceParts) {
+          const previouslyRestored = priorReturns.reduce((sum, entry) =>
+            sum + (entry.fifoConsumptions ?? []).filter((record) =>
+              record.invoiceLineId === entry.items.find((row) => row.sourceLineId === sourceLine.id)?.id &&
+              record.layerId === part.layerId
+            ).reduce((n, record) => n + record.quantity, 0), 0
+          );
+          const availableToReturn = Math.max(0, part.quantity - previouslyRestored);
+          const take = Math.min(remaining, availableToReturn);
+          if (take <= 1e-9) continue;
+          const layerId = `fifo-return-${invoice.id}-${line.id}-${part.layerId}`;
+          const received = receiveFifoStock(working.get(item.id) ?? item, {
+            layerId, lotNumber: part.lotNumber, receivedDate: date,
+            referenceDoc: invoice.invoiceNumber, quantity: take, unitCost: part.unitCost,
+          });
+          if (!received.ok) return received;
+          working.set(item.id, received.item);
+          const totalCost = take * part.unitCost;
+          inventoryCost += totalCost;
+          consumptions.push({
+            invoiceLineId: line.id, inventoryItemId: item.id, sku: line.sku,
+            layerId: part.layerId, lotNumber: part.lotNumber,
+            quantity: take, unitCost: part.unitCost, totalCost,
+          });
+          movements.push({
+            id: `m-inv-${invoice.id}-${line.id}-return-${part.layerId}`,
+            date, type: 'ورود', sku: line.sku, itemName: item.name,
+            qty: take, unitCost: part.unitCost, referenceDoc: invoice.invoiceNumber, warehouse: invoice.warehouse,
+          });
+          remaining -= take;
+          if (remaining <= 1e-9) break;
+        }
+        if (remaining > 1e-9) return { ok: false, message: 'مقدار برگشت از مقدار مصرف‌شده و برگشت‌نشده فاکتور فروش مبدأ بیشتر است.' };
+      }
+    }
+    return {
+      ok: true, inventory: inventory.map((item) => working.get(item.id) ?? item),
+      movements, inventoryCost, inventoryValueAdded: invoice.invoiceType === 'sale_return' ? inventoryCost : 0,
+      consumptions,
+    };
+  }
 
   for (const line of invoice.items) {
     if (!Number.isFinite(line.quantity) || line.quantity <= 0 ||
