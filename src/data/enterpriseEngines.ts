@@ -1602,29 +1602,55 @@ export function parseBankSmsText(rawSms: string): ParsedBankSms | null {
   };
 }
 
+function parseDelimitedRow(line: string, delimiter: string): string[] {
+  const values: string[] = [];
+  let value = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (quoted && line[i + 1] === '"') {
+        value += '"';
+        i += 1;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (ch === delimiter && !quoted) {
+      values.push(value.trim());
+      value = '';
+    } else {
+      value += ch;
+    }
+  }
+  values.push(value.trim());
+  return values;
+}
+
+function parseImportNumber(raw: string | undefined, fallback = 0): number {
+  const normalized = normalizeDigitsToAscii(raw ?? '').replace(/[٬,\s]/g, '').replace(/[٫]/g, '.');
+  const value = Number(normalized);
+  return Number.isFinite(value) ? value : fallback;
+}
+
 export function parseBulkCsvProducts(csvText: string): Omit<InventoryItem, 'id'>[] {
-  const lines = normalizeDigitsToAscii(csvText || '')
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const lines = (csvText || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const items: Omit<InventoryItem, 'id'>[] = [];
   for (let i = 0; i < lines.length; i += 1) {
-    const delim = lines[i].includes('\t') ? '\t' : ',';
-    const cols = lines[i].split(delim).map((c) => c.trim().replace(/^"|"$/g, ''));
+    const delimiter = lines[i].includes('\t') ? '\t' : ',';
+    const cols = parseDelimitedRow(lines[i], delimiter);
     if (cols.length < 2) continue;
-    const firstLower = cols[0].toLowerCase();
-    if (i === 0 && (firstLower === 'sku' || firstLower.includes('کد') || firstLower.includes('نام'))) {
-      continue;
-    }
+    const firstLower = normalizeDigitsToAscii(cols[0] ?? '').toLowerCase();
+    if (i === 0 && (firstLower === 'sku' || firstLower.includes('کد') || firstLower.includes('نام'))) continue;
+
     const sku = cols[0] || `SKU-${1000 + i}`;
     const name = cols[1];
     if (!name) continue;
     const category = cols[2] || 'نخ و منسوجات';
     const warehouse = cols[3] || 'انبار مرکزی FIFO';
-    const qtyOnHand = Math.max(0, Number(cols[4]) || 0);
+    const qtyOnHand = Math.max(0, parseImportNumber(cols[4]));
     const unit = cols[5] || 'کیلوگرم';
-    const fifoUnitCost = Math.max(0, Number(cols[6]) || 200_000);
-    const salePriceWholesale = Math.max(0, Number(cols[7]) || Math.round(fifoUnitCost * 1.2));
+    const fifoUnitCost = Math.max(0, parseImportNumber(cols[6], 200_000));
+    const salePriceWholesale = Math.max(0, parseImportNumber(cols[7], Math.round(fifoUnitCost * 1.2)));
     const lotNumber = cols[8] || 'LOT-1404';
     const shelfLocation = cols[9] || 'A-01';
     const originCountry = cols[10] || 'ایران';
