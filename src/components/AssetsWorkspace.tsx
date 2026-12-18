@@ -215,7 +215,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
       const invalid= !number||!party||!bank||!type||!date||(issueDateRaw&&!issueDate)||!Number.isSafeInteger(amount)||amount<=0||Boolean(sayad&&!/^\\d{16}$/.test(sayad));
       if(invalid){invalidCount++;return;}
       identifiers.add(number);if(sayad)identifiers.add(sayad);
-      ready.push({id:`excel-chk-${i}`,chequeNumber:number,sayadiId:sayad||undefined,party,bank,dueDate:date,issueDate,amount,type,status:'در جریان',settlementAccount:String(row[excelMap.account??'']??'').trim()||undefined,branchName:String(row[excelMap.branch??'']??'').trim()||undefined,reason:String(row[excelMap.reason??'']??'').trim()||undefined});
+      ready.push({id:`excel-chk-${i}`,chequeNumber:number,sayadiId:sayad||undefined,party,bank,dueDate:date,issueDate:issueDate ?? undefined,amount,type,status:'در جریان',settlementAccount:String(row[excelMap.account??'']??'').trim()||undefined,branchName:String(row[excelMap.branch??'']??'').trim()||undefined,reason:String(row[excelMap.reason??'']??'').trim()||undefined});
     });
     return {ready,duplicateCount,invalidCount,totalAmount:ready.reduce((sum,ch)=>sum+ch.amount,0)};
   },[excelRows,excelMap,cheques]);
