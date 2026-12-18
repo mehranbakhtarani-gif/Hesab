@@ -985,7 +985,7 @@ export default function App() {
         invoiceCount: beforeRestore.invoices.length,
         payloadJson: JSON.stringify(beforeRestore),
       };
-      const nextSnapshots = [recoveryRecord, ...snapshots.filter((item) => item.id !== recoveryRecord.id)].slice(0, 12);
+      const nextSnapshots = [recoveryRecord, ...snapshots.filter((item) => item.id !== recoveryRecord.id)].slice(0, 10);
       saveStored(STORAGE_KEYS.snapshots, nextSnapshots);
       const persistedSnapshots = loadStored<LocalSnapshotRecord[]>(STORAGE_KEYS.snapshots, []);
       if (!persistedSnapshots.some((item) => item.id === recoveryRecord.id)) {
@@ -1046,7 +1046,7 @@ export default function App() {
       invoiceCount: invoices.length,
       payloadJson: JSON.stringify(snapObj),
     };
-    setSnapshots((prev) => [record, ...prev].slice(0, 12));
+    setSnapshots((prev) => [record, ...prev].slice(0, 10));
     appendAudit('ثبت اسنپ‌شات محلی', 'تنظیمات', label);
     playAudioCue('success', audioEnabled);
     showToast(`نقطه بازیابی «${label}» با موفقیت ذخیره شد.`);
@@ -1095,7 +1095,7 @@ export default function App() {
       invoiceCount: beforeReset.invoices.length,
       payloadJson: JSON.stringify(beforeReset),
     };
-    saveStored(STORAGE_KEYS.snapshots, [recoveryRecord]);
+    saveStored(STORAGE_KEYS.snapshots, [recoveryRecord, ...snapshots.filter((item) => item.id !== recoveryRecord.id)].slice(0, 10));
     const persistedRecovery = loadStored<LocalSnapshotRecord[]>(STORAGE_KEYS.snapshots, []);
     if (!persistedRecovery.some((item) => item.id === recoveryRecord.id)) {
       showToast('ذخیره نقطه بازیابی ناموفق بود؛ بازنشانی انجام نشد.');
@@ -1114,7 +1114,7 @@ export default function App() {
     setParties(INITIAL_PARTIES);
     setCostCenters(INITIAL_COST_CENTERS);
     setOperators(INITIAL_OPERATORS);
-    setSnapshots([recoveryRecord]);
+    setSnapshots((prev) => [recoveryRecord, ...prev.filter((item) => item.id !== recoveryRecord.id)].slice(0, 10));
     setAiModels(DEFAULT_AI_MODELS);
     setVoucherTemplates(INITIAL_VOUCHER_TEMPLATES);
     setPettyCash(INITIAL_PETTY_CASH);
