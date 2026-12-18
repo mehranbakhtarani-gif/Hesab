@@ -245,7 +245,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </button>
 
             {moreModulesOpen && (
-              <div className="absolute top-full end-0 mt-2.5 w-76 max-w-[calc(100vw-2rem)] max-h-[75vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
+              <div className="absolute top-full end-0 mt-2.5 w-72 max-w-[calc(100vw-2rem)] max-h-[75vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
                 <div className="px-2.5 py-1 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
                   سایر بخش‌های تخصصی بیلیون حساب
                 </div>
@@ -350,7 +350,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </button>
 
           {moreModulesOpen && (
-            <div className="absolute bottom-full end-0 mb-3 w-76 max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
+            <div className="absolute bottom-full end-0 mb-3 w-72 max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
               <div className="px-2.5 py-1 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
                 سایر بخش‌های تخصصی بیلیون حساب
               </div>
