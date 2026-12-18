@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { buildInventoryAvailability } from '../data/inventoryAvailability';
 import { getTodayShamsi, normalizeDigitsToAscii, toPersianDigits } from '../data/accountingData';
-import { ChequeItem, CurrencyUnit, InventoryItem, InvoiceRecord, JournalEntry } from '../types';
+import { AccountNode, ChequeItem, CurrencyUnit, InventoryItem, InvoiceRecord, JournalEntry } from '../types';
+import { calculateBalanceSheetEquation } from '../data/periodClose';
 
 interface PeriodCloseModalProps {
   open: boolean;
@@ -9,6 +10,7 @@ interface PeriodCloseModalProps {
   fiscalYear: string;
   currencyUnit: CurrencyUnit;
   journals: JournalEntry[];
+  accounts: AccountNode[];
   invoices: InvoiceRecord[];
   inventory: InventoryItem[];
   cheques: ChequeItem[];
@@ -21,7 +23,7 @@ const MANUAL_STEPS = [
 ];
 
 export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
-  open, onClose, fiscalYear, currencyUnit, journals, invoices, inventory, cheques,
+  open, onClose, fiscalYear, currencyUnit, journals, accounts, invoices, inventory, cheques,
 }) => {
   const storageKey = `hesab_period_close_signoff_${fiscalYear}`;
   const [manualChecked, setManualChecked] = useState<Record<string, boolean>>({});
@@ -66,6 +68,8 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
       v.rows < 2 || v.debit <= 0 || Math.abs(v.debit - v.credit) > 0.0001
     ).length;
     const drafts = periodJournals.filter((j) => j.status === 'پیش‌نویس').length;
+    const balanceEquation = calculateBalanceSheetEquation(accounts, periodJournals);
+    const balanceSheetMismatch = balanceEquation.classifiedLines === 0 || Math.abs(balanceEquation.difference) > 0.01 ? 1 : 0;
     const today = getTodayShamsi();
     const dueCheques = cheques.filter((c) => {
       if (c.status === 'پاس شده' || c.status === 'خرج شده') return false;
@@ -87,13 +91,14 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
     return [
       { id: 'balanced-journals', title: 'کنترل توازن اسناد حسابداری', description: 'اسناد هر شماره باید حداقل دو ردیف و جمع بدهکار و بستانکار برابر داشته باشند.', count: unbalanced, action: 'بررسی اسناد نامتوازن' },
       { id: 'draft-journals', title: 'تعیین تکلیف اسناد پیش‌نویس', description: 'پیش از بستن دوره، اسناد موقت باید بررسی و قطعی یا اصلاح شوند.', count: drafts, action: 'بررسی اسناد پیش‌نویس' },
+      { id: 'balance-equation', title: 'کنترل معادله ترازنامه', description: balanceEquation.classifiedLines === 0 ? 'حساب‌های ثبت‌شده با کدینگ فعلی قابل طبقه‌بندی نیستند؛ کدینگ و اسناد قطعی را بررسی کنید.' : `دارایی‌ها: ${Math.round(balanceEquation.assets)} · بدهی و سرمایه با نتیجه دوره: ${Math.round(balanceEquation.liabilitiesAndEquity)} · اختلاف: ${Math.round(balanceEquation.difference)}`, count: balanceSheetMismatch, action: 'بررسی ترازنامه و طبقه‌بندی حساب‌ها' },
       { id: 'due-cheques', title: 'تعیین تکلیف چک‌های سررسید و برگشتی', description: 'چک‌های سررسیدشده و برگشتی نباید بدون بررسی باقی بمانند.', count: dueCheques, action: 'بررسی چک‌ها' },
       { id: 'negative-stock', title: 'رفع موجودی منفی انبار', description: 'موجودی فیزیکی منفی باید پیش از بستن دوره بررسی و اصلاح شود.', count: negativeStock, action: 'بررسی انبار' },
       { id: 'over-reserved-stock', title: 'رفع رزرو بیش از موجودی فیزیکی', description: 'رزروهای فعال نباید از موجودی واقعی کالا بیشتر باشند.', count: overReserved, action: 'بررسی رزروهای انبار' },
       { id: 'pending-sales', title: 'تعیین تکلیف فاکتورهای فروش باز', description: 'فاکتورهای پیش‌نویس، در انتظار تأیید و نیازمند اقدام باید بررسی شوند.', count: pendingInvoices, action: 'بررسی فاکتورها' },
       { id: 'overdue-balances', title: 'بررسی مطالبات و بدهی‌های سررسید گذشته', description: 'فاکتورهای فروش و خرید با مانده باز و تاریخ سررسید گذشته باید پیگیری شوند.', count: overdueBalances, action: 'بررسی مانده‌های باز و گزارش سنی' },
     ];
-  }, [journals, invoices, inventory, cheques, availability, fiscalYear]);
+  }, [journals, accounts, invoices, inventory, cheques, availability, fiscalYear]);
 
   const completedAuto = checkpoints.filter((c) => c.count === 0).length;
   const completedManual = MANUAL_STEPS.filter((s) => Boolean(manualChecked[s.id])).length;
