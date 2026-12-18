@@ -22,6 +22,7 @@ import {
   LocalAiModelConfig,
   OfflineQueueItem,
   PettyCashFund,
+  PurchaseOrderRecord,
   RbacOperatorRecord,
   RecurringVoucherRule,
   ThemeMode,
@@ -249,6 +250,7 @@ export interface FullBackupSnapshot {
   currencies: CurrencyRate[];
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
+  purchaseOrders: PurchaseOrderRecord[];
   cheques: ChequeItem[];
   assets: FixedAsset[];
   inventory: InventoryItem[];
@@ -280,7 +282,7 @@ export interface FullBackupSnapshot {
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {
   return {
-    version: 4,
+    version: 5,
     exportedAt: new Date().toISOString(),
     role: loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant'),
     company: loadStored(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS),
@@ -290,6 +292,7 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     currencies: loadStored(STORAGE_KEYS.currencies, DEFAULT_CURRENCY_RATES),
     journals: loadStored(STORAGE_KEYS.journals, INITIAL_JOURNAL_ENTRIES),
     invoices: loadStored(STORAGE_KEYS.invoices, INITIAL_INVOICES),
+    purchaseOrders: loadStored(STORAGE_KEYS.purchaseOrders, []),
     cheques: loadStored(STORAGE_KEYS.cheques, INITIAL_CHEQUES),
     assets: loadStored(STORAGE_KEYS.assets, INITIAL_ASSETS),
     inventory: loadStored(STORAGE_KEYS.inventory, INITIAL_INVENTORY),
