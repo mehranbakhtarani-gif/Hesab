@@ -2735,7 +2735,6 @@ function HesabApp() {
             journals={journals}
             invoices={invoices}
             inventory={inventory}
-            cheques={cheques}
             assets={assets}
             parties={parties}
             accounts={accounts}
