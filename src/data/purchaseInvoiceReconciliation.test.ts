@@ -256,3 +256,42 @@ test('successive supplier invoices can cover the received quantity exactly and a
   assert.deepEqual(match.linkedInvoiceIds, ['inv-prior-four', 'inv-current-two']);
   assert.equal(getPurchaseInvoiceReceiptValue(order, current, [prior]), 1800);
 });
+
+
+test('linked PO invoice separates received inventory value, input VAT, cash paid and remaining supplier payable', () => {
+  const order = makeOrder();
+  const linked = linkPurchaseInvoiceToOrder({
+    order,
+    invoice: invoice({
+      amount: 2860,
+      subtotal: 2600,
+      vatAmount: 260,
+      paidAmount: 1000,
+      creditAmount: 1860,
+      items: [{
+        ...invoice().items[0],
+        quantity: 4,
+        unitPrice: 650,
+        lineTotal: 2600,
+        vatPct: 10,
+      }],
+    }),
+    existingInvoices: [],
+    supplierParty: supplier,
+  });
+  const match = validatePurchaseInvoiceValueMatch({ order, invoice: linked, existingInvoices: [] });
+  assert.deepEqual(match, { ok: true, invoiceNetValue: 2600, receivedValue: 2600 });
+
+  const journal = buildInvoiceAutoJournal({ invoice: linked, docNumber: 'J-PO-VAT-001', totalCogsIrr: 0 });
+  assert.ok(journal);
+  const sum = (code: string, side: 'debit' | 'credit') =>
+    journal!.lineItems?.filter(line => line.accountCode === code)
+      .reduce((total, line) => total + line[side], 0) ?? 0;
+  assert.equal(sum('10501', 'debit'), 2600);
+  assert.equal(sum('10405', 'debit'), 260);
+  assert.equal(sum('10201', 'credit'), 1000);
+  assert.equal(sum('30101', 'credit'), 1860);
+  assert.equal(sum('10501', 'credit'), 0);
+  assert.equal(sum('30101', 'debit'), 0);
+  assert.equal(journal!.debit, journal!.credit);
+});
