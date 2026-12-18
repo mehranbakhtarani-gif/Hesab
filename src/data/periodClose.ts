@@ -77,3 +77,18 @@ export function calculateBalanceSheetEquation(
     unclassifiedLines,
   };
 }
+
+
+/** Normalize a Jalali year/date prefix to ASCII digits for durable lock keys. */
+export function normalizeFiscalYear(value: string): string {
+  return (value ?? '')
+    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 1776))
+    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 1632))
+    .replace(/-/g, '/')
+    .slice(0, 4);
+}
+
+export function isFiscalYearLocked(lockedYears: string[], date: string): boolean {
+  const targetYear = normalizeFiscalYear(date);
+  return Boolean(targetYear) && lockedYears.some((year) => normalizeFiscalYear(year) === targetYear);
+}
