@@ -46,7 +46,7 @@ import {
   INITIAL_NOTIFICATIONS,
 } from './accountingData';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
-import { persistLocalRecord, seedLocalRecordIfMissing, writeRemoteLocalRecord, writeRemoteTombstone } from './localDatabase';
+import { persistLocalRecord, replaceLocalRecordWithRemote, seedLocalRecordIfMissing, writeRemoteLocalRecord, writeRemoteTombstone } from './localDatabase';
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 
 export const STORAGE_KEYS = {
@@ -153,6 +153,23 @@ export async function applyRemoteSharedRecord(record: SharedRecord): Promise<voi
   await writeRemoteLocalRecord(record.record_key, record.record_data, record.version);
   if (typeof window !== 'undefined') {
     window.localStorage.setItem(storageKey, JSON.stringify(record.record_data));
+  }
+}
+
+
+export async function applyResolvedSharedRecord(
+  recordKey: SharedRecordKey,
+  data: unknown,
+  version: number,
+  deleted: boolean,
+): Promise<void> {
+  const storageKey = Object.entries(SHARED_STORAGE_KEY_MAP)
+    .find(([, sharedKey]) => sharedKey === recordKey)?.[0];
+  if (!storageKey) throw new Error(`کلید ذخیره‌سازی ${recordKey} شناخته‌شده نیست.`);
+  await replaceLocalRecordWithRemote(recordKey, data, version, deleted);
+  if (typeof window !== 'undefined') {
+    if (deleted) window.localStorage.removeItem(storageKey);
+    else window.localStorage.setItem(storageKey, JSON.stringify(data));
   }
 }
 
