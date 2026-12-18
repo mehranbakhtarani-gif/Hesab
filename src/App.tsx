@@ -54,6 +54,8 @@ import {
   DEFAULT_INVOICE_SETTINGS,
   DEFAULT_USER_PREFERENCES,
   generateNextInvoiceNumber,
+  getJournalMutationPermissions,
+  getInvoiceMutationPermissions,
   formatMoney,
   getTodayShamsi,
   normalizeDigitsToAscii,
@@ -329,6 +331,8 @@ export default function App() {
 
   const setJournals: typeof setJournalsRaw = (action) => {
     const next = typeof action === 'function' ? action(journals) : action;
+    const requiredPermissions = getJournalMutationPermissions(journals, next);
+    if (requiredPermissions.some((permission) => !requirePermission(permission, 'تغییر اسناد حسابداری'))) return;
     if (changesLockedPeriodRows(journals, next, lockedFiscalYears)) {
       showToast('این سند متعلق به دوره مالی قفل‌شده است؛ تغییر آن مجاز نیست.');
       return;
@@ -337,6 +341,8 @@ export default function App() {
   };
   const setInvoices: typeof setInvoicesRaw = (action) => {
     const next = typeof action === 'function' ? action(invoices) : action;
+    const requiredPermissions = getInvoiceMutationPermissions(invoices, next);
+    if (requiredPermissions.some((permission) => !requirePermission(permission, 'تغییر فاکتورها'))) return;
     if (changesLockedPeriodRows(invoices, next, lockedFiscalYears)) {
       showToast('این فاکتور متعلق به دوره مالی قفل‌شده است؛ تغییر آن مجاز نیست.');
       return;
@@ -350,6 +356,7 @@ export default function App() {
     setChequesRaw(typeof action === 'function' ? action(cheques) : action);
   };
   const setAssets: typeof setAssetsRaw = (action) => {
+    if (!requirePermission('canManageSettings', 'تغییر دارایی‌های ثابت')) return;
     if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ تغییر دارایی‌های ثابت مجاز نیست.'); return; }
     setAssetsRaw(typeof action === 'function' ? action(assets) : action);
   };
@@ -1021,6 +1028,9 @@ export default function App() {
   };
 
   const handleSelectiveReset = (scope: 'invoices' | 'journals' | 'settings') => {
+    if (scope === 'invoices' && !requirePermission('canIssueInvoice', 'بازنشانی فاکتورها')) return;
+    if (scope === 'journals' && !requirePermission('canDeleteRecords', 'بازنشانی اسناد حسابداری')) return;
+    if (scope === 'settings' && !requirePermission('canManageSettings', 'بازنشانی تنظیمات')) return;
     if (scope === 'invoices') {
       setInvoices(INITIAL_INVOICES);
       setPinnedInvoices([]);
@@ -1039,6 +1049,8 @@ export default function App() {
   };
 
   const handleResetDemo = () => {
+    if (!requirePermission('canManageSettings', 'بازنشانی کامل اطلاعات')) return;
+    if (!requirePermission('canDeleteRecords', 'حذف و بازنشانی داده‌های نمونه')) return;
     const beforeReset = createFullBackupSnapshot();
     const recoveryRecord: LocalSnapshotRecord = {
       id: `pre-reset-${Date.now()}`,
@@ -1093,6 +1105,7 @@ export default function App() {
   };
 
   const handleFinalizeAllDrafts = (): number => {
+    if (!requirePermission('canFinalizeVoucher', 'قطعی‌سازی دسته‌ای اسناد')) return 0;
     let finalizedCount = 0;
     const undoSnap: UndoPayload = { label: 'قطعی‌سازی دسته‌ای اسناد', journals, invoices, cheques };
     setJournals((prev) =>
@@ -1113,6 +1126,7 @@ export default function App() {
   };
 
   const handleRenumberJournals = () => {
+    if (!requirePermission('canFinalizeVoucher', 'شماره‌گذاری مجدد اسناد')) return;
     setJournals((prev) => {
       const sorted = [...prev].sort((a, b) => a.date.localeCompare(b.date));
       return sorted.map((j, idx) => ({
@@ -1706,6 +1720,7 @@ export default function App() {
               showToast(`انتقال ${source.name} با حفظ لایه‌های FIFO از «${source.warehouse}» به «${targetWarehouse}» ثبت شد.`);
             }}
             onUpsertItem={(item) => {
+              if (!requirePermission('canEditInventory', 'ثبت یا ویرایش کالا')) return;
               setInventory((prev) => {
                 const exists = prev.some((x) => x.id === item.id);
                 return exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
@@ -1715,12 +1730,14 @@ export default function App() {
               showToast(`مشخصات کالای «${item.name}» ذخیره شد.`);
             }}
             onBulkImportItems={(newItems) => {
+              if (!requirePermission('canEditInventory', 'ورود گروهی کالا')) return;
               setInventory((prev) => [...newItems, ...prev]);
               appendAudit('ورود گروهی CSV انبار', 'انبار FIFO', `${toPersianDigits(newItems.length)} کالا وارد شد.`);
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(newItems.length)} کالا از فایل CSV به انبار اضافه شد.`);
             }}
             onBulkAdjustPrices={(pctDelta, category) => {
+              if (!requirePermission('canEditInventory', 'تغییر گروهی قیمت کالا')) return;
               const factor = 1 + pctDelta / 100;
               setInventory((prev) =>
                 prev.map((it) => {
@@ -1752,6 +1769,7 @@ export default function App() {
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
             onUpdateChequeStatus={(id, status) => {
+              if (!requirePermission('canManageTreasury', 'تغییر وضعیت چک')) return;
               const currentCheque = cheques.find((c) => c.id === id);
               const undoSnap: UndoPayload = { label: `تغییر وضعیت چک به ${status}`, journals, invoices, cheques };
               setCheques((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
@@ -1760,24 +1778,28 @@ export default function App() {
               showToast(`وضعیت چک به «${status}» تغییر یافت.`, undoSnap);
             }}
             onAddCheque={(chk) => {
+              if (!requirePermission('canManageTreasury', 'ثبت چک')) return;
               setCheques((prev) => [chk, ...prev]);
               appendAudit('ثبت چک صیادی', 'خزانه و چک‌ها', `${chk.chequeNumber} - ${chk.party}`);
               playAudioCue('success', audioEnabled);
               showToast(`چک صیادی ${chk.chequeNumber} ثبت شد.`);
             }}
             onBatchAddCheques={(list) => {
+              if (!requirePermission('canManageTreasury', 'ورود دسته‌ای چک')) return;
               setCheques((prev) => [...list, ...prev]);
               appendAudit('ورود دسته‌ای چک', 'خزانه و چک‌ها', `${toPersianDigits(list.length)} فقره چک`);
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(list.length)} فقره چک به خزانه اضافه شد.`);
             }}
             onAddBankTx={(tx) => {
+              if (!requirePermission('canManageTreasury', 'ثبت گردش بانکی')) return;
               setBankTxs((prev) => [tx, ...prev]);
               appendAudit('ثبت گردش بانکی', 'خزانه', `${tx.bankName} - ${tx.description}`);
               playAudioCue('success', audioEnabled);
               showToast('تراکنش بانکی در لیست تطبیق ثبت شد.');
             }}
             onFundTransfer={(fromAcc, toAcc, amountIrr, note) => {
+              if (!requirePermission('canManageTreasury', 'انتقال وجه بین‌حسابی')) return;
               const posting = buildFundTransferLines(fromAcc, toAcc, amountIrr, note);
               if (!posting.ok) {
                 showToast(posting.message);
@@ -1807,6 +1829,7 @@ export default function App() {
               showToast(`انتقال وجه ثبت و سند خزانه ${docNum} صادر شد.`);
             }}
             onRunMonthlyDepreciation={() => {
+              if (!requirePermission('canManageSettings', 'محاسبه استهلاک ماهانه')) return;
               setAssets((prev) =>
                 prev.map((a) => {
                   const monthly = Math.round(a.cost / (a.usefulLifeYears * 12));
@@ -1821,6 +1844,7 @@ export default function App() {
               showToast('استهلاک ماه جاری دارایی‌های ثابت محاسبه و ثبت شد.');
             }}
             onUpdateCurrencyRate={(code: ForeignCurrencyCode, newRate: number) => {
+              if (!requirePermission('canManageCurrencies', 'به‌روزرسانی نرخ ارز')) return;
               setCurrencies((prev) =>
                 prev.map((c) =>
                   c.code === code ? { ...c, rateToIrr: newRate, updatedAt: getTodayShamsi() } : c
@@ -1840,12 +1864,14 @@ export default function App() {
             companyName={company.companyName}
             onNotify={showToast}
             onAddParty={(party) => {
+              if (!requirePermission('canIssueInvoice', 'تعریف طرف‌حساب')) return;
               setParties((prev) => [party, ...prev]);
               appendAudit('تعریف طرف‌حساب جدید', 'طرف‌حساب‌ها', `${party.code} - ${party.name}`);
               playAudioCue('success', audioEnabled);
               showToast(`طرف‌حساب «${party.name}» ثبت شد.`);
             }}
             onUpdateParty={(party) => {
+              if (!requirePermission('canIssueInvoice', 'ویرایش طرف‌حساب')) return;
               setParties((prev) => prev.map((p) => (p.id === party.id ? party : p)));
               appendAudit('ویرایش طرف‌حساب', 'طرف‌حساب‌ها', `${party.code} - ${party.name}`);
               playAudioCue('success', audioEnabled);
@@ -1879,6 +1905,7 @@ export default function App() {
             mode={activeTab}
             accounts={accounts}
             onAddAccount={(node) => {
+              if (!requirePermission('canManageSettings', 'تعریف حساب جدید')) return;
               setAccounts((prev) => [...prev, node]);
               appendAudit('تعریف حساب جدید', 'کدینگ حساب‌ها', `${node.code} - ${node.title}`);
               playAudioCue('success', audioEnabled);
@@ -1897,6 +1924,7 @@ export default function App() {
             parties={parties}
             employees={employees}
             onAddEmployee={(emp) => {
+              if (!requirePermission('canManageSettings', 'تعریف پرسنل')) return;
               setEmployees((prev) => [...prev, emp]);
               appendAudit('استخدام / تعریف پرسنل', 'حقوق و دستمزد', emp.fullName);
               playAudioCue('success', audioEnabled);
@@ -1904,6 +1932,7 @@ export default function App() {
             }}
             costCenters={costCenters}
             onAddCostCenter={(center) => {
+              if (!requirePermission('canManageSettings', 'ثبت مرکز هزینه')) return;
               setCostCenters((prev) => [center, ...prev]);
               appendAudit('ثبت مرکز هزینه', 'بودجه و مراکز هزینه', `${center.code} - ${center.name}`);
               playAudioCue('success', audioEnabled);
@@ -1911,6 +1940,7 @@ export default function App() {
             }}
             importDossiers={importDossiers}
             onAddImportDossier={(dossier) => {
+              if (!requirePermission('canManageSettings', 'ثبت پرونده وارداتی')) return;
               setImportDossiers((prev) => [dossier, ...prev]);
               appendAudit('ثبت پرونده کوتاژ گمرکی', 'بازرگانی', dossier.cotageNumber);
               playAudioCue('success', audioEnabled);
@@ -1932,7 +1962,9 @@ export default function App() {
             currencyUnit={userPrefs.currencyUnit}
             company={company}
             invoiceSettings={invoiceSettings}
-            onUpdateInvoiceSettings={setInvoiceSettings}
+            onUpdateInvoiceSettings={(next) => {
+              if (requirePermission('canManageSettings', 'تغییر قالب فاکتور')) setInvoiceSettings(next);
+            }}
             pettyCash={pettyCash}
             onAddPettyCash={(fund) => {
               if (!requirePermission('canManageTreasury', 'ایجاد تنخواه')) return;
@@ -2418,7 +2450,11 @@ export default function App() {
           setOperators((prev) => prev.map((o) => (o.id === id ? { ...o, active: !o.active } : o)));
         }}
         userPrefs={userPrefs}
-        onUpdateUserPrefs={setUserPrefs}
+        onUpdateUserPrefs={(next) => {
+          if (JSON.stringify(next.permissions) !== JSON.stringify(userPrefs.permissions) &&
+              !requirePermission('canManageSettings', 'تغییر مجوزهای کاربر')) return;
+          setUserPrefs(next);
+        }}
         company={company}
         onUpdateCompany={(next) => {
           if (requirePermission('canManageSettings', 'تغییر تنظیمات شرکت')) setCompany(next);
