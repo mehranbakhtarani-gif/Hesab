@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { InvoiceRecord } from '../types';
-import { buildInvoiceAutoJournal, buildInvoiceVoidReversalJournal } from './accountingCore';
+import type { FifoCostLayer, InventoryItem, InvoiceRecord } from '../types';
+import {
+  applyInvoiceInventoryAndFifo,
+  buildInvoiceAutoJournal,
+  buildInvoiceVoidReversalJournal,
+} from './accountingCore';
 
 function purchaseInvoice(overrides: Partial<InvoiceRecord> = {}): InvoiceRecord {
   return {
@@ -168,4 +172,112 @@ test('purchase return posts inventory at FIFO carrying value when it exactly mat
     ['10501', 0, 100_000],
     ['10405', 0, 10_000],
   ]);
+});
+
+
+test('purchase return consumes only remaining FIFO layers from its linked source invoice', () => {
+  const source = purchaseInvoice({ id: 'source-purchase', stockPosted: true });
+  const returned = purchaseInvoice({
+    id: 'purchase-return-source-linked',
+    invoiceType: 'purchase_return',
+    sourceInvoiceId: source.id,
+    amount: 200_000,
+    subtotal: 200_000,
+    items: [{
+      id: 'return-line-1',
+      sku: 'SKU-TEST',
+      productName: 'کالای آزمایشی',
+      sourceLineId: 'line-1',
+      quantity: 2,
+      unit: 'عدد',
+      unitPrice: 100_000,
+      discountPct: 0,
+      vatPct: 0,
+      lineTotal: 200_000,
+    }],
+  });
+  const inventory = [{
+    id: 'item-test',
+    sku: 'SKU-TEST',
+    name: 'کالای آزمایشی',
+    warehouse: 'انبار مرکزی FIFO',
+    qtyOnHand: 5,
+    cartonCount: 1,
+    fifoUnitCost: 100_000,
+    totalValue: 500_000,
+  }] as InventoryItem[];
+  const layers = [{
+    id: 'source-layer',
+    sku: 'SKU-TEST',
+    productName: 'کالای آزمایشی',
+    warehouse: 'انبار مرکزی FIFO',
+    date: '1405/09/01',
+    lotNumber: 'LOT-SOURCE',
+    initialQty: 3,
+    remainingQty: 3,
+    unitCost: 100_000,
+    sourceDoc: source.invoiceNumber,
+  }, {
+    id: 'unrelated-layer',
+    sku: 'SKU-TEST',
+    productName: 'کالای آزمایشی',
+    warehouse: 'انبار مرکزی FIFO',
+    date: '1405/09/02',
+    lotNumber: 'LOT-OTHER',
+    initialQty: 4,
+    remainingQty: 4,
+    unitCost: 50_000,
+    sourceDoc: 'OTHER-PURCHASE',
+  }] as FifoCostLayer[];
+
+  const result = applyInvoiceInventoryAndFifo({
+    invoice: returned,
+    inventory,
+    fifoLayers: layers,
+    sourceInvoice: source,
+    sourceFifoDocuments: [source.invoiceNumber],
+  });
+
+  assert.equal(result.error, undefined);
+  assert.equal(result.totalCogsIrr, 200_000);
+  assert.equal(result.nextFifoLayers.find((layer) => layer.id === 'source-layer')?.remainingQty, 1);
+  assert.equal(result.nextFifoLayers.find((layer) => layer.id === 'unrelated-layer')?.remainingQty, 4);
+  assert.equal(result.nextInventory[0].qtyOnHand, 3);
+});
+
+test('purchase return fails closed when its source invoice or source FIFO quantity is unavailable', () => {
+  const source = purchaseInvoice({ id: 'source-purchase', stockPosted: true });
+  const returned = purchaseInvoice({
+    id: 'purchase-return-source-missing',
+    invoiceType: 'purchase_return',
+    sourceInvoiceId: source.id,
+  });
+  const inventory = [] as InventoryItem[];
+  const missingSource = applyInvoiceInventoryAndFifo({
+    invoice: returned,
+    inventory,
+    fifoLayers: [],
+  });
+  assert.match(missingSource.error ?? '', /فاکتور خرید ثبت‌شده/);
+
+  const insufficientSource = applyInvoiceInventoryAndFifo({
+    invoice: returned,
+    inventory,
+    fifoLayers: [{
+      id: 'source-layer',
+      sku: 'SKU-TEST',
+      productName: 'کالای آزمایشی',
+      warehouse: 'انبار مرکزی FIFO',
+      date: '1405/09/01',
+      lotNumber: 'LOT-SOURCE',
+      initialQty: 1,
+      remainingQty: 0,
+      unitCost: 100_000,
+      sourceDoc: source.invoiceNumber,
+    }],
+    sourceInvoice: source,
+    sourceFifoDocuments: [source.invoiceNumber],
+  });
+  assert.match(insufficientSource.error ?? '', /کافی نیست/);
+  assert.equal(insufficientSource.nextFifoLayers[0].remainingQty, 0);
 });
