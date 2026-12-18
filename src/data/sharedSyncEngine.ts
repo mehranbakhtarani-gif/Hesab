@@ -108,7 +108,7 @@ async function pushPending(): Promise<{ pushed: number; conflicts: number }> {
  * Online sync cycle. First sync reconciles a full snapshot before publishing any
  * local-only keys. Later cycles pull remote events before pushing local outbox rows.
  */
-export async function runSharedSyncCycle(): Promise<SharedSyncResult> {
+async function runSharedSyncCycleInternal(): Promise<SharedSyncResult> {
   const session = getSavedSharedSession();
   if (!session) return { status: 'no_session', appliedRemote: 0, pushedLocal: 0, conflicts: 0, cursor: 0 };
 
@@ -229,6 +229,26 @@ export async function runSharedSyncCycle(): Promise<SharedSyncResult> {
     conflicts: conflicts + pushed.conflicts,
     cursor,
   };
+}
+
+let activeSyncCycle: Promise<SharedSyncResult> | null = null;
+
+/**
+ * Coalesce concurrent sync triggers in this JavaScript runtime. Focus, online,
+ * timer and post-save events share one in-flight cycle instead of racing cursors
+ * or sending the same outbox batch concurrently.
+ */
+export function runSharedSyncCycle(): Promise<SharedSyncResult> {
+  if (activeSyncCycle) return activeSyncCycle;
+  const cycle = runSharedSyncCycleInternal();
+  activeSyncCycle = cycle;
+  void cycle.finally(() => {
+    if (activeSyncCycle === cycle) activeSyncCycle = null;
+  }).catch(() => {
+    // The original caller receives the rejection; this handler prevents an
+    // unhandled rejection from the cleanup promise.
+  });
+  return cycle;
 }
 
 
