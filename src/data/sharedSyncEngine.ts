@@ -235,6 +235,7 @@ export async function resolveSharedSyncConflict(
       expectedVersion: conflict.remoteVersion,
       enqueueForSync: true,
       deleted: Boolean(conflict.localDeleted),
+      allowConflictQueue: true,
     });
   } else {
     await applyResolvedSharedRecord(
