@@ -1351,7 +1351,7 @@ export default function App() {
             invoices={invoices}
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
-            onAddMovement={({ itemId, type, qty, cartons, bobbins, unitCost, referenceDoc }) => {
+            onAddMovement={({ itemId, type, qty, cartons, bobbins, unitCost, referenceDoc, allowReservedReduction }) => {
               if (!userPrefs.permissions.canEditInventory) {
                 showToast('مجوز ثبت گردش انبار برای این کاربر فعال نیست.');
                 return;
@@ -1365,7 +1365,7 @@ export default function App() {
                 showToast('کالا یا مقدار گردش انبار معتبر نیست.');
                 return;
               }
-              if (type === 'خروج') {
+              if (type === 'خروج' && !allowReservedReduction) {
                 const available = buildInventoryAvailability(inventory, invoices)[itemId]?.available ?? target.qtyOnHand;
                 if (qty > available) {
                   showToast(`موجودی قابل فروش پس از کسر رزروها کافی نیست؛ قابل فروش: ${toPersianDigits(available)} ${target.unit}.`);
