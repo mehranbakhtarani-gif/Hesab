@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - integration/main-compatible
+      - integration/final-main-merge
   workflow_dispatch:
 
 permissions:
