@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AiAssistantModal } from './components/AiAssistantModal';
 import { LoginScreen } from './components/LoginScreen';
+import { CashShiftCloseModal } from './components/CashShiftCloseModal';
 import { SyncConflictPanel } from './components/SyncConflictPanel';
 import { AssetsWorkspace } from './components/AssetsWorkspace';
 import { BackgroundScene } from './components/BackgroundScene';
@@ -520,6 +521,7 @@ function HesabApp() {
   const [lastUndo, setLastUndo] = useState<UndoPayload | null>(null);
   const [idbReady, setIdbReady] = useState(false);
   const [sharedSyncConflicts, setSharedSyncConflicts] = useState<LocalSyncConflict[]>([]);
+  const [cashShiftCloseOpen, setCashShiftCloseOpen] = useState(false);
   const undoTimerRef = useRef<number | null>(null);
   const localTabIdRef = useRef(`tab-${Math.random().toString(36).slice(2, 10)}`);
   const relaySyncingRef = useRef(false);
@@ -2505,6 +2507,15 @@ function HesabApp() {
           />
         )}
 
+        {activeTab === 'assets' && userPrefs.permissions.canCreateVoucher && (
+          <div className="mb-3 flex justify-end">
+            <button type="button" onClick={() => setCashShiftCloseOpen(true)}
+              className="rounded-xl border border-light-outline-variant bg-light-surface-container-low px-4 py-2 text-xs font-bold dark:border-dark-outline-variant dark:bg-dark-surface-container">
+              بستن شیفت و گزارش Z صندوق
+            </button>
+          </div>
+        )}
+
         {(activeTab === 'assets' || activeTab === 'currencies') && (
           <AssetsWorkspace
             key={activeTab}
@@ -3685,6 +3696,23 @@ function HesabApp() {
           appendAudit('ارسال فاکتور به مشتری', 'فاکتورها', `فاکتور از طریق ${channelLabel} ارسال شد.`);
           playAudioCue('success', audioEnabled);
         }}
+        onNotify={showToast}
+      />
+
+      <CashShiftCloseModal
+        open={cashShiftCloseOpen}
+        onClose={() => setCashShiftCloseOpen(false)}
+        accounts={accounts}
+        journals={journals}
+        invoices={invoices}
+        operatorName={userPrefs.displayName}
+        currencyUnit={userPrefs.currencyUnit}
+        onCreateJournal={(entry) => {
+          const nextJournals = [entry, ...journals];
+          setJournals(nextJournals);
+          recordOfflineMutationAndBroadcast('journals', 'ثبت سند تعدیل بستن شیفت صندوق', entry.description, STORAGE_KEYS.journals, nextJournals);
+        }}
+        onAudit={(action, details) => appendAudit(action, 'خزانه و صندوق', details)}
         onNotify={showToast}
       />
 

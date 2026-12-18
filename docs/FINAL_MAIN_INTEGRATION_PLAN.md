@@ -68,3 +68,21 @@ This file is a plan and audit record, not evidence that the above acceptance gat
 - Receipt posting returns both the embedded inventory FIFO layers and the central `FifoCostLayer` ledger rows. The App persists purchase order, inventory, FIFO layers, and warehouse movement together through `saveStoredBatch`.
 - Supplier invoice composer can select a purchase order with received quantities. Before posting, the App validates supplier identity, billed quantities, and net invoice value against actual FIFO receipt value. A linked receipt is not added to inventory a second time when the supplier invoice posts; the invoice remains the canonical payable/journal document.
 - Duplicate order numbers and repeated stock posting are rejected. Persian/Arabic date digits are accepted for purchase-order dates.
+
+
+## Offline procurement acceptance test — 2026-12-18
+
+- In a separate browser-only offline session, created temporary order `TEST-PO-20261218`, approved it, marked it ordered, and received one of two units at actual cost 650 with reference `TEST-GRN-20261218`.
+- Verified order state `دریافت ناقص`, stock value increased by exactly 650 IRR, and the cardex showed the FIFO receipt layer.
+- Verified that order approval and receipt alone did not create a supplier payable or journal entry.
+- Full Program Reset succeeded in that isolated browser session; the temporary order disappeared and stock value returned to its pre-test amount.
+- No password was entered, shared sync was not connected, and no business records were modified in the live shared workspace.
+
+
+## Offline supplier-invoice acceptance test — 2026-12-18
+
+- In a second isolated offline browser session, created and received a one-unit purchase order at 650 IRR, then created a purchase/import invoice for the same supplier, item, quantity, and net value with the PO selected.
+- Invoice `INV-1404-0424` posted successfully and generated one accounting document `DOC-1404-0531`.
+- Stock remained at the post-GRN quantity/value after invoice posting; no second FIFO layer or inventory increase was observed.
+- Full Program Reset removed the temporary invoice, PO, GRN, journal, and FIFO layer and restored the pre-test stock quantity/value.
+- No password was entered and no shared/cloud sync was connected.
