@@ -1113,7 +1113,7 @@ export function buildTrialBalanceRows(
     }
   }
 
-  const sortedAccounts = accounts.filter((account) => account.level === 'kol').sort((a, b) => b.code.length - a.code.length);
+  const sortedAccounts = accounts.filter((account) => account.level !== 'group').sort((a, b) => b.code.length - a.code.length);
   for (const journal of journals) {
     if (!includeDrafts && journal.status !== 'قطعی') continue;
     if (!isDateInShamsiRange(journal.date, dateFrom, dateTo)) continue;
