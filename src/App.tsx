@@ -1527,6 +1527,11 @@ function HesabApp() {
     const fifoRes = linkedPurchaseOrder
       ? { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0 }
       : applyInvoiceInventoryAndFifo({ invoice: invoiceToPost, inventory, fifoLayers });
+    if (invoiceToPost.invoiceType === 'purchase_return' &&
+        Math.round(fifoRes.totalCogsIrr) !== Math.max(0, invoiceToPost.amount - invoiceToPost.vatAmount)) {
+      showToast('ثبت مرجوعی خرید متوقف شد: بهای خروج واقعی FIFO با مبلغ خالص مرجوعی برابر نیست؛ ابتدا اختلاف ارزش‌گذاری باید تعیین تکلیف شود.');
+      return false;
+    }
     const stockPosted = invoiceToPost.invoiceType !== 'proforma' && invoiceToPost.status !== 'ابطال‌شده';
     invoiceToPost = { ...invoiceToPost, stockPosted };
     const nextInvoices = [invoiceToPost, ...invoices];
