@@ -12,7 +12,7 @@ import { createPersistentPairingChallengeGuard } from './spool-store.mjs';
 import { readPairingChallenge, removePairingChallenge, savePairingChallenge } from './pairing-challenge-store.mjs';
 import { prunePairingRecoveryReceipts, recoverPairingToken, savePairingRecoveryReceipt } from './pairing-recovery-store.mjs';
 import { parseRemoteAdminEndpoints, propagatePeerRevocation } from './remote-revocation.mjs';
-import { inspectReciprocalPairing } from './pairing-status.mjs';
+import { createPairingMonitor } from './pairing-monitor.mjs';
 import { createRelayWorker } from './relay-worker.mjs';
 
 const {
@@ -23,6 +23,7 @@ const {
   MESH_MAX_BYTES_PER_DEVICE = '20971520',
   MESH_MAX_ENQUEUES_PER_MINUTE = '120', MESH_SPOOL_RETENTION_DAYS = '0',
   MESH_RELAY_OPERATOR_TOKENS = '{}', MESH_RELAY_FORWARD_TARGETS = '{}', MESH_RELAY_POLL_INTERVAL_MS = '5000',
+  MESH_RECIPROCAL_POLL_INTERVAL_MS = '60000',
 } = process.env;
 if (!MESH_TLS_KEY || !MESH_TLS_CERT || !MESH_TOKEN || MESH_TOKEN.length < 32 || !MESH_ORIGIN || !isValidDeviceId(MESH_DEVICE_ID)) {
   throw new Error('Set TLS key/cert, MESH_ORIGIN, a valid MESH_DEVICE_ID and a random MESH_TOKEN of at least 32 characters');
@@ -63,6 +64,15 @@ if (new Set(configuredRelayTokens).size !== configuredRelayTokens.length) {
 prunePairingRecoveryReceipts(pairingRecoveryDirectory);
 const consumePairingChallenge = createPersistentPairingChallengeGuard(join(MESH_DIR,'.pairing-consumed'));
 const registryPath = MESH_PEER_REGISTRY_FILE || null;
+const pairingMonitor = createPairingMonitor({
+  localDeviceId:MESH_DEVICE_ID,
+  getPeerIds:()=>registryPath ? Object.keys(readPeerRegistry(registryPath).peers) : [],
+  endpoints:remoteAdminEndpoints,
+  stateFile:join(MESH_DIR,'.pairing-monitor','reciprocal.json'),
+  onError:error=>console.error('Mesh reciprocal pairing monitor failed:',error instanceof Error ? error.message : error),
+},{
+  intervalMs:positiveInteger(MESH_RECIPROCAL_POLL_INTERVAL_MS,60_000,60 * 60 * 1000),
+});
 const allowEnqueue = createPersistentRateLimiter(join(MESH_DIR,'.replay'),{limit:positiveInteger(MESH_MAX_ENQUEUES_PER_MINUTE,120,10000)});
 const maxMessagesPerDevice = positiveInteger(MESH_MAX_MESSAGES_PER_DEVICE,1000,100000);
 const maxBytesPerDevice = positiveInteger(MESH_MAX_BYTES_PER_DEVICE,20 * 1024 * 1024,1024 * 1024 * 1024);
@@ -108,12 +118,8 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
       if (url.pathname === '/pairing/status') {
         return reply(200,{deviceId:MESH_DEVICE_ID,peerDeviceIds:Object.keys(registry.peers).sort()});
       }
-      const result = await inspectReciprocalPairing({
-        localDeviceId:MESH_DEVICE_ID,
-        localPeerIds:Object.keys(registry.peers),
-        endpoints:remoteAdminEndpoints,
-      });
-      return reply(200,{complete:result.complete,peers:result.peers});
+      const result = pairingMonitor.getState() || await pairingMonitor.runOnce();
+      return reply(200,{complete:result.complete,checkedAt:result.checkedAt,peers:result.peers});
     } catch (error) {
       return reply(500,{error:error instanceof Error ? error.message : 'pairing_status_failed'});
     }
@@ -367,5 +373,12 @@ server.listen(Number(PORT),'0.0.0.0',() => {
     relayWorker.start();
     console.log('Autonomous mesh relay worker enabled for',Object.keys(relayForwardTargets).length,'target(s)');
   }
+  if (registryPath && Object.keys(remoteAdminEndpoints).length) {
+    pairingMonitor.start();
+    console.log('Background reciprocal pairing monitor enabled');
+  }
 });
-server.on('close',()=>relayWorker.stop());
+server.on('close',()=>{
+  relayWorker.stop();
+  pairingMonitor.stop();
+});
