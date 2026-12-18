@@ -156,12 +156,12 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
                 {order.status === 'پیش‌نویس' && permissions.canEditInventory && <button type="button" onClick={() => onApprove(order.id)} className="rounded-lg border border-light-outline-variant px-2 py-1 text-[11px]">تأیید سفارش</button>}
                 {order.status === 'تأییدشده' && permissions.canEditInventory && (
                   <div className="flex flex-wrap gap-1">
-                    <input type="text" value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} placeholder="تاریخ تحویل YYYY/MM/DD" className="min-w-0 rounded-lg border border-light-outline-variant bg-transparent px-2 py-1 text-[10px]" />
+                    <input type="date" value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} placeholder="تاریخ تحویل YYYY/MM/DD" className="min-w-0 rounded-lg border border-light-outline-variant bg-transparent px-2 py-1 text-[10px]" />
                     <button type="button" onClick={() => onOrder(order.id, expectedDate)} className="rounded-lg border border-light-outline-variant px-2 py-1 text-[11px]">ثبت سفارش نزد فروشنده</button>
                   </div>
                 )}
                 {(order.status === 'سفارش‌گذاری‌شده' || order.status === 'دریافت ناقص') && (
-                  <button type="button" onClick={() => setSelectedOrderId(order.id)} className="rounded-lg border border-light-outline-variant px-2 py-1 text-[11px]">انتخاب برای دریافت</button>
+                  <button type="button" onClick={() => { setSelectedOrderId(order.id); setReceiptItemId(''); }} className="rounded-lg border border-light-outline-variant px-2 py-1 text-[11px]">انتخاب برای دریافت</button>
                 )}
               </div>
             </article>
@@ -179,7 +179,7 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
           </select>
           <input type="number" min="1" step="1" value={receiptQty} onChange={(e) => setReceiptQty(e.target.value)} placeholder="مقدار دریافت" className="min-w-0 rounded-lg border border-light-outline-variant bg-transparent px-2 py-2" />
           <input type="number" min="0" step="1" value={receiptCost} onChange={(e) => setReceiptCost(e.target.value)} placeholder="بهای واقعی واحد" className="min-w-0 rounded-lg border border-light-outline-variant bg-transparent px-2 py-2" />
-          <input value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)} placeholder="تاریخ YYYY/MM/DD" className="min-w-0 rounded-lg border border-light-outline-variant bg-transparent px-2 py-2" />
+          <input type="date" value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)} placeholder="تاریخ دریافت" className="min-w-0 rounded-lg border border-light-outline-variant bg-transparent px-2 py-2" />
           <input value={receiptReference} onChange={(e) => setReceiptReference(e.target.value)} placeholder="شماره رسید انبار" className="min-w-0 rounded-lg border border-light-outline-variant bg-transparent px-2 py-2" />
           <button type="button" disabled={busy || !receivableLines.length} onClick={receive} className="rounded-lg bg-emerald-700 px-3 py-2 font-semibold text-white disabled:opacity-50 sm:col-span-3 lg:col-span-2">
             {busy ? 'در حال ثبت…' : 'ثبت دریافت و ورود FIFO'}
