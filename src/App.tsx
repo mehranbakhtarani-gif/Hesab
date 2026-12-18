@@ -1307,8 +1307,10 @@ export default function App() {
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
             onUpdateChequeStatus={(id, status) => {
+              const currentCheque = cheques.find((c) => c.id === id);
               const undoSnap: UndoPayload = { label: `تغییر وضعیت چک به ${status}`, journals, invoices, cheques };
               setCheques((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
+              appendAudit('تغییر وضعیت چک', 'خزانه و چک‌ها', `${currentCheque?.chequeNumber ?? id}: ${currentCheque?.status ?? 'نامشخص'} ← ${status}`);
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت چک به «${status}» تغییر یافت.`, undoSnap);
             }}
