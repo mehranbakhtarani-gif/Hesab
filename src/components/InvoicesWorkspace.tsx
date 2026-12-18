@@ -191,6 +191,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     setLastSignal(openComposerSignal);
     if (openComposerSignal > 0) {
       setNewType(composerSignalType);
+      setNewPurchaseOrderId('');
       setComposerOpen(true);
     }
   }
@@ -635,6 +636,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     setFormError('');
     setNewPartyName('');
     setNewProductName('');
+    setNewPurchaseOrderId('');
   };
 
   const handleCreateInvoice = (e: React.FormEvent) => {
