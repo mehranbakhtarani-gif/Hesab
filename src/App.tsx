@@ -48,6 +48,7 @@ import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import { getSavedSharedDevice, getSavedSharedSession, isDeviceActivatedLocally } from './data/sharedSync';
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
+import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
 import { approvePurchaseOrder, buildPurchaseOrder, cancelPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './data/purchaseOrders';
 import { buildPurchaseOrderFifoReceiptPlan } from './data/purchaseOrderReceiving';
 import { linkPurchaseInvoiceToOrder, validatePurchaseInvoiceValueMatch } from './data/purchaseInvoiceReconciliation';
@@ -660,10 +661,10 @@ function HesabApp() {
     };
   }, [showToast]);
 
-  const isFiscalYearLocked = useCallback((date: string) => {
-    const normalized = (date ?? '').replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 1632)).replace(/-/g, '/');
-    return lockedFiscalYears.includes(normalized.slice(0, 4));
-  }, [lockedFiscalYears]);
+  const isFiscalYearLocked = useCallback(
+    (date: string) => isFiscalYearLockedInYears(lockedFiscalYears, date),
+    [lockedFiscalYears],
+  );
 
   const hasClosedPeriodMutation = useCallback((key: string, value: unknown) => {
     if ((key !== STORAGE_KEYS.journals && key !== STORAGE_KEYS.invoices) || !Array.isArray(value)) return false;
@@ -2623,6 +2624,10 @@ function HesabApp() {
             }}
             onRunMonthlyDepreciation={() => {
               const depreciationDate = getTodayShamsi();
+              if (isFiscalYearLocked(depreciationDate)) {
+                showToast(`دوره مالی ${toPersianDigits(normalizeFiscalYear(depreciationDate))} قفل است؛ ثبت استهلاک در این دوره مجاز نیست.`);
+                return;
+              }
               const normalizePeriod = (value: string) => value
                 .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
                 .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
@@ -2630,7 +2635,7 @@ function HesabApp() {
               const currentPeriod = normalizePeriod(depreciationDate);
               const alreadyPosted = journals.some((entry) =>
                 entry.status === 'قطعی' &&
-                (entry.voucherType === 'استهلاک' || entry.description.includes('استهلاک')) &&
+                entry.voucherType === 'استهلاک' &&
                 normalizePeriod(entry.date) === currentPeriod
               );
               if (alreadyPosted) {
@@ -2670,6 +2675,11 @@ function HesabApp() {
             onOpenReconcile={() => setReconcileOpen(true)}
             companyName={company.companyName}
             onDisposeAsset={({ assetId, disposalKind, proceedsIrr }) => {
+              const disposalDate = getTodayShamsi();
+              if (isFiscalYearLocked(disposalDate)) {
+                showToast(`دوره مالی ${toPersianDigits(normalizeFiscalYear(disposalDate))} قفل است؛ واگذاری دارایی در این دوره مجاز نیست.`);
+                return;
+              }
               const target = assets.find((a) => a.id === assetId);
               if (!target || target.status === 'خارج از رده') return;
               const docNumber = generateNextDocNumber(journals);
@@ -2678,6 +2688,7 @@ function HesabApp() {
                 disposalKind,
                 proceedsIrr,
                 docNumber,
+                date: disposalDate,
               });
               setJournals((prev) => [journal, ...prev]);
               setAssets((prev) =>
@@ -3766,9 +3777,12 @@ function HesabApp() {
         invoices={invoices}
         inventory={inventory}
         cheques={cheques}
-        isPeriodLocked={lockedFiscalYears.includes(company.fiscalYear)}
+        isPeriodLocked={lockedFiscalYears.some((year) => normalizeFiscalYear(year) === normalizeFiscalYear(company.fiscalYear))}
         onLockPeriod={() => {
-          setLockedFiscalYears((prev) => prev.includes(company.fiscalYear) ? prev : [...prev, company.fiscalYear]);
+          setLockedFiscalYears((prev) => {
+            const year = normalizeFiscalYear(company.fiscalYear);
+            return prev.some((item) => normalizeFiscalYear(item) === year) ? prev : [...prev, year];
+          });
           appendAudit('قفل دوره مالی', 'عملیات پایان دوره', `سال مالی ${company.fiscalYear}`);
           showToast(`دوره مالی ${toPersianDigits(company.fiscalYear)} قفل شد؛ تغییر یا حذف اسناد این سال مسدود است.`);
         }}

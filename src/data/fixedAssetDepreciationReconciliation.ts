@@ -5,6 +5,8 @@ export interface FixedAssetDepreciationReconciliation {
   ledgerAccumulated: number;
   difference: number;
   depreciationJournalCount: number;
+  postedLedgerLineCount: number;
+  legacyDisposalDebit: number;
   duplicatePeriods: string[];
   unsupportedLines: number;
 }
@@ -44,26 +46,42 @@ export function reconcileFixedAssetDepreciation(
   let ledgerAccumulated = 0;
   let unsupportedLines = 0;
   let depreciationJournalCount = 0;
+  let postedLedgerLineCount = 0;
+  let legacyDisposalDebit = 0;
   const periodCounts = new Map<string, number>();
 
   for (const journal of journals) {
     if (journal.status !== 'قطعی') continue;
     const lines = journalLines(journal);
-    const isDepreciation = journal.voucherType === 'استهلاک' || journal.description.includes('استهلاک');
-    if (!isDepreciation) continue;
-    depreciationJournalCount += 1;
-    const period = normalizedPeriod(journal.date);
-    if (period) periodCounts.set(period, (periodCounts.get(period) ?? 0) + 1);
+    const isDepreciation = journal.voucherType === 'استهلاک';
+    if (isDepreciation) {
+      depreciationJournalCount += 1;
+      const period = normalizedPeriod(journal.date);
+      if (period) periodCounts.set(period, (periodCounts.get(period) ?? 0) + 1);
+    }
 
+    // The GL balance must include every posted movement on the control account:
+    // opening entries, depreciation, disposals, and any approved corrections.
     for (const line of lines) {
-      if (asciiDigits(line.accountCode.trim()) !== code) continue;
+      const lineCode = asciiDigits(line.accountCode.trim());
+      const isControlAccount = lineCode === code;
+      const isLegacyDisposalAccount = lineCode === '10602';
+      if (!isControlAccount && !isLegacyDisposalAccount) continue;
       const debit = Number(line.debit);
       const credit = Number(line.credit);
       if (!Number.isSafeInteger(debit) || !Number.isSafeInteger(credit) || debit < 0 || credit < 0) {
         unsupportedLines += 1;
         continue;
       }
-      ledgerAccumulated += credit - debit;
+      if (isControlAccount) {
+        ledgerAccumulated += credit - debit;
+        postedLedgerLineCount += 1;
+      } else {
+        // Legacy disposal vouchers cleared accumulated depreciation through 10602.
+        // Keep them in the net reconciliation while new vouchers use 20199.
+        legacyDisposalDebit += debit - credit;
+        ledgerAccumulated -= debit - credit;
+      }
     }
   }
 
@@ -84,6 +102,8 @@ export function reconcileFixedAssetDepreciation(
     ledgerAccumulated,
     difference: ledgerAccumulated - subledgerAccumulated,
     depreciationJournalCount,
+    postedLedgerLineCount,
+    legacyDisposalDebit,
     duplicatePeriods,
     unsupportedLines,
   };

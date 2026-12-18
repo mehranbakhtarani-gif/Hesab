@@ -665,7 +665,7 @@ test('buildAssetDisposalJournal produces balanced entries for sale gain, sale lo
   assert.equal(saleLoss.journal.debit, 100_000_000);
   assert.ok(saleLoss.journal.lineItems?.some((l) => l.accountCode === '70408' && l.debit === 15_000_000));
 
-  // Scrap: proceeds 0 => loss 60M (Dr 10602 40M + Dr 70408 60M vs Cr 10601 100M)
+  // Scrap: proceeds 0 => loss 60M (Dr 20199 40M + Dr 70408 60M vs Cr 10601 100M)
   const scrap = buildAssetDisposalJournal({
     asset: baseAsset,
     disposalKind: 'scrap',
@@ -675,7 +675,7 @@ test('buildAssetDisposalJournal produces balanced entries for sale gain, sale lo
   assert.equal(scrap.gainLossIrr, -60_000_000);
   assert.equal(scrap.journal.debit, scrap.journal.credit);
   assert.equal(scrap.journal.debit, 100_000_000);
-  assert.ok(scrap.journal.lineItems?.some((l) => l.accountCode === '10602' && l.debit === 40_000_000));
+  assert.ok(scrap.journal.lineItems?.some((l) => l.accountCode === '20199' && l.debit === 40_000_000));
   assert.ok(scrap.journal.lineItems?.some((l) => l.accountCode === '70408' && l.debit === 60_000_000));
   assert.ok(scrap.journal.lineItems?.some((l) => l.accountCode === '10601' && l.credit === 100_000_000));
 });

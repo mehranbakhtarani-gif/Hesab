@@ -48,15 +48,39 @@ test('ignores drafts and excludes disposed assets from the active subledger', ()
   assert.equal(result.depreciationJournalCount, 0);
 });
 
-test('includes fully depreciated assets and ignores non-depreciation disposal journals', () => {
-  const fullyDepreciated = { ...asset, id: 'FA-FULL', status: 'مستهلک کامل' as const, accumulatedDepreciation: 120000 };
+test('includes opening and disposal movements in the full GL control-account balance', () => {
+  const disposed = { ...asset, id: 'FA-DISPOSED', status: 'خارج از رده' as const, accumulatedDepreciation: 120000 };
+  const opening: JournalEntry = {
+    ...journal('OPENING', '۱۴۰۵/۰۱/۰۱', 120000),
+    voucherType: 'عمومی',
+    description: 'مانده افتتاحیه استهلاک انباشته',
+  };
   const disposal: JournalEntry = {
     ...journal('DISPOSAL', '۱۴۰۵/۰۴/۱۰', 0, 120000),
     voucherType: 'عمومی',
     description: 'واگذاری دارایی ثابت',
   };
-  const result = reconcileFixedAssetDepreciation([fullyDepreciated], [disposal]);
-  assert.equal(result.subledgerAccumulated, 120000);
+  const result = reconcileFixedAssetDepreciation([disposed], [opening, disposal]);
+  assert.equal(result.subledgerAccumulated, 0);
   assert.equal(result.ledgerAccumulated, 0);
+  assert.equal(result.difference, 0);
   assert.equal(result.depreciationJournalCount, 0);
+  assert.equal(result.postedLedgerLineCount, 2);
+});
+
+test('nets legacy accumulated-depreciation disposal debits posted to 10602', () => {
+  const opening = journal('OPEN', '۱۴۰۵/۰۱/۰۱', 10000);
+  const legacyDisposal: JournalEntry = {
+    ...journal('OLD-DISP', '۱۴۰۵/۰۲/۱۰', 0),
+    voucherType: 'عمومی',
+    description: 'واگذاری دارایی ثابت',
+    lineItems: [
+      { accountCode: '10602', accountName: 'استهلاک انباشته دارایی‌های ثابت', description: 'خروج', debit: 4000, credit: 0 },
+      { accountCode: '10601', accountName: 'دارایی ثابت', description: 'خروج', debit: 0, credit: 8000 },
+    ],
+  };
+  const result = reconcileFixedAssetDepreciation([asset], [opening, legacyDisposal]);
+  assert.equal(result.ledgerAccumulated, 6000);
+  assert.equal(result.legacyDisposalDebit, 4000);
+  assert.equal(result.difference, -4000);
 });
