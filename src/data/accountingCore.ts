@@ -699,7 +699,7 @@ export function buildInvoiceVoidReversalJournal(params: {
     accountName: balanced[0].accountName,
     partyName: invoice.partyName,
     costCenter: invoice.costCenter ?? 'ستاد مرکزی',
-    voucherType: isPurchaseSide ? 'خرید' : 'فروش',
+    voucherType: isPurchase || isPurchaseReturn ? 'خرید' : 'فروش',
     debit: total,
     credit: total,
     status: 'قطعی',
