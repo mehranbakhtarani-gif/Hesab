@@ -252,8 +252,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       return;
     }
     const availableQty = availabilityByItem[item.id]?.available ?? item.qtyOnHand;
-    if (moveType === 'خروج' && qty > availableQty) {
-      setFormErr(`موجودی قابل فروش پس از کسر رزروها کافی نیست؛ قابل فروش: ${toPersianDigits(availableQty)} ${item.unit}.`);
+    if ((moveType === 'خروج' || moveType === 'انتقال') && qty > availableQty) {
+      setFormErr(`موجودی آزاد پس از کسر رزروها کافی نیست؛ قابل مصرف یا انتقال: ${toPersianDigits(availableQty)} ${item.unit}.`);
       return;
     }
     if (moveType === 'انتقال') {
