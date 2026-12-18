@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createFullBackupSnapshot, SHARED_STORAGE_KEY_MAP, STORAGE_KEYS } from './storage';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
 
-test('version 4 backup includes enterprise collections and excludes device PIN credentials', () => {
+test('version 5 backup includes purchase orders and enterprise collections, excluding device PIN credentials', () => {
   const values = new Map<string, string>([
     [STORAGE_KEYS.userPrefs, JSON.stringify({ sessionPin: 'pbkdf2-sha256$120000$salt$digest' })],
     [STORAGE_KEYS.operators, JSON.stringify([{ id: 'op-1', fullName: 'اپراتور آزمون' }])],
