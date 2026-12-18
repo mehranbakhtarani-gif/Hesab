@@ -153,7 +153,6 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const [profitMode, setProfitMode] = useState<'product' | 'invoice'>('product');
 
   // Month-End Close Checklist modal
-  const [closeModalOpen, setCloseModalOpen] = useState(false);
 
   // ReportPrintPdfModal State
   const [printPdfModalOpen, setPrintPdfModalOpen] = useState(false);
@@ -1129,55 +1128,6 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           </div>
         )}
       </article>
-
-      {/* Month-End Close Checklist Modal */}
-      {closeModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setCloseModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 space-y-3 text-[12px]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-              <h2 className="font-title text-[15px] font-bold">چک‌لیست بستن دوره مالی و تراز پایان ماه</h2>
-              <button type="button" onClick={() => setCloseModalOpen(false)} className="cursor-pointer">
-                <span className="material-symbols-outlined">close</span>
-              </button>
-            </div>
-            <div className="space-y-2">
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-start justify-between gap-2">
-                <span>۱. توازن بدهکار و بستانکار اسناد:</span>
-                <span className={`font-bold ${unbalancedJournalDocuments.length === 0 ? 'text-success' : 'text-error'}`}>{unbalancedJournalDocuments.length === 0 ? 'بدون سند نامتوازن' : `${toPersianDigits(unbalancedJournalDocuments.length)} سند نیازمند اصلاح`}</span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-start justify-between gap-2">
-                <span>۲. اسناد پیش‌نویس باقی‌مانده:</span>
-                <span className="font-bold">{toPersianDigits(draftsPending)} سند</span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-start justify-between gap-2">
-                <span>۳. چک‌های صیادی سررسید نزدیک:</span>
-                <span className="font-bold">{toPersianDigits(urgentChequesCount)} فقره</span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-start justify-between gap-2">
-                <span>۴. تطبیق انبار FIFO و فایل‌های مالیاتی:</span>
-                <span className="font-bold text-warning">نیازمند تطبیق مستقل</span>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setCloseModalOpen(false)}
-                className="px-4 py-1.5 rounded-xl bg-light-primary text-white font-semibold cursor-pointer"
-              >
-                بستن چک‌لیست
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ReportPrintPdfModal */}
       {printPdfModalOpen && (
