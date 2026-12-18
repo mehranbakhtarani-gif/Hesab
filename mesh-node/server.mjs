@@ -14,6 +14,7 @@ import { prunePairingRecoveryReceipts, recoverPairingToken, savePairingRecoveryR
 import { parseRemoteAdminEndpoints, propagatePeerRevocation } from './remote-revocation.mjs';
 import { createPairingMonitor } from './pairing-monitor.mjs';
 import { createRelayWorker } from './relay-worker.mjs';
+import { validateRelayOperatorDelivery } from './relay-admission.mjs';
 
 const {
   MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DEVICE_ID,
@@ -237,24 +238,21 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
     const signature = req.headers['x-mesh-signature'];
     const relayOperatorId = req.headers['x-mesh-relay-operator'];
     if (typeof relayOperatorId === 'string' && isAuthorizedPeer(relayOperatorId,authorization,relayOperatorTokens)) {
-      let relayData;
-      try { relayData = JSON.parse(rawBody); } catch { return reply(400,{error:'json'}); }
-      if (!relayData || relayOperatorId === MESH_DEVICE_ID || relayData.to !== relayOperatorId || !isValidDeviceId(relayData.id) ||
-          typeof relayData.ciphertext !== 'string' || !relayData.ciphertext || relayData.ciphertext.length > 60000 ||
-          req.headers['x-mesh-origin-verified'] !== '1') return reply(400,{error:'relay_attestation'});
-      let relay;
-      try { relay = JSON.parse(relayData.ciphertext); } catch { return reply(400,{error:'relay_envelope'}); }
-      const originDeviceId = req.headers['x-mesh-origin-device'];
-      if (!relay || relay.format !== 'hesab-mesh-relay-v1' ||
-          !isValidDeviceId(originDeviceId) || originDeviceId === relayOperatorId ||
-          relay.originDeviceId !== originDeviceId || relay.viaDeviceId !== relayOperatorId || originDeviceId === MESH_DEVICE_ID ||
-          relay.targetDeviceId !== MESH_DEVICE_ID || relay.hopCount !== 1 || relay.maxHops !== 2 ||
-          !relay.payload || !['hesab-sync-encrypted','hesab-sync-ack-encrypted'].includes(relay.payload.format)) {
-        return reply(400,{error:'relay_route'});
+      let relayed;
+      try {
+        relayed = validateRelayOperatorDelivery({
+          localDeviceId:MESH_DEVICE_ID,
+          relayOperatorId,
+          originDeviceId:req.headers['x-mesh-origin-device'],
+          originVerified:req.headers['x-mesh-origin-verified'],
+          rawBody,
+        });
+      } catch (error) {
+        return reply(400,{error:error instanceof Error ? error.message : 'relay_rejected'});
       }
       const dir = join(MESH_DIR,MESH_DEVICE_ID);
       mkdirSync(dir,{recursive:true,mode:0o700});
-      const record = JSON.stringify({to:MESH_DEVICE_ID,id:relayData.id,senderDeviceId:relayOperatorId,ciphertext:relayData.ciphertext});
+      const record = JSON.stringify(relayed);
       const file = join(dir,relayData.id + '.json');
       if (!existsSync(file)) {
         const usage = getSpoolUsage(dir);
