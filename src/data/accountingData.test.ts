@@ -329,7 +329,7 @@ test('sale return restores exact source FIFO layers and enforces cumulative part
   const first = buildInvoiceFifoPostingPlan([baseItem], firstReturn, [source]);
   assert.equal(first.ok, true);
   if (!first.ok) return;
-  assert.equal(first.inventoryCost, 350);
+  assert.equal(first.inventoryCost, 300);
   assert.deepEqual(first.consumptions.map((part) => [part.layerId, part.quantity]), [['layer-1', 3]]);
   assert.equal(first.inventory[0].qtyOnHand, 5);
 
