@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AiAssistantModal } from './components/AiAssistantModal';
+import { LoginScreen } from './components/LoginScreen';
 import { AssetsWorkspace } from './components/AssetsWorkspace';
 import { BackgroundScene } from './components/BackgroundScene';
 import { DesktopSidebar } from './components/DesktopSidebar';
@@ -40,6 +41,8 @@ import {
 } from './components/UtilityModals';
 import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/parityEngines';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
+import { getSavedSharedDevice, getSavedSharedSession, isDeviceActivatedLocally } from './data/sharedSync';
+import { runSharedSyncCycle } from './data/sharedSyncEngine';
 import {
   applyInvoiceInventoryAndFifo,
   applyManualInventoryMovementAndFifo,
@@ -231,7 +234,7 @@ function mergeRecordsByKey<T>(local: T[], incoming: T[], getKey: (item: T) => st
   return merged;
 }
 
-export default function App() {
+function HesabApp() {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
     const storedMode = loadStored<ThemeMode | null>(STORAGE_KEYS.themeMode, null);
@@ -648,6 +651,34 @@ export default function App() {
     },
     [idbReady]
   );
+
+  // Shared sync starts only after the legacy IndexedDB vault has recovered.
+  // Local-first operation remains available when no valid shared session exists.
+  useEffect(() => {
+    if (!idbReady || !isOnline || !getSavedSharedSession()) return;
+    let active = true;
+    const sync = async () => {
+      try {
+        const result = await runSharedSyncCycle();
+        if (active && result.appliedRemote > 0) {
+          // Remote records are committed to localStorage before this reload;
+          // App state is initialized from those canonical local values.
+          window.location.reload();
+        }
+      } catch {
+        // Keep local work available; the next online cycle can retry.
+      }
+    };
+    void sync();
+    const interval = window.setInterval(() => { void sync(); }, 30_000);
+    const handleOnline = () => { void sync(); };
+    window.addEventListener('online', handleOnline);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [idbReady, isOnline]);
 
   // Persist domain states cleanly to localStorage + IndexedDB vault
   useEffect(() => persistDomainKey(STORAGE_KEYS.role, role), [role, persistDomainKey]);
@@ -3458,5 +3489,35 @@ export default function App() {
         </div>
       )}
     </div>
+  );
+}
+
+
+/** Login gate for shared sessions; offline-first users can still enter locally. */
+export default function App() {
+  const [unlocked, setUnlocked] = useState(() => {
+    const device = getSavedSharedDevice();
+    return Boolean(getSavedSharedSession() || (device && isDeviceActivatedLocally(device)));
+  });
+
+  if (!unlocked) {
+    return (
+      <LoginScreen
+        isOnline={typeof navigator !== 'undefined' ? navigator.onLine : true}
+        onLoginSuccess={() => setUnlocked(true)}
+        onContinueOffline={() => setUnlocked(true)}
+      />
+    );
+  }
+
+  const session = getSavedSharedSession();
+  return (
+    <>
+      <div className="fixed top-2 inset-x-2 z-[120] mx-auto flex max-w-xl items-center justify-between gap-3 rounded-xl border border-slate-200/70 bg-white/90 px-3 py-2 text-[11px] text-slate-700 shadow-lg backdrop-blur dark:border-white/10 dark:bg-slate-950/90 dark:text-slate-200">
+        <span>{session ? 'نشست فضای کاری مشترک ثبت شده؛ همگام‌سازی پس از بازیابی اطلاعات محلی انجام می‌شود.' : 'حالت محلی فعال است؛ داده‌ها روی همین دستگاه نگهداری می‌شوند.'}</span>
+        <button type="button" onClick={() => setUnlocked(false)} className="shrink-0 rounded-lg border border-current/20 px-2 py-1 font-semibold">ورود / اتصال</button>
+      </div>
+      <HesabApp />
+    </>
   );
 }
