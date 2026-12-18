@@ -41,6 +41,7 @@ import {
 } from './components/UtilityModals';
 import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/parityEngines';
 import { hasRbacPermission, RbacPermissionKey } from './data/authorization';
+import { hashSessionPin, isHashedSessionPin } from './data/sessionPin';
 import { buildInvoiceFifoPostingPlan, consumeFifoStock, planFifoWarehouseTransfer, receiveFifoStock } from './data/fifoInventory';
 import { buildInventoryAvailability, validateSaleInvoiceAvailability } from './data/inventoryAvailability';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
@@ -2429,7 +2430,17 @@ export default function App() {
         locked={sessionLocked}
         requiredPin={userPrefs.sessionPin}
         userName={userPrefs.displayName}
-        onUnlock={() => setSessionLocked(false)}
+        onUnlock={() => {
+          const legacyPin = userPrefs.sessionPin;
+          setSessionLocked(false);
+          if (legacyPin && !isHashedSessionPin(legacyPin)) {
+            void hashSessionPin(legacyPin)
+              .then((hashedPin) => setUserPrefs((prev) => (
+                prev.sessionPin === legacyPin ? { ...prev, sessionPin: hashedPin } : prev
+              )))
+              .catch(() => showToast('مهاجرت امن PIN قدیمی انجام نشد؛ آن را از تنظیمات دوباره ثبت کنید.'));
+          }
+        }}
       />
 
       {toastMsg && (
