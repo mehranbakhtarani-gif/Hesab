@@ -6,6 +6,7 @@ import {
   toPersianDigits,
 } from '../data/accountingData';
 import { downloadCsvFile } from '../data/exportUtils';
+import { verifySessionPin } from '../data/sessionPin';
 import { detectDuplicateJournal, parseBankSmsText } from '../data/enterpriseEngines';
 import {
   AuditLogEntry,
@@ -747,9 +748,9 @@ export const SessionLockModal: React.FC<{
 
   if (!locked) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (requiredPin && pinInput !== requiredPin) {
+    if (requiredPin && !(await verifySessionPin(pinInput, requiredPin))) {
       setErr('رمز PIN اشتباه است.');
       return;
     }
