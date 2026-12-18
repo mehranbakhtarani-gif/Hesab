@@ -200,7 +200,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   };
   const excelAnalysis=useMemo(()=>{
     const identifiers=new Set(cheques.flatMap(c=>[digits(c.chequeNumber.trim()),digits((c.sayadiId??'').trim())]).filter(Boolean));
-    const ready:ChequeItem[]=[];let skipped=0;
+    const ready:ChequeItem[]=[];let duplicateCount=0,invalidCount=0;
     excelRows.forEach((row,i)=>{
       const cell=(k:string)=>digits(String(row[excelMap[k]??'']??'').trim());
       const number=cell('number'),sayad=cell('sayad'),party=String(row[excelMap.party??'']??'').trim(),bank=String(row[excelMap.bank??'']??'').trim();
@@ -210,13 +210,14 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
       const amount=Number(cell('amount').replace(/[,،٬\\s]/g,''));
       const rawType=cell('type').replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').trim().toLowerCase();
       const type=rawType==='دریافتنی'||rawType==='receivable'?'دریافتنی':rawType==='پرداختنی'||rawType==='payable'?'پرداختنی':null;
-      const duplicate=identifiers.has(number)||(sayad&&identifiers.has(sayad))||(sayad&&sayad===number);
-      const invalidSayad=Boolean(sayad&&!/^\\d{16}$/.test(sayad));
-      if(!number||!party||!bank||!type||!date||(issueDateRaw&&!issueDate)||!Number.isSafeInteger(amount)||amount<=0||duplicate||invalidSayad){skipped++;return;}
+      const duplicate=Boolean(number&&(identifiers.has(number)||(sayad&&identifiers.has(sayad))||(sayad&&sayad===number)));
+      if(duplicate){duplicateCount++;return;}
+      const invalid= !number||!party||!bank||!type||!date||(issueDateRaw&&!issueDate)||!Number.isSafeInteger(amount)||amount<=0||Boolean(sayad&&!/^\\d{16}$/.test(sayad));
+      if(invalid){invalidCount++;return;}
       identifiers.add(number);if(sayad)identifiers.add(sayad);
       ready.push({id:`excel-chk-${i}`,chequeNumber:number,sayadiId:sayad||undefined,party,bank,dueDate:date,issueDate,amount,type,status:'در جریان',settlementAccount:String(row[excelMap.account??'']??'').trim()||undefined,branchName:String(row[excelMap.branch??'']??'').trim()||undefined,reason:String(row[excelMap.reason??'']??'').trim()||undefined});
     });
-    return {ready,skipped};
+    return {ready,duplicateCount,invalidCount,totalAmount:ready.reduce((sum,ch)=>sum+ch.amount,0)};
   },[excelRows,excelMap,cheques]);
 
   const selectedFxRate = currencies.find((c) => c.code === fxCode)?.rateToIrr ?? 685_000;
@@ -817,7 +818,13 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           {excelError&&<p className="text-rose-600">{excelError}</p>}
           {excelHeaders.length>0&&<>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">{fields.map(f=><label key={f.key} className="flex flex-col gap-1">{f.label}<select className="rounded-lg border border-light-outline-variant p-2 bg-light-surface-container-lowest dark:bg-dark-surface-container" value={excelMap[f.key]??''} onChange={e=>setExcelMap(m=>({...m,[f.key]:e.target.value}))}><option value="">انتخاب نشده</option>{excelHeaders.map(h=><option key={h}>{h}</option>)}</select></label>)}</div>
-            <p>قابل ثبت: {toPersianDigits(excelAnalysis.ready.length)} · تکراری یا نامعتبر: {toPersianDigits(excelAnalysis.skipped)}</p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container p-2">قابل ثبت: <b>{toPersianDigits(excelAnalysis.ready.length)}</b></div>
+              <div className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container p-2">تکراری: <b>{toPersianDigits(excelAnalysis.duplicateCount)}</b></div>
+              <div className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container p-2">نامعتبر: <b>{toPersianDigits(excelAnalysis.invalidCount)}</b></div>
+              <div className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container p-2">جمع مبلغ: <b>{formatMoney(excelAnalysis.totalAmount,currencyUnit)}</b></div>
+            </div>
+            <p className="text-[10px] text-light-on-surface-variant">شناسه صیاد در صورت ورود باید ۱۶ رقم باشد؛ تاریخ‌های شمسی خارج از محدوده معتبر، ردیف‌های ناقص و مبالغ نامعتبر ثبت نمی‌شوند.</p>
             {excelAnalysis.ready.slice(0,6).map(ch=><div key={ch.id}>{ch.chequeNumber} · {ch.party} · {formatMoney(ch.amount,currencyUnit)}</div>)}
           </>}
           <div className="flex justify-end gap-2"><button onClick={()=>setExcelOpen(false)}>انصراف</button><button disabled={!permissions.canManageTreasury||!excelAnalysis.ready.length} className="rounded-lg bg-light-primary text-white px-3 py-2 disabled:opacity-40" onClick={()=>{if(!permissions.canManageTreasury)return;onBatchAddCheques(excelAnalysis.ready.map((ch,i)=>({...ch,id:`excel-chk-${Date.now()}-${i}`})));setExcelOpen(false);setExcelRows([]);setExcelHeaders([]);setExcelMap({});}}>ثبت چک‌ها</button></div>
