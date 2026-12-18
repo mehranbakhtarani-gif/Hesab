@@ -53,9 +53,12 @@ if (Object.values(relayOperatorTokens).some(token=>reservedRelayTokens.has(token
     Object.values(relayForwardTargets).some(endpoint=>reservedRelayTokens.has(endpoint.operatorToken))) {
   throw new Error('Relay operator tokens must be distinct from local, peer-sender and remote-admin credentials');
 }
-if (new Set(Object.values(relayOperatorTokens)).size !== Object.keys(relayOperatorTokens).length ||
-    new Set(Object.values(relayForwardTargets).map(endpoint=>endpoint.operatorToken)).size !== Object.keys(relayForwardTargets).length) {
-  throw new Error('Each relay operator relationship must use a distinct token');
+const configuredRelayTokens = [
+  ...Object.values(relayOperatorTokens),
+  ...Object.values(relayForwardTargets).map(endpoint=>endpoint.operatorToken),
+];
+if (new Set(configuredRelayTokens).size !== configuredRelayTokens.length) {
+  throw new Error('Each incoming or outgoing relay operator relationship must use a distinct token');
 }
 prunePairingRecoveryReceipts(pairingRecoveryDirectory);
 const consumePairingChallenge = createPersistentPairingChallengeGuard(join(MESH_DIR,'.pairing-consumed'));
