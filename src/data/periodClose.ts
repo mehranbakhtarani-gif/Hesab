@@ -50,13 +50,13 @@ export function calculateBalanceSheetEquation(
       const debit = Number(line.debit) || 0;
       const credit = Number(line.credit) || 0;
       if (account.group === 'دارایی') {
-        assets += account.normalSide === 'بد' ? debit - credit : credit - debit;
+        assets += debit - credit;
         classifiedLines += 1;
       } else if (account.group === 'بدهی') {
-        liabilities += account.normalSide === 'بس' ? credit - debit : debit - credit;
+        liabilities += credit - debit;
         classifiedLines += 1;
       } else if (account.group === 'سرمایه') {
-        equity += account.normalSide === 'بس' ? credit - debit : debit - credit;
+        equity += credit - debit;
         classifiedLines += 1;
       } else if (account.group === 'درآمد' || account.group === 'هزینه') {
         currentYearResult += credit - debit;
