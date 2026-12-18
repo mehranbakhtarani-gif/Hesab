@@ -109,6 +109,8 @@ async function createDeviceSession(req: Request, deviceId: string): Promise<Resp
   }).eq("device_id", deviceId);
   if (update.error) return json(req, { error: "ثبت دستگاه انجام نشد." }, 500);
 
+  // One active browser session per named device slot; a new login replaces the prior session for that slot.
+  await admin.from("hesab_device_sessions").update({ revoked_at: now }).eq("device_id", deviceId).is("revoked_at", null);
   const session = issueSession(deviceId);
   const inserted = await admin.from("hesab_device_sessions").insert({
     session_id: session.sessionId,
