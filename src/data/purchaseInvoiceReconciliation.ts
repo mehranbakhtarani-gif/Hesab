@@ -144,26 +144,77 @@ export function linkPurchaseInvoiceToOrder(input: {
 export function getPurchaseInvoiceReceiptValue(
   order: PurchaseOrderRecord,
   invoice: InvoiceRecord,
+  existingInvoices: InvoiceRecord[] = [],
 ): number {
   if (invoice.purchaseOrderId !== order.id || invoice.invoiceType !== 'purchase') {
     throw new Error('فاکتور خرید به سفارش موردنظر متصل نیست.');
   }
-  let value = 0;
+  const prior = existingInvoices.filter((candidate) =>
+    candidate.id !== invoice.id &&
+    candidate.purchaseOrderId === order.id &&
+    candidate.invoiceType === 'purchase' &&
+    candidate.status !== 'ابطال‌شده'
+  );
+  let totalValue = 0;
+  const requestedByLine = new Map<string, number>();
   for (const item of invoice.items) {
     const matches = order.lines.filter((line) =>
       line.sku === item.sku && line.warehouse === invoice.warehouse
     );
     if (matches.length !== 1) throw new Error('ردیف فاکتور با قلم سفارش به‌طور یکتا تطبیق ندارد.');
     const line = matches[0];
-    if (line.receivedQuantity <= 0 || !Number.isSafeInteger(line.receivedValue) || line.receivedValue < 0) {
-      throw new Error('برای قلم فاکتور، بهای دریافت‌شده معتبر نیست.');
-    }
-    const unitCost = line.receivedValue / line.receivedQuantity;
-    const lineValue = Math.round(item.quantity * unitCost);
-    if (!Number.isSafeInteger(lineValue) || !Number.isSafeInteger(value + lineValue)) {
-      throw new Error('ارزش موجودی فاکتور از محدوده عددی مجاز بیشتر است.');
-    }
-    value += lineValue;
+    requestedByLine.set(line.inventoryItemId, (requestedByLine.get(line.inventoryItemId) ?? 0) + item.quantity);
   }
-  return value;
+
+  for (const [inventoryItemId, requestedQty] of requestedByLine) {
+    const line = order.lines.find((candidate) => candidate.inventoryItemId === inventoryItemId)!;
+    const priorQty = prior.reduce((sum, candidate) => sum + candidate.items
+      .filter((item) => item.sku === line.sku && candidate.warehouse === line.warehouse)
+      .reduce((qty, item) => qty + item.quantity, 0), 0);
+    if (!Number.isSafeInteger(priorQty) || priorQty < 0 || priorQty + requestedQty > line.receivedQuantity) {
+      throw new Error('مقدار تخصیص‌یافته فاکتور از دریافت واقعی سفارش بیشتر است.');
+    }
+
+    const receipts = (order.receipts ?? [])
+      .filter((receipt) => receipt.inventoryItemId === inventoryItemId)
+      .slice();
+    if (!receipts.length) {
+      if (line.receivedQuantity <= 0 || !Number.isSafeInteger(line.receivedValue) || line.receivedValue < 0) {
+        throw new Error('برای قلم فاکتور، بهای دریافت‌شده معتبر نیست.');
+      }
+      const value = Math.round(requestedQty * line.receivedValue / line.receivedQuantity);
+      if (!Number.isSafeInteger(value) || !Number.isSafeInteger(totalValue + value)) {
+        throw new Error('ارزش موجودی فاکتور از محدوده عددی مجاز بیشتر است.');
+      }
+      totalValue += value;
+      continue;
+    }
+
+    let skip = priorQty;
+    let remaining = requestedQty;
+    let lineValue = 0;
+    for (const receipt of receipts) {
+      if (!Number.isSafeInteger(receipt.quantity) || receipt.quantity <= 0 ||
+          !Number.isSafeInteger(receipt.unitCost) || receipt.unitCost < 0) {
+        throw new Error('اطلاعات لایه دریافت سفارش معتبر نیست.');
+      }
+      const skipped = Math.min(skip, receipt.quantity);
+      skip -= skipped;
+      const available = receipt.quantity - skipped;
+      const allocated = Math.min(remaining, available);
+      const value = allocated * receipt.unitCost;
+      if (!Number.isSafeInteger(value) || !Number.isSafeInteger(lineValue + value)) {
+        throw new Error('ارزش موجودی فاکتور از محدوده عددی مجاز بیشتر است.');
+      }
+      lineValue += value;
+      remaining -= allocated;
+      if (remaining === 0) break;
+    }
+    if (remaining > 0) throw new Error('رسیدهای ثبت‌شده برای پوشش مقدار فاکتور کافی نیستند.');
+    if (!Number.isSafeInteger(totalValue + lineValue)) {
+      throw new Error('ارزش کل فاکتور از محدوده عددی مجاز بیشتر است.');
+    }
+    totalValue += lineValue;
+  }
+  return totalValue;
 }
