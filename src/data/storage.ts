@@ -46,7 +46,7 @@ import {
   INITIAL_NOTIFICATIONS,
 } from './accountingData';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
-import { persistLocalRecord, replaceLocalRecordWithRemote, seedLocalRecordIfMissing, writeRemoteLocalRecord, writeRemoteTombstone } from './localDatabase';
+import { persistLocalRecord, reconcileLegacyLocalRecord, replaceLocalRecordWithRemote, seedLocalRecordIfMissing, writeRemoteLocalRecord, writeRemoteTombstone } from './localDatabase';
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 
 export const STORAGE_KEYS = {
@@ -225,6 +225,7 @@ export async function migrateLegacyStorageToIndexedDB(): Promise<{ copied: numbe
       const parsed: unknown = JSON.parse(raw);
       const inserted = await seedLocalRecordIfMissing(sharedKey, parsed);
       if (inserted) copied += 1;
+      else if (await reconcileLegacyLocalRecord(sharedKey, parsed)) copied += 1;
       else skipped += 1;
     } catch {
       // Preserve malformed legacy values untouched; report them as skipped.
