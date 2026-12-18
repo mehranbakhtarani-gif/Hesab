@@ -93,3 +93,13 @@ This file is a plan and audit record, not evidence that the above acceptance gat
 - The Treasury page shows the `بستن شیفت و گزارش Z صندوق` action for users with voucher-creation permission.
 - The modal renders cash denomination counts, loose cash, expected/counted POS totals, variance summary, notes, Print Z, and Confirm/Close controls.
 - The modal opened and closed without saving; no journal entry or cash-shift report was created during this UI-only check.
+
+
+## Fixed-asset depreciation reconciliation — 2026-12-18
+
+- Added a Hesab-native reconciliation engine using the live `FixedAsset` and `JournalEntry` models (Jalali dates, Persian posted status, and `lineItems`).
+- Compares active and fully depreciated asset subledger accumulated depreciation against the general-ledger balance in account `20199`; disposed assets are excluded because the disposal workflow clears their accumulated-depreciation balance.
+- Reports mismatches, unsupported ledger amounts, and multiple depreciation journals in one Jalali month.
+- The monthly depreciation action now refuses a second posted depreciation journal for the same month.
+- Unit coverage added for matching balances, duplicate periods, draft exclusion, disposed assets, fully depreciated assets, and disposal-journal exclusion.
+- This is a reconciliation control, not a full depreciation-policy engine: useful-life conventions, salvage value, partial-month proration, and disposal gain/loss policy still need accounting review.
