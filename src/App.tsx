@@ -48,7 +48,7 @@ import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSync
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
 import { approvePurchaseOrder, buildPurchaseOrder, cancelPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './data/purchaseOrders';
 import { buildPurchaseOrderFifoReceiptPlan } from './data/purchaseOrderReceiving';
-import { linkPurchaseInvoiceToOrder } from './data/purchaseInvoiceReconciliation';
+import { getPurchaseInvoiceReceiptValue, linkPurchaseInvoiceToOrder, validatePurchaseInvoiceValueMatch } from './data/purchaseInvoiceReconciliation';
 import {
   applyInvoiceInventoryAndFifo,
   applyManualInventoryMovementAndFifo,
@@ -1444,20 +1444,56 @@ function HesabApp() {
     showToast(`سند معکوس ${reversed.docNumber} عطف به ${original.docNumber} صادر شد.`, undoSnap);
   };
 
-  const issueInvoiceWithAccounting = (inv: InvoiceRecord, customToast?: string) => {
+  const issueInvoiceWithAccounting = (inv: InvoiceRecord, customToast?: string): boolean => {
     if (!userPrefs.permissions.canIssueInvoice) {
       showToast('شما مجوز صدور فاکتور جدید را ندارید.');
-      return;
+      return false;
     }
-    const nextInvoices = [inv, ...invoices];
-    const fifoRes = applyInvoiceInventoryAndFifo({
-      invoice: inv,
-      inventory,
-      fifoLayers,
-    });
+
+    let invoiceToPost = inv;
+    let linkedPurchaseOrder: PurchaseOrderRecord | undefined;
+    if (inv.invoiceType === 'purchase' && inv.purchaseOrderId) {
+      linkedPurchaseOrder = purchaseOrders.find((order) => order.id === inv.purchaseOrderId);
+      if (!linkedPurchaseOrder) {
+        showToast('سفارش خرید متصل به فاکتور پیدا نشد؛ ثبت متوقف شد.');
+        return false;
+      }
+      const supplierParty = parties.find((party) =>
+        (party.code && party.code === inv.partyCode) || party.name.trim() === inv.partyName.trim()
+      );
+      try {
+        invoiceToPost = linkPurchaseInvoiceToOrder({
+          order: linkedPurchaseOrder,
+          invoice: inv,
+          existingInvoices: invoices,
+          supplierParty,
+        });
+        const valueCheck = validatePurchaseInvoiceValueMatch({
+          order: linkedPurchaseOrder,
+          invoice: invoiceToPost,
+          existingInvoices: invoices,
+        });
+        if (!valueCheck.ok) {
+          showToast(valueCheck.message);
+          return false;
+        }
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'تطبیق فاکتور با سفارش خرید ناموفق بود.');
+        return false;
+      }
+    }
+
+    // A linked PO receipt has already increased stock and FIFO. Do not receive it twice
+    // when the supplier invoice is posted; the invoice creates the canonical payable/journal.
+    const fifoRes = linkedPurchaseOrder
+      ? { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0 }
+      : applyInvoiceInventoryAndFifo({ invoice: invoiceToPost, inventory, fifoLayers });
+    const stockPosted = invoiceToPost.invoiceType !== 'proforma' && invoiceToPost.status !== 'ابطال‌شده';
+    invoiceToPost = { ...invoiceToPost, stockPosted };
+    const nextInvoices = [invoiceToPost, ...invoices];
     const docNum = generateNextDocNumber(journals);
     const autoJournal = buildInvoiceAutoJournal({
-      invoice: inv,
+      invoice: invoiceToPost,
       docNumber: docNum,
       totalCogsIrr: fifoRes.totalCogsIrr,
     });
@@ -1479,12 +1515,12 @@ function HesabApp() {
     appendAudit(
       'صدور فاکتور و ثبت FIFO/سند خودکار',
       'فاکتورها',
-      `فاکتور ${inv.invoiceNumber} (${inv.partyName})${autoJournal ? ` · سند ${autoJournal.docNumber}` : ''}`
+      `فاکتور ${invoiceToPost.invoiceNumber} (${invoiceToPost.partyName})${autoJournal ? ` · سند ${autoJournal.docNumber}` : ''}`
     );
     recordOfflineMutationAndBroadcast(
       'invoices',
-      `صدور فاکتور ${inv.invoiceNumber}`,
-      `${inv.partyName} — ${inv.amount.toLocaleString('en-US')} ریال`,
+      `صدور فاکتور ${invoiceToPost.invoiceNumber}`,
+      `${invoiceToPost.partyName} — ${invoiceToPost.amount.toLocaleString('en-US')} ریال`,
       STORAGE_KEYS.invoices,
       nextInvoices
     );
@@ -1501,9 +1537,10 @@ function HesabApp() {
     showToast(
       customToast ||
         (autoJournal
-          ? `فاکتور ${inv.invoiceNumber} صادر، موجودی FIFO کسر و سند ${autoJournal.docNumber} صادر شد.`
-          : `فاکتور ${inv.invoiceNumber} با موفقیت صادر شد.`)
+          ? `فاکتور ${invoiceToPost.invoiceNumber} صادر و سند ${autoJournal.docNumber} ثبت شد.`
+          : `فاکتور ${invoiceToPost.invoiceNumber} با موفقیت صادر شد.`)
     );
+    return true;
   };
 
   const handleImportBackup = (jsonText: string) => {
