@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { InventoryItem } from '../types';
+import { approvePurchaseOrder, buildPurchaseOrder, markPurchaseOrderOrdered } from './purchaseOrders';
+import { buildPurchaseOrderFifoReceiptPlan } from './purchaseOrderReceiving';
+
+const item = {
+  id: 'item-1', sku: 'SKU-1', name: 'ماده اولیه', warehouse: 'انبار مرکزی',
+  unit: 'کیلوگرم', qtyOnHand: 2, fifoUnitCost: 400, totalValue: 800,
+  lastBatchDate: '2026/09/01', lotNumber: 'OPEN-1',
+} as InventoryItem;
+const inventory = [item];
+
+function makeOrdered() {
+  const draft = buildPurchaseOrder(inventory, [{ inventoryItemId: 'item-1', quantity: 10, estimatedUnitCost: 500 }], {
+    id: 'po-1', orderNumber: 'PO-001', supplierName: 'تأمین‌کننده الف', createdAt: '2026-12-18T10:00:00Z',
+  });
+  return markPurchaseOrderOrdered(approvePurchaseOrder(draft, '2026-12-18T11:00:00Z'), '2026-12-18T12:00:00Z');
+}
+
+function plan(overrides: Partial<Parameters<typeof buildPurchaseOrderFifoReceiptPlan>[0]> = {}) {
+  return buildPurchaseOrderFifoReceiptPlan({
+    order: makeOrdered(), inventory, receiptId: 'rcpt-1', inventoryItemId: 'item-1',
+    quantity: 4, unitCost: 650, receivedDate: '2026/09/27', referenceDoc: 'GRN-001',
+    ...overrides,
+  });
+}
+
+test('receipt plan updates order, FIFO layer, stock movement and value together', () => {
+  const result = plan();
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.order.lines[0].receivedQuantity, 4);
+  assert.equal(result.order.lines[0].receivedValue, 2600);
+  assert.equal(result.order.receipts?.length, 1);
+  assert.equal(result.inventory[0].qtyOnHand, 6);
+  assert.equal(result.inventory[0].totalValue, 3400);
+  assert.equal(result.inventory[0].fifoLayers?.some(layer =>
+    layer.id === 'po-receipt-po-1-rcpt-1' && layer.qtyRemaining === 4 && layer.unitCost === 650
+  ), true);
+  assert.equal(result.movement.type, 'ورود');
+  assert.equal(result.inventoryValueAdded, 2600);
+  assert.equal('creditAmount' in result.order, false);
+});
+
+test('receipt ID is idempotent and duplicate FIFO layer cannot be posted', () => {
+  const first = plan();
+  assert.equal(first.ok, true);
+  if (!first.ok) return;
+  const repeated = buildPurchaseOrderFifoReceiptPlan({
+    order: first.order, inventory: first.inventory, receiptId: 'rcpt-1',
+    inventoryItemId: 'item-1', quantity: 4, unitCost: 650,
+    receivedDate: '2026/09/27', referenceDoc: 'GRN-001',
+  });
+  assert.equal(repeated.ok, false);
+});
+
+test('receipt plan rejects over-receipt, unknown item, invalid date and numeric overflow', () => {
+  assert.equal(plan({ quantity: 11 }).ok, false);
+  assert.equal(plan({ inventoryItemId: 'missing' }).ok, false);
+  assert.equal(plan({ receivedDate: 'not-a-date' }).ok, false);
+  assert.equal(plan({ quantity: 2, unitCost: Number.MAX_SAFE_INTEGER }).ok, false);
+});
+
+test('receipt plan never partially mutates input records on failure', () => {
+  const order = makeOrdered();
+  const before = JSON.stringify({ order, inventory });
+  const result = buildPurchaseOrderFifoReceiptPlan({
+    order, inventory, receiptId: 'bad-date', inventoryItemId: 'item-1',
+    quantity: 2, unitCost: 100, receivedDate: 'bad', referenceDoc: 'GRN-002',
+  });
+  assert.equal(result.ok, false);
+  assert.equal(JSON.stringify({ order, inventory }), before);
+});
