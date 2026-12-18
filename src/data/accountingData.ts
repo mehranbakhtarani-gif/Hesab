@@ -1053,7 +1053,7 @@ export function getUnmappedTrialBalanceLines(
 ): UnmappedTrialBalanceLine[] {
   const knownCodes = new Set([
     ...openingRows.map((row) => row.code),
-    ...accounts.filter((account) => account.level === 'moein').map((account) => account.code),
+    ...accounts.filter((account) => account.level !== 'group').map((account) => account.code),
   ]);
   const sortedAccounts = accounts.filter((account) => account.level === 'kol').sort((a, b) => b.code.length - a.code.length);
   const unmapped: UnmappedTrialBalanceLine[] = [];
@@ -1126,7 +1126,8 @@ export function buildTrialBalanceRows(
           credit: journal.credit,
         }];
     for (const line of lines) {
-      let row = rows.get(line.accountCode);
+      const exactAccount = accounts.find((account) => account.code === line.accountCode);
+      let row = exactAccount?.level === 'group' ? undefined : rows.get(line.accountCode);
       if (!row) {
         const parent = sortedAccounts.find((account) => line.accountCode.startsWith(account.code));
         if (parent) row = rows.get(parent.code);
