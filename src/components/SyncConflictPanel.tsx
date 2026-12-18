@@ -15,7 +15,7 @@ const DEVICE_LABELS: Record<string, string> = {
 function preview(value: unknown): string {
   if (value === null || value === undefined) return 'خالی';
   try {
-    const serialized = JSON.stringify(value);
+    const serialized = JSON.stringify(value) ?? String(value);
     return serialized.length > 240 ? `${serialized.slice(0, 240)}…` : serialized;
   } catch {
     return 'قابل نمایش نیست';
