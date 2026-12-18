@@ -1340,6 +1340,7 @@ export default function App() {
           <InventoryWorkspace
             items={inventory}
             movements={movements}
+            invoices={invoices}
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
             onAddMovement={({ itemId, type, qty, cartons, bobbins, targetWarehouse, unitCost, referenceDoc }) => {
