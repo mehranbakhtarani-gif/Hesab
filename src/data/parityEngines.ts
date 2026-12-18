@@ -209,12 +209,16 @@ export interface ChequeCalendarDayGroup {
   dayNumber: number;
   inflowIrr: number;
   outflowIrr: number;
+  netIrr: number;
+  cumulativeNetIrr: number;
   cheques: ChequeItem[];
 }
 
 export function buildChequeCashflowCalendar(cheques: ChequeItem[]): ChequeCalendarDayGroup[] {
   const byDate = new Map<string, ChequeCalendarDayGroup>();
   for (const ch of cheques) {
+    // Settled/endorsed cheques no longer contribute to the projected cash position.
+    if (ch.status === 'پاس شده' || ch.status === 'خرج شده') continue;
     const normDate = normalizeDigitsToAscii(ch.dueDate).trim();
     const parts = normDate.split('/');
     const dayNum = Number(parts[2]) || 1;
@@ -223,6 +227,8 @@ export function buildChequeCashflowCalendar(cheques: ChequeItem[]): ChequeCalend
       dayNumber: dayNum,
       inflowIrr: 0,
       outflowIrr: 0,
+      netIrr: 0,
+      cumulativeNetIrr: 0,
       cheques: [],
     };
     if (ch.type === 'دریافتنی') existing.inflowIrr += ch.amount;
@@ -230,9 +236,15 @@ export function buildChequeCashflowCalendar(cheques: ChequeItem[]): ChequeCalend
     existing.cheques.push(ch);
     byDate.set(normDate, existing);
   }
+  let cumulativeNetIrr = 0;
   return Array.from(byDate.entries())
     .sort((a, b) => a[0].localeCompare(b[0], 'en'))
-    .map(([, group]) => group);
+    .map(([, group]) => {
+      group.netIrr = group.inflowIrr - group.outflowIrr;
+      cumulativeNetIrr += group.netIrr;
+      group.cumulativeNetIrr = cumulativeNetIrr;
+      return group;
+    });
 }
 
 export interface ChequeMaturityBucket {
