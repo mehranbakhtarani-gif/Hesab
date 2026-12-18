@@ -138,10 +138,16 @@ const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, import('./sharedSync').Sha
   'hesab_locked_fiscal_years': 'lockedFiscalYears',
 };
 
+export const MAX_BACKUP_SNAPSHOTS = 10;
+
 export function saveStored<T>(key: string, value: T): void {
   if (typeof window === 'undefined') return;
+  // Recovery snapshots are intentionally bounded to the ten newest entries.
+  const storedValue = key === STORAGE_KEYS.snapshots && Array.isArray(value)
+    ? value.slice(0, MAX_BACKUP_SNAPSHOTS)
+    : value;
   try {
-    window.localStorage.setItem(key, JSON.stringify(value));
+    window.localStorage.setItem(key, JSON.stringify(storedValue));
   } catch {
     // Keep the existing localStorage behavior; the durable mirror is best-effort.
   }
@@ -149,7 +155,7 @@ export function saveStored<T>(key: string, value: T): void {
   const sharedKey = SHARED_STORAGE_KEY_MAP[key];
   if (sharedKey) {
     // Mirror only; do not enqueue defaults or claim cross-device synchronization.
-    void persistLocalRecord(sharedKey, value).catch(() => undefined);
+    void persistLocalRecord(sharedKey, storedValue).catch(() => undefined);
   }
 }
 
