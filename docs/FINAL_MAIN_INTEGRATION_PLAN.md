@@ -60,3 +60,11 @@ This file is a plan and audit record, not evidence that the above acceptance gat
 - Latest integration validation on `b70411de51cb6c7e5394bea32d3075cf2aad8d3f`: TypeScript passed, 91/91 unit tests passed, and production build passed.
 - Latest PWA deployment on `pwa/preview` completed successfully. A live browser smoke test verified the login screen, exactly three device choices, offline continuation, dashboard rendering, and navigation to Accounting Documents, with no visible broken assets or runtime errors. No password was entered and no business records were modified.
 - Three-device shared-sync acceptance remains deferred as requested; shared cross-device operation is not certified.
+
+
+## Procurement UI integration
+
+- Purchase Orders Workspace is now mounted in the Inventory tab and connected to persisted purchase-order state, role permissions, audit events, backup restore, and reset behavior.
+- Receipt posting returns both the embedded inventory FIFO layers and the central `FifoCostLayer` ledger rows. The App persists purchase order, inventory, FIFO layers, and warehouse movement together through `saveStoredBatch`.
+- Supplier invoice composer can select a purchase order with received quantities. Before posting, the App validates supplier identity, billed quantities, and net invoice value against actual FIFO receipt value. A linked receipt is not added to inventory a second time when the supplier invoice posts; the invoice remains the canonical payable/journal document.
+- Duplicate order numbers and repeated stock posting are rejected. Persian/Arabic date digits are accepted for purchase-order dates.
