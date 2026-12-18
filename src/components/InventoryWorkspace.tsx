@@ -73,6 +73,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [priceDeltaPct, setPriceDeltaPct] = useState('10');
   const [priceCat, setPriceCat] = useState('همه');
   const [reorderOpen, setReorderOpen] = useState(false);
+  const [reorderCoverage, setReorderCoverage] = useState<1.5 | 2 | 3>(2);
 
   // Stocktake & Barcode & 4-Section Kardex Modals
   const [stocktakeOpen, setStocktakeOpen] = useState(false);
@@ -138,6 +139,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const totalInventoryValue = filteredItems.reduce((s, i) => s + i.totalValue, 0);
   const lowStockItems = useMemo(() => items.filter((i) => i.qtyOnHand <= i.reorderPoint).sort((a, b) => (a.qtyOnHand - a.reorderPoint) - (b.qtyOnHand - b.reorderPoint)), [items]);
   const lowStockCount = lowStockItems.length;
+  const getSuggestedReorderQty = (item: InventoryItem) => Math.max(0, Math.ceil(Math.max(item.reorderPoint * reorderCoverage, item.maxStockLevel ?? 0) - item.qtyOnHand));
   const hasFilters =
     Boolean(search.trim()) ||
     categoryFilter !== 'همه' ||
@@ -988,10 +990,16 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               </div>
               <button type="button" onClick={() => setReorderOpen(false)} className="p-1 cursor-pointer"><span className="material-symbols-outlined">close</span></button>
             </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container">
+              <span className="font-semibold">سیاست پوشش موجودی</span>
+              <select value={reorderCoverage} onChange={(e) => setReorderCoverage(Number(e.target.value) as 1.5 | 2 | 3)} className="px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant">
+                <option value={1.5}>۱٫۵ برابر نقطه سفارش</option><option value={2}>۲ برابر نقطه سفارش</option><option value={3}>۳ برابر نقطه سفارش</option>
+              </select>
+            </div>
             <div className="grid grid-cols-3 gap-2">
               <div className="rounded-xl p-3 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-light-on-surface-variant">کالاهای نیازمند سفارش</div><div className="text-lg font-bold tabular-nums">{toPersianDigits(lowStockItems.length)}</div></div>
-              <div className="rounded-xl p-3 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-light-on-surface-variant">تعداد کل پیشنهادی</div><div className="text-lg font-bold tabular-nums">{toPersianDigits(lowStockItems.reduce((s,i)=>s+Math.max(0,(i.maxStockLevel ?? i.reorderPoint * 2)-i.qtyOnHand),0))}</div></div>
-              <div className="rounded-xl p-3 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-light-on-surface-variant">ارزش برآوردی سفارش</div><div className="text-sm font-bold tabular-nums sensitive-money">{formatMoney(lowStockItems.reduce((s,i)=>s+Math.max(0,(i.maxStockLevel ?? i.reorderPoint * 2)-i.qtyOnHand)*i.purchasePrice,0),currencyUnit)}</div></div>
+              <div className="rounded-xl p-3 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-light-on-surface-variant">تعداد کل پیشنهادی</div><div className="text-lg font-bold tabular-nums">{toPersianDigits(lowStockItems.reduce((s,i)=>s+getSuggestedReorderQty(i),0))}</div></div>
+              <div className="rounded-xl p-3 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-light-on-surface-variant">ارزش برآوردی سفارش</div><div className="text-sm font-bold tabular-nums sensitive-money">{formatMoney(lowStockItems.reduce((s,i)=>s+getSuggestedReorderQty(i)*i.purchasePrice,0),currencyUnit)}</div></div>
             </div>
             <div className="overflow-x-auto rounded-xl border border-light-outline-variant">
               <table className="w-full text-right text-[11px]">
@@ -1002,7 +1010,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               </table>
             </div>
             <div className="flex flex-wrap justify-end gap-2">
-              <button type="button" onClick={() => downloadCsvFile('hesab-smart-reorder.csv', [['SKU','کالا','موجودی','نقطه سفارش','مقدار پیشنهادی','ارزش خرید'], ...lowStockItems.map(i=>[i.sku,i.name,i.qtyOnHand,i.reorderPoint,Math.max(0,(i.maxStockLevel ?? i.reorderPoint*2)-i.qtyOnHand),Math.max(0,(i.maxStockLevel ?? i.reorderPoint*2)-i.qtyOnHand)*i.purchasePrice])])} className="px-3 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer">خروجی پیشنهاد سفارش</button>
+              <button type="button" onClick={() => downloadCsvFile('hesab-smart-reorder.csv', [['SKU','کالا','موجودی','نقطه سفارش','مقدار پیشنهادی','ارزش خرید'], ...lowStockItems.map(i=>[i.sku,i.name,i.qtyOnHand,i.reorderPoint,getSuggestedReorderQty(i),Math.max(0,(i.maxStockLevel ?? i.reorderPoint*2)-i.qtyOnHand)*i.purchasePrice])])} className="px-3 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer">خروجی پیشنهاد سفارش</button>
               <button type="button" onClick={() => setReorderOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant cursor-pointer">بستن</button>
             </div>
           </div>
