@@ -1137,6 +1137,76 @@ export default function App() {
                   return;
                 }
               }
+              let invoiceJournal: JournalEntry | null = null;
+              if (shouldPostStock && !journals.some((entry) => entry.id === `j-inv-${targetInvoice.id}`)) {
+                const netAmount = Math.max(0, targetInvoice.amount - targetInvoice.vatAmount);
+                const inventoryCost = targetInvoice.items.reduce((sum, line) => {
+                  const item = inventory.find((entry) => entry.sku === line.sku && entry.warehouse === targetInvoice.warehouse);
+                  return sum + line.quantity * (item?.fifoUnitCost ?? 0);
+                }, 0);
+                const partyName = targetInvoice.partyName;
+                const line = (accountCode: string, accountName: string, description: string, debit: number, credit: number) => ({
+                  accountCode, accountName, description, partyName, debit, credit,
+                });
+                let lines: JournalEntry['lineItems'] = [];
+                if (targetInvoice.invoiceType === 'sale') {
+                  lines = [
+                    line('10401', 'حساب‌های دریافتنی تجاری', `بدهکار بابت فاکتور ${targetInvoice.invoiceNumber}`, targetInvoice.amount, 0),
+                    line('60101', 'درآمد فروش داخلی و صادراتی', `درآمد فاکتور ${targetInvoice.invoiceNumber}`, 0, netAmount),
+                    ...(targetInvoice.vatAmount > 0 ? [line('30401', 'مالیات بر ارزش افزوده فروش (۱۰٪)', 'مالیات خروجی فروش', 0, targetInvoice.vatAmount)] : []),
+                    ...(inventoryCost > 0 ? [line('70101', 'بهای تمام‌شده کالای فروش‌رفته (FIFO)', 'بهای تمام‌شده فروش', inventoryCost, 0), line('10501', 'موجودی کالا (انبار مرکزی FIFO)', 'خروج موجودی بابت فروش', 0, inventoryCost)] : []),
+                  ];
+                } else if (targetInvoice.invoiceType === 'sale_return') {
+                  lines = [
+                    line('60101', 'درآمد فروش داخلی و صادراتی', `برگشت از فروش ${targetInvoice.invoiceNumber}`, netAmount, 0),
+                    ...(targetInvoice.vatAmount > 0 ? [line('30401', 'مالیات بر ارزش افزوده فروش (۱۰٪)', 'برگشت مالیات فروش', targetInvoice.vatAmount, 0)] : []),
+                    line('10401', 'حساب‌های دریافتنی تجاری', 'کاهش مطالبات بابت برگشت از فروش', 0, targetInvoice.amount),
+                    ...(inventoryCost > 0 ? [line('10501', 'موجودی کالا (انبار مرکزی FIFO)', 'بازگشت کالا به انبار', inventoryCost, 0), line('70101', 'بهای تمام‌شده کالای فروش‌رفته (FIFO)', 'برگشت بهای تمام‌شده فروش', 0, inventoryCost)] : []),
+                  ];
+                } else if (targetInvoice.invoiceType === 'purchase') {
+                  lines = [
+                    line('10501', 'موجودی کالا (انبار مرکزی FIFO)', `ورود خرید ${targetInvoice.invoiceNumber}`, netAmount, 0),
+                    ...(targetInvoice.vatAmount > 0 ? [line('10601', 'اعتبار مالیاتی ارزش افزوده خرید', 'مالیات ورودی خرید', targetInvoice.vatAmount, 0)] : []),
+                    line('30101', 'حساب‌های پرداختنی تجاری', `بستانکار بابت خرید ${targetInvoice.invoiceNumber}`, 0, targetInvoice.amount),
+                  ];
+                } else if (targetInvoice.invoiceType === 'purchase_return') {
+                  lines = [
+                    line('30101', 'حساب‌های پرداختنی تجاری', `کاهش بدهی بابت برگشت خرید ${targetInvoice.invoiceNumber}`, targetInvoice.amount, 0),
+                    line('10501', 'موجودی کالا (انبار مرکزی FIFO)', 'خروج کالا بابت برگشت خرید', 0, netAmount),
+                    ...(targetInvoice.vatAmount > 0 ? [line('10601', 'اعتبار مالیاتی ارزش افزوده خرید', 'برگشت مالیات ورودی خرید', 0, targetInvoice.vatAmount)] : []),
+                  ];
+                } else if (targetInvoice.invoiceType === 'waste') {
+                  lines = [
+                    line('70101', 'بهای تمام‌شده کالای فروش‌رفته (FIFO)', `ضایعات کالا ${targetInvoice.invoiceNumber}`, inventoryCost, 0),
+                    line('10501', 'موجودی کالا (انبار مرکزی FIFO)', 'خروج موجودی بابت ضایعات', 0, inventoryCost),
+                  ];
+                }
+                const debit = lines.reduce((sum, entry) => sum + entry.debit, 0);
+                const credit = lines.reduce((sum, entry) => sum + entry.credit, 0);
+                if (!lines.length || Math.abs(debit - credit) > 1) {
+                  showToast('سند خودکار فاکتور تراز نیست؛ وضعیت فاکتور تغییر نکرد.');
+                  return;
+                }
+                const firstLine = lines[0];
+                invoiceJournal = {
+                  id: `j-inv-${targetInvoice.id}`,
+                  docNumber: `DOC-INV-${targetInvoice.invoiceNumber}`,
+                  date: targetInvoice.date || getTodayShamsi(),
+                  description: `سند خودکار ${targetInvoice.invoiceType === 'sale' ? 'فروش' : targetInvoice.invoiceType === 'purchase' ? 'خرید' : targetInvoice.invoiceType === 'sale_return' ? 'برگشت از فروش' : targetInvoice.invoiceType === 'purchase_return' ? 'برگشت از خرید' : 'ضایعات'} | ${targetInvoice.invoiceNumber}`,
+                  accountCode: firstLine.accountCode,
+                  accountName: firstLine.accountName,
+                  partyName,
+                  costCenter: targetInvoice.costCenter,
+                  voucherType: targetInvoice.invoiceType === 'sale' || targetInvoice.invoiceType === 'sale_return' ? 'فروش' : targetInvoice.invoiceType === 'purchase' || targetInvoice.invoiceType === 'purchase_return' ? 'خرید' : 'عمومی',
+                  debit,
+                  credit,
+                  status: 'قطعی',
+                  reference: targetInvoice.invoiceNumber,
+                  lineItems: lines,
+                };
+                setJournals((prev) => [invoiceJournal!, ...prev]);
+                appendAudit('صدور سند خودکار فاکتور', 'اسناد حسابداری', `${invoiceJournal.docNumber} | ${targetInvoice.invoiceNumber} | بدهکار و بستانکار: ${debit}`);
+              }
               const undoSnap: UndoPayload = { label: `تغییر وضعیت فاکتور به ${status}`, journals, invoices, cheques, ...(shouldPostStock ? { inventory, movements } : {}) };
               setInvoices((prev) =>
                 prev.map((inv) =>
