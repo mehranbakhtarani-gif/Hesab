@@ -1889,6 +1889,7 @@ function HesabApp() {
       unitCost: input.unitCost,
       receivedDate: input.receivedDate,
       referenceDoc: input.referenceDoc,
+      isFiscalYearLocked,
     });
     if (!plan.ok) throw new Error(plan.message);
     const nextOrders = purchaseOrders.map((candidate) => candidate.id === order.id ? plan.order : candidate);
