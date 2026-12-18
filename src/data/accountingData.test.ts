@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildMessengerShareUrls,
+  getJournalMutationPermission,
+  getInvoiceMutationPermission,
   buildTrialBalanceRows,
   getUnmappedTrialBalanceLines,
   buildAccountLedgerRows,
@@ -21,6 +23,29 @@ import { buildInvoiceFifoPostingPlan, consumeFifoStock, getFifoLayers, planFifoW
 import { buildInventoryAvailability, validateSaleInvoiceAvailability } from './inventoryAvailability';
 import { AccountNode, InventoryItem, InvoiceRecord, JournalEntry } from '../types';
 import { calculateBalanceSheetEquation } from './periodClose';
+
+
+test('journal collection mutations require create, finalize, or delete permission by action', () => {
+  const draft: JournalEntry = {
+    id: 'draft-1', docNumber: 'D-1', date: '1405/01/01', description: 'draft',
+    accountCode: '101', accountName: 'Cash', debit: 10, credit: 10, status: 'پیش‌نویس',
+  };
+  const posted = { ...draft, status: 'قطعی' as const };
+  assert.equal(getJournalMutationPermission([], [draft]), 'canCreateVoucher');
+  assert.equal(getJournalMutationPermission([draft], [posted]), 'canFinalizeVoucher');
+  assert.equal(getJournalMutationPermission([posted], [{ ...posted, description: 'edited' }]), 'canFinalizeVoucher');
+  assert.equal(getJournalMutationPermission([posted], []), 'canDeleteRecords');
+  assert.equal(getJournalMutationPermission([posted], [posted]), null);
+});
+
+test('invoice collection mutations distinguish issue/edit from delete', () => {
+  const invoice = INITIAL_INVOICES[0];
+  assert.ok(invoice);
+  assert.equal(getInvoiceMutationPermission([], [invoice]), 'canIssueInvoice');
+  assert.equal(getInvoiceMutationPermission([invoice], [{ ...invoice, partyName: invoice.partyName + 'X' }]), 'canIssueInvoice');
+  assert.equal(getInvoiceMutationPermission([invoice], []), 'canDeleteRecords');
+  assert.equal(getInvoiceMutationPermission([invoice], [invoice]), null);
+});
 
 test('account ledger uses detail line amounts and respects draft and date filters', () => {
   const journals: JournalEntry[] = [
