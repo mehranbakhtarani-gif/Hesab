@@ -292,11 +292,12 @@ export const OfflineSmartGuideDrawer: React.FC<{
 export const OfflineQueueMonitorDrawer: React.FC<{
   open: boolean;
   items: OfflineQueueItem[];
+  isOnline: boolean;
   onRetryAll: () => void;
   onClearSynced: () => void;
   onResolveConflict: (item: OfflineQueueItem) => void;
   onClose: () => void;
-}> = ({ open, items, onRetryAll, onClearSynced, onResolveConflict, onClose }) => {
+}> = ({ open, items, isOnline, onRetryAll, onClearSynced, onResolveConflict, onClose }) => {
   if (!open) return null;
 
   const conflictCount = items.filter((i) => i.status === 'conflict').length;
@@ -318,7 +319,10 @@ export const OfflineQueueMonitorDrawer: React.FC<{
           <div>
             <h2 className="font-title text-[15px] font-bold">مانیتور صف همگام‌سازی آفلاین و تداخل نسخه‌ها</h2>
             <p className="text-[11px] text-light-on-surface-variant">
-              {toPersianDigits(pendingCount)} مورد در انتظار ارسال · {toPersianDigits(conflictCount)} مورد دارای تداخل نسخه
+              {toPersianDigits(pendingCount)} مورد در انتظار ارسال یا اعمال · {toPersianDigits(conflictCount)} مورد دارای تداخل نسخه
+            </p>
+            <p className={`text-[10px] font-semibold mt-1 ${isOnline ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}`}>
+              {isOnline ? 'اتصال اینترنت برقرار است؛ انتقال همتا هنوز پیکربندی نشده' : 'دستگاه آفلاین است؛ عملیات در صف محلی می‌ماند'}
             </p>
           </div>
           <button type="button" onClick={onClose} className="cursor-pointer">
@@ -333,7 +337,7 @@ export const OfflineQueueMonitorDrawer: React.FC<{
             className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold cursor-pointer inline-flex items-center gap-1"
           >
             <span className="material-symbols-outlined text-[15px]">sync</span>
-            <span>ارسال مجدد موارد در انتظار</span>
+            <span>بررسی اتصال و صف</span>
           </button>
           <button
             type="button"
@@ -369,8 +373,8 @@ export const OfflineQueueMonitorDrawer: React.FC<{
                       {item.status === 'conflict'
                         ? 'تداخل نسخه'
                         : item.status === 'pending'
-                          ? 'در صف ارسال'
-                          : 'همگام‌شده'}
+                          ? 'در انتظار ارسال / اعمال'
+                          : 'تأییدشده توسط همگام‌سازی'}
                     </span>
                     <span className="font-bold">{item.title}</span>
                   </div>
