@@ -1356,6 +1356,7 @@ export default function App() {
               showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
             }}
             onBulkUpdateStatus={(ids, status: InvoiceStatus) => {
+              if (!requirePermission('canIssueInvoice', 'تغییر گروهی وضعیت فاکتورها')) return;
               if (status === 'تسویه شده') {
                 showToast('تسویه گروهی از تغییر وضعیت جداست؛ برای هر فاکتور باید روش پرداخت واقعی ثبت شود.');
                 return;
@@ -1371,6 +1372,7 @@ export default function App() {
               showToast(`وضعیت ${toPersianDigits(ids.length)} فاکتور به «${status}» تغییر یافت.`, undoSnap);
             }}
             onMixedSettleInvoice={(id, cashIrr, bankIrr, chequeIrr, chequeDetails, bankAccountCode) => {
+              if (!requirePermission('canManageTreasury', 'تسویه ترکیبی فاکتور')) return false;
               const targetInvoice = invoices.find((inv) => inv.id === id);
               const totalPaidNow = cashIrr + bankIrr + chequeIrr;
               const normalizedChequeDate = (chequeDetails?.dueDate ?? '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
@@ -1447,6 +1449,7 @@ export default function App() {
               return true;
             }}
             onConvertProformaToSale={(inv) => {
+              if (!requirePermission('canIssueInvoice', 'تبدیل پیش‌فاکتور به فاکتور فروش')) return;
               const nextNum = generateNextInvoiceNumber(
                 invoiceSettings.invoicePrefix,
                 invoiceSettings.nextInvoiceSeq
@@ -1470,6 +1473,7 @@ export default function App() {
               showToast(`پیش‌فاکتور ${inv.invoiceNumber} به فاکتور رسمی ${nextNum} تبدیل شد.`);
             }}
             onCreateCorrectiveInvoice={(inv) => {
+              if (!requirePermission('canIssueInvoice', 'ایجاد فاکتور اصلاحی')) return;
               const nextNum = generateNextInvoiceNumber(
                 invoiceSettings.invoicePrefix,
                 invoiceSettings.nextInvoiceSeq
@@ -1496,6 +1500,7 @@ export default function App() {
             onPrintInvoice={(inv) => setPrintTarget({ invoice: inv })}
             onSendToCustomer={(inv) => setSendCustomerInvoice(inv)}
             onOpenInvoiceSettings={() => {
+              if (!requirePermission('canManageSettings', 'بازکردن تنظیمات فاکتور')) return;
               setSettingsInitialTab('invoice');
               setSettingsModalOpen(true);
             }}
