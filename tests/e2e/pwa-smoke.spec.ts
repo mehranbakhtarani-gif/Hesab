@@ -82,6 +82,12 @@ test('purchase-return composer requires a registered source purchase invoice', a
   await expect(sourceInvoice).toBeVisible();
   await expect(sourceInvoice).toHaveAttribute('required', '');
 
+  // Changing back to a normal sale must remove the purchase-return-only source field.
+  await documentType.selectOption('sale');
+  await expect(dialog.getByLabel('فاکتور خرید مبدأ (الزامی)')).toHaveCount(0);
+  await documentType.selectOption('purchase_return');
+  await expect(dialog.getByLabel('فاکتور خرید مبدأ (الزامی)')).toBeVisible();
+
   // This is a read-only UI validation: do not submit or persist a test invoice.
   await expect(dialog.getByText('فاکتور خرید مبدأ (الزامی)')).toBeVisible();
   await dialog.getByRole('button', { name: /بستن|انصراف/ }).first().click().catch(() => undefined);
