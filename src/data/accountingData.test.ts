@@ -377,6 +377,23 @@ test('invoice FIFO plan refuses returns without source-layer linkage and leaves 
   assert.equal(item.qtyOnHand, 10);
 });
 
+test('FIFO return rejects a different party from the source invoice', () => {
+  const source = fifoInvoiceFixture('purchase', {
+    id: 'purchase-source-party', stockPosted: true, partyName: 'تامین‌کننده الف',
+    items: [{ id: 'purchase-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 3, unit: 'عدد', unitPrice: 100, discountPct: 0, vatPct: 10, lineTotal: 330 }],
+  });
+  const result = buildInvoiceFifoPostingPlan(
+    [fifoFixture()],
+    fifoInvoiceFixture('purchase_return', {
+      sourceInvoiceId: source.id, partyName: 'تامین‌کننده ب',
+      items: [{ id: 'return-line', sourceLineId: 'purchase-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 1, unit: 'عدد', unitPrice: 100, discountPct: 0, vatPct: 10, lineTotal: 110 }],
+    }),
+    [source]
+  );
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.match(result.message, /طرف‌حساب/);
+});
+
 test('FIFO return rejects a source invoice from a different warehouse', () => {
   const source = fifoInvoiceFixture('purchase', {
     id: 'purchase-source-other-warehouse', stockPosted: true, warehouse: 'انبار شماره ۲',
