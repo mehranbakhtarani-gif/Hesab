@@ -346,22 +346,34 @@ export default function App() {
   useEffect(() => {
     if (!activeDevice || !isOnline) return;
     let cancelled = false;
-    void runSharedSyncCycle().then((result) => {
-      if (cancelled) return;
-      if (result.appliedRemote > 0) {
-        // App state is initialized from localStorage; reload once so newly
-        // reconciled remote records are reflected without mutating React state
-        // piecemeal or overwriting unsaved UI state.
-        window.location.reload();
-        return;
+    let syncing = false;
+    const sync = async () => {
+      if (syncing || cancelled) return;
+      syncing = true;
+      try {
+        const result = await runSharedSyncCycle();
+        if (cancelled) return;
+        if (result.appliedRemote > 0) {
+          // App state is initialized from localStorage; reload once so newly
+          // reconciled remote records are reflected without partial state writes.
+          window.location.reload();
+          return;
+        }
+        if (result.conflicts > 0) {
+          showToast(`${result.conflicts} تعارض همگام‌سازی شناسایی شد؛ هیچ نسخه‌ای حذف نشد.`);
+        }
+      } catch {
+        // A network outage must never block local-first use.
+      } finally {
+        syncing = false;
       }
-      if (result.conflicts > 0) {
-        showToast(`${result.conflicts} تعارض همگام‌سازی شناسایی شد؛ هیچ نسخه‌ای حذف نشد.`);
-      }
-    }).catch(() => {
-      // A network outage must never block local-first use.
-    });
-    return () => { cancelled = true; };
+    };
+    void sync();
+    const interval = window.setInterval(() => { void sync(); }, 30_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
   }, [activeDevice, isOnline, showToast]);
 
 
