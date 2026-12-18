@@ -65,7 +65,7 @@ export function SyncConflictPanel({ conflicts, onResolve }: SyncConflictPanelPro
             <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
               <div className="rounded-lg bg-sky-400/10 p-2">
                 <div className="mb-1 font-semibold text-sky-200">نسخه این دستگاه</div>
-                <p className="break-all text-slate-200">{preview(conflict.localData)}</p>
+                <p className="break-all text-slate-200">{conflict.localDeleted ? 'این رکورد در نسخه این دستگاه حذف شده است.' : preview(conflict.localData)}</p>
               </div>
               <div className="rounded-lg bg-emerald-400/10 p-2">
                 <div className="mb-1 font-semibold text-emerald-200">نسخه مشترک</div>
