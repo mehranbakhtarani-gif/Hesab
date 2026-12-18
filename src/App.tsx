@@ -217,7 +217,7 @@ export default function App() {
 
   const [accounts, setAccounts] = useState<AccountNode[]>(INITIAL_ACCOUNTS);
   const [employees, setEmployees] = useState<EmployeeRecord[]>(INITIAL_EMPLOYEES);
-  const [costCenters] = useState<CostCenterRecord[]>(INITIAL_COST_CENTERS);
+  const [costCenters, setCostCenters] = useState<CostCenterRecord[]>(() => loadStored(STORAGE_KEYS.costCenters, INITIAL_COST_CENTERS));
   const [importDossiers, setImportDossiers] = useState<ImportDossier[]>(INITIAL_IMPORT_DOSSIERS);
   const [subcontractJobs] = useState<SubcontractJob[]>(INITIAL_SUBCONTRACT_JOBS);
 
@@ -381,6 +381,7 @@ export default function App() {
   useEffect(() => saveStored(STORAGE_KEYS.bankTxs, bankTxs), [bankTxs]);
   useEffect(() => saveStored(STORAGE_KEYS.currencies, currencies), [currencies]);
   useEffect(() => saveStored(STORAGE_KEYS.parties, parties), [parties]);
+  useEffect(() => saveStored(STORAGE_KEYS.costCenters, costCenters), [costCenters]);
   useEffect(() => saveStored(STORAGE_KEYS.operators, operators), [operators]);
   useEffect(() => saveStored(STORAGE_KEYS.snapshots, snapshots), [snapshots]);
   useEffect(() => saveStored(STORAGE_KEYS.aiModels, aiModels), [aiModels]);
@@ -767,6 +768,7 @@ export default function App() {
       if (snap.bankTxs) setBankTxs(snap.bankTxs);
       if (snap.currencies) setCurrencies(snap.currencies);
       if (snap.parties) setParties(snap.parties);
+      if (snap.costCenters) setCostCenters(snap.costCenters);
       if (snap.company) setCompany(snap.company);
       if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
       if (snap.userPrefs) setUserPrefs(snap.userPrefs);
@@ -835,6 +837,7 @@ export default function App() {
     setBankTxs(INITIAL_BANK_TXS);
     setCurrencies(DEFAULT_CURRENCY_RATES);
     setParties(INITIAL_PARTIES);
+    setCostCenters(INITIAL_COST_CENTERS);
     setOperators(INITIAL_OPERATORS);
     setSnapshots([]);
     setAiModels(DEFAULT_AI_MODELS);
@@ -1451,6 +1454,12 @@ export default function App() {
               showToast(`پرسنل جدید «${emp.fullName}» ثبت شد.`);
             }}
             costCenters={costCenters}
+            onAddCostCenter={(center) => {
+              setCostCenters((prev) => [center, ...prev]);
+              appendAudit('ثبت مرکز هزینه', 'بودجه و مراکز هزینه', `${center.code} - ${center.name}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`مرکز هزینه «${center.name}» ثبت شد.`);
+            }}
             importDossiers={importDossiers}
             onAddImportDossier={(dossier) => {
               setImportDossiers((prev) => [dossier, ...prev]);
