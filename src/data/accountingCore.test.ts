@@ -357,3 +357,73 @@ test('purchase return splits cash refund and supplier payable reduction without 
     ['10405', 0, 10_000],
   ]);
 });
+
+
+test('purchase return matches exact FIFO layer IDs for a PO-linked source and leaves other same-SKU layers untouched', () => {
+  const source = purchaseInvoice({ id: 'source-po-purchase', stockPosted: true, purchaseOrderId: 'po-test' });
+  const returned = purchaseInvoice({
+    id: 'purchase-return-po-source-linked',
+    invoiceType: 'purchase_return',
+    sourceInvoiceId: source.id,
+    amount: 200_000,
+    subtotal: 200_000,
+    items: [{
+      id: 'return-line-po-1',
+      sku: 'SKU-TEST',
+      productName: 'کالای آزمایشی',
+      sourceLineId: 'line-1',
+      quantity: 2,
+      unit: 'عدد',
+      unitPrice: 100_000,
+      discountPct: 0,
+      vatPct: 0,
+      lineTotal: 200_000,
+    }],
+  });
+  const inventory = [{
+    id: 'item-po-test',
+    sku: 'SKU-TEST',
+    name: 'کالای آزمایشی',
+    warehouse: 'انبار مرکزی FIFO',
+    qtyOnHand: 5,
+    cartonCount: 1,
+    fifoUnitCost: 100_000,
+    totalValue: 500_000,
+  }] as InventoryItem[];
+  const layers = [{
+    id: 'source-po-layer',
+    sku: 'SKU-TEST',
+    productName: 'کالای آزمایشی',
+    warehouse: 'انبار مرکزی FIFO',
+    date: '1405/09/01',
+    lotNumber: 'LOT-SOURCE-PO',
+    initialQty: 3,
+    remainingQty: 3,
+    unitCost: 100_000,
+    sourceDoc: 'PO-RECEIPT-001',
+  }, {
+    id: 'other-po-layer',
+    sku: 'SKU-TEST',
+    productName: 'کالای آزمایشی',
+    warehouse: 'انبار مرکزی FIFO',
+    date: '1405/09/02',
+    lotNumber: 'LOT-OTHER-PO',
+    initialQty: 4,
+    remainingQty: 4,
+    unitCost: 50_000,
+    sourceDoc: 'PO-RECEIPT-OTHER',
+  }] as FifoCostLayer[];
+
+  const result = applyInvoiceInventoryAndFifo({
+    invoice: returned,
+    inventory,
+    fifoLayers: layers,
+    sourceInvoice: source,
+    sourceFifoLayerIds: ['source-po-layer'],
+  });
+
+  assert.equal(result.error, undefined);
+  assert.equal(result.totalCogsIrr, 200_000);
+  assert.equal(result.nextFifoLayers.find((layer) => layer.id === 'source-po-layer')?.remainingQty, 1);
+  assert.equal(result.nextFifoLayers.find((layer) => layer.id === 'other-po-layer')?.remainingQty, 4);
+});
