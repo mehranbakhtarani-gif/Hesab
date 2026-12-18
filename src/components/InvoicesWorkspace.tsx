@@ -1124,6 +1124,32 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               </div>
             </div>
 
+            <div className="grid grid-cols-2 gap-2">
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container">
+                <div className="text-[10px] text-light-on-surface-variant">مبلغ وصول‌شده</div>
+                <div className="text-[13px] font-bold tabular-nums sensitive-money">{formatMoney(inspectedInvoice.paidAmount, currencyUnit)}</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container">
+                <div className="text-[10px] text-light-on-surface-variant">مانده قابل وصول</div>
+                <div className="text-[13px] font-bold tabular-nums sensitive-money">{formatMoney(inspectedInvoice.creditAmount, currencyUnit)}</div>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[10px] text-light-on-surface-variant">
+                <span>پیشرفت وصول</span>
+                <span className="font-bold tabular-nums">{toPersianDigits(inspectedInvoice.amount > 0 ? Math.min(100, Math.max(0, Math.round((inspectedInvoice.paidAmount / inspectedInvoice.amount) * 100))) : 0)}٪</span>
+              </div>
+              <div className="h-2 rounded-full bg-light-surface-container dark:bg-dark-surface-container overflow-hidden">
+                <div className="h-full rounded-full bg-emerald-500" style={{ width: `${inspectedInvoice.amount > 0 ? Math.min(100, Math.max(0, (inspectedInvoice.paidAmount / inspectedInvoice.amount) * 100)) : 0}%` }} />
+              </div>
+              {inspectedInvoice.daysOverdue > 0 && inspectedInvoice.creditAmount > 0 && (
+                <div className="flex items-center gap-1.5 text-[10.5px] text-rose-700 dark:text-rose-300">
+                  <span className="material-symbols-outlined text-[14px]">warning</span>
+                  {toPersianDigits(inspectedInvoice.daysOverdue)} روز تأخیر در وصول مانده فاکتور
+                </div>
+              )}
+            </div>
+
             <div className="border-t border-light-outline-variant dark:border-dark-outline-variant pt-2">
               <div className="text-[11px] font-bold mb-1.5">اقلام کالا ({toPersianDigits(inspectedInvoice.items.length)} ردیف):</div>
               <div className="space-y-1.5">
