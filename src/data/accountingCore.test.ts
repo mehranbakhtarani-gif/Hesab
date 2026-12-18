@@ -281,3 +281,31 @@ test('purchase return fails closed when its source invoice or source FIFO quanti
   assert.match(insufficientSource.error ?? '', /کافی نیست/);
   assert.equal(insufficientSource.nextFifoLayers[0].remainingQty, 0);
 });
+
+
+test('purchase return splits cash refund and supplier payable reduction without overstating payable', () => {
+  const invoice = purchaseInvoice({
+    id: 'inv-purchase-return-part-paid',
+    invoiceType: 'purchase_return',
+    subtotal: 100_000,
+    vatAmount: 10_000,
+    amount: 110_000,
+    paidAmount: 30_000,
+    creditAmount: 80_000,
+  });
+  const journal = buildInvoiceAutoJournal({
+    invoice,
+    docNumber: 'DOC-RETURN-PART-PAID',
+    totalCogsIrr: 100_000,
+  });
+  assert.ok(journal);
+  const result = totals(journal);
+  assert.equal(result.debit, 110_000);
+  assert.equal(result.credit, 110_000);
+  assert.deepEqual(result.lines.map((line) => [line.accountCode, line.debit, line.credit]), [
+    ['30101', 80_000, 0],
+    ['10201', 30_000, 0],
+    ['10501', 0, 100_000],
+    ['10405', 0, 10_000],
+  ]);
+});
