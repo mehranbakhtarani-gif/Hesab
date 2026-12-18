@@ -185,6 +185,16 @@ export async function runSharedSyncCycle(): Promise<SharedSyncResult> {
             (!remote.deleted_at && !local.deleted && areSharedValuesEqual(local.data, remote.record_data))
           ) {
             await updateLocalRemoteVersion(remote.record_key, remote.version);
+            // If another device has already written the exact same value, the
+            // local pending edit is satisfied and must not be retried against
+            // the now-advanced server version.
+            const matchingPending = (await listPendingLocalChanges(100))
+              .filter((row) => row.recordKey === remote.record_key &&
+                ((remote.deleted_at && row.deleted) ||
+                 (!remote.deleted_at && !row.deleted && areSharedValuesEqual(row.data, remote.record_data))));
+            if (matchingPending.length) {
+              await markLocalChangesSynced(matchingPending.map((row) => row.id));
+            }
           } else {
             await saveConflict(remote.record_key, local.data, remote);
             conflicts += 1;
