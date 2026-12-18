@@ -1935,7 +1935,7 @@ export default function App() {
               setRecurringVouchers((prev) =>
                 prev.map((r) => (r.id === id ? { ...r, active: !r.active } : r))
               );
-            }
+            }}
             onExecuteRecurringVoucher={(rule) => {
               if (!requirePermission('canCreateVoucher', 'اجرای سند تکرارشونده')) return;
               const docNum = `DOC-1404-${String(540 + journals.length)}`;
@@ -2031,7 +2031,7 @@ export default function App() {
                     : s
                 )
               );
-            }
+            }}
             bomFormulas={bomFormulas}
             onAddBomFormula={(bom) => {
               if (!requirePermission('canEditInventory', 'ثبت فرمول ساخت')) return;
