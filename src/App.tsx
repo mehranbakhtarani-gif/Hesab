@@ -1525,7 +1525,7 @@ export default function App() {
                   return;
                 }
                 try {
-                  purchaseOrderReceiptValue = getPurchaseInvoiceReceiptValue(linkedOrder, targetInvoice);
+                  purchaseOrderReceiptValue = getPurchaseInvoiceReceiptValue(linkedOrder, targetInvoice, invoices);
                 } catch (error) {
                   showToast(error instanceof Error ? error.message : 'محاسبه ارزش دریافت سفارش ناموفق بود.');
                   return;
