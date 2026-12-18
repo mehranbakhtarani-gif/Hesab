@@ -203,7 +203,7 @@ export async function writeRemoteLocalRecord(
   await db.transaction('rw', db.records, db.outbox, db.meta, async () => {
     const current = await db.records.get(recordKey);
     const pending = await db.outbox.where({ recordKey, status: 'pending' }).first();
-    if (current || pending) throw new Error(`رکورد ${recordKey} دارای تغییر ارسال‌نشده است.`);
+    if (current || pending) throw new Error(`رکورد ${recordKey} از قبل محلی است یا تغییر ارسال‌نشده دارد.`);
     const currentRevision = await db.meta.get('localRevision');
     const revision = Number(currentRevision?.value ?? 0) + 1;
     await db.meta.put({ key: 'localRevision', value: revision });
@@ -254,7 +254,18 @@ export interface LocalSyncConflict {
 }
 
 export async function saveLocalSyncConflict(conflict: LocalSyncConflict): Promise<void> {
-  await getDatabase().meta.put({ key: `syncConflict:${conflict.id}`, value: conflict });
+  const db = getDatabase();
+  await db.transaction('rw', db.meta, async () => {
+    await db.meta.put({ key: `syncConflict:${conflict.id}`, value: conflict });
+    const rows = (await db.meta.toArray())
+      .filter((row) => row.key.startsWith('syncConflict:'))
+      .sort((left, right) => {
+        const a = (left.value as LocalSyncConflict).createdAt ?? '';
+        const b = (right.value as LocalSyncConflict).createdAt ?? '';
+        return b.localeCompare(a);
+      });
+    for (const oldRow of rows.slice(10)) await db.meta.delete(oldRow.key);
+  });
 }
 
 export async function listLocalSyncConflicts(): Promise<LocalSyncConflict[]> {
