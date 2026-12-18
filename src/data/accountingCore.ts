@@ -3872,7 +3872,7 @@ export function buildAssetDisposalJournal(params: {
   }
   if (accum > 0) {
     rawLines.push({
-      accountCode: '10602',
+      accountCode: '20199',
       accountName: 'استهلاک انباشته دارایی‌های ثابت',
       description: desc,
       debit: accum,
