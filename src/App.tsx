@@ -2246,7 +2246,7 @@ function HesabApp() {
                 return false;
               }
             }}
-            onUpdateInvoiceStatus={(id, status) => {
+            onUpdateInvoiceStatus={async (id, status) => {
               const target = invoices.find((inv) => inv.id === id);
               if (status === 'ابطال‌شده' && target) {
                 if (target.stockPosted) {
@@ -2255,6 +2255,44 @@ function HesabApp() {
                 }
                 if (isFiscalYearLocked(target.date) || isFiscalYearLocked(getTodayShamsi())) {
                   showToast('ابطال فاکتور به دلیل قفل بودن دوره مالی متوقف شد.');
+                  return;
+                }
+                if (target.status !== 'ابطال‌شده') {
+                  const nextInvoices = invoices.map((inv) => inv.id === id ? { ...inv, status } : inv);
+                  const reversal = buildInvoiceVoidReversalJournal({
+                    invoice: target,
+                    docNumber: generateNextDocNumber(journals),
+                  });
+                  const nextJournals = reversal ? [reversal, ...journals] : journals;
+                  if (hasClosedPeriodMutation(STORAGE_KEYS.invoices, nextInvoices) ||
+                      (reversal && hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals))) {
+                    showToast('ابطال فاکتور به دلیل قفل بودن دوره مالی متوقف شد.');
+                    return;
+                  }
+                  try {
+                    await saveStoredBatch({
+                      [STORAGE_KEYS.invoices]: nextInvoices,
+                      [STORAGE_KEYS.journals]: nextJournals,
+                    });
+                  } catch (error) {
+                    showToast(error instanceof Error
+                      ? `ابطال فاکتور ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}`
+                      : 'ابطال فاکتور ذخیره نشد؛ هیچ تغییری اعمال نشد.');
+                    return;
+                  }
+                  setInvoices(nextInvoices);
+                  if (reversal) setJournals(nextJournals);
+                  recordOfflineMutationAndBroadcast(
+                    'invoices',
+                    `ابطال فاکتور ${target.invoiceNumber}`,
+                    target.partyName,
+                    STORAGE_KEYS.invoices,
+                    nextInvoices
+                  );
+                  if (reversal) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+                  appendAudit('ابطال فاکتور و ثبت سند معکوس', 'فاکتورها', `فاکتور ${target.invoiceNumber} — سند معکوس ${reversal?.docNumber || 'بدون سند'}`);
+                  playAudioCue('success', audioEnabled);
+                  showToast(`فاکتور ${target.invoiceNumber} با ثبت اتمی ابطال شد.`);
                   return;
                 }
               }
@@ -2302,7 +2340,7 @@ function HesabApp() {
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
             }}
-            onBulkUpdateStatus={(ids, status: InvoiceStatus) => {
+            onBulkUpdateStatus={async (ids, status: InvoiceStatus) => {
               const idSet = new Set(ids);
               const targets = invoices.filter((inv) => idSet.has(inv.id));
               if (status === 'ابطال‌شده') {
@@ -2316,6 +2354,52 @@ function HesabApp() {
                   showToast('ابطال گروهی به دلیل قفل بودن دوره مالی متوقف شد.');
                   return;
                 }
+                const pendingTargets = targets.filter((inv) => inv.status !== 'ابطال‌شده');
+                const nextInvoices = invoices.map((inv) => idSet.has(inv.id) ? { ...inv, status } : inv);
+                let seqOffset = 0;
+                const reversals = pendingTargets.map((inv) => {
+                  const reversal = buildInvoiceVoidReversalJournal({
+                    invoice: inv,
+                    docNumber: generateNextDocNumber(journals, seqOffset),
+                  });
+                  if (reversal) seqOffset += 1;
+                  return reversal;
+                }).filter((entry): entry is JournalEntry => Boolean(entry));
+                const nextJournals = reversals.length ? [...reversals, ...journals] : journals;
+                if (hasClosedPeriodMutation(STORAGE_KEYS.invoices, nextInvoices) ||
+                    (reversals.length > 0 && hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals))) {
+                  showToast('ابطال گروهی به دلیل قفل بودن دوره مالی متوقف شد.');
+                  return;
+                }
+                try {
+                  await saveStoredBatch({
+                    [STORAGE_KEYS.invoices]: nextInvoices,
+                    [STORAGE_KEYS.journals]: nextJournals,
+                  });
+                } catch (error) {
+                  showToast(error instanceof Error
+                    ? `ابطال گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}`
+                    : 'ابطال گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد.');
+                  return;
+                }
+                setInvoices(nextInvoices);
+                if (reversals.length) setJournals(nextJournals);
+                recordOfflineMutationAndBroadcast(
+                  'invoices',
+                  'ابطال گروهی فاکتورها',
+                  `${pendingTargets.length} فاکتور`,
+                  STORAGE_KEYS.invoices,
+                  nextInvoices
+                );
+                if (reversals.length) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+                appendAudit(
+                  'ابطال گروهی و ثبت اسناد معکوس',
+                  'فاکتورها',
+                  `${toPersianDigits(pendingTargets.length)} فاکتور — ${toPersianDigits(reversals.length)} سند معکوس`
+                );
+                playAudioCue('success', audioEnabled);
+                showToast(`${toPersianDigits(pendingTargets.length)} فاکتور به‌صورت اتمی ابطال شد و ${toPersianDigits(reversals.length)} سند معکوس ثبت شد.`);
+                return;
               }
               const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, journals, invoices, cheques };
               setInvoices((prev) =>
