@@ -99,6 +99,7 @@ import {
   createFullBackupSnapshot,
   FullBackupSnapshot,
   loadStored,
+  migrateLegacyStorageToIndexedDB,
   resetAllDemoData,
   saveStored,
   STORAGE_KEYS,
@@ -161,6 +162,11 @@ function changesLockedPeriodRows<T extends { id: string; date: string }>(before:
 }
 
 export default function App() {
+  useEffect(() => {
+    void migrateLegacyStorageToIndexedDB().catch(() => {
+      // The legacy localStorage copy remains authoritative if IndexedDB is unavailable.
+    });
+  }, []);
   const [activeDevice, setActiveDevice] = useState<SharedDeviceId | null>(() => {
     const savedDevice = getSavedSharedDevice();
     return savedDevice && isDeviceActivatedLocally(savedDevice) ? savedDevice : null;
