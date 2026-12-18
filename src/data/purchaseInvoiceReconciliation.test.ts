@@ -319,6 +319,37 @@ test('resolves exact receipt FIFO layer IDs for a single linked supplier invoice
   ]);
 });
 
+test('FIFO allocation rejects malformed or duplicate receipt layers and duplicate invoice line IDs', () => {
+  const base = makeOrder();
+  const linkedInvoice = invoice({ purchaseOrderId: base.id });
+  const validReceipt = {
+    id: 'receipt-a', inventoryItemId: 'item-1', quantity: 6, unitCost: 650,
+    receivedDate: '2026/09/21', referenceDoc: 'RCV-A',
+  };
+  for (const receipts of [
+    [{ ...validReceipt, quantity: 0 }],
+    [{ ...validReceipt, unitCost: -1 }],
+    [validReceipt, { ...validReceipt, quantity: 1 }],
+    [{ ...validReceipt, quantity: Number.MAX_SAFE_INTEGER, unitCost: 2 }],
+  ]) {
+    assert.throws(
+      () => getPurchaseInvoiceFifoAllocations({ ...base, receipts }, linkedInvoice, []),
+      /رسیدهای FIFO معتبر نیست/
+    );
+  }
+  const duplicateLines = invoice({
+    purchaseOrderId: base.id,
+    items: [
+      { ...invoice().items[0], id: 'same-line', quantity: 1 },
+      { ...invoice().items[0], id: 'same-line', quantity: 1 },
+    ],
+  });
+  assert.throws(
+    () => getPurchaseInvoiceFifoAllocations({ ...base, receipts: [validReceipt] }, duplicateLines, []),
+    /شناسه ردیف‌های فاکتور/
+  );
+});
+
 test('refuses ambiguous FIFO receipt allocation when multiple supplier invoices share one PO', () => {
   const order = {
     ...makeOrder(),
