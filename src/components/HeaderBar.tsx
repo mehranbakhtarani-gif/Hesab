@@ -850,45 +850,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </button>
       )}
 
-      {permissions.canManageSettings && (Object.keys(USER_ROLE_LABELS) as UserRole[]).map((rk) => (
-                <button
-                  key={rk}
-                  type="button"
-                  onClick={() => {
-                    onChangeRole(rk);
-                    setRoleOpen(false);
-                  }}
-                  className={`text-right px-2.5 py-1.5 rounded-lg text-[12px] flex items-center justify-between cursor-pointer ${
-                    role === rk
-                      ? 'bg-light-primary/10 dark:bg-dark-primary-container/20 text-light-primary dark:text-dark-primary font-bold'
-                      : 'text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
-                  }`}
-                >
-                  <span>{USER_ROLE_LABELS[rk]}</span>
-                  {role === rk && (
-                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                      check
-                    </span>
-                  )}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => {
-                  setRoleOpen(false);
-                  onLockSession();
-                }}
-                className="mt-1 border-t border-light-outline-variant dark:border-dark-outline-variant text-right px-2.5 py-1.5 rounded-lg text-[12px] text-warning flex items-center gap-1.5 hover:bg-warning-container/40 cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                  lock
-                </span>
-                <span>قفل فوری جلسه</span>
-              </button>
-            </div>
-          )}
-        </div>
-
         {permissions.canManageSettings && (
           <button
             type="button"
