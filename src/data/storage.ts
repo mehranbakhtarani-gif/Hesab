@@ -46,6 +46,7 @@ import {
   INITIAL_NOTIFICATIONS,
 } from './accountingData';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
+import { persistLocalRecord } from './localDatabase';
 
 export const STORAGE_KEYS = {
   journals: 'billion_hesab_journals_v2',
@@ -106,12 +107,49 @@ export function loadStored<T>(key: string, fallback: T): T {
   }
 }
 
+const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, import('./sharedSync').SharedRecordKey>> = {
+  [STORAGE_KEYS.journals]: 'journals',
+  [STORAGE_KEYS.invoices]: 'invoices',
+  [STORAGE_KEYS.cheques]: 'cheques',
+  [STORAGE_KEYS.assets]: 'assets',
+  [STORAGE_KEYS.inventory]: 'inventory',
+  [STORAGE_KEYS.movements]: 'movements',
+  [STORAGE_KEYS.bankTxs]: 'bankTxs',
+  [STORAGE_KEYS.auditLogs]: 'auditLogs',
+  [STORAGE_KEYS.notifications]: 'notifications',
+  [STORAGE_KEYS.company]: 'company',
+  [STORAGE_KEYS.invoiceSettings]: 'invoiceSettings',
+  [STORAGE_KEYS.currencies]: 'currencies',
+  [STORAGE_KEYS.filterPresets]: 'filterPresets',
+  [STORAGE_KEYS.parties]: 'parties',
+  [STORAGE_KEYS.costCenters]: 'costCenters',
+  [STORAGE_KEYS.accounts]: 'accounts',
+  [STORAGE_KEYS.employees]: 'employees',
+  [STORAGE_KEYS.importDossiers]: 'importDossiers',
+  [STORAGE_KEYS.voucherTemplates]: 'voucherTemplates',
+  [STORAGE_KEYS.pettyCash]: 'pettyCash',
+  [STORAGE_KEYS.recurringVouchers]: 'recurringVouchers',
+  [STORAGE_KEYS.bankLoans]: 'bankLoans',
+  [STORAGE_KEYS.dyeLots]: 'dyeLots',
+  [STORAGE_KEYS.warehouseSlips]: 'warehouseSlips',
+  [STORAGE_KEYS.bomFormulas]: 'bomFormulas',
+  [STORAGE_KEYS.installments]: 'installments',
+  [STORAGE_KEYS.pinnedInvoices]: 'pinnedInvoices',
+  'hesab_locked_fiscal_years': 'lockedFiscalYears',
+};
+
 export function saveStored<T>(key: string, value: T): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // ignore storage quota errors
+    // Keep the existing localStorage behavior; the durable mirror is best-effort.
+  }
+
+  const sharedKey = SHARED_STORAGE_KEY_MAP[key];
+  if (sharedKey) {
+    // Mirror only; do not enqueue defaults or claim cross-device synchronization.
+    void persistLocalRecord(sharedKey, value).catch(() => undefined);
   }
 }
 
