@@ -110,13 +110,17 @@ export function applyInvoiceInventoryAndFifo(params: {
       const alreadyReturned = priorReturns.reduce((sum, prior) => sum + prior.items
         .filter((returned) => returned.sourceLineId === sourceLine.id)
         .reduce((qty, returned) => qty + returned.quantity, 0), 0);
-      if (alreadyReturned + line.quantity > sourceLine.quantity) {
+      if (alreadyReturned + line.quantity > sourceLine.quantity + 1e-8) {
         return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
           error: `مقدار مرجوعی کالا ${line.sku} از مقدار فروش فاکتور مبدأ بیشتر است.` };
       }
       const sourceAllocations = (sourceInvoice.fifoConsumptions ?? [])
         .filter((allocation) => allocation.invoiceLineId === sourceLine.id);
-      if (!sourceAllocations.length || sourceAllocations.reduce((sum, allocation) => sum + allocation.quantity, 0) !== sourceLine.quantity) {
+      if (!sourceAllocations.length ||
+          sourceAllocations.some((allocation) => !allocation.layerId || !Number.isFinite(allocation.quantity) || allocation.quantity <= 0 ||
+            !Number.isFinite(allocation.unitCost) || allocation.unitCost < 0 ||
+            Math.abs(allocation.totalCost - allocation.quantity * allocation.unitCost) > 1) ||
+          Math.abs(sourceAllocations.reduce((sum, allocation) => sum + allocation.quantity, 0) - sourceLine.quantity) > 1e-8) {
         return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
           error: `ردپای FIFO دقیق برای ردیف ${line.sku} در فاکتور فروش مبدأ موجود نیست.` };
       }
@@ -132,7 +136,7 @@ export function applyInvoiceInventoryAndFifo(params: {
         if (remaining <= 0) continue;
         const take = Math.min(remaining, available);
         available -= take;
-        if (available === 0) break;
+        if (available <= 1e-8) { available = 0; break; }
       }
       if (available > 0) {
         return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
