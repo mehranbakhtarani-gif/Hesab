@@ -135,6 +135,7 @@ import {
   OfflineQueueItem,
   PartyRecord,
   PettyCashFund,
+  PurchaseOrderRecord,
   RbacOperatorRecord,
   RecurringVoucherRule,
   SavedInvoiceFilterPreset,
@@ -199,6 +200,9 @@ export default function App() {
   );
   const [invoices, setInvoicesRaw] = useState<InvoiceRecord[]>(() =>
     loadStored(STORAGE_KEYS.invoices, INITIAL_INVOICES)
+  );
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderRecord[]>(() =>
+    loadStored(STORAGE_KEYS.purchaseOrders, [])
   );
   const [cheques, setChequesRaw] = useState<ChequeItem[]>(() =>
     loadStored(STORAGE_KEYS.cheques, INITIAL_CHEQUES)
@@ -604,6 +608,7 @@ export default function App() {
 
   useEffect(() => persistAppState(STORAGE_KEYS.journals, journals), [journals, activeDevice, hasSharedSession, sharedDataReady]);
   useEffect(() => persistAppState(STORAGE_KEYS.invoices, invoices), [invoices, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.purchaseOrders, purchaseOrders), [purchaseOrders, activeDevice, hasSharedSession, sharedDataReady]);
   useEffect(() => persistAppState(STORAGE_KEYS.cheques, cheques), [cheques, activeDevice, hasSharedSession, sharedDataReady]);
   useEffect(() => persistAppState(STORAGE_KEYS.assets, assets), [assets, activeDevice, hasSharedSession, sharedDataReady]);
   useEffect(() => persistAppState(STORAGE_KEYS.inventory, inventory), [inventory, activeDevice, hasSharedSession, sharedDataReady]);
