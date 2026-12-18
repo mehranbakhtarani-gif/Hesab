@@ -135,7 +135,7 @@ export const CashShiftCloseModal: React.FC<CashShiftCloseModalProps> = ({
       };
       const next = [record, ...history].slice(0, 30);
       setHistory(next);
-      window.localStorage.setItem(SHIFT_LOG_KEY, JSON.stringify(next));
+      try { window.localStorage.setItem(SHIFT_LOG_KEY, JSON.stringify(next)); } catch { /* report remains in current session */ }
       onAudit('بستن شیفت و ثبت گزارش Z', `صندوقدار: ${operatorName}؛ مغایرت کل: ${totalVarianceIrr}`);
       onNotify(voucherPosted ? 'شیفت صندوق بسته شد و سند تعدیل ثبت گردید.' : 'گزارش Z پایان شیفت صندوق ثبت شد.');
       setCounts({});
