@@ -13,6 +13,7 @@ import {
 } from './accountingData';
 import { buildSelectedColumnsCsvData } from './exportUtils';
 import { buildInvoiceFifoPostingPlan, consumeFifoStock, getFifoLayers, planFifoWarehouseTransfer, receiveFifoStock } from './fifoInventory';
+import { buildInventoryAvailability } from './inventoryAvailability';
 import { InventoryItem, InvoiceRecord } from '../types';
 
 test('fuzzy Persian search normalizes Arabic characters, ZWNJ, and Persian digits', () => {
@@ -447,4 +448,46 @@ test('FIFO warehouse transfer rejects same warehouse and insufficient stock atom
   assert.equal(planFifoWarehouseTransfer({ source, destination, quantity: 11, date: '1405/01/01', referenceDoc: 'TR-003' }).ok, false);
   assert.equal(source.qtyOnHand, 10);
   assert.equal(destination.qtyOnHand, 0);
+});
+
+
+test('inventory availability subtracts only active sale reservations by warehouse and SKU', () => {
+  const itemA = fifoFixture({ id: 'item-a', warehouse: 'انبار مرکزی', sku: 'SKU-1', qtyOnHand: 10 });
+  const itemB = fifoFixture({ id: 'item-b', warehouse: 'انبار دوم', sku: 'SKU-1', qtyOnHand: 7 });
+  const reservedSale = fifoInvoiceFixture('sale', {
+    id: 'reserve-sale', warehouse: 'انبار مرکزی', isReserved: true, status: 'پیش‌نویس',
+    items: [{ id: 'reserve-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 4, unit: 'عدد', unitPrice: 100, discountPct: 0, vatPct: 0, lineTotal: 400 }],
+  });
+  const otherWarehouse = fifoInvoiceFixture('sale', {
+    id: 'reserve-other-warehouse', warehouse: 'انبار دوم', isReserved: true, status: 'پیش‌نویس',
+    items: [{ id: 'other-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 2, unit: 'عدد', unitPrice: 100, discountPct: 0, vatPct: 0, lineTotal: 200 }],
+  });
+  const posted = fifoInvoiceFixture('sale', {
+    id: 'already-posted', warehouse: 'انبار مرکزی', isReserved: true, stockPosted: true, status: 'تایید شده',
+    items: [{ id: 'posted-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 3, unit: 'عدد', unitPrice: 100, discountPct: 0, vatPct: 0, lineTotal: 300 }],
+  });
+  const cancelled = fifoInvoiceFixture('sale', {
+    id: 'cancelled-reservation', warehouse: 'انبار مرکزی', isReserved: true, status: 'ابطال‌شده',
+    items: [{ id: 'cancelled-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 5, unit: 'عدد', unitPrice: 100, discountPct: 0, vatPct: 0, lineTotal: 500 }],
+  });
+  const purchase = fifoInvoiceFixture('purchase', {
+    id: 'purchase-not-reservation', warehouse: 'انبار مرکزی', isReserved: true,
+    items: [{ id: 'purchase-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 6, unit: 'عدد', unitPrice: 100, discountPct: 0, vatPct: 0, lineTotal: 600 }],
+  });
+  const result = buildInventoryAvailability([itemA, itemB], [reservedSale, otherWarehouse, posted, cancelled, purchase]);
+  assert.deepEqual(result['item-a'], { onHand: 10, reserved: 4, available: 6, overReserved: 0 });
+  assert.deepEqual(result['item-b'], { onHand: 7, reserved: 2, available: 5, overReserved: 0 });
+  assert.equal(itemA.qtyOnHand, 10);
+  assert.equal(itemA.totalValue, 1000);
+});
+
+test('inventory availability exposes over-reservation without changing physical stock', () => {
+  const item = fifoFixture({ id: 'item-over', warehouse: 'انبار مرکزی', qtyOnHand: 3 });
+  const reservation = fifoInvoiceFixture('sale', {
+    id: 'reserve-over', warehouse: 'انبار مرکزی', isReserved: true,
+    items: [{ id: 'over-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 5, unit: 'عدد', unitPrice: 100, discountPct: 0, vatPct: 0, lineTotal: 500 }],
+  });
+  const result = buildInventoryAvailability([item], [reservation]);
+  assert.deepEqual(result['item-over'], { onHand: 3, reserved: 5, available: 0, overReserved: 2 });
+  assert.equal(item.qtyOnHand, 3);
 });
