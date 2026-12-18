@@ -25,6 +25,7 @@ import {
   RbacPermissions,
   SavedInvoiceFilterPreset,
   TrialBalanceRow,
+  AccountNode,
   UserPreferences,
   UserRole,
   WarehouseMovement,
@@ -1039,6 +1040,7 @@ export function buildTrialBalanceRows(
   includeDrafts: boolean,
   dateFrom?: string,
   dateTo?: string,
+  accounts: AccountNode[] = [],
 ): TrialBalanceRow[] {
   const rows = new Map(openingRows.map((row) => [row.code, {
     ...row,
@@ -1046,6 +1048,24 @@ export function buildTrialBalanceRows(
     turnoverCredit: 0,
   }]));
 
+  // Include accounts added by the user, not only the fixed demo opening snapshot.
+  for (const account of accounts) {
+    if (!rows.has(account.code)) {
+      rows.set(account.code, {
+        code: account.code,
+        title: account.title,
+        group: account.group,
+        openingDebit: 0,
+        openingCredit: 0,
+        turnoverDebit: 0,
+        turnoverCredit: 0,
+        closingDebit: 0,
+        closingCredit: 0,
+      });
+    }
+  }
+
+  const sortedAccounts = [...accounts].sort((a, b) => b.code.length - a.code.length);
   for (const journal of journals) {
     if (!includeDrafts && journal.status !== 'قطعی') continue;
     if (!isDateInShamsiRange(journal.date, dateFrom, dateTo)) continue;
@@ -1057,8 +1077,25 @@ export function buildTrialBalanceRows(
           credit: journal.credit,
         }];
     for (const line of lines) {
-      const row = rows.get(line.accountCode);
-      if (!row) continue;
+      let row = rows.get(line.accountCode);
+      if (!row) {
+        const parent = sortedAccounts.find((account) => line.accountCode.startsWith(account.code));
+        if (parent) row = rows.get(parent.code);
+      }
+      if (!row) {
+        row = {
+          code: line.accountCode,
+          title: line.accountName || line.accountCode,
+          group: 'دارایی',
+          openingDebit: 0,
+          openingCredit: 0,
+          turnoverDebit: 0,
+          turnoverCredit: 0,
+          closingDebit: 0,
+          closingCredit: 0,
+        };
+        rows.set(line.accountCode, row);
+      }
       row.turnoverDebit += Number(line.debit) || 0;
       row.turnoverCredit += Number(line.credit) || 0;
     }
