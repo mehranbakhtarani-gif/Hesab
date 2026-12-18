@@ -152,6 +152,18 @@ test('trial balance includes user-created accounts and rolls unknown detail code
   assert.equal(expense.closingDebit, 750);
 });
 
+test('aging breakdown uses only the actual outstanding balance and excludes zero-balance invoices', () => {
+  const invoices = [
+    { ...makeInvoice({ id: 'open', amount: 1_000, paidAmount: 600, creditAmount: 400, daysOverdue: 45 }) },
+    { ...makeInvoice({ id: 'paid', amount: 2_000, paidAmount: 2_000, creditAmount: 0, daysOverdue: 45 }) },
+  ];
+  const buckets = computeAgingBreakdown(invoices);
+  const overdue = buckets.find((bucket) => bucket.key === '31_60');
+  assert.ok(overdue);
+  assert.equal(overdue.amount, 400);
+  assert.equal(overdue.count, 1);
+});
+
 test('calculateInvoiceTotals VAT override applies consistently to every line', () => {
   const result = calculateInvoiceTotals({
     items: [
