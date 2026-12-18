@@ -307,9 +307,31 @@ export function getPurchaseInvoiceFifoAllocations(
   }
   const receipts = order.receipts ?? [];
   if (receipts.length === 0) throw new Error('رسیدهای FIFO سفارش برای اتصال به فاکتور پیدا نشد.');
+  const receiptIds = new Set<string>();
+  const receivedByItem = new Map<string, number>();
+  for (const receipt of receipts) {
+    if (!receipt.id.trim() || receiptIds.has(receipt.id) ||
+        !receipt.inventoryItemId.trim() ||
+        !Number.isSafeInteger(receipt.quantity) || receipt.quantity <= 0 ||
+        !Number.isSafeInteger(receipt.unitCost) || receipt.unitCost < 0 ||
+        !Number.isSafeInteger(receipt.quantity * receipt.unitCost)) {
+      throw new Error('شناسه، مقدار یا بهای یکی از رسیدهای FIFO معتبر نیست.');
+    }
+    receiptIds.add(receipt.id);
+    const received = (receivedByItem.get(receipt.inventoryItemId) ?? 0) + receipt.quantity;
+    if (!Number.isSafeInteger(received)) {
+      throw new Error('جمع مقدار رسیدهای FIFO از محدوده عددی مجاز بیشتر است.');
+    }
+    receivedByItem.set(receipt.inventoryItemId, received);
+  }
   const allocations: InvoiceFifoConsumptionRecord[] = [];
   const receiptRemaining = new Map(receipts.map((receipt) => [receipt.id, receipt.quantity]));
+  const invoiceLineIds = new Set<string>();
   for (const item of invoice.items) {
+    if (!item.id.trim() || invoiceLineIds.has(item.id)) {
+      throw new Error('شناسه ردیف‌های فاکتور برای تخصیص FIFO باید یکتا و معتبر باشد.');
+    }
+    invoiceLineIds.add(item.id);
     const matches = order.lines.filter((line) =>
       line.sku === item.sku && line.warehouse === invoice.warehouse
     );
