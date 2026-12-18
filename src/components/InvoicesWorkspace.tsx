@@ -18,6 +18,7 @@ import { loadStored, saveStored, STORAGE_KEYS } from '../data/storage';
 import { isEditableTarget, useHardwareBarcodeScanner } from '../hooks/useAccountingShortcuts';
 import { LiveTableTotalsBar, TableColumnCustomizer } from './ParityOverlays';
 import {
+  AccountNode,
   AgingBucketKey,
   ColumnPreferenceMap,
   CostCenterRecord,
@@ -43,6 +44,7 @@ import {
 interface InvoicesWorkspaceProps {
   invoices: InvoiceRecord[];
   inventory: InventoryItem[];
+  accounts: AccountNode[];
   parties: PartyRecord[];
   costCenters: CostCenterRecord[];
   currencies: CurrencyRate[];
@@ -57,7 +59,7 @@ interface InvoicesWorkspaceProps {
   onAddInvoice: (invoice: InvoiceRecord) => void;
   onUpdateInvoiceStatus: (id: string, status: InvoiceStatus) => void;
   onBulkUpdateStatus: (ids: string[], status: InvoiceStatus) => void;
-  onMixedSettleInvoice: (id: string, cashIrr: number, bankIrr: number, chequeIrr: number, chequeDetails?: { chequeNumber: string; bank: string; dueDate: string }) => void;
+  onMixedSettleInvoice: (id: string, cashIrr: number, bankIrr: number, chequeIrr: number, chequeDetails?: { chequeNumber: string; bank: string; dueDate: string }, bankAccountCode?: string) => void;
   onConvertProformaToSale: (inv: InvoiceRecord) => void;
   onCreateCorrectiveInvoice: (inv: InvoiceRecord) => void;
   onPrintInvoice: (invoice: InvoiceRecord) => void;
@@ -91,6 +93,7 @@ const INVOICE_STATUS_OPTIONS: ('همه' | InvoiceStatus)[] = [
 export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   invoices,
   inventory,
+  accounts,
   parties,
   costCenters,
   currencies,
@@ -137,6 +140,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [mixedSettleTarget, setMixedSettleTarget] = useState<InvoiceRecord | null>(null);
   const [mixCash, setMixCash] = useState('0');
   const [mixBank, setMixBank] = useState('0');
+  const [mixBankAccountCode, setMixBankAccountCode] = useState('');
+  const bankAccounts = accounts.filter((account) => account.level === 'moein' && account.code.startsWith('102'));
+
   const [mixCheque, setMixCheque] = useState('0');
   const [mixChequeNumber, setMixChequeNumber] = useState('');
   const [mixChequeBank, setMixChequeBank] = useState('');
@@ -144,7 +150,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const mixedSettlementTotal = Math.max(0, Number(mixCash) || 0) + Math.max(0, Number(mixBank) || 0) + Math.max(0, Number(mixCheque) || 0);
   const mixedChequeAmount = Math.max(0, Number(mixCheque) || 0);
   const mixedChequeDetailsValid = mixedChequeAmount === 0 || (!!mixChequeNumber.trim() && !!mixChequeBank.trim() && /^[0-9۰-۹٠-٩]{4}\/[0-9۰-۹٠-٩]{2}\/[0-9۰-۹٠-٩]{2}$/.test(mixChequeDueDate.trim()));
-  const mixedSettlementValid = !!mixedSettleTarget && mixedSettlementTotal > 0 && mixedSettlementTotal <= mixedSettleTarget.creditAmount && mixedChequeDetailsValid;
+  const mixedSettlementValid = !!mixedSettleTarget && mixedSettlementTotal > 0 && mixedSettlementTotal <= mixedSettleTarget.creditAmount && mixedChequeDetailsValid && (Number(mixBank) <= 0 || !!mixBankAccountCode);
   const [consolidatedOpen, setConsolidatedOpen] = useState(false);
   const [consolidatedParty, setConsolidatedParty] = useState(parties[0]?.name ?? '');
   const [compareModalOpen, setCompareModalOpen] = useState(false);
@@ -1164,6 +1170,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                               setMixedSettleTarget(inv);
                               setMixCash(String(inv.creditAmount));
                               setMixBank('0');
+                              setMixBankAccountCode('');
                               setMixCheque('0');
                               setMixChequeNumber('');
                               setMixChequeBank('');
@@ -1836,7 +1843,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 Math.max(0, Number(mixCash) || 0),
                 Math.max(0, Number(mixBank) || 0),
                 Math.max(0, Number(mixCheque) || 0),
-                mixedChequeAmount > 0 ? { chequeNumber: mixChequeNumber.trim(), bank: mixChequeBank.trim(), dueDate: mixChequeDueDate.trim() } : undefined
+                mixedChequeAmount > 0 ? { chequeNumber: mixChequeNumber.trim(), bank: mixChequeBank.trim(), dueDate: mixChequeDueDate.trim() } : undefined,
+                mixBankAccountCode || undefined
               );
               setMixedSettleTarget(null);
             }}
@@ -1858,6 +1866,16 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               <span className="font-semibold">کارتخوان POS / حواله پایا بانکی (ریال)</span>
               <input type="number" min={0} value={mixBank} onChange={(e) => setMixBank(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
+            {Number(mixBank) > 0 && (
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">حساب بانکی مقصد</span>
+                <select value={mixBankAccountCode} onChange={(e) => setMixBankAccountCode(e.target.value)} required className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                  <option value="">انتخاب حساب بانکی</option>
+                  {bankAccounts.map((account) => <option key={account.code} value={account.code}>{account.code} · {account.title}</option>)}
+                </select>
+                {!bankAccounts.length && <span className="text-rose-600">در کدینگ حساب معین بانکی تعریف نشده است.</span>}
+              </label>
+            )}
             <label className="flex flex-col gap-1">
               <span className="font-semibold">چک صیادی دریافتی (ریال)</span>
               <input type="number" min={0} value={mixCheque} onChange={(e) => setMixCheque(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
