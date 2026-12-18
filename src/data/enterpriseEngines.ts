@@ -99,6 +99,16 @@ export const ROLE_ALLOWED_TABS: Record<UserRole, NavTab[]> = {
   ],
 };
 
+export function getRoleNavigationItems(role: UserRole): {
+  primary: typeof PRIMARY_NAV_ITEMS;
+  secondary: typeof SECONDARY_NAV_ITEMS;
+} {
+  return {
+    primary: PRIMARY_NAV_ITEMS.filter((item) => isTabAllowedForRole(item.id, role)),
+    secondary: SECONDARY_NAV_ITEMS.filter((item) => isTabAllowedForRole(item.id, role)),
+  };
+}
+
 export function isTabAllowedForRole(
   tab: NavTab,
   role: UserRole,
@@ -926,9 +936,11 @@ export function computeCashFlowStatement(
       return true;
     })
     .reduce((s, i) => s + i.paidAmount, 0);
-  const voucherInflow =
-    (cashRow?.turnoverDebit ?? 0) + (bankRow?.turnoverDebit ?? 0);
-  const operatingCashIn = Math.max(collectedSales, voucherInflow);
+  // Net cash/bank turnover avoids counting internal transfers twice as operating inflow.
+  const voucherNetMovement =
+    (cashRow?.turnoverDebit ?? 0) + (bankRow?.turnoverDebit ?? 0) -
+    (cashRow?.turnoverCredit ?? 0) - (bankRow?.turnoverCredit ?? 0);
+  const operatingCashIn = Math.max(collectedSales, Math.max(0, voucherNetMovement));
 
   const operatingCashOut = liveTrial
     .filter((r) => r.code.startsWith('70'))
