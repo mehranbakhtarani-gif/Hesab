@@ -2,7 +2,10 @@ import type { InventoryItem } from '../types';
 
 /** Accepts YYYY-MM-DD or YYYY/MM/DD and rejects impossible calendar dates. */
 export function isValidPurchaseOrderDate(value: string): boolean {
-  const match = /^(\d{4})[-/](\d{2})[-/](\d{2})$/.exec(value);
+  const normalized = value
+    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 1776))
+    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 1632));
+  const match = /^(\d{4})[-/](\d{2})[-/](\d{2})$/.exec(normalized);
   if (!match) return false;
   const year = Number(match[1]);
   const month = Number(match[2]);
