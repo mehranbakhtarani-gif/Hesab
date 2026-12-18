@@ -1729,6 +1729,10 @@ function HesabApp() {
       showToast('شما مجوز ایجاد سفارش خرید را ندارید.');
       return;
     }
+    if (purchaseOrders.some((order) => order.orderNumber.trim().toLocaleLowerCase() === input.orderNumber.trim().toLocaleLowerCase())) {
+      showToast('شماره سفارش خرید تکراری است.');
+      return;
+    }
     const supplier = parties.find((party) => party.id === input.supplierPartyId);
     if (!supplier) {
       showToast('تأمین‌کننده انتخاب‌شده پیدا نشد.');
