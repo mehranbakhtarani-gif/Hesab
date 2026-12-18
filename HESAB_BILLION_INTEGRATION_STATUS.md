@@ -227,3 +227,16 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - SyncWorkspace now exposes an explicit recovery action when the original signed response packet is still present.
 - CI run [50188293307](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50188293307) passed.
 - Still pending: physical-device recovery drill, automatic reciprocal-completion tracking, coordinated remote revocation and native/background relay support.
+
+
+## 2026-12-18 — coordinated peer revocation
+- Added `MESH_REMOTE_ADMIN_ENDPOINTS`, a separate per-peer HTTPS operator credential map. The server never treats a peer sender token as an operator credential.
+- Local revocation is propagated to every remaining peer in the registry. Remote nodes perform local-only revocation under a coordinator header to prevent recursive fan-out.
+- The API reports per-peer outcomes; missing configuration, HTTP errors and timeouts remain `pending`, never global success.
+- CI run [50188704201](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50188704201) passed.
+- Real three-node propagation remains unverified until distinct operator credentials and three reachable devices are configured.
+
+## 2026-12-18 — deployed PWA smoke check
+- Cloudflare Chromium loaded [deployment 379c9618](https://379c9618.hesab-billion-integration-preview.pages.dev/) at a 390×844 mobile viewport; HTTP status was 200, page title was Hesab and the dashboard rendered inside `#root`.
+- The served manifest returned `short_name=Hesab`, `display=standalone` and `start_url=./`.
+- Service-worker registration was present. The first-navigation check observed the worker in `activating` state with no controller; verify after a second navigation in a persistent browser and on a physical Android device.
