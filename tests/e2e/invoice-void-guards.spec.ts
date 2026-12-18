@@ -77,7 +77,7 @@ test('single invoice void is blocked when stock/FIFO has already been posted', a
   await seedIsolatedInvoices(page, [row]);
   await openInvoices(page);
 
-  await page.getByRole('button', { name: /INV-TEST-001/ }).click();
+  await page.getByRole('button', { name: 'INV-TEST-001 فاکتور فروش رسمی', exact: true }).click();
   await page.getByRole('button', { name: 'ابطال فاکتور', exact: true }).click();
 
   await expect(page.getByText('ابطال مستقیم این فاکتور مجاز نیست؛ ثبت انبار/FIFO قبلاً انجام شده است. برای برگشت کالا از سند مرجوعی یا اصلاحی استفاده کنید.')).toBeVisible();
@@ -91,7 +91,7 @@ test('single invoice void is blocked for a locked fiscal year', async ({ page })
   await seedIsolatedInvoices(page, [row], ['1404']);
   await openInvoices(page);
 
-  await page.getByRole('button', { name: /INV-TEST-002/ }).click();
+  await page.getByRole('button', { name: 'INV-TEST-002 فاکتور فروش رسمی', exact: true }).click();
   await page.getByRole('button', { name: 'ابطال فاکتور', exact: true }).click();
 
   await expect(page.getByText('ابطال فاکتور به دلیل قفل بودن دوره مالی متوقف شد.')).toBeVisible();
