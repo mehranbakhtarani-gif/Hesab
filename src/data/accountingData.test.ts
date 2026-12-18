@@ -132,6 +132,26 @@ test('calculateInvoiceTotals distributes small invoice discounts without negativ
   assert.equal(result.grandTotal, 438);
 });
 
+test('trial balance includes user-created accounts and rolls unknown detail codes to the longest matching account', () => {
+  const accounts: AccountNode[] = [
+    { code: '801', title: 'هزینه‌های اداری', level: 'kol', group: 'هزینه', normalSide: 'بد' },
+    { code: '80101', title: 'هزینه اجاره', level: 'moein', parentCode: '801', group: 'هزینه', normalSide: 'بد' },
+  ];
+  const journals: JournalEntry[] = [
+    {
+      id: 'new-account', docNumber: 'N-1', date: '1405/01/10', description: 'اجاره',
+      accountCode: '80101', accountName: 'هزینه اجاره', debit: 0, credit: 0, status: 'قطعی',
+      lineItems: [{ accountCode: '80101002', accountName: 'اجاره شعبه دو', description: 'اجاره', debit: 750, credit: 0 }],
+    },
+  ];
+  const rows = buildTrialBalanceRows([], journals, false, '1405/01/01', '1405/01/31', accounts);
+  assert.equal(rows.length, 2);
+  const expense = rows.find((row) => row.code === '80101');
+  assert.ok(expense);
+  assert.equal(expense.turnoverDebit, 750);
+  assert.equal(expense.closingDebit, 750);
+});
+
 test('calculateInvoiceTotals VAT override applies consistently to every line', () => {
   const result = calculateInvoiceTotals({
     items: [
