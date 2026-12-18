@@ -7,7 +7,7 @@ import {
   ROLE_OVERVIEW_FOCUS,
   toPersianDigits,
 } from '../data/accountingData';
-import { CurrencyUnit, InvoiceRecord, JournalEntry, NavTab, UserRole } from '../types';
+import { AccountNode, CurrencyUnit, InvoiceRecord, JournalEntry, NavTab, UserRole } from '../types';
 
 interface OverviewWorkspaceProps {
   role: UserRole;
@@ -15,56 +15,13 @@ interface OverviewWorkspaceProps {
   currencyUnit: CurrencyUnit;
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
+  accounts: AccountNode[];
   onNavigateTab: (tab: NavTab) => void;
   onSelectAccount: (code: string, title: string) => void;
   onOpenNewJournal: () => void;
   onOpenReconcile: () => void;
 }
 
-const MATRIX_GROUPS = [
-  { code: '10100', title: 'صندوق و تنخواه', cells: [1, 9, 21, 14, 19, 6, 11, 28, 34] },
-  { code: '10200', title: 'حساب‌های بانکی', cells: [8, 16, 24, 20, 3, 12, 30, 22, 35] },
-  { code: '30100', title: 'حساب‌های پرداختنی', cells: [2, 15, 27, 24, 32, 18, 37, 14, 33] },
-  { code: '60100', title: 'درآمد فروش و خدمات', cells: [21, 34, 11, 29, 38, 4, 30, 26, 34] },
-];
-
-const SPATIAL_HOTSPOTS: {
-  id: string;
-  label: string;
-  badge: string;
-  detail: string;
-  positionClass: string;
-  targetTab: NavTab;
-  icon: string;
-}[] = [
-  {
-    id: 'fifo',
-    label: 'انبار مرکزی FIFO',
-    badge: '۹۴٪ ظرفیت',
-    detail: '۴۲۰ کیلوگرم پنل آلومینیوم + ۹۵ کیلوگرم نخ POY · لایه‌بندی خودکار بهای تمام‌شده',
-    positionClass: 'top-[14%] start-[6%]',
-    targetTab: 'inventory',
-    icon: 'inventory_2',
-  },
-  {
-    id: 'customs',
-    label: 'اسکله و ترخیص گمرک',
-    badge: '۲ کانتینر فعال',
-    detail: 'انبار شهید رجایی · ۶۰۰ کیلوگرم گرانول وارداتی آماده تسعیر ارز',
-    positionClass: 'top-[22%] lg:top-[32%] end-[3%]',
-    targetTab: 'invoices',
-    icon: 'directions_boat',
-  },
-  {
-    id: 'fleet',
-    label: 'ناوگان حمل و بارگیری',
-    badge: '۴ خودرو در مسیر',
-    detail: 'تحویل بارنامه شادآباد و استهلاک ماهانه ناوگان لجستیک',
-    positionClass: 'bottom-[14%] end-[22%]',
-    targetTab: 'assets',
-    icon: 'local_shipping',
-  },
-];
 
 export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   role,
@@ -72,6 +29,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   currencyUnit,
   journals,
   invoices,
+  accounts,
   onNavigateTab,
   onSelectAccount,
   onOpenNewJournal,
@@ -79,7 +37,6 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 }) => {
   const [cashflowId, setCashflowId] = useState('net');
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'active' | 'full'>('all');
-  const [activeHotspotId, setActiveHotspotId] = useState<string | null>(null);
 
   const roleFocus = ROLE_OVERVIEW_FOCUS[role];
   const journalMetrics = computeJournalOverviewMetrics(journals);
@@ -476,55 +433,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             </div>
           </button>
 
-          {/* 3 Interactive Spatial Hotspots */}
-          {SPATIAL_HOTSPOTS.map((spot) => {
-            const isOpen = activeHotspotId === spot.id;
-            return (
-              <div key={spot.id} className={`hidden sm:block absolute z-20 ${spot.positionClass}`}>
-                <button
-                  type="button"
-                  onClick={() => setActiveHotspotId(isOpen ? null : spot.id)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-lowest/90 border border-light-outline-variant dark:border-dark-outline-variant shadow-md glass-bento-callout text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary cursor-pointer"
-                >
-                  <span className="w-2 h-2 rounded-full bg-light-primary live-dot-primary" />
-                  <span className="material-symbols-outlined text-[15px] text-light-primary dark:text-dark-primary" aria-hidden="true">
-                    {spot.icon}
-                  </span>
-                  <span>{spot.label}</span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    {spot.badge}
-                  </span>
-                </button>
-                {isOpen && (
-                  <div className="mt-2 w-64 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-3 text-right z-30">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface">
-                        {spot.label}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setActiveHotspotId(null)}
-                        className="text-light-on-surface-variant hover:text-light-primary cursor-pointer"
-                        aria-label="بستن جزئیات"
-                      >
-                        <span className="material-symbols-outlined text-[15px]">close</span>
-                      </button>
-                    </div>
-                    <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mb-2">
-                      {spot.detail}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => onNavigateTab(spot.targetTab)}
-                      className="w-full py-1.5 rounded-lg bg-light-primary/90 dark:bg-dark-primary-container text-white text-[11px] font-semibold cursor-pointer"
-                    >
-                      ورود به بخش {spot.label}
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          <div className="hidden sm:flex absolute top-3 start-3 z-10 max-w-64 rounded-xl bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant px-3 py-2 text-[11px] leading-relaxed text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            نمای مکانی عملیاتی پس از اتصال داده‌های واقعی انبار، سفارش‌ها و دارایی‌ها فعال می‌شود.
+          </div>
+
         </div>
 
         {/* Bottom 3-Card Core Accounting Row */}
@@ -550,10 +462,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 <dd className="font-bold tabular-nums">{toPersianDigits(invoices.length)}</dd>
               </div>
               <div className="flex items-center justify-between">
-                <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">تراز آزمایشی</dt>
+                <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">وضعیت تراز آزمایشی</dt>
                 <dd>
-                  <span className="inline-flex px-2 py-0.5 rounded bg-success-container text-on-success-container text-[11px] font-semibold">
-                    متوازن
+                  <span className="inline-flex px-2 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant text-[11px] font-semibold">
+                    نیازمند محاسبه
                   </span>
                 </dd>
               </div>
@@ -593,36 +505,27 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               </div>
             </header>
 
-            <div className="grid grid-cols-4 gap-1.5 flex-1 items-center">
-              {MATRIX_GROUPS.map((grp) => (
-                <button
-                  key={grp.code}
-                  type="button"
-                  onClick={() => onSelectAccount(grp.code, grp.title)}
-                  title={`${grp.code} — ${grp.title}`}
-                  className="flex flex-col gap-1 text-center cursor-pointer group"
-                >
-                  <span className="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant group-hover:text-light-primary">
-                    {grp.code}
-                  </span>
-                  <div className="grid grid-cols-3 gap-0.5">
-                    {grp.cells.map((val, idx) => (
-                      <span
-                        key={idx}
-                        className={`py-0.5 rounded-sm text-[10px] font-semibold tabular-nums ${
-                          val >= 18
-                            ? 'bg-warning text-white'
-                            : val >= 8
-                            ? 'bg-warning-container text-on-warning-container'
-                            : 'bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                        }`}
-                      >
-                        {val}
-                      </span>
-                    ))}
-                  </div>
-                </button>
-              ))}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+              {accounts.filter((account) => account.level === 'group').map((account) => {
+                const childCount = accounts.filter((candidate) => candidate.parentCode === account.code).length;
+                return (
+                  <button
+                    key={account.code}
+                    type="button"
+                    onClick={() => onSelectAccount(account.code, account.title)}
+                    className="rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/60 dark:bg-dark-surface-container-low/60 p-2 text-right hover:border-light-primary cursor-pointer"
+                  >
+                    <span className="block font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant" dir="ltr">{account.code}</span>
+                    <span className="block text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface mt-1">{account.title}</span>
+                    <span className="block text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">{toPersianDigits(childCount)} حساب زیرمجموعه</span>
+                  </button>
+                );
+              })}
+              {accounts.filter((account) => account.level === 'group').length === 0 && (
+                <p className="col-span-full text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  سرفصل گروهی برای نمایش وجود ندارد.
+                </p>
+              )}
             </div>
           </article>
 
