@@ -1150,7 +1150,7 @@ export default function App() {
                   ...prev,
                 ]);
               }
-              appendAudit('تسویه ترکیبی (F9)', 'فاکتورها', `${settledNum} به مبلغ ${totalPaidNow} ریال`);
+              appendAudit('تسویه ترکیبی (F9)', 'فاکتورها', `${settledNum} | نقد: ${cashIrr} | بانک/POS: ${bankIrr} | چک: ${chequeIrr}${chequeIrr > 0 ? ` (${chequeDetails!.chequeNumber}، ${chequeDetails!.bank}، سررسید ${toPersianDigits(normalizedChequeDate)})` : ''} | جمع: ${totalPaidNow} ریال`);
               playAudioCue('success', audioEnabled);
               showToast(`تسویه ترکیبی برای ${settledNum || 'فاکتور'} ثبت شد.`, undoSnap);
             }}
