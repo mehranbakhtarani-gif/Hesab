@@ -22,16 +22,6 @@ interface OverviewWorkspaceProps {
   onOpenReconcile: () => void;
 }
 
-const LIQUIDITY_7DAYS = [
-  { day: 'شنبه', short: 'ش', val: '۹.۲M', h: 'h-4', tone: 'bg-light-tertiary/75 dark:bg-dark-tertiary/75' },
-  { day: 'یکشنبه', short: 'ی', val: '۱۲.۴M', h: 'h-5', tone: 'bg-light-tertiary/75 dark:bg-dark-tertiary/75' },
-  { day: 'دوشنبه', short: 'د', val: '۷.۸M', h: 'h-3', tone: 'bg-warning/80' },
-  { day: 'سه‌شنبه', short: 'س', val: '۱۵.۱M', h: 'h-6', tone: 'bg-light-tertiary/75 dark:bg-dark-tertiary/75' },
-  { day: 'چهارشنبه', short: 'چ', val: '۱۸.۵M', h: 'h-7', tone: 'bg-light-primary dark:bg-dark-primary' },
-  { day: 'پنج‌شنبه', short: 'پ', val: '۱۴.۰M', h: 'h-5', tone: 'bg-light-tertiary/75 dark:bg-dark-tertiary/75' },
-  { day: 'جمعه', short: 'ج', val: '۱۱.۲M', h: 'h-4', tone: 'bg-light-tertiary/75 dark:bg-dark-tertiary/75' },
-];
-
 const MATRIX_GROUPS = [
   { code: '10100', title: 'صندوق و تنخواه', cells: [1, 9, 21, 14, 19, 6, 11, 28, 34] },
   { code: '10200', title: 'حساب‌های بانکی', cells: [8, 16, 24, 20, 3, 12, 30, 22, 35] },
@@ -90,7 +80,6 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 }) => {
   const [cashflowId, setCashflowId] = useState('net');
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'active' | 'full'>('all');
-  const [selectedDayIdx, setSelectedDayIdx] = useState(4);
   const [activeHotspotId, setActiveHotspotId] = useState<string | null>(null);
 
   const roleFocus = ROLE_OVERVIEW_FOCUS[role];
@@ -105,7 +94,6 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     (card) => ledgerFilter === 'all' || card.status === ledgerFilter
   );
   const draftJournalsCount = journalMetrics.draftCount;
-  const activeLiquidityDay = LIQUIDITY_7DAYS[selectedDayIdx];
   const sixMonthData = REPORTS_12MONTH_ANALYTICS.slice(0, 6);
 
   return (
