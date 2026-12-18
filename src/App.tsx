@@ -2543,8 +2543,8 @@ function HesabApp() {
                     ? {
                         ...inv,
                         status,
-                        paidAmount: status === 'تسویه شده' ? inv.amount : inv.paidAmount,
-                        creditAmount: status === 'تسویه شده' ? 0 : inv.creditAmount,
+                        paidAmount: inv.paidAmount,
+                        creditAmount: inv.creditAmount,
                       }
                     : inv
                 )
