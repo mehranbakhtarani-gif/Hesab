@@ -3712,7 +3712,7 @@ function HesabApp() {
           setJournals(nextJournals);
           recordOfflineMutationAndBroadcast('journals', 'ثبت سند تعدیل بستن شیفت صندوق', entry.description, STORAGE_KEYS.journals, nextJournals);
         }}
-        onAudit={appendAudit}
+        onAudit={(action, details) => appendAudit(action, 'خزانه و صندوق', details)}
         onNotify={showToast}
       />
 
