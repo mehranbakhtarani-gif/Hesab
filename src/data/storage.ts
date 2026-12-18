@@ -193,15 +193,18 @@ export function saveStored<T>(key: string, value: T): void {
   const storedValue = key === STORAGE_KEYS.snapshots && Array.isArray(value)
     ? value.slice(0, MAX_BACKUP_SNAPSHOTS)
     : value;
+  const serialized = JSON.stringify(storedValue);
+  const previous = window.localStorage.getItem(key);
   try {
-    window.localStorage.setItem(key, JSON.stringify(storedValue));
+    window.localStorage.setItem(key, serialized);
   } catch {
     // Keep the existing localStorage behavior; the durable mirror is best-effort.
   }
 
   const sharedKey = SHARED_STORAGE_KEY_MAP[key];
-  if (sharedKey) {
-    // Mirror locally; IndexedDB queues this save only after a remote snapshot has been reconciled.
+  if (sharedKey && previous !== serialized) {
+    // Only actual local changes enter the outbox. This also preserves remote tombstones:
+    // re-saving the same UI fallback value after a reload cannot resurrect a deleted row.
     void persistLocalRecord(sharedKey, storedValue, { enqueueForSync: true }).catch(() => undefined);
   }
 }
