@@ -2401,8 +2401,8 @@ function HesabApp() {
                     ? {
                         ...inv,
                         status,
-                        paidAmount: status === 'تسویه شده' ? inv.amount : inv.paidAmount,
-                        creditAmount: status === 'تسویه شده' ? 0 : inv.creditAmount,
+                        paidAmount: inv.paidAmount,
+                        creditAmount: inv.creditAmount,
                       }
                     : inv
                 )
@@ -2549,41 +2549,13 @@ function HesabApp() {
                     : inv
                 )
               );
-              const newEntries: JournalEntry[] = [];
-              let seqOffset = 0;
-              if (status === 'تسویه شده') {
-                for (const inv of targets) {
-                  const docNum = generateNextDocNumber(journals, seqOffset);
-                  if (status === 'تسویه شده' && inv.creditAmount > 0) {
-                    const stl = buildInvoiceSettlementJournal({
-                      invoice: inv,
-                      cashIrr: 0,
-                      bankIrr: inv.creditAmount,
-                      chequeIrr: 0,
-                      docNumber: docNum,
-                    });
-                    if (stl) {
-                      newEntries.push(stl);
-                      seqOffset += 1;
-                    }
-                  }
-                }
-                if (newEntries.length > 0) {
-                  setJournals((prev) => [...newEntries, ...prev]);
-                }
-              }
               appendAudit(
                 'تغییر وضعیت گروهی فاکتورها',
                 'فاکتورها',
-                `${toPersianDigits(ids.length)} فاکتور به ${status}${newEntries.length > 0 ? ` (${toPersianDigits(newEntries.length)} سند خودکار)` : ''}`
+                `${toPersianDigits(ids.length)} فاکتور به ${status}`
               );
               playAudioCue('success', audioEnabled);
-              showToast(
-                newEntries.length > 0
-                  ? `وضعیت ${toPersianDigits(ids.length)} فاکتور تغییر یافت و ${toPersianDigits(newEntries.length)} سند خودکار صادر شد.`
-                  : `وضعیت ${toPersianDigits(ids.length)} فاکتور به «${status}» تغییر یافت.`,
-                undoSnap
-              );
+              showToast(`وضعیت ${toPersianDigits(ids.length)} فاکتور به «${status}» تغییر یافت.`, undoSnap);
             }}
             onMixedSettleInvoice={async (id, cashIrr, bankIrr, chequeIrr) => {
               const target = invoices.find((inv) => inv.id === id);
@@ -2596,9 +2568,9 @@ function HesabApp() {
               if (totalPaidNow > target.creditAmount) { showToast('مبلغ دریافتی از مانده فاکتور بیشتر است؛ تسویه متوقف شد.'); return; }
               const newPaid = Math.min(target.amount, target.paidAmount + totalPaidNow);
               const newCredit = Math.max(0, target.amount - newPaid);
-              const nextInvoices = invoices.map((inv) => inv.id === id ? {
+              const nextInvoices: InvoiceRecord[] = invoices.map((inv) => inv.id === id ? {
                 ...inv, paidAmount: newPaid, creditAmount: newCredit,
-                status: newCredit === 0 ? 'تسویه شده' : 'تایید شده',
+                status: newCredit === 0 ? 'تسویه شده' as const : 'تایید شده' as const,
               } : inv);
               const settlement = buildInvoiceSettlementJournal({
                 invoice: target, cashIrr, bankIrr, chequeIrr, docNumber: generateNextDocNumber(journals),
