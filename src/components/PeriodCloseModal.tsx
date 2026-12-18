@@ -16,6 +16,8 @@ interface PeriodCloseModalProps {
   invoices: InvoiceRecord[];
   inventory: InventoryItem[];
   cheques: ChequeItem[];
+  isPeriodLocked: boolean;
+  onLockPeriod: () => void;
 }
 
 const MANUAL_STEPS = [
@@ -26,7 +28,7 @@ const MANUAL_STEPS = [
 ];
 
 export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
-  open, onClose, onNavigate, fiscalYear, currencyUnit, journals, accounts, invoices, inventory, cheques,
+  open, onClose, onNavigate, fiscalYear, currencyUnit, journals, accounts, invoices, inventory, cheques, isPeriodLocked, onLockPeriod,
 }) => {
   const storageKey = `hesab_period_close_signoff_${fiscalYear}`;
   const [manualChecked, setManualChecked] = useState<Record<string, boolean>>({});
@@ -46,12 +48,14 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
   const availability = useMemo(() => buildInventoryAvailability(inventory, invoices), [inventory, invoices]);
   const checkpoints = useMemo(() => {
     const fiscalYearPrefix = `${normalizeDigitsToAscii(fiscalYear)}/`;
-    const periodJournals = journals.filter((row) =>
-      !row.date || normalizeDigitsToAscii(row.date).replace(/-/g, '/').startsWith(fiscalYearPrefix)
-    );
-    const periodInvoices = invoices.filter((invoice) =>
-      !invoice.date || normalizeDigitsToAscii(invoice.date).replace(/-/g, '/').startsWith(fiscalYearPrefix)
-    );
+    const inFiscalYear = (date: string) => {
+      const normalized = normalizeDigitsToAscii(date || '').replace(/-/g, '/');
+      return /^\d{4}\/\d{2}\/\d{2}$/.test(normalized) && normalized.startsWith(fiscalYearPrefix);
+    };
+    const periodJournals = journals.filter((row) => inFiscalYear(row.date));
+    const periodInvoices = invoices.filter((invoice) => inFiscalYear(invoice.date));
+    const undatedRecords = journals.filter((row) => !/^\d{4}[/-]\d{2}[/-]\d{2}$/.test(normalizeDigitsToAscii(row.date || ''))).length
+      + invoices.filter((invoice) => !/^\d{4}[/-]\d{2}[/-]\d{2}$/.test(normalizeDigitsToAscii(invoice.date || ''))).length;
     const byDoc = new Map<string, { debit: number; credit: number; rows: number }>();
     for (const row of periodJournals) {
       const key = row.docNumber || row.id;
@@ -94,6 +98,7 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
     ).length;
 
     return [
+      { id: 'undated-records', title: 'تعیین تاریخ اسناد و فاکتورهای بدون تاریخ', description: 'رکوردهای فاقد تاریخ معتبر خارج از محاسبات سال مالی قرار می‌گیرند و باید تعیین تکلیف شوند.', count: undatedRecords, action: 'بررسی اسناد و فاکتورها', targetTab: 'ledger' as const },
       { id: 'balanced-journals', title: 'کنترل توازن اسناد حسابداری', description: 'اسناد هر شماره باید حداقل دو ردیف و جمع بدهکار و بستانکار برابر داشته باشند.', count: unbalanced, action: 'بررسی اسناد نامتوازن', targetTab: 'ledger' as const },
       { id: 'draft-journals', title: 'تعیین تکلیف اسناد پیش‌نویس', description: 'پیش از بستن دوره، اسناد موقت باید بررسی و قطعی یا اصلاح شوند.', count: drafts, action: 'بررسی اسناد پیش‌نویس', targetTab: 'ledger' as const },
       { id: 'balance-equation', title: 'کنترل معادله ترازنامه', description: balanceEquation.classifiedLines === 0 || balanceEquation.unclassifiedLines > 0 ? `تعداد ردیف‌های طبقه‌بندی‌نشده: ${balanceEquation.unclassifiedLines} · کدینگ حساب‌ها را تکمیل کنید.` : `دارایی‌ها: ${Math.round(balanceEquation.assets)} · بدهی و سرمایه با نتیجه دوره: ${Math.round(balanceEquation.liabilitiesAndEquity)} · اختلاف: ${Math.round(balanceEquation.difference)}`, count: balanceSheetMismatch, action: 'بررسی ترازنامه و طبقه‌بندی حساب‌ها', targetTab: 'reports' as const },
@@ -178,12 +183,15 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
               </label>
             ))}
           </section>
-          <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">این چک‌لیست فقط وضعیت آمادگی را گزارش می‌کند؛ دوره را قفل نمی‌کند و هیچ سند حسابداری یا تغییر موجودی ایجاد نمی‌کند. مقادیر پولی با واحد {currencyUnit === 'IRR' ? 'ریال' : 'تومان'} نمایش داده می‌شوند.</p>
+          <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">{isPeriodLocked ? 'این دوره در همین مرورگر قفل شده است. برای اصلاحات قانونی، نسخه پشتیبان و فرآیند بازگشایی کنترل‌شده لازم است.' : 'قفل دوره فقط پس از تکمیل تمام کنترل‌های سیستمی و تأییدهای دستی فعال می‌شود. این قفل در ذخیره‌سازی محلی همین مرورگر اعمال می‌شود و جایگزین کنترل دسترسی سمت سرور یا نسخه پشتیبان مستقل نیست.'} مقادیر پولی با واحد {currencyUnit === 'IRR' ? 'ریال' : 'تومان'} نمایش داده می‌شوند.</p>
         </div>
 
         <div className="sticky bottom-0 flex justify-between gap-2 p-3 border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface">
           <button type="button" onClick={handlePrintAuditPack} disabled={pdfBusy} className="px-4 py-2 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant text-sm font-semibold disabled:opacity-50">{pdfBusy ? 'در حال تهیه PDF…' : 'چاپ بسته حسابرسی'}</button>
-          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg bg-light-primary text-white text-sm font-semibold">بستن پنجره</button>
+          <div className="flex items-center gap-2">
+            {isPeriodLocked ? <span className="px-3 py-2 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-bold">دوره قفل است</span> : <button type="button" onClick={onLockPeriod} disabled={progress !== 100 || checkpoints.some((item) => item.count > 0)} className="px-4 py-2 rounded-lg bg-amber-600 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed">قفل دوره مالی</button>}
+            <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg bg-light-primary text-white text-sm font-semibold">بستن پنجره</button>
+          </div>
         </div>
       </div>
     </div>
