@@ -49,9 +49,7 @@ export function reconcileFixedAssetDepreciation(
   for (const journal of journals) {
     if (journal.status !== 'قطعی') continue;
     const lines = journalLines(journal);
-    const isDepreciation = journal.voucherType === 'استهلاک' ||
-      journal.description.includes('استهلاک') ||
-      lines.some((line) => asciiDigits(line.accountCode.trim()) === code);
+    const isDepreciation = journal.voucherType === 'استهلاک' || journal.description.includes('استهلاک');
     if (!isDepreciation) continue;
     depreciationJournalCount += 1;
     const period = normalizedPeriod(journal.date);
@@ -70,7 +68,7 @@ export function reconcileFixedAssetDepreciation(
   }
 
   const subledgerAccumulated = assets
-    .filter((asset) => asset.status === 'فعال')
+    .filter((asset) => asset.status !== 'خارج از رده')
     .reduce((sum, asset) => {
       const amount = Number(asset.accumulatedDepreciation);
       return sum + (Number.isSafeInteger(amount) && amount > 0 ? amount : 0);
