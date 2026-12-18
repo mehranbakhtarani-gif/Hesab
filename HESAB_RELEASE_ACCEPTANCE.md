@@ -253,3 +253,15 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [x] Revocation fans out only to remaining peer IDs, uses coordinator-only requests to prevent recursive propagation, and reports missing/unreachable peers as pending.
 - [x] CI run [50188704201](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50188704201) passed mesh security tests and the full integration build.
 - [ ] Exercise revocation on three physical nodes with real separate operator credentials and confirm all nodes reject the revoked peer.
+
+
+## 2026-12-18 — autonomous intermediary relay
+- [x] Intermediary service scans its durable local mailbox for bounded relay envelopes.
+- [x] Origin-authenticated request body and signature metadata are retained for restart-safe forwarding.
+- [x] Destination accepts forwarded envelopes only with a distinct configured relay-operator token and validates intermediary/origin/target binding.
+- [x] Source mailbox entry is deleted only after destination confirms durable enqueue.
+- [x] Retry attempt/deadline state persists across service restarts with capped exponential backoff.
+- [x] Unit tests cover successful forwarding, duplicate confirmation, missing destination configuration, invalid origin binding and retry recovery.
+- [ ] Run a two-host relay restart drill with real TLS certificates and separately provisioned relay-operator credentials.
+- [ ] Verify bidirectional A↔B↔C delivery on the intended mobile carriers and with the intermediary PWA closed.
+- [ ] Native Android/iOS companion lifecycle and OS restart behavior remain unverified.
