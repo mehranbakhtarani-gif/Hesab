@@ -201,6 +201,17 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     [journals, ledgerAccountCode, includeDrafts, dateFrom, dateTo]
   );
 
+  const accountLedgerOpening = useMemo(
+    () => buildTrialBalanceRows(INITIAL_TRIAL_BALANCE, journals, includeDrafts, dateFrom, dateTo, accounts)
+      .find((row) => row.code === ledgerAccountCode),
+    [journals, includeDrafts, dateFrom, dateTo, accounts, ledgerAccountCode]
+  );
+  const accountLedgerDebitTotal = accountLedgerRows.reduce((sum, row) => sum + row.debit, 0);
+  const accountLedgerCreditTotal = accountLedgerRows.reduce((sum, row) => sum + row.credit, 0);
+  const accountLedgerClosingNet =
+    (accountLedgerOpening?.openingDebit ?? 0) - (accountLedgerOpening?.openingCredit ?? 0) +
+    accountLedgerDebitTotal - accountLedgerCreditTotal;
+
   const visibleColumns = columns.filter((c) => {
     if (!c.visible) return false;
     if (trialColsCount === 2 && (c.key === 'openingDebit' || c.key === 'turnoverDebit' || c.key === 'turnoverCredit')) return false;
@@ -637,6 +648,15 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                <tr className="bg-light-surface-container dark:bg-dark-surface-container font-semibold">
+                  <td className="py-2 px-2" colSpan={3}>مانده ابتدای دوره</td>
+                  <td className="py-2 px-2 text-end sensitive-money">
+                    {(accountLedgerOpening?.openingDebit ?? 0) > 0 ? formatMoney(accountLedgerOpening!.openingDebit, currencyUnit, false) : '—'}
+                  </td>
+                  <td className="py-2 px-2 text-end sensitive-money">
+                    {(accountLedgerOpening?.openingCredit ?? 0) > 0 ? formatMoney(accountLedgerOpening!.openingCredit, currencyUnit, false) : '—'}
+                  </td>
+                </tr>
                 {accountLedgerRows.map((j) => (
                   <tr key={j.id}>
                     <td className="py-2 px-2 font-mono font-bold">{j.docNumber}</td>
@@ -646,6 +666,20 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     <td className="py-2 px-2 text-end sensitive-money">{j.credit > 0 ? formatMoney(j.credit, currencyUnit, false) : '—'}</td>
                   </tr>
                 ))}
+                <tr className="border-t-2 border-light-outline-variant dark:border-dark-outline-variant font-bold">
+                  <td className="py-2 px-2" colSpan={3}>جمع گردش دوره</td>
+                  <td className="py-2 px-2 text-end sensitive-money">{formatMoney(accountLedgerDebitTotal, currencyUnit, false)}</td>
+                  <td className="py-2 px-2 text-end sensitive-money">{formatMoney(accountLedgerCreditTotal, currencyUnit, false)}</td>
+                </tr>
+                <tr className="font-bold">
+                  <td className="py-2 px-2" colSpan={3}>مانده پایان دوره</td>
+                  <td className="py-2 px-2 text-end sensitive-money">
+                    {accountLedgerClosingNet > 0 ? formatMoney(accountLedgerClosingNet, currencyUnit, false) : '—'}
+                  </td>
+                  <td className="py-2 px-2 text-end sensitive-money">
+                    {accountLedgerClosingNet < 0 ? formatMoney(Math.abs(accountLedgerClosingNet), currencyUnit, false) : '—'}
+                  </td>
+                </tr>
               </tbody>
             </table>
           </div>
