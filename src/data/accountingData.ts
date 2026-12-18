@@ -1304,7 +1304,7 @@ export function getAgingBucketKey(daysOverdue: number): Exclude<AgingBucketKey, 
  */
 function jalaliDateToUtcDay(dateText: string): number | null {
   const normalized = normalizeDigitsToAscii(dateText).trim();
-  const match = /^(\\d{4})[/-](\\d{1,2})[/-](\\d{1,2})$/.exec(normalized);
+  const match = /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/.exec(normalized);
   if (!match) return null;
   const year = Number(match[1]);
   const month = Number(match[2]);
