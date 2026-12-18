@@ -11,6 +11,7 @@ import { CurrencyUnit, InvoiceRecord, JournalEntry, NavTab, UserRole } from '../
 
 interface OverviewWorkspaceProps {
   role: UserRole;
+  canCreateVoucher?: boolean;
   currencyUnit: CurrencyUnit;
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
@@ -116,6 +117,7 @@ const SPATIAL_HOTSPOTS: {
 
 export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   role,
+  canCreateVoucher = true,
   currencyUnit,
   journals,
   invoices,
@@ -167,13 +169,15 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             >
               {roleFocus.ctaLabel}
             </button>
-            <button
-              type="button"
-              onClick={onOpenNewJournal}
-              className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container cursor-pointer"
-            >
-              + سند سریع
-            </button>
+            {canCreateVoucher && (
+              <button
+                type="button"
+                onClick={onOpenNewJournal}
+                className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container cursor-pointer"
+              >
+                + سند سریع
+              </button>
+            )}
           </div>
         </article>
 
