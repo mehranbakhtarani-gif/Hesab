@@ -1130,13 +1130,6 @@ export default function App() {
               }
               const shouldPostStock = status === 'تایید شده' && !targetInvoice.stockPosted &&
                 ['sale', 'purchase', 'sale_return', 'purchase_return', 'waste'].includes(targetInvoice.invoiceType);
-              if (shouldPostStock) {
-                const stockResult = postInvoiceStock(targetInvoice);
-                if (!stockResult.ok) {
-                  showToast(stockResult.message ?? 'ثبت گردش انبار برای این فاکتور انجام نشد.');
-                  return;
-                }
-              }
               let invoiceJournal: JournalEntry | null = null;
               if (shouldPostStock && !journals.some((entry) => entry.id === `j-inv-${targetInvoice.id}`)) {
                 const netAmount = Math.max(0, targetInvoice.amount - targetInvoice.vatAmount);
@@ -1148,7 +1141,7 @@ export default function App() {
                 const line = (accountCode: string, accountName: string, description: string, debit: number, credit: number) => ({
                   accountCode, accountName, description, partyName, debit, credit,
                 });
-                const lines: NonNullable<JournalEntry['lineItems']> = [];
+                let lines: NonNullable<JournalEntry['lineItems']> = [];
                 if (targetInvoice.invoiceType === 'sale') {
                   lines = [
                     line('10401', 'حساب‌های دریافتنی تجاری', `بدهکار بابت فاکتور ${targetInvoice.invoiceNumber}`, targetInvoice.amount, 0),
@@ -1204,8 +1197,17 @@ export default function App() {
                   reference: targetInvoice.invoiceNumber,
                   lineItems: lines,
                 };
-                setJournals((prev) => [invoiceJournal!, ...prev]);
-                appendAudit('صدور سند خودکار فاکتور', 'اسناد حسابداری', `${invoiceJournal.docNumber} | ${targetInvoice.invoiceNumber} | بدهکار و بستانکار: ${debit}`);
+              }
+              if (shouldPostStock) {
+                const stockResult = postInvoiceStock(targetInvoice);
+                if (!stockResult.ok) {
+                  showToast(stockResult.message ?? 'ثبت گردش انبار برای این فاکتور انجام نشد.');
+                  return;
+                }
+                if (invoiceJournal) {
+                  setJournals((prev) => [invoiceJournal!, ...prev]);
+                  appendAudit('صدور سند خودکار فاکتور', 'اسناد حسابداری', `${invoiceJournal.docNumber} | ${targetInvoice.invoiceNumber} | بدهکار و بستانکار: ${invoiceJournal.debit}`);
+                }
               }
               const undoSnap: UndoPayload = { label: `تغییر وضعیت فاکتور به ${status}`, journals, invoices, cheques, ...(shouldPostStock ? { inventory, movements } : {}) };
               setInvoices((prev) =>
