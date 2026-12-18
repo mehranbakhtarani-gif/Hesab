@@ -36,6 +36,13 @@ jobs:
         env:
           GITHUB_PAGES: 'true'
 
+      - name: Verify GitHub Pages base path and PWA assets
+        run: |
+          test -f dist/index.html
+          grep -q '/Hesab/assets/' dist/index.html
+          test -f dist/manifest.webmanifest
+          test -f dist/sw.js
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
