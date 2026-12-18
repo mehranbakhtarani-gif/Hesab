@@ -1082,6 +1082,55 @@ export function getUnmappedTrialBalanceLines(
   return unmapped;
 }
 
+export interface UnbalancedJournalDocument {
+  docNumber: string;
+  date: string;
+  debitTotal: number;
+  creditTotal: number;
+  difference: number;
+  invalidAmountCount: number;
+}
+
+export function getUnbalancedJournalDocuments(
+  journals: JournalEntry[],
+  includeDrafts: boolean,
+  dateFrom?: string,
+  dateTo?: string,
+): UnbalancedJournalDocument[] {
+  const documents = new Map<string, UnbalancedJournalDocument>();
+  for (const journal of journals) {
+    if (!includeDrafts && journal.status !== 'قطعی') continue;
+    if (!isDateInShamsiRange(journal.date, dateFrom, dateTo)) continue;
+    const key = `${journal.date}| ${journal.docNumber}|${journal.status}`;
+    const current = documents.get(key) ?? {
+      docNumber: journal.docNumber,
+      date: journal.date,
+      debitTotal: 0,
+      creditTotal: 0,
+      difference: 0,
+      invalidAmountCount: 0,
+    };
+    const lines = journal.lineItems?.length ? journal.lineItems : [{
+      debit: journal.debit,
+      credit: journal.credit,
+    }];
+    for (const line of lines) {
+      const debit = Number(line.debit);
+      const credit = Number(line.credit);
+      if (!Number.isFinite(debit) || !Number.isFinite(credit) || debit < 0 || credit < 0) {
+        current.invalidAmountCount += 1;
+        continue;
+      }
+      current.debitTotal += debit;
+      current.creditTotal += credit;
+    }
+    documents.set(key, current);
+  }
+  return Array.from(documents.values())
+    .map((document) => ({ ...document, difference: document.debitTotal - document.creditTotal }))
+    .filter((document) => document.invalidAmountCount > 0 || Math.abs(document.difference) > 0.000001);
+}
+
 export function buildTrialBalanceRows(
   openingRows: TrialBalanceRow[],
   journals: JournalEntry[],
