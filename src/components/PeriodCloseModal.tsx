@@ -42,9 +42,17 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
     for (const row of journals) {
       const key = row.docNumber || row.id;
       const item = byDoc.get(key) ?? { debit: 0, credit: 0, rows: 0 };
-      item.debit += Number(row.debit) || 0;
-      item.credit += Number(row.credit) || 0;
-      item.rows += 1;
+      if (row.lineItems?.length) {
+        for (const line of row.lineItems) {
+          item.debit += Number(line.debit) || 0;
+          item.credit += Number(line.credit) || 0;
+          item.rows += 1;
+        }
+      } else {
+        item.debit += Number(row.debit) || 0;
+        item.credit += Number(row.credit) || 0;
+        item.rows += 1;
+      }
       byDoc.set(key, item);
     }
     const unbalanced = [...byDoc.values()].filter((v) =>
