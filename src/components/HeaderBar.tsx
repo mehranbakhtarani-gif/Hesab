@@ -633,7 +633,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   <span>چک‌لیست بستن ماه و پایان دوره</span>
                 </button>
               )}
-              {onOpenCashShift && (
+              {onOpenCashShift && permissions.canManageTreasury && (
                 <button
                   type="button"
                   onClick={() => {
@@ -668,7 +668,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 <span className="material-symbols-outlined text-[16px] text-emerald-600">monitor_heart</span>
                 <span>پایش سلامت سیستم و حافظه</span>
               </button>
-              <button
+              {(permissions.canCreateVoucher || permissions.canManageTreasury) && <button
                 type="button"
                 onClick={() => {
                   setToolsOpen(false);
@@ -678,7 +678,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               >
                 <span className="material-symbols-outlined text-[16px] text-cyan-600">bolt</span>
                 <span>ثبت سریع موبایلی (۱-کلیک)</span>
-              </button>
+              </button>}
               <button
                 type="button"
                 onClick={() => {
