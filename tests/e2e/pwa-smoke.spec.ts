@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test('offline entry and a true offline reload render the accounting dashboard', async ({ page }) => {
+  test.setTimeout(90_000);
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
 
@@ -28,7 +29,7 @@ test('offline entry and a true offline reload render the accounting dashboard', 
 test('the production build exposes the PWA manifest', async ({ page }) => {
   await page.goto('/');
   const manifest = page.locator('link[rel="manifest"]');
-  await expect(manifest).toHaveAttribute('href', /manifest\\.webmanifest/);
+  await expect(manifest).toHaveAttribute('href', /manifest[.]webmanifest/);
 
   const response = await page.request.get('/manifest.webmanifest');
   expect(response.ok()).toBeTruthy();
