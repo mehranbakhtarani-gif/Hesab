@@ -1,15 +1,18 @@
 import { test, expect } from '@playwright/test';
 
+async function enterOfflineDashboard(page: import('@playwright/test').Page) {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+}
+
 test('offline entry and a true offline reload render the accounting dashboard', async ({ page }) => {
   test.setTimeout(90_000);
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
 
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
-
+  await enterOfflineDashboard(page);
   await page.evaluate(async () => {
     if (!('serviceWorker' in navigator)) throw new Error('Service workers are unavailable');
     await navigator.serviceWorker.ready;
@@ -23,6 +26,25 @@ test('offline entry and a true offline reload render the accounting dashboard', 
   await page.reload();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('#root')).not.toBeEmpty();
+  expect(pageErrors).toEqual([]);
+});
+
+test('inventory, treasury, and financial reports open without runtime errors or posting data', async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await enterOfflineDashboard(page);
+
+  await page.getByRole('button', { name: 'انبار و کالا' }).click();
+  await expect(page.getByRole('heading', { name: 'سفارش‌های خرید' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'مدیریت انبار مرکزی و بهای تمام‌شده FIFO' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'خزانه و چک‌ها' }).click();
+  await expect(page.getByRole('heading', { name: 'خزانه‌داری، چک‌های صیادی، ارز و دفتر اموال ثابت' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'دارایی، حقوق و گزارش‌ها' }).click();
+  await page.getByRole('button', { name: 'گزارش‌های مالی' }).click();
+  await expect(page.getByRole('heading', { name: /مرکز جامع گزارش‌های مالی/ })).toBeVisible();
+
   expect(pageErrors).toEqual([]);
 });
 
