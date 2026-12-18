@@ -4,6 +4,7 @@ import {
   formatMoney,
   INITIAL_TRIAL_BALANCE,
   buildTrialBalanceRows,
+  getUnmappedTrialBalanceLines,
   matchesSearchQuery,
   REPORTS_12MONTH_ANALYTICS,
   toPersianDigits,
@@ -166,7 +167,12 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         if (search.trim() && !matchesSearchQuery(`${row.code} ${row.title} ${row.group}`, search)) return false;
         return true;
       });
-  }, [journals, includeDrafts, dateFrom, dateTo, groupFilter, search]);
+  }, [journals, includeDrafts, dateFrom, dateTo, groupFilter, search, accounts]);
+
+  const unmappedTrialLines = useMemo(
+    () => getUnmappedTrialBalanceLines(INITIAL_TRIAL_BALANCE, journals, includeDrafts, dateFrom, dateTo, accounts),
+    [journals, includeDrafts, dateFrom, dateTo, accounts]
+  );
 
   const moroorRows = useMemo(
     () => computeAccountReview(accounts, filteredTrialRows, moroorLevel, moroorParent),
@@ -422,6 +428,23 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 ))}
               </div>
             </div>
+            {unmappedTrialLines.length > 0 && (
+              <div role="alert" className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-[12px] space-y-1">
+                <div className="font-bold text-amber-800 dark:text-amber-300">
+                  هشدار کنترل کدینگ: {toPersianDigits(unmappedTrialLines.length)} سطر سند به حساب‌های تراز آزمایشی نگاشت نشده‌اند.
+                </div>
+                <div>جمع سطرهای نگاشت‌نشده — بدهکار: {formatMoney(unmappedTrialLines.reduce((sum, line) => sum + line.debit, 0), currencyUnit, false)} | بستانکار: {formatMoney(unmappedTrialLines.reduce((sum, line) => sum + line.credit, 0), currencyUnit, false)}</div>
+                <div className="max-h-28 overflow-y-auto">
+                  {unmappedTrialLines.slice(0, 8).map((line, index) => (
+                    <div key={`${line.docNumber}-${line.accountCode}-${index}`} className="font-mono">
+                      {line.docNumber} · {line.accountCode} · {line.accountName}
+                    </div>
+                  ))}
+                  {unmappedTrialLines.length > 8 && <div>و {toPersianDigits(unmappedTrialLines.length - 8)} سطر دیگر…</div>}
+                </div>
+                <div>تا رفع این مغایرت، جمع تراز آزمایشی کامل تلقی نشود.</div>
+              </div>
+            )}
             <table className="w-full text-right border-collapse text-[12px]">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
