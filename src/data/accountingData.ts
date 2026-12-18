@@ -995,20 +995,27 @@ export function calculateInvoiceTotals(params: {
   const invoiceDiscountPct = Math.min(100, Math.max(0, Number(params.invoiceDiscountPct) || 0));
   const invoiceDiscount = Math.round((afterLineDiscount * invoiceDiscountPct) / 100);
 
-  // Allocate the invoice-level discount proportionally so each VAT rate is
-  // applied only to the taxable base of its own invoice lines.
-  let allocatedInvoiceDiscount = 0;
+  // Allocate the invoice-level discount proportionally using the largest
+  // remainder method. This guarantees integer allocations sum exactly to the
+  // invoice discount without assigning a negative residual to the last line.
+  const discountAllocations = lines.map((line) =>
+    afterLineDiscount > 0
+      ? (invoiceDiscount * line.afterLineDiscount) / afterLineDiscount
+      : 0
+  );
+  const allocatedDiscounts = discountAllocations.map((share) => Math.floor(share));
+  let discountRemainder = invoiceDiscount - allocatedDiscounts.reduce((sum, value) => sum + value, 0);
+  const remainderOrder = discountAllocations
+    .map((share, index) => ({ index, fraction: share - Math.floor(share) }))
+    .sort((a, b) => b.fraction - a.fraction || a.index - b.index);
+  for (let i = 0; i < discountRemainder && i < remainderOrder.length; i += 1) {
+    allocatedDiscounts[remainderOrder[i].index] += 1;
+  }
+
   let vatAmount = 0;
   let taxableBase = 0;
   lines.forEach((line, index) => {
-    const isLast = index === lines.length - 1;
-    const allocation = isLast
-      ? invoiceDiscount - allocatedInvoiceDiscount
-      : afterLineDiscount > 0
-        ? Math.round((invoiceDiscount * line.afterLineDiscount) / afterLineDiscount)
-        : 0;
-    allocatedInvoiceDiscount += allocation;
-    const lineTaxableBase = Math.max(0, line.afterLineDiscount - allocation);
+    const lineTaxableBase = Math.max(0, line.afterLineDiscount - allocatedDiscounts[index]);
     taxableBase += lineTaxableBase;
     vatAmount += Math.round((lineTaxableBase * line.vatRate) / 100);
   });
