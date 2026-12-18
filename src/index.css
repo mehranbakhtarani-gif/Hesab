@@ -15,75 +15,75 @@
   --color-on-warning: #212121;
   --color-warning-container: #FFEDD5;
   --color-on-warning-container: #7C2D12;
-  --color-light-primary: #B50C08;
+  --color-light-primary: #00668A;
   --color-light-on-primary: #FFFFFF;
-  --color-light-primary-container: #D92D20;
+  --color-light-primary-container: #38BDF8;
   --color-light-on-primary-container: #FFFFFF;
-  --color-light-secondary: #475569;
+  --color-light-secondary: #42617C;
   --color-light-on-secondary: #FFFFFF;
-  --color-light-secondary-container: #E2E8F0;
-  --color-light-on-secondary-container: #1E293B;
-  --color-light-tertiary: #0369A1;
+  --color-light-secondary-container: #BDDEFD;
+  --color-light-on-secondary-container: #0F334C;
+  --color-light-tertiary: #855300;
   --color-light-on-tertiary: #FFFFFF;
-  --color-light-tertiary-container: #E0F2FE;
-  --color-light-on-tertiary-container: #0C4A6E;
+  --color-light-tertiary-container: #F1A02B;
+  --color-light-on-tertiary-container: #613B00;
   --color-light-error: #BA1A1A;
   --color-light-on-error: #FFFFFF;
-  --color-light-error-container: #FEE2E2;
-  --color-light-on-error-container: #7F1D1D;
-  --color-light-background: #F2F5FA;
-  --color-light-on-background: #0F172A;
-  --color-light-surface: #F2F5FA;
-  --color-light-surface-dim: #E2E8F0;
+  --color-light-error-container: #FFDAD6;
+  --color-light-on-error-container: #93000A;
+  --color-light-background: #F8F9FF;
+  --color-light-on-background: #141C27;
+  --color-light-surface: #F8F9FF;
+  --color-light-surface-dim: #BDDEFD;
   --color-light-surface-bright: #FFFFFF;
   --color-light-surface-container-lowest: #FFFFFF;
   --color-light-surface-container-low: #F8FAFC;
-  --color-light-surface-container: #EEF2F7;
-  --color-light-surface-container-high: #E2E8F0;
-  --color-light-surface-container-highest: #CBD5E1;
-  --color-light-on-surface: #0F172A;
-  --color-light-surface-variant: #E2E8F0;
-  --color-light-on-surface-variant: #475569;
-  --color-light-outline: #64748B;
-  --color-light-outline-variant: #E2E8F0;
-  --color-light-inverse-surface: #1E293B;
+  --color-light-surface-container: #EFF3FF;
+  --color-light-surface-container-high: #BDDEFD;
+  --color-light-surface-container-highest: #DBE3F3;
+  --color-light-on-surface: #141C27;
+  --color-light-surface-variant: #BDDEFD;
+  --color-light-on-surface-variant: #42617C;
+  --color-light-outline: #6E7980;
+  --color-light-outline-variant: #BDDEFD;
+  --color-light-inverse-surface: #0F334C;
   --color-light-inverse-on-surface: #F8FAFC;
-  --color-light-inverse-primary: #FCA5A5;
+  --color-light-inverse-primary: #67E8F9;
 
-  --color-dark-primary: #FCA5A5;
-  --color-dark-on-primary: #450A0A;
-  --color-dark-primary-container: #D92D20;
+  --color-dark-primary: #67E8F9;
+  --color-dark-on-primary: #00354A;
+  --color-dark-primary-container: #38BDF8;
   --color-dark-on-primary-container: #FFFFFF;
-  --color-dark-secondary: #CBD5E1;
-  --color-dark-on-secondary: #0F172A;
-  --color-dark-secondary-container: #334155;
-  --color-dark-on-secondary-container: #F1F5F9;
-  --color-dark-tertiary: #7DD3FC;
-  --color-dark-on-tertiary: #082F49;
-  --color-dark-tertiary-container: #0369A1;
-  --color-dark-on-tertiary-container: #E0F2FE;
-  --color-dark-error: #FCA5A5;
-  --color-dark-on-error: #450A0A;
-  --color-dark-error-container: #991B1B;
-  --color-dark-on-error-container: #FEE2E2;
-  --color-dark-background: #0F172A;
-  --color-dark-on-background: #F1F5F9;
-  --color-dark-surface: #0F172A;
-  --color-dark-surface-dim: #0B1120;
-  --color-dark-surface-bright: #1E293B;
-  --color-dark-surface-container-lowest: #0B1120;
-  --color-dark-surface-container-low: #1E293B;
-  --color-dark-surface-container: #263349;
-  --color-dark-surface-container-high: #334155;
-  --color-dark-surface-container-highest: #475569;
-  --color-dark-on-surface: #F1F5F9;
-  --color-dark-surface-variant: #334155;
-  --color-dark-on-surface-variant: #CBD5E1;
+  --color-dark-secondary: #DBE3F3;
+  --color-dark-on-secondary: #141C27;
+  --color-dark-secondary-container: #294A64;
+  --color-dark-on-secondary-container: #CCE5FF;
+  --color-dark-tertiary: #AACAE9;
+  --color-dark-on-tertiary: #0F334C;
+  --color-dark-tertiary-container: #855300;
+  --color-dark-on-tertiary-container: #F1A02B;
+  --color-dark-error: #67E8F9;
+  --color-dark-on-error: #00354A;
+  --color-dark-error-container: #93000A;
+  --color-dark-on-error-container: #FFDAD6;
+  --color-dark-background: #141C27;
+  --color-dark-on-background: #CCE5FF;
+  --color-dark-surface: #141C27;
+  --color-dark-surface-dim: #070F19;
+  --color-dark-surface-bright: #0F334C;
+  --color-dark-surface-container-lowest: #070F19;
+  --color-dark-surface-container-low: #0F334C;
+  --color-dark-surface-container: #162233;
+  --color-dark-surface-container-high: #294A64;
+  --color-dark-surface-container-highest: #42617C;
+  --color-dark-on-surface: #CCE5FF;
+  --color-dark-surface-variant: #294A64;
+  --color-dark-on-surface-variant: #DBE3F3;
   --color-dark-outline: #94A3B8;
-  --color-dark-outline-variant: #334155;
-  --color-dark-inverse-surface: #F1F5F9;
-  --color-dark-inverse-on-surface: #0F172A;
-  --color-dark-inverse-primary: #B50C08;
+  --color-dark-outline-variant: #294A64;
+  --color-dark-inverse-surface: #CCE5FF;
+  --color-dark-inverse-on-surface: #141C27;
+  --color-dark-inverse-primary: #00668A;
 
   --font-display: 'Vazirmatn', 'Red Hat Text', sans-serif;
   --font-headline: 'Vazirmatn', 'Red Hat Text', sans-serif;
@@ -94,7 +94,7 @@
 }
 
 :root {
-  --accent-primary: #B50C08;
+  --accent-primary: #67E8F9;
 }
 
 html[dir="rtl"] body {
@@ -182,7 +182,7 @@ html.dark .glass-bento-callout {
 
 /* Prominent Red Selector Buttons */
 .prominent-red-btn {
-  background: linear-gradient(135deg, #D92D20 0%, #B50C08 100%) !important;
+  background: linear-gradient(135deg, #38BDF8 0%, #00668A 100%) !important;
   box-shadow: 0 4px 16px -2px rgba(181, 12, 8, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
   border: 1px solid rgba(255, 255, 255, 0.4) !important;
   transition: all 200ms ease;
@@ -306,4 +306,100 @@ html.aura .warehouse-bg-scrim {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+
+/* Billion.co spatial glass design system */
+:root {
+  color-scheme: light;
+  --billion-radius-xl: 24px;
+  --billion-radius-lg: 16px;
+  --billion-radius-md: 12px;
+  --billion-glass-light: rgba(255,255,255,.78);
+  --billion-glass-dark: rgba(18,28,42,.72);
+}
+html.dark { color-scheme: dark; }
+html, body, #root { min-height: 100%; }
+html { background: #0B131E; }
+body {
+  margin: 0;
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(56,189,248,.12), transparent 34rem),
+    radial-gradient(ellipse at 92% 18%, rgba(52,211,153,.08), transparent 30rem),
+    linear-gradient(145deg, #0B131E 0%, #132030 58%, #0B131E 100%);
+  background-attachment: fixed;
+}
+html:not(.dark) body {
+  background:
+    radial-gradient(ellipse at 10% 0%, rgba(56,189,248,.10), transparent 34rem),
+    radial-gradient(ellipse at 90% 15%, rgba(52,211,153,.07), transparent 30rem),
+    #F8F9FF;
+  background-attachment: fixed;
+}
+.glass-bento {
+  border-radius: var(--billion-radius-xl);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border-color: rgba(255,255,255,.14);
+  box-shadow: 0 16px 42px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.10);
+}
+.glass-bento-inner {
+  border-radius: var(--billion-radius-lg);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border-color: rgba(148,163,184,.22);
+  box-shadow: 0 8px 24px rgba(0,0,0,.10), inset 0 1px 0 rgba(255,255,255,.10);
+}
+.glass-bento-callout {
+  border-radius: var(--billion-radius-lg);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border-color: rgba(148,163,184,.26);
+  box-shadow: 0 14px 34px rgba(0,0,0,.20), inset 0 1px 0 rgba(255,255,255,.12);
+}
+html.dark .glass-bento,
+html.dark .glass-bento-inner,
+html.dark .glass-bento-callout {
+  background-color: var(--billion-glass-dark);
+  border-color: rgba(148,163,184,.20);
+}
+html:not(.dark) .glass-bento,
+html:not(.dark) .glass-bento-inner,
+html:not(.dark) .glass-bento-callout {
+  background-color: var(--billion-glass-light);
+  border-color: rgba(255,255,255,.82);
+  box-shadow: 0 12px 30px rgba(27,52,80,.08), inset 0 1px 0 rgba(255,255,255,.95);
+}
+.prominent-red-btn {
+  background: linear-gradient(135deg, #38BDF8 0%, #00668A 100%) !important;
+  color: #002B3D !important;
+  border: 1px solid rgba(103,232,249,.42) !important;
+  box-shadow: 0 6px 20px rgba(56,189,248,.20), inset 0 1px 0 rgba(255,255,255,.28) !important;
+  transition: transform 170ms cubic-bezier(.2,0,0,1), box-shadow 170ms ease !important;
+}
+.prominent-red-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 26px rgba(56,189,248,.28), inset 0 1px 0 rgba(255,255,255,.32) !important;
+}
+html.dark .prominent-red-btn {
+  background: linear-gradient(135deg, #67E8F9 0%, #38BDF8 100%) !important;
+  color: #00354A !important;
+}
+button, input, select, textarea { font-family: inherit; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid #67E8F9;
+  outline-offset: 3px;
+}
+input, select, textarea {
+  border-radius: 12px;
+}
+main { isolation: isolate; }
+main > section, main article { scroll-margin-top: 1rem; }
+@media (max-width: 767px) {
+  main { padding-inline: 12px !important; }
+  .glass-bento { border-radius: 20px; }
+  .glass-bento-inner, .glass-bento-callout { border-radius: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass-bento, .glass-bento-inner, .glass-bento-callout, .prominent-red-btn { transition: none !important; }
 }
