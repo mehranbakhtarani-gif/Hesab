@@ -11,6 +11,7 @@ test('version 4 backup includes enterprise collections and excludes device PIN c
     [STORAGE_KEYS.employees, JSON.stringify([{ id: 'emp-1', fullName: 'کارمند آزمون' }])],
     [STORAGE_KEYS.importDossiers, JSON.stringify([{ id: 'imp-1', cotageNumber: 'COT-1' }])],
     [STORAGE_KEYS.bankLoans, JSON.stringify([{ id: 'loan-1' }])],
+    [STORAGE_KEYS.purchaseOrders, JSON.stringify([{ id: 'po-1', orderNumber: 'PO-001' }])],
     [STORAGE_KEYS.dyeLots, JSON.stringify([{ id: 'dye-1' }])],
     [STORAGE_KEYS.offlineQueue, JSON.stringify([{ id: 'queue-1', status: 'pending' }])],
     ['hesab_locked_fiscal_years', JSON.stringify(['1404'])],
@@ -28,13 +29,14 @@ test('version 4 backup includes enterprise collections and excludes device PIN c
   });
   try {
     const snapshot = createFullBackupSnapshot();
-    assert.equal(snapshot.version, 4);
+    assert.equal(snapshot.version, 5);
     assert.equal(snapshot.userPrefs.sessionPin, '');
     assert.equal(snapshot.operators[0]?.id, 'op-1');
     assert.equal(snapshot.accounts[0]?.code, '101');
     assert.equal(snapshot.employees[0]?.id, 'emp-1');
     assert.equal(snapshot.importDossiers[0]?.id, 'imp-1');
     assert.equal(snapshot.bankLoans[0]?.id, 'loan-1');
+    assert.equal(snapshot.purchaseOrders[0]?.id, 'po-1');
     assert.equal(snapshot.dyeLots[0]?.id, 'dye-1');
     assert.equal(snapshot.offlineQueue[0]?.id, 'queue-1');
     assert.deepEqual(snapshot.lockedFiscalYears, ['1404']);
