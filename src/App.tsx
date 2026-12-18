@@ -48,6 +48,7 @@ import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import { getSavedSharedDevice, getSavedSharedSession, isDeviceActivatedLocally } from './data/sharedSync';
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
+import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
 import { approvePurchaseOrder, buildPurchaseOrder, cancelPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './data/purchaseOrders';
 import { buildPurchaseOrderFifoReceiptPlan } from './data/purchaseOrderReceiving';
 import { linkPurchaseInvoiceToOrder, validatePurchaseInvoiceValueMatch } from './data/purchaseInvoiceReconciliation';
@@ -660,15 +661,10 @@ function HesabApp() {
     };
   }, [showToast]);
 
-  const normalizeFiscalYear = (value: string) =>
-    (value ?? '').replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 1776))
-      .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 1632))
-      .replace(/-/g, '/').slice(0, 4);
-
-  const isFiscalYearLocked = useCallback((date: string) => {
-    const year = normalizeFiscalYear(date);
-    return lockedFiscalYears.some((lockedYear) => normalizeFiscalYear(lockedYear) === year);
-  }, [lockedFiscalYears]);
+  const isFiscalYearLocked = useCallback(
+    (date: string) => isFiscalYearLockedInYears(lockedFiscalYears, date),
+    [lockedFiscalYears],
+  );
 
   const hasClosedPeriodMutation = useCallback((key: string, value: unknown) => {
     if ((key !== STORAGE_KEYS.journals && key !== STORAGE_KEYS.invoices) || !Array.isArray(value)) return false;
