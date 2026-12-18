@@ -2198,11 +2198,16 @@ export default function App() {
         open={offlineQueueOpen}
         items={offlineQueue}
         onRetryAll={() => {
+          if (!isOnline) {
+            showToast('دستگاه آفلاین است؛ موارد در صف باقی می‌مانند و هیچ موردی همگام‌شده علامت نمی‌خورد.');
+            return;
+          }
           setOfflineQueue((prev) =>
-            prev.map((q) => (q.status === 'pending' ? { ...q, status: 'synced' } : q))
+            prev.map((q) =>
+              q.status === 'pending' ? { ...q, lastCheckedAt: new Date().toISOString() } : q
+            )
           );
-          playAudioCue('success', audioEnabled);
-          showToast('تمامی اقلام در صف آفلاین همگام‌سازی شدند.');
+          showToast('اتصال اینترنت بررسی شد؛ سرویس انتقال بین دستگاه‌ها هنوز پیکربندی نشده است. موارد در صف باقی ماندند.');
         }}
         onClearSynced={() => {
           setOfflineQueue((prev) => prev.filter((q) => q.status !== 'synced'));
@@ -2219,7 +2224,7 @@ export default function App() {
           setConflictItemTarget(null);
           appendAudit('رفع تداخل همگام‌سازی آفلاین', 'P2P / آفلاین', `آیتم ${id} (${resolution})`);
           playAudioCue('success', audioEnabled);
-          showToast('تداخل نسخه برطرف و وضعیت به همگام‌شده تغییر یافت.');
+          showToast('تصمیم رفع تداخل ثبت شد؛ تا دریافت تأیید از سرویس همگام‌سازی، مورد در صف باقی می‌ماند.');
         }}
         onClose={() => setConflictItemTarget(null)}
       />
