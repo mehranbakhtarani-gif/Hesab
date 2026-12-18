@@ -3,6 +3,7 @@ import {
   BankTransaction,
   ChequeItem,
   CompanySettings,
+  CostCenterRecord,
   CurrencyRate,
   FixedAsset,
   InventoryItem,
@@ -25,6 +26,7 @@ import {
   INITIAL_AUDIT_LOGS,
   INITIAL_BANK_TXS,
   INITIAL_CHEQUES,
+  INITIAL_COST_CENTERS,
   INITIAL_INVENTORY,
   INITIAL_INVOICES,
   INITIAL_JOURNAL_ENTRIES,
@@ -48,6 +50,7 @@ export const STORAGE_KEYS = {
   currencies: 'billion_hesab_currencies_v2',
   filterPresets: 'billion_hesab_filter_presets_v2',
   parties: 'billion_hesab_parties_v2',
+  costCenters: 'billion_hesab_cost_centers_v1',
   operators: 'billion_hesab_operators_v2',
   snapshots: 'billion_hesab_snapshots_v2',
   aiModels: 'billion_hesab_ai_models_v2',
@@ -114,6 +117,7 @@ export interface FullBackupSnapshot {
   auditLogs: AuditLogEntry[];
   notifications: NotificationItem[];
   filterPresets: SavedInvoiceFilterPreset[];
+  costCenters: CostCenterRecord[];
 }
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {
@@ -135,6 +139,7 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     auditLogs: loadStored(STORAGE_KEYS.auditLogs, INITIAL_AUDIT_LOGS),
     notifications: loadStored(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS),
     filterPresets: loadStored(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS),
+    costCenters: loadStored(STORAGE_KEYS.costCenters, INITIAL_COST_CENTERS),
   };
 }
 
