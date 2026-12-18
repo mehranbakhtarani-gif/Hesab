@@ -33,7 +33,7 @@ export function buildPurchaseOrderFifoReceiptPlan(input: {
 }): PurchaseOrderFifoReceiptResult {
   const { order, inventory, receiptId, inventoryItemId, quantity, unitCost, receivedDate, referenceDoc } = input;
   if (!receiptId.trim() || !referenceDoc.trim() ||
-      !/^\d{4}[/-]\d{2}[/-]\d{2}$/.test(receivedDate)) {
+      !isValidPurchaseOrderDate(receivedDate)) {
     return { ok: false, message: 'شناسه رسید، شماره مرجع یا تاریخ دریافت معتبر نیست.' };
   }
   if (!Number.isSafeInteger(quantity) || quantity <= 0 ||
