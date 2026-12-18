@@ -1149,7 +1149,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
             <div className="space-y-2">
               <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-start justify-between gap-2">
                 <span>۱. توازن بدهکار و بستانکار اسناد:</span>
-                <span className="font-bold text-success">تایید (متوازن)</span>
+                <span className={`font-bold ${unbalancedJournalDocuments.length === 0 ? 'text-success' : 'text-error'}`}>{unbalancedJournalDocuments.length === 0 ? 'بدون سند نامتوازن' : `${toPersianDigits(unbalancedJournalDocuments.length)} سند نیازمند اصلاح`}</span>
               </div>
               <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-start justify-between gap-2">
                 <span>۲. اسناد پیش‌نویس باقی‌مانده:</span>
@@ -1161,19 +1161,16 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               </div>
               <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-start justify-between gap-2">
                 <span>۴. تطبیق انبار FIFO و فایل‌های مالیاتی:</span>
-                <span className="font-bold text-success">آماده ارسال</span>
+                <span className="font-bold text-warning">نیازمند تطبیق مستقل</span>
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => {
-                  setCloseModalOpen(false);
-                  onNotify('دوره مالی آذر ۱۴۰۴ تایید و قفل موقت گردید.');
-                }}
+                onClick={() => setCloseModalOpen(false)}
                 className="px-4 py-1.5 rounded-xl bg-light-primary text-white font-semibold cursor-pointer"
               >
-                تایید وضعیت دوره
+                بستن چک‌لیست
               </button>
             </div>
           </div>
