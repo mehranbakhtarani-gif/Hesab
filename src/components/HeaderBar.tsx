@@ -841,15 +841,20 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           )}
         </div>
       ) : (
-        <button
-          type="button"
-          onClick={onLockSession}
-          aria-label="قفل فوری جلسه"
-          title="قفل فوری جلسه"
-          className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-warning hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
-        >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">lock</span>
-        </button>
+        <div className="inline-flex items-center gap-2">
+          <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+            {USER_ROLE_LABELS[role]}
+          </span>
+          <button
+            type="button"
+            onClick={onLockSession}
+            aria-label="قفل فوری جلسه"
+            title="قفل فوری جلسه"
+            className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-warning hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">lock</span>
+          </button>
+        </div>
       )}
 
         {permissions.canManageSettings && (
