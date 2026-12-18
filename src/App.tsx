@@ -77,7 +77,6 @@ import {
   INITIAL_NOTIFICATIONS,
   RBAC_ROLE_PRESETS,
   toPersianDigits,
-  USER_ROLE_LABELS,
 } from './data/accountingData';
 import {
   DEFAULT_AI_MODELS,
@@ -185,9 +184,7 @@ export default function App() {
     const legacyDark = loadStored<boolean | null>(STORAGE_KEYS.theme, null);
     return legacyDark === false ? 'light' : 'dark';
   });
-  const [role, setRole] = useState<UserRole>(() =>
-    loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant')
-  );
+  const [role] = useState<UserRole>('cfo');
   const [lockedFiscalYears, setLockedFiscalYears] = useState<string[]>(() =>
     loadStored<string[]>('hesab_locked_fiscal_years', [])
   );
@@ -280,9 +277,10 @@ export default function App() {
   const [invoiceSettings, setInvoiceSettings] = useState<InvoicePrintSettings>(() =>
     loadStored(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS)
   );
-  const [userPrefs, setUserPrefs] = useState<UserPreferences>(() =>
-    loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES)
-  );
+  const [userPrefs, setUserPrefs] = useState<UserPreferences>(() => ({
+    ...loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES),
+    permissions: { ...RBAC_ROLE_PRESETS.cfo },
+  }));
 
   // Modals & Drawers State
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
@@ -961,41 +959,12 @@ export default function App() {
     playAudioCue('click', audioEnabled);
   };
 
-  const handleChangeRole = (nextRole: UserRole) => {
-    if (!hasRbacPermission(userPrefs.permissions, 'canManageSettings')) {
-      requirePermission('canManageSettings', 'تغییر نقش کاربر');
-      return;
-    }
-    setRole(nextRole);
-    setActiveTab('overview');
-    setUserPrefs((prev) => ({
-      ...prev,
-      permissions: { ...RBAC_ROLE_PRESETS[nextRole] },
-    }));
-    playAudioCue('click', audioEnabled);
-    showToast(`نقش فعال به «${USER_ROLE_LABELS[nextRole]}» تغییر یافت.`);
+  const handleChangeRole = (_nextRole: UserRole) => {
+    showToast('هر سه دستگاه با دسترسی کامل مدیر فعالیت می‌کنند؛ تغییر نقش غیرفعال است.');
   };
 
-  const handleSwitchOperator = (op: RbacOperatorRecord) => {
-    if (!hasRbacPermission(userPrefs.permissions, 'canManageSettings')) {
-      requirePermission('canManageSettings', 'تغییر اپراتور فعال');
-      return;
-    }
-    if (!op.active) {
-      showToast('اپراتور غیرفعال اجازه ورود به نشست را ندارد.');
-      return;
-    }
-    setRole(op.role);
-    setActiveTab('overview');
-    setUserPrefs((prev) => ({
-      ...prev,
-      displayName: op.fullName,
-      email: op.email,
-      permissions: { ...op.permissions },
-    }));
-    appendAudit('تغییر اپراتور فعال', 'تنظیمات RBAC', `نشست به ${op.fullName} منتقل شد.`);
-    playAudioCue('success', audioEnabled);
-    showToast(`اپراتور فعال به «${op.fullName}» تغییر یافت.`);
+  const handleSwitchOperator = (_op: RbacOperatorRecord) => {
+    showToast('این نسخه فقط سه دستگاه ثابت با دسترسی مدیر دارد؛ تغییر اپراتور غیرفعال است.');
   };
 
   const handleImportBackup = (jsonText: string) => {
@@ -1291,6 +1260,7 @@ export default function App() {
           role={role}
           permissions={userPrefs.permissions}
           onChangeRole={handleChangeRole}
+          allowRoleSwitch={false}
           operatorName={userPrefs.displayName}
           operatorPhotoUrl={userPrefs.profilePhotoDataUrl}
           fiscalYear={company.fiscalYear}
@@ -2580,23 +2550,16 @@ export default function App() {
         }}
         role={role}
         onChangeRole={handleChangeRole}
+        allowRoleManagement={false}
         operators={operators}
-        onAddOperator={(op) => {
-          if (!requirePermission('canManageSettings', 'تعریف اپراتور جدید')) return;
-          setOperators((prev) => [op, ...prev]);
-          appendAudit('تعریف کاربر RBAC جدید', 'تنظیمات', `${op.fullName} (${op.role})`);
-          playAudioCue('success', audioEnabled);
-        }}
+        onAddOperator={(_op) => showToast('ثبت کاربر جدید غیرفعال است؛ فقط سه دستگاه ثابت مجاز هستند.')}
         onSwitchOperator={handleSwitchOperator}
-        onToggleOperatorActive={(id) => {
-          if (!requirePermission('canManageSettings', 'تغییر وضعیت اپراتور')) return;
-          setOperators((prev) => prev.map((o) => (o.id === id ? { ...o, active: !o.active } : o)));
-        }}
+        onToggleOperatorActive={(_id) => showToast('مدیریت اپراتورها در حالت سه‌دستگاهی غیرفعال است.')}
         userPrefs={userPrefs}
         onUpdateUserPrefs={(next) => {
           if (JSON.stringify(next.permissions) !== JSON.stringify(userPrefs.permissions) &&
               !requirePermission('canManageSettings', 'تغییر مجوزهای کاربر')) return;
-          setUserPrefs(next);
+          setUserPrefs({ ...next, permissions: { ...RBAC_ROLE_PRESETS.cfo } });
         }}
         company={company}
         onUpdateCompany={(next) => {

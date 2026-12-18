@@ -35,7 +35,7 @@ export const INITIAL_COST_CENTERS: CostCenterRecord[] = [];
 
 export const USER_ROLE_LABELS: Record<UserRole, string> = {
   chief_accountant: 'حسابدار ارشد',
-  cfo: 'مدیر مالی (CFO)',
+  cfo: 'مدیر',
   warehouse: 'انباردار مرکزی',
   auditor: 'حسابرس قانونی',
 };

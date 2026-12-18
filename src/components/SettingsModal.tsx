@@ -49,6 +49,7 @@ interface SettingsModalProps {
   onAddOperator: (op: RbacOperatorRecord) => void;
   onSwitchOperator: (op: RbacOperatorRecord) => void;
   onToggleOperatorActive: (id: string) => void;
+  allowRoleManagement?: boolean;
   userPrefs: UserPreferences;
   onUpdateUserPrefs: (next: UserPreferences) => void;
   company: CompanySettings;
@@ -112,6 +113,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onAddOperator,
   onSwitchOperator,
   onToggleOperatorActive,
+  allowRoleManagement = true,
   userPrefs,
   onUpdateUserPrefs,
   company,
@@ -776,6 +778,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
             </div>
 
+            {allowRoleManagement && (
+            <>
             {/* Multi-Operator RBAC Management */}
             <div className="rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant p-4 space-y-3.5 bg-light-surface-container-lowest/50 dark:bg-dark-surface-container-low/50">
               <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2 border-b border-light-outline-variant dark:border-dark-outline-variant">
@@ -990,6 +994,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
             </div>
+            </>
+            )}
           </div>
         )}
 
