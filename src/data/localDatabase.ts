@@ -147,6 +147,28 @@ export async function persistLocalRecord(
   });
 }
 
+
+function stableLocalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableLocalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stableLocalJson(item)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'undefined';
+}
+
+/** Recover a localStorage write if the browser closed before its IndexedDB mirror committed. */
+export async function reconcileLegacyLocalRecord(recordKey: SharedRecordKey, data: unknown): Promise<boolean> {
+  const existing = await getDatabase().records.get(recordKey);
+  if (!existing || existing.deleted || stableLocalJson(existing.data) === stableLocalJson(data)) return false;
+  await persistLocalRecord(recordKey, data, {
+    expectedVersion: existing.remoteVersion ?? 0,
+    enqueueForSync: true,
+  });
+  return true;
+}
+
 /** Read the durable local copy; localStorage remains the UI read path for now. */
 export async function readLocalRecord<T = unknown>(recordKey: SharedRecordKey): Promise<T | undefined> {
   const row = await getDatabase().records.get(recordKey);
