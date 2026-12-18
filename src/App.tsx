@@ -39,7 +39,8 @@ import {
   TimeMachineModal,
 } from './components/UtilityModals';
 import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/parityEngines';
-import { buildInvoiceFifoPostingPlan, planFifoWarehouseTransfer } from './data/fifoInventory';
+import { buildInvoiceFifoPostingPlan, consumeFifoStock, planFifoWarehouseTransfer, receiveFifoStock } from './data/fifoInventory';
+import { buildInventoryAvailability } from './data/inventoryAvailability';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import {
   DEFAULT_COMPANY_SETTINGS,
@@ -1344,43 +1345,51 @@ export default function App() {
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
             onAddMovement={({ itemId, type, qty, cartons, bobbins, targetWarehouse, unitCost, referenceDoc }) => {
-              const target = inventory.find((i) => i.id === itemId);
-              if (!target) return;
-              const nextQty =
-                type === 'ورود'
-                  ? target.qtyOnHand + qty
-                  : type === 'خروج'
-                  ? Math.max(0, target.qtyOnHand - qty)
-                  : target.qtyOnHand;
-              setInventory((prev) =>
-                prev.map((i) =>
-                  i.id === itemId
-                    ? {
-                        ...i,
-                        qtyOnHand: nextQty,
-                        warehouse: type === 'انتقال' && targetWarehouse ? targetWarehouse : i.warehouse,
-                        cartonCount:
-                          cartons !== undefined
-                            ? type === 'ورود'
-                              ? i.cartonCount + cartons
-                              : type === 'خروج'
-                              ? Math.max(0, i.cartonCount - cartons)
-                              : i.cartonCount
-                            : i.cartonCount,
-                        bobbinCount:
-                          bobbins !== undefined
-                            ? type === 'ورود'
-                              ? (i.bobbinCount ?? 0) + bobbins
-                              : type === 'خروج'
-                              ? Math.max(0, (i.bobbinCount ?? 0) - bobbins)
-                              : i.bobbinCount
-                            : i.bobbinCount,
-                        fifoUnitCost: type === 'ورود' ? unitCost : i.fifoUnitCost,
-                        totalValue: nextQty * (type === 'ورود' ? unitCost : i.fifoUnitCost),
-                      }
-                    : i
-                )
-              );
+              if (!userPrefs.permissions.canEditInventory) {
+                showToast('مجوز ثبت گردش انبار برای این کاربر فعال نیست.');
+                return;
+              }
+              if (type === 'انتقال') {
+                showToast('برای انتقال بین انبارها از عملیات انتقال FIFO استفاده کنید.');
+                return;
+              }
+              const target = inventory.find((item) => item.id === itemId);
+              if (!target || !Number.isFinite(qty) || qty <= 0) {
+                showToast('کالا یا مقدار گردش انبار معتبر نیست.');
+                return;
+              }
+              if (type === 'خروج') {
+                const available = buildInventoryAvailability(inventory, invoices)[itemId]?.available ?? target.qtyOnHand;
+                if (qty > available) {
+                  showToast(`موجودی قابل فروش پس از کسر رزروها کافی نیست؛ قابل فروش: ${toPersianDigits(available)} ${target.unit}.`);
+                  return;
+                }
+              }
+              const stockPlan = type === 'ورود'
+                ? receiveFifoStock(target, {
+                    layerId: `manual-${Date.now()}-${referenceDoc}`,
+                    lotNumber: target.lotNumber || target.sku,
+                    receivedDate: getTodayShamsi(),
+                    referenceDoc,
+                    quantity: qty,
+                    unitCost,
+                  })
+                : consumeFifoStock(target, qty);
+              if (!stockPlan.ok) {
+                showToast(stockPlan.message);
+                return;
+              }
+              const actualUnitCost = type === 'ورود' ? unitCost : stockPlan.totalCost / qty;
+              const nextItem = {
+                ...stockPlan.item,
+                cartonCount: cartons !== undefined
+                  ? type === 'ورود' ? target.cartonCount + cartons : Math.max(0, target.cartonCount - cartons)
+                  : target.cartonCount,
+                bobbinCount: bobbins !== undefined
+                  ? type === 'ورود' ? (target.bobbinCount ?? 0) + bobbins : Math.max(0, (target.bobbinCount ?? 0) - bobbins)
+                  : target.bobbinCount,
+              };
+              setInventory((prev) => prev.map((item) => item.id === itemId ? nextItem : item));
               setMovements((prev) => [
                 {
                   id: `m-${Date.now()}`,
@@ -1389,15 +1398,15 @@ export default function App() {
                   sku: target.sku,
                   itemName: target.name,
                   qty,
-                  unitCost,
+                  unitCost: actualUnitCost,
                   referenceDoc,
-                  warehouse: type === 'انتقال' && targetWarehouse ? `${target.warehouse} ← ${targetWarehouse}` : target.warehouse,
+                  warehouse: target.warehouse,
                 },
                 ...prev,
               ]);
-              appendAudit(`ثبت ${type} انبار`, 'انبار FIFO', `${toPersianDigits(qty)} ${target.unit} از ${target.name}`);
+              appendAudit(`ثبت ${type} انبار با حفظ FIFO`, 'انبار FIFO', `${toPersianDigits(qty)} ${target.unit} از ${target.name} | بهای واحد: ${formatMoney(actualUnitCost, userPrefs.currencyUnit)}`);
               playAudioCue('success', audioEnabled);
-              showToast(`سند ${type} انبار در کاردکس FIFO ثبت شد.`);
+              showToast(`سند ${type} انبار با حفظ لایه‌های FIFO ثبت شد.`);
             }}
             onTransferFifo={({ itemId, targetWarehouse, qty, cartons, bobbins, referenceDoc }) => {
               if (!userPrefs.permissions.canEditInventory) {
