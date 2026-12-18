@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AiAssistantModal } from './components/AiAssistantModal';
 import { LoginScreen } from './components/LoginScreen';
+import { SyncConflictPanel } from './components/SyncConflictPanel';
 import { AssetsWorkspace } from './components/AssetsWorkspace';
 import { BackgroundScene } from './components/BackgroundScene';
 import { DesktopSidebar } from './components/DesktopSidebar';
@@ -42,7 +43,8 @@ import {
 import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/parityEngines';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import { getSavedSharedDevice, getSavedSharedSession, isDeviceActivatedLocally } from './data/sharedSync';
-import { runSharedSyncCycle } from './data/sharedSyncEngine';
+import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
+import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
 import {
   applyInvoiceInventoryAndFifo,
   applyManualInventoryMovementAndFifo,
@@ -509,6 +511,7 @@ function HesabApp() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [lastUndo, setLastUndo] = useState<UndoPayload | null>(null);
   const [idbReady, setIdbReady] = useState(false);
+  const [sharedSyncConflicts, setSharedSyncConflicts] = useState<LocalSyncConflict[]>([]);
   const undoTimerRef = useRef<number | null>(null);
   const localTabIdRef = useRef(`tab-${Math.random().toString(36).slice(2, 10)}`);
   const relaySyncingRef = useRef(false);
@@ -655,11 +658,20 @@ function HesabApp() {
   // Shared sync starts only after the legacy IndexedDB vault has recovered.
   // Local-first operation remains available when no valid shared session exists.
   useEffect(() => {
-    if (!idbReady || !isOnline || !getSavedSharedSession()) return;
+    if (!idbReady) return;
     let active = true;
+    const refreshConflicts = async () => {
+      try {
+        const conflicts = await listLocalSyncConflicts();
+        if (active) setSharedSyncConflicts(conflicts.filter((item) => item.status === 'open'));
+      } catch { /* local conflict view is best-effort */ }
+    };
+    void refreshConflicts();
+    if (!isOnline || !getSavedSharedSession()) return () => { active = false; };
     const sync = async () => {
       try {
         const result = await runSharedSyncCycle();
+        await refreshConflicts();
         if (active && result.appliedRemote > 0) {
           // Remote records are committed to localStorage before this reload;
           // App state is initialized from those canonical local values.
@@ -3468,6 +3480,16 @@ function HesabApp() {
         operators={operators}
         onSwitchOperator={handleSwitchOperator}
         onUnlock={() => setSessionLocked(false)}
+      />
+
+      <SyncConflictPanel
+        conflicts={sharedSyncConflicts}
+        onResolve={async (conflictId, choice) => {
+          await resolveSharedSyncConflict(conflictId, choice);
+          const conflicts = await listLocalSyncConflicts();
+          setSharedSyncConflicts(conflicts.filter((item) => item.status === 'open'));
+          if (choice === 'remote') window.location.reload();
+        }}
       />
 
       {toastMsg && (
