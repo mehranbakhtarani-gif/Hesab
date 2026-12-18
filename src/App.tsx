@@ -54,6 +54,7 @@ import { parseBackupRootSafely } from './data/backupValidation';
 import { buildInvoiceFifoPostingPlan, consumeFifoStock, planFifoWarehouseTransfer, receiveFifoStock } from './data/fifoInventory';
 import { buildInventoryAvailability, validateSaleInvoiceAvailability } from './data/inventoryAvailability';
 import type { PurchaseOrderRecord } from './data/purchaseOrders';
+import { getPurchaseInvoiceReceiptValue, validatePurchaseInvoiceMatch } from './data/purchaseInvoiceReconciliation';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import {
   DEFAULT_COMPANY_SETTINGS,
@@ -1487,9 +1488,10 @@ export default function App() {
                 showToast('تسویه فاکتور باید از مسیر «تسویه ترکیبی (F9)» و با ثبت روش واقعی پرداخت انجام شود.');
                 return;
               }
-              const shouldPostStock = status === 'تایید شده' && !targetInvoice.stockPosted &&
+              const shouldPostAccounting = status === 'تایید شده' && !targetInvoice.stockPosted &&
                 ['sale', 'purchase', 'sale_return', 'purchase_return', 'waste'].includes(targetInvoice.invoiceType);
-              if (shouldPostStock && journals.some((entry) => entry.id === `j-inv-${targetInvoice.id}`)) {
+              const shouldPostStock = shouldPostAccounting && !targetInvoice.purchaseOrderId;
+              if (shouldPostAccounting && journals.some((entry) => entry.id === `j-inv-${targetInvoice.id}`)) {
                 showToast('برای این فاکتور سندی با همین شناسه وجود دارد؛ ابتدا مغایرت سند و کاردکس را بررسی کنید.');
                 return;
               }
@@ -1500,16 +1502,50 @@ export default function App() {
                   return;
                 }
               }
+              let purchaseOrderReceiptValue = 0;
+              if (shouldPostAccounting && targetInvoice.purchaseOrderId) {
+                const linkedOrder = purchaseOrders.find((order) => order.id === targetInvoice.purchaseOrderId);
+                const supplierParty = linkedOrder?.supplierPartyId
+                  ? parties.find((party) => party.id === linkedOrder.supplierPartyId)
+                  : undefined;
+                if (!linkedOrder) {
+                  showToast('سفارش متصل به فاکتور پیدا نشد؛ تأیید فاکتور متوقف شد.');
+                  return;
+                }
+                const match = validatePurchaseInvoiceMatch({
+                  order: linkedOrder,
+                  invoice: targetInvoice,
+                  existingInvoices: invoices,
+                  supplierParty,
+                });
+                if (!match.ok) {
+                  showToast(match.message);
+                  return;
+                }
+                try {
+                  purchaseOrderReceiptValue = getPurchaseInvoiceReceiptValue(linkedOrder, targetInvoice);
+                } catch (error) {
+                  showToast(error instanceof Error ? error.message : 'محاسبه ارزش دریافت سفارش ناموفق بود.');
+                  return;
+                }
+                const invoiceNetAmount = targetInvoice.amount - targetInvoice.vatAmount;
+                if (!Number.isSafeInteger(invoiceNetAmount) || Math.abs(invoiceNetAmount - purchaseOrderReceiptValue) > 1) {
+                  showToast('بهای خالص فاکتور با ارزش FIFO دریافت‌شده برابر نیست؛ اختلاف بها باید پیش از تأیید تعیین تکلیف شود.');
+                  return;
+                }
+              }
               const stockPlan = shouldPostStock ? postInvoiceStock(targetInvoice) : null;
               if (stockPlan && !stockPlan.ok) {
                 showToast(stockPlan.message ?? 'برنامه ثبت FIFO معتبر نیست؛ هیچ تغییری اعمال نشد.');
                 return;
               }
               let invoiceJournal: JournalEntry | null = null;
-              if (shouldPostStock && !journals.some((entry) => entry.id === `j-inv-${targetInvoice.id}`)) {
+              if (shouldPostAccounting && !journals.some((entry) => entry.id === `j-inv-${targetInvoice.id}`)) {
                 const netAmount = Math.max(0, targetInvoice.amount - targetInvoice.vatAmount);
                 const inventoryCost = stockPlan?.ok ? stockPlan.inventoryCost : 0;
-                const inventoryReceiptValue = stockPlan?.ok ? stockPlan.inventoryValueAdded : 0;
+                const inventoryReceiptValue = targetInvoice.purchaseOrderId
+                  ? purchaseOrderReceiptValue
+                  : stockPlan?.ok ? stockPlan.inventoryValueAdded : 0;
                 const partyName = targetInvoice.partyName;
                 const line = (accountCode: string, accountName: string, description: string, debit: number, credit: number) => ({
                   accountCode, accountName, description, partyName, debit, credit,
@@ -1572,23 +1608,28 @@ export default function App() {
                 };
               }
               if (shouldPostStock && stockPlan?.ok) {
-                // Commit inventory and movements only after the generated voucher passed balance validation.
+                // Commit stock only for invoices whose goods have not already entered through a PO receipt.
                 setInventory(stockPlan.inventory);
                 setMovements((prev) => [...stockPlan.movements, ...prev]);
-                if (invoiceJournal) {
-                  setJournals((prev) => [invoiceJournal!, ...prev]);
-                  appendAudit('صدور سند خودکار فاکتور', 'اسناد حسابداری', `${invoiceJournal.docNumber} | ${targetInvoice.invoiceNumber} | بدهکار و بستانکار: ${invoiceJournal.debit}`);
-                }
+              }
+              if (invoiceJournal) {
+                setJournals((prev) => [invoiceJournal!, ...prev]);
+                appendAudit('صدور سند خودکار فاکتور', 'اسناد حسابداری', `${invoiceJournal.docNumber} | ${targetInvoice.invoiceNumber} | بدهکار و بستانکار: ${invoiceJournal.debit}`);
               }
               const undoSnap: UndoPayload = { label: `تغییر وضعیت فاکتور به ${status}`, journals, invoices, cheques, ...(shouldPostStock ? { inventory, movements } : {}) };
               setInvoices((prev) =>
                 prev.map((inv) =>
                   inv.id === id
-                    ? { ...inv, status, stockPosted: shouldPostStock ? true : inv.stockPosted, ...(shouldPostStock && stockPlan?.ok ? { fifoConsumptions: stockPlan.consumptions } : {}) }
+                    ? {
+                        ...inv,
+                        status,
+                        stockPosted: shouldPostStock || (shouldPostAccounting && !!targetInvoice.purchaseOrderId) ? true : inv.stockPosted,
+                        ...(shouldPostStock && stockPlan?.ok ? { fifoConsumptions: stockPlan.consumptions } : {}),
+                      }
                     : inv
                 )
               );
-              appendAudit('تغییر وضعیت فاکتور', 'فاکتورها', `وضعیت فاکتور ${id} به ${status}${shouldPostStock ? ' | گردش انبار ثبت شد' : ''}.`);
+              appendAudit('تغییر وضعیت فاکتور', 'فاکتورها', `وضعیت فاکتور ${id} به ${status}${shouldPostStock ? ' | گردش انبار ثبت شد' : targetInvoice.purchaseOrderId && shouldPostAccounting ? ' | موجودی قبلاً با رسید سفارش ثبت شده بود' : ''}.`);
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
             }}
