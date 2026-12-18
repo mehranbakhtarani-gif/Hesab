@@ -881,7 +881,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <label className="flex flex-col gap-1">
                 <span>موجودی فعلی</span>
-                <input type="number" min={0} value={editingProduct.qtyOnHand ?? 0} onChange={(e) => setEditingProduct((p) => ({ ...p, qtyOnHand: Number(e.target.value) }))} className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+                <input type="number" min={0} value={editingProduct.qtyOnHand ?? 0} disabled={Boolean(editingProduct.id)} onChange={(e) => setEditingProduct((p) => ({ ...p, qtyOnHand: Number(e.target.value) }))} className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono disabled:opacity-60" />
               </label>
               <label className="flex flex-col gap-1">
                 <span>نقطه سفارش (Min)</span>
@@ -893,9 +893,14 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               </label>
               <label className="flex flex-col gap-1">
                 <span>بهای FIFO (ریال)</span>
-                <input type="number" min={0} value={editingProduct.fifoUnitCost ?? 0} onChange={(e) => setEditingProduct((p) => ({ ...p, fifoUnitCost: Number(e.target.value) }))} className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+                <input type="number" min={0} value={editingProduct.fifoUnitCost ?? 0} disabled={Boolean(editingProduct.id)} onChange={(e) => setEditingProduct((p) => ({ ...p, fifoUnitCost: Number(e.target.value) }))} className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono disabled:opacity-60" />
               </label>
             </div>
+            {editingProduct.id && (
+              <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                برای حفظ لایه‌های بهای FIFO، موجودی و بهای واحد کالای ثبت‌شده از این فرم قابل تغییر نیست؛ از «گردش انبار» یا «انبارگردانی فیزیکی» استفاده کنید.
+              </p>
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <label className="flex flex-col gap-1">
                 <span>قیمت عمده</span>
