@@ -1240,9 +1240,9 @@ export default function App() {
               const targetInvoice = invoices.find((inv) => inv.id === id);
               const totalPaidNow = cashIrr + bankIrr + chequeIrr;
               const normalizedChequeDate = (chequeDetails?.dueDate ?? '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
-              const chequeDetailsValid = chequeIrr === 0 || (!!chequeDetails?.chequeNumber.trim() && !!chequeDetails?.bank.trim() && /^\\d{4}\\/\\d{2}\\/\\d{2}$/.test(normalizedChequeDate));
-              const normalizedChequeNumber = (chequeDetails?.chequeNumber ?? '').replace(/\\s/g, '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
-              const duplicateChequeNumber = chequeIrr > 0 && cheques.some((item) => item.chequeNumber.replace(/\\s/g, '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632)) === normalizedChequeNumber);
+              const chequeDetailsValid = chequeIrr === 0 || (!!chequeDetails?.chequeNumber.trim() && !!chequeDetails?.bank.trim() && /^\d{4}\/\d{2}\/\d{2}$/.test(normalizedChequeDate));
+              const normalizedChequeNumber = (chequeDetails?.chequeNumber ?? '').replace(/\s/g, '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
+              const duplicateChequeNumber = chequeIrr > 0 && cheques.some((item) => item.chequeNumber.replace(/\s/g, '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632)) === normalizedChequeNumber);
               if (!targetInvoice || targetInvoice.invoiceType !== 'sale' || ['پیش‌نویس', 'ابطال‌شده'].includes(targetInvoice.status) || ![cashIrr, bankIrr, chequeIrr, totalPaidNow].every(Number.isFinite) || cashIrr < 0 || bankIrr < 0 || chequeIrr < 0 || totalPaidNow <= 0 || totalPaidNow > targetInvoice.creditAmount || !chequeDetailsValid || duplicateChequeNumber) {
                 showToast(duplicateChequeNumber ? 'شماره چک قبلاً در خزانه ثبت شده است.' : 'فاکتور فروش تاییدشده و مبلغ تسویه یا مشخصات چک معتبر نیست.');
                 return;
@@ -1282,8 +1282,8 @@ export default function App() {
               setJournals((prev) => [paymentJournal, ...prev]);
               setInvoices((prev) => prev.map((inv) => {
                 if (inv.id !== id) return inv;
-                const newPaid = Math.min(inv.amount, inv.paidAmount + totalPaidNow);
-                const newCredit = Math.max(0, inv.amount - newPaid);
+                const newCredit = Math.max(0, inv.creditAmount - totalPaidNow);
+                const newPaid = Math.min(inv.amount, inv.amount - newCredit);
                 return { ...inv, paidAmount: newPaid, creditAmount: newCredit, status: newCredit === 0 ? 'تسویه شده' : 'تایید شده' };
               }));
               if (chequeIrr > 0) {
