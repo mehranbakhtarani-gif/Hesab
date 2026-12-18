@@ -172,7 +172,7 @@ export function saveStored<T>(key: string, value: T): void {
 
   const sharedKey = SHARED_STORAGE_KEY_MAP[key];
   if (sharedKey) {
-    // Mirror only; do not enqueue defaults or claim cross-device synchronization.
+    // Mirror locally; IndexedDB queues this save only after a remote snapshot has been reconciled.
     void persistLocalRecord(sharedKey, storedValue, { enqueueForSync: true }).catch(() => undefined);
   }
 }
