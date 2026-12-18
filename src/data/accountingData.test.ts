@@ -78,14 +78,20 @@ test('journal balance diagnostic aggregates all lines per document and excludes 
   assert.equal(getUnbalancedJournalDocuments(journals, true).length, 2);
 });
 
-test('journal balance diagnostic flags negative or non-finite amounts', () => {
-  const journals: JournalEntry[] = [{
-    id: 'invalid-a', docNumber: 'JV-4', date: '1405/01/04', description: 'مبلغ نامعتبر',
-    accountCode: '101', accountName: 'نقد', debit: -10, credit: 0, status: 'قطعی',
-  }];
+test('journal balance diagnostic flags negative, non-finite, and dual-sided line amounts', () => {
+  const journals: JournalEntry[] = [
+    {
+      id: 'invalid-a', docNumber: 'JV-4', date: '1405/01/04', description: 'مبلغ منفی',
+      accountCode: '101', accountName: 'نقد', debit: -10, credit: 0, status: 'قطعی',
+    },
+    {
+      id: 'invalid-b', docNumber: 'JV-5', date: '1405/01/05', description: 'هر دو سمت',
+      accountCode: '101', accountName: 'نقد', debit: 10, credit: 5, status: 'قطعی',
+    },
+  ];
   const result = getUnbalancedJournalDocuments(journals, false);
-  assert.equal(result.length, 1);
-  assert.equal(result[0].invalidAmountCount, 1);
+  assert.equal(result.length, 2);
+  assert.equal(result.reduce((sum, document) => sum + document.invalidAmountCount, 0), 2);
 });
 
 test('fuzzy Persian search normalizes Arabic characters, ZWNJ, and Persian digits', () => {
