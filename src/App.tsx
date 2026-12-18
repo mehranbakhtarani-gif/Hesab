@@ -2171,16 +2171,24 @@ export default function App() {
 
       <FloatingBottomActions
         onOpenAi={() => setAiAssistantOpen(true)}
+        canCreateInvoice={userPrefs.permissions.canIssueInvoice}
+        canCreateJournal={userPrefs.permissions.canCreateVoucher}
+        canCreateParty={userPrefs.permissions.canIssueInvoice}
         onOpenNewInvoice={() => {
+          if (!requirePermission('canIssueInvoice', 'صدور فاکتور جدید')) return;
           setActiveTab('invoices');
           setInvoiceComposerTypeSignal('sale');
           setInvoiceComposerSignal((v) => v + 1);
         }}
         onOpenNewJournal={() => {
+          if (!requirePermission('canCreateVoucher', 'ایجاد سند حسابداری')) return;
           setJournalPrefill(null);
           setNewJournalModalOpen(true);
         }}
-        onOpenParties={() => setActiveTab('parties')}
+        onOpenParties={() => {
+          if (!requirePermission('canIssueInvoice', 'ایجاد طرف‌حساب')) return;
+          setActiveTab('parties');
+        }}
       />
 
       {/* Modals & Drawers */}
