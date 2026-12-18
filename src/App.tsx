@@ -1142,7 +1142,7 @@ export default function App() {
                     chequeNumber: chequeDetails!.chequeNumber.trim(),
                     party: settledParty || 'مشتری',
                     bank: chequeDetails!.bank.trim(),
-                    dueDate: chequeDetails!.dueDate.trim(),
+                    dueDate: toPersianDigits(normalizedChequeDate),
                     amount: chequeIrr,
                     type: 'دریافتنی',
                     status: 'در جریان',
