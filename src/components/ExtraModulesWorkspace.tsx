@@ -144,10 +144,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
     const allCodes = new Set([...existing, ...valid.map(a => a.code)]);
     const withValidParents = valid.filter(a => !a.parentCode || allCodes.has(a.parentCode));
     withValidParents.forEach(({parentCode, ...node}) => onAddAccount({...node, parentCode}));
-    const skippedParents = valid.length - withValidParents.length;
-    onNavigateTab('accounts');
     setAccountImportOpen(false); setAccountImportRows([]); setAccountImportHeaders([]); setAccountImportMap({}); setAccountImportFile('');
-    if (skippedParents) window.setTimeout(() => undefined, 0);
   };
 
   const auditChecks = useMemo(
