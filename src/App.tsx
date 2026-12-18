@@ -1445,6 +1445,10 @@ function HesabApp() {
   };
 
   const issueInvoiceWithAccounting = (inv: InvoiceRecord, customToast?: string): boolean => {
+    if (inv.stockPosted) {
+      showToast('این فاکتور قبلاً در موجودی ثبت شده و برای جلوگیری از ثبت تکراری، دوباره پردازش نمی‌شود.');
+      return false;
+    }
     if (!userPrefs.permissions.canIssueInvoice) {
       showToast('شما مجوز صدور فاکتور جدید را ندارید.');
       return false;
