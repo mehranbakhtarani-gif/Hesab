@@ -44,12 +44,14 @@ export const getFifoLayers = (item: InventoryItem): InventoryCostLayer[] => {
 };
 
 const withLayers = (item: InventoryItem, layers: InventoryCostLayer[]): InventoryItem => {
-  const remaining = sortLayers(layers).filter((layer) => layer.qtyRemaining > 0);
+  const allLayers = sortLayers(layers);
+  const remaining = allLayers.filter((layer) => layer.qtyRemaining > 0);
   const qtyOnHand = remaining.reduce((sum, layer) => sum + layer.qtyRemaining, 0);
   const totalValue = remaining.reduce((sum, layer) => sum + layer.qtyRemaining * layer.unitCost, 0);
   return {
     ...item,
-    fifoLayers: remaining,
+    // Keep exhausted layers as provenance for later audit and return workflows.
+    fifoLayers: allLayers,
     qtyOnHand,
     totalValue,
     fifoUnitCost: remaining[0]?.unitCost ?? 0,
