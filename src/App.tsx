@@ -1122,38 +1122,45 @@ export default function App() {
               showToast(`فاکتور ${inv.invoiceNumber} با موفقیت صادر شد.`);
             }}
             onUpdateInvoiceStatus={(id, status) => {
-              const undoSnap: UndoPayload = { label: `تغییر وضعیت فاکتور به ${status}`, journals, invoices, cheques };
+              const targetInvoice = invoices.find((inv) => inv.id === id);
+              if (!targetInvoice) return;
+              if (status === 'تسویه شده') {
+                showToast('تسویه فاکتور باید از مسیر «تسویه ترکیبی (F9)» و با ثبت روش واقعی پرداخت انجام شود.');
+                return;
+              }
+              const shouldPostStock = status === 'تایید شده' && !targetInvoice.stockPosted &&
+                ['sale', 'purchase', 'sale_return', 'purchase_return', 'waste'].includes(targetInvoice.invoiceType);
+              if (shouldPostStock) {
+                const stockResult = postInvoiceStock(targetInvoice);
+                if (!stockResult.ok) {
+                  showToast(stockResult.message ?? 'ثبت گردش انبار برای این فاکتور انجام نشد.');
+                  return;
+                }
+              }
+              const undoSnap: UndoPayload = { label: `تغییر وضعیت فاکتور به ${status}`, journals, invoices, cheques, ...(shouldPostStock ? { inventory, movements } : {}) };
               setInvoices((prev) =>
                 prev.map((inv) =>
                   inv.id === id
-                    ? {
-                        ...inv,
-                        status,
-                        paidAmount: status === 'تسویه شده' ? inv.amount : inv.paidAmount,
-                        creditAmount: status === 'تسویه شده' ? 0 : inv.creditAmount,
-                      }
+                    ? { ...inv, status, stockPosted: shouldPostStock ? true : inv.stockPosted }
                     : inv
                 )
               );
-              appendAudit('تغییر وضعیت فاکتور', 'فاکتورها', `وضعیت فاکتور ${id} به ${status} تغییر یافت.`);
+              appendAudit('تغییر وضعیت فاکتور', 'فاکتورها', `وضعیت فاکتور ${id} به ${status}${shouldPostStock ? ' | گردش انبار ثبت شد' : ''}.`);
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
             }}
             onBulkUpdateStatus={(ids, status: InvoiceStatus) => {
-              const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, journals, invoices, cheques };
+              if (status === 'تسویه شده') {
+                showToast('تسویه گروهی از تغییر وضعیت جداست؛ برای هر فاکتور باید روش پرداخت واقعی ثبت شود.');
+                return;
+              }
               const idSet = new Set(ids);
-              setInvoices((prev) =>
-                prev.map((inv) =>
-                  idSet.has(inv.id)
-                    ? {
-                        ...inv,
-                        status,
-                        paidAmount: status === 'تسویه شده' ? inv.amount : inv.paidAmount,
-                        creditAmount: status === 'تسویه شده' ? 0 : inv.creditAmount,
-                      }
-                    : inv
-                )
-              );
+              if (status === 'تایید شده' && invoices.some((inv) => idSet.has(inv.id) && !inv.stockPosted && ['sale', 'purchase', 'sale_return', 'purchase_return', 'waste'].includes(inv.invoiceType))) {
+                showToast('برای جلوگیری از ثبت ناقص موجودی، فاکتورهای دارای گردش انبار را جداگانه تایید کنید.');
+                return;
+              }
+              const undoSnap: UndoPayload = { label: 'تغییر وضعیت گروهی فاکتورها', journals, invoices, cheques };
+              setInvoices((prev) => prev.map((inv) => idSet.has(inv.id) ? { ...inv, status } : inv));
               playAudioCue('success', audioEnabled);
               showToast(`وضعیت ${toPersianDigits(ids.length)} فاکتور به «${status}» تغییر یافت.`, undoSnap);
             }}
