@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFullBackupSnapshot, SHARED_STORAGE_KEY_MAP, STORAGE_KEYS } from './storage';
+import { createFullBackupSnapshot, saveStoredBatch, SHARED_STORAGE_KEY_MAP, STORAGE_KEYS } from './storage';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
 
 test('version 5 backup includes purchase orders and enterprise collections, excluding device PIN credentials', () => {
@@ -67,4 +67,41 @@ test('first-run backup retains seeded accounts, employees, and import dossiers',
 test('purchase orders are stored under the local-first shared record allowlist', () => {
   assert.equal(STORAGE_KEYS.purchaseOrders, 'billion_hesab_purchase_orders_v1');
   assert.equal(SHARED_STORAGE_KEY_MAP[STORAGE_KEYS.purchaseOrders], 'purchaseOrders');
+});
+
+
+test('batch storage rolls back localStorage when atomic IndexedDB persistence is unavailable', async () => {
+  const values = new Map<string, string>([
+    [STORAGE_KEYS.purchaseOrders, JSON.stringify([{ id: 'old-po' }])],
+    [STORAGE_KEYS.inventory, JSON.stringify([{ id: 'old-item' }])],
+    [STORAGE_KEYS.movements, JSON.stringify([])],
+  ]);
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      localStorage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+        removeItem: (key: string) => values.delete(key),
+      },
+    },
+  });
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined });
+  try {
+    await assert.rejects(() => saveStoredBatch({
+      [STORAGE_KEYS.purchaseOrders]: [{ id: 'new-po' }],
+      [STORAGE_KEYS.inventory]: [{ id: 'new-item' }],
+      [STORAGE_KEYS.movements]: [{ id: 'new-movement' }],
+    }), /ذخیره‌سازی پایدار مرورگر/);
+    assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.purchaseOrders) ?? 'null'), [{ id: 'old-po' }]);
+    assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.inventory) ?? 'null'), [{ id: 'old-item' }]);
+    assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.movements) ?? 'null'), []);
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (previousIndexedDb) Object.defineProperty(globalThis, 'indexedDB', previousIndexedDb);
+    else Reflect.deleteProperty(globalThis, 'indexedDB');
+  }
 });
