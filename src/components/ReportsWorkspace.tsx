@@ -449,13 +449,13 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   ))}
                   {unbalancedJournalDocuments.length > 8 && <div>و {toPersianDigits(unbalancedJournalDocuments.length - 8)} سند دیگر…</div>}
                 </div>
-                <div>تا اصلاح اسناد نامتوازن، گزارش تراز آزمایشی قابل اتکا نیست.</div>
+                <div>این کنترل، اسناد قبل از شروع بازه را نیز بررسی می‌کند؛ چون در مانده اول دوره اثر دارند. تا اصلاح اسناد نامتوازن، گزارش تراز آزمایشی قابل اتکا نیست.</div>
               </div>
             )}
             {unmappedTrialLines.length > 0 && (
               <div role="alert" className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-[12px] space-y-1">
                 <div className="font-bold text-amber-800 dark:text-amber-300">
-                  هشدار کنترل کدینگ: {toPersianDigits(unmappedTrialLines.length)} سطر سند به حساب‌های تراز آزمایشی نگاشت نشده‌اند.
+                  هشدار کنترل کدینگ (شامل اسناد پیش از شروع بازه): {toPersianDigits(unmappedTrialLines.length)} سطر سند به حساب‌های تراز آزمایشی نگاشت نشده‌اند.
                 </div>
                 <div>جمع سطرهای نگاشت‌نشده — بدهکار: {formatMoney(unmappedTrialLines.reduce((sum, line) => sum + line.debit, 0), currencyUnit, false)} | بستانکار: {formatMoney(unmappedTrialLines.reduce((sum, line) => sum + line.credit, 0), currencyUnit, false)}</div>
                 <div className="max-h-28 overflow-y-auto">
