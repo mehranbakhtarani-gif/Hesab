@@ -67,3 +67,20 @@ test('includes opening and disposal movements in the full GL control-account bal
   assert.equal(result.depreciationJournalCount, 0);
   assert.equal(result.postedLedgerLineCount, 2);
 });
+
+test('nets legacy accumulated-depreciation disposal debits posted to 10602', () => {
+  const opening = journal('OPEN', '۱۴۰۵/۰۱/۰۱', 10000);
+  const legacyDisposal: JournalEntry = {
+    ...journal('OLD-DISP', '۱۴۰۵/۰۲/۱۰', 0),
+    voucherType: 'عمومی',
+    description: 'واگذاری دارایی ثابت',
+    lineItems: [
+      { accountCode: '10602', accountName: 'استهلاک انباشته دارایی‌های ثابت', description: 'خروج', debit: 4000, credit: 0 },
+      { accountCode: '10601', accountName: 'دارایی ثابت', description: 'خروج', debit: 0, credit: 8000 },
+    ],
+  };
+  const result = reconcileFixedAssetDepreciation([asset], [opening, legacyDisposal]);
+  assert.equal(result.ledgerAccumulated, 6000);
+  assert.equal(result.legacyDisposalDebit, 4000);
+  assert.equal(result.difference, -4000);
+});
