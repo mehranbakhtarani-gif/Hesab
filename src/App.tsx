@@ -916,6 +916,16 @@ export default function App() {
       if (raw.themeMode !== undefined && !['light', 'dark', 'aura'].includes(String(raw.themeMode))) {
         throw new Error('حالت نمایش ذخیره‌شده در فایل پشتیبان نامعتبر است.');
       }
+      if (raw.role !== undefined && !['chief_accountant', 'cfo', 'warehouse', 'auditor'].includes(String(raw.role))) {
+        throw new Error('نقش کاربری در فایل پشتیبان نامعتبر است.');
+      }
+      if (raw.userPrefs && (raw.userPrefs as Record<string, unknown>).permissions !== undefined) {
+        const permissions = (raw.userPrefs as Record<string, unknown>).permissions;
+        if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions) ||
+            Object.values(permissions as Record<string, unknown>).some((value) => typeof value !== 'boolean')) {
+          throw new Error('ساختار مجوزهای کاربر در فایل پشتیبان نامعتبر است.');
+        }
+      }
       const snap = raw as Partial<FullBackupSnapshot> & { parties?: PartyRecord[] };
       if (!collectionKeys.some((key) => Array.isArray(raw[key]))) {
         throw new Error('فایل پشتیبان هیچ مجموعه داده قابل بازیابی ندارد.');
@@ -964,10 +974,10 @@ export default function App() {
       if (snap.lockedFiscalYears) setLockedFiscalYears(snap.lockedFiscalYears);
       if (snap.role) setRole(snap.role);
       if (snap.themeMode) setThemeMode(snap.themeMode);
-      if (snap.company) setCompany(snap.company);
-      if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
+      if (snap.company) setCompany({ ...company, ...snap.company });
+      if (snap.invoiceSettings) setInvoiceSettings({ ...invoiceSettings, ...snap.invoiceSettings });
       // Keep the destination device's PIN; authentication credentials are not portable in backups.
-      if (snap.userPrefs) setUserPrefs({ ...snap.userPrefs, sessionPin: userPrefs.sessionPin });
+      if (snap.userPrefs) setUserPrefs({ ...userPrefs, ...snap.userPrefs, sessionPin: userPrefs.sessionPin, permissions: { ...userPrefs.permissions, ...(snap.userPrefs.permissions ?? {}) } });
       if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
       appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل از فایل پشتیبان بارگذاری شد.');
       playAudioCue('success', audioEnabled);
