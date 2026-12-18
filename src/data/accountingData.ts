@@ -1025,6 +1025,51 @@ export function calculateInvoiceTotals(params: {
   };
 }
 
+/** Rebuilds trial-balance movement from journal detail lines; opening balances come from the supplied opening snapshot. */
+export function buildTrialBalanceRows(
+  openingRows: TrialBalanceRow[],
+  journals: JournalEntry[],
+  includeDrafts: boolean,
+  dateFrom?: string,
+  dateTo?: string,
+): TrialBalanceRow[] {
+  const rows = new Map(openingRows.map((row) => [row.code, {
+    ...row,
+    turnoverDebit: 0,
+    turnoverCredit: 0,
+  }]));
+
+  for (const journal of journals) {
+    if (!includeDrafts && journal.status !== 'قطعی') continue;
+    if (!isDateInShamsiRange(journal.date, dateFrom, dateTo)) continue;
+    const lines = journal.lineItems?.length
+      ? journal.lineItems
+      : [{
+          accountCode: journal.accountCode,
+          debit: journal.debit,
+          credit: journal.credit,
+        }];
+    for (const line of lines) {
+      const row = rows.get(line.accountCode);
+      if (!row) continue;
+      row.turnoverDebit += Number(line.debit) || 0;
+      row.turnoverCredit += Number(line.credit) || 0;
+    }
+  }
+
+  return Array.from(rows.values()).map((row) => {
+    const openingNet = row.openingDebit - row.openingCredit;
+    const movementNet = row.turnoverDebit - row.turnoverCredit;
+    const closingNet = openingNet + movementNet;
+    const debitNormal = row.group === 'دارایی' || row.group === 'هزینه';
+    return {
+      ...row,
+      closingDebit: debitNormal ? Math.max(0, closingNet) : Math.max(0, -closingNet),
+      closingCredit: debitNormal ? Math.max(0, -closingNet) : Math.max(0, closingNet),
+    };
+  });
+}
+
 export function getAgingBucketKey(daysOverdue: number): Exclude<AgingBucketKey, 'all'> {
   if (daysOverdue <= 30) return '0_30';
   if (daysOverdue <= 60) return '31_60';
