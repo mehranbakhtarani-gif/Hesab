@@ -59,7 +59,10 @@ import {
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 import type { PurchaseOrderRecord } from './purchaseOrders';
 import {
+  INITIAL_ACCOUNTS,
   INITIAL_BANK_LOANS,
+  INITIAL_EMPLOYEES,
+  INITIAL_IMPORT_DOSSIERS,
   INITIAL_DYE_LOTS,
   INITIAL_INSTALLMENT_PLANS,
   INITIAL_OPERATORS,
@@ -325,11 +328,11 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     auditLogs: loadStored(STORAGE_KEYS.auditLogs, INITIAL_AUDIT_LOGS),
     notifications: loadStored(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS),
     filterPresets: loadStored(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS),
-    accounts: loadStored<AccountNode[]>(STORAGE_KEYS.accounts, []),
+    accounts: loadStored<AccountNode[]>(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS),
     parties: loadStored<PartyRecord[]>(STORAGE_KEYS.parties, []),
-    employees: loadStored<EmployeeRecord[]>(STORAGE_KEYS.employees, []),
+    employees: loadStored<EmployeeRecord[]>(STORAGE_KEYS.employees, INITIAL_EMPLOYEES),
     costCenters: loadStored<CostCenterRecord[]>(STORAGE_KEYS.costCenters, []),
-    importDossiers: loadStored<ImportDossier[]>(STORAGE_KEYS.importDossiers, []),
+    importDossiers: loadStored<ImportDossier[]>(STORAGE_KEYS.importDossiers, INITIAL_IMPORT_DOSSIERS),
     pairedPeers: loadStored<PairedPeerRecord[]>(STORAGE_KEYS.pairedPeers, []),
     operators: loadStored(STORAGE_KEYS.operators, INITIAL_OPERATORS),
     bankLoans: loadStored(STORAGE_KEYS.bankLoans, INITIAL_BANK_LOANS),
