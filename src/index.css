@@ -599,3 +599,98 @@ td, th {
   flex: 0 0 auto;
 }
 
+/* Billion.co spatial glass design system */
+:root {
+  color-scheme: light;
+  --billion-radius-xl: 24px;
+  --billion-radius-lg: 16px;
+  --billion-radius-md: 12px;
+  --billion-glass-light: rgba(255,255,255,.78);
+  --billion-glass-dark: rgba(18,28,42,.72);
+}
+html.dark { color-scheme: dark; }
+html, body, #root { min-height: 100%; }
+html { background: #0B131E; }
+body {
+  margin: 0;
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(56,189,248,.12), transparent 34rem),
+    radial-gradient(ellipse at 92% 18%, rgba(52,211,153,.08), transparent 30rem),
+    linear-gradient(145deg, #0B131E 0%, #132030 58%, #0B131E 100%);
+  background-attachment: fixed;
+}
+html:not(.dark) body {
+  background:
+    radial-gradient(ellipse at 10% 0%, rgba(56,189,248,.10), transparent 34rem),
+    radial-gradient(ellipse at 90% 15%, rgba(52,211,153,.07), transparent 30rem),
+    #F8F9FF;
+  background-attachment: fixed;
+}
+.glass-bento {
+  border-radius: var(--billion-radius-xl);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border-color: rgba(255,255,255,.14);
+  box-shadow: 0 16px 42px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.10);
+}
+.glass-bento-inner {
+  border-radius: var(--billion-radius-lg);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border-color: rgba(148,163,184,.22);
+  box-shadow: 0 8px 24px rgba(0,0,0,.10), inset 0 1px 0 rgba(255,255,255,.10);
+}
+.glass-bento-callout {
+  border-radius: var(--billion-radius-lg);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border-color: rgba(148,163,184,.26);
+  box-shadow: 0 14px 34px rgba(0,0,0,.20), inset 0 1px 0 rgba(255,255,255,.12);
+}
+html.dark .glass-bento,
+html.dark .glass-bento-inner,
+html.dark .glass-bento-callout {
+  background-color: var(--billion-glass-dark);
+  border-color: rgba(148,163,184,.20);
+}
+html:not(.dark) .glass-bento,
+html:not(.dark) .glass-bento-inner,
+html:not(.dark) .glass-bento-callout {
+  background-color: var(--billion-glass-light);
+  border-color: rgba(255,255,255,.82);
+  box-shadow: 0 12px 30px rgba(27,52,80,.08), inset 0 1px 0 rgba(255,255,255,.95);
+}
+.prominent-red-btn {
+  background: #38BDF8 !important;
+  color: #002B3D !important;
+  border: 1px solid rgba(103,232,249,.42) !important;
+  box-shadow: none !important;
+  transition: background-color 150ms ease !important;
+}
+.prominent-red-btn:hover {
+  background: #67E8F9 !important;
+  transform: none;
+  box-shadow: none !important;
+}
+html.dark .prominent-red-btn {
+  background: #67E8F9 !important;
+  color: #00354A !important;
+}
+button, input, select, textarea { font-family: inherit; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid #67E8F9;
+  outline-offset: 3px;
+}
+input, select, textarea {
+  border-radius: 12px;
+}
+main { isolation: isolate; }
+main > section, main article { scroll-margin-top: 1rem; }
+@media (max-width: 767px) {
+  main { padding-inline: 12px !important; }
+  .glass-bento { border-radius: 20px; }
+  .glass-bento-inner, .glass-bento-callout { border-radius: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass-bento, .glass-bento-inner, .glass-bento-callout, .prominent-red-btn { transition: none !important; }
+}
