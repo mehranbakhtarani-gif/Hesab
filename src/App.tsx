@@ -53,7 +53,8 @@ import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localData
 import { parseBackupRootSafely } from './data/backupValidation';
 import { buildInvoiceFifoPostingPlan, consumeFifoStock, planFifoWarehouseTransfer, receiveFifoStock } from './data/fifoInventory';
 import { buildInventoryAvailability, validateSaleInvoiceAvailability } from './data/inventoryAvailability';
-import type { PurchaseOrderRecord } from './data/purchaseOrders';
+import { approvePurchaseOrder, buildPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './data/purchaseOrders';
+import { buildPurchaseOrderFifoReceiptPlan } from './data/purchaseOrderReceiving';
 import { getPurchaseInvoiceReceiptValue, validatePurchaseInvoiceMatch } from './data/purchaseInvoiceReconciliation';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import {
@@ -107,6 +108,7 @@ import {
   migrateLegacyStorageToIndexedDB,
   resetAllDemoData,
   saveStored,
+  saveStoredBatch,
   STORAGE_KEYS,
 } from './data/storage';
 import {
