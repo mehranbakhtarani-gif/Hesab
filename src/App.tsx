@@ -1205,11 +1205,13 @@ export default function App() {
             permissions={userPrefs.permissions}
             templates={voucherTemplates}
             onAddTemplate={(tpl) => {
+              if (!requirePermission('canCreateVoucher', 'ذخیره الگوی سند')) return;
               setVoucherTemplates((prev) => [tpl, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`الگوی سند «${tpl.label}» ذخیره شد.`);
             }}
             onDeleteTemplate={(id) => {
+              if (!requirePermission('canDeleteRecords', 'حذف الگوی سند')) return;
               setVoucherTemplates((prev) => prev.filter((t) => t.id !== id));
               showToast('الگوی سند حذف شد.');
             }}
@@ -1883,11 +1885,13 @@ export default function App() {
             onUpdateInvoiceSettings={setInvoiceSettings}
             pettyCash={pettyCash}
             onAddPettyCash={(fund) => {
+              if (!requirePermission('canManageTreasury', 'ایجاد تنخواه')) return;
               setPettyCash((prev) => [fund, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`تنخواه «${fund.title}» ایجاد شد.`);
             }}
             onReplenishOrSpendPettyCash={(id, deltaIrr, reason) => {
+              if (!requirePermission('canManageTreasury', 'شارژ یا برداشت تنخواه')) return;
               setPettyCash((prev) =>
                 prev.map((pc) =>
                   pc.id === id
@@ -1921,16 +1925,19 @@ export default function App() {
             }}
             recurringVouchers={recurringVouchers}
             onAddRecurringVoucher={(rule) => {
+              if (!requirePermission('canCreateVoucher', 'تعریف سند تکرارشونده')) return;
               setRecurringVouchers((prev) => [rule, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`سند تکرارشونده «${rule.title}» ذخیره شد.`);
             }}
-            onToggleRecurringActive={(id) =>
+            onToggleRecurringActive={(id) => {
+              if (!requirePermission('canManageSettings', 'تغییر وضعیت سند تکرارشونده')) return;
               setRecurringVouchers((prev) =>
                 prev.map((r) => (r.id === id ? { ...r, active: !r.active } : r))
-              )
+              );
             }
             onExecuteRecurringVoucher={(rule) => {
+              if (!requirePermission('canCreateVoucher', 'اجرای سند تکرارشونده')) return;
               const docNum = `DOC-1404-${String(540 + journals.length)}`;
               setJournals((prev) => [
                 {
@@ -1953,11 +1960,13 @@ export default function App() {
             }}
             bankLoans={bankLoans}
             onAddBankLoan={(loan) => {
+              if (!requirePermission('canManageTreasury', 'ثبت تسهیلات بانکی')) return;
               setBankLoans((prev) => [loan, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`قرارداد تسهیلات ${loan.bankName} ثبت شد.`);
             }}
             onPayLoanInstallment={(id) => {
+              if (!requirePermission('canManageTreasury', 'ثبت پرداخت قسط تسهیلات')) return;
               setBankLoans((prev) =>
                 prev.map((l) =>
                   l.id === id
@@ -1969,6 +1978,8 @@ export default function App() {
               showToast('قسط تسهیلات بانکی پرداخت و ثبت شد.');
             }}
             onCloseFiscalYear={(nextYear) => {
+              if (!requirePermission('canManageSettings', 'بستن سال مالی')) return;
+              if (!requirePermission('canFinalizeVoucher', 'صدور سند اختتامیه')) return;
               handleCreateSnapshot(`قبل از بستن سال مالی ${company.fiscalYear}`);
               setCompany((prev) => ({ ...prev, fiscalYear: nextYear }));
               setJournals((prev) => [
@@ -1992,11 +2003,13 @@ export default function App() {
             }}
             dyeLots={dyeLots}
             onAddDyeLot={(lot) => {
+              if (!requirePermission('canEditInventory', 'ثبت لات رنگرزی')) return;
               setDyeLots((prev) => [lot, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`لات رنگرزی ${lot.lotCode} ثبت شد.`);
             }}
             onCycleDyeLotStatus={(id, status) => {
+              if (!requirePermission('canEditInventory', 'تغییر وضعیت کنترل کیفیت لات')) return;
               setDyeLots((prev) =>
                 prev.map((d) => (d.id === id ? { ...d, qualityStatus: status } : d))
               );
@@ -2004,32 +2017,37 @@ export default function App() {
             }}
             warehouseSlips={warehouseSlips}
             onAddWarehouseSlip={(slip) => {
+              if (!requirePermission('canEditInventory', 'صدور حواله انبار')) return;
               setWarehouseSlips((prev) => [slip, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`حواله ${slip.slipNumber} صادر شد.`);
             }}
-            onToggleSlipStatus={(id) =>
+            onToggleSlipStatus={(id) => {
+              if (!requirePermission('canEditInventory', 'تغییر وضعیت حواله انبار')) return;
               setWarehouseSlips((prev) =>
                 prev.map((s) =>
                   s.id === id
                     ? { ...s, status: s.status === 'صادر شده' ? 'تحویل مشتری' : 'صادر شده' }
                     : s
                 )
-              )
+              );
             }
             bomFormulas={bomFormulas}
             onAddBomFormula={(bom) => {
+              if (!requirePermission('canEditInventory', 'ثبت فرمول ساخت')) return;
               setBomFormulas((prev) => [bom, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`فرمول ساخت «${bom.outputName}» ثبت شد.`);
             }}
             installments={installments}
             onAddInstallmentPlan={(plan) => {
+              if (!requirePermission('canManageTreasury', 'ثبت قرارداد اقساط')) return;
               setInstallments((prev) => [plan, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`قرارداد اقساط ${plan.contractNumber} ثبت شد.`);
             }}
             onCollectInstallment={(id) => {
+              if (!requirePermission('canManageTreasury', 'وصول قسط قرارداد')) return;
               setInstallments((prev) =>
                 prev.map((ins) =>
                   ins.id === id
