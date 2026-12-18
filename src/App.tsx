@@ -1351,7 +1351,7 @@ export default function App() {
             invoices={invoices}
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
-            onAddMovement={({ itemId, type, qty, cartons, bobbins, targetWarehouse, unitCost, referenceDoc }) => {
+            onAddMovement={({ itemId, type, qty, cartons, bobbins, unitCost, referenceDoc }) => {
               if (!userPrefs.permissions.canEditInventory) {
                 showToast('مجوز ثبت گردش انبار برای این کاربر فعال نیست.');
                 return;
