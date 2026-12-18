@@ -623,11 +623,14 @@ export function resolveOfflineConflict(
     if (item.id !== itemId) return item;
     return {
       ...item,
-      status: 'synced',
+      // Choosing a winner is not the same as transporting/applying it to another device.
+      // Keep the operation pending until a real sync transport acknowledges it.
+      status: 'pending',
+      resolution,
       payloadSummary:
         resolution === 'keep_local'
-          ? `اعمال نسخه محلی: ${item.localVersion ?? item.payloadSummary}`
-          : `اعمال نسخه سرور/همکار: ${item.serverVersion ?? item.payloadSummary}`,
+          ? `نسخه محلی انتخاب شد؛ منتظر ارسال و تأیید همگام‌سازی: ${item.localVersion ?? item.payloadSummary}`
+          : `نسخه همکار انتخاب شد؛ منتظر دریافت و اعمال واقعی: ${item.serverVersion ?? item.payloadSummary}`,
     };
   });
 }
