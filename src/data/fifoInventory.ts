@@ -142,3 +142,102 @@ export const consumeFifoStock = (
   });
   return { ok: true, item: withLayers(item, updated), totalCost, consumed };
 };
+
+
+import type { InvoiceRecord, WarehouseMovement } from '../types';
+
+export interface InvoiceFifoPostingPlan {
+  ok: true;
+  inventory: InventoryItem[];
+  movements: WarehouseMovement[];
+  inventoryCost: number;
+}
+
+export type InvoiceFifoPostingResult =
+  | InvoiceFifoPostingPlan
+  | { ok: false; message: string };
+
+/**
+ * Build a complete in-memory stock posting plan. Nothing is persisted here;
+ * callers must validate the accounting voucher before committing this plan.
+ */
+export const buildInvoiceFifoPostingPlan = (
+  inventory: InventoryItem[],
+  invoice: InvoiceRecord
+): InvoiceFifoPostingResult => {
+  if (!invoice.items.length) return { ok: false, message: 'فاکتور فاقد ردیف کالاست و قابل ثبت در کاردکس نیست.' };
+  if (invoice.invoiceType === 'sale_return' || invoice.invoiceType === 'purchase_return') {
+    return {
+      ok: false,
+      message: 'ثبت برگشت کالا با FIFO تا زمان اتصال به فاکتور و لایه مبدأ مجاز نیست؛ ابتدا مرجع برگشت را مشخص کنید.',
+    };
+  }
+  if (!['sale', 'purchase', 'waste'].includes(invoice.invoiceType)) {
+    return { ok: false, message: 'نوع فاکتور برای ثبت گردش FIFO پشتیبانی نمی‌شود.' };
+  }
+
+  const outgoing = invoice.invoiceType === 'sale' || invoice.invoiceType === 'waste';
+  const date = invoice.date || '0000/00/00';
+  const working = new Map(inventory.map((item) => [item.id, item]));
+  const movements: WarehouseMovement[] = [];
+  let inventoryCost = 0;
+
+  for (const line of invoice.items) {
+    if (!Number.isFinite(line.quantity) || line.quantity <= 0 ||
+        !Number.isFinite(line.unitPrice) || line.unitPrice < 0 ||
+        !Number.isFinite(line.discountPct) || line.discountPct < 0 || line.discountPct > 100) {
+      return { ok: false, message: 'مقدار، قیمت یا تخفیف یکی از ردیف‌های فاکتور معتبر نیست.' };
+    }
+    const item = [...working.values()].find((entry) =>
+      entry.sku === line.sku && entry.warehouse === invoice.warehouse
+    );
+    if (!item) return { ok: false, message: `کالا با کد ${line.sku} در انبار انتخاب‌شده پیدا نشد.` };
+
+    if (invoice.invoiceType === 'purchase') {
+      // VAT is excluded from inventory cost. Line discount is applied before receipt.
+      const unitCost = line.unitPrice * (1 - line.discountPct / 100);
+      const received = receiveFifoStock(item, {
+        layerId: `fifo-${invoice.id}-${line.id}`,
+        lotNumber: line.lotNumber?.trim() || `LOT-${invoice.invoiceNumber}-${line.id}`,
+        receivedDate: date,
+        referenceDoc: invoice.invoiceNumber,
+        quantity: line.quantity,
+        unitCost,
+      });
+      if (!received.ok) return received;
+      working.set(item.id, received.item);
+      movements.push({
+        id: `m-inv-${invoice.id}-${line.id}`,
+        date,
+        type: 'ورود',
+        sku: line.sku,
+        itemName: item.name,
+        qty: line.quantity,
+        unitCost,
+        referenceDoc: invoice.invoiceNumber,
+        warehouse: invoice.warehouse,
+      });
+      continue;
+    }
+
+    const consumed = consumeFifoStock(item, line.quantity);
+    if (!consumed.ok) {
+      return { ok: false, message: `ردیف ${line.productName}: ${consumed.message}` };
+    }
+    working.set(item.id, consumed.item);
+    inventoryCost += consumed.totalCost;
+    consumed.consumed.forEach((part, index) => movements.push({
+      id: `m-inv-${invoice.id}-${line.id}-${index + 1}`,
+      date,
+      type: 'خروج',
+      sku: line.sku,
+      itemName: item.name,
+      qty: part.quantity,
+      unitCost: part.unitCost,
+      referenceDoc: invoice.invoiceNumber,
+      warehouse: invoice.warehouse,
+    }));
+  }
+
+  return { ok: true, inventory: inventory.map((item) => working.get(item.id) ?? item), movements, inventoryCost };
+};
