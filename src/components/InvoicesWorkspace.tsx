@@ -180,6 +180,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [lastSignal, setLastSignal] = useState(openComposerSignal);
   const [barcodeInput, setBarcodeInput] = useState('');
   const [newType, setNewType] = useState<InvoiceType>('sale');
+  const [newSourceInvoiceId, setNewSourceInvoiceId] = useState('');
   if (openComposerSignal !== lastSignal) {
     setLastSignal(openComposerSignal);
     if (openComposerSignal > 0) {
@@ -521,6 +522,17 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       setFormError('کالای انتخاب‌شده با نام و انبار مشخص‌شده در فهرست کالاها پیدا نشد. ابتدا کالا را از فهرست یا بارکد انتخاب کنید.');
       return;
     }
+    const isReturn = newType === 'sale_return' || newType === 'purchase_return';
+    const sourceInvoice = isReturn ? invoices.find((entry) =>
+      entry.id === newSourceInvoiceId &&
+      entry.invoiceType === (newType === 'sale_return' ? 'sale' : 'purchase') &&
+      entry.stockPosted
+    ) : undefined;
+    const sourceLine = sourceInvoice?.items.find((entry) => entry.sku === selectedProduct.sku);
+    if (isReturn && (!sourceInvoice || !sourceLine)) {
+      setFormError('برای برگشت، فاکتور مبدأ ثبت‌شده و ردیف کالای متناظر را انتخاب کنید.');
+      return;
+    }
     const qty = Number(newQty);
     const price = Number(newUnitPrice);
     if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) {
@@ -547,6 +559,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       brokerName: newBrokerName.trim() || undefined,
       isReserved: asReserve,
       invoiceType: newType,
+      sourceInvoiceId: sourceInvoice?.id,
       partyName: newPartyName.trim(),
       partyPhone: newPartyPhone.trim() || undefined,
       partyEmail: newPartyEmail.trim() || undefined,
@@ -569,6 +582,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
         {
           id: `it-${Date.now()}`,
           sku: selectedProduct.sku,
+          sourceLineId: sourceLine?.id,
           productName: selectedProduct.name,
           lotNumber: selectedProduct.lotNumber,
           cartonCount: Math.max(1, Number(newCartons) || Math.round(qty / 20)),
@@ -1544,6 +1558,23 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   ))}
                 </select>
               </label>
+
+              {(newType === 'sale_return' || newType === 'purchase_return') && (
+                <label className="flex flex-col gap-1 sm:col-span-3">
+                  <span className="font-semibold">فاکتور مبدأ برگشت</span>
+                  <select
+                    value={newSourceInvoiceId}
+                    onChange={(e) => setNewSourceInvoiceId(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                  >
+                    <option value="">انتخاب فاکتور ثبت‌شده</option>
+                    {invoices.filter((entry) => entry.invoiceType === (newType === 'sale_return' ? 'sale' : 'purchase') && entry.stockPosted).map((entry) => (
+                      <option key={entry.id} value={entry.id}>{entry.invoiceNumber} — {entry.partyName}</option>
+                    ))}
+                  </select>
+                  <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">ردیف کالا به‌صورت خودکار بر اساس کالای انتخاب‌شده به فاکتور مبدأ متصل می‌شود.</span>
+                </label>
+              )}
 
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">سطح قیمت فروش</span>
