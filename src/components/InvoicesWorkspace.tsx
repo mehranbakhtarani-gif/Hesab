@@ -59,7 +59,7 @@ interface InvoicesWorkspaceProps {
   onAddInvoice: (invoice: InvoiceRecord) => void;
   onUpdateInvoiceStatus: (id: string, status: InvoiceStatus) => void;
   onBulkUpdateStatus: (ids: string[], status: InvoiceStatus) => void;
-  onMixedSettleInvoice: (id: string, cashIrr: number, bankIrr: number, chequeIrr: number, chequeDetails?: { chequeNumber: string; bank: string; dueDate: string }, bankAccountCode?: string) => void;
+  onMixedSettleInvoice: (id: string, cashIrr: number, bankIrr: number, chequeIrr: number, chequeDetails?: { chequeNumber: string; bank: string; dueDate: string }, bankAccountCode?: string) => boolean;
   onConvertProformaToSale: (inv: InvoiceRecord) => void;
   onCreateCorrectiveInvoice: (inv: InvoiceRecord) => void;
   onPrintInvoice: (invoice: InvoiceRecord) => void;
@@ -1848,7 +1848,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
             onSubmit={(e) => {
               e.preventDefault();
               if (!mixedSettlementValid) return;
-              onMixedSettleInvoice(
+              const settled = onMixedSettleInvoice(
                 mixedSettleTarget.id,
                 Math.max(0, Number(mixCash) || 0),
                 Math.max(0, Number(mixBank) || 0),
@@ -1856,7 +1856,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 mixedChequeAmount > 0 ? { chequeNumber: mixChequeNumber.trim(), bank: mixChequeBank.trim(), dueDate: mixChequeDueDate.trim() } : undefined,
                 mixBankAccountCode || undefined
               );
-              setMixedSettleTarget(null);
+              if (settled) setMixedSettleTarget(null);
             }}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]"
