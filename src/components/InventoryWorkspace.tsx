@@ -9,15 +9,19 @@ import {
 import { PRICE_TIER_LABELS, parseBulkCsvProducts } from '../data/enterpriseEngines';
 import { downloadCsvFile } from '../data/exportUtils';
 import { buildInventoryAvailability } from '../data/inventoryAvailability';
+import type { PurchaseOrderRecord } from '../data/purchaseOrders';
+import { PurchaseOrdersWorkspace } from './PurchaseOrdersWorkspace';
 import { loadStored, saveStored, STORAGE_KEYS } from '../data/storage';
 import { useHardwareBarcodeScanner } from '../hooks/useAccountingShortcuts';
-import { ColumnPreferenceMap, CurrencyUnit, InventoryItem, InvoiceRecord, RbacPermissions, WarehouseMovement } from '../types';
+import { ColumnPreferenceMap, CurrencyUnit, InventoryItem, InvoiceRecord, PartyRecord, RbacPermissions, WarehouseMovement } from '../types';
 import { LiveTableTotalsBar, TableColumnCustomizer } from './ParityOverlays';
 
 interface InventoryWorkspaceProps {
   items: InventoryItem[];
   movements: WarehouseMovement[];
   invoices: InvoiceRecord[];
+  purchaseOrders: PurchaseOrderRecord[];
+  parties: PartyRecord[];
   currencyUnit: CurrencyUnit;
   permissions: RbacPermissions;
   onAddMovement: (payload: {
@@ -42,12 +46,18 @@ interface InventoryWorkspaceProps {
   onUpsertItem: (item: InventoryItem) => void;
   onBulkImportItems: (items: InventoryItem[]) => void;
   onBulkAdjustPrices: (pctDelta: number, category: string) => void;
+  onCreatePurchaseOrder: (input: { orderNumber: string; supplierPartyId: string; lines: Array<{ inventoryItemId: string; quantity: number; estimatedUnitCost: number }>; notes: string }) => void;
+  onApprovePurchaseOrder: (orderId: string) => void;
+  onOrderPurchaseOrder: (orderId: string, expectedDate: string) => void;
+  onReceivePurchaseOrder: (input: { orderId: string; inventoryItemId: string; quantity: number; unitCost: number; receivedDate: string; referenceDoc: string }) => Promise<void>;
 }
 
 export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   items,
   movements,
   invoices,
+  purchaseOrders,
+  parties,
   currencyUnit,
   permissions,
   onAddMovement,
@@ -55,6 +65,10 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   onUpsertItem,
   onBulkImportItems,
   onBulkAdjustPrices,
+  onCreatePurchaseOrder,
+  onApprovePurchaseOrder,
+  onOrderPurchaseOrder,
+  onReceivePurchaseOrder,
 }) => {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('همه');
@@ -300,6 +314,16 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
 
   return (
     <div className="flex flex-col gap-3.5">
+      <PurchaseOrdersWorkspace
+        orders={purchaseOrders}
+        inventory={items}
+        parties={parties}
+        permissions={permissions}
+        onCreate={onCreatePurchaseOrder}
+        onApprove={onApprovePurchaseOrder}
+        onOrder={onOrderPurchaseOrder}
+        onReceive={onReceivePurchaseOrder}
+      />
       {/* Header & Filters */}
       <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
