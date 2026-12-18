@@ -2631,7 +2631,7 @@ function HesabApp() {
               const currentPeriod = normalizePeriod(depreciationDate);
               const alreadyPosted = journals.some((entry) =>
                 entry.status === 'قطعی' &&
-                (entry.voucherType === 'استهلاک' || entry.description.includes('استهلاک')) &&
+                entry.voucherType === 'استهلاک' &&
                 normalizePeriod(entry.date) === currentPeriod
               );
               if (alreadyPosted) {
