@@ -228,3 +228,13 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [x] Cloudflare Pages deployment [0e3c351c](https://0e3c351c.hesab-billion-integration-preview.pages.dev/) completed from commit `2a4adcc8a810a8b5503d7aa0c8c22833a1602303`.
 - [ ] Re-run mobile browser smoke test on the exact deployment and inspect console, loaded chunks and service-worker controller.
 - [ ] Verify physical Android installation, standalone launch and offline reload after the v5 cache update.
+
+
+## 2026-12-18 — pairing handoff recovery
+- [x] Peer registry binds the installed peer credentials to the invitation ID.
+- [x] Repeating an accepted challenge after a lost response returns the existing token rather than rotating it.
+- [x] A 24-hour durable recovery receipt stores only invitation/device/fingerprint metadata; the bearer token is read from the active registry.
+- [x] Authenticated `POST /pairing/recover` requires the exact invitation ID, device ID and approved fingerprint; revoked peers and mismatched identities are rejected.
+- [x] CI run [50188293307](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50188293307) passed TypeScript, repository/domain tests, mesh security tests, production build and PWA artifact validation.
+- [ ] Validate lost-response recovery end-to-end between two physical devices and confirm no token is exposed in logs or browser storage.
+- [ ] Automatic reciprocal-completion tracking and coordinated remote revocation.
