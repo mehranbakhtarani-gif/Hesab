@@ -281,3 +281,36 @@ export async function writeRemoteTombstone(recordKey: SharedRecordKey, remoteVer
     });
   });
 }
+
+
+/** Explicitly queue a reconciled local-only record during first sync bootstrap. */
+export async function enqueueLocalRecordForSync(
+  recordKey: SharedRecordKey,
+  data: unknown,
+  expectedVersion = 0,
+  deleted = false,
+): Promise<void> {
+  const db = getDatabase();
+  const deviceId = getActiveDeviceId();
+  if (typeof crypto === 'undefined' || !('randomUUID' in crypto)) {
+    throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
+  }
+  const id = crypto.randomUUID();
+  await db.transaction('rw', db.records, db.outbox, async () => {
+    const current = await db.records.get(recordKey);
+    const pending = await db.outbox.where({ recordKey, status: 'pending' }).first();
+    const row: LocalOutboxRow = {
+      id: pending?.id ?? id,
+      deviceId,
+      localRevision: current?.revision ?? 0,
+      recordKey,
+      expectedVersion: Math.max(0, Number(pending?.expectedVersion ?? expectedVersion)),
+      data,
+      deleted,
+      status: 'pending',
+      createdAt: pending?.createdAt ?? new Date().toISOString(),
+    };
+    if (pending) await db.outbox.put(row);
+    else await db.outbox.add(row);
+  });
+}
