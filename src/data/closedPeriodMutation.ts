@@ -11,6 +11,7 @@ export function hasClosedPeriodMutation(
   previous: FiscalDocumentIdentity[],
   next: FiscalDocumentIdentity[],
   isFiscalYearLocked: (date: string) => boolean,
+  getDate: (row: FiscalDocumentIdentity) => string = (row) => row.date ?? '',
 ): boolean {
   const previousById = new Map(previous.map((row) => [row.id, JSON.stringify(row)]));
   const nextById = new Map(next.map((row) => [row.id, JSON.stringify(row)]));
@@ -21,5 +22,5 @@ export function hasClosedPeriodMutation(
     .filter((row): row is FiscalDocumentIdentity => Boolean(row));
 
   return [...changed, ...priorChanged, ...removed]
-    .some((row) => isFiscalYearLocked(row.date ?? ''));
+    .some((row) => isFiscalYearLocked(getDate(row)));
 }
