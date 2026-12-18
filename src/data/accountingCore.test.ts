@@ -427,3 +427,90 @@ test('purchase return matches exact FIFO layer IDs for a PO-linked source and le
   assert.equal(result.nextFifoLayers.find((layer) => layer.id === 'source-po-layer')?.remainingQty, 1);
   assert.equal(result.nextFifoLayers.find((layer) => layer.id === 'other-po-layer')?.remainingQty, 4);
 });
+
+
+test('sales return restores exact source FIFO costs and records source-layer lineage', () => {
+  const source = purchaseInvoice({
+    id: 'source-sale-fifo',
+    invoiceNumber: 'SALE-FIFO-SOURCE',
+    invoiceType: 'sale',
+    partyName: 'مشتری آزمایشی',
+    partyCode: 'C-TEST',
+    stockPosted: true,
+    items: [{
+      id: 'sale-line-1', sku: 'SKU-TEST', productName: 'کالای آزمایشی', lotNumber: 'LOT-A',
+      quantity: 3, unit: 'عدد', unitPrice: 200_000, discountPct: 0, vatPct: 0, lineTotal: 600_000,
+    }],
+    fifoConsumptions: [
+      { invoiceLineId: 'sale-line-1', inventoryItemId: 'inv-test', sku: 'SKU-TEST', layerId: 'fifo-a', lotNumber: 'LOT-A', quantity: 1, unitCost: 100, totalCost: 100 },
+      { invoiceLineId: 'sale-line-1', inventoryItemId: 'inv-test', sku: 'SKU-TEST', layerId: 'fifo-b', lotNumber: 'LOT-B', quantity: 2, unitCost: 200, totalCost: 400 },
+    ],
+  });
+  const returned = purchaseInvoice({
+    id: 'sale-return-fifo',
+    invoiceNumber: 'SALE-RETURN-001',
+    invoiceType: 'sale_return',
+    partyName: source.partyName,
+    partyCode: source.partyCode,
+    sourceInvoiceId: source.id,
+    warehouse: source.warehouse,
+    items: [{
+      id: 'return-line-1', sourceLineId: 'sale-line-1', sku: 'SKU-TEST', productName: 'کالای آزمایشی',
+      lotNumber: 'LOT-A', quantity: 2, unit: 'عدد', unitPrice: 200_000,
+      discountPct: 0, vatPct: 0, lineTotal: 400_000,
+    }],
+  });
+  const inventory = [{
+    id: 'inv-test', sku: 'SKU-TEST', name: 'کالای آزمایشی', category: 'آزمایشی',
+    warehouse: 'انبار مرکزی FIFO', qtyOnHand: 0, unit: 'عدد', reorderPoint: 0,
+    fifoUnitCost: 200, totalValue: 0, lastBatchDate: '1405/09/01',
+    lotNumber: 'LOT-A', cartonCount: 0, fifoLayers: [],
+  }] as InventoryItem[];
+  const result = applyInvoiceInventoryAndFifo({
+    invoice: returned, inventory, fifoLayers: [], sourceInvoice: source, existingInvoices: [],
+  });
+  assert.equal(result.error, undefined);
+  assert.equal(result.totalCogsIrr, 300);
+  assert.equal(result.nextInventory[0].qtyOnHand, 2);
+  assert.deepEqual(result.nextFifoLayers.map((layer) => [layer.initialQty, layer.unitCost]), [[1, 100], [1, 200]]);
+  assert.deepEqual(result.fifoConsumptions?.map((allocation) => [
+    allocation.sourceInvoiceLineId, allocation.layerId, allocation.quantity, allocation.totalCost,
+  ]), [['sale-line-1', 'fifo-a', 1, 100], ['sale-line-1', 'fifo-b', 1, 200]]);
+});
+
+test('sales return rejects over-return and leaves source stock and FIFO unchanged', () => {
+  const source = purchaseInvoice({
+    id: 'source-sale-overreturn', invoiceType: 'sale', partyName: 'مشتری آزمایشی',
+    partyCode: 'C-TEST', stockPosted: true,
+    items: [{ id: 'sale-line-1', sku: 'SKU-TEST', productName: 'کالای آزمایشی', quantity: 3,
+      unit: 'عدد', unitPrice: 200_000, discountPct: 0, vatPct: 0, lineTotal: 600_000 }],
+    fifoConsumptions: [{ invoiceLineId: 'sale-line-1', inventoryItemId: 'inv-test', sku: 'SKU-TEST',
+      layerId: 'fifo-a', lotNumber: 'LOT-A', quantity: 3, unitCost: 100, totalCost: 300 }],
+  });
+  const priorReturn = purchaseInvoice({
+    id: 'prior-sale-return', invoiceType: 'sale_return', sourceInvoiceId: source.id,
+    partyName: source.partyName, partyCode: source.partyCode, stockPosted: true,
+    items: [{ id: 'prior-line', sourceLineId: 'sale-line-1', sku: 'SKU-TEST',
+      productName: 'کالای آزمایشی', quantity: 2, unit: 'عدد', unitPrice: 200_000,
+      discountPct: 0, vatPct: 0, lineTotal: 400_000 }],
+    fifoConsumptions: [{ invoiceLineId: 'prior-line', sourceInvoiceLineId: 'sale-line-1',
+      inventoryItemId: 'inv-test', sku: 'SKU-TEST', layerId: 'fifo-a', lotNumber: 'LOT-A',
+      quantity: 2, unitCost: 100, totalCost: 200 }],
+  });
+  const returned = purchaseInvoice({
+    id: 'excess-sale-return', invoiceType: 'sale_return', sourceInvoiceId: source.id,
+    partyName: source.partyName, partyCode: source.partyCode,
+    items: [{ id: 'return-line', sourceLineId: 'sale-line-1', sku: 'SKU-TEST',
+      productName: 'کالای آزمایشی', quantity: 2, unit: 'عدد', unitPrice: 200_000,
+      discountPct: 0, vatPct: 0, lineTotal: 400_000 }],
+  });
+  const inventory = [] as InventoryItem[];
+  const layers = [] as FifoCostLayer[];
+  const result = applyInvoiceInventoryAndFifo({
+    invoice: returned, inventory, fifoLayers: layers, sourceInvoice: source, existingInvoices: [source, priorReturn],
+  });
+  assert.match(result.error ?? '', /بیشتر است/);
+  assert.equal(result.nextInventory, inventory);
+  assert.equal(result.nextFifoLayers, layers);
+  assert.deepEqual(result.newMovements, []);
+});
