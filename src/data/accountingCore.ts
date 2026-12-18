@@ -57,6 +57,7 @@ export interface FifoInvoiceResult {
   nextFifoLayers: FifoCostLayer[];
   newMovements: WarehouseMovement[];
   totalCogsIrr: number;
+  fifoConsumptions?: InvoiceRecord['fifoConsumptions'];
   error?: string;
 }
 
@@ -67,8 +68,9 @@ export function applyInvoiceInventoryAndFifo(params: {
   sourceInvoice?: InvoiceRecord;
   sourceFifoDocuments?: string[];
   sourceFifoLayerIds?: string[];
+  existingInvoices?: InvoiceRecord[];
 }): FifoInvoiceResult {
-  const { invoice, inventory, fifoLayers, sourceInvoice, sourceFifoDocuments = [], sourceFifoLayerIds = [] } = params;
+  const { invoice, inventory, fifoLayers, sourceInvoice, sourceFifoDocuments = [], sourceFifoLayerIds = [], existingInvoices = [] } = params;
   if (invoice.invoiceType === 'purchase_return' &&
       (!invoice.sourceInvoiceId || !sourceInvoice || sourceInvoice.id !== invoice.sourceInvoiceId ||
        sourceInvoice.invoiceType !== 'purchase' || !sourceInvoice.stockPosted ||
@@ -80,6 +82,71 @@ export function applyInvoiceInventoryAndFifo(params: {
       totalCogsIrr: 0,
       error: 'مرجوعی خرید باید به فاکتور خرید ثبت‌شده و لایه‌های رسید همان فاکتور متصل باشد.',
     };
+  }
+
+  if (invoice.invoiceType === 'sale_return') {
+    if (!invoice.sourceInvoiceId || !sourceInvoice || sourceInvoice.id !== invoice.sourceInvoiceId ||
+        sourceInvoice.invoiceType !== 'sale' || !sourceInvoice.stockPosted ||
+        sourceInvoice.partyName.trim() !== invoice.partyName.trim() ||
+        (sourceInvoice.partyCode && invoice.partyCode && sourceInvoice.partyCode !== invoice.partyCode)) {
+      return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
+        error: 'مرجوعی فروش باید به فاکتور فروش ثبت‌شده همان مشتری متصل باشد.' };
+    }
+    const priorReturns = existingInvoices.filter((entry) =>
+      entry.invoiceType === 'sale_return' && entry.sourceInvoiceId === sourceInvoice.id && entry.stockPosted);
+    const returnSourceLineIds = new Set<string>();
+    for (const line of invoice.items) {
+      const sourceLine = sourceInvoice.items.find((candidate) => candidate.id === line.sourceLineId);
+      if (!sourceLine || sourceLine.sku !== line.sku ||
+          !Number.isFinite(line.quantity) || line.quantity <= 0) {
+        return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
+          error: 'هر ردیف مرجوعی باید به ردیف کالای مشخصی از فاکتور فروش مبدأ متصل باشد.' };
+      }
+      if (returnSourceLineIds.has(sourceLine.id)) {
+        return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
+          error: 'هر ردیف فاکتور مبدأ فقط یک‌بار در هر سند مرجوعی قابل انتخاب است.' };
+      }
+      returnSourceLineIds.add(sourceLine.id);
+      const alreadyReturned = priorReturns.reduce((sum, prior) => sum + prior.items
+        .filter((returned) => returned.sourceLineId === sourceLine.id)
+        .reduce((qty, returned) => qty + returned.quantity, 0), 0);
+      if (alreadyReturned + line.quantity > sourceLine.quantity + 1e-8) {
+        return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
+          error: `مقدار مرجوعی کالا ${line.sku} از مقدار فروش فاکتور مبدأ بیشتر است.` };
+      }
+      if (!inventory.some((item) => item.sku === line.sku)) {
+        return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
+          error: `کالای ${line.sku} در فهرست موجودی جاری پیدا نشد؛ مرجوعی متوقف شد.` };
+      }
+      const sourceAllocations = (sourceInvoice.fifoConsumptions ?? [])
+        .filter((allocation) => allocation.invoiceLineId === sourceLine.id);
+      if (!sourceAllocations.length ||
+          sourceAllocations.some((allocation) => !allocation.layerId || !Number.isFinite(allocation.quantity) || allocation.quantity <= 0 ||
+            !Number.isFinite(allocation.unitCost) || allocation.unitCost < 0 ||
+            Math.abs(allocation.totalCost - allocation.quantity * allocation.unitCost) > 1) ||
+          Math.abs(sourceAllocations.reduce((sum, allocation) => sum + allocation.quantity, 0) - sourceLine.quantity) > 1e-8) {
+        return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
+          error: `ردپای FIFO دقیق برای ردیف ${line.sku} در فاکتور فروش مبدأ موجود نیست.` };
+      }
+      const priorByLayer = new Map<string, number>();
+      for (const prior of priorReturns) for (const allocation of prior.fifoConsumptions ?? []) {
+        if (allocation.sourceInvoiceLineId === sourceLine.id) {
+          priorByLayer.set(allocation.layerId, (priorByLayer.get(allocation.layerId) ?? 0) + allocation.quantity);
+        }
+      }
+      let available = line.quantity;
+      for (const allocation of sourceAllocations) {
+        const remaining = allocation.quantity - (priorByLayer.get(allocation.layerId) ?? 0);
+        if (remaining <= 0) continue;
+        const take = Math.min(remaining, available);
+        available -= take;
+        if (available <= 1e-8) { available = 0; break; }
+      }
+      if (available > 0) {
+        return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
+          error: `تخصیص لایه‌های FIFO برای مرجوعی ${line.sku} با مقدار برگشتی سازگار نیست.` };
+      }
+    }
   }
 
   // Proforma invoices do not alter physical stock or FIFO cost layers until converted
@@ -95,6 +162,7 @@ export function applyInvoiceInventoryAndFifo(params: {
   const nextLayers = fifoLayers.map((l) => ({ ...l }));
   const nextInventory = inventory.map((i) => ({ ...i }));
   const newMovements: WarehouseMovement[] = [];
+  const fifoConsumptions: NonNullable<InvoiceRecord['fifoConsumptions']> = [];
   let totalCogsIrr = 0;
 
   const isInbound = invoice.invoiceType === 'purchase' || invoice.invoiceType === 'sale_return';
@@ -151,6 +219,11 @@ export function applyInvoiceInventoryAndFifo(params: {
         layer.remainingQty -= take;
         qtyRemainingToIssue -= take;
         lineCogs += take * layer.unitCost;
+        if (invoice.invoiceType === 'sale') fifoConsumptions.push({
+          invoiceLineId: line.id, inventoryItemId: invItem?.id ?? targetSku, sku: targetSku,
+          layerId: layer.id, lotNumber: layer.lotNumber, quantity: take, unitCost: layer.unitCost,
+          totalCost: take * layer.unitCost,
+        });
       }
 
       // Regular outbound issues retain the legacy fallback; purchase returns never do.
@@ -206,26 +279,60 @@ export function applyInvoiceInventoryAndFifo(params: {
         warehouse: invoice.warehouse || invItem?.warehouse || 'انبار مرکزی FIFO',
       });
     } else if (isInbound) {
-      const unitCost =
-        invoice.invoiceType === 'sale_return'
-          ? invItem?.fifoUnitCost || Math.round(line.unitPrice * 0.78)
-          : Math.round(line.unitPrice * (1 - (line.discountPct || 0) / 100));
-
-      nextLayers.push({
-        id: `fifo-${invoice.invoiceNumber}-${idx}-${Date.now()}`,
-        sku: targetSku,
-        productName: line.productName,
-        warehouse: invoice.warehouse || invItem?.warehouse || 'انبار مرکزی FIFO',
-        date: invoice.date || getTodayShamsi(),
-        lotNumber: line.lotNumber || invItem?.lotNumber || `LOT-${String(Date.now()).slice(-4)}`,
-        initialQty: line.quantity,
-        remainingQty: line.quantity,
-        unitCost,
-        sourceDoc: invoice.invoiceNumber,
-      });
-
+      const returnAllocations = invoice.invoiceType === 'sale_return'
+        ? (() => {
+            const sourceLine = sourceInvoice!.items.find((candidate) => candidate.id === line.sourceLineId)!;
+            const sourceAllocations = (sourceInvoice!.fifoConsumptions ?? [])
+              .filter((allocation) => allocation.invoiceLineId === sourceLine.id);
+            const priorByLayer = new Map<string, number>();
+            for (const prior of existingInvoices.filter((entry) =>
+              entry.invoiceType === 'sale_return' && entry.sourceInvoiceId === sourceInvoice!.id && entry.stockPosted)) {
+              for (const allocation of prior.fifoConsumptions ?? []) if (allocation.sourceInvoiceLineId === sourceLine.id) {
+                priorByLayer.set(allocation.layerId, (priorByLayer.get(allocation.layerId) ?? 0) + allocation.quantity);
+              }
+            }
+            let remaining = line.quantity;
+            const allocations: typeof sourceAllocations = [];
+            for (const allocation of sourceAllocations) {
+              const available = allocation.quantity - (priorByLayer.get(allocation.layerId) ?? 0);
+              if (available <= 0 || remaining <= 0) continue;
+              const take = Math.min(available, remaining);
+              allocations.push({ ...allocation, quantity: take, totalCost: take * allocation.unitCost });
+              remaining -= take;
+            }
+            return allocations;
+          })()
+        : [];
+      const unitCost = invoice.invoiceType === 'sale_return'
+        ? 0
+        : Math.round(line.unitPrice * (1 - (line.discountPct || 0) / 100));
       if (invoice.invoiceType === 'sale_return') {
-        totalCogsIrr += Math.round(line.quantity * unitCost);
+        for (const [allocationIndex, allocation] of returnAllocations.entries()) {
+          const layerId = `fifo-return-${invoice.invoiceNumber}-${idx}-${allocationIndex}`;
+          nextLayers.push({
+            id: layerId, sku: targetSku, productName: line.productName,
+            warehouse: invoice.warehouse || invItem?.warehouse || 'انبار مرکزی FIFO',
+            date: invoice.date || getTodayShamsi(), lotNumber: allocation.lotNumber,
+            initialQty: allocation.quantity, remainingQty: allocation.quantity,
+            unitCost: allocation.unitCost, sourceDoc: invoice.invoiceNumber,
+          });
+          fifoConsumptions.push({
+            invoiceLineId: line.id, sourceInvoiceLineId: line.sourceLineId,
+            inventoryItemId: allocation.inventoryItemId, sku: targetSku,
+            layerId: allocation.layerId, lotNumber: allocation.lotNumber,
+            quantity: allocation.quantity, unitCost: allocation.unitCost, totalCost: allocation.totalCost,
+          });
+          totalCogsIrr += allocation.totalCost;
+        }
+      } else {
+        nextLayers.push({
+          id: `fifo-${invoice.invoiceNumber}-${idx}-${Date.now()}`,
+          sku: targetSku, productName: line.productName,
+          warehouse: invoice.warehouse || invItem?.warehouse || 'انبار مرکزی FIFO',
+          date: invoice.date || getTodayShamsi(),
+          lotNumber: line.lotNumber || invItem?.lotNumber || `LOT-${String(Date.now()).slice(-4)}`,
+          initialQty: line.quantity, remainingQty: line.quantity, unitCost, sourceDoc: invoice.invoiceNumber,
+        });
       }
 
       if (invItem && invIdx >= 0) {
@@ -258,7 +365,9 @@ export function applyInvoiceInventoryAndFifo(params: {
         sku: targetSku,
         itemName: line.productName,
         qty: line.quantity,
-        unitCost,
+        unitCost: invoice.invoiceType === 'sale_return'
+          ? Math.round(returnAllocations.reduce((sum, allocation) => sum + allocation.totalCost, 0) / line.quantity)
+          : unitCost,
         referenceDoc: invoice.invoiceNumber,
         warehouse: invoice.warehouse || invItem?.warehouse || 'انبار مرکزی FIFO',
       });
@@ -270,6 +379,7 @@ export function applyInvoiceInventoryAndFifo(params: {
     nextFifoLayers: nextLayers,
     newMovements,
     totalCogsIrr,
+    ...(fifoConsumptions.length ? { fifoConsumptions } : {}),
   };
 }
 

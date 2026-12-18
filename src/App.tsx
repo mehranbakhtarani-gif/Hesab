@@ -1546,8 +1546,19 @@ function HesabApp() {
     // A linked PO receipt has already increased stock and FIFO. Do not receive it twice
     // when the supplier invoice is posted; the invoice creates the canonical payable/journal.
     let fifoRes: ReturnType<typeof applyInvoiceInventoryAndFifo>;
-    if (invoiceToPost.invoiceType === 'purchase_return') {
+    if (invoiceToPost.invoiceType === 'purchase_return' || invoiceToPost.invoiceType === 'sale_return') {
       const sourceInvoice = invoices.find((candidate) => candidate.id === invoiceToPost.sourceInvoiceId);
+      if (invoiceToPost.invoiceType === 'sale_return') {
+        if (!sourceInvoice || sourceInvoice.invoiceType !== 'sale' || !sourceInvoice.stockPosted ||
+            sourceInvoice.partyName.trim() !== invoiceToPost.partyName.trim() ||
+            (sourceInvoice.partyCode && invoiceToPost.partyCode && sourceInvoice.partyCode !== invoiceToPost.partyCode)) {
+          showToast('ثبت مرجوعی فروش متوقف شد: فاکتور فروش مبدأ معتبر و متعلق به همین مشتری پیدا نشد.');
+          return false;
+        }
+        fifoRes = applyInvoiceInventoryAndFifo({
+          invoice: invoiceToPost, inventory, fifoLayers, sourceInvoice, existingInvoices: invoices,
+        });
+      } else {
       if (!sourceInvoice || sourceInvoice.invoiceType !== 'purchase' || !sourceInvoice.stockPosted ||
           sourceInvoice.partyCode !== invoiceToPost.partyCode ||
           sourceInvoice.partyName.trim() !== invoiceToPost.partyName.trim()) {
@@ -1571,14 +1582,16 @@ function HesabApp() {
         sourceInvoice,
         sourceFifoDocuments,
         sourceFifoLayerIds,
+        existingInvoices: invoices,
       });
+      }
     } else {
       fifoRes = linkedPurchaseOrder
         ? { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0 }
         : applyInvoiceInventoryAndFifo({ invoice: invoiceToPost, inventory, fifoLayers });
     }
     if (fifoRes.error) {
-      showToast(`ثبت مرجوعی خرید متوقف شد: ${fifoRes.error}`);
+      showToast(`ثبت مرجوعی متوقف شد: ${fifoRes.error}`);
       return false;
     }
     if (invoiceToPost.invoiceType === 'purchase_return' &&
@@ -1587,7 +1600,7 @@ function HesabApp() {
       return false;
     }
     const stockPosted = invoiceToPost.invoiceType !== 'proforma' && invoiceToPost.status !== 'ابطال‌شده';
-    invoiceToPost = { ...invoiceToPost, stockPosted };
+    invoiceToPost = { ...invoiceToPost, stockPosted, ...(fifoRes.fifoConsumptions ? { fifoConsumptions: fifoRes.fifoConsumptions } : {}) };
     const nextInvoices = [invoiceToPost, ...invoices];
     const docNum = generateNextDocNumber(journals);
     const autoJournal = buildInvoiceAutoJournal({
