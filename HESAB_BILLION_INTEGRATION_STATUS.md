@@ -218,3 +218,12 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - The service worker now scopes navigation, precache and asset caching to its actual registration scope. Cache v5 forces clients to discard the older root-only shell cache.
 - Automated tests cover the root path and `/Hesab/`; CI run [50187683581](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50187683581) passed.
 - Cloudflare Pages deployment [0e3c351c](https://0e3c351c.hesab-billion-integration-preview.pages.dev/) is live from commit `2a4adcc8a810a8b5503d7aa0c8c22833a1602303`. Browser-level confirmation of this exact deployment is still pending.
+
+
+## 2026-12-18 — resumable pairing token handoff
+- Peer registry records the invitation ID together with each accepted peer's token and Ed25519 public key in one atomic registry write.
+- Repeating the same signed acceptance is idempotent and returns the already-installed token, covering interruption after the registry commit.
+- A 24-hour recovery receipt plus authenticated `POST /pairing/recover` returns the current token only when invitation ID, device ID, fingerprint and active registry entry all match. Revoked peers cannot recover credentials.
+- SyncWorkspace now exposes an explicit recovery action when the original signed response packet is still present.
+- CI run [50188293307](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50188293307) passed.
+- Still pending: physical-device recovery drill, automatic reciprocal-completion tracking, coordinated remote revocation and native/background relay support.
