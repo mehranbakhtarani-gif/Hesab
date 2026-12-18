@@ -46,7 +46,7 @@ import {
   INITIAL_NOTIFICATIONS,
 } from './accountingData';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
-import { persistLocalRecord, reconcileLegacyLocalRecord, replaceLocalRecordWithRemote, seedLocalRecordIfMissing, writeRemoteLocalRecord, writeRemoteTombstone } from './localDatabase';
+import { persistLocalRecord, persistLocalRecords, reconcileLegacyLocalRecord, replaceLocalRecordWithRemote, seedLocalRecordIfMissing, writeRemoteLocalRecord, writeRemoteTombstone } from './localDatabase';
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 import type { PurchaseOrderRecord } from './purchaseOrders';
 
@@ -211,6 +211,49 @@ export function saveStored<T>(key: string, value: T): void {
     // Only actual local changes enter the outbox. This also preserves remote tombstones:
     // re-saving the same UI fallback value after a reload cannot resurrect a deleted row.
     void persistLocalRecord(sharedKey, storedValue, { enqueueForSync: true }).catch(() => undefined);
+  }
+}
+
+
+/**
+ * Save related UI records as one recoverable local transaction. localStorage is
+ * rolled back if any write or the matching IndexedDB/outbox transaction fails.
+ */
+export async function saveStoredBatch(values: Record<string, unknown>): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const previous = new Map<string, string | null>();
+  const serialized = new Map<string, string>();
+  const shared: Array<{ recordKey: SharedRecordKey; data: unknown; options: { enqueueForSync: true } }> = [];
+  for (const [key, value] of Object.entries(values)) {
+    const storedValue = key === STORAGE_KEYS.snapshots && Array.isArray(value)
+      ? value.slice(0, MAX_BACKUP_SNAPSHOTS)
+      : value;
+    previous.set(key, window.localStorage.getItem(key));
+    serialized.set(key, JSON.stringify(storedValue));
+    const recordKey = SHARED_STORAGE_KEY_MAP[key];
+    if (recordKey && previous.get(key) !== serialized.get(key)) {
+      shared.push({ recordKey, data: storedValue, options: { enqueueForSync: true } });
+    }
+  }
+
+  const written: string[] = [];
+  try {
+    for (const [key, value] of serialized) {
+      window.localStorage.setItem(key, value);
+      written.push(key);
+    }
+    if (shared.length) await persistLocalRecords(shared);
+  } catch (error) {
+    for (const key of written.reverse()) {
+      try {
+        const oldValue = previous.get(key);
+        if (oldValue === null || oldValue === undefined) window.localStorage.removeItem(key);
+        else window.localStorage.setItem(key, oldValue);
+      } catch {
+        // Preserve the original storage error; the legacy/IDB reconciliation path can recover.
+      }
+    }
+    throw error;
   }
 }
 
