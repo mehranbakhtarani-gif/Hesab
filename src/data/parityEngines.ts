@@ -9,6 +9,7 @@ import {
 } from '../types';
 import {
   formatMoney,
+  getTodayShamsi,
   matchesSearchQuery,
   normalizeDigitsToAscii,
   numberToPersianWords,
@@ -256,20 +257,31 @@ export interface ChequeMaturityBucket {
 }
 
 export function buildChequeMaturityTimeline(cheques: ChequeItem[]): ChequeMaturityBucket[] {
+  const today = normalizeDigitsToAscii(getTodayShamsi()).trim();
   const buckets: ChequeMaturityBucket[] = [
-    { key: 'overdue_or_bounced', label: 'برگشتی / اقدام فوری', count: 0, totalIrr: 0, items: [] },
-    { key: 'near_due', label: 'سررسید نزدیک (اولویت وصول/تامین)', count: 0, totalIrr: 0, items: [] },
-    { key: 'upcoming', label: 'در جریان (آتی و خرج‌شده)', count: 0, totalIrr: 0, items: [] },
+    { key: 'overdue_or_bounced', label: 'سررسیدگذشته / برگشتی / اقدام فوری', count: 0, totalIrr: 0, items: [] },
+    { key: 'near_due', label: 'سررسید امروز تا ۷ روز آینده', count: 0, totalIrr: 0, items: [] },
+    { key: 'upcoming', label: 'سررسید بیش از ۷ روز آینده', count: 0, totalIrr: 0, items: [] },
     { key: 'cleared', label: 'پاس‌شده / تسویه‌شده', count: 0, totalIrr: 0, items: [] },
   ];
   for (const ch of cheques) {
+    const due = normalizeDigitsToAscii(ch.dueDate).trim();
+    const dayDelta = due.localeCompare(today, 'en');
     const target =
-      ch.status === 'برگشتی'
-        ? buckets[0]
-        : ch.status === 'سررسید نزدیک'
-          ? buckets[1]
-          : ch.status === 'پاس شده'
-            ? buckets[3]
+      ch.status === 'پاس شده' || ch.status === 'خرج شده'
+        ? buckets[3]
+        : ch.status === 'برگشتی' || dayDelta < 0
+          ? buckets[0]
+          : dayDelta <= 0 || (() => {
+              const dueParts = due.split('/').map(Number);
+              const todayParts = today.split('/').map(Number);
+              if (dueParts.length !== 3 || todayParts.length !== 3 || [...dueParts, ...todayParts].some(Number.isNaN)) return false;
+              // Compare the next seven Jalali calendar dates without converting calendars.
+              const dueOrdinal = dueParts[0] * 372 + dueParts[1] * 31 + dueParts[2];
+              const todayOrdinal = todayParts[0] * 372 + todayParts[1] * 31 + todayParts[2];
+              return dueOrdinal - todayOrdinal <= 7;
+            })()
+            ? buckets[1]
             : buckets[2];
     target.items.push(ch);
     target.count += 1;
