@@ -63,6 +63,9 @@ export const STORAGE_KEYS = {
   filterPresets: 'billion_hesab_filter_presets_v2',
   parties: 'billion_hesab_parties_v2',
   costCenters: 'billion_hesab_cost_centers_v1',
+  accounts: 'billion_hesab_accounts_v1',
+  employees: 'billion_hesab_employees_v1',
+  importDossiers: 'billion_hesab_import_dossiers_v1',
   operators: 'billion_hesab_operators_v2',
   snapshots: 'billion_hesab_snapshots_v2',
   aiModels: 'billion_hesab_ai_models_v2',
@@ -130,6 +133,9 @@ export interface FullBackupSnapshot {
   notifications: NotificationItem[];
   filterPresets: SavedInvoiceFilterPreset[];
   costCenters: CostCenterRecord[];
+  accounts: import('../types').AccountNode[];
+  employees: import('../types').EmployeeRecord[];
+  importDossiers: import('../types').ImportDossier[];
   parties: import('../types').PartyRecord[];
   operators: RbacOperatorRecord[];
   aiModels: LocalAiModelConfig[];
@@ -149,7 +155,7 @@ export interface FullBackupSnapshot {
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {
   return {
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
     role: loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant'),
     company: loadStored(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS),
@@ -168,6 +174,9 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     notifications: loadStored(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS),
     filterPresets: loadStored(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS),
     costCenters: loadStored(STORAGE_KEYS.costCenters, INITIAL_COST_CENTERS),
+    accounts: loadStored(STORAGE_KEYS.accounts, []),
+    employees: loadStored(STORAGE_KEYS.employees, []),
+    importDossiers: loadStored(STORAGE_KEYS.importDossiers, []),
     parties: loadStored(STORAGE_KEYS.parties, []),
     operators: loadStored(STORAGE_KEYS.operators, []),
     aiModels: loadStored(STORAGE_KEYS.aiModels, []),
