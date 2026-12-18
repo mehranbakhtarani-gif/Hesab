@@ -99,6 +99,16 @@ export const ROLE_ALLOWED_TABS: Record<UserRole, NavTab[]> = {
   ],
 };
 
+export function getRoleNavigationItems(role: UserRole): {
+  primary: typeof PRIMARY_NAV_ITEMS;
+  secondary: typeof SECONDARY_NAV_ITEMS;
+} {
+  return {
+    primary: PRIMARY_NAV_ITEMS.filter((item) => isTabAllowedForRole(item.id, role)),
+    secondary: SECONDARY_NAV_ITEMS.filter((item) => isTabAllowedForRole(item.id, role)),
+  };
+}
+
 export function isTabAllowedForRole(
   tab: NavTab,
   role: UserRole,
