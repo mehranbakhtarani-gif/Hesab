@@ -29,6 +29,7 @@ interface InventoryWorkspaceProps {
     targetWarehouse?: string;
     unitCost: number;
     referenceDoc: string;
+    allowReservedReduction?: boolean;
   }) => void;
   onTransferFifo: (payload: {
     itemId: string;
@@ -1070,6 +1071,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                       qty: Math.abs(diff),
                       unitCost: target.fifoUnitCost,
                       referenceDoc: `STK-${getTodayShamsi()}`,
+                      allowReservedReduction: true,
                     });
                   }
                   setStocktakeOpen(false);
