@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AiAssistantModal } from './components/AiAssistantModal';
+import { CashShiftCloseModal } from './components/CashShiftCloseModal';
 import { AssetsWorkspace } from './components/AssetsWorkspace';
 import { BackgroundScene } from './components/BackgroundScene';
 import { ExtraModulesWorkspace } from './components/ExtraModulesWorkspace';
@@ -248,6 +249,7 @@ export default function App() {
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTabKey>('profile');
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   const [reconcileOpen, setReconcileOpen] = useState(false);
+  const [cashShiftCloseOpen, setCashShiftCloseOpen] = useState(false);
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const [timeMachineOpen, setTimeMachineOpen] = useState(false);
   const [systemHealthOpen, setSystemHealthOpen] = useState(false);
@@ -965,6 +967,7 @@ export default function App() {
           onOpenShortcutHelp={() => setShortcutHelpOpen(true)}
           onOpenOnboarding={() => setOnboardingOpen(true)}
           onOpenMobileQuickEntry={() => setMobileQuickEntryOpen(true)}
+          onOpenCashShift={() => setCashShiftCloseOpen(true)}
           onLockSession={() => setSessionLocked(true)}
         />
       ) : (
@@ -1701,6 +1704,23 @@ export default function App() {
           playAudioCue('success', audioEnabled);
           showToast(`سند ${entry.docNumber} توسط دستیار هوشمند ثبت شد.`);
         }}
+        onNotify={showToast}
+      />
+
+      <CashShiftCloseModal
+        open={cashShiftCloseOpen}
+        onClose={() => setCashShiftCloseOpen(false)}
+        accounts={accounts}
+        journals={journals}
+        invoices={invoices}
+        operatorName={userPrefs.displayName}
+        currencyUnit={userPrefs.currencyUnit}
+        onCreateJournal={(entry) => {
+          setJournals((prev) => [entry, ...prev]);
+          appendAudit('ثبت سند تعدیل بستن شیفت صندوق', 'خزانه و صندوق', `${entry.docNumber}: ${entry.description}`);
+          playAudioCue('success', audioEnabled);
+        }}
+        onAudit={(action, details) => appendAudit(action, 'خزانه و صندوق', details)}
         onNotify={showToast}
       />
 
