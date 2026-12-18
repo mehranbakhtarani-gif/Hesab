@@ -1034,6 +1034,51 @@ export function calculateInvoiceTotals(params: {
 }
 
 /** Rebuilds trial-balance movement from journal detail lines; opening balances come from the supplied opening snapshot. */
+export interface UnmappedTrialBalanceLine {
+  docNumber: string;
+  date: string;
+  accountCode: string;
+  accountName: string;
+  debit: number;
+  credit: number;
+}
+
+export function getUnmappedTrialBalanceLines(
+  openingRows: TrialBalanceRow[],
+  journals: JournalEntry[],
+  includeDrafts: boolean,
+  dateFrom?: string,
+  dateTo?: string,
+  accounts: AccountNode[] = [],
+): UnmappedTrialBalanceLine[] {
+  const knownCodes = new Set([...openingRows.map((row) => row.code), ...accounts.map((account) => account.code)]);
+  const sortedAccounts = [...accounts].sort((a, b) => b.code.length - a.code.length);
+  const unmapped: UnmappedTrialBalanceLine[] = [];
+  for (const journal of journals) {
+    if (!includeDrafts && journal.status !== 'قطعی') continue;
+    if (!isDateInShamsiRange(journal.date, dateFrom, dateTo)) continue;
+    const lines = journal.lineItems?.length ? journal.lineItems : [{
+      accountCode: journal.accountCode,
+      accountName: journal.accountName,
+      debit: journal.debit,
+      credit: journal.credit,
+    }];
+    for (const line of lines) {
+      const matched = knownCodes.has(line.accountCode) ||
+        sortedAccounts.some((account) => line.accountCode.startsWith(account.code));
+      if (!matched) unmapped.push({
+        docNumber: journal.docNumber,
+        date: journal.date,
+        accountCode: line.accountCode,
+        accountName: line.accountName ?? 'بدون عنوان',
+        debit: Number(line.debit) || 0,
+        credit: Number(line.credit) || 0,
+      });
+    }
+  }
+  return unmapped;
+}
+
 export function buildTrialBalanceRows(
   openingRows: TrialBalanceRow[],
   journals: JournalEntry[],
