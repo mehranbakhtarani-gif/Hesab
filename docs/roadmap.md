@@ -5,7 +5,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 ## Progress snapshot
 
-28 of 32 tracked milestones are complete (88%). This is engineering milestone progress, not a production-readiness score.
+29 of 33 tracked milestones are complete (88%). This is engineering milestone progress, not a production-readiness score.
 
 ## Completed
 
@@ -44,6 +44,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 - [ ] Add background-capable native companion/service integration; a PWA timer cannot guarantee work while the OS suspends the app.
 - [ ] Validate all three pairwise links and fallback behavior on the intended Iranian mobile carriers and during international connectivity disruption.
 - [x] Complete accounting sync acceptance coverage for financial conflicts, duplicate inbox delivery, causal gaps/missing events, restart/retry and local recovery; covered by repository, protocol, conflict and delivery test suites.
+- [x] Add an automated three-node A→B→C relay and C→B→A encrypted-ACK simulation, including intermediary restart boundaries, target duplicate idempotency and durable spool assertions. This is a deterministic protocol simulation, not physical-device, TLS or carrier acceptance.
 - [ ] Publish and verify a standalone PWA release after real-device acceptance tests.
 
 ## Architecture constraints
