@@ -1360,8 +1360,6 @@ export function computeInvoiceMaturitySummary(invoices: InvoiceRecord[], asOfDat
     invoice.status !== 'ابطال‌شده' &&
     invoice.status !== 'تسویه شده' &&
     Number.isFinite(invoice.creditAmount) &&
-    invoice.creditAmount > 0 &&
-    Number.isFinite(invoice.creditAmount) &&
     invoice.creditAmount > 0
   ).map((invoice) => ({ ...invoice, daysOverdue: getInvoiceDaysOverdue(invoice, asOfDate) }));
   const receivables = eligible.filter((invoice) => invoice.invoiceType === 'sale');
