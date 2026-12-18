@@ -236,10 +236,10 @@ export default function App() {
     loadStored(STORAGE_KEYS.pinnedInvoices, [])
   );
 
-  const [accounts, setAccounts] = useState<AccountNode[]>(INITIAL_ACCOUNTS);
-  const [employees, setEmployees] = useState<EmployeeRecord[]>(INITIAL_EMPLOYEES);
+  const [accounts, setAccounts] = useState<AccountNode[]>(() => loadStored(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS));
+  const [employees, setEmployees] = useState<EmployeeRecord[]>(() => loadStored(STORAGE_KEYS.employees, INITIAL_EMPLOYEES));
   const [costCenters, setCostCenters] = useState<CostCenterRecord[]>(() => loadStored(STORAGE_KEYS.costCenters, INITIAL_COST_CENTERS));
-  const [importDossiers, setImportDossiers] = useState<ImportDossier[]>(INITIAL_IMPORT_DOSSIERS);
+  const [importDossiers, setImportDossiers] = useState<ImportDossier[]>(() => loadStored(STORAGE_KEYS.importDossiers, INITIAL_IMPORT_DOSSIERS));
   const [subcontractJobs] = useState<SubcontractJob[]>(INITIAL_SUBCONTRACT_JOBS);
 
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
@@ -482,6 +482,9 @@ export default function App() {
   useEffect(() => saveStored(STORAGE_KEYS.currencies, currencies), [currencies]);
   useEffect(() => saveStored(STORAGE_KEYS.parties, parties), [parties]);
   useEffect(() => saveStored(STORAGE_KEYS.costCenters, costCenters), [costCenters]);
+  useEffect(() => saveStored(STORAGE_KEYS.accounts, accounts), [accounts]);
+  useEffect(() => saveStored(STORAGE_KEYS.employees, employees), [employees]);
+  useEffect(() => saveStored(STORAGE_KEYS.importDossiers, importDossiers), [importDossiers]);
   useEffect(() => saveStored(STORAGE_KEYS.operators, operators), [operators]);
   useEffect(() => saveStored(STORAGE_KEYS.snapshots, snapshots), [snapshots]);
   useEffect(() => saveStored(STORAGE_KEYS.aiModels, aiModels), [aiModels]);
@@ -884,12 +887,12 @@ export default function App() {
   const handleImportBackup = (jsonText: string) => {
     try {
       const raw = parseBackupRootSafely(jsonText);
-      if (raw.version !== undefined && raw.version !== 1 && raw.version !== 2 && raw.version !== 3) {
+      if (raw.version !== undefined && raw.version !== 1 && raw.version !== 2 && raw.version !== 3 && raw.version !== 4) {
         throw new Error('نسخه فایل پشتیبان پشتیبانی نمی‌شود.');
       }
       const collectionKeys = [
         'journals', 'invoices', 'cheques', 'assets', 'inventory', 'movements',
-        'bankTxs', 'currencies', 'parties', 'costCenters', 'filterPresets',
+        'bankTxs', 'currencies', 'parties', 'costCenters', 'accounts', 'employees', 'importDossiers', 'filterPresets',
         'auditLogs', 'notifications', 'operators', 'aiModels', 'voucherTemplates',
         'pettyCash', 'recurringVouchers', 'bankLoans', 'dyeLots', 'warehouseSlips',
         'bomFormulas', 'installments', 'offlineQueue',
@@ -956,6 +959,9 @@ export default function App() {
       if (snap.currencies) setCurrencies(snap.currencies);
       if (snap.parties) setParties(snap.parties);
       if (snap.costCenters) setCostCenters(snap.costCenters);
+      if (snap.accounts) setAccounts(snap.accounts);
+      if (snap.employees) setEmployees(snap.employees);
+      if (snap.importDossiers) setImportDossiers(snap.importDossiers);
       if (snap.operators) setOperators(snap.operators);
       if (snap.aiModels) setAiModels(snap.aiModels);
       if (snap.voucherTemplates) setVoucherTemplates(snap.voucherTemplates);
