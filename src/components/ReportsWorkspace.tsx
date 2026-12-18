@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { MobileTableStatusBar } from './MobileTableStatusBar';
+import { MoreActionsMenu } from './MoreActionsMenu';
 import {
   buildMoadianBatchJson,
   computeLive12MonthAnalytics,
@@ -487,37 +488,40 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setCloseModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-[12px] font-semibold cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[16px]">task_alt</span>
-              چک‌لیست بستن دوره
-            </button>
-            <button
-              type="button"
-              onClick={handleExportAuditorPack}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[12px] font-semibold cursor-pointer whitespace-nowrap"
-            >
-              <span className="material-symbols-outlined text-[16px]">folder_zip</span>
-              بسته اکسل حسابرس (.xlsx)
-            </button>
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[16px]">download</span>
-              دریافت گزارش CSV
-            </button>
+            <MoreActionsMenu
+              label="خروجی و بستن دوره"
+              icon="more_horiz"
+              ariaLabel="خروجی‌ها و چک‌لیست بستن دوره"
+              items={[
+                {
+                  id: 'auditor-xlsx',
+                  label: 'بسته اکسل حسابرس (.xlsx)',
+                  icon: 'folder_zip',
+                  tone: 'success',
+                  onClick: () => void handleExportAuditorPack(),
+                },
+                {
+                  id: 'export-csv',
+                  label: 'دریافت گزارش CSV',
+                  icon: 'download',
+                  onClick: handleExportCsv,
+                },
+                {
+                  id: 'close-checklist',
+                  label: 'چک‌لیست بستن دوره',
+                  icon: 'task_alt',
+                  tone: 'warning',
+                  onClick: () => setCloseModalOpen(true),
+                },
+              ]}
+            />
             <button
               type="button"
               onClick={() => setPrintPdfModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 md:py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold cursor-pointer whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[16px]">picture_as_pdf</span>
-              چاپ و خروجی PDF پیشرفته
+              چاپ و PDF
             </button>
           </div>
         </div>
@@ -540,23 +544,33 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           ))}
         </div>
 
-        {/* Mobile Filter Toggle */}
-        <div className="sm:hidden flex items-center justify-between gap-2">
+        {/* Mobile Sticky Search & Filter Bar */}
+        <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-low/92 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
+          <div className="relative flex-1 min-w-0">
+            <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" aria-hidden="true">
+              search
+            </span>
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="جستجوی سریع کد یا عنوان حساب"
+              placeholder="کد یا عنوان حساب..."
+              className="w-full h-9 ps-8 pe-2.5 rounded-lg bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/70 dark:border-dark-outline-variant/70 text-[12px]"
+            />
+          </div>
           <button
             type="button"
             onClick={() => setMobileFiltersOpen((v) => !v)}
             aria-expanded={mobileFiltersOpen}
-            className={`inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl text-[12px] font-semibold border cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-2.5 h-9 rounded-lg text-[11.5px] font-semibold border shrink-0 cursor-pointer ${
               hasReportFilters
                 ? 'bg-light-primary/10 border-light-primary/40 text-light-primary dark:text-dark-primary'
                 : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant'
             }`}
           >
-            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">tune</span>
-            <span>فیلترهای گزارش{hasReportFilters ? ' (فعال)' : ''}</span>
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              {mobileFiltersOpen ? 'expand_less' : 'expand_more'}
-            </span>
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">tune</span>
+            <span>فیلتر</span>
           </button>
           {hasReportFilters && (
             <button
@@ -568,9 +582,10 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 setDateFrom('1404/01/01');
                 setDateTo('1404/12/29');
               }}
-              className="px-2.5 min-h-[40px] rounded-xl text-[11.5px] font-semibold text-light-primary cursor-pointer"
+              aria-label="پاک‌سازی فیلترها"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-light-primary bg-light-primary/10 shrink-0 cursor-pointer"
             >
-              ریست
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
             </button>
           )}
         </div>

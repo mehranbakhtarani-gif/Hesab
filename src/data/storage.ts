@@ -1,15 +1,19 @@
 import {
   AccountNode,
   AuditLogEntry,
+  BankLoanRecord,
   BankTransaction,
+  BomFormulaRecord,
   ChequeItem,
   CompanySettings,
   CostCenterRecord,
   CurrencyRate,
+  DyeLotRecord,
   EmployeeRecord,
   FifoCostLayer,
   FixedAsset,
   ImportDossier,
+  InstallmentPlanRecord,
   InventoryItem,
   InvoicePrintSettings,
   InvoiceRecord,
@@ -17,10 +21,16 @@ import {
   NotificationItem,
   PairedPeerRecord,
   PartyRecord,
+  PettyCashFund,
+  RbacOperatorRecord,
+  RecurringVoucherRule,
   SavedInvoiceFilterPreset,
+  SubcontractJob,
   UserPreferences,
   UserRole,
+  VoucherTemplateRecord,
   WarehouseMovement,
+  WarehouseSlipRecord,
 } from '../types';
 import {
   DEFAULT_COMPANY_SETTINGS,
@@ -133,13 +143,24 @@ export interface FullBackupSnapshot {
   parties?: PartyRecord[];
   employees?: EmployeeRecord[];
   costCenters?: CostCenterRecord[];
+  subcontractJobs?: SubcontractJob[];
   importDossiers?: ImportDossier[];
   pairedPeers?: PairedPeerRecord[];
+  operators?: RbacOperatorRecord[];
+  voucherTemplates?: VoucherTemplateRecord[];
+  pettyCash?: PettyCashFund[];
+  recurringVouchers?: RecurringVoucherRule[];
+  bankLoans?: BankLoanRecord[];
+  dyeLots?: DyeLotRecord[];
+  warehouseSlips?: WarehouseSlipRecord[];
+  bomFormulas?: BomFormulaRecord[];
+  installments?: InstallmentPlanRecord[];
+  pinnedInvoices?: string[];
 }
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {
   return {
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
     role: loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant'),
     company: loadStored(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS),
@@ -161,8 +182,19 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     parties: loadStored<PartyRecord[]>(STORAGE_KEYS.parties, []),
     employees: loadStored<EmployeeRecord[]>(STORAGE_KEYS.employees, []),
     costCenters: loadStored<CostCenterRecord[]>(STORAGE_KEYS.costCenters, []),
+    subcontractJobs: loadStored<SubcontractJob[]>(STORAGE_KEYS.subcontractJobs, []),
     importDossiers: loadStored<ImportDossier[]>(STORAGE_KEYS.importDossiers, []),
     pairedPeers: loadStored<PairedPeerRecord[]>(STORAGE_KEYS.pairedPeers, []),
+    operators: loadStored<RbacOperatorRecord[]>(STORAGE_KEYS.operators, []),
+    voucherTemplates: loadStored<VoucherTemplateRecord[]>(STORAGE_KEYS.voucherTemplates, []),
+    pettyCash: loadStored<PettyCashFund[]>(STORAGE_KEYS.pettyCash, []),
+    recurringVouchers: loadStored<RecurringVoucherRule[]>(STORAGE_KEYS.recurringVouchers, []),
+    bankLoans: loadStored<BankLoanRecord[]>(STORAGE_KEYS.bankLoans, []),
+    dyeLots: loadStored<DyeLotRecord[]>(STORAGE_KEYS.dyeLots, []),
+    warehouseSlips: loadStored<WarehouseSlipRecord[]>(STORAGE_KEYS.warehouseSlips, []),
+    bomFormulas: loadStored<BomFormulaRecord[]>(STORAGE_KEYS.bomFormulas, []),
+    installments: loadStored<InstallmentPlanRecord[]>(STORAGE_KEYS.installments, []),
+    pinnedInvoices: loadStored<string[]>(STORAGE_KEYS.pinnedInvoices, []),
   };
 }
 

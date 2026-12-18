@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { MoreActionsMenu } from './MoreActionsMenu';
 import { buildMoadianBatchJson, validateMoadianInvoice } from '../data/accountingCore';
 import {
   calculateInvoiceTotals,
@@ -819,83 +820,79 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 saveStored(STORAGE_KEYS.columnPrefs, { ...all, invoices: def });
               }}
             />
-            <select
-              aria-label="تغییر حالت ۱/۲/۳ واحدی فاکتور"
-              value={invoiceSettings.unitDisplayMode}
-              onChange={(e) => onChangeUnitDisplayMode(e.target.value as InvoiceUnitMode)}
-              className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium"
-            >
-              <option value="1_unit">حالت ۱ واحدی (وزن)</option>
-              <option value="2_units">حالت ۲ واحدی (وزن + کارتن)</option>
-              <option value="3_units">حالت ۳ واحدی (وزن + کارتن + بوبین)</option>
-            </select>
-            <button
-              type="button"
-              onClick={() => setConsolidatedOpen(true)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium hover:border-light-primary cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[15px]">summarize</span>
-              صورتحساب تجمیعی
-            </button>
-            <button
-              type="button"
-              onClick={() => setCompareModalOpen(true)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium hover:border-light-primary cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[15px]">compare</span>
-              مقایسه ۲ فاکتور
-            </button>
-            <button
-              type="button"
-              onClick={onOpenInvoiceSettings}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium hover:border-light-primary cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                tune
-              </span>
-              تنظیمات قالب و شماره‌گذاری فاکتور
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                downloadCsvFile(
-                  'billion-hesab-invoices.csv',
-                  ['شماره فاکتور', 'نوع', 'طرف‌حساب', 'تاریخ', 'سررسید', 'ارز', 'مبلغ کل', 'مانده باز', 'وضعیت'],
-                  filteredInvoices.map((inv) => [
-                    inv.invoiceNumber,
-                    INVOICE_TYPE_LABELS[inv.invoiceType],
-                    inv.partyName,
-                    inv.date,
-                    inv.dueDate,
-                    inv.currencyCode,
-                    inv.amount,
-                    inv.creditAmount,
-                    inv.status,
-                  ])
-                )
+            <MoreActionsMenu
+              label="ابزارها"
+              icon="more_horiz"
+              ariaLabel="ابزارها و خروجی فاکتورها"
+              items={[
+                {
+                  id: 'consolidated',
+                  label: 'صورتحساب تجمیعی',
+                  icon: 'summarize',
+                  onClick: () => setConsolidatedOpen(true),
+                },
+                {
+                  id: 'compare',
+                  label: 'مقایسه ۲ فاکتور',
+                  icon: 'compare',
+                  onClick: () => setCompareModalOpen(true),
+                },
+                {
+                  id: 'template',
+                  label: 'تنظیمات قالب و شماره‌گذاری',
+                  icon: 'tune',
+                  onClick: onOpenInvoiceSettings,
+                },
+                {
+                  id: 'moadian',
+                  label: 'خروجی دسته‌ای مودیان TPIS-V2',
+                  icon: 'cloud_upload',
+                  tone: 'primary',
+                  onClick: handleDownloadMoadianBatch,
+                },
+                {
+                  id: 'csv',
+                  label: 'خروجی CSV فاکتورها',
+                  icon: 'download',
+                  onClick: () =>
+                    downloadCsvFile(
+                      'billion-hesab-invoices.csv',
+                      ['شماره فاکتور', 'نوع', 'طرف‌حساب', 'تاریخ', 'سررسید', 'ارز', 'مبلغ کل', 'مانده باز', 'وضعیت'],
+                      filteredInvoices.map((inv) => [
+                        inv.invoiceNumber,
+                        INVOICE_TYPE_LABELS[inv.invoiceType],
+                        inv.partyName,
+                        inv.date,
+                        inv.dueDate,
+                        inv.currencyCode,
+                        inv.amount,
+                        inv.creditAmount,
+                        inv.status,
+                      ])
+                    ),
+                },
+              ]}
+              footer={
+                <label className="flex flex-col gap-1 text-[10.5px] font-semibold text-light-on-surface-variant">
+                  <span>حالت نمایش واحدهای کالا</span>
+                  <select
+                    aria-label="تغییر حالت ۱/۲/۳ واحدی فاکتور"
+                    value={invoiceSettings.unitDisplayMode}
+                    onChange={(e) => onChangeUnitDisplayMode(e.target.value as InvoiceUnitMode)}
+                    className="w-full px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-medium text-light-on-surface dark:text-dark-on-surface"
+                  >
+                    <option value="1_unit">۱ واحدی (وزن)</option>
+                    <option value="2_units">۲ واحدی (وزن + کارتن)</option>
+                    <option value="3_units">۳ واحدی (وزن + کارتن + بوبین)</option>
+                  </select>
+                </label>
               }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                download
-              </span>
-              CSV
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadMoadianBatch}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-tertiary/15 dark:bg-dark-tertiary/20 border border-light-tertiary/30 text-light-tertiary dark:text-dark-tertiary text-[12px] font-semibold cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                cloud_upload
-              </span>
-              خروجی دسته‌ای مودیان TPIS-V2
-            </button>
+            />
             <button
               type="button"
               disabled={!permissions.canIssueInvoice}
               onClick={() => setComposerOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold hover:opacity-95 disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 md:py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold hover:opacity-95 disabled:opacity-50 cursor-pointer whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 add

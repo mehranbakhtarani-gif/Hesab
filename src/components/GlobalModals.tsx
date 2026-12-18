@@ -659,7 +659,15 @@ export const NewJournalModal: React.FC<{
       return;
     }
 
-    const docNum = `DOC-1404-0${528 + nextSeq}`;
+    const maxExistingSeq = existingJournals.reduce((max, j) => {
+      const ascii = (j.docNumber || '')
+        .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
+        .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
+      const m = ascii.match(/(\d+)\s*$/);
+      const n = m ? Number(m[1]) : 0;
+      return Number.isFinite(n) && n > max ? n : max;
+    }, Math.max(530, 528 + nextSeq - 1));
+    const docNum = `DOC-1404-${String(maxExistingSeq + 1).padStart(4, '0')}`;
     onCreate({
       id: `j-${Date.now()}`,
       docNumber: docNum,

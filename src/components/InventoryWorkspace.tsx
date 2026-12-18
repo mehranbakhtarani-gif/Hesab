@@ -11,6 +11,7 @@ import { loadStored, saveStored, STORAGE_KEYS } from '../data/storage';
 import { useHardwareBarcodeScanner } from '../hooks/useAccountingShortcuts';
 import { ColumnPreferenceMap, CurrencyUnit, FifoCostLayer, InventoryItem, RbacPermissions, WarehouseMovement } from '../types';
 import { LiveTableTotalsBar, TableColumnCustomizer } from './ParityOverlays';
+import { MoreActionsMenu } from './MoreActionsMenu';
 
 interface InventoryWorkspaceProps {
   items: InventoryItem[];
@@ -50,6 +51,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [warehouseFilter, setWarehouseFilter] = useState('همه');
   const [onlyLowStock, setOnlyLowStock] = useState(false);
   const [sortBy, setSortBy] = useState<'name' | 'qty' | 'value'>('value');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedItemId, setSelectedItemId] = useState(items[0]?.id ?? '');
   const [moveType, setMoveType] = useState<'ورود' | 'خروج' | 'انتقال'>('ورود');
@@ -215,89 +217,90 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 saveStored(STORAGE_KEYS.columnPrefs, { ...all, inventory: def });
               }}
             />
-            <button
-              type="button"
-              disabled={!permissions.canEditInventory}
-              onClick={() => {
-                setEditingProduct({
-                  sku: `SKU-${100 + items.length}`,
-                  name: '',
-                  category: 'نخ و منسوجات',
-                  warehouse: 'انبار مرکزی FIFO',
-                  shelfLocation: 'A-01',
-                  originCountry: 'ایران',
-                  denier: '150/48',
-                  unit: 'کیلوگرم',
-                  qtyOnHand: 0,
-                  reorderPoint: 100,
-                  maxStockLevel: 2000,
-                  fifoUnitCost: 220_000,
-                  purchasePrice: 220_000,
-                  salePriceWholesale: 265_000,
-                  salePricePartner: 255_000,
-                  salePriceRetail: 290_000,
-                  salePriceVip: 245_000,
-                  lotNumber: 'LOT-1404',
-                  cartonCount: 0,
-                  bobbinCount: 0,
-                });
-                setProductModalOpen(true);
-              }}
-              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[12px] font-semibold disabled:opacity-50 cursor-pointer"
-            >
-              + تعریف کالا / محصول
-            </button>
-            <button
-              type="button"
-              disabled={!permissions.canEditInventory}
-              onClick={() => setCsvModalOpen(true)}
-              className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium cursor-pointer"
-            >
-              ورود گروهی Excel / CSV
-            </button>
-            <button
-              type="button"
-              onClick={() => setPriceListOpen(true)}
-              className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium cursor-pointer"
-            >
-              لیست قیمت ۴سطحی
-            </button>
-            <button
-              type="button"
-              disabled={!permissions.canEditInventory}
-              onClick={() => {
-                setStocktakeItemId(items[0]?.id ?? '');
-                setStocktakeCounted(String(items[0]?.qtyOnHand ?? 0));
-                setStocktakeOpen(true);
-              }}
-              className="px-3 py-1.5 rounded-lg bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-[12px] font-semibold cursor-pointer"
-            >
-              انبارگردانی فیزیکی
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                downloadCsvFile(
-                  'billion-hesab-fifo-inventory.csv',
-                  ['کد کالا', 'نام کالا', 'دسته‌بندی', 'انبار', 'لات', 'موجودی', 'واحد', 'بهای FIFO', 'ارزش کل'],
-                  filteredItems.map((i) => [
-                    i.sku,
-                    i.name,
-                    i.category,
-                    i.warehouse,
-                    i.lotNumber,
-                    i.qtyOnHand,
-                    i.unit,
-                    i.fifoUnitCost,
-                    i.totalValue,
-                  ])
-                )
-              }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[16px]">download</span>
-              خروجی CSV
-            </button>
+            <MoreActionsMenu
+              label="ابزارها"
+              ariaLabel="ابزارها و عملیات انبار"
+              items={[
+                {
+                  id: 'new-product',
+                  label: 'تعریف کالا / محصول جدید',
+                  icon: 'add_box',
+                  tone: 'success',
+                  disabled: !permissions.canEditInventory,
+                  onClick: () => {
+                    setEditingProduct({
+                      sku: `SKU-${100 + items.length}`,
+                      name: '',
+                      category: 'نخ و منسوجات',
+                      warehouse: 'انبار مرکزی FIFO',
+                      shelfLocation: 'A-01',
+                      originCountry: 'ایران',
+                      denier: '150/48',
+                      unit: 'کیلوگرم',
+                      qtyOnHand: 0,
+                      reorderPoint: 100,
+                      maxStockLevel: 2000,
+                      fifoUnitCost: 220_000,
+                      purchasePrice: 220_000,
+                      salePriceWholesale: 265_000,
+                      salePricePartner: 255_000,
+                      salePriceRetail: 290_000,
+                      salePriceVip: 245_000,
+                      lotNumber: 'LOT-1404',
+                      cartonCount: 0,
+                      bobbinCount: 0,
+                    });
+                    setProductModalOpen(true);
+                  },
+                },
+                {
+                  id: 'stocktake',
+                  label: 'انبارگردانی فیزیکی',
+                  icon: 'fact_check',
+                  tone: 'primary',
+                  disabled: !permissions.canEditInventory,
+                  onClick: () => {
+                    setStocktakeItemId(items[0]?.id ?? '');
+                    setStocktakeCounted(String(items[0]?.qtyOnHand ?? 0));
+                    setStocktakeOpen(true);
+                  },
+                },
+                {
+                  id: 'pricelist',
+                  label: 'لیست قیمت ۴سطحی',
+                  icon: 'sell',
+                  onClick: () => setPriceListOpen(true),
+                },
+                {
+                  id: 'import-csv',
+                  label: 'ورود گروهی Excel / CSV',
+                  icon: 'upload_file',
+                  disabled: !permissions.canEditInventory,
+                  onClick: () => setCsvModalOpen(true),
+                },
+                {
+                  id: 'export-csv',
+                  label: 'خروجی CSV موجودی',
+                  icon: 'download',
+                  onClick: () =>
+                    downloadCsvFile(
+                      'billion-hesab-fifo-inventory.csv',
+                      ['کد کالا', 'نام کالا', 'دسته‌بندی', 'انبار', 'لات', 'موجودی', 'واحد', 'بهای FIFO', 'ارزش کل'],
+                      filteredItems.map((i) => [
+                        i.sku,
+                        i.name,
+                        i.category,
+                        i.warehouse,
+                        i.lotNumber,
+                        i.qtyOnHand,
+                        i.unit,
+                        i.fifoUnitCost,
+                        i.totalValue,
+                      ])
+                    ),
+                },
+              ]}
+            />
             <button
               type="button"
               disabled={!permissions.canEditInventory}
@@ -305,16 +308,56 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 setSelectedItemId(items[0]?.id ?? '');
                 setModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 md:py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold disabled:opacity-50 cursor-pointer whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[16px]">swap_vert</span>
-              ثبت رسید / حواله انبار
+              ثبت رسید / حواله
             </button>
           </div>
         </div>
 
+        {/* Mobile Sticky Search & Filter Bar */}
+        <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-low/92 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
+          <div className="relative flex-1 min-w-0">
+            <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" aria-hidden="true">
+              search
+            </span>
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="جستجوی سریع کالا"
+              placeholder="جستجوی SKU، بارکد یا نام کالا..."
+              className="w-full h-9 ps-8 pe-2.5 rounded-lg bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/70 dark:border-dark-outline-variant/70 text-[12px]"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen((v) => !v)}
+            aria-expanded={mobileFiltersOpen}
+            className={`inline-flex items-center gap-1 px-2.5 h-9 rounded-lg text-[11.5px] font-semibold border shrink-0 cursor-pointer ${
+              hasFilters
+                ? 'bg-light-primary/10 border-light-primary/40 text-light-primary dark:text-dark-primary'
+                : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">tune</span>
+            <span>فیلتر</span>
+          </button>
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              aria-label="پاک‌سازی فیلترها"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-light-primary bg-light-primary/10 shrink-0 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+            </button>
+          )}
+        </div>
+
         {/* Input Filters */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <div className={`${mobileFiltersOpen ? 'grid' : 'hidden sm:grid'} grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant`}>
           <div className="sm:col-span-2 lg:col-span-4 relative min-w-0">
             <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant absolute top-2 start-2.5">
               search

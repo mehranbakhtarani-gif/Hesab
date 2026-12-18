@@ -99,6 +99,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   const [heatmapDirection, setHeatmapDirection] = useState<'all' | 'receivable' | 'payable'>('all');
   const [selectedHeatmapDay, setSelectedHeatmapDay] = useState<number | null>(null);
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
+  const [showAllAlerts, setShowAllAlerts] = useState(false);
   const layoutMenuRef = useRef<HTMLDivElement>(null);
   const hotspotRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [executiveMode, setExecutiveMode] = useState<boolean>(() =>
@@ -386,7 +387,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               </button>
             </div>
             <div className="flex flex-col gap-1.5">
-              {riskAlerts.slice(0, 4).map((al) => (
+              {(showAllAlerts ? riskAlerts.slice(0, 6) : riskAlerts.slice(0, 2)).map((al) => (
                 <button
                   key={al.id}
                   type="button"
@@ -421,6 +422,17 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   </span>
                 </button>
               ))}
+              {riskAlerts.length > 2 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllAlerts((v) => !v)}
+                  className="self-start text-[11px] font-semibold text-light-on-surface-variant hover:text-light-primary px-1 py-0.5 cursor-pointer"
+                >
+                  {showAllAlerts
+                    ? 'نمایش کمتر'
+                    : `مشاهده ${toPersianDigits(Math.min(riskAlerts.length, 6) - 2)} هشدار دیگر`}
+                </button>
+              )}
             </div>
           </article>
         )}

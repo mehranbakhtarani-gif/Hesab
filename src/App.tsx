@@ -188,6 +188,49 @@ interface UndoPayload {
   fifoLayers?: FifoCostLayer[];
 }
 
+function normalizeAsciiDigits(input: string): string {
+  return input
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
+}
+
+function generateNextDocNumber(journals: JournalEntry[], offset = 0): string {
+  let maxSeq = 530;
+  for (const j of journals) {
+    const normalized = normalizeAsciiDigits(j.docNumber || '');
+    const m = normalized.match(/(\d+)\s*$/);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+    }
+  }
+  const nextSeq = maxSeq + 1 + offset;
+  return `DOC-1404-${String(nextSeq).padStart(4, '0')}`;
+}
+
+function mergeRecordsByKey<T>(local: T[], incoming: T[], getKey: (item: T) => string): T[] {
+  if (!Array.isArray(incoming)) return local;
+  const merged: T[] = [];
+  const seen = new Set<string>();
+  for (const item of incoming) {
+    if (!item || typeof item !== 'object') continue;
+    const key = getKey(item);
+    if (!seen.has(key)) {
+      merged.push(item);
+      seen.add(key);
+    }
+  }
+  for (const item of local) {
+    if (!item || typeof item !== 'object') continue;
+    const key = getKey(item);
+    if (!seen.has(key)) {
+      merged.push(item);
+      seen.add(key);
+    }
+  }
+  return merged;
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
@@ -643,20 +686,20 @@ export default function App() {
   useEffect(() => persistDomainKey(STORAGE_KEYS.invoiceSettings, invoiceSettings), [invoiceSettings, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.userPrefs, userPrefs), [userPrefs, persistDomainKey]);
 
-  // Debounced rolling IndexedDB snapshots on ledger / invoice mutations
+  // Debounced rolling IndexedDB snapshots on core accounting mutations
   useEffect(() => {
     if (!idbReady) return;
     const t = window.setTimeout(() => {
       const snapObj = createFullBackupSnapshot();
       void saveAutoSnapshotToIdb({
         id: `auto-${Date.now()}`,
-        label: `اسنپ‌شات خودکار (${toPersianDigits(journals.length)} سند، ${toPersianDigits(invoices.length)} فاکتور)`,
+        label: `پشتیبان خودکار (${toPersianDigits(journals.length)} سند، ${toPersianDigits(invoices.length)} فاکتور، ${toPersianDigits(inventory.length)} کالا)`,
         createdAt: new Date().toISOString(),
         payloadJson: JSON.stringify(snapObj),
       });
-    }, 2500);
+    }, 3500);
     return () => window.clearTimeout(t);
-  }, [idbReady, journals.length, invoices.length]);
+  }, [idbReady, journals.length, invoices.length, cheques.length, inventory.length, assets.length]);
 
   const applyIncomingMeshPacket = useCallback(
     (pkt: MeshDeltaPacket) => {
@@ -695,12 +738,30 @@ export default function App() {
           showToast(`تداخل همگام‌سازی P2P از «${pkt.fromName}» برای بررسی دستی ثبت شد.`);
           return;
         }
-        if (pkt.storageKey === STORAGE_KEYS.journals) setJournals(pkt.payload as JournalEntry[]);
-        else if (pkt.storageKey === STORAGE_KEYS.invoices) setInvoices(pkt.payload as InvoiceRecord[]);
-        else if (pkt.storageKey === STORAGE_KEYS.cheques) setCheques(pkt.payload as ChequeItem[]);
-        else if (pkt.storageKey === STORAGE_KEYS.inventory) setInventory(pkt.payload as InventoryItem[]);
-        else if (pkt.storageKey === STORAGE_KEYS.fifoLayers) setFifoLayers(pkt.payload as FifoCostLayer[]);
-        showToast(`دلتای جدید P2P از «${pkt.fromName}» همگام‌سازی شد.`);
+        if (pkt.storageKey === STORAGE_KEYS.journals) {
+          setJournals((prev) => mergeRecordsByKey(prev, pkt.payload as JournalEntry[], (r) => r.id));
+        } else if (pkt.storageKey === STORAGE_KEYS.invoices) {
+          setInvoices((prev) => mergeRecordsByKey(prev, pkt.payload as InvoiceRecord[], (r) => r.id));
+        } else if (pkt.storageKey === STORAGE_KEYS.cheques) {
+          setCheques((prev) => mergeRecordsByKey(prev, pkt.payload as ChequeItem[], (r) => r.id));
+        } else if (pkt.storageKey === STORAGE_KEYS.inventory) {
+          setInventory((prev) => mergeRecordsByKey(prev, pkt.payload as InventoryItem[], (r) => r.id));
+        } else if (pkt.storageKey === STORAGE_KEYS.fifoLayers) {
+          setFifoLayers((prev) => mergeRecordsByKey(prev, pkt.payload as FifoCostLayer[], (r) => r.id));
+        } else if (pkt.storageKey === STORAGE_KEYS.parties) {
+          setParties((prev) => mergeRecordsByKey(prev, pkt.payload as PartyRecord[], (r) => r.id));
+        } else if (pkt.storageKey === STORAGE_KEYS.movements) {
+          setMovements((prev) => mergeRecordsByKey(prev, pkt.payload as WarehouseMovement[], (r) => r.id));
+        } else if (pkt.storageKey === STORAGE_KEYS.bankTxs) {
+          setBankTxs((prev) => mergeRecordsByKey(prev, pkt.payload as BankTransaction[], (r) => r.id));
+        } else if (pkt.storageKey === STORAGE_KEYS.assets) {
+          setAssets((prev) => mergeRecordsByKey(prev, pkt.payload as FixedAsset[], (r) => r.id));
+        } else if (pkt.storageKey === STORAGE_KEYS.accounts) {
+          setAccounts((prev) => mergeRecordsByKey(prev, pkt.payload as AccountNode[], (r) => r.code));
+        } else if (pkt.storageKey === STORAGE_KEYS.currencies) {
+          setCurrencies((prev) => mergeRecordsByKey(prev, pkt.payload as CurrencyRate[], (r) => r.code));
+        }
+        showToast(`دلتای جدید P2P از «${pkt.fromName}» بدون حذف رکوردهای محلی ادغام شد.`);
       }
     },
     [showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy]
@@ -1242,7 +1303,52 @@ export default function App() {
     }
   };
 
+  const broadcastDeltaSilently = (storageKey: string, payload: unknown) => {
+    const fromName = userPrefs.deviceName || userPrefs.displayName;
+    broadcastMeshPacket({
+      type: 'STATE_DELTA',
+      fromDeviceId: localTabIdRef.current,
+      fromName,
+      storageKey,
+      payload,
+      sentAt: new Date().toISOString(),
+    });
+    if (userPrefs.meshRelayEnabled && isOnline) {
+      void (async () => {
+        try {
+          const [identity, peers] = await Promise.all([
+            ensureLocalMeshIdentity(),
+            loadPairedPeersFromIdb(),
+          ]);
+          const activePeers = peers.filter((p) => p.status === 'paired');
+          const relayBridge = activePeers.length >= 2 ? activePeers[0].deviceId : undefined;
+          await Promise.all(
+            activePeers.map((peer) =>
+              pushMeshRelayPacket({
+                relayBaseUrl: userPrefs.meshRelayUrl,
+                fromDeviceId: identity.deviceId,
+                fromName,
+                targetDeviceId: peer.deviceId,
+                bearerToken: peer.outboundToken,
+                relayViaDeviceId: relayBridge && relayBridge !== peer.deviceId ? relayBridge : undefined,
+                type: 'STATE_DELTA',
+                storageKey,
+                payload,
+              })
+            )
+          );
+        } catch {
+          // relay best-effort
+        }
+      })();
+    }
+  };
+
   const handleUpdateJournal = (updated: JournalEntry) => {
+    if (!userPrefs.permissions.canCreateVoucher) {
+      showToast('شما مجوز ویرایش اسناد حسابداری را ندارید.');
+      return;
+    }
     const undoSnap: UndoPayload = { label: `ویرایش سند ${updated.docNumber}`, journals, invoices, cheques };
     const nextJ = journals.map((j) => (j.id === updated.id ? updated : j));
     setJournals(nextJ);
@@ -1265,7 +1371,7 @@ export default function App() {
       return;
     }
     const undoSnap: UndoPayload = { label: `صدور سند برگشتی عطف ${original.docNumber}`, journals, invoices, cheques };
-    const docNum = `DOC-1404-${String(530 + journals.length)}`;
+    const docNum = generateNextDocNumber(journals);
     const reversed = buildReversalJournalEntry({ original, docNumber: docNum });
     const nextJ = [reversed, ...journals];
     setJournals(nextJ);
@@ -1286,26 +1392,32 @@ export default function App() {
   };
 
   const issueInvoiceWithAccounting = (inv: InvoiceRecord, customToast?: string) => {
+    if (!userPrefs.permissions.canIssueInvoice) {
+      showToast('شما مجوز صدور فاکتور جدید را ندارید.');
+      return;
+    }
     const nextInvoices = [inv, ...invoices];
     const fifoRes = applyInvoiceInventoryAndFifo({
       invoice: inv,
       inventory,
       fifoLayers,
     });
-    const docNum = `DOC-1404-${String(530 + journals.length)}`;
+    const docNum = generateNextDocNumber(journals);
     const autoJournal = buildInvoiceAutoJournal({
       invoice: inv,
       docNumber: docNum,
       totalCogsIrr: fifoRes.totalCogsIrr,
     });
+    const nextMovements = fifoRes.newMovements.length > 0 ? [...fifoRes.newMovements, ...movements] : movements;
+    const nextJournals = autoJournal ? [autoJournal, ...journals] : journals;
     setInvoices(nextInvoices);
     setInventory(fifoRes.nextInventory);
     setFifoLayers(fifoRes.nextFifoLayers);
     if (fifoRes.newMovements.length > 0) {
-      setMovements((prev) => [...fifoRes.newMovements, ...prev]);
+      setMovements(nextMovements);
     }
     if (autoJournal) {
-      setJournals((prev) => [autoJournal, ...prev]);
+      setJournals(nextJournals);
     }
     setInvoiceSettings((prev) => ({
       ...prev,
@@ -1323,6 +1435,15 @@ export default function App() {
       STORAGE_KEYS.invoices,
       nextInvoices
     );
+    // Atomically broadcast linked stock, FIFO, movement, and journal slices to keep peers in trial-balance parity
+    broadcastDeltaSilently(STORAGE_KEYS.inventory, fifoRes.nextInventory);
+    broadcastDeltaSilently(STORAGE_KEYS.fifoLayers, fifoRes.nextFifoLayers);
+    if (fifoRes.newMovements.length > 0) {
+      broadcastDeltaSilently(STORAGE_KEYS.movements, nextMovements);
+    }
+    if (autoJournal) {
+      broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+    }
     playAudioCue('success', audioEnabled);
     showToast(
       customToast ||
@@ -1334,25 +1455,41 @@ export default function App() {
 
   const handleImportBackup = (jsonText: string) => {
     try {
-      const snap = JSON.parse(jsonText) as Partial<FullBackupSnapshot> & {
-        parties?: PartyRecord[];
-      };
+      const snap = JSON.parse(jsonText) as Partial<FullBackupSnapshot>;
       if (snap.journals) setJournals(snap.journals);
       if (snap.invoices) setInvoices(snap.invoices);
       if (snap.cheques) setCheques(snap.cheques);
       if (snap.assets) setAssets(snap.assets);
       if (snap.inventory) setInventory(snap.inventory);
       if (snap.movements) setMovements(snap.movements);
+      if (snap.fifoLayers) setFifoLayers(snap.fifoLayers);
       if (snap.bankTxs) setBankTxs(snap.bankTxs);
       if (snap.currencies) setCurrencies(snap.currencies);
       if (snap.parties) setParties(snap.parties);
+      if (snap.accounts) setAccounts(snap.accounts);
+      if (snap.employees) setEmployees(snap.employees);
+      if (snap.costCenters) setCostCenters(snap.costCenters);
+      if (snap.subcontractJobs) setSubcontractJobs(snap.subcontractJobs);
+      if (snap.importDossiers) setImportDossiers(snap.importDossiers);
+      if (snap.operators) setOperators(snap.operators);
+      if (snap.voucherTemplates) setVoucherTemplates(snap.voucherTemplates);
+      if (snap.pettyCash) setPettyCash(snap.pettyCash);
+      if (snap.recurringVouchers) setRecurringVouchers(snap.recurringVouchers);
+      if (snap.bankLoans) setBankLoans(snap.bankLoans);
+      if (snap.dyeLots) setDyeLots(snap.dyeLots);
+      if (snap.warehouseSlips) setWarehouseSlips(snap.warehouseSlips);
+      if (snap.bomFormulas) setBomFormulas(snap.bomFormulas);
+      if (snap.installments) setInstallments(snap.installments);
+      if (snap.pinnedInvoices) setPinnedInvoices(snap.pinnedInvoices);
+      if (snap.auditLogs) setAuditLogs(snap.auditLogs);
+      if (snap.notifications) setNotifications(snap.notifications);
       if (snap.company) setCompany(snap.company);
       if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
       if (snap.userPrefs) setUserPrefs(snap.userPrefs);
       if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
-      appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل از فایل پشتیبان بارگذاری شد.');
+      appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل شامل لایه‌های FIFO از فایل پشتیبان بازیابی شد.');
       playAudioCue('success', audioEnabled);
-      showToast('فایل پشتیبان با موفقیت بازیابی شد.');
+      showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
     } catch {
       playAudioCue('warning', audioEnabled);
       showToast('فایل JSON معتبر نیست.');
@@ -1430,6 +1567,8 @@ export default function App() {
     setPinnedInvoices([]);
     setAccounts(INITIAL_ACCOUNTS);
     setEmployees(INITIAL_EMPLOYEES);
+    setCostCenters(INITIAL_COST_CENTERS);
+    setSubcontractJobs(INITIAL_SUBCONTRACT_JOBS);
     setImportDossiers(INITIAL_IMPORT_DOSSIERS);
     setOfflineQueue(INITIAL_OFFLINE_QUEUE);
     setCompany(DEFAULT_COMPANY_SETTINGS);
@@ -1444,6 +1583,10 @@ export default function App() {
   };
 
   const handleFinalizeAllDrafts = (): number => {
+    if (!userPrefs.permissions.canFinalizeVoucher) {
+      showToast('شما مجوز قطعی‌سازی دسته‌ای اسناد را ندارید.');
+      return 0;
+    }
     let finalizedCount = 0;
     const undoSnap: UndoPayload = { label: 'قطعی‌سازی دسته‌ای اسناد', journals, invoices, cheques };
     setJournals((prev) =>
@@ -1464,6 +1607,10 @@ export default function App() {
   };
 
   const handleRenumberJournals = () => {
+    if (!userPrefs.permissions.canFinalizeVoucher && !userPrefs.permissions.canManageSettings) {
+      showToast('شما مجوز مرتب‌سازی و شماره‌گذاری مجدد اسناد را ندارید.');
+      return;
+    }
     setJournals((prev) => {
       const sorted = [...prev].sort((a, b) => a.date.localeCompare(b.date));
       return sorted.map((j, idx) => ({
@@ -1689,6 +1836,10 @@ export default function App() {
             onNavigateTab={handleSelectTab}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
             onOpenNewJournal={() => {
+              if (!userPrefs.permissions.canCreateVoucher) {
+                showToast('شما مجوز ثبت سند جدید را ندارید.');
+                return;
+              }
               setEditingJournal(null);
               setJournalPrefill(null);
               setNewJournalModalOpen(true);
@@ -1735,6 +1886,10 @@ export default function App() {
             onPrintJournal={(entry) => setPrintTarget({ journal: entry })}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
             onBulkImportJournals={(entries) => {
+              if (!userPrefs.permissions.canCreateVoucher) {
+                showToast('شما مجوز ورود گروهی اسناد حسابداری را ندارید.');
+                return;
+              }
               const undoSnap: UndoPayload = { label: 'ورود گروهی اسناد', journals, invoices, cheques };
               const nextJ = [...entries, ...journals];
               setJournals(nextJ);
@@ -1802,7 +1957,7 @@ export default function App() {
                 )
               );
               if (target) {
-                const docNum = `DOC-1404-${String(530 + journals.length)}`;
+                const docNum = generateNextDocNumber(journals);
                 if (status === 'تسویه شده' && target.creditAmount > 0) {
                   const stl = buildInvoiceSettlementJournal({
                     invoice: target,
@@ -1844,7 +1999,7 @@ export default function App() {
               let seqOffset = 0;
               if (status === 'تسویه شده' || status === 'ابطال‌شده') {
                 for (const inv of targets) {
-                  const docNum = `DOC-1404-${String(530 + journals.length + seqOffset)}`;
+                  const docNum = generateNextDocNumber(journals, seqOffset);
                   if (status === 'تسویه شده' && inv.creditAmount > 0) {
                     const stl = buildInvoiceSettlementJournal({
                       invoice: inv,
@@ -1910,7 +2065,7 @@ export default function App() {
                   cashIrr,
                   bankIrr,
                   chequeIrr,
-                  docNumber: `DOC-1404-${String(530 + journals.length)}`,
+                  docNumber: generateNextDocNumber(journals),
                 });
                 if (stl) setJournals((prev) => [stl, ...prev]);
               }
@@ -2022,7 +2177,7 @@ export default function App() {
 
               let varJournal: JournalEntry | null = null;
               if (source === 'stocktake' && fifoRes.totalValueDeltaIrr > 0) {
-                const docNum = `DOC-1404-${String(530 + journals.length)}`;
+                const docNum = generateNextDocNumber(journals);
                 varJournal = buildInventoryVarianceJournal({
                   item: target,
                   direction: type === 'ورود' ? 'surplus' : 'shortage',
@@ -2111,7 +2266,7 @@ export default function App() {
                 const chkJournal = buildChequeLifecycleJournal({
                   cheque: target,
                   nextStatus: status,
-                  docNumber: `DOC-1404-${String(530 + journals.length)}`,
+                  docNumber: generateNextDocNumber(journals),
                 });
                 if (chkJournal) setJournals((prev) => [chkJournal, ...prev]);
               }
@@ -2144,7 +2299,7 @@ export default function App() {
             }}
             onFundTransfer={(fromAcc, toAcc, amountIrr, note) => {
               const undoSnap: UndoPayload = { label: 'انتقال وجه بین‌حسابی', journals, invoices, cheques };
-              const docNum = `DOC-1404-${String(530 + journals.length)}`;
+              const docNum = generateNextDocNumber(journals);
               const trJournal = buildFundTransferJournal({
                 fromAccountName: fromAcc,
                 toAccountName: toAcc,
@@ -2160,7 +2315,7 @@ export default function App() {
             onRunMonthlyDepreciation={() => {
               const { journal, monthlyByAssetId } = buildDepreciationJournal({
                 assets,
-                docNumber: `DOC-1404-${String(530 + journals.length)}`,
+                docNumber: generateNextDocNumber(journals),
               });
               setAssets((prev) =>
                 prev.map((a) => {
@@ -2192,7 +2347,7 @@ export default function App() {
             onDisposeAsset={({ assetId, disposalKind, proceedsIrr }) => {
               const target = assets.find((a) => a.id === assetId);
               if (!target || target.status === 'خارج از رده') return;
-              const docNumber = `DOC-1404-${String(530 + journals.length)}`;
+              const docNumber = generateNextDocNumber(journals);
               const { journal, gainLossIrr } = buildAssetDisposalJournal({
                 asset: target,
                 disposalKind,
@@ -2247,7 +2402,7 @@ export default function App() {
             }}
             onPrintInvoice={(inv) => setPrintTarget({ invoice: inv })}
             onSettleBroker={(brokerName, amountIrr) => {
-              const docNumber = `DOC-1404-${String(530 + journals.length)}`;
+              const docNumber = generateNextDocNumber(journals);
               const j = buildCommissionSettlementJournal({
                 brokerName,
                 amountIrr,
@@ -2285,7 +2440,7 @@ export default function App() {
                 brokerName,
                 amountIrr,
                 ratePct,
-                docNumber: `DOC-1404-${String(530 + journals.length)}`,
+                docNumber: generateNextDocNumber(journals),
               });
               setJournals((prev) => [j, ...prev]);
               appendAudit(
@@ -2330,7 +2485,7 @@ export default function App() {
             onPostPayrollRun={() => {
               const payJournal = buildPayrollRunJournal({
                 employees,
-                docNumber: `DOC-1404-${String(530 + journals.length)}`,
+                docNumber: generateNextDocNumber(journals),
               });
               if (!payJournal) {
                 showToast('پرسنل فعالی برای صدور سند حقوق یافت نشد.');
@@ -2392,7 +2547,7 @@ export default function App() {
                 movements,
                 fifoLayers,
               };
-              const docNum = `DOC-1404-${String(530 + journals.length)}`;
+              const docNum = generateNextDocNumber(journals);
               const res = clearImportDossierToFifo({
                 dossier: target,
                 exchangeRateIrr,
@@ -2447,7 +2602,7 @@ export default function App() {
             onPostSubcontractFee={(id) => {
               const target = subcontractJobs.find((j) => j.id === id);
               if (!target || target.journalDocNumber) return;
-              const docNumber = `DOC-1404-${String(530 + journals.length)}`;
+              const docNumber = generateNextDocNumber(journals);
               const j = buildSubcontractFeeJournal({ job: target, docNumber });
               setJournals((prev) => [j, ...prev]);
               setSubcontractJobs((prev) =>
@@ -2540,7 +2695,7 @@ export default function App() {
                     : pc
                 )
               );
-              const docNum = `DOC-1404-${String(540 + journals.length)}`;
+              const docNum = generateNextDocNumber(journals);
               const pcJournal = buildPettyCashJournal({
                 fundTitle: targetPc?.title ?? 'تنخواه مرکزی',
                 deltaIrr,
@@ -2565,7 +2720,7 @@ export default function App() {
             }
             onExecuteRecurringVoucher={(rule) => {
               const undoSnap: UndoPayload = { label: 'اجرای سند تکرارشونده', journals, invoices, cheques };
-              const docNum = `DOC-1404-${String(540 + journals.length)}`;
+              const docNum = generateNextDocNumber(journals);
               const recJournal = buildRecurringVoucherJournal({
                 title: rule.title,
                 accountCode: rule.accountCode,
@@ -2597,7 +2752,7 @@ export default function App() {
               if (targetLoan && targetLoan.paidInstallments < targetLoan.totalInstallments) {
                 const loanJournal = buildLoanInstallmentJournal({
                   loan: targetLoan,
-                  docNumber: `DOC-1404-${String(530 + journals.length)}`,
+                  docNumber: generateNextDocNumber(journals),
                 });
                 setJournals((prev) => [loanJournal, ...prev]);
               }
@@ -2641,7 +2796,7 @@ export default function App() {
               const targetLot = dyeLots.find((d) => d.id === id);
               if (!targetLot) return;
               const undoSnap: UndoPayload = { label: `سند ضایعات لات ${targetLot.lotCode}`, journals, invoices, cheques };
-              const docNum = `DOC-1404-${String(540 + journals.length)}`;
+              const docNum = generateNextDocNumber(journals);
               const dyeJournal = buildDyeLotReworkJournal({
                 lotCode: targetLot.lotCode,
                 shadeName: targetLot.shadeName,
@@ -2733,7 +2888,7 @@ export default function App() {
                 movements,
                 fifoLayers,
               };
-              const docNum = `DOC-1404-${String(530 + journals.length)}`;
+              const docNum = generateNextDocNumber(journals);
               const res = executeBomProductionRun({
                 formula,
                 batches,
@@ -2791,7 +2946,7 @@ export default function App() {
                 customerName: targetPlan.customerName,
                 installmentAmountIrr: targetPlan.monthlyAmountIrr,
                 installmentIndex: nextPaidCount,
-                docNumber: `DOC-1404-${String(530 + journals.length)}`,
+                docNumber: generateNextDocNumber(journals),
               });
               setJournals((prev) => [instJournal, ...prev]);
               appendAudit(
@@ -2814,11 +2969,19 @@ export default function App() {
       <FloatingBottomActions
         onOpenAi={() => setAiAssistantOpen(true)}
         onOpenNewInvoice={() => {
+          if (!userPrefs.permissions.canIssueInvoice) {
+            showToast('شما مجوز صدور فاکتور جدید را ندارید.');
+            return;
+          }
           setActiveTab('invoices');
           setInvoiceComposerTypeSignal('sale');
           setInvoiceComposerSignal((v) => v + 1);
         }}
         onOpenNewJournal={() => {
+          if (!userPrefs.permissions.canCreateVoucher) {
+            showToast('شما مجوز ثبت سند جدید را ندارید.');
+            return;
+          }
           setEditingJournal(null);
           setJournalPrefill(null);
           setNewJournalModalOpen(true);
@@ -2877,6 +3040,10 @@ export default function App() {
           );
         }}
         onCreateJournalFromAi={(entry) => {
+          if (!userPrefs.permissions.canCreateVoucher) {
+            showToast('شما مجوز ثبت سند حسابداری جدید را ندارید.');
+            return;
+          }
           const nextJ = [entry, ...journals];
           setJournals(nextJ);
           appendAudit('ثبت سند با دستیار هوشمند', 'دستیار هوشمند', `${entry.docNumber} - ${entry.description}`);
@@ -2926,6 +3093,10 @@ export default function App() {
           setEditingJournal(null);
         }}
         onCreate={(entry) => {
+          if (!userPrefs.permissions.canCreateVoucher) {
+            showToast('شما مجوز ثبت سند حسابداری جدید را ندارید.');
+            return;
+          }
           const nextJ = [entry, ...journals];
           setJournals(nextJ);
           appendAudit('ثبت سند جدید', 'اسناد', `${entry.docNumber}: ${entry.description}`);
@@ -2956,7 +3127,7 @@ export default function App() {
             const adj = buildBankReconciliationAdjustmentJournal({
               tx,
               adjustmentKind: autoAdjustmentKind,
-              docNumber: `DOC-1404-${String(530 + journals.length)}`,
+              docNumber: generateNextDocNumber(journals),
             });
             setJournals((prev) => [adj, ...prev]);
             setBankTxs((prev) =>
@@ -3031,6 +3202,7 @@ export default function App() {
         currentInvoicesCount={invoices.length}
         onCreateSnapshot={handleCreateSnapshot}
         onRestoreSnapshot={handleRestoreSnapshot}
+        onRestoreAutoSnapshot={handleImportBackup}
         onDeleteSnapshot={handleDeleteSnapshot}
         onClose={() => setTimeMachineOpen(false)}
       />

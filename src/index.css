@@ -662,7 +662,7 @@ html.aura .bh-mobile-card {
   }
 }
 
-@media (max-width: 639px) {
+@media (max-width: 767px) {
   [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) {
     align-items: flex-end !important;
     padding: 0 !important;
@@ -673,12 +673,51 @@ html.aura .bh-mobile-card {
     width: 100% !important;
     max-width: 100% !important;
     max-height: 92dvh !important;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    position: relative;
     border-bottom-left-radius: 0 !important;
     border-bottom-right-radius: 0 !important;
     border-top-left-radius: 1.5rem !important;
     border-top-right-radius: 1.5rem !important;
+    padding-top: 1.25rem !important;
     padding-bottom: calc(1rem + var(--safe-bottom)) !important;
     animation: mobileSheetUp 240ms cubic-bezier(0.16, 1, 0.3, 1) both !important;
+  }
+
+  [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) > div::before,
+  [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) > form::before {
+    content: '';
+    display: block;
+    position: sticky;
+    top: -0.75rem;
+    z-index: 5;
+    width: 2.5rem;
+    height: 0.25rem;
+    margin: -0.5rem auto 0.5rem;
+    border-radius: 9999px;
+    background: color-mix(in srgb, var(--color-light-outline) 42%, transparent);
+    pointer-events: none;
+  }
+
+  html.dark [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) > div::before,
+  html.dark [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) > form::before {
+    background: color-mix(in srgb, var(--color-dark-outline) 48%, transparent);
+  }
+}
+
+/* Comfortable touch targets on phones & tablets (leaves compact bottom dock untouched) */
+@media (max-width: 1023px) and (pointer: coarse) {
+  main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  main select,
+  [role="dialog"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  [role="dialog"] select {
+    min-height: 42px;
+  }
+
+  main article button:not(.w-4):not(.h-4):not(.w-5):not(.h-5):not(.w-6):not(.h-6):not(.w-7):not(.h-7),
+  [role="dialog"] button:not(.w-4):not(.h-4):not(.w-5):not(.h-5):not(.w-6):not(.h-6):not(.w-7):not(.h-7) {
+    min-height: 40px;
   }
 }
 

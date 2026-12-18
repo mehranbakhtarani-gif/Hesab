@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { MoreActionsMenu } from './MoreActionsMenu';
 import {
   formatMoney,
   getTodayShamsi,
@@ -280,44 +281,44 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                 saveStored(STORAGE_KEYS.columnPrefs, { ...all, ledger: def });
               }}
             />
-            <button
-              type="button"
-              onClick={() => setCompareOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium hover:border-light-primary cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">compare</span>
-              مقایسه ۲ سند
-            </button>
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium hover:bg-light-surface-container cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                download
-              </span>
-              خروجی CSV
-            </button>
-            {onBulkImportJournals && permissions.canCreateVoucher && (
-              <button
-                type="button"
-                onClick={() => setBatchModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium hover:border-light-primary cursor-pointer whitespace-nowrap"
-              >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">upload_file</span>
-                ورود گروهی Excel/CSV
-              </button>
-            )}
+            <MoreActionsMenu
+              label="ابزارها"
+              ariaLabel="ابزارها و خروجی دفتر روزنامه"
+              items={[
+                {
+                  id: 'compare',
+                  label: 'مقایسه ۲ سند',
+                  icon: 'compare',
+                  onClick: () => setCompareOpen(true),
+                },
+                {
+                  id: 'csv',
+                  label: 'خروجی CSV',
+                  icon: 'download',
+                  onClick: handleExportCsv,
+                },
+                ...(onBulkImportJournals && permissions.canCreateVoucher
+                  ? [
+                      {
+                        id: 'batch',
+                        label: 'ورود گروهی Excel/CSV',
+                        icon: 'upload_file',
+                        onClick: () => setBatchModalOpen(true),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
             <button
               type="button"
               disabled={!permissions.canCreateVoucher}
               onClick={() => onOpenNewJournal()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold hover:opacity-95 disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 md:py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold hover:opacity-95 disabled:opacity-50 cursor-pointer whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 add
               </span>
-              ثبت سند حسابداری جدید
+              ثبت سند جدید
             </button>
           </div>
         </div>
@@ -332,12 +333,12 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
         )}
 
         {/* One-Click Custom Voucher Templates Bar */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
-          <span className="text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            قالب آماده سند (۱ کلیک):
+        <div className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap no-scrollbar pt-2 pb-0.5 border-t border-light-outline-variant dark:border-dark-outline-variant">
+          <span className="text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+            قالب سریع:
           </span>
           {templates.map((tpl) => (
-            <div key={tpl.id} className="inline-flex items-center rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+            <div key={tpl.id} className="inline-flex items-center shrink-0 whitespace-nowrap rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
               <button
                 type="button"
                 disabled={!permissions.canCreateVoucher}
@@ -353,7 +354,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                     credit: 0,
                   })
                 }
-                className="px-2.5 py-1 text-[11px] font-medium hover:text-light-primary disabled:opacity-50 cursor-pointer"
+                className="px-2.5 py-1 text-[11px] font-medium hover:text-light-primary disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
                 + {tpl.label}
               </button>
@@ -371,7 +372,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => setTplModalOpen(true)}
-            className="px-2.5 py-1 rounded-full bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-[11px] font-semibold cursor-pointer"
+            className="px-2.5 py-1 shrink-0 whitespace-nowrap rounded-full bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-[11px] font-semibold cursor-pointer"
           >
             + افزودن قالب سفارشی
           </button>
@@ -1068,16 +1069,24 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  const seqBase = journals.reduce((max, j) => {
+                    const ascii = (j.docNumber || '')
+                      .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
+                      .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
+                    const m = ascii.match(/(\d+)\s*$/);
+                    const n = m ? Number(m[1]) : 0;
+                    return Number.isFinite(n) && n > max ? n : max;
+                  }, 530);
                   const parsed = parseBatchJournalsRows(
                     parseDelimitedTextRows(batchJournalText),
-                    530 + journals.length
+                    seqBase
                   );
                   if (parsed.length > 0) onBulkImportJournals(parsed);
                   setBatchModalOpen(false);
                 }}
                 className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
               >
-                ثبت {toPersianDigits(parseBatchJournalsRows(parseDelimitedTextRows(batchJournalText), 530 + journals.length).length)} سند پیش‌نویس
+                ثبت {toPersianDigits(parseBatchJournalsRows(parseDelimitedTextRows(batchJournalText), 530).length)} سند پیش‌نویس
               </button>
             </div>
           </div>

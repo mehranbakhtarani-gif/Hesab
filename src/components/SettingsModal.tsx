@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { AutoSnapshotsPanel } from './UtilityModals';
 import {
   CURRENCY_META,
   RBAC_PERMISSION_LABELS,
@@ -1370,6 +1371,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               )}
             </div>
+
+            <AutoSnapshotsPanel onRestoreJson={onImportBackup} onNotify={onNotify} />
 
             <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant flex flex-wrap items-center justify-between gap-3">
               <div>

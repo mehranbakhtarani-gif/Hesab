@@ -1,6 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { calculateInvoiceTotals, getTodayShamsi, toPersianDigits } from '../data/accountingData';
-import { getStorageHealthMetrics, StorageHealthMetrics } from '../data/indexedDbVault';
+import {
+  AutoSnapshotMeta,
+  deleteAutoSnapshotFromIdb,
+  getAutoSnapshotFromIdb,
+  getStorageHealthMetrics,
+  listAutoSnapshotsFromIdb,
+  StorageHealthMetrics,
+} from '../data/indexedDbVault';
 import {
   ChequeItem,
   CurrencyUnit,
@@ -12,6 +19,130 @@ import {
   VoucherType,
 } from '../types';
 
+const formatSnapshotTimeFa = (iso: string): string => {
+  try {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return iso;
+    return new Intl.DateTimeFormat('fa-IR', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(dt);
+  } catch {
+    return iso;
+  }
+};
+
+export const AutoSnapshotsPanel: React.FC<{
+  onRestoreJson: (jsonText: string) => void;
+  onNotify?: (msg: string) => void;
+}> = ({ onRestoreJson, onNotify }) => {
+  const [autoSnaps, setAutoSnaps] = useState<AutoSnapshotMeta[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    const items = await listAutoSnapshotsFromIdb();
+    setAutoSnaps(items);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const handleRestore = async (id: string) => {
+    setBusyId(id);
+    const full = await getAutoSnapshotFromIdb(id);
+    setBusyId(null);
+    if (!full?.payloadJson) {
+      onNotify?.('محتوای نسخه پشتیبان خودکار یافت نشد.');
+      return;
+    }
+    onRestoreJson(full.payloadJson);
+  };
+
+  const handleDelete = async (id: string) => {
+    setBusyId(id);
+    await deleteAutoSnapshotFromIdb(id);
+    await refresh();
+    setBusyId(null);
+  };
+
+  return (
+    <div className="p-3.5 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-light-outline-variant space-y-2.5 text-[11.5px]">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <div className="font-bold flex items-center gap-1.5">
+            <span className="material-symbols-outlined text-[16px] text-emerald-600 dark:text-emerald-400" aria-hidden="true">
+              history
+            </span>
+            پشتیبان‌های خودکار محلی (IndexedDB)
+          </div>
+          <div className="text-[11px] text-light-on-surface-variant">
+            ذخیره خودکار تا ۱۵ نسخه اخیر پس از تغییرات اسناد، فاکتورها و موجودی
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          aria-label="بروزرسانی لیست پشتیبان‌های خودکار"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/80 dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px] cursor-pointer shrink-0"
+        >
+          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">refresh</span>
+          بروزرسانی
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="text-center py-3 text-light-on-surface-variant">در حال خواندن حافظه محلی...</div>
+      ) : autoSnaps.length === 0 ? (
+        <div className="text-center py-3 rounded-lg bg-white/50 dark:bg-dark-surface-container-low/50 text-light-on-surface-variant">
+          هنوز پشتیبان خودکاری ثبت نشده است؛ پس از ثبت تغییر جدید به‌صورت خودکار ذخیره می‌شود.
+        </div>
+      ) : (
+        <div className="space-y-1.5 max-h-56 overflow-y-auto pe-0.5">
+          {autoSnaps.map((sn) => (
+            <div
+              key={sn.id}
+              className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-white/85 dark:bg-dark-surface-container-low border border-light-outline-variant/80 text-[11px]"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold truncate">{sn.label}</div>
+                <div className="text-[10.5px] text-light-on-surface-variant tabular-nums">
+                  {formatSnapshotTimeFa(sn.createdAt)} · حدود {toPersianDigits(sn.sizeKb)} کیلوبایت
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={busyId === sn.id}
+                  onClick={() => void handleRestore(sn.id)}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  بازیابی
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === sn.id}
+                  onClick={() => void handleDelete(sn.id)}
+                  aria-label="حذف پشتیبان خودکار"
+                  className="px-2 py-1 rounded-lg bg-light-error-container text-light-on-error-container disabled:opacity-50 cursor-pointer"
+                >
+                  حذف
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
 /* 1. Financial Time Machine Modal */
 export const TimeMachineModal: React.FC<{
   open: boolean;
@@ -20,6 +151,7 @@ export const TimeMachineModal: React.FC<{
   currentInvoicesCount: number;
   onCreateSnapshot: (label: string) => void;
   onRestoreSnapshot: (snap: LocalSnapshotRecord) => void;
+  onRestoreAutoSnapshot?: (jsonText: string) => void;
   onDeleteSnapshot: (id: string) => void;
   onClose: () => void;
 }> = ({
@@ -29,6 +161,7 @@ export const TimeMachineModal: React.FC<{
   currentInvoicesCount,
   onCreateSnapshot,
   onRestoreSnapshot,
+  onRestoreAutoSnapshot,
   onDeleteSnapshot,
   onClose,
 }) => {
@@ -49,7 +182,7 @@ export const TimeMachineModal: React.FC<{
       >
         <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
           <div className="min-w-0">
-            <h2 className="font-title text-[15px] font-bold">ماشین زمان مالی (Financial Time Machine)</h2>
+            <h2 className="font-title text-[15px] font-bold">ماشین زمان مالی و پشتیبان‌های محلی</h2>
             <p className="text-[11px] text-light-on-surface-variant">
               وضعیت زنده فعلی: {toPersianDigits(currentJournalsCount)} سند حسابداری و {toPersianDigits(currentInvoicesCount)} فاکتور
             </p>
@@ -80,8 +213,8 @@ export const TimeMachineModal: React.FC<{
         </div>
 
         {snapshots.length === 0 ? (
-          <div className="p-6 text-center rounded-xl bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 text-light-on-surface-variant">
-            هنوز نقطه بازگشتی ثبت نشده است. اولین نقطه بازگشت را بالا ایجاد کنید.
+          <div className="p-4 text-center rounded-xl bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 text-light-on-surface-variant">
+            هنوز نقطه بازگشت دستی ثبت نشده است.
           </div>
         ) : (
           <div className="space-y-2">
@@ -118,6 +251,15 @@ export const TimeMachineModal: React.FC<{
               </div>
             ))}
           </div>
+        )}
+
+        {onRestoreAutoSnapshot && (
+          <AutoSnapshotsPanel
+            onRestoreJson={(jsonText) => {
+              onRestoreAutoSnapshot(jsonText);
+              onClose();
+            }}
+          />
         )}
       </div>
     </div>

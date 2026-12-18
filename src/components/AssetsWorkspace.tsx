@@ -9,6 +9,7 @@ import { parseBankSmsText, parseBatchChequesText } from '../data/enterpriseEngin
 import { parseSpreadsheetOrCsvRows } from '../data/exportUtils';
 import { ChequeSmartPreset, filterChequesAdvanced } from '../data/parityEngines';
 import { LiveTableTotalsBar } from './ParityOverlays';
+import { MoreActionsMenu } from './MoreActionsMenu';
 import {
   CalibratedChequePrintModal,
   ChequeCashflowCalendar,
@@ -69,6 +70,10 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   onDisposeAsset,
 }) => {
   const [subTab, setSubTab] = useState<'cheques' | 'currencies' | 'assets'>(initialSubTab);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
   const [chequeSearch, setChequeSearch] = useState('');
   const [chequeTypeFilter, setChequeTypeFilter] = useState<'همه' | 'دریافتنی' | 'پرداختنی'>('همه');
   const [chequeStatusFilter, setChequeStatusFilter] = useState<'همه' | ChequeItem['status']>('همه');
@@ -77,6 +82,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   const [chequeViewMode, setChequeViewMode] = useState<'table' | 'calendar' | 'timeline'>('table');
   const [calibratedCheque, setCalibratedCheque] = useState<ChequeItem | null>(null);
   const [assetCategoryFilter, setAssetCategoryFilter] = useState('همه');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   // Treasury Modals
   const [addChequeOpen, setAddChequeOpen] = useState(false);
@@ -188,11 +194,11 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
             مدیریت چک‌های دریافتنی و پرداختنی، نرخ لحظه‌ای ارز و محاسبه استهلاک دارایی‌ها
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap no-scrollbar pb-0.5">
           <button
             type="button"
             onClick={() => setSubTab('cheques')}
-            className={`px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer ${
+            className={`px-3 py-2 md:py-1.5 rounded-full text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
               subTab === 'cheques'
                 ? 'bg-light-primary text-white'
                 : 'bg-light-surface-container-low dark:bg-dark-surface-container'
@@ -203,7 +209,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('currencies')}
-            className={`px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer ${
+            className={`px-3 py-2 md:py-1.5 rounded-full text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
               subTab === 'currencies'
                 ? 'bg-light-primary text-white'
                 : 'bg-light-surface-container-low dark:bg-dark-surface-container'
@@ -214,7 +220,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('assets')}
-            className={`px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer ${
+            className={`px-3 py-2 md:py-1.5 rounded-full text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
               subTab === 'assets'
                 ? 'bg-light-primary text-white'
                 : 'bg-light-surface-container-low dark:bg-dark-surface-container'
@@ -225,7 +231,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           <button
             type="button"
             onClick={onOpenReconcile}
-            className="px-3 py-1.5 rounded-full bg-light-tertiary text-white text-[12px] font-semibold cursor-pointer"
+            className="px-3 py-2 md:py-1.5 rounded-full bg-light-tertiary text-white text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
           >
             تطبیق بانکی
           </button>
@@ -237,48 +243,84 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
             {/* Treasury Tools Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-light-outline-variant">
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={!permissions.canManageTreasury}
                   onClick={() => setAddChequeOpen(true)}
-                  className="px-3 py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[11.5px] font-semibold disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3.5 py-2 md:py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold disabled:opacity-50 cursor-pointer whitespace-nowrap"
                 >
-                  + ثبت چک صیادی
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">add</span>
+                  ثبت چک صیادی
                 </button>
-                <button
-                  type="button"
-                  disabled={!permissions.canManageTreasury}
-                  onClick={() => setBatchChequeOpen(true)}
-                  className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-medium cursor-pointer"
-                >
-                  ورود دسته‌ای چک (Wizard)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSmsOpen(true)}
-                  className="px-3 py-1.5 rounded-lg bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-[11.5px] font-semibold cursor-pointer"
-                >
-                  تجزیه پیامک بانکی (SMS)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTransferOpen(true)}
-                  className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-medium cursor-pointer"
-                >
-                  انتقال وجه بین حساب‌ها
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShiftOpen(true)}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[11.5px] font-semibold cursor-pointer"
-                >
-                  بستن شیفت صندوق
-                </button>
+                <MoreActionsMenu
+                  label="ابزارهای خزانه"
+                  ariaLabel="ابزارهای خزانه‌داری و چک"
+                  preferredAlign="start"
+                  items={[
+                    {
+                      id: 'batch-cheque',
+                      label: 'ورود دسته‌ای چک',
+                      icon: 'upload_file',
+                      disabled: !permissions.canManageTreasury,
+                      onClick: () => setBatchChequeOpen(true),
+                    },
+                    {
+                      id: 'sms-parse',
+                      label: 'تجزیه پیامک بانکی (SMS)',
+                      icon: 'sms',
+                      tone: 'primary',
+                      onClick: () => setSmsOpen(true),
+                    },
+                    {
+                      id: 'transfer',
+                      label: 'انتقال وجه بین حساب‌ها',
+                      icon: 'sync_alt',
+                      onClick: () => setTransferOpen(true),
+                    },
+                    {
+                      id: 'shift-close',
+                      label: 'بستن شیفت صندوق',
+                      icon: 'point_of_sale',
+                      tone: 'success',
+                      onClick: () => setShiftOpen(true),
+                    },
+                  ]}
+                />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
+            {/* Mobile Sticky Search & Filter Bar */}
+            <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-low/92 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
+              <div className="relative flex-1 min-w-0">
+                <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" aria-hidden="true">
+                  search
+                </span>
+                <input
+                  type="text"
+                  value={chequeSearch}
+                  onChange={(e) => setChequeSearch(e.target.value)}
+                  aria-label="جستجوی سریع چک"
+                  placeholder="شماره صیاد، طرف‌حساب یا بانک..."
+                  className="w-full h-9 ps-8 pe-2.5 rounded-lg bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/70 dark:border-dark-outline-variant/70 text-[12px]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileFiltersOpen((v) => !v)}
+                aria-expanded={mobileFiltersOpen}
+                className={`inline-flex items-center gap-1 px-2.5 h-9 rounded-lg text-[11.5px] font-semibold border shrink-0 cursor-pointer ${
+                  chequeTypeFilter !== 'همه' || chequeStatusFilter !== 'همه' || chequeMinAmount
+                    ? 'bg-light-primary/10 border-light-primary/40 text-light-primary dark:text-dark-primary'
+                    : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">tune</span>
+                <span>فیلتر</span>
+              </button>
+            </div>
+
+            <div className={`${mobileFiltersOpen ? 'grid' : 'hidden sm:grid'} grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2`}>
               <div className="sm:col-span-2 lg:col-span-4 min-w-0">
                 <input
                   type="text"

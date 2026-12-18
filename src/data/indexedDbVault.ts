@@ -183,6 +183,62 @@ export async function saveAutoSnapshotToIdb(snapshot: {
   }
 }
 
+export interface AutoSnapshotMeta {
+  id: string;
+  label: string;
+  createdAt: string;
+  sizeKb: number;
+}
+
+export async function listAutoSnapshotsFromIdb(): Promise<AutoSnapshotMeta[]> {
+  const db = await openVaultDb();
+  if (!db) return [];
+  try {
+    const tx = db.transaction(STORE_SNAPSHOTS, 'readonly');
+    const rows = await idbReq<
+      Array<{ id: string; label: string; createdAt: string; payloadJson: string }>
+    >(tx.objectStore(STORE_SNAPSHOTS).getAll());
+    return rows
+      .filter((r) => r && typeof r.id === 'string')
+      .map((r) => ({
+        id: r.id,
+        label: r.label,
+        createdAt: r.createdAt,
+        sizeKb: Math.max(1, Math.round((r.payloadJson?.length ?? 0) / 1024)),
+      }))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  } catch {
+    return [];
+  }
+}
+
+export async function getAutoSnapshotFromIdb(
+  id: string
+): Promise<{ id: string; label: string; createdAt: string; payloadJson: string } | null> {
+  const db = await openVaultDb();
+  if (!db) return null;
+  try {
+    const tx = db.transaction(STORE_SNAPSHOTS, 'readonly');
+    const row = await idbReq<
+      { id: string; label: string; createdAt: string; payloadJson: string } | undefined
+    >(tx.objectStore(STORE_SNAPSHOTS).get(id));
+    return row ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteAutoSnapshotFromIdb(id: string): Promise<void> {
+  const db = await openVaultDb();
+  if (!db) return;
+  try {
+    const tx = db.transaction(STORE_SNAPSHOTS, 'readwrite');
+    tx.objectStore(STORE_SNAPSHOTS).delete(id);
+  } catch {
+    // ignore
+  }
+}
+
 /* ------------------ WebCrypto P2P Mesh Identity & Pairing Protocol ------------------ */
 
 function bytesToBase64(bytes: Uint8Array): string {
