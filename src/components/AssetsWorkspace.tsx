@@ -136,7 +136,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
         duplicateCount += 1;
         continue;
       }
-      if (!/^\\d{4}\\/\\d{2}\\/\\d{2}$/.test(cheque.dueDate)) {
+      if (!/^\d{4}\/\d{2}\/\d{2}$/.test(cheque.dueDate)) {
         invalidDateCount += 1;
         continue;
       }
@@ -170,11 +170,11 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
     {key:'branch',label:'شعبه',aliases:['شعبه','نام شعبه','branch']},
     {key:'reason',label:'بابت',aliases:['بابت','شرح','reason','description']}
   ];
-  const norm=(s:string)=>s.toLowerCase().replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').replace(/[\\s_\u200c-]/g,'');
+  const norm=(s:string)=>s.toLowerCase().replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').replace(/[\s_\u200c-]/g,'');
   const digits=(s:string)=>s.replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632));
   const normalizeDate=(value:string)=>{
     const date=digits(value.trim()).replace(/[.-]/g,'/');
-    const match=date.match(/^(\\d{4})\\/(\\d{1,2})\\/(\\d{1,2})$/);
+    const match=date.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
     if(!match)return null;
     const year=Number(match[1]),month=Number(match[2]),day=Number(match[3]);
     if(year<1300||year>1500||month<1||month>12||day<1)return null;
