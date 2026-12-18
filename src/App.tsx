@@ -52,7 +52,11 @@ import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } 
 import { hasClosedPeriodMutation as detectClosedPeriodMutation } from './data/closedPeriodMutation';
 import { approvePurchaseOrder, buildPurchaseOrder, cancelPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './data/purchaseOrders';
 import { buildPurchaseOrderFifoReceiptPlan } from './data/purchaseOrderReceiving';
-import { linkPurchaseInvoiceToOrder, validatePurchaseInvoiceValueMatch } from './data/purchaseInvoiceReconciliation';
+import {
+  getPurchaseInvoiceFifoAllocations,
+  linkPurchaseInvoiceToOrder,
+  validatePurchaseInvoiceValueMatch,
+} from './data/purchaseInvoiceReconciliation';
 import {
   applyInvoiceInventoryAndFifo,
   applyManualInventoryMovementAndFifo,
@@ -1516,6 +1520,17 @@ function HesabApp() {
           showToast(valueCheck.message);
           return false;
         }
+        try {
+          const fifoAllocations = getPurchaseInvoiceFifoAllocations(
+            linkedPurchaseOrder,
+            invoiceToPost,
+            invoices,
+          );
+          invoiceToPost = { ...invoiceToPost, fifoConsumptions: fifoAllocations };
+        } catch {
+          // The invoice may still be posted when receipt-to-invoice allocation is ambiguous.
+          // In that case, purchase returns from this invoice remain blocked until lineage is explicit.
+        }
       } catch (error) {
         showToast(error instanceof Error ? error.message : 'تطبیق فاکتور با سفارش خرید ناموفق بود.');
         return false;
@@ -1533,18 +1548,23 @@ function HesabApp() {
         showToast('ثبت مرجوعی خرید متوقف شد: فاکتور مبدأ معتبر و متعلق به همین تأمین‌کننده پیدا نشد.');
         return false;
       }
-      const sourceOrder = sourceInvoice.purchaseOrderId
-        ? purchaseOrders.find((order) => order.id === sourceInvoice.purchaseOrderId)
-        : undefined;
+      const sourceFifoLayerIds = sourceInvoice.purchaseOrderId
+        ? (sourceInvoice.fifoConsumptions ?? []).map((consumption) => consumption.layerId)
+        : [];
       const sourceFifoDocuments = sourceInvoice.purchaseOrderId
-        ? (sourceOrder?.receipts ?? []).map((receipt) => receipt.referenceDoc).filter(Boolean)
+        ? []
         : [sourceInvoice.invoiceNumber];
+      if (sourceInvoice.purchaseOrderId && sourceFifoLayerIds.length === 0) {
+        showToast('ثبت مرجوعی متوقف شد: تخصیص دقیق رسیدهای FIFO به فاکتور مبدأ ثبت نشده است؛ از انتخاب لایه‌های کل سفارش خودداری شد.');
+        return false;
+      }
       fifoRes = applyInvoiceInventoryAndFifo({
         invoice: invoiceToPost,
         inventory,
         fifoLayers,
         sourceInvoice,
         sourceFifoDocuments,
+        sourceFifoLayerIds,
       });
     } else {
       fifoRes = linkedPurchaseOrder
