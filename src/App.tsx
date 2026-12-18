@@ -2562,6 +2562,7 @@ function HesabApp() {
             invoices={invoices}
             bankTxs={bankTxs}
             assets={assets}
+            journals={journals}
             currencies={currencies}
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
@@ -2620,9 +2621,25 @@ function HesabApp() {
               showToast(`انتقال وجه ثبت و سند دوطرفه ${docNum} صادر شد.`, undoSnap);
             }}
             onRunMonthlyDepreciation={() => {
+              const depreciationDate = getTodayShamsi();
+              const normalizePeriod = (value: string) => value
+                .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+                .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
+                .replace(/-/g, '/').slice(0, 7);
+              const currentPeriod = normalizePeriod(depreciationDate);
+              const alreadyPosted = journals.some((entry) =>
+                entry.status === 'قطعی' &&
+                (entry.voucherType === 'استهلاک' || entry.description.includes('استهلاک')) &&
+                normalizePeriod(entry.date) === currentPeriod
+              );
+              if (alreadyPosted) {
+                showToast(`برای دوره ${toPersianDigits(currentPeriod)} قبلاً سند استهلاک قطعی ثبت شده است.`);
+                return;
+              }
               const { journal, monthlyByAssetId } = buildDepreciationJournal({
                 assets,
                 docNumber: generateNextDocNumber(journals),
+                date: depreciationDate,
               });
               setAssets((prev) =>
                 prev.map((a) => {
