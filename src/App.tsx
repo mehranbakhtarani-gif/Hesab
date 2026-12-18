@@ -976,12 +976,13 @@ export default function App() {
       if (snap.pinnedInvoices) setPinnedInvoices(snap.pinnedInvoices);
       if (snap.offlineQueue) setOfflineQueue(snap.offlineQueue);
       if (snap.lockedFiscalYears) setLockedFiscalYears(snap.lockedFiscalYears);
-      if (snap.role) setRole(snap.role);
+      // Preserve the destination session role; backup data must not elevate privileges.
       if (snap.themeMode) setThemeMode(snap.themeMode);
       if (snap.company) setCompany({ ...company, ...snap.company });
       if (snap.invoiceSettings) setInvoiceSettings({ ...invoiceSettings, ...snap.invoiceSettings });
       // Keep the destination device's PIN; authentication credentials are not portable in backups.
-      if (snap.userPrefs) setUserPrefs({ ...userPrefs, ...snap.userPrefs, sessionPin: userPrefs.sessionPin, permissions: { ...userPrefs.permissions, ...(snap.userPrefs.permissions ?? {}) } });
+      // Restore profile preferences only. Keep destination PIN and authorization grants local.
+      if (snap.userPrefs) setUserPrefs({ ...userPrefs, ...snap.userPrefs, sessionPin: userPrefs.sessionPin, permissions: userPrefs.permissions });
       if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
       appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل از فایل پشتیبان بارگذاری شد.');
       playAudioCue('success', audioEnabled);
