@@ -705,16 +705,16 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         {reportKind === 'cashflow' && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[12px]">
             <div className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
-              <div className="text-light-on-surface-variant">خالص جریان وجوه نقد عملیاتی</div>
+              <div className="text-light-on-surface-variant">خالص دریافت و پرداخت ثبت‌شده صندوق و بانک</div>
               <div className="text-[16px] font-bold text-success sensitive-money">{formatMoney(cashflow.netOperatingCash, currencyUnit)}</div>
             </div>
             <div className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
-              <div className="text-light-on-surface-variant">جریان فعالیت‌های سرمایه‌گذاری</div>
-              <div className="text-[16px] font-bold text-light-primary sensitive-money">-{formatMoney(cashflow.investingCashOut, currencyUnit)}</div>
+              <div className="text-light-on-surface-variant">خالص تغییر وجه نقد ثبت‌شده</div>
+              <div className="text-[16px] font-bold text-light-primary sensitive-money">{formatMoney(cashflow.netCashChange, currencyUnit)}</div>
             </div>
             <div className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
-              <div className="text-light-on-surface-variant">مانده نقدی پایان دوره (صندوق و بانک‌ها)</div>
-              <div className="text-[16px] font-bold sensitive-money">{formatMoney(cashflow.endingCashBalance, currencyUnit)}</div>
+              <div className="text-light-on-surface-variant">مانده پایان دوره (نیازمند مانده افتتاحیه)</div>
+              <div className="text-[16px] font-bold sensitive-money">{cashflow.endingCashBalance === null ? '—' : formatMoney(cashflow.endingCashBalance, currencyUnit)}</div>
             </div>
           </div>
         )}
