@@ -181,11 +181,21 @@ Deno.serve(async (req: Request) => {
       if (config.data.setup_completed || !config.data.bootstrap_token_hash) {
         return json(req, { error: "راه‌اندازی اولیه قبلاً انجام شده است." }, 409);
       }
-      // First-use setup is intentionally simple: the first successful setup request claims
-      // the empty workspace; the database atomically permits this only once.
+      // The one-time bootstrap secret is configured only as an Edge Function secret.
+      // Never allow an unauthenticated caller to claim a fresh workspace without it.
+      const bootstrapToken = typeof body.bootstrap_token === "string" ? body.bootstrap_token : "";
+      const expectedBootstrapToken = Deno.env.get("HESAB_BOOTSTRAP_TOKEN") ?? "";
+      if (!expectedBootstrapToken ||
+          !bootstrapToken ||
+          !safeEqualHex(sha256(bootstrapToken), sha256(expectedBootstrapToken)) ||
+          !safeEqualHex(sha256(bootstrapToken), String(config.data.bootstrap_token_hash ?? ""))) {
+        return json(req, { error: "مجوز راه‌اندازی اولیه معتبر نیست." }, 403);
+      }
+      // The database atomically permits the first successful setup only once.
       const salt = randomBytes(16).toString("hex");
       const passwordHash = scryptSync(password, salt, 64).toString("hex");
       const initialized = await admin.rpc("hesab_initialize_shared_password_once", {
+        p_bootstrap_token_hash: sha256(bootstrapToken),
         p_salt: salt,
         p_password_hash: passwordHash,
       });

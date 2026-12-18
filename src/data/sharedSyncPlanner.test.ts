@@ -55,3 +55,22 @@ test('matching local and remote tombstones are already in sync', () => {
   );
   assert.equal(result[0].kind, 'already_in_sync');
 });
+
+test('a local-only row omitted from a remote snapshot is preserved, not deleted', () => {
+  const localValue = local('journals', [{ id: 'offline-only' }]);
+  const result = planSnapshotReconciliation([localValue], []);
+  assert.deepEqual(result, []);
+  assert.deepEqual(localValue.data, [{ id: 'offline-only' }]);
+});
+
+test('a local tombstone and a remote live value require an explicit conflict decision', () => {
+  const localValue = local('invoices', null, true);
+  const remoteValue = remote('invoices', [{ id: 'remote-live' }]);
+  const result = planSnapshotReconciliation([localValue], [remoteValue]);
+  assert.deepEqual(result[0], {
+    kind: 'preserve_local_conflict',
+    local: localValue,
+    remote: remoteValue,
+  });
+});
+

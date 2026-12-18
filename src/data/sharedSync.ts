@@ -39,7 +39,7 @@ export interface SharedRecord<T = unknown> {
   record_key: SharedRecordKey;
   record_data: T;
   version: number;
-  updated_by_device: SharedDeviceId;
+  updated_by_device: SharedDeviceId | 'unknown';
   updated_at: string;
   deleted_at: string | null;
 }
@@ -61,6 +61,11 @@ export function isSharedDeviceId(value: string): value is SharedDeviceId {
 
 export function isSharedRecordKey(value: string): value is SharedRecordKey {
   return (SHARED_RECORD_KEYS as readonly string[]).includes(value);
+}
+
+/** Never attribute malformed remote metadata to a real device. */
+export function normalizeRemoteDeviceId(value: unknown): SharedDeviceId | 'unknown' {
+  return isSharedDeviceId(typeof value === 'string' ? value : '') ? value as SharedDeviceId : 'unknown';
 }
 
 export function getSharedDeviceLabel(deviceId: SharedDeviceId): string {
@@ -157,19 +162,11 @@ export async function initializeSharedWorkspace(
 }
 
 export async function loginSharedDevice(deviceId: SharedDeviceId, password: string): Promise<SharedSession> {
-  const requestSession = async (action: 'login' | 'setup') => sharedRequest<{
+  // Workspace provisioning is an operator-only operation. Never attempt setup from
+  // the public client: the one-time bootstrap secret must remain server-side.
+  const result = await sharedRequest<{
     success: boolean; session_token: string; expires_at: string; device_id: SharedDeviceId; device_label: string;
-  }>(action, { device_id: deviceId, password });
-
-  let result: Awaited<ReturnType<typeof requestSession>>;
-  try {
-    result = await requestSession('login');
-  } catch (error) {
-    const status = (error as Error & { status?: number }).status;
-    const code = (error as Error & { code?: string }).code;
-    if (status !== 428 || code !== 'SETUP_REQUIRED') throw error;
-    result = await requestSession('setup');
-  }
+  }>('login', { device_id: deviceId, password });
 
   const session: SharedSession = {
     token: result.session_token,
