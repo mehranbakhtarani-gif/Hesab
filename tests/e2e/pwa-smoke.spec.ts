@@ -118,3 +118,29 @@ test('purchase-order workspace validates a draft without creating orders or FIFO
   await expect(purchaseOrders.getByRole('button', { name: 'ثبت دریافت و ورود FIFO' })).toHaveCount(0);
   expect(pageErrors).toEqual([]);
 });
+
+test('sales-return composer exposes the return document type without purchase-source controls', async ({ page }) => {
+  test.setTimeout(90_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  await enterOfflineDashboard(page);
+  await page.getByRole('button', { name: 'فاکتورها و فروش', exact: true }).click();
+  await page.getByRole('button', { name: 'صدور فاکتور جدید' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'صدور فاکتور جدید' });
+  await expect(dialog).toBeVisible();
+  const documentType = dialog.getByLabel('نوع سند');
+  await expect(documentType.locator('option[value="sale_return"]')).toHaveCount(1);
+
+  await documentType.selectOption('sale_return');
+  await expect(documentType).toHaveValue('sale_return');
+  await expect(dialog.getByLabel('فاکتور خرید مبدأ (الزامی)')).toHaveCount(0);
+
+  // Exercise the return-type UI only; never submit or persist a sales return.
+  await documentType.selectOption('sale');
+  await expect(documentType).toHaveValue('sale');
+  await expect(dialog.getByLabel('فاکتور خرید مبدأ (الزامی)')).toHaveCount(0);
+  await dialog.getByRole('button', { name: /بستن|انصراف/ }).first().click().catch(() => undefined);
+  expect(pageErrors).toEqual([]);
+});
