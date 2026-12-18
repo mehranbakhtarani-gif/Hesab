@@ -49,6 +49,16 @@ test('balance sheet equation includes posted balances and current-year result, e
   assert.equal(result.liabilitiesAndEquity, 100);
   assert.equal(result.difference, 0);
   assert.equal(result.classifiedLines, 5);
+  assert.equal(result.unclassifiedLines, 0);
+});
+
+test('balance sheet equation reports journal lines without a chart-of-accounts match', () => {
+  const result = calculateBalanceSheetEquation([], [{
+    id: 'unmapped', docNumber: 'U-1', date: '1405/01/01', description: 'حساب نامشخص',
+    accountCode: '99999', accountName: 'حساب نامشخص', debit: 100, credit: 0, status: 'قطعی',
+  }]);
+  assert.equal(result.classifiedLines, 0);
+  assert.equal(result.unclassifiedLines, 1);
 });
 
 test('Shamsi date normalization compares Persian and Arabic numerals consistently', () => {
