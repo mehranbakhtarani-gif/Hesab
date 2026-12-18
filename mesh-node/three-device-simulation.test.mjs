@@ -35,7 +35,7 @@ function storeOriginMessage(mailbox,origin,via,target,id,format) {
 
 function makeTargetFetch(targetId,mailboxFor) {
   return async (url,options) => {
-    assert.equal(url,'https://'+targetId+'.invalid/enqueue');
+    assert.equal(url,'https://'+targetId.toLowerCase()+'.invalid/enqueue');
     assert.equal(options.headers.Authorization,'Bearer '+secret);
     const accepted=validateRelayOperatorDelivery({
       localDeviceId:targetId,
