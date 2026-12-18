@@ -1092,6 +1092,7 @@ export default function App() {
           <InvoicesWorkspace
             invoices={invoices}
             inventory={inventory}
+            accounts={accounts}
             parties={parties}
             costCenters={costCenters}
             currencies={currencies}
@@ -1236,7 +1237,7 @@ export default function App() {
               playAudioCue('success', audioEnabled);
               showToast(`وضعیت ${toPersianDigits(ids.length)} فاکتور به «${status}» تغییر یافت.`, undoSnap);
             }}
-            onMixedSettleInvoice={(id, cashIrr, bankIrr, chequeIrr, chequeDetails) => {
+            onMixedSettleInvoice={(id, cashIrr, bankIrr, chequeIrr, chequeDetails, bankAccountCode) => {
               const targetInvoice = invoices.find((inv) => inv.id === id);
               const totalPaidNow = cashIrr + bankIrr + chequeIrr;
               const normalizedChequeDate = (chequeDetails?.dueDate ?? '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
@@ -1252,7 +1253,7 @@ export default function App() {
               const partyName = targetInvoice.partyName;
               const resolvePaymentAccount = (code: string) => accounts.find((account) => account.code === code && account.level === 'moein');
               const cashAccount = cashIrr > 0 ? resolvePaymentAccount('10101') : undefined;
-              const bankAccount = bankIrr > 0 ? resolvePaymentAccount('10201') : undefined;
+              const bankAccount = bankIrr > 0 ? resolvePaymentAccount(bankAccountCode ?? '') : undefined;
               const chequeAccount = chequeIrr > 0 ? resolvePaymentAccount('10301') : undefined;
               const receivableAccount = resolvePaymentAccount('10401');
               if ((cashIrr > 0 && !cashAccount) || (bankIrr > 0 && !bankAccount) || (chequeIrr > 0 && !chequeAccount) || !receivableAccount) {
@@ -1291,8 +1292,8 @@ export default function App() {
               setJournals((prev) => [paymentJournal, ...prev]);
               setInvoices((prev) => prev.map((inv) => {
                 if (inv.id !== id) return inv;
-                const newCredit = Math.max(0, inv.creditAmount - totalPaidNow);
-                const newPaid = Math.min(inv.amount, inv.amount - newCredit);
+                const newCredit = Math.max(0, Math.min(inv.amount, inv.creditAmount - totalPaidNow));
+                const newPaid = inv.amount - newCredit;
                 return { ...inv, paidAmount: newPaid, creditAmount: newCredit, status: newCredit === 0 ? 'تسویه شده' : 'تایید شده' };
               }));
               if (chequeIrr > 0) {
