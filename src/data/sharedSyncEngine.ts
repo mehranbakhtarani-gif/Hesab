@@ -162,7 +162,7 @@ export async function runSharedSyncCycle(): Promise<SharedSyncResult> {
             await applyRemoteSharedRecord(decision.remote);
             appliedRemote += 1;
           } else {
-            await saveConflict(decision.local.key, decision.local.data, decision.remote);
+            await saveConflict(decision.local.key, decision.local.data, decision.remote, decision.local.deleted);
             conflicts += 1;
           }
         }
