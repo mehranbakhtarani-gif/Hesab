@@ -855,6 +855,25 @@ export default function App() {
       if (!collectionKeys.some((key) => Array.isArray(raw[key]))) {
         throw new Error('فایل پشتیبان هیچ مجموعه داده قابل بازیابی ندارد.');
       }
+
+      // Persist a verified pre-restore recovery point before changing any live collection.
+      const beforeRestore = createFullBackupSnapshot();
+      const recoveryRecord: LocalSnapshotRecord = {
+        id: `pre-restore-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+        label: 'پشتیبان خودکار پیش از بازیابی',
+        journalCount: beforeRestore.journals.length,
+        invoiceCount: beforeRestore.invoices.length,
+        payloadJson: JSON.stringify(beforeRestore),
+      };
+      const nextSnapshots = [recoveryRecord, ...snapshots.filter((item) => item.id !== recoveryRecord.id)].slice(0, 12);
+      saveStored(STORAGE_KEYS.snapshots, nextSnapshots);
+      const persistedSnapshots = loadStored<LocalSnapshotRecord[]>(STORAGE_KEYS.snapshots, []);
+      if (!persistedSnapshots.some((item) => item.id === recoveryRecord.id)) {
+        throw new Error('ذخیره نقطه بازیابی پیش از عملیات ناموفق بود؛ هیچ داده‌ای بازیابی نشد.');
+      }
+      setSnapshots(nextSnapshots);
+
       if (snap.journals) setJournals(snap.journals);
       if (snap.invoices) setInvoices(snap.invoices);
       if (snap.cheques) setCheques(snap.cheques);
@@ -872,9 +891,9 @@ export default function App() {
       appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل از فایل پشتیبان بارگذاری شد.');
       playAudioCue('success', audioEnabled);
       showToast('فایل پشتیبان با موفقیت بازیابی شد.');
-    } catch {
+    } catch (error) {
       playAudioCue('warning', audioEnabled);
-      showToast('فایل JSON معتبر نیست.');
+      showToast(error instanceof Error ? error.message : 'بازیابی فایل پشتیبان انجام نشد.');
     }
   };
 
