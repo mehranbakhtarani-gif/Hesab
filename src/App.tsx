@@ -1946,7 +1946,9 @@ export default function App() {
             currencyUnit={userPrefs.currencyUnit}
             company={company}
             invoiceSettings={invoiceSettings}
-            onUpdateInvoiceSettings={setInvoiceSettings}
+            onUpdateInvoiceSettings={(next) => {
+              if (requirePermission('canManageSettings', 'تغییر قالب فاکتور')) setInvoiceSettings(next);
+            }}
             pettyCash={pettyCash}
             onAddPettyCash={(fund) => {
               if (!requirePermission('canManageTreasury', 'ایجاد تنخواه')) return;
@@ -2432,7 +2434,11 @@ export default function App() {
           setOperators((prev) => prev.map((o) => (o.id === id ? { ...o, active: !o.active } : o)));
         }}
         userPrefs={userPrefs}
-        onUpdateUserPrefs={setUserPrefs}
+        onUpdateUserPrefs={(next) => {
+          if (JSON.stringify(next.permissions) !== JSON.stringify(userPrefs.permissions) &&
+              !requirePermission('canManageSettings', 'تغییر مجوزهای کاربر')) return;
+          setUserPrefs(next);
+        }}
         company={company}
         onUpdateCompany={(next) => {
           if (requirePermission('canManageSettings', 'تغییر تنظیمات شرکت')) setCompany(next);
