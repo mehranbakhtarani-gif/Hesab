@@ -177,3 +177,34 @@ test('bulk invoice settlement persists all balances and journals together', asyn
     expect(journal.lineItems.reduce((sum: number, line: { credit: number }) => sum + line.credit, 0)).toBe(100000);
   }
 });
+
+
+test('mixed invoice settlement persists cheque, invoice balance and balanced journal atomically', async ({ page }) => {
+  const row = invoice('test-mixed-cheque', 'INV-TEST-MIX-001', false);
+  await seedIsolatedInvoices(page, [row]);
+  await page.addInitScript(() => {
+    localStorage.setItem('billion_hesab_cheques_v2', JSON.stringify([]));
+  });
+  await openInvoices(page);
+
+  await page.getByRole('button', { name: 'INV-TEST-MIX-001 فاکتور فروش رسمی', exact: true }).click();
+  await page.getByRole('button', { name: 'تسویه (F9)', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'تسویه ترکیبی فاکتور' });
+  const amounts = dialog.locator('input[type="number"]');
+  await amounts.nth(0).fill('20000');
+  await amounts.nth(1).fill('30000');
+  await amounts.nth(2).fill('50000');
+  await dialog.getByRole('button', { name: 'ثبت تسویه ترکیبی', exact: true }).click();
+
+  await expect(page.getByText('تسویه ترکیبی فاکتور INV-TEST-MIX-001 به‌صورت اتمی ثبت شد.')).toBeVisible();
+  const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
+  const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
+  const persistedCheques = await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_cheques_v2') || '[]'));
+  expect(persistedInvoices[0]).toMatchObject({ status: 'تسویه شده', paidAmount: 100000, creditAmount: 0 });
+  expect(persistedCheques).toHaveLength(1);
+  expect(persistedCheques[0]).toMatchObject({ amount: 50000, type: 'دریافتنی', status: 'در جریان' });
+  expect(persistedCheques[0].dueDate).toBeTruthy();
+  expect(persistedJournals).toHaveLength(1);
+  expect(persistedJournals[0].lineItems.reduce((sum: number, line: { debit: number }) => sum + line.debit, 0)).toBe(100000);
+  expect(persistedJournals[0].lineItems.reduce((sum: number, line: { credit: number }) => sum + line.credit, 0)).toBe(100000);
+});
