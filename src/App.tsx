@@ -1714,9 +1714,11 @@ function HesabApp() {
       showToast('شما مجوز تأیید سفارش خرید را ندارید.');
       return;
     }
+    const order = purchaseOrders.find((candidate) => candidate.id === orderId);
+    if (!order) { showToast('سفارش خرید پیدا نشد.'); return; }
     try {
-      setPurchaseOrders((prev) => prev.map((order) => order.id === orderId
-        ? approvePurchaseOrder(order, new Date().toISOString()) : order));
+      const updated = approvePurchaseOrder(order, new Date().toISOString());
+      setPurchaseOrders((prev) => prev.map((candidate) => candidate.id === orderId ? updated : candidate));
       appendAudit('تأیید سفارش خرید', 'تدارکات', orderId);
       showToast('سفارش خرید تأیید شد؛ هنوز بدهی حسابداری ایجاد نشده است.');
     } catch (error) {
@@ -1729,9 +1731,11 @@ function HesabApp() {
       showToast('شما مجوز سفارش‌گذاری را ندارید.');
       return;
     }
+    const order = purchaseOrders.find((candidate) => candidate.id === orderId);
+    if (!order) { showToast('سفارش خرید پیدا نشد.'); return; }
     try {
-      setPurchaseOrders((prev) => prev.map((order) => order.id === orderId
-        ? markPurchaseOrderOrdered(order, new Date().toISOString(), expectedDate || undefined) : order));
+      const updated = markPurchaseOrderOrdered(order, new Date().toISOString(), expectedDate || undefined);
+      setPurchaseOrders((prev) => prev.map((candidate) => candidate.id === orderId ? updated : candidate));
       appendAudit('ارسال سفارش خرید به تأمین‌کننده', 'تدارکات', orderId);
       showToast('وضعیت سفارش به سفارش‌گذاری‌شده تغییر کرد.');
     } catch (error) {
@@ -1744,9 +1748,11 @@ function HesabApp() {
       showToast('شما مجوز لغو سفارش خرید را ندارید.');
       return;
     }
+    const order = purchaseOrders.find((candidate) => candidate.id === orderId);
+    if (!order) { showToast('سفارش خرید پیدا نشد.'); return; }
     try {
-      setPurchaseOrders((prev) => prev.map((order) => order.id === orderId
-        ? cancelPurchaseOrder(order) : order));
+      const updated = cancelPurchaseOrder(order);
+      setPurchaseOrders((prev) => prev.map((candidate) => candidate.id === orderId ? updated : candidate));
       appendAudit('لغو سفارش خرید', 'تدارکات', orderId);
       showToast('سفارش خرید لغو شد؛ رسیدهای ثبت‌شده قابل لغو خودکار نیستند.');
     } catch (error) {
