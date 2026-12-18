@@ -177,7 +177,6 @@ export const buildInvoiceFifoPostingPlan = (
     return { ok: false, message: 'نوع فاکتور برای ثبت گردش FIFO پشتیبانی نمی‌شود.' };
   }
 
-  const outgoing = invoice.invoiceType === 'sale' || invoice.invoiceType === 'waste';
   const date = invoice.date || '0000/00/00';
   const working = new Map(inventory.map((item) => [item.id, item]));
   const movements: WarehouseMovement[] = [];
