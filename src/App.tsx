@@ -942,6 +942,22 @@ export default function App() {
   };
 
   const handleResetDemo = () => {
+    const beforeReset = createFullBackupSnapshot();
+    const recoveryRecord: LocalSnapshotRecord = {
+      id: `pre-reset-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      label: 'پشتیبان خودکار پیش از بازنشانی کامل',
+      journalCount: beforeReset.journals.length,
+      invoiceCount: beforeReset.invoices.length,
+      payloadJson: JSON.stringify(beforeReset),
+    };
+    saveStored(STORAGE_KEYS.snapshots, [recoveryRecord]);
+    const persistedRecovery = loadStored<LocalSnapshotRecord[]>(STORAGE_KEYS.snapshots, []);
+    if (!persistedRecovery.some((item) => item.id === recoveryRecord.id)) {
+      showToast('ذخیره نقطه بازیابی ناموفق بود؛ بازنشانی انجام نشد.');
+      playAudioCue('warning', audioEnabled);
+      return;
+    }
     resetAllDemoData();
     setJournals(INITIAL_JOURNAL_ENTRIES);
     setInvoices(INITIAL_INVOICES);
@@ -954,7 +970,7 @@ export default function App() {
     setParties(INITIAL_PARTIES);
     setCostCenters(INITIAL_COST_CENTERS);
     setOperators(INITIAL_OPERATORS);
-    setSnapshots([]);
+    setSnapshots([recoveryRecord]);
     setAiModels(DEFAULT_AI_MODELS);
     setVoucherTemplates(INITIAL_VOUCHER_TEMPLATES);
     setPettyCash(INITIAL_PETTY_CASH);
