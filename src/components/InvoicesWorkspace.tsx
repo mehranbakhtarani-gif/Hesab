@@ -234,13 +234,13 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       const party=parties.find(p=>p.code.trim()===partyText || p.name.trim().toLowerCase()===partyText.toLowerCase())??null;
       const sku=cell('sku');
       const productText=cell('product');
-      const item=inventory.find(p=>(sku && p.sku.trim().toLowerCase()===sku.toLowerCase()) || (productText && p.name.trim().toLowerCase()===productText.toLowerCase()))??null;
+      const item=inventory.find(p=>sku ? p.sku.trim().toLowerCase()===sku.toLowerCase() : (productText && p.name.trim().toLowerCase()===productText.toLowerCase()))??null;
       const qty=parseInvoiceImportNumber(row[invoiceImportMap.qty??'']);
       const price=parseInvoiceImportNumber(row[invoiceImportMap.price??'']);
       const discount=parseInvoiceImportNumber(row[invoiceImportMap.discount??'']||0);
       const vat=parseInvoiceImportNumber(row[invoiceImportMap.vat??'']||0);
       const rawType=cell('type').toLowerCase();
-      const type:InvoiceType=rawType.includes('خرید')||rawType.includes('purchase')?'purchase':rawType.includes('پیش')||rawType.includes('proforma')?'proforma':rawType.includes('برگشت فروش')||rawType.includes('sale_return')?'sale_return':rawType.includes('برگشت خرید')||rawType.includes('purchase_return')?'purchase_return':'sale';
+      const type:InvoiceType=rawType.includes('برگشت خرید')||rawType.includes('purchase_return')?'purchase_return':rawType.includes('برگشت فروش')||rawType.includes('sale_return')?'sale_return':rawType.includes('پیش')||rawType.includes('proforma')?'proforma':rawType.includes('خرید')||rawType.includes('purchase')?'purchase':'sale';
       const valid=!!invoiceNumber && !!cell('date') && !!party && !!item && Number.isFinite(qty) && qty>0 && Number.isFinite(price) && price>0 && Number.isFinite(discount) && discount>=0 && discount<=100 && Number.isFinite(vat) && vat>=0 && vat<=100;
       const itemSubtotal=Number.isFinite(qty)&&Number.isFinite(price)?qty*price:0;
       const itemDiscount=itemSubtotal*(Number.isFinite(discount)?discount:0)/100;
@@ -615,9 +615,11 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               <option value="2_units">حالت ۲ واحدی (وزن + کارتن)</option>
               <option value="3_units">حالت ۳ واحدی (وزن + کارتن + بوبین)</option>
             </select>
+            {permissions.canIssueInvoice && (
             <button type="button" onClick={()=>setInvoiceImportOpen(true)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium hover:border-light-primary cursor-pointer">
               <span className="material-symbols-outlined text-[15px]">upload_file</span> ورود گروهی فاکتورها
             </button>
+            )}
             <button
               type="button"
               onClick={() => setConsolidatedOpen(true)}
