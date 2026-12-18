@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - integration/main-compatible
+      - integration/preview-candidate
   pull_request:
     branches:
       - integration/main-compatible
