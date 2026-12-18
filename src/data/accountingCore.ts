@@ -57,14 +57,29 @@ export interface FifoInvoiceResult {
   nextFifoLayers: FifoCostLayer[];
   newMovements: WarehouseMovement[];
   totalCogsIrr: number;
+  error?: string;
 }
 
 export function applyInvoiceInventoryAndFifo(params: {
   invoice: InvoiceRecord;
   inventory: InventoryItem[];
   fifoLayers: FifoCostLayer[];
+  sourceInvoice?: InvoiceRecord;
+  sourceFifoDocuments?: string[];
 }): FifoInvoiceResult {
-  const { invoice, inventory, fifoLayers } = params;
+  const { invoice, inventory, fifoLayers, sourceInvoice, sourceFifoDocuments = [] } = params;
+  if (invoice.invoiceType === 'purchase_return' &&
+      (!invoice.sourceInvoiceId || !sourceInvoice || sourceInvoice.id !== invoice.sourceInvoiceId ||
+       sourceInvoice.invoiceType !== 'purchase' || !sourceInvoice.stockPosted ||
+       sourceFifoDocuments.length === 0)) {
+    return {
+      nextInventory: inventory,
+      nextFifoLayers: fifoLayers,
+      newMovements: [],
+      totalCogsIrr: 0,
+      error: 'مرجوعی خرید باید به فاکتور خرید ثبت‌شده و لایه‌های رسید همان فاکتور متصل باشد.',
+    };
+  }
 
   // Proforma invoices do not alter physical stock or FIFO cost layers until converted
   if (invoice.invoiceType === 'proforma' || invoice.status === 'ابطال‌شده') {
@@ -105,10 +120,29 @@ export function applyInvoiceInventoryAndFifo(params: {
 
       // Consume oldest active layers matching SKU (chronological FIFO order)
       const matchingLayers = nextLayers
-        .filter((l) => l.sku === targetSku && l.remainingQty > 0)
+        .filter((l) =>
+          l.sku === targetSku &&
+          l.remainingQty > 0 &&
+          (invoice.invoiceType !== 'purchase_return' ||
+            (sourceFifoDocuments.includes(l.sourceDoc) &&
+             (!invItem || l.warehouse === invItem.warehouse)))
+        )
         .sort((a, b) =>
           normalizeDigitsToAscii(a.date).localeCompare(normalizeDigitsToAscii(b.date), 'en')
         );
+
+      if (invoice.invoiceType === 'purchase_return') {
+        const sourceQtyAvailable = matchingLayers.reduce((sum, layer) => sum + layer.remainingQty, 0);
+        if (sourceQtyAvailable < line.quantity) {
+          return {
+            nextInventory: inventory,
+            nextFifoLayers: fifoLayers,
+            newMovements: [],
+            totalCogsIrr: 0,
+            error: `موجودی قابل مرجوعی از فاکتور مبدأ برای کالا ${line.sku} کافی نیست؛ احتمال فروش یا مرجوعی قبلی وجود دارد.`,
+          };
+        }
+      }
 
       for (const layer of matchingLayers) {
         if (qtyRemainingToIssue <= 0) break;
@@ -118,8 +152,8 @@ export function applyInvoiceInventoryAndFifo(params: {
         lineCogs += take * layer.unitCost;
       }
 
-      // If requested qty exceeds tracked FIFO layers, value remainder at latest FIFO/fallback unit cost
-      if (qtyRemainingToIssue > 0) {
+      // Regular outbound issues retain the legacy fallback; purchase returns never do.
+      if (qtyRemainingToIssue > 0 && invoice.invoiceType !== 'purchase_return') {
         const fallbackUnitCost =
           invItem?.fifoUnitCost || Math.round(line.unitPrice * 0.78);
         lineCogs += qtyRemainingToIssue * fallbackUnitCost;
