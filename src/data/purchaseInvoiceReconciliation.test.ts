@@ -223,3 +223,36 @@ test('linked purchase invoice posts the matched FIFO receipt value once to inven
   assert.equal(journal.lineItems?.filter(line => line.accountCode === '10501').length, 1);
 });
 
+
+
+test('successive supplier invoices can cover the received quantity exactly and allocate the next FIFO layer', () => {
+  const base = makeOrder();
+  const order: PurchaseOrderRecord = {
+    ...base,
+    lines: base.lines.map(line => ({ ...line, receivedQuantity: 6, receivedValue: 4200 })),
+    receipts: [
+      { id: 'r1', inventoryItemId: 'item-1', quantity: 2, unitCost: 500, receivedDate: '2026/09/01', referenceDoc: 'GRN-1' },
+      { id: 'r2', inventoryItemId: 'item-1', quantity: 2, unitCost: 700, receivedDate: '2026/09/02', referenceDoc: 'GRN-2' },
+      { id: 'r3', inventoryItemId: 'item-1', quantity: 2, unitCost: 900, receivedDate: '2026/09/03', referenceDoc: 'GRN-3' },
+    ],
+  };
+  const prior = invoice({
+    id: 'inv-prior-four', invoiceNumber: 'SUP-004', purchaseOrderId: order.id,
+    items: [{ ...invoice().items[0], quantity: 4 }],
+  });
+  const current = invoice({
+    id: 'inv-current-two', invoiceNumber: 'SUP-002', purchaseOrderId: order.id,
+    amount: 1800, subtotal: 1800,
+    items: [{ ...invoice().items[0], quantity: 2 }],
+  });
+
+  const match = validatePurchaseInvoiceMatch({
+    order, invoice: current, existingInvoices: [prior], supplierParty: supplier,
+  });
+  assert.equal(match.ok, true);
+  if (!match.ok) return;
+  assert.equal(match.invoicedQuantities['item-1'], 6);
+  assert.equal(match.remainingReceivedQuantities['item-1'], 0);
+  assert.deepEqual(match.linkedInvoiceIds, ['inv-prior-four', 'inv-current-two']);
+  assert.equal(getPurchaseInvoiceReceiptValue(order, current, [prior]), 1800);
+});
