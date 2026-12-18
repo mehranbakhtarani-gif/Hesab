@@ -30,12 +30,14 @@ test('shared data allowlist includes business records but excludes device-local 
   assert.equal(isSharedRecordKey('accounts'), true);
   assert.equal(isSharedRecordKey('inventory'), true);
   assert.equal(isSharedRecordKey('purchaseOrders'), true);
+  assert.equal(isSharedRecordKey('fifoLayers'), true);
+  assert.equal(isSharedRecordKey('subcontractJobs'), true);
   assert.equal(isSharedRecordKey('themeMode'), false);
   assert.equal(isSharedRecordKey('role'), false);
   assert.equal(isSharedRecordKey('userPrefs'), false);
   assert.equal(isSharedRecordKey('aiModels'), false);
   assert.equal(isSharedRecordKey('offlineQueue'), false);
-  assert.equal(SHARED_RECORD_KEYS.length, 29);
+  assert.equal(SHARED_RECORD_KEYS.length, 31);
 });
 
 test('unknown remote device metadata is never attributed to an approved device', () => {

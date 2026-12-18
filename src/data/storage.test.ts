@@ -67,6 +67,8 @@ test('first-run backup retains seeded accounts, employees, and import dossiers',
 test('purchase orders are stored under the local-first shared record allowlist', () => {
   assert.equal(STORAGE_KEYS.purchaseOrders, 'billion_hesab_purchase_orders_v1');
   assert.equal(SHARED_STORAGE_KEY_MAP[STORAGE_KEYS.purchaseOrders], 'purchaseOrders');
+  assert.equal(SHARED_STORAGE_KEY_MAP[STORAGE_KEYS.fifoLayers], 'fifoLayers');
+  assert.equal(SHARED_STORAGE_KEY_MAP[STORAGE_KEYS.subcontractJobs], 'subcontractJobs');
 });
 
 
