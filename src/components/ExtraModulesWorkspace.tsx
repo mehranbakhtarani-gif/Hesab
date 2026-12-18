@@ -119,6 +119,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
     {key:'housing',label:'حق مسکن',aliases:['housing','housing allowance','حق مسکن']},
     {key:'grocery',label:'بن خواربار',aliases:['grocery','grocery bonus','بن','بن خواربار']},
     {key:'children',label:'تعداد فرزند',aliases:['children','children count','تعداد فرزند','فرزند']},
+    {key:'overtime',label:'ساعت اضافه‌کاری',aliases:['overtime','overtime hours','overtimehours','اضافه کاری','ساعت اضافه کاری','ساعت اضافه‌کاری']},
     {key:'active',label:'وضعیت فعالیت',aliases:['active','status','وضعیت','فعال']},
   ];
   const normalizeEmployeeHeader=(v:string)=>v.toLowerCase().replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').replace(/[\u200c\s_\-]/g,'').trim();
@@ -188,7 +189,8 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
       baseMonthlySalaryIrr:employeeImportNumber(row[employeeImportMap.salary??'']),
       housingAllowanceIrr:employeeImportNumber(row[employeeImportMap.housing??'']),
       groceryBonusIrr:employeeImportNumber(row[employeeImportMap.grocery??'']),
-      childrenCount:Math.max(0,Math.floor(employeeImportNumber(row[employeeImportMap.children??'']))),active,
+      childrenCount:Math.max(0,Math.floor(employeeImportNumber(row[employeeImportMap.children??'']))),
+      overtimeHours:Math.max(0,employeeImportNumber(row[employeeImportMap.overtime??''])),active,
     } as EmployeeRecord;
   }),[employeeImportRows,employeeImportMap]);
   const employeeImportDuplicateCount=useMemo(()=>{
