@@ -207,12 +207,12 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
       const date=normalizeDate(cell('date'));
       const issueDateRaw=cell('issueDate');
       const issueDate=issueDateRaw?normalizeDate(issueDateRaw):undefined;
-      const amount=Number(cell('amount').replace(/[,،٬\\s]/g,''));
+      const amount=Number(cell('amount').replace(/[,،٬\s]/g,''));
       const rawType=cell('type').replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').trim().toLowerCase();
       const type=rawType==='دریافتنی'||rawType==='receivable'?'دریافتنی':rawType==='پرداختنی'||rawType==='payable'?'پرداختنی':null;
       const duplicate=Boolean(number&&(identifiers.has(number)||(sayad&&identifiers.has(sayad))||(sayad&&sayad===number)));
       if(duplicate){duplicateCount++;return;}
-      const invalid= !number||!party||!bank||!type||!date||(issueDateRaw&&!issueDate)||!Number.isSafeInteger(amount)||amount<=0||Boolean(sayad&&!/^\\d{16}$/.test(sayad));
+      const invalid= !number||!party||!bank||!type||!date||(issueDateRaw&&!issueDate)||!Number.isSafeInteger(amount)||amount<=0||Boolean(sayad&&!/^\d{16}$/.test(sayad));
       if(invalid){invalidCount++;return;}
       identifiers.add(number);if(sayad)identifiers.add(sayad);
       ready.push({id:`excel-chk-${i}`,chequeNumber:number,sayadiId:sayad||undefined,party,bank,dueDate:date,issueDate:issueDate ?? undefined,amount,type,status:'در جریان',settlementAccount:String(row[excelMap.account??'']??'').trim()||undefined,branchName:String(row[excelMap.branch??'']??'').trim()||undefined,reason:String(row[excelMap.reason??'']??'').trim()||undefined});
