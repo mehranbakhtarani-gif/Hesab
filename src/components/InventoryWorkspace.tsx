@@ -745,8 +745,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 />
               </label>
             </div>
-            <div className="grid grid-cols-3 gap-2 text-[12px]">
-              <label className="flex flex-col gap-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[12px]">
+              <label className="flex flex-col gap-1 min-w-0">
                 <span className="font-semibold">تعداد کارتن</span>
                 <input
                   type="number"
