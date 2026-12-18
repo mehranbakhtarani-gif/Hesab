@@ -308,6 +308,7 @@ export function getPurchaseInvoiceFifoAllocations(
   const receipts = order.receipts ?? [];
   if (receipts.length === 0) throw new Error('رسیدهای FIFO سفارش برای اتصال به فاکتور پیدا نشد.');
   const allocations: InvoiceFifoConsumptionRecord[] = [];
+  const receiptRemaining = new Map(receipts.map((receipt) => [receipt.id, receipt.quantity]));
   for (const item of invoice.items) {
     const matches = order.lines.filter((line) =>
       line.sku === item.sku && line.warehouse === invoice.warehouse
@@ -320,11 +321,13 @@ export function getPurchaseInvoiceFifoAllocations(
     }
     for (const receipt of receipts.filter((entry) => entry.inventoryItemId === orderLine.inventoryItemId)) {
       if (remaining <= 0) break;
-      const allocated = Math.min(remaining, receipt.quantity);
+      const availableOnReceipt = receiptRemaining.get(receipt.id) ?? 0;
+      const allocated = Math.min(remaining, availableOnReceipt);
       if (allocated <= 0) continue;
       const layerId = `po-receipt-${order.id}-${receipt.id}`;
       const totalCost = allocated * receipt.unitCost;
       if (!Number.isSafeInteger(totalCost)) throw new Error('بهای لایه FIFO از محدوده عددی مجاز بیشتر است.');
+      receiptRemaining.set(receipt.id, availableOnReceipt - allocated);
       allocations.push({
         invoiceLineId: item.id,
         inventoryItemId: orderLine.inventoryItemId,
