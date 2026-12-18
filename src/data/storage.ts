@@ -118,6 +118,7 @@ export interface FullBackupSnapshot {
   notifications: NotificationItem[];
   filterPresets: SavedInvoiceFilterPreset[];
   costCenters: CostCenterRecord[];
+  parties: import('../types').PartyRecord[];
 }
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {
@@ -140,6 +141,7 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     notifications: loadStored(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS),
     filterPresets: loadStored(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS),
     costCenters: loadStored(STORAGE_KEYS.costCenters, INITIAL_COST_CENTERS),
+    parties: loadStored(STORAGE_KEYS.parties, []),
   };
 }
 
