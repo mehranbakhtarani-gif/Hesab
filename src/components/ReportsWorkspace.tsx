@@ -1046,19 +1046,19 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               </button>
             </div>
             <div className="space-y-2">
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
+              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-start justify-between gap-2">
                 <span>۱. توازن بدهکار و بستانکار اسناد:</span>
                 <span className="font-bold text-success">تایید (متوازن)</span>
               </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
+              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-start justify-between gap-2">
                 <span>۲. اسناد پیش‌نویس باقی‌مانده:</span>
                 <span className="font-bold">{toPersianDigits(draftsPending)} سند</span>
               </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
+              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-start justify-between gap-2">
                 <span>۳. چک‌های صیادی سررسید نزدیک:</span>
                 <span className="font-bold">{toPersianDigits(urgentChequesCount)} فقره</span>
               </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
+              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-start justify-between gap-2">
                 <span>۴. تطبیق انبار FIFO و فایل‌های مالیاتی:</span>
                 <span className="font-bold text-success">آماده ارسال</span>
               </div>
