@@ -40,9 +40,11 @@ export function buildPurchaseOrderInvoiceMatch(
     throw new Error('سفارش پیش‌نویس یا لغوشده قابل تطبیق با فاکتور نیست.');
   }
   const normalized = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
-  const supplierMatches = order.supplierPartyId && invoice.partyCode
-    ? order.supplierPartyId.trim() === invoice.partyCode.trim()
-    : normalized(order.supplierName) === normalized(invoice.partyName);
+  const matchesSupplier = (partyCode?: string, partyName?: string) =>
+    order.supplierPartyId && partyCode
+      ? order.supplierPartyId.trim() === partyCode.trim()
+      : normalized(order.supplierName) === normalized(partyName ?? '');
+  const supplierMatches = matchesSupplier(invoice.partyCode, invoice.partyName);
   if (!supplierMatches || !invoice.partyName.trim()) {
     throw new Error('تأمین‌کننده فاکتور با تأمین‌کننده سفارش یکسان نیست.');
   }
@@ -56,8 +58,7 @@ export function buildPurchaseOrderInvoiceMatch(
   for (const prior of existingInvoices) {
     if (prior.id === invoice.id || prior.purchaseOrderId !== order.id ||
         prior.invoiceType !== 'purchase' || prior.status === 'ابطال‌شده') continue;
-    if (normalized(prior.partyName) !== normalized(order.supplierName) &&
-        !(order.supplierPartyId && prior.partyCode === order.supplierPartyId)) {
+    if (!matchesSupplier(prior.partyCode, prior.partyName)) {
       throw new Error('یک فاکتور قبلی با تأمین‌کننده‌ای متفاوت به این سفارش متصل شده است.');
     }
     for (const line of prior.items) {
