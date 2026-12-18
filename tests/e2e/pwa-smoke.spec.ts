@@ -544,3 +544,127 @@ test('sales invoice issues FIFO stock once and posts balanced revenue, receivabl
   expect(posted.journals.filter((entry: { reference?: string }) => entry.reference === invoice.invoiceNumber)).toHaveLength(1);
   expect(pageErrors).toEqual([]);
 });
+
+
+test('sales return restores exact source FIFO cost and blocks cumulative over-return', async ({ page }) => {
+  test.setTimeout(150_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    localStorage.setItem('billion_hesab_fifo_layers_v2', JSON.stringify([]));
+    localStorage.setItem('billion_hesab_invoices_v2', JSON.stringify([]));
+    localStorage.setItem('billion_hesab_journals_v2', JSON.stringify([]));
+    localStorage.setItem('billion_hesab_movements_v2', JSON.stringify([]));
+  });
+  await enterOfflineDashboard(page);
+  await page.getByRole('button', { name: 'انبار و کالا', exact: true }).click();
+  const baseline = await page.evaluate(() => ({
+    inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
+    fifoLayers: JSON.parse(localStorage.getItem('billion_hesab_fifo_layers_v2') || '[]'),
+  }));
+  const targetItem = baseline.inventory.find((item: { qtyOnHand: number }) => item.qtyOnHand >= 1);
+  expect(targetItem).toBeTruthy();
+
+  await page.getByRole('button', { name: 'فاکتورها و فروش', exact: true }).first().click();
+  await page.getByRole('button', { name: 'صدور فاکتور جدید' }).click();
+  let dialog = page.getByRole('dialog', { name: 'صدور فاکتور جدید' });
+  await dialog.getByLabel('نوع سند').selectOption('sale');
+  await dialog.getByPlaceholder('مثلاً: نساجی کویر یزد').fill('مشتری آزمون مرجوعی FIFO');
+  await dialog.getByPlaceholder('شرح کالا / خدمات (تایپ یا انتخاب از لیست انبار)...').fill(targetItem.name);
+  await dialog.locator('label').filter({ hasText: 'مقدار (' }).locator('input[type="number"]').fill('1');
+  await dialog.locator('label').filter({ hasText: 'فی واحد (ریال)' }).locator('input[type="number"]').fill('2000');
+  await dialog.locator('label').filter({ hasText: 'تخفیف (٪)' }).locator('input[type="number"]').fill('0');
+  await dialog.locator('label').filter({ hasText: 'مالیات (٪)' }).locator('input[type="number"]').fill('0');
+  await dialog.getByRole('button', { name: 'ثبت و صدور فاکتور' }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+
+  const afterSale = await page.evaluate(() => ({
+    invoices: JSON.parse(localStorage.getItem('billion_hesab_invoices_v2') || '[]'),
+    inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
+    fifoLayers: JSON.parse(localStorage.getItem('billion_hesab_fifo_layers_v2') || '[]'),
+    journals: JSON.parse(localStorage.getItem('billion_hesab_journals_v2') || '[]'),
+    movements: JSON.parse(localStorage.getItem('billion_hesab_movements_v2') || '[]'),
+  }));
+  const source = afterSale.invoices.find((invoice: { invoiceType: string; partyName: string }) =>
+    invoice.invoiceType === 'sale' && invoice.partyName === 'مشتری آزمون مرجوعی FIFO');
+  expect(source).toBeTruthy();
+  expect(source.fifoConsumptions).toHaveLength(1);
+  expect(source.fifoConsumptions[0]).toMatchObject({
+    invoiceLineId: source.items[0].id, sku: targetItem.sku, quantity: 1,
+    totalCost: source.fifoConsumptions[0].unitCost,
+  });
+
+  const issueReturn = async () => {
+    await page.getByRole('button', { name: 'صدور فاکتور جدید' }).click();
+    const returnDialog = page.getByRole('dialog', { name: 'صدور فاکتور جدید' });
+    await returnDialog.getByLabel('نوع سند').selectOption('sale_return');
+    await returnDialog.getByLabel('فاکتور فروش مبدأ').selectOption(source.id);
+    await returnDialog.getByPlaceholder('شرح کالا / خدمات (تایپ یا انتخاب از لیست انبار)...').fill(targetItem.name);
+    await returnDialog.locator('label').filter({ hasText: 'مقدار (' }).locator('input[type="number"]').fill('1');
+    await returnDialog.locator('label').filter({ hasText: 'فی واحد (ریال)' }).locator('input[type="number"]').fill('2000');
+    await returnDialog.locator('label').filter({ hasText: 'تخفیف (٪)' }).locator('input[type="number"]').fill('0');
+    await returnDialog.locator('label').filter({ hasText: 'مالیات (٪)' }).locator('input[type="number"]').fill('0');
+    await returnDialog.getByRole('button', { name: 'ثبت و صدور فاکتور' }).click();
+    return returnDialog;
+  };
+
+  dialog = await issueReturn();
+  await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+  const afterReturn = await page.evaluate(() => ({
+    invoices: JSON.parse(localStorage.getItem('billion_hesab_invoices_v2') || '[]'),
+    inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
+    fifoLayers: JSON.parse(localStorage.getItem('billion_hesab_fifo_layers_v2') || '[]'),
+    journals: JSON.parse(localStorage.getItem('billion_hesab_journals_v2') || '[]'),
+    movements: JSON.parse(localStorage.getItem('billion_hesab_movements_v2') || '[]'),
+  }));
+  const returned = afterReturn.invoices.find((invoice: { invoiceType: string; sourceInvoiceId?: string }) =>
+    invoice.invoiceType === 'sale_return' && invoice.sourceInvoiceId === source.id);
+  expect(returned).toBeTruthy();
+  expect(returned.items[0].sourceLineId).toBe(source.items[0].id);
+  expect(returned.fifoConsumptions).toEqual([
+    expect.objectContaining({
+      sourceInvoiceLineId: source.items[0].id,
+      layerId: source.fifoConsumptions[0].layerId,
+      quantity: 1,
+      unitCost: source.fifoConsumptions[0].unitCost,
+      totalCost: source.fifoConsumptions[0].totalCost,
+    }),
+  ]);
+  const restoredInventory = afterReturn.inventory.find((item: { id: string }) => item.id === targetItem.id);
+  expect(restoredInventory.qtyOnHand).toBe(targetItem.qtyOnHand);
+  const returnedLayers = afterReturn.fifoLayers.filter((layer: { sourceDoc: string }) =>
+    layer.sourceDoc === returned.invoiceNumber);
+  expect(returnedLayers).toHaveLength(1);
+  expect(returnedLayers[0]).toMatchObject({
+    sku: targetItem.sku, initialQty: 1, remainingQty: 1,
+    unitCost: source.fifoConsumptions[0].unitCost,
+  });
+  const returnJournal = afterReturn.journals.find((journal: { reference?: string }) =>
+    journal.reference === returned.invoiceNumber);
+  expect(returnJournal).toBeTruthy();
+  expect(returnJournal.debit).toBe(returnJournal.credit);
+  expect(returnJournal.lineItems).toEqual(expect.arrayContaining([
+    expect.objectContaining({ accountCode: '10501', debit: source.fifoConsumptions[0].totalCost, credit: 0 }),
+    expect.objectContaining({ accountCode: '70101', debit: 0, credit: source.fifoConsumptions[0].totalCost }),
+  ]));
+
+  const snapshot = await page.evaluate(() => ({
+    invoices: localStorage.getItem('billion_hesab_invoices_v2'),
+    inventory: localStorage.getItem('billion_hesab_inventory_v2'),
+    fifoLayers: localStorage.getItem('billion_hesab_fifo_layers_v2'),
+    journals: localStorage.getItem('billion_hesab_journals_v2'),
+    movements: localStorage.getItem('billion_hesab_movements_v2'),
+  }));
+  const rejectedDialog = await issueReturn();
+  await expect(page.getByText(/از مقدار فروش فاکتور مبدأ بیشتر است/)).toBeVisible();
+  expect(await page.evaluate(() => ({
+    invoices: localStorage.getItem('billion_hesab_invoices_v2'),
+    inventory: localStorage.getItem('billion_hesab_inventory_v2'),
+    fifoLayers: localStorage.getItem('billion_hesab_fifo_layers_v2'),
+    journals: localStorage.getItem('billion_hesab_journals_v2'),
+    movements: localStorage.getItem('billion_hesab_movements_v2'),
+  }))).toEqual(snapshot);
+  await rejectedDialog.getByRole('button', { name: /بستن|انصراف/ }).first().click().catch(() => undefined);
+  expect(pageErrors).toEqual([]);
+});
