@@ -18,7 +18,6 @@ import {
   setLocalSyncCursor,
   getLocalSyncCursor,
   updateLocalRemoteVersion,
-  writeRemoteLocalRecord,
   writeRemoteTombstone,
   persistLocalRecord,
   toSharedChange,
