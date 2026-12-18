@@ -116,7 +116,11 @@ export function validatePurchaseInvoiceMatch(input: {
         : `کالای با کد ${item.sku} در سفارش این انبار وجود ندارد.` };
     }
     const line = matchingLines[0];
-    candidateByItem.set(line.inventoryItemId, (candidateByItem.get(line.inventoryItemId) ?? 0) + item.quantity);
+    const nextQuantity = (candidateByItem.get(line.inventoryItemId) ?? 0) + item.quantity;
+    if (!Number.isSafeInteger(nextQuantity)) {
+      return { ok: false, message: 'جمع مقدار اقلام فاکتور از محدوده عددی مجاز بیشتر است.' };
+    }
+    candidateByItem.set(line.inventoryItemId, nextQuantity);
   }
 
   for (const [itemId, quantity] of candidateByItem) {
@@ -181,10 +185,20 @@ export function getPurchaseInvoiceReceiptValue(
 
   for (const [inventoryItemId, requestedQty] of requestedByLine) {
     const line = order.lines.find((candidate) => candidate.inventoryItemId === inventoryItemId)!;
-    const priorQty = prior.reduce((sum, candidate) => sum + candidate.items
-      .filter((item) => item.sku === line.sku && candidate.warehouse === line.warehouse)
-      .reduce((qty, item) => qty + item.quantity, 0), 0);
-    if (!Number.isSafeInteger(priorQty) || priorQty < 0 || priorQty + requestedQty > line.receivedQuantity) {
+    let priorQty = 0;
+    for (const candidate of prior) {
+      if (candidate.warehouse !== line.warehouse) continue;
+      for (const priorItem of candidate.items.filter((item) => item.sku === line.sku)) {
+        if (!Number.isSafeInteger(priorItem.quantity) || priorItem.quantity <= 0) {
+          throw new Error('مقدار یکی از فاکتورهای قبلی معتبر نیست.');
+        }
+        priorQty += priorItem.quantity;
+        if (!Number.isSafeInteger(priorQty)) {
+          throw new Error('جمع مقدار فاکتورهای قبلی از محدوده عددی مجاز بیشتر است.');
+        }
+      }
+    }
+    if (priorQty + requestedQty > line.receivedQuantity) {
       throw new Error('مقدار تخصیص‌یافته فاکتور از دریافت واقعی سفارش بیشتر است.');
     }
 
