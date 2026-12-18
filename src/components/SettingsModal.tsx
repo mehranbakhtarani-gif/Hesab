@@ -1274,7 +1274,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   dir="ltr"
                   value={backupPassphrase}
                   onChange={(e) => setBackupPassphrase(e.target.value)}
-                  placeholder="رمز عبور رمزگذاری (حداقل ۴ کاراکتر)"
+                  placeholder="رمز عبور رمزگذاری (حداقل ۶ نویسه)"
                   className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px]"
                 />
                 <button
@@ -1310,7 +1310,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         try {
                           const parsed = JSON.parse(reader.result);
                           if (isEncryptedBackupEnvelope(parsed)) {
-                            if (restorePassphrase.trim().length >= 4) {
+                            if (restorePassphrase.trim().length >= 6) {
                               const plain = await decryptBackupPayload(parsed, restorePassphrase);
                               onImportBackup(plain);
                               setPendingEncryptedRaw(null);
