@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildMessengerShareUrls,
-  getJournalMutationPermission,
-  getInvoiceMutationPermission,
+  getJournalMutationPermissions,
+  getInvoiceMutationPermissions,
   buildTrialBalanceRows,
   getUnmappedTrialBalanceLines,
   buildAccountLedgerRows,
@@ -25,26 +25,28 @@ import { AccountNode, InventoryItem, InvoiceRecord, JournalEntry } from '../type
 import { calculateBalanceSheetEquation } from './periodClose';
 
 
-test('journal collection mutations require create, finalize, or delete permission by action', () => {
+test('journal collection mutations require every permission involved in a batch', () => {
   const draft: JournalEntry = {
     id: 'draft-1', docNumber: 'D-1', date: '1405/01/01', description: 'draft',
     accountCode: '101', accountName: 'Cash', debit: 10, credit: 10, status: 'پیش‌نویس',
   };
   const posted = { ...draft, status: 'قطعی' as const };
-  assert.equal(getJournalMutationPermission([], [draft]), 'canCreateVoucher');
-  assert.equal(getJournalMutationPermission([draft], [posted]), 'canFinalizeVoucher');
-  assert.equal(getJournalMutationPermission([posted], [{ ...posted, description: 'edited' }]), 'canFinalizeVoucher');
-  assert.equal(getJournalMutationPermission([posted], []), 'canDeleteRecords');
-  assert.equal(getJournalMutationPermission([posted], [posted]), null);
+  assert.equal(getJournalMutationPermissions([], [draft]), ['canCreateVoucher']);
+  assert.equal(getJournalMutationPermissions([draft], [posted]), ['canFinalizeVoucher']);
+  assert.equal(getJournalMutationPermissions([posted], [{ ...posted, description: 'edited' }]), ['canFinalizeVoucher']);
+  assert.equal(getJournalMutationPermissions([posted], []), ['canDeleteRecords']);
+  assert.deepEqual(getJournalMutationPermissions([posted], [posted]), []);
+  assert.deepEqual(getJournalMutationPermissions([posted], [{ ...posted, description: 'changed' }, draft]), ['canFinalizeVoucher', 'canCreateVoucher']);
 });
 
 test('invoice collection mutations distinguish issue/edit from delete', () => {
   const invoice = INITIAL_INVOICES[0];
   assert.ok(invoice);
-  assert.equal(getInvoiceMutationPermission([], [invoice]), 'canIssueInvoice');
-  assert.equal(getInvoiceMutationPermission([invoice], [{ ...invoice, partyName: invoice.partyName + 'X' }]), 'canIssueInvoice');
-  assert.equal(getInvoiceMutationPermission([invoice], []), 'canDeleteRecords');
-  assert.equal(getInvoiceMutationPermission([invoice], [invoice]), null);
+  assert.equal(getInvoiceMutationPermissions([], [invoice]), ['canIssueInvoice']);
+  assert.equal(getInvoiceMutationPermissions([invoice], [{ ...invoice, partyName: invoice.partyName + 'X' }]), ['canIssueInvoice']);
+  assert.equal(getInvoiceMutationPermissions([invoice], []), ['canDeleteRecords']);
+  assert.deepEqual(getInvoiceMutationPermissions([invoice], [invoice]), []);
+  assert.deepEqual(getInvoiceMutationPermissions([invoice], [{ ...invoice, partyName: 'updated' }, ...INITIAL_INVOICES.slice(1)]), ['canIssueInvoice']);
 });
 
 test('account ledger uses detail line amounts and respects draft and date filters', () => {
