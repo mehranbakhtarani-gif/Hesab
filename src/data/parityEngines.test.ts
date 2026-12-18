@@ -26,6 +26,7 @@ test('Encrypted backup round-trip succeeds with right passphrase and rejects wro
   const sample = JSON.stringify({ company: 'اطلس‌ریس', total: 85_000_000 });
   const envelope = await encryptBackupPayload(sample, 'bhesab-2026');
   assert.equal(isEncryptedBackupEnvelope(envelope), true);
+  assert.equal(envelope.alg, 'AES-GCM-PBKDF2');
   const decrypted = await decryptBackupPayload(envelope, 'bhesab-2026');
   assert.equal(decrypted, sample);
   await assert.rejects(() => decryptBackupPayload(envelope, 'wrong-pass'));
