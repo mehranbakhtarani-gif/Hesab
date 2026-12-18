@@ -3,7 +3,13 @@ import test from 'node:test';
 import type { InvoiceRecord, InventoryItem, PartyRecord } from '../types';
 import { approvePurchaseOrder, buildPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './purchaseOrders';
 import { buildInvoiceAutoJournal } from './accountingCore';
-import { getPurchaseInvoiceReceiptValue, linkPurchaseInvoiceToOrder, validatePurchaseInvoiceMatch, validatePurchaseInvoiceValueMatch } from './purchaseInvoiceReconciliation';
+import {
+  getPurchaseInvoiceFifoAllocations,
+  getPurchaseInvoiceReceiptValue,
+  linkPurchaseInvoiceToOrder,
+  validatePurchaseInvoiceMatch,
+  validatePurchaseInvoiceValueMatch,
+} from './purchaseInvoiceReconciliation';
 
 const inventory = [{
   id: 'item-1', sku: 'SKU-1', name: 'ماده اولیه', warehouse: 'انبار مرکزی',
@@ -294,4 +300,36 @@ test('linked PO invoice separates received inventory value, input VAT, cash paid
   assert.equal(sum('10501', 'credit'), 0);
   assert.equal(sum('30101', 'debit'), 0);
   assert.equal(journal!.debit, journal!.credit);
+});
+
+
+test('resolves exact receipt FIFO layer IDs for a single linked supplier invoice', () => {
+  const order = {
+    ...makeOrder(),
+    receipts: [
+      { id: 'receipt-a', inventoryItemId: 'item-1', quantity: 2, unitCost: 600, receivedDate: '2026/09/20', referenceDoc: 'RCV-A' },
+      { id: 'receipt-b', inventoryItemId: 'item-1', quantity: 4, unitCost: 650, receivedDate: '2026/09/21', referenceDoc: 'RCV-B' },
+    ],
+  };
+  const linkedInvoice = invoice({ purchaseOrderId: order.id });
+  const allocations = getPurchaseInvoiceFifoAllocations(order, linkedInvoice, []);
+  assert.deepEqual(allocations.map((entry) => [entry.layerId, entry.quantity, entry.unitCost, entry.totalCost]), [
+    [`po-receipt-${order.id}-receipt-a`, 2, 600, 1200],
+    [`po-receipt-${order.id}-receipt-b`, 2, 650, 1300],
+  ]);
+});
+
+test('refuses ambiguous FIFO receipt allocation when multiple supplier invoices share one PO', () => {
+  const order = {
+    ...makeOrder(),
+    receipts: [
+      { id: 'receipt-a', inventoryItemId: 'item-1', quantity: 6, unitCost: 650, receivedDate: '2026/09/21', referenceDoc: 'RCV-A' },
+    ],
+  };
+  const linkedInvoice = invoice({ purchaseOrderId: order.id });
+  const anotherInvoice = invoice({ id: 'inv-other', invoiceNumber: 'SUP-002', purchaseOrderId: order.id });
+  assert.throws(
+    () => getPurchaseInvoiceFifoAllocations(order, linkedInvoice, [anotherInvoice]),
+    /تخصیص لایه‌های FIFO/
+  );
 });
