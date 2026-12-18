@@ -1792,8 +1792,89 @@ export default function App() {
             items={inventory}
             movements={movements}
             invoices={invoices}
+            purchaseOrders={purchaseOrders}
+            parties={parties}
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
+            onCreatePurchaseOrder={(input) => {
+              if (!requirePermission('canEditInventory', 'ایجاد سفارش خرید')) return;
+              if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ ایجاد سفارش خرید مجاز نیست.'); return; }
+              const supplier = parties.find((party) => party.id === input.supplierPartyId);
+              if (!supplier) { showToast('تأمین‌کننده انتخاب‌شده پیدا نشد.'); return; }
+              try {
+                const order = buildPurchaseOrder(inventory, input.lines, {
+                  id: `po-${Date.now()}`,
+                  orderNumber: input.orderNumber,
+                  supplierName: supplier.name,
+                  supplierPartyId: supplier.id,
+                  createdAt: new Date().toISOString(),
+                  notes: input.notes,
+                });
+                setPurchaseOrders((prev) => [order, ...prev]);
+                appendAudit('ایجاد سفارش خرید', 'خرید و تدارکات', `${order.orderNumber} برای ${order.supplierName}`);
+                showToast(`پیش‌نویس سفارش ${order.orderNumber} ایجاد شد.`);
+              } catch (error) {
+                showToast(error instanceof Error ? error.message : 'ایجاد سفارش خرید ناموفق بود.');
+              }
+            }}
+            onApprovePurchaseOrder={(orderId) => {
+              if (!requirePermission('canEditInventory', 'تأیید سفارش خرید')) return;
+              if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ تأیید سفارش خرید مجاز نیست.'); return; }
+              const target = purchaseOrders.find((order) => order.id === orderId);
+              if (!target) return;
+              try {
+                const approved = approvePurchaseOrder(target, new Date().toISOString());
+                setPurchaseOrders((prev) => prev.map((order) => order.id === orderId ? approved : order));
+                appendAudit('تأیید سفارش خرید', 'خرید و تدارکات', approved.orderNumber);
+                showToast('سفارش خرید تأیید شد؛ هنوز بدهی یا سند حسابداری ایجاد نشده است.');
+              } catch (error) {
+                showToast(error instanceof Error ? error.message : 'تأیید سفارش ناموفق بود.');
+              }
+            }}
+            onOrderPurchaseOrder={(orderId, expectedDate) => {
+              if (!requirePermission('canEditInventory', 'ثبت سفارش نزد تأمین‌کننده')) return;
+              if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ سفارش‌گذاری مجاز نیست.'); return; }
+              const target = purchaseOrders.find((order) => order.id === orderId);
+              if (!target) return;
+              try {
+                const ordered = markPurchaseOrderOrdered(target, new Date().toISOString(), expectedDate || undefined);
+                setPurchaseOrders((prev) => prev.map((order) => order.id === orderId ? ordered : order));
+                appendAudit('سفارش‌گذاری نزد تأمین‌کننده', 'خرید و تدارکات', ordered.orderNumber);
+                showToast('سفارش نزد تأمین‌کننده ثبت شد.');
+              } catch (error) {
+                showToast(error instanceof Error ? error.message : 'سفارش‌گذاری ناموفق بود.');
+              }
+            }}
+            onReceivePurchaseOrder={async (input) => {
+              if (!requirePermission('canEditInventory', 'ثبت دریافت سفارش خرید')) throw new Error('مجوز ثبت دریافت سفارش خرید فعال نیست.');
+              if (isCurrentFiscalYearLocked()) throw new Error('دوره مالی قفل‌شده است؛ ثبت دریافت سفارش خرید مجاز نیست.');
+              const order = purchaseOrders.find((candidate) => candidate.id === input.orderId);
+              if (!order) throw new Error('سفارش خرید پیدا نشد.');
+              const receiptId = `po-receipt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+              const plan = buildPurchaseOrderFifoReceiptPlan({
+                order,
+                inventory,
+                receiptId,
+                inventoryItemId: input.inventoryItemId,
+                quantity: input.quantity,
+                unitCost: input.unitCost,
+                receivedDate: input.receivedDate,
+                referenceDoc: input.referenceDoc,
+              });
+              if (!plan.ok) throw new Error(plan.message);
+              const nextOrders = purchaseOrders.map((candidate) => candidate.id === order.id ? plan.order : candidate);
+              const nextMovements = [plan.movement, ...movements];
+              await saveStoredBatch({
+                [STORAGE_KEYS.purchaseOrders]: nextOrders,
+                [STORAGE_KEYS.inventory]: plan.inventory,
+                [STORAGE_KEYS.movements]: nextMovements,
+              });
+              setPurchaseOrders(nextOrders);
+              setInventoryRaw(plan.inventory);
+              setMovementsRaw(nextMovements);
+              appendAudit('ثبت دریافت سفارش خرید و ورود FIFO', 'انبار و خرید', `${order.orderNumber} | ${input.referenceDoc} | مقدار ${input.quantity}`);
+              showToast('دریافت سفارش، لایه FIFO و گردش انبار با ذخیره‌سازی محلی هماهنگ ثبت شد.');
+            }}
             onAddMovement={({ itemId, type, qty, cartons, bobbins, unitCost, referenceDoc, allowReservedReduction }) => {
               if (!userPrefs.permissions.canEditInventory) {
                 showToast('مجوز ثبت گردش انبار برای این کاربر فعال نیست.');
