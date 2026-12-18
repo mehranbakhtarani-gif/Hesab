@@ -21,6 +21,8 @@ import {
   UserRole,
 } from '../types';
 import { ViewportPopover } from './ViewportPopover';
+import type { PurchaseOrderRecord } from '../data/purchaseOrders';
+import { computeOperationalOverview } from '../data/operationalOverview';
 
 interface OverviewWorkspaceProps {
   role: UserRole;
@@ -31,6 +33,7 @@ interface OverviewWorkspaceProps {
   bankTxs: BankTransaction[];
   inventory: InventoryItem[];
   assets: FixedAsset[];
+  purchaseOrders: PurchaseOrderRecord[];
   parties?: PartyRecord[];
   onNavigateTab: (tab: NavTab) => void;
   onSelectAccount: (code: string, title: string) => void;
@@ -83,6 +86,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   bankTxs,
   inventory,
   assets,
+  purchaseOrders,
   parties = [],
   onNavigateTab,
   onSelectAccount,
@@ -145,6 +149,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         targetHeatmapYearMonth: heatmapYearMonth,
       }),
     [journals, invoices, cheques, bankTxs, inventory, assets, currencyUnit, heatmapYearMonth]
+  );
+
+  const operationalMetrics = useMemo(
+    () => computeOperationalOverview(purchaseOrders, inventory),
+    [purchaseOrders, inventory],
   );
 
   const animatedJournalsCount = useAnimatedNumber(metrics.totalJournalsCount);
@@ -365,6 +374,32 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             >
               + سند سریع
             </button>
+          </div>
+        </article>
+
+        {/* Live procurement and replenishment pulse */}
+        <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3 glass-bento flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-title text-[12.5px] font-bold">نبض عملیات خرید و تأمین</span>
+            <button type="button" onClick={() => onNavigateTab('inventory')} className="text-[10.5px] font-semibold text-light-primary dark:text-dark-primary hover:underline cursor-pointer">مدیریت خرید و انبار</button>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-2.5">
+              <div className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">سفارش‌های باز خرید</div>
+              <div className="text-[19px] font-bold tabular-nums">{toPersianDigits(operationalMetrics.openOrderCount)}</div>
+            </div>
+            <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-2.5">
+              <div className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">اقلام در انتظار دریافت</div>
+              <div className="text-[19px] font-bold tabular-nums">{toPersianDigits(operationalMetrics.unreceivedQuantity.toLocaleString('en-US'))}</div>
+            </div>
+            <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-2.5">
+              <div className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">ارزش برآوردی دریافت‌نشده</div>
+              <div className="text-[13px] font-bold tabular-nums sensitive-money">{formatCompactRial(operationalMetrics.unreceivedEstimatedValue, currencyUnit)}</div>
+            </div>
+            <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-2.5">
+              <div className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">کالاهای زیر نقطه سفارش</div>
+              <div className="text-[19px] font-bold tabular-nums">{toPersianDigits(operationalMetrics.reorderSkuCount)}</div>
+            </div>
           </div>
         </article>
 

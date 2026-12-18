@@ -33,7 +33,6 @@ import {
 } from './PartiesAndReportsExtras';
 import {
   AccountNode,
-  ChequeItem,
   CompanySettings,
   CurrencyUnit,
   EmployeeRecord,
@@ -52,7 +51,6 @@ interface ReportsWorkspaceProps {
   invoices: InvoiceRecord[];
   inventory: InventoryItem[];
   fifoLayers?: FifoCostLayer[];
-  cheques: ChequeItem[];
   assets?: FixedAsset[];
   parties: PartyRecord[];
   accounts: AccountNode[];
@@ -60,6 +58,7 @@ interface ReportsWorkspaceProps {
   onSelectAccount: (code: string, title: string) => void;
   onSettleCommission?: (payload: { brokerName: string; amountIrr: number; ratePct: number }) => void;
   onNotify: (msg: string) => void;
+  onOpenPeriodClose: () => void;
 }
 
 type ReportKind =
@@ -131,7 +130,6 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   invoices,
   inventory,
   fifoLayers,
-  cheques,
   assets,
   parties,
   accounts,
@@ -139,6 +137,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   onSelectAccount,
   onSettleCommission,
   onNotify,
+  onOpenPeriodClose,
 }) => {
   const [reportKind, setReportKind] = useState<ReportKind>('trial_balance');
   const [trialColsCount, setTrialColsCount] = useState<2 | 4 | 6 | 8>(6);
@@ -170,7 +169,6 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const [profitMode, setProfitMode] = useState<'product' | 'invoice'>('product');
 
   // Month-End Close Checklist modal
-  const [closeModalOpen, setCloseModalOpen] = useState(false);
   const [moadianGuideOpen, setMoadianGuideOpen] = useState(false);
 
   // ReportPrintPdfModal State
@@ -471,9 +469,6 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     }
   };
 
-  const draftsPending = journals.filter((j) => j.status === 'پیش‌نویس').length;
-  const urgentChequesCount = cheques.filter((c) => c.status === 'سررسید نزدیک').length;
-
   return (
     <div className="flex flex-col gap-3.5">
       {/* Header & Actions */}
@@ -511,7 +506,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   label: 'چک‌لیست بستن دوره',
                   icon: 'task_alt',
                   tone: 'warning',
-                  onClick: () => setCloseModalOpen(true),
+                  onClick: onOpenPeriodClose,
                 },
               ]}
             />
@@ -1571,58 +1566,6 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           </div>
         )}
       </article>
-
-      {/* Month-End Close Checklist Modal */}
-      {closeModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setCloseModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto space-y-3 text-[12px]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
-              <h2 className="font-title text-[15px] font-bold">چک‌لیست بستن دوره مالی و تراز پایان ماه</h2>
-              <button type="button" onClick={() => setCloseModalOpen(false)} className="cursor-pointer">
-                <span className="material-symbols-outlined">close</span>
-              </button>
-            </div>
-            <div className="space-y-2">
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
-                <span>۱. توازن بدهکار و بستانکار اسناد:</span>
-                <span className="font-bold text-success">تایید (متوازن)</span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
-                <span>۲. اسناد پیش‌نویس باقی‌مانده:</span>
-                <span className="font-bold">{toPersianDigits(draftsPending)} سند</span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
-                <span>۳. چک‌های صیادی سررسید نزدیک:</span>
-                <span className="font-bold">{toPersianDigits(urgentChequesCount)} فقره</span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
-                <span>۴. تطبیق انبار FIFO و فایل‌های مالیاتی:</span>
-                <span className="font-bold text-success">آماده ارسال</span>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setCloseModalOpen(false);
-                  onNotify('دوره مالی آذر ۱۴۰۴ تایید و قفل موقت گردید.');
-                }}
-                className="px-4 py-1.5 rounded-xl bg-light-primary text-white font-semibold cursor-pointer"
-              >
-                تایید وضعیت دوره
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ReportPrintPdfModal */}
       {printPdfModalOpen && (
