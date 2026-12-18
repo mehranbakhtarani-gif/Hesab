@@ -1236,6 +1236,16 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  onBulkUpdateStatus(selectedIds, 'ابطال‌شده');
+                  setSelectedIds([]);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-light-error-container text-light-on-error-container text-[11px] font-semibold cursor-pointer"
+              >
+                ابطال گروهی
+              </button>
+              <button
+                type="button"
                 onClick={() => setSelectedIds([])}
                 className="px-2 py-1 text-[11px] underline cursor-pointer"
               >
@@ -1709,6 +1719,15 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   className="col-span-2 py-1.5 rounded-xl bg-amber-600/15 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11.5px] font-semibold cursor-pointer"
                 >
                   صدور صورتحساب اصلاحی سامانه مودیان
+                </button>
+              )}
+              {inspectedInvoice.status !== 'ابطال‌شده' && permissions.canIssueInvoice && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateInvoiceStatus(inspectedInvoice.id, 'ابطال‌شده')}
+                  className="col-span-2 py-1.5 rounded-xl bg-light-error-container text-light-on-error-container border border-light-outline-variant text-[11.5px] font-semibold cursor-pointer"
+                >
+                  ابطال فاکتور
                 </button>
               )}
               {inspectedInvoice.status !== 'تسویه شده' && permissions.canIssueInvoice && (
