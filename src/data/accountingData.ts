@@ -1319,7 +1319,10 @@ function jalaliDateToUtcDay(dateText: string): number | null {
     for (let offset = 0; offset < 370; offset += 1) {
       const timestamp = start + offset * 86_400_000;
       const parts = formatter.formatToParts(new Date(timestamp));
-      const value = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+      const value = (type: string) => {
+        const partValue = parts.find((part) => part.type === type)?.value;
+        return partValue ? Number(normalizeDigitsToAscii(partValue)) : Number.NaN;
+      };
       if (value('year') === year && value('month') === month && value('day') === day) {
         return Math.floor(timestamp / 86_400_000);
       }
