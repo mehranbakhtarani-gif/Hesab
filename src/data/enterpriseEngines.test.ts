@@ -55,3 +55,15 @@ test('cash flow does not invent ending balance without opening cash balance', ()
   assert.equal(result.investingCashOut, 0);
   assert.equal(result.financingCashIn, 0);
 });
+
+test('cash flow applies selected date boundaries and normalizes Persian digits', () => {
+  const journals = [
+    entry({ id: 'before', date: '1405/01/31', debit: 100, credit: 0 }),
+    entry({ id: 'inside', date: '1405/02/01', debit: 200, credit: 0 }),
+    entry({ id: 'after', date: '1405/02/29', debit: 300, credit: 0 }),
+  ];
+  const result = computeCashFlowStatement(journals, [], undefined, '۱۴۰۵/۰۲/۰۱', '۱۴۰۵/۰۲/۲۸');
+  assert.equal(result.operatingCashIn, 200);
+  assert.equal(result.operatingCashOut, 0);
+  assert.equal(result.netCashChange, 200);
+});
