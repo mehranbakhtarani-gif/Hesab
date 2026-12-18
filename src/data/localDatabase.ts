@@ -119,6 +119,25 @@ export async function readLocalRecord<T = unknown>(recordKey: SharedRecordKey): 
   return row?.data as T | undefined;
 }
 
+/** Seed a legacy localStorage value once without replacing a newer IndexedDB copy. */
+export async function seedLocalRecordIfMissing(recordKey: SharedRecordKey, data: unknown): Promise<boolean> {
+  const db = getDatabase();
+  return db.transaction('rw', db.records, db.meta, async () => {
+    const existing = await db.records.get(recordKey);
+    if (existing) return false;
+    const currentRevision = await db.meta.get('localRevision');
+    const revision = Number(currentRevision?.value ?? 0) + 1;
+    await db.meta.put({ key: 'localRevision', value: revision });
+    await db.records.add({
+      key: recordKey,
+      data,
+      updatedAt: new Date().toISOString(),
+      revision,
+    });
+    return true;
+  });
+}
+
 export async function listPendingLocalChanges(limit = 100): Promise<LocalOutboxRow[]> {
   const safeLimit = Math.max(1, Math.min(500, Math.floor(limit)));
   return getDatabase().outbox
