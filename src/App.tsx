@@ -887,14 +887,17 @@ export default function App() {
         throw new Error('ساختار ریشه فایل پشتیبان نامعتبر است.');
       }
       const raw = parsed as Record<string, unknown>;
-      if (raw.version !== undefined && raw.version !== 1 && raw.version !== 2) {
+      if (raw.version !== undefined && raw.version !== 1 && raw.version !== 2 && raw.version !== 3) {
         throw new Error('نسخه فایل پشتیبان پشتیبانی نمی‌شود.');
       }
       const collectionKeys = [
         'journals', 'invoices', 'cheques', 'assets', 'inventory', 'movements',
         'bankTxs', 'currencies', 'parties', 'costCenters', 'filterPresets',
-        'auditLogs', 'notifications',
+        'auditLogs', 'notifications', 'operators', 'aiModels', 'voucherTemplates',
+        'pettyCash', 'recurringVouchers', 'bankLoans', 'dyeLots', 'warehouseSlips',
+        'bomFormulas', 'installments', 'offlineQueue',
       ];
+      const stringArrayKeys = ['pinnedInvoices', 'lockedFiscalYears'];
       for (const key of collectionKeys) {
         if (raw[key] !== undefined && (!Array.isArray(raw[key]) || (raw[key] as unknown[]).some((row) => !row || typeof row !== 'object' || Array.isArray(row)))) {
           throw new Error(`ساختار مجموعه «${key}» در فایل پشتیبان نامعتبر است؛ هیچ داده‌ای بازیابی نشد.`);
@@ -904,6 +907,14 @@ export default function App() {
         if (raw[key] !== undefined && (!raw[key] || typeof raw[key] !== 'object' || Array.isArray(raw[key]))) {
           throw new Error(`ساختار تنظیمات «${key}» در فایل پشتیبان نامعتبر است؛ هیچ داده‌ای بازیابی نشد.`);
         }
+      }
+      for (const key of stringArrayKeys) {
+        if (raw[key] !== undefined && (!Array.isArray(raw[key]) || (raw[key] as unknown[]).some((item) => typeof item !== 'string'))) {
+          throw new Error(`ساختار فهرست «${key}» در فایل پشتیبان نامعتبر است؛ هیچ داده‌ای بازیابی نشد.`);
+        }
+      }
+      if (raw.themeMode !== undefined && !['light', 'dark', 'aura'].includes(String(raw.themeMode))) {
+        throw new Error('حالت نمایش ذخیره‌شده در فایل پشتیبان نامعتبر است.');
       }
       const snap = raw as Partial<FullBackupSnapshot> & { parties?: PartyRecord[] };
       if (!collectionKeys.some((key) => Array.isArray(raw[key]))) {
@@ -938,9 +949,25 @@ export default function App() {
       if (snap.currencies) setCurrencies(snap.currencies);
       if (snap.parties) setParties(snap.parties);
       if (snap.costCenters) setCostCenters(snap.costCenters);
+      if (snap.operators) setOperators(snap.operators);
+      if (snap.aiModels) setAiModels(snap.aiModels);
+      if (snap.voucherTemplates) setVoucherTemplates(snap.voucherTemplates);
+      if (snap.pettyCash) setPettyCash(snap.pettyCash);
+      if (snap.recurringVouchers) setRecurringVouchers(snap.recurringVouchers);
+      if (snap.bankLoans) setBankLoans(snap.bankLoans);
+      if (snap.dyeLots) setDyeLots(snap.dyeLots);
+      if (snap.warehouseSlips) setWarehouseSlips(snap.warehouseSlips);
+      if (snap.bomFormulas) setBomFormulas(snap.bomFormulas);
+      if (snap.installments) setInstallments(snap.installments);
+      if (snap.pinnedInvoices) setPinnedInvoices(snap.pinnedInvoices);
+      if (snap.offlineQueue) setOfflineQueue(snap.offlineQueue);
+      if (snap.lockedFiscalYears) setLockedFiscalYears(snap.lockedFiscalYears);
+      if (snap.role) setRole(snap.role);
+      if (snap.themeMode) setThemeMode(snap.themeMode);
       if (snap.company) setCompany(snap.company);
       if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
-      if (snap.userPrefs) setUserPrefs(snap.userPrefs);
+      // Keep the destination device's PIN; authentication credentials are not portable in backups.
+      if (snap.userPrefs) setUserPrefs({ ...snap.userPrefs, sessionPin: userPrefs.sessionPin });
       if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
       appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل از فایل پشتیبان بارگذاری شد.');
       playAudioCue('success', audioEnabled);
