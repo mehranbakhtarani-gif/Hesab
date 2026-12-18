@@ -278,6 +278,7 @@ export interface ChequeItem {
   sayadiId?: string;
   party: string;
   bank: string;
+  settlementAccount?: string;
   branchName?: string;
   issueDate?: string;
   dueDate: string;
