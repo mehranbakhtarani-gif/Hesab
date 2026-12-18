@@ -876,19 +876,63 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
             <h2 className="font-title text-[15px] font-bold">ورود گروهی کالاها از اکسل / CSV</h2>
             <p className="text-[11px] text-light-on-surface-variant">فرمت ستون‌ها: SKU,نام کالا,دسته‌بندی,انبار,موجودی,واحد,بهای FIFO,قیمت عمده,لات,قفسه,کشور,دنیه</p>
-            <textarea rows={5} dir="ltr" value={csvPasteText} onChange={(e) => setCsvPasteText(e.target.value)} className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]" />
+            <label className="flex flex-col gap-1.5 rounded-xl border border-dashed border-light-outline-variant p-3">
+              <span className="font-semibold">انتخاب فایل Excel یا CSV</span>
+              <input type="file" accept=".xlsx,.xls,.csv" onChange={(e) => handleExcelFile(e.target.files?.[0])} className="text-[11px]" />
+              {excelFileName && <span className="text-[10px] text-light-on-surface-variant">{excelFileName} · {toPersianDigits(excelRows.length)} ردیف داده</span>}
+              {excelReadError && <span className="text-[10px] text-rose-600">{excelReadError}</span>}
+            </label>
+            {excelHeaders.length > 0 && (
+              <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-3 space-y-2">
+                <div className="font-semibold">نگاشت ستون‌ها</div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {excelProductFields.map((field) => (
+                    <label key={field.key} className="flex flex-col gap-1 text-[10px]">
+                      <span>{field.label}</span>
+                      <select value={excelColumnMap[field.key] ?? ''} onChange={(e) => setExcelColumnMap((prev) => ({ ...prev, [field.key]: e.target.value }))} className="min-w-0 px-2 py-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low">
+                        <option value="">— انتخاب نشده —</option>
+                        {excelHeaders.map((header) => <option key={header} value={header}>{header}</option>)}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-3 text-[10px]">
+                  <span className="text-emerald-700 dark:text-emerald-300">قابل بررسی: {toPersianDigits(excelPreview.parsed.length - excelPreview.duplicates)}</span>
+                  <span className="text-amber-700 dark:text-amber-300">تکراری: {toPersianDigits(excelPreview.duplicates)}</span>
+                  <span className="text-rose-700 dark:text-rose-300">نامعتبر: {toPersianDigits(excelPreview.invalid)}</span>
+                </div>
+                <div className="max-h-28 overflow-auto text-[10px]">
+                  {excelPreview.parsed.slice(0, 5).map((item) => <div key={item.id} className="py-1 border-b border-light-outline-variant">{item.sku} · {item.name} · {toPersianDigits(item.qtyOnHand)} {item.unit}</div>)}
+                </div>
+              </div>
+            )}
+            <details className="text-[10px]">
+              <summary className="cursor-pointer">یا داده‌ها را به‌صورت CSV وارد کنید</summary>
+              <textarea rows={4} dir="ltr" value={csvPasteText} onChange={(e) => setCsvPasteText(e.target.value)} className="mt-2 w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]" />
+            </details>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setCsvModalOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
               <button
                 type="button"
                 onClick={() => {
-                  const parsed = parseBulkCsvProducts(csvPasteText).map((it, i) => ({ ...it, id: `inv-csv-${Date.now()}-${i}` }));
+                  const source = excelRows.length > 0 ? excelPreview.parsed : parseBulkCsvProducts(csvPasteText);
+                  const seen = new Set<string>();
+                  const parsed = source.filter((item) => {
+                    const sku = item.sku.trim().toLowerCase();
+                    if (!sku || items.some((existing) => existing.sku.trim().toLowerCase() === sku) || seen.has(sku)) return false;
+                    seen.add(sku);
+                    return true;
+                  }).map((item, i) => ({ ...item, id: `inv-import-${Date.now()}-${i}` }));
                   if (parsed.length > 0) onBulkImportItems(parsed);
+                  setExcelHeaders([]);
+                  setExcelRows([]);
+                  setExcelFileName('');
+                  setExcelColumnMap({});
                   setCsvModalOpen(false);
                 }}
                 className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
               >
-                افزودن {toPersianDigits(parseBulkCsvProducts(csvPasteText).length)} کالا به انبار
+                افزودن {toPersianDigits(excelRows.length > 0 ? excelPreview.parsed.filter((item) => !items.some((existing) => existing.sku.trim().toLowerCase() === item.sku.trim().toLowerCase())).length : parseBulkCsvProducts(csvPasteText).filter((item) => !items.some((existing) => existing.sku.trim().toLowerCase() === item.sku.trim().toLowerCase())).length)} کالا به انبار
               </button>
             </div>
           </div>
