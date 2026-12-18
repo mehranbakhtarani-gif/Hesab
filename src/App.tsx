@@ -52,6 +52,7 @@ import {
   generateNextInvoiceNumber,
   formatMoney,
   getTodayShamsi,
+  normalizeDigitsToAscii,
   INITIAL_ASSETS,
   INITIAL_AUDIT_LOGS,
   INITIAL_BANK_TXS,
