@@ -124,3 +124,48 @@ test('voiding a partially paid purchase invoice reverses payable, bank, inventor
     ['10405', 0, 10_000],
   ]);
 });
+
+
+test('purchase return rejects a FIFO carrying-value mismatch instead of silently diverging inventory valuation', () => {
+  const invoice = purchaseInvoice({
+    id: 'inv-purchase-return-mismatch',
+    invoiceType: 'purchase_return',
+    subtotal: 100_000,
+    vatAmount: 10_000,
+    amount: 110_000,
+    paidAmount: 0,
+    creditAmount: 110_000,
+  });
+  const journal = buildInvoiceAutoJournal({
+    invoice,
+    docNumber: 'DOC-RETURN-MISMATCH',
+    totalCogsIrr: 92_000,
+  });
+  assert.equal(journal, null);
+});
+
+test('purchase return posts inventory at FIFO carrying value when it exactly matches net return value', () => {
+  const invoice = purchaseInvoice({
+    id: 'inv-purchase-return-match',
+    invoiceType: 'purchase_return',
+    subtotal: 100_000,
+    vatAmount: 10_000,
+    amount: 110_000,
+    paidAmount: 0,
+    creditAmount: 110_000,
+  });
+  const journal = buildInvoiceAutoJournal({
+    invoice,
+    docNumber: 'DOC-RETURN-MATCH',
+    totalCogsIrr: 100_000,
+  });
+  assert.ok(journal);
+  const result = totals(journal);
+  assert.equal(result.debit, 110_000);
+  assert.equal(result.credit, 110_000);
+  assert.deepEqual(result.lines.map((line) => [line.accountCode, line.debit, line.credit]), [
+    ['30101', 110_000, 0],
+    ['10501', 0, 100_000],
+    ['10405', 0, 10_000],
+  ]);
+});
