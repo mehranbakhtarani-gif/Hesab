@@ -10,6 +10,7 @@ import {
   getUnbalancedJournalDocuments,
   calculateInvoiceTotals,
   computeAgingBreakdown,
+  computeJournalOverviewMetrics,
   filterAndSortInvoices,
   generateNextInvoiceNumber,
   INITIAL_INVOICES,
@@ -863,4 +864,51 @@ test('trial balance diagnostics retain unknown journal lines instead of silently
     accountCode: '1', accountName: 'دارایی', debit: 50, credit: 0, status: 'قطعی',
   }];
   assert.equal(getUnmappedTrialBalanceLines([], postedToGroup, false, undefined, undefined, [groupAccount]).length, 1);
+});
+
+
+test('overview journal metrics use finalized canonical lines and exclude drafts', () => {
+  const journals: JournalEntry[] = [
+    {
+      id: 'posted-lines', docNumber: 'JV-1', date: '1405/01/01', description: 'posted',
+      accountCode: '101', accountName: 'cash', debit: 9999, credit: 9999, status: 'قطعی',
+      lineItems: [
+        { accountCode: '101', accountName: 'cash', description: 'debit', debit: 125, credit: 0 },
+        { accountCode: '401', accountName: 'sales', description: 'credit', debit: 0, credit: 125 },
+      ],
+    },
+    {
+      id: 'posted-header', docNumber: 'JV-2', date: '1405/01/02', description: 'posted header',
+      accountCode: '101', accountName: 'cash', debit: 75, credit: 75, status: 'قطعی',
+    },
+    {
+      id: 'draft', docNumber: 'JV-3', date: '1405/01/03', description: 'draft',
+      accountCode: '101', accountName: 'cash', debit: 500, credit: 500, status: 'پیش‌نویس',
+    },
+  ];
+  assert.deepEqual(computeJournalOverviewMetrics(journals), {
+    postedCount: 2,
+    draftCount: 1,
+    debitTurnover: 200,
+    creditTurnover: 200,
+    imbalance: 0,
+  });
+});
+
+test('overview journal metrics safely ignore invalid and negative line amounts', () => {
+  const journal: JournalEntry = {
+    id: 'edge', docNumber: 'JV-4', date: '1405/01/04', description: 'edge',
+    accountCode: '101', accountName: 'cash', debit: 10, credit: 10, status: 'قطعی',
+    lineItems: [
+      { accountCode: '101', accountName: 'cash', description: 'invalid', debit: Number.NaN, credit: -5 },
+      { accountCode: '401', accountName: 'sales', description: 'valid', debit: 20, credit: 18 },
+    ],
+  };
+  assert.deepEqual(computeJournalOverviewMetrics([journal]), {
+    postedCount: 1,
+    draftCount: 0,
+    debitTurnover: 20,
+    creditTurnover: 18,
+    imbalance: 2,
+  });
 });
