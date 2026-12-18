@@ -238,3 +238,18 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [x] CI run [50188293307](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50188293307) passed TypeScript, repository/domain tests, mesh security tests, production build and PWA artifact validation.
 - [ ] Validate lost-response recovery end-to-end between two physical devices and confirm no token is exposed in logs or browser storage.
 - [ ] Automatic reciprocal-completion tracking and coordinated remote revocation.
+
+
+## 2026-12-18 — deployed PWA mobile smoke check
+- [x] Exact Cloudflare deployment [379c9618](https://379c9618.hesab-billion-integration-preview.pages.dev/) returned HTTP 200 in a mobile Chromium session at 390×844.
+- [x] The rendered page title is Hesab and the React app root contains the populated dashboard rather than a blank screen.
+- [x] The served manifest reports `short_name=Hesab`, `display=standalone` and relative `start_url=./`.
+- [x] A service-worker registration is present on the first navigation.
+- [ ] Verify the worker reaches active/controller state after a second navigation in a persistent real browser; the headless first-navigation check observed `activating` and no controller.
+- [ ] Physical Android install, standalone launch and offline reload remain release gates.
+
+## 2026-12-18 — coordinated peer revocation
+- [x] Remote admin endpoints require HTTPS and a distinct operator token; peer sender tokens are not accepted as remote operator credentials.
+- [x] Revocation fans out only to remaining peer IDs, uses coordinator-only requests to prevent recursive propagation, and reports missing/unreachable peers as pending.
+- [x] CI run [50188704201](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50188704201) passed mesh security tests and the full integration build.
+- [ ] Exercise revocation on three physical nodes with real separate operator credentials and confirm all nodes reject the revoked peer.
