@@ -451,9 +451,18 @@ td, th {
   vertical-align: middle;
 }
 
+/* Dialog backdrops must cover the viewport; constrain the actual dialog panel instead. */
 [role="dialog"],
 [aria-modal="true"] {
-  max-width: min(100vw - 1rem, 72rem);
+  width: 100%;
+  max-width: none;
+}
+[role="dialog"] > :first-child,
+[aria-modal="true"] > :first-child {
+  max-width: min(calc(100vw - 1rem), 72rem);
+  max-height: calc(100dvh - 1rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 @media (hover: hover) and (pointer: fine) {
