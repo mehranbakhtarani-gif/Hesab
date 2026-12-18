@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { InvoiceRecord } from '../types';
-import { buildInvoiceAutoJournal } from './accountingCore';
+import { buildInvoiceAutoJournal, buildInvoiceVoidReversalJournal } from './accountingCore';
 
 function purchaseInvoice(overrides: Partial<InvoiceRecord> = {}): InvoiceRecord {
   return {
@@ -101,4 +101,26 @@ test('purchase invoice never adds sale COGS lines', () => {
   const { lines } = totals(journal);
   assert.equal(lines.some((line) => line.accountCode === '70101'), false);
   assert.equal(lines.some((line) => line.accountCode === '10501' && line.credit > 0), false);
+});
+
+
+test('voiding a partially paid purchase invoice reverses payable, bank, inventory net value, and input VAT', () => {
+  const invoice = purchaseInvoice({
+    subtotal: 100_000,
+    vatAmount: 10_000,
+    amount: 110_000,
+    paidAmount: 20_000,
+    creditAmount: 90_000,
+  });
+  const journal = buildInvoiceVoidReversalJournal({ invoice, docNumber: 'DOC-VOID-001' });
+  assert.ok(journal);
+  const result = totals(journal);
+  assert.equal(result.debit, 110_000);
+  assert.equal(result.credit, 110_000);
+  assert.deepEqual(result.lines.map((line) => [line.accountCode, line.debit, line.credit]), [
+    ['30101', 90_000, 0],
+    ['10201', 20_000, 0],
+    ['10501', 0, 100_000],
+    ['10405', 0, 10_000],
+  ]);
 });
