@@ -1047,7 +1047,7 @@ export function getUnmappedTrialBalanceLines(
   openingRows: TrialBalanceRow[],
   journals: JournalEntry[],
   includeDrafts: boolean,
-  dateFrom?: string,
+  _dateFrom?: string,
   dateTo?: string,
   accounts: AccountNode[] = [],
 ): UnmappedTrialBalanceLine[] {
