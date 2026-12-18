@@ -40,6 +40,7 @@ import {
   TimeMachineModal,
 } from './components/UtilityModals';
 import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/parityEngines';
+import { hasRbacPermission, RbacPermissionKey } from './data/authorization';
 import { buildInvoiceFifoPostingPlan, consumeFifoStock, planFifoWarehouseTransfer, receiveFifoStock } from './data/fifoInventory';
 import { buildInventoryAvailability, validateSaleInvoiceAvailability } from './data/inventoryAvailability';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
@@ -397,6 +398,15 @@ export default function App() {
     };
     setAuditLogs((prev) => [entry, ...prev]);
   };
+
+  // Re-check permissions in mutation handlers; hiding a UI control is not sufficient.
+  function requirePermission(permission: RbacPermissionKey, action: string): boolean {
+    if (hasRbacPermission(userPrefs.permissions, permission)) return true;
+    appendAudit('تلاش ناموفق به دلیل نبود مجوز', 'کنترل دسترسی', action);
+    showToast('مجوز کافی برای انجام این عملیات را ندارید.');
+    playAudioCue('warning', audioEnabled);
+    return false;
+  }
 
   // Sync themeMode with <html class="dark" / "aura"> and primary accent CSS var
   useEffect(() => {
@@ -804,6 +814,10 @@ export default function App() {
   };
 
   const handleChangeRole = (nextRole: UserRole) => {
+    if (!hasRbacPermission(userPrefs.permissions, 'canManageSettings')) {
+      requirePermission('canManageSettings', 'تغییر نقش کاربر');
+      return;
+    }
     setRole(nextRole);
     setUserPrefs((prev) => ({
       ...prev,
@@ -814,6 +828,14 @@ export default function App() {
   };
 
   const handleSwitchOperator = (op: RbacOperatorRecord) => {
+    if (!hasRbacPermission(userPrefs.permissions, 'canManageSettings')) {
+      requirePermission('canManageSettings', 'تغییر اپراتور فعال');
+      return;
+    }
+    if (!op.active) {
+      showToast('اپراتور غیرفعال اجازه ورود به نشست را ندارد.');
+      return;
+    }
     setRole(op.role);
     setUserPrefs((prev) => ({
       ...prev,
@@ -1159,6 +1181,7 @@ export default function App() {
               showToast('الگوی سند حذف شد.');
             }}
             onFinalizeJournal={(id) => {
+              if (!requirePermission('canFinalizeVoucher', 'قطعی‌سازی سند حسابداری')) return;
               const undoSnap: UndoPayload = { label: 'قطعی‌سازی سند', journals, invoices, cheques };
               setJournals((prev) =>
                 prev.map((j) => (j.id === id ? { ...j, status: 'قطعی' } : j))
@@ -1168,6 +1191,7 @@ export default function App() {
               showToast('سند حسابداری با موفقیت قطعی شد.', undoSnap);
             }}
             onOpenNewJournal={(tpl) => {
+              if (!requirePermission('canCreateVoucher', 'ایجاد سند حسابداری')) return;
               setJournalPrefill(tpl ?? null);
               setNewJournalModalOpen(true);
             }}
@@ -1201,6 +1225,7 @@ export default function App() {
             openComposerSignal={invoiceComposerSignal}
             composerSignalType={invoiceComposerTypeSignal}
             onAddInvoice={(inv) => {
+              if (!requirePermission('canIssueInvoice', 'صدور فاکتور')) return;
               if (isFiscalYearLocked(inv.date)) { showToast('دوره مالی این فاکتور قفل شده است؛ صدور یا تغییر فاکتور در این سال مجاز نیست.'); return; }
               setInvoices((prev) => [inv, ...prev]);
               setInvoiceSettings((prev) => ({
@@ -1212,6 +1237,7 @@ export default function App() {
               showToast(`فاکتور ${inv.invoiceNumber} با موفقیت صادر شد.`);
             }}
             onUpdateInvoiceStatus={(id, status) => {
+              if (!requirePermission('canIssueInvoice', 'تغییر وضعیت فاکتور')) return;
               const targetInvoice = invoices.find((inv) => inv.id === id);
               if (!targetInvoice) return;
               if (isFiscalYearLocked(targetInvoice.date)) { showToast('دوره مالی این فاکتور قفل شده است؛ تغییر وضعیت یا ثبت گردش آن مجاز نیست.'); return; }
@@ -2266,27 +2292,43 @@ export default function App() {
         onChangeRole={handleChangeRole}
         operators={operators}
         onAddOperator={(op) => {
+          if (!requirePermission('canManageSettings', 'تعریف اپراتور جدید')) return;
           setOperators((prev) => [op, ...prev]);
           appendAudit('تعریف کاربر RBAC جدید', 'تنظیمات', `${op.fullName} (${op.role})`);
           playAudioCue('success', audioEnabled);
         }}
         onSwitchOperator={handleSwitchOperator}
-        onToggleOperatorActive={(id) =>
-          setOperators((prev) => prev.map((o) => (o.id === id ? { ...o, active: !o.active } : o)))
-        }
+        onToggleOperatorActive={(id) => {
+          if (!requirePermission('canManageSettings', 'تغییر وضعیت اپراتور')) return;
+          setOperators((prev) => prev.map((o) => (o.id === id ? { ...o, active: !o.active } : o)));
+        }}
         userPrefs={userPrefs}
         onUpdateUserPrefs={setUserPrefs}
         company={company}
-        onUpdateCompany={setCompany}
+        onUpdateCompany={(next) => {
+          if (requirePermission('canManageSettings', 'تغییر تنظیمات شرکت')) setCompany(next);
+        }}
         invoiceSettings={invoiceSettings}
-        onUpdateInvoiceSettings={setInvoiceSettings}
+        onUpdateInvoiceSettings={(next) => {
+          if (requirePermission('canManageSettings', 'تغییر تنظیمات فاکتور')) setInvoiceSettings(next);
+        }}
         snapshots={snapshots}
         onCreateSnapshot={handleCreateSnapshot}
-        onRestoreSnapshot={handleRestoreSnapshot}
-        onDeleteSnapshot={handleDeleteSnapshot}
-        onImportBackup={handleImportBackup}
-        onSelectiveReset={handleSelectiveReset}
-        onResetDemo={handleResetDemo}
+        onRestoreSnapshot={(snap) => {
+          if (requirePermission('canManageSettings', 'بازیابی نسخه پشتیبان')) handleRestoreSnapshot(snap);
+        }}
+        onDeleteSnapshot={(id) => {
+          if (requirePermission('canDeleteRecords', 'حذف نقطه بازیابی')) handleDeleteSnapshot(id);
+        }}
+        onImportBackup={(json) => {
+          if (requirePermission('canManageSettings', 'بازیابی فایل پشتیبان')) handleImportBackup(json);
+        }}
+        onSelectiveReset={(scope) => {
+          if (requirePermission('canManageSettings', 'بازنشانی انتخابی داده‌ها')) handleSelectiveReset(scope);
+        }}
+        onResetDemo={() => {
+          if (requirePermission('canDeleteRecords', 'بازنشانی کامل داده‌های برنامه')) handleResetDemo();
+        }}
         canInstallPwa={Boolean(deferredPwaPrompt)}
         onInstallPwa={async () => {
           if (!deferredPwaPrompt) return;
