@@ -57,7 +57,7 @@ interface InvoicesWorkspaceProps {
   onAddInvoice: (invoice: InvoiceRecord) => void;
   onUpdateInvoiceStatus: (id: string, status: InvoiceStatus) => void;
   onBulkUpdateStatus: (ids: string[], status: InvoiceStatus) => void;
-  onMixedSettleInvoice: (id: string, cashIrr: number, bankIrr: number, chequeIrr: number) => void;
+  onMixedSettleInvoice: (id: string, cashIrr: number, bankIrr: number, chequeIrr: number, chequeDetails?: { chequeNumber: string; bank: string; dueDate: string }) => void;
   onConvertProformaToSale: (inv: InvoiceRecord) => void;
   onCreateCorrectiveInvoice: (inv: InvoiceRecord) => void;
   onPrintInvoice: (invoice: InvoiceRecord) => void;
@@ -138,8 +138,13 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [mixCash, setMixCash] = useState('0');
   const [mixBank, setMixBank] = useState('0');
   const [mixCheque, setMixCheque] = useState('0');
+  const [mixChequeNumber, setMixChequeNumber] = useState('');
+  const [mixChequeBank, setMixChequeBank] = useState('');
+  const [mixChequeDueDate, setMixChequeDueDate] = useState('');
   const mixedSettlementTotal = Math.max(0, Number(mixCash) || 0) + Math.max(0, Number(mixBank) || 0) + Math.max(0, Number(mixCheque) || 0);
-  const mixedSettlementValid = !!mixedSettleTarget && mixedSettlementTotal > 0 && mixedSettlementTotal <= mixedSettleTarget.creditAmount;
+  const mixedChequeAmount = Math.max(0, Number(mixCheque) || 0);
+  const mixedChequeDetailsValid = mixedChequeAmount === 0 || (!!mixChequeNumber.trim() && !!mixChequeBank.trim() && /^\\d{4}\\/\\d{2}\\/\\d{2}$/.test(mixChequeDueDate.trim()));
+  const mixedSettlementValid = !!mixedSettleTarget && mixedSettlementTotal > 0 && mixedSettlementTotal <= mixedSettleTarget.creditAmount && mixedChequeDetailsValid;
   const [consolidatedOpen, setConsolidatedOpen] = useState(false);
   const [consolidatedParty, setConsolidatedParty] = useState(parties[0]?.name ?? '');
   const [compareModalOpen, setCompareModalOpen] = useState(false);
@@ -490,6 +495,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           setMixCash(String(candidate.creditAmount));
           setMixBank('0');
           setMixCheque('0');
+          setMixChequeNumber('');
+          setMixChequeBank('');
+          setMixChequeDueDate('');
         }
       }
     };
@@ -1819,7 +1827,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 mixedSettleTarget.id,
                 Math.max(0, Number(mixCash) || 0),
                 Math.max(0, Number(mixBank) || 0),
-                Math.max(0, Number(mixCheque) || 0)
+                Math.max(0, Number(mixCheque) || 0),
+                mixedChequeAmount > 0 ? { chequeNumber: mixChequeNumber.trim(), bank: mixChequeBank.trim(), dueDate: mixChequeDueDate.trim() } : undefined
               );
               setMixedSettleTarget(null);
             }}
@@ -1845,6 +1854,13 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               <span className="font-semibold">چک صیادی دریافتی (ریال)</span>
               <input type="number" min={0} value={mixCheque} onChange={(e) => setMixCheque(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
+            {mixedChequeAmount > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl border border-light-outline-variant p-3">
+                <label className="flex flex-col gap-1"><span className="font-semibold">شماره چک صیادی</span><input value={mixChequeNumber} onChange={(e) => setMixChequeNumber(e.target.value)} required className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" /></label>
+                <label className="flex flex-col gap-1"><span className="font-semibold">بانک صادرکننده</span><input value={mixChequeBank} onChange={(e) => setMixChequeBank(e.target.value)} required className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" /></label>
+                <label className="flex flex-col gap-1 sm:col-span-2"><span className="font-semibold">تاریخ سررسید (شمسی: ۱۴۰۵/۰۹/۲۸)</span><input value={mixChequeDueDate} onChange={(e) => setMixChequeDueDate(e.target.value)} placeholder="۱۴۰۵/۰۹/۲۸" required pattern="[0-9۰-۹]{4}/[0-9۰-۹]{2}/[0-9۰-۹]{2}" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" /></label>
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setMixedSettleTarget(null)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">
                 انصراف
