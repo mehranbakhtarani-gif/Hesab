@@ -25,8 +25,15 @@ The relay is deliberately limited to one intermediary (`hopCount=1`, `maxHops=2`
 
 ## Limits and safety
 
-The relay requires A to reach B and B to reach C; it does not solve the case where B is offline or B cannot reach C. Every configured peer endpoint must be reachable over trusted HTTPS. Carrier CGNAT, firewalls, DNS, certificate trust, battery restrictions and OS background suspension can prevent connectivity. A PWA cannot host the Node service itself; use a separately managed host or native companion.
+The PWA-mediated fallback requires A to reach B and B to reach C. In addition, the Node service on B can now run an autonomous relay worker: configure `MESH_RELAY_FORWARD_TARGETS` on B with C's HTTPS URL and a dedicated relay-operator token, and configure the same token under B's ID in `MESH_RELAY_OPERATOR_TOKENS` on C. The worker resumes persisted pending relays after Node process restarts, retries with capped exponential backoff and removes B's mailbox copy only after C confirms durable enqueue. The worker does not need B's PWA to be open, but B's Node process must remain running on a separately managed host. It does not make a suspended phone browser or PWA an always-on server. Every configured peer endpoint must be reachable over trusted HTTPS. Carrier CGNAT, firewalls, DNS, certificate trust, battery restrictions and OS background suspension can still prevent connectivity.
 
 Accepted nonces are persisted in the node's private replay directory with a bounded retention window, so a process restart does not reset the replay history. The per-sender rate limiter remains in-memory. The server remains a prototype; do not expose it to the public internet or use real financial data until signed pairing, durable replay controls, quotas, rate limiting, atomic durable storage, backup and security testing are complete.
 
 Before production, test all three pairwise paths on the intended domestic carriers, then test offline/restart/retry, duplicate delivery, conflicting financial updates, credential revocation and loss of international connectivity.
+
+
+## Autonomous intermediary recovery
+
+The intermediary Node service can forward already-authenticated relay envelopes without waiting for its PWA inbox pump. The origin request is verified on arrival at B; the signed body and signature metadata are durably retained with the relay record. B then uses a separate per-target relay-operator credential to submit the unchanged request body to C. C accepts this route only when that operator credential is explicitly configured, verifies the bounded envelope targets C via B, and stores the message with B as the immediate sender. The encrypted inner payload is not opened by either relay process.
+
+B's worker runs on service startup and at a configurable interval, persists retry attempt/deadline state in `.relay-retry`, uses exponential backoff from 5 seconds up to 15 minutes, and deletes the source mailbox entry only after a positive durable-enqueue confirmation from C. Duplicate confirmation is safe and idempotent. Missing credentials and network failures leave the original spool entry in place. Configure the same random 32+ character token in B's `MESH_RELAY_FORWARD_TARGETS` entry for C and C's `MESH_RELAY_OPERATOR_TOKENS` entry for B. Keep it separate from `MESH_TOKEN` and peer sender credentials.
