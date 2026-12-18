@@ -1073,6 +1073,7 @@ export function buildTrialBalanceRows(
       ? journal.lineItems
       : [{
           accountCode: journal.accountCode,
+          accountName: journal.accountName,
           debit: journal.debit,
           credit: journal.credit,
         }];
