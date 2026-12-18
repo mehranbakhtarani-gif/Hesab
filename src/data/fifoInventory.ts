@@ -183,9 +183,14 @@ export const buildInvoiceFifoPostingPlan = (
   const movements: WarehouseMovement[] = [];
   let inventoryCost = 0;
   let inventoryValueAdded = 0;
-  const subtotalBeforeInvoiceDiscount = Number.isFinite(invoice.subtotal) && invoice.subtotal > 0 ? invoice.subtotal : 0;
-  const invoiceDiscountFactor = subtotalBeforeInvoiceDiscount > 0
-    ? Math.max(0, Math.min(1, (subtotalBeforeInvoiceDiscount - Math.max(0, invoice.discountAmount || 0)) / subtotalBeforeInvoiceDiscount))
+  const rawSubtotal = invoice.items.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
+  const lineDiscountTotal = invoice.items.reduce((sum, line) =>
+    sum + line.quantity * line.unitPrice * line.discountPct / 100, 0
+  );
+  const afterLineDiscount = Math.max(0, rawSubtotal - lineDiscountTotal);
+  const invoiceLevelDiscount = Math.max(0, (invoice.discountAmount || 0) - lineDiscountTotal);
+  const invoiceDiscountFactor = afterLineDiscount > 0
+    ? Math.max(0, Math.min(1, (afterLineDiscount - invoiceLevelDiscount) / afterLineDiscount))
     : 1;
 
   for (const line of invoice.items) {
