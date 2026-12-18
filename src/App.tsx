@@ -52,7 +52,11 @@ import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } 
 import { hasClosedPeriodMutation as detectClosedPeriodMutation } from './data/closedPeriodMutation';
 import { approvePurchaseOrder, buildPurchaseOrder, cancelPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './data/purchaseOrders';
 import { buildPurchaseOrderFifoReceiptPlan } from './data/purchaseOrderReceiving';
-import { linkPurchaseInvoiceToOrder, validatePurchaseInvoiceValueMatch } from './data/purchaseInvoiceReconciliation';
+import {
+  getPurchaseInvoiceFifoAllocations,
+  linkPurchaseInvoiceToOrder,
+  validatePurchaseInvoiceValueMatch,
+} from './data/purchaseInvoiceReconciliation';
 import {
   applyInvoiceInventoryAndFifo,
   applyManualInventoryMovementAndFifo,
@@ -1475,7 +1479,7 @@ function HesabApp() {
     showToast(`سند معکوس ${reversed.docNumber} عطف به ${original.docNumber} صادر شد.`, undoSnap);
   };
 
-  const issueInvoiceWithAccounting = (inv: InvoiceRecord, customToast?: string): boolean => {
+  const issueInvoiceWithAccounting = async (inv: InvoiceRecord, customToast?: string): Promise<boolean> => {
     if (isFiscalYearLocked(inv.date)) {
       showToast('تاریخ فاکتور در دوره مالی قفل‌شده قرار دارد؛ ثبت متوقف شد.');
       return false;
@@ -1516,6 +1520,17 @@ function HesabApp() {
           showToast(valueCheck.message);
           return false;
         }
+        try {
+          const fifoAllocations = getPurchaseInvoiceFifoAllocations(
+            linkedPurchaseOrder,
+            invoiceToPost,
+            invoices,
+          );
+          invoiceToPost = { ...invoiceToPost, fifoConsumptions: fifoAllocations };
+        } catch {
+          // The invoice may still be posted when receipt-to-invoice allocation is ambiguous.
+          // In that case, purchase returns from this invoice remain blocked until lineage is explicit.
+        }
       } catch (error) {
         showToast(error instanceof Error ? error.message : 'تطبیق فاکتور با سفارش خرید ناموفق بود.');
         return false;
@@ -1524,9 +1539,47 @@ function HesabApp() {
 
     // A linked PO receipt has already increased stock and FIFO. Do not receive it twice
     // when the supplier invoice is posted; the invoice creates the canonical payable/journal.
-    const fifoRes = linkedPurchaseOrder
-      ? { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0 }
-      : applyInvoiceInventoryAndFifo({ invoice: invoiceToPost, inventory, fifoLayers });
+    let fifoRes: ReturnType<typeof applyInvoiceInventoryAndFifo>;
+    if (invoiceToPost.invoiceType === 'purchase_return') {
+      const sourceInvoice = invoices.find((candidate) => candidate.id === invoiceToPost.sourceInvoiceId);
+      if (!sourceInvoice || sourceInvoice.invoiceType !== 'purchase' || !sourceInvoice.stockPosted ||
+          sourceInvoice.partyCode !== invoiceToPost.partyCode ||
+          sourceInvoice.partyName.trim() !== invoiceToPost.partyName.trim()) {
+        showToast('ثبت مرجوعی خرید متوقف شد: فاکتور مبدأ معتبر و متعلق به همین تأمین‌کننده پیدا نشد.');
+        return false;
+      }
+      const sourceFifoLayerIds = sourceInvoice.purchaseOrderId
+        ? (sourceInvoice.fifoConsumptions ?? []).map((consumption) => consumption.layerId)
+        : [];
+      const sourceFifoDocuments = sourceInvoice.purchaseOrderId
+        ? []
+        : [sourceInvoice.invoiceNumber];
+      if (sourceInvoice.purchaseOrderId && sourceFifoLayerIds.length === 0) {
+        showToast('ثبت مرجوعی متوقف شد: تخصیص دقیق رسیدهای FIFO به فاکتور مبدأ ثبت نشده است؛ از انتخاب لایه‌های کل سفارش خودداری شد.');
+        return false;
+      }
+      fifoRes = applyInvoiceInventoryAndFifo({
+        invoice: invoiceToPost,
+        inventory,
+        fifoLayers,
+        sourceInvoice,
+        sourceFifoDocuments,
+        sourceFifoLayerIds,
+      });
+    } else {
+      fifoRes = linkedPurchaseOrder
+        ? { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0 }
+        : applyInvoiceInventoryAndFifo({ invoice: invoiceToPost, inventory, fifoLayers });
+    }
+    if (fifoRes.error) {
+      showToast(`ثبت مرجوعی خرید متوقف شد: ${fifoRes.error}`);
+      return false;
+    }
+    if (invoiceToPost.invoiceType === 'purchase_return' &&
+        Math.round(fifoRes.totalCogsIrr) !== Math.max(0, invoiceToPost.amount - invoiceToPost.vatAmount)) {
+      showToast('ثبت مرجوعی خرید متوقف شد: بهای خروج واقعی از لایه‌های فاکتور مبدأ با مبلغ خالص مرجوعی برابر نیست؛ ابتدا اختلاف ارزش‌گذاری باید تعیین تکلیف شود.');
+      return false;
+    }
     const stockPosted = invoiceToPost.invoiceType !== 'proforma' && invoiceToPost.status !== 'ابطال‌شده';
     invoiceToPost = { ...invoiceToPost, stockPosted };
     const nextInvoices = [invoiceToPost, ...invoices];
@@ -1538,19 +1591,41 @@ function HesabApp() {
     });
     const nextMovements = fifoRes.newMovements.length > 0 ? [...fifoRes.newMovements, ...movements] : movements;
     const nextJournals = autoJournal ? [autoJournal, ...journals] : journals;
+    const nextInvoiceSettings = {
+      ...invoiceSettings,
+      nextInvoiceSeq: invoiceSettings.nextInvoiceSeq + 1,
+    };
+
+    // Validate every protected accounting slice before committing the linked invoice.
+    if (hasClosedPeriodMutation(STORAGE_KEYS.invoices, nextInvoices) ||
+        (autoJournal && hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals))) {
+      showToast('این دوره مالی بسته است؛ ثبت فاکتور و سند متصل متوقف شد.');
+      return false;
+    }
+
+    // Persist the canonical invoice, journal and all affected stock slices as one batch.
+    try {
+      await saveStoredBatch({
+        [STORAGE_KEYS.invoices]: nextInvoices,
+        [STORAGE_KEYS.inventory]: fifoRes.nextInventory,
+        [STORAGE_KEYS.fifoLayers]: fifoRes.nextFifoLayers,
+        [STORAGE_KEYS.movements]: nextMovements,
+        [STORAGE_KEYS.journals]: nextJournals,
+        [STORAGE_KEYS.invoiceSettings]: nextInvoiceSettings,
+      });
+    } catch (error) {
+      showToast(error instanceof Error
+        ? `ذخیره کامل فاکتور ناموفق بود؛ تغییرات اعمال نشد: ${error.message}`
+        : 'ذخیره کامل فاکتور ناموفق بود؛ تغییرات اعمال نشد.');
+      return false;
+    }
+
     setInvoices(nextInvoices);
     setInventory(fifoRes.nextInventory);
     setFifoLayers(fifoRes.nextFifoLayers);
-    if (fifoRes.newMovements.length > 0) {
-      setMovements(nextMovements);
-    }
-    if (autoJournal) {
-      setJournals(nextJournals);
-    }
-    setInvoiceSettings((prev) => ({
-      ...prev,
-      nextInvoiceSeq: prev.nextInvoiceSeq + 1,
-    }));
+    if (fifoRes.newMovements.length > 0) setMovements(nextMovements);
+    if (autoJournal) setJournals(nextJournals);
+    setInvoiceSettings(nextInvoiceSettings);
     appendAudit(
       'صدور فاکتور و ثبت FIFO/سند خودکار',
       'فاکتورها',
@@ -1852,6 +1927,9 @@ function HesabApp() {
     referenceDoc: string;
   }) => {
     if (!userPrefs.permissions.canEditInventory) throw new Error('شما مجوز دریافت کالا را ندارید.');
+    if (isFiscalYearLocked(input.receivedDate)) {
+      throw new Error('تاریخ رسید در دوره مالی قفل‌شده قرار دارد؛ دریافت کالا متوقف شد.');
+    }
     const order = purchaseOrders.find((candidate) => candidate.id === input.orderId);
     if (!order) throw new Error('سفارش خرید پیدا نشد.');
     const plan = buildPurchaseOrderFifoReceiptPlan({
@@ -1864,6 +1942,7 @@ function HesabApp() {
       unitCost: input.unitCost,
       receivedDate: input.receivedDate,
       referenceDoc: input.referenceDoc,
+      isFiscalYearLocked,
     });
     if (!plan.ok) throw new Error(plan.message);
     const nextOrders = purchaseOrders.map((candidate) => candidate.id === order.id ? plan.order : candidate);
@@ -2215,8 +2294,73 @@ function HesabApp() {
                 return false;
               }
             }}
-            onUpdateInvoiceStatus={(id, status) => {
+            onUpdateInvoiceStatus={async (id, status) => {
               const target = invoices.find((inv) => inv.id === id);
+              if (status === 'ابطال‌شده' && target) {
+                if (target.stockPosted) {
+                  showToast('ابطال مستقیم این فاکتور مجاز نیست؛ ثبت انبار/FIFO قبلاً انجام شده است. برای برگشت کالا از سند مرجوعی یا اصلاحی استفاده کنید.');
+                  return;
+                }
+                if (isFiscalYearLocked(target.date) || isFiscalYearLocked(getTodayShamsi())) {
+                  showToast('ابطال فاکتور به دلیل قفل بودن دوره مالی متوقف شد.');
+                  return;
+                }
+                if (target.status !== 'ابطال‌شده') {
+                  const nextInvoices = invoices.map((inv) => inv.id === id ? { ...inv, status } : inv);
+                  const hasOriginalJournal = journals.some((entry) =>
+                    entry.id.startsWith(`j-inv-${target.id}-`)
+                  );
+                  const hasExistingReversal = journals.some((entry) =>
+                    entry.id.startsWith(`j-void-${target.id}-`) ||
+                    entry.reference === `VOID-${target.invoiceNumber}`
+                  );
+                  if (!hasOriginalJournal || hasExistingReversal) {
+                    showToast(!hasOriginalJournal
+                      ? 'ابطال فاکتور متوقف شد؛ سند اصلی ثبت‌شدهٔ فاکتور پیدا نشد.'
+                      : 'ابطال فاکتور متوقف شد؛ سند معکوس قبلی برای این فاکتور وجود دارد.');
+                    return;
+                  }
+                  const reversal = buildInvoiceVoidReversalJournal({
+                    invoice: target,
+                    docNumber: generateNextDocNumber(journals),
+                  });
+                  if (hasOriginalJournal && !reversal) {
+                    showToast('سند معکوس ساخته نشد؛ ابطال فاکتور متوقف شد تا تراز حسابداری تغییر نکند.');
+                    return;
+                  }
+                  const nextJournals = reversal ? [reversal, ...journals] : journals;
+                  if (hasClosedPeriodMutation(STORAGE_KEYS.invoices, nextInvoices) ||
+                      (reversal && hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals))) {
+                    showToast('ابطال فاکتور به دلیل قفل بودن دوره مالی متوقف شد.');
+                    return;
+                  }
+                  try {
+                    await saveStoredBatch({
+                      [STORAGE_KEYS.invoices]: nextInvoices,
+                      [STORAGE_KEYS.journals]: nextJournals,
+                    });
+                  } catch (error) {
+                    showToast(error instanceof Error
+                      ? `ابطال فاکتور ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}`
+                      : 'ابطال فاکتور ذخیره نشد؛ هیچ تغییری اعمال نشد.');
+                    return;
+                  }
+                  setInvoices(nextInvoices);
+                  if (reversal) setJournals(nextJournals);
+                  recordOfflineMutationAndBroadcast(
+                    'invoices',
+                    `ابطال فاکتور ${target.invoiceNumber}`,
+                    target.partyName,
+                    STORAGE_KEYS.invoices,
+                    nextInvoices
+                  );
+                  if (reversal) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+                  appendAudit('ابطال فاکتور و ثبت سند معکوس', 'فاکتورها', `فاکتور ${target.invoiceNumber} — سند معکوس ${reversal?.docNumber || 'بدون سند'}`);
+                  playAudioCue('success', audioEnabled);
+                  showToast(`فاکتور ${target.invoiceNumber} با ثبت اتمی ابطال شد.`);
+                  return;
+                }
+              }
               const undoSnap: UndoPayload = {
                 label: `تغییر وضعیت فاکتور به ${status}`,
                 journals,
@@ -2261,10 +2405,86 @@ function HesabApp() {
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
             }}
-            onBulkUpdateStatus={(ids, status: InvoiceStatus) => {
-              const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, journals, invoices, cheques };
+            onBulkUpdateStatus={async (ids, status: InvoiceStatus) => {
               const idSet = new Set(ids);
               const targets = invoices.filter((inv) => idSet.has(inv.id));
+              if (status === 'ابطال‌شده') {
+                const blockedStock = targets.some((inv) => inv.status !== 'ابطال‌شده' && inv.stockPosted);
+                const blockedPeriod = targets.some((inv) => inv.status !== 'ابطال‌شده' && isFiscalYearLocked(inv.date));
+                if (blockedStock) {
+                  showToast('ابطال گروهی متوقف شد: حداقل یک فاکتور قبلاً در انبار/FIFO ثبت شده است؛ برای آن از سند مرجوعی یا اصلاحی استفاده کنید.');
+                  return;
+                }
+                if (blockedPeriod || isFiscalYearLocked(getTodayShamsi())) {
+                  showToast('ابطال گروهی به دلیل قفل بودن دوره مالی متوقف شد.');
+                  return;
+                }
+                const pendingTargets = targets.filter((inv) => inv.status !== 'ابطال‌شده');
+                const nextInvoices = invoices.map((inv) => idSet.has(inv.id) ? { ...inv, status } : inv);
+                let seqOffset = 0;
+                const reversals: JournalEntry[] = [];
+                for (const inv of pendingTargets) {
+                  const hasOriginalJournal = journals.some((entry) =>
+                    entry.id.startsWith(`j-inv-${inv.id}-`)
+                  );
+                  const hasExistingReversal = journals.some((entry) =>
+                    entry.id.startsWith(`j-void-${inv.id}-`) ||
+                    entry.reference === `VOID-${inv.invoiceNumber}`
+                  );
+                  if (!hasOriginalJournal || hasExistingReversal) {
+                    showToast(!hasOriginalJournal
+                      ? `ابطال گروهی متوقف شد: سند اصلی فاکتور ${inv.invoiceNumber} پیدا نشد؛ هیچ تغییری اعمال نشد.`
+                      : `ابطال گروهی متوقف شد: سند معکوس فاکتور ${inv.invoiceNumber} قبلاً ثبت شده؛ هیچ تغییری اعمال نشد.`);
+                    return;
+                  }
+                  const reversal = buildInvoiceVoidReversalJournal({
+                    invoice: inv,
+                    docNumber: generateNextDocNumber(journals, seqOffset),
+                  });
+                  if (!reversal) {
+                    showToast(`ابطال گروهی متوقف شد: سند معکوس فاکتور ${inv.invoiceNumber} ساخته نشد؛ هیچ تغییری اعمال نشد.`);
+                    return;
+                  }
+                  reversals.push(reversal);
+                  seqOffset += 1;
+                }
+                const nextJournals = reversals.length ? [...reversals, ...journals] : journals;
+                if (hasClosedPeriodMutation(STORAGE_KEYS.invoices, nextInvoices) ||
+                    (reversals.length > 0 && hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals))) {
+                  showToast('ابطال گروهی به دلیل قفل بودن دوره مالی متوقف شد.');
+                  return;
+                }
+                try {
+                  await saveStoredBatch({
+                    [STORAGE_KEYS.invoices]: nextInvoices,
+                    [STORAGE_KEYS.journals]: nextJournals,
+                  });
+                } catch (error) {
+                  showToast(error instanceof Error
+                    ? `ابطال گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}`
+                    : 'ابطال گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد.');
+                  return;
+                }
+                setInvoices(nextInvoices);
+                if (reversals.length) setJournals(nextJournals);
+                recordOfflineMutationAndBroadcast(
+                  'invoices',
+                  'ابطال گروهی فاکتورها',
+                  `${pendingTargets.length} فاکتور`,
+                  STORAGE_KEYS.invoices,
+                  nextInvoices
+                );
+                if (reversals.length) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+                appendAudit(
+                  'ابطال گروهی و ثبت اسناد معکوس',
+                  'فاکتورها',
+                  `${toPersianDigits(pendingTargets.length)} فاکتور — ${toPersianDigits(reversals.length)} سند معکوس`
+                );
+                playAudioCue('success', audioEnabled);
+                showToast(`${toPersianDigits(pendingTargets.length)} فاکتور به‌صورت اتمی ابطال شد و ${toPersianDigits(reversals.length)} سند معکوس ثبت شد.`);
+                return;
+              }
+              const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, journals, invoices, cheques };
               setInvoices((prev) =>
                 prev.map((inv) =>
                   idSet.has(inv.id)
@@ -2279,7 +2499,7 @@ function HesabApp() {
               );
               const newEntries: JournalEntry[] = [];
               let seqOffset = 0;
-              if (status === 'تسویه شده' || status === 'ابطال‌شده') {
+              if (status === 'تسویه شده') {
                 for (const inv of targets) {
                   const docNum = generateNextDocNumber(journals, seqOffset);
                   if (status === 'تسویه شده' && inv.creditAmount > 0) {
@@ -2292,15 +2512,6 @@ function HesabApp() {
                     });
                     if (stl) {
                       newEntries.push(stl);
-                      seqOffset += 1;
-                    }
-                  } else if (status === 'ابطال‌شده' && inv.status !== 'ابطال‌شده') {
-                    const rev = buildInvoiceVoidReversalJournal({
-                      invoice: inv,
-                      docNumber: docNum,
-                    });
-                    if (rev) {
-                      newEntries.push(rev);
                       seqOffset += 1;
                     }
                   }

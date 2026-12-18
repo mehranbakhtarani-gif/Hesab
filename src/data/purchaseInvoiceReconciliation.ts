@@ -1,4 +1,4 @@
-import type { InvoiceRecord, PartyRecord } from '../types';
+import type { InvoiceFifoConsumptionRecord, InvoiceRecord, PartyRecord } from '../types';
 import type { PurchaseOrderRecord } from './purchaseOrders';
 
 export interface PurchaseInvoiceMatchSummary {
@@ -82,13 +82,20 @@ export function validatePurchaseInvoiceMatch(input: {
     if (!Number.isSafeInteger(received) || received < 0) {
       return { ok: false, message: 'مقدار دریافت‌شده سفارش معتبر نیست.' };
     }
-    const alreadyInvoiced = linked.reduce((sum, prior) => {
-      const priorQty = prior.items
-        .filter((item) => item.sku === line.sku && prior.warehouse === line.warehouse)
-        .reduce((qty, item) => qty + item.quantity, 0);
-      return sum + priorQty;
-    }, 0);
-    if (!Number.isSafeInteger(alreadyInvoiced) || alreadyInvoiced > received) {
+    let alreadyInvoiced = 0;
+    for (const prior of linked) {
+      if (prior.warehouse !== line.warehouse) continue;
+      for (const priorItem of prior.items.filter((item) => item.sku === line.sku)) {
+        if (!Number.isSafeInteger(priorItem.quantity) || priorItem.quantity <= 0) {
+          return { ok: false, message: 'مقدار یکی از فاکتورهای قبلی معتبر نیست.' };
+        }
+        alreadyInvoiced += priorItem.quantity;
+        if (!Number.isSafeInteger(alreadyInvoiced)) {
+          return { ok: false, message: 'جمع مقدار فاکتورهای قبلی از محدوده عددی مجاز بیشتر است.' };
+        }
+      }
+    }
+    if (alreadyInvoiced < 0 || alreadyInvoiced > received) {
       return { ok: false, message: 'فاکتورهای قبلی بیش از مقدار دریافتی این سفارش را پوشش داده‌اند.' };
     }
     invoicedQuantities[line.inventoryItemId] = alreadyInvoiced;
@@ -109,7 +116,11 @@ export function validatePurchaseInvoiceMatch(input: {
         : `کالای با کد ${item.sku} در سفارش این انبار وجود ندارد.` };
     }
     const line = matchingLines[0];
-    candidateByItem.set(line.inventoryItemId, (candidateByItem.get(line.inventoryItemId) ?? 0) + item.quantity);
+    const nextQuantity = (candidateByItem.get(line.inventoryItemId) ?? 0) + item.quantity;
+    if (!Number.isSafeInteger(nextQuantity)) {
+      return { ok: false, message: 'جمع مقدار اقلام فاکتور از محدوده عددی مجاز بیشتر است.' };
+    }
+    candidateByItem.set(line.inventoryItemId, nextQuantity);
   }
 
   for (const [itemId, quantity] of candidateByItem) {
@@ -161,6 +172,9 @@ export function getPurchaseInvoiceReceiptValue(
   let totalValue = 0;
   const requestedByLine = new Map<string, number>();
   for (const item of invoice.items) {
+    if (!Number.isSafeInteger(item.quantity) || item.quantity <= 0) {
+      throw new Error('مقدار اقلام فاکتور باید عدد صحیح مثبت باشد.');
+    }
     const matches = order.lines.filter((line) =>
       line.sku === item.sku && line.warehouse === invoice.warehouse
     );
@@ -171,10 +185,20 @@ export function getPurchaseInvoiceReceiptValue(
 
   for (const [inventoryItemId, requestedQty] of requestedByLine) {
     const line = order.lines.find((candidate) => candidate.inventoryItemId === inventoryItemId)!;
-    const priorQty = prior.reduce((sum, candidate) => sum + candidate.items
-      .filter((item) => item.sku === line.sku && candidate.warehouse === line.warehouse)
-      .reduce((qty, item) => qty + item.quantity, 0), 0);
-    if (!Number.isSafeInteger(priorQty) || priorQty < 0 || priorQty + requestedQty > line.receivedQuantity) {
+    let priorQty = 0;
+    for (const candidate of prior) {
+      if (candidate.warehouse !== line.warehouse) continue;
+      for (const priorItem of candidate.items.filter((item) => item.sku === line.sku)) {
+        if (!Number.isSafeInteger(priorItem.quantity) || priorItem.quantity <= 0) {
+          throw new Error('مقدار یکی از فاکتورهای قبلی معتبر نیست.');
+        }
+        priorQty += priorItem.quantity;
+        if (!Number.isSafeInteger(priorQty)) {
+          throw new Error('جمع مقدار فاکتورهای قبلی از محدوده عددی مجاز بیشتر است.');
+        }
+      }
+    }
+    if (priorQty + requestedQty > line.receivedQuantity) {
       throw new Error('مقدار تخصیص‌یافته فاکتور از دریافت واقعی سفارش بیشتر است.');
     }
 
@@ -255,4 +279,90 @@ export function validatePurchaseInvoiceValueMatch(input: {
     };
   }
   return { ok: true, invoiceNetValue, receivedValue };
+}
+
+
+/**
+ * Resolves the exact PO receipt FIFO layers allocated to one supplier invoice.
+ * When multiple supplier invoices share a PO, historical receipt allocation is
+ * not persisted yet; fail closed rather than guessing which receipt belongs to
+ * which invoice.
+ */
+export function getPurchaseInvoiceFifoAllocations(
+  order: PurchaseOrderRecord,
+  invoice: InvoiceRecord,
+  existingInvoices: InvoiceRecord[],
+): InvoiceFifoConsumptionRecord[] {
+  if (invoice.invoiceType !== 'purchase' || invoice.purchaseOrderId !== order.id) {
+    throw new Error('فاکتور خرید به سفارش موردنظر متصل نیست.');
+  }
+  const otherLinkedInvoices = existingInvoices.filter((candidate) =>
+    candidate.id !== invoice.id &&
+    candidate.purchaseOrderId === order.id &&
+    candidate.invoiceType === 'purchase' &&
+    candidate.status !== 'ابطال‌شده'
+  );
+  if (otherLinkedInvoices.length > 0) {
+    throw new Error('تخصیص لایه‌های FIFO برای چند فاکتور یک سفارش هنوز قطعی نیست؛ مرجوعی/تخصیص خودکار متوقف شد.');
+  }
+  const receipts = order.receipts ?? [];
+  if (receipts.length === 0) throw new Error('رسیدهای FIFO سفارش برای اتصال به فاکتور پیدا نشد.');
+  const receiptIds = new Set<string>();
+  const receivedByItem = new Map<string, number>();
+  for (const receipt of receipts) {
+    if (!receipt.id.trim() || receiptIds.has(receipt.id) ||
+        !receipt.inventoryItemId.trim() ||
+        !Number.isSafeInteger(receipt.quantity) || receipt.quantity <= 0 ||
+        !Number.isSafeInteger(receipt.unitCost) || receipt.unitCost < 0 ||
+        !Number.isSafeInteger(receipt.quantity * receipt.unitCost)) {
+      throw new Error('شناسه، مقدار یا بهای یکی از رسیدهای FIFO معتبر نیست.');
+    }
+    receiptIds.add(receipt.id);
+    const received = (receivedByItem.get(receipt.inventoryItemId) ?? 0) + receipt.quantity;
+    if (!Number.isSafeInteger(received)) {
+      throw new Error('جمع مقدار رسیدهای FIFO از محدوده عددی مجاز بیشتر است.');
+    }
+    receivedByItem.set(receipt.inventoryItemId, received);
+  }
+  const allocations: InvoiceFifoConsumptionRecord[] = [];
+  const receiptRemaining = new Map(receipts.map((receipt) => [receipt.id, receipt.quantity]));
+  const invoiceLineIds = new Set<string>();
+  for (const item of invoice.items) {
+    if (!item.id.trim() || invoiceLineIds.has(item.id)) {
+      throw new Error('شناسه ردیف‌های فاکتور برای تخصیص FIFO باید یکتا و معتبر باشد.');
+    }
+    invoiceLineIds.add(item.id);
+    const matches = order.lines.filter((line) =>
+      line.sku === item.sku && line.warehouse === invoice.warehouse
+    );
+    if (matches.length !== 1) throw new Error('قلم فاکتور با سفارش خرید به‌طور یکتا تطبیق ندارد.');
+    const orderLine = matches[0];
+    let remaining = item.quantity;
+    if (!Number.isSafeInteger(remaining) || remaining <= 0) {
+      throw new Error('مقدار فاکتور برای تخصیص FIFO معتبر نیست.');
+    }
+    for (const receipt of receipts.filter((entry) => entry.inventoryItemId === orderLine.inventoryItemId)) {
+      if (remaining <= 0) break;
+      const availableOnReceipt = receiptRemaining.get(receipt.id) ?? 0;
+      const allocated = Math.min(remaining, availableOnReceipt);
+      if (allocated <= 0) continue;
+      const layerId = `po-receipt-${order.id}-${receipt.id}`;
+      const totalCost = allocated * receipt.unitCost;
+      if (!Number.isSafeInteger(totalCost)) throw new Error('بهای لایه FIFO از محدوده عددی مجاز بیشتر است.');
+      receiptRemaining.set(receipt.id, availableOnReceipt - allocated);
+      allocations.push({
+        invoiceLineId: item.id,
+        inventoryItemId: orderLine.inventoryItemId,
+        sku: orderLine.sku,
+        layerId,
+        lotNumber: `PO-${order.orderNumber}-${receipt.id}`,
+        quantity: allocated,
+        unitCost: receipt.unitCost,
+        totalCost,
+      });
+      remaining -= allocated;
+    }
+    if (remaining > 0) throw new Error('رسیدهای FIFO برای پوشش مقدار فاکتور کافی نیستند.');
+  }
+  return allocations;
 }

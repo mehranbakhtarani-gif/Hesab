@@ -3,7 +3,13 @@ import test from 'node:test';
 import type { InvoiceRecord, InventoryItem, PartyRecord } from '../types';
 import { approvePurchaseOrder, buildPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './purchaseOrders';
 import { buildInvoiceAutoJournal } from './accountingCore';
-import { getPurchaseInvoiceReceiptValue, linkPurchaseInvoiceToOrder, validatePurchaseInvoiceMatch, validatePurchaseInvoiceValueMatch } from './purchaseInvoiceReconciliation';
+import {
+  getPurchaseInvoiceFifoAllocations,
+  getPurchaseInvoiceReceiptValue,
+  linkPurchaseInvoiceToOrder,
+  validatePurchaseInvoiceMatch,
+  validatePurchaseInvoiceValueMatch,
+} from './purchaseInvoiceReconciliation';
 
 const inventory = [{
   id: 'item-1', sku: 'SKU-1', name: 'ماده اولیه', warehouse: 'انبار مرکزی',
@@ -86,6 +92,56 @@ test('rejects duplicate invoice numbers and links to a different order', () => {
   }).ok, false);
   assert.equal(validatePurchaseInvoiceMatch({
     order, invoice: invoice({ purchaseOrderId: 'po-other' }), existingInvoices: [], supplierParty: supplier,
+  }).ok, false);
+});
+
+test('rejects malformed quantities on previously linked supplier invoices', () => {
+  const order = makeOrder();
+  const priorBase = invoice({ id: 'inv-prior', invoiceNumber: 'SUP-000', purchaseOrderId: order.id });
+  for (const quantity of [-1, 0, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    const prior = { ...priorBase, items: [{ ...priorBase.items[0], quantity }] };
+    const result = validatePurchaseInvoiceMatch({
+      order,
+      invoice: invoice({ id: 'inv-next', invoiceNumber: 'SUP-002' }),
+      existingInvoices: [prior],
+      supplierParty: supplier,
+    });
+    assert.equal(result.ok, false, `prior quantity ${quantity} must be rejected`);
+  }
+});
+
+test('FIFO receipt valuation rejects non-positive or fractional invoice quantities', () => {
+  const order = makeOrder();
+  for (const quantity of [-1, 0, 1.5]) {
+    const malformed = invoice({
+      purchaseOrderId: order.id,
+      items: [{ ...invoice().items[0], quantity }],
+    });
+    assert.throws(() => getPurchaseInvoiceReceiptValue(order, malformed), /مقدار اقلام فاکتور/);
+  }
+});
+
+test('receipt value rejects malformed prior quantities and invoice quantity overflow', () => {
+  const order = makeOrder();
+  const linked = invoice({ purchaseOrderId: order.id });
+  for (const quantity of [-1, 0, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    const malformedPrior = {
+      ...invoice({ id: 'inv-prior', invoiceNumber: 'SUP-000', purchaseOrderId: order.id }),
+      items: [{ ...invoice().items[0], quantity }],
+    };
+    assert.throws(
+      () => getPurchaseInvoiceReceiptValue(order, linked, [malformedPrior]),
+      /مقدار یکی از فاکتورهای قبلی معتبر نیست/
+    );
+  }
+  const tooLarge = invoice({
+    items: [
+      { ...invoice().items[0], id: 'line-a', quantity: Number.MAX_SAFE_INTEGER },
+      { ...invoice().items[0], id: 'line-b', quantity: 1 },
+    ],
+  });
+  assert.equal(validatePurchaseInvoiceMatch({
+    order, invoice: tooLarge, existingInvoices: [], supplierParty: supplier,
   }).ok, false);
 });
 
@@ -173,3 +229,138 @@ test('linked purchase invoice posts the matched FIFO receipt value once to inven
   assert.equal(journal.lineItems?.filter(line => line.accountCode === '10501').length, 1);
 });
 
+
+
+test('successive supplier invoices can cover the received quantity exactly and allocate the next FIFO layer', () => {
+  const base = makeOrder();
+  const order: PurchaseOrderRecord = {
+    ...base,
+    lines: base.lines.map(line => ({ ...line, receivedQuantity: 6, receivedValue: 4200 })),
+    receipts: [
+      { id: 'r1', inventoryItemId: 'item-1', quantity: 2, unitCost: 500, receivedDate: '2026/09/01', referenceDoc: 'GRN-1' },
+      { id: 'r2', inventoryItemId: 'item-1', quantity: 2, unitCost: 700, receivedDate: '2026/09/02', referenceDoc: 'GRN-2' },
+      { id: 'r3', inventoryItemId: 'item-1', quantity: 2, unitCost: 900, receivedDate: '2026/09/03', referenceDoc: 'GRN-3' },
+    ],
+  };
+  const prior = invoice({
+    id: 'inv-prior-four', invoiceNumber: 'SUP-004', purchaseOrderId: order.id,
+    items: [{ ...invoice().items[0], quantity: 4 }],
+  });
+  const current = invoice({
+    id: 'inv-current-two', invoiceNumber: 'SUP-002', purchaseOrderId: order.id,
+    amount: 1800, subtotal: 1800,
+    items: [{ ...invoice().items[0], quantity: 2 }],
+  });
+
+  const match = validatePurchaseInvoiceMatch({
+    order, invoice: current, existingInvoices: [prior], supplierParty: supplier,
+  });
+  assert.equal(match.ok, true);
+  if (!match.ok) return;
+  assert.equal(match.invoicedQuantities['item-1'], 6);
+  assert.equal(match.remainingReceivedQuantities['item-1'], 0);
+  assert.deepEqual(match.linkedInvoiceIds, ['inv-prior-four', 'inv-current-two']);
+  assert.equal(getPurchaseInvoiceReceiptValue(order, current, [prior]), 1800);
+});
+
+
+test('linked PO invoice separates received inventory value, input VAT, cash paid and remaining supplier payable', () => {
+  const order = makeOrder();
+  const linked = linkPurchaseInvoiceToOrder({
+    order,
+    invoice: invoice({
+      amount: 2860,
+      subtotal: 2600,
+      vatAmount: 260,
+      paidAmount: 1000,
+      creditAmount: 1860,
+      items: [{
+        ...invoice().items[0],
+        quantity: 4,
+        unitPrice: 650,
+        lineTotal: 2600,
+        vatPct: 10,
+      }],
+    }),
+    existingInvoices: [],
+    supplierParty: supplier,
+  });
+  const match = validatePurchaseInvoiceValueMatch({ order, invoice: linked, existingInvoices: [] });
+  assert.deepEqual(match, { ok: true, invoiceNetValue: 2600, receivedValue: 2600 });
+
+  const journal = buildInvoiceAutoJournal({ invoice: linked, docNumber: 'J-PO-VAT-001', totalCogsIrr: 0 });
+  assert.ok(journal);
+  const sum = (code: string, side: 'debit' | 'credit') =>
+    journal!.lineItems?.filter(line => line.accountCode === code)
+      .reduce((total, line) => total + line[side], 0) ?? 0;
+  assert.equal(sum('10501', 'debit'), 2600);
+  assert.equal(sum('10405', 'debit'), 260);
+  assert.equal(sum('10201', 'credit'), 1000);
+  assert.equal(sum('30101', 'credit'), 1860);
+  assert.equal(sum('10501', 'credit'), 0);
+  assert.equal(sum('30101', 'debit'), 0);
+  assert.equal(journal!.debit, journal!.credit);
+});
+
+
+test('resolves exact receipt FIFO layer IDs for a single linked supplier invoice', () => {
+  const order = {
+    ...makeOrder(),
+    receipts: [
+      { id: 'receipt-a', inventoryItemId: 'item-1', quantity: 2, unitCost: 600, receivedDate: '2026/09/20', referenceDoc: 'RCV-A' },
+      { id: 'receipt-b', inventoryItemId: 'item-1', quantity: 4, unitCost: 650, receivedDate: '2026/09/21', referenceDoc: 'RCV-B' },
+    ],
+  };
+  const linkedInvoice = invoice({ purchaseOrderId: order.id });
+  const allocations = getPurchaseInvoiceFifoAllocations(order, linkedInvoice, []);
+  assert.deepEqual(allocations.map((entry) => [entry.layerId, entry.quantity, entry.unitCost, entry.totalCost]), [
+    [`po-receipt-${order.id}-receipt-a`, 2, 600, 1200],
+    [`po-receipt-${order.id}-receipt-b`, 2, 650, 1300],
+  ]);
+});
+
+test('FIFO allocation rejects malformed or duplicate receipt layers and duplicate invoice line IDs', () => {
+  const base = makeOrder();
+  const linkedInvoice = invoice({ purchaseOrderId: base.id });
+  const validReceipt = {
+    id: 'receipt-a', inventoryItemId: 'item-1', quantity: 6, unitCost: 650,
+    receivedDate: '2026/09/21', referenceDoc: 'RCV-A',
+  };
+  for (const receipts of [
+    [{ ...validReceipt, quantity: 0 }],
+    [{ ...validReceipt, unitCost: -1 }],
+    [validReceipt, { ...validReceipt, quantity: 1 }],
+    [{ ...validReceipt, quantity: Number.MAX_SAFE_INTEGER, unitCost: 2 }],
+  ]) {
+    assert.throws(
+      () => getPurchaseInvoiceFifoAllocations({ ...base, receipts }, linkedInvoice, []),
+      /رسیدهای FIFO معتبر نیست/
+    );
+  }
+  const duplicateLines = invoice({
+    purchaseOrderId: base.id,
+    items: [
+      { ...invoice().items[0], id: 'same-line', quantity: 1 },
+      { ...invoice().items[0], id: 'same-line', quantity: 1 },
+    ],
+  });
+  assert.throws(
+    () => getPurchaseInvoiceFifoAllocations({ ...base, receipts: [validReceipt] }, duplicateLines, []),
+    /شناسه ردیف‌های فاکتور/
+  );
+});
+
+test('refuses ambiguous FIFO receipt allocation when multiple supplier invoices share one PO', () => {
+  const order = {
+    ...makeOrder(),
+    receipts: [
+      { id: 'receipt-a', inventoryItemId: 'item-1', quantity: 6, unitCost: 650, receivedDate: '2026/09/21', referenceDoc: 'RCV-A' },
+    ],
+  };
+  const linkedInvoice = invoice({ purchaseOrderId: order.id });
+  const anotherInvoice = invoice({ id: 'inv-other', invoiceNumber: 'SUP-002', purchaseOrderId: order.id });
+  assert.throws(
+    () => getPurchaseInvoiceFifoAllocations(order, linkedInvoice, [anotherInvoice]),
+    /تخصیص لایه‌های FIFO/
+  );
+});

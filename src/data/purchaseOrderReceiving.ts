@@ -32,11 +32,15 @@ export function buildPurchaseOrderFifoReceiptPlan(input: {
   unitCost: number;
   receivedDate: string;
   referenceDoc: string;
+  isFiscalYearLocked: (date: string) => boolean;
 }): PurchaseOrderFifoReceiptResult {
-  const { order, inventory, fifoLayers, receiptId, inventoryItemId, quantity, unitCost, receivedDate, referenceDoc } = input;
+  const { order, inventory, fifoLayers, receiptId, inventoryItemId, quantity, unitCost, receivedDate, referenceDoc, isFiscalYearLocked } = input;
   if (!receiptId.trim() || !referenceDoc.trim() ||
       !isValidPurchaseOrderDate(receivedDate)) {
     return { ok: false, message: 'شناسه رسید، شماره مرجع یا تاریخ دریافت معتبر نیست.' };
+  }
+  if (isFiscalYearLocked(receivedDate)) {
+    return { ok: false, message: 'تاریخ رسید در دوره مالی قفل‌شده قرار دارد؛ دریافت کالا متوقف شد.' };
   }
   if (!Number.isSafeInteger(quantity) || quantity <= 0 ||
       !Number.isSafeInteger(unitCost) || unitCost < 0 ||

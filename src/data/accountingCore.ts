@@ -57,14 +57,30 @@ export interface FifoInvoiceResult {
   nextFifoLayers: FifoCostLayer[];
   newMovements: WarehouseMovement[];
   totalCogsIrr: number;
+  error?: string;
 }
 
 export function applyInvoiceInventoryAndFifo(params: {
   invoice: InvoiceRecord;
   inventory: InventoryItem[];
   fifoLayers: FifoCostLayer[];
+  sourceInvoice?: InvoiceRecord;
+  sourceFifoDocuments?: string[];
+  sourceFifoLayerIds?: string[];
 }): FifoInvoiceResult {
-  const { invoice, inventory, fifoLayers } = params;
+  const { invoice, inventory, fifoLayers, sourceInvoice, sourceFifoDocuments = [], sourceFifoLayerIds = [] } = params;
+  if (invoice.invoiceType === 'purchase_return' &&
+      (!invoice.sourceInvoiceId || !sourceInvoice || sourceInvoice.id !== invoice.sourceInvoiceId ||
+       sourceInvoice.invoiceType !== 'purchase' || !sourceInvoice.stockPosted ||
+       (sourceFifoDocuments.length === 0 && sourceFifoLayerIds.length === 0))) {
+    return {
+      nextInventory: inventory,
+      nextFifoLayers: fifoLayers,
+      newMovements: [],
+      totalCogsIrr: 0,
+      error: 'مرجوعی خرید باید به فاکتور خرید ثبت‌شده و لایه‌های رسید همان فاکتور متصل باشد.',
+    };
+  }
 
   // Proforma invoices do not alter physical stock or FIFO cost layers until converted
   if (invoice.invoiceType === 'proforma' || invoice.status === 'ابطال‌شده') {
@@ -105,10 +121,29 @@ export function applyInvoiceInventoryAndFifo(params: {
 
       // Consume oldest active layers matching SKU (chronological FIFO order)
       const matchingLayers = nextLayers
-        .filter((l) => l.sku === targetSku && l.remainingQty > 0)
+        .filter((l) =>
+          l.sku === targetSku &&
+          l.remainingQty > 0 &&
+          (invoice.invoiceType !== 'purchase_return' ||
+            ((sourceFifoDocuments.includes(l.sourceDoc) || sourceFifoLayerIds.includes(l.id)) &&
+             (!invItem || l.warehouse === invItem.warehouse)))
+        )
         .sort((a, b) =>
           normalizeDigitsToAscii(a.date).localeCompare(normalizeDigitsToAscii(b.date), 'en')
         );
+
+      if (invoice.invoiceType === 'purchase_return') {
+        const sourceQtyAvailable = matchingLayers.reduce((sum, layer) => sum + layer.remainingQty, 0);
+        if (sourceQtyAvailable < line.quantity) {
+          return {
+            nextInventory: inventory,
+            nextFifoLayers: fifoLayers,
+            newMovements: [],
+            totalCogsIrr: 0,
+            error: `موجودی قابل مرجوعی از فاکتور مبدأ برای کالا ${line.sku} کافی نیست؛ احتمال فروش یا مرجوعی قبلی وجود دارد.`,
+          };
+        }
+      }
 
       for (const layer of matchingLayers) {
         if (qtyRemainingToIssue <= 0) break;
@@ -118,8 +153,8 @@ export function applyInvoiceInventoryAndFifo(params: {
         lineCogs += take * layer.unitCost;
       }
 
-      // If requested qty exceeds tracked FIFO layers, value remainder at latest FIFO/fallback unit cost
-      if (qtyRemainingToIssue > 0) {
+      // Regular outbound issues retain the legacy fallback; purchase returns never do.
+      if (qtyRemainingToIssue > 0 && invoice.invoiceType !== 'purchase_return') {
         const fallbackUnitCost =
           invItem?.fifoUnitCost || Math.round(line.unitPrice * 0.78);
         lineCogs += qtyRemainingToIssue * fallbackUnitCost;
@@ -282,6 +317,9 @@ export function buildInvoiceAutoJournal(params: {
 
   const netSaleOrPurchase = Math.max(0, invoice.amount - invoice.vatAmount);
   const vat = Math.max(0, invoice.vatAmount);
+  // A supplier return reduces FIFO stock at its carrying cost, not at an arbitrary invoice price.
+  // Until a variance account/policy is defined, reject any return whose FIFO cost differs.
+  if (invoice.invoiceType === 'purchase_return' && Math.round(totalCogsIrr) !== netSaleOrPurchase) return null;
   const paid = Math.min(invoice.amount, Math.max(0, invoice.paidAmount));
   const unpaid = Math.max(0, invoice.amount - paid);
   const descPrefix = `${invoice.invoiceNumber} — ${invoice.partyName}`;
@@ -424,14 +462,26 @@ export function buildInvoiceAutoJournal(params: {
       });
     }
   } else if (invoice.invoiceType === 'purchase_return') {
-    rawLines.push({
-      accountCode: '30101',
-      accountName: 'حساب‌های پرداختنی تجاری',
-      description: `کاهش بدهی تامین‌کننده بابت برگشت از خرید ${descPrefix}`,
-      partyName: invoice.partyName,
-      debit: invoice.amount,
-      credit: 0,
-    });
+    if (unpaid > 0) {
+      rawLines.push({
+        accountCode: '30101',
+        accountName: 'حساب‌های پرداختنی تجاری',
+        description: `کاهش بدهی تامین‌کننده بابت برگشت از خرید ${descPrefix}`,
+        partyName: invoice.partyName,
+        debit: unpaid,
+        credit: 0,
+      });
+    }
+    if (paid > 0) {
+      rawLines.push({
+        accountCode: '10201',
+        accountName: 'بانک‌ها و خزانه',
+        description: `دریافت وجه استرداد خرید ${descPrefix}`,
+        partyName: invoice.partyName,
+        debit: paid,
+        credit: 0,
+      });
+    }
     rawLines.push({
       accountCode: '10501',
       accountName: 'موجودی کالا (FIFO)',
@@ -506,56 +556,139 @@ export function buildInvoiceVoidReversalJournal(params: {
   const amount = Math.max(0, invoice.amount);
   if (amount <= 0) return null;
 
-  const isPurchaseSide = invoice.invoiceType === 'purchase';
+  const isPurchase = invoice.invoiceType === 'purchase';
+  const isPurchaseReturn = invoice.invoiceType === 'purchase_return';
+  const isSaleReturn = invoice.invoiceType === 'sale_return';
   const desc = `سند معکوس ابطال فاکتور ${invoice.invoiceNumber} — ${invoice.partyName}`;
-  const lines = isPurchaseSide
+  const paid = Math.min(amount, Math.max(0, invoice.paidAmount));
+  const unpaid = amount - paid;
+  const net = Math.max(0, amount - Math.max(0, invoice.vatAmount));
+  const vat = Math.max(0, invoice.vatAmount);
+  const lines = isPurchase
     ? [
-        {
+        ...(unpaid > 0 ? [{
           accountCode: '30101',
           accountName: 'حساب‌های پرداختنی تجاری',
           description: desc,
           partyName: invoice.partyName,
-          debit: amount,
+          debit: unpaid,
           credit: 0,
-        },
-        {
+        }] : []),
+        ...(paid > 0 ? [{
+          accountCode: '10201',
+          accountName: 'بانک‌ها و خزانه',
+          description: desc,
+          partyName: invoice.partyName,
+          debit: paid,
+          credit: 0,
+        }] : []),
+        ...(net > 0 ? [{
           accountCode: '10501',
           accountName: 'موجودی کالا (FIFO)',
           description: desc,
           debit: 0,
-          credit: amount,
-        },
-      ]
-    : [
-        {
-          accountCode: '60101',
-          accountName: 'درآمد فروش کالا و خدمات',
+          credit: net,
+        }] : []),
+        ...(vat > 0 ? [{
+          accountCode: '10405',
+          accountName: 'مالیات ارزش افزوده خرید (اعتبار مالیاتی)',
           description: desc,
-          partyName: invoice.partyName,
-          debit: Math.max(0, invoice.amount - invoice.vatAmount),
-          credit: 0,
-        },
-        ...(invoice.vatAmount > 0
-          ? [
-              {
-                accountCode: '30401',
-                accountName: 'مالیات بر ارزش افزوده فروش',
-                description: desc,
-                debit: invoice.vatAmount,
-                credit: 0,
-              },
-            ]
-          : []),
-        {
-          accountCode: '10401',
-          accountName: 'حساب‌های دریافتنی تجاری',
-          description: desc,
-          partyName: invoice.partyName,
           debit: 0,
-          credit: amount,
-        },
-      ];
-
+          credit: vat,
+        }] : []),
+      ]
+    : isPurchaseReturn
+      ? [
+          ...(net > 0 ? [{
+            accountCode: '10501',
+            accountName: 'موجودی کالا (FIFO)',
+            description: desc,
+            debit: net,
+            credit: 0,
+          }] : []),
+          ...(vat > 0 ? [{
+            accountCode: '10405',
+            accountName: 'مالیات ارزش افزوده خرید (اعتبار مالیاتی)',
+            description: desc,
+            debit: vat,
+            credit: 0,
+          }] : []),
+          ...(unpaid > 0 ? [{
+            accountCode: '30101',
+            accountName: 'حساب‌های پرداختنی تجاری',
+            description: desc,
+            partyName: invoice.partyName,
+            debit: 0,
+            credit: unpaid,
+          }] : []),
+          ...(paid > 0 ? [{
+            accountCode: '10201',
+            accountName: 'بانک‌ها و خزانه',
+            description: desc,
+            partyName: invoice.partyName,
+            debit: 0,
+            credit: paid,
+          }] : []),
+        ]
+      : isSaleReturn
+        ? [
+            {
+              accountCode: '10401',
+              accountName: 'حساب‌های دریافتنی تجاری',
+              description: desc,
+              partyName: invoice.partyName,
+              debit: amount,
+              credit: 0,
+            },
+            ...(net > 0 ? [{
+              accountCode: '60102',
+              accountName: 'برگشت از فروش و تخفیفات',
+              description: desc,
+              partyName: invoice.partyName,
+              debit: 0,
+              credit: net,
+            }] : []),
+            ...(vat > 0 ? [{
+              accountCode: '30401',
+              accountName: 'مالیات بر ارزش افزوده فروش',
+              description: desc,
+              debit: 0,
+              credit: vat,
+            }] : []),
+          ]
+        : [
+            ...(net > 0 ? [{
+              accountCode: '60101',
+              accountName: 'درآمد فروش کالا و خدمات',
+              description: desc,
+              partyName: invoice.partyName,
+              debit: net,
+              credit: 0,
+            }] : []),
+            ...(vat > 0 ? [{
+              accountCode: '30401',
+              accountName: 'مالیات بر ارزش افزوده فروش',
+              description: desc,
+              debit: vat,
+              credit: 0,
+            }] : []),
+            ...(paid > 0 ? [{
+              accountCode: '10201',
+              accountName: 'بانک‌ها و خزانه',
+              description: desc,
+              partyName: invoice.partyName,
+              debit: 0,
+              credit: paid,
+            }] : []),
+            ...(unpaid > 0 ? [{
+              accountCode: '10401',
+              accountName: 'حساب‌های دریافتنی تجاری',
+              description: desc,
+              partyName: invoice.partyName,
+              debit: 0,
+              credit: unpaid,
+            }] : []),
+          ];
   const { lines: balanced, total } = normalizeBalancedLines(lines);
   return {
     id: `j-void-${invoice.id}-${Date.now()}`,
@@ -566,7 +699,7 @@ export function buildInvoiceVoidReversalJournal(params: {
     accountName: balanced[0].accountName,
     partyName: invoice.partyName,
     costCenter: invoice.costCenter ?? 'ستاد مرکزی',
-    voucherType: isPurchaseSide ? 'خرید' : 'فروش',
+    voucherType: isPurchase || isPurchaseReturn ? 'خرید' : 'فروش',
     debit: total,
     credit: total,
     status: 'قطعی',

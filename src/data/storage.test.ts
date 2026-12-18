@@ -74,9 +74,12 @@ test('purchase orders are stored under the local-first shared record allowlist',
 
 test('batch storage rolls back localStorage when atomic IndexedDB persistence is unavailable', async () => {
   const values = new Map<string, string>([
-    [STORAGE_KEYS.purchaseOrders, JSON.stringify([{ id: 'old-po' }])],
+    [STORAGE_KEYS.invoices, JSON.stringify([{ id: 'old-invoice' }])],
+    [STORAGE_KEYS.journals, JSON.stringify([{ id: 'old-journal' }])],
     [STORAGE_KEYS.inventory, JSON.stringify([{ id: 'old-item' }])],
-    [STORAGE_KEYS.movements, JSON.stringify([])],
+    [STORAGE_KEYS.fifoLayers, JSON.stringify([{ id: 'old-layer' }])],
+    [STORAGE_KEYS.movements, JSON.stringify([{ id: 'old-movement' }])],
+    [STORAGE_KEYS.invoiceSettings, JSON.stringify({ nextInvoiceSeq: 7 })],
   ]);
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
@@ -93,13 +96,19 @@ test('batch storage rolls back localStorage when atomic IndexedDB persistence is
   Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined });
   try {
     await assert.rejects(() => saveStoredBatch({
-      [STORAGE_KEYS.purchaseOrders]: [{ id: 'new-po' }],
+      [STORAGE_KEYS.invoices]: [{ id: 'new-invoice' }],
+      [STORAGE_KEYS.journals]: [{ id: 'new-journal' }],
       [STORAGE_KEYS.inventory]: [{ id: 'new-item' }],
+      [STORAGE_KEYS.fifoLayers]: [{ id: 'new-layer' }],
       [STORAGE_KEYS.movements]: [{ id: 'new-movement' }],
+      [STORAGE_KEYS.invoiceSettings]: { nextInvoiceSeq: 8 },
     }), /ذخیره‌سازی پایدار مرورگر/);
-    assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.purchaseOrders) ?? 'null'), [{ id: 'old-po' }]);
+    assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.invoices) ?? 'null'), [{ id: 'old-invoice' }]);
+    assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.journals) ?? 'null'), [{ id: 'old-journal' }]);
     assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.inventory) ?? 'null'), [{ id: 'old-item' }]);
-    assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.movements) ?? 'null'), []);
+    assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.fifoLayers) ?? 'null'), [{ id: 'old-layer' }]);
+    assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.movements) ?? 'null'), [{ id: 'old-movement' }]);
+    assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.invoiceSettings) ?? 'null'), { nextInvoiceSeq: 7 });
   } finally {
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
     else Reflect.deleteProperty(globalThis, 'window');
