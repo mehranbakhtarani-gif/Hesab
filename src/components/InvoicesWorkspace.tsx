@@ -138,6 +138,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [mixCash, setMixCash] = useState('0');
   const [mixBank, setMixBank] = useState('0');
   const [mixCheque, setMixCheque] = useState('0');
+  const mixedSettlementTotal = Math.max(0, Number(mixCash) || 0) + Math.max(0, Number(mixBank) || 0) + Math.max(0, Number(mixCheque) || 0);
+  const mixedSettlementValid = !!mixedSettleTarget && mixedSettlementTotal > 0 && mixedSettlementTotal <= mixedSettleTarget.creditAmount;
   const [consolidatedOpen, setConsolidatedOpen] = useState(false);
   const [consolidatedParty, setConsolidatedParty] = useState(parties[0]?.name ?? '');
   const [compareModalOpen, setCompareModalOpen] = useState(false);
@@ -1812,6 +1814,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              if (!mixedSettlementValid) return;
               onMixedSettleInvoice(
                 mixedSettleTarget.id,
                 Math.max(0, Number(mixCash) || 0),
@@ -1846,9 +1849,13 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               <button type="button" onClick={() => setMixedSettleTarget(null)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">
                 انصراف
               </button>
-              <button type="submit" className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer">
-                ثبت تسویه ترکیبی
-              </button>
+              <div className="flex flex-col items-end gap-1">
+                <span className={mixedSettlementTotal > mixedSettleTarget.creditAmount ? 'text-rose-600' : 'text-light-on-surface-variant'}>جمع پرداخت: {formatMoney(mixedSettlementTotal, currencyUnit)} / مانده: {formatMoney(mixedSettleTarget.creditAmount, currencyUnit)}</span>
+                {mixedSettlementTotal > mixedSettleTarget.creditAmount && <span className="text-rose-600">مبلغ پرداخت از مانده فاکتور بیشتر است.</span>}
+                <button type="submit" disabled={!mixedSettlementValid} className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                  ثبت تسویه ترکیبی
+                </button>
+              </div>
             </div>
           </form>
         </div>
