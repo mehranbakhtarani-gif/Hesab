@@ -24,7 +24,7 @@ import {
   toSharedChange,
 } from './localDatabase';
 import { applyRemoteSharedRecord, migrateLegacyStorageToIndexedDB } from './storage';
-import { planSnapshotReconciliation } from './sharedSyncPlanner';
+import { areSharedValuesEqual, planSnapshotReconciliation } from './sharedSyncPlanner';
 
 export interface SharedSyncResult {
   status: 'synced' | 'offline' | 'no_session';
@@ -183,7 +183,7 @@ export async function runSharedSyncCycle(): Promise<SharedSyncResult> {
             appliedRemote += 1;
           } else if (
             (remote.deleted_at && local.deleted) ||
-            (!remote.deleted_at && !local.deleted && JSON.stringify(local.data) === JSON.stringify(remote.record_data))
+            (!remote.deleted_at && !local.deleted && areSharedValuesEqual(local.data, remote.record_data))
           ) {
             await updateLocalRemoteVersion(remote.record_key, remote.version);
           } else {
