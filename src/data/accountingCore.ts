@@ -96,8 +96,8 @@ export function applyInvoiceInventoryAndFifo(params: {
       entry.invoiceType === 'sale_return' && entry.sourceInvoiceId === sourceInvoice.id && entry.stockPosted);
     for (const line of invoice.items) {
       const sourceLine = sourceInvoice.items.find((candidate) => candidate.id === line.sourceLineId);
-      if (!sourceLine || sourceLine.sku !== line.sku || sourceLine.sku !== line.sku ||
-          !Number.isSafeInteger(line.quantity) || line.quantity <= 0) {
+      if (!sourceLine || sourceLine.sku !== line.sku ||
+          !Number.isFinite(line.quantity) || line.quantity <= 0) {
         return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
           error: 'هر ردیف مرجوعی باید به ردیف کالای مشخصی از فاکتور فروش مبدأ متصل باشد.' };
       }
