@@ -367,7 +367,6 @@ test('PO-linked supplier invoice posts one payable and ledger entry without rece
   const receivedLayer = afterReceipt.fifoLayers.find((layer: { id: string }) => layer.id === receiptLayerId);
   expect(receivedLayer).toBeTruthy();
   const inventoryAfterReceipt = afterReceipt.inventory.find((item: { id: string }) => item.id === targetItem.id);
-  const journalsBeforeInvoice = afterReceipt.journals.length;
   const invoicesBefore = afterReceipt.invoices.length;
 
   await page.getByRole('button', { name: 'فاکتورها و فروش', exact: true }).click();
@@ -424,7 +423,7 @@ test('PO-linked supplier invoice posts one payable and ledger entry without rece
   expect(posted.fifoLayers).toEqual(afterReceipt.fifoLayers);
   expect(posted.movements).toEqual(afterReceipt.movements);
 
-  const newInvoiceJournals = posted.journals.slice(journalsBeforeInvoice).filter(
+  const newInvoiceJournals = posted.journals.filter(
     (journal: { reference?: string }) => journal.reference === invoice.invoiceNumber,
   );
   expect(newInvoiceJournals).toHaveLength(1);
