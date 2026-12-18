@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { formatMoney, matchesSearchQuery, toPersianDigits } from '../data/accountingData';
+import { formatMoney, getTodayShamsi, matchesSearchQuery, toPersianDigits } from '../data/accountingData';
 import { calculateIranPayrollItem, runEnterpriseAuditChecks } from '../data/enterpriseEngines';
 import {
   AccountNode,
@@ -21,6 +21,7 @@ interface ExtraModulesWorkspaceProps {
   mode: 'accounts' | 'audit' | 'commercial' | 'corporate';
   accounts: AccountNode[];
   onAddAccount: (node: AccountNode) => void;
+  onImportJournals: (entries: JournalEntry[]) => void;
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
   inventory: InventoryItem[];
@@ -42,6 +43,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   mode,
   accounts,
   onAddAccount,
+  onImportJournals,
   journals,
   invoices,
   inventory,
@@ -70,6 +72,13 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   const [accountImportMap, setAccountImportMap] = useState<Record<string, string>>({});
   const [accountImportError, setAccountImportError] = useState('');
   const [accountImportFile, setAccountImportFile] = useState('');
+  const [voucherImportOpen, setVoucherImportOpen] = useState(false);
+  const [voucherImportRows, setVoucherImportRows] = useState<Record<string, unknown>[]>([]);
+  const [voucherImportHeaders, setVoucherImportHeaders] = useState<string[]>([]);
+  const [voucherImportMap, setVoucherImportMap] = useState<Record<string, string>>({});
+  const [voucherImportFile, setVoucherImportFile] = useState('');
+  const [voucherImportError, setVoucherImportError] = useState('');
+
 
 
   // Commercial modal/form state
@@ -147,6 +156,65 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
     setAccountImportOpen(false); setAccountImportRows([]); setAccountImportHeaders([]); setAccountImportMap({}); setAccountImportFile('');
   };
 
+
+  const voucherImportFields = [
+    {key:'groupKey',label:'شماره سند',aliases:['شماره سند','گروه سند','سند','voucher','voucher number','doc']},
+    {key:'date',label:'تاریخ سند',aliases:['تاریخ','تاریخ سند','date']},
+    {key:'accountCode',label:'کد حساب',aliases:['کد حساب','کد معین','حساب','account code','account']},
+    {key:'description',label:'شرح آرتیکل',aliases:['شرح','شرح آرتیکل','شرح سند','description','memo']},
+    {key:'debit',label:'بدهکار',aliases:['بدهکار','مبلغ بدهکار','debit','dr']},
+    {key:'credit',label:'بستانکار',aliases:['بستانکار','مبلغ بستانکار','credit','cr']},
+    {key:'partyName',label:'طرف‌حساب',aliases:['طرف حساب','طرف‌حساب','تفصیلی','شخص','party','customer']},
+  ];
+  const normalizeVoucherHeader = (v:string) => v.toLowerCase().replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').replace(/[\u200c\s_\-]/g,'').trim();
+  const voucherImportGroups = useMemo(() => {
+    const groups = new Map<string,{docNumber:string;date:string;description:string;lines:{accountCode:string;accountName:string;description:string;partyName?:string;debit:number;credit:number}[];invalid:boolean}>();
+    voucherImportRows.forEach(row => {
+      const cell=(key:string)=>String(row[voucherImportMap[key]??'']??'').trim();
+      const digits=(v:string)=>v.replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632));
+      const docNumber=cell('groupKey'), accountCode=digits(cell('accountCode')).replace(/\s/g,'');
+      const debitRaw=digits(cell('debit')).replace(/,/g,''), creditRaw=digits(cell('credit')).replace(/,/g,'');
+      const debit=Math.round(Number(debitRaw)||0), credit=Math.round(Number(creditRaw)||0);
+      const account=accounts.find(a=>a.code===accountCode);
+      const key=docNumber || `__invalid-${groups.size}`;
+      const valid=!!docNumber && !!cell('date') && !!account && debit>=0 && credit>=0 && (debit>0 || credit>0) && !(debit>0 && credit>0);
+      const line={accountCode,accountName:account?.title??'',description:cell('description')||docNumber,partyName:cell('partyName')||undefined,debit,credit};
+      const current=groups.get(key);
+      if(current){current.lines.push(line);current.invalid ||= !valid;}
+      else groups.set(key,{docNumber,date:cell('date'),description:cell('description')||`سند وارداتی ${docNumber}`,lines:[line],invalid:!valid});
+    });
+    const output:JournalEntry[]=[];
+    let invalidCount=0,duplicateCount=0;
+    groups.forEach(group=>{
+      const debit=group.lines.reduce((s,l)=>s+l.debit,0), credit=group.lines.reduce((s,l)=>s+l.credit,0);
+      const invalid=group.invalid || group.lines.length<2 || Math.abs(debit-credit)>1 || journals.some(j=>j.docNumber===group.docNumber);
+      if(invalid){invalidCount++;if(journals.some(j=>j.docNumber===group.docNumber))duplicateCount++;return;}
+      const first=group.lines[0];
+      output.push({id:`imp-voucher-${group.docNumber}`,docNumber:group.docNumber,date:group.date,description:group.description,accountCode:first.accountCode,accountName:first.accountName,partyName:first.partyName,debit,credit,status:'پیش‌نویس',lineItems:group.lines});
+    });
+    return {entries:output,invalidCount,duplicateCount,total:groups.size};
+  },[voucherImportRows,voucherImportMap,accounts,journals]);
+  const readVoucherImportFile=async(file?:File)=>{
+    if(!file)return;
+    try{
+      setVoucherImportError('');
+      const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});
+      const sheet=wb.Sheets[wb.SheetNames[0]];
+      if(!sheet)throw new Error('برگه‌ای در فایل وجود ندارد.');
+      const rows=XLSX.utils.sheet_to_json<Record<string,unknown>>(sheet,{defval:''});
+      if(!rows.length)throw new Error('فایل ردیف داده ندارد.');
+      const headers=Object.keys(rows[0]),map:Record<string,string>={};
+      voucherImportFields.forEach(field=>{const match=headers.find(h=>field.aliases.some(a=>normalizeVoucherHeader(a)===normalizeVoucherHeader(h)));if(match)map[field.key]=match;});
+      if(!map.groupKey||!map.date||!map.accountCode||!map.debit||!map.credit)throw new Error('ستون‌های شماره سند، تاریخ، کد حساب، بدهکار و بستانکار الزامی‌اند.');
+      setVoucherImportRows(rows);setVoucherImportHeaders(headers);setVoucherImportMap(map);setVoucherImportFile(file.name);
+    }catch(error){setVoucherImportError(error instanceof Error?error.message:'خواندن فایل ناموفق بود.');setVoucherImportRows([]);setVoucherImportHeaders([]);setVoucherImportFile('');}
+  };
+  const commitVoucherImport=()=>{
+    if(!voucherImportGroups.entries.length)return;
+    onImportJournals(voucherImportGroups.entries);
+    setVoucherImportOpen(false);setVoucherImportRows([]);setVoucherImportHeaders([]);setVoucherImportMap({});setVoucherImportFile('');
+  };
+
   const auditChecks = useMemo(
     () => runEnterpriseAuditChecks({ journals, invoices, inventory, cheques, parties }),
     [journals, invoices, inventory, cheques, parties]
@@ -176,6 +244,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
+              <button type="button" onClick={()=>setVoucherImportOpen(true)} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer">ورود گروهی اسناد</button>
               <button type="button" onClick={() => setAccountImportOpen(true)} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer">ورود گروهی از Excel</button>
               {(['all', 'group', 'kol', 'moein'] as const).map((lv) => (
                 <button
@@ -245,6 +314,21 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
           </div>
         </article>
 
+        {voucherImportOpen && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={()=>setVoucherImportOpen(false)}>
+            <div onClick={e=>e.stopPropagation()} className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+              <h2 className="font-title text-[15px] font-bold">ورود گروهی اسناد حسابداری</h2>
+              <p className="text-light-on-surface-variant">ردیف‌های هم‌شماره یک سند می‌سازند. کد حساب باید در کدینگ موجود باشد و جمع بدهکار و بستانکار هر سند برابر باشد. اسناد واردشده به‌صورت پیش‌نویس ذخیره می‌شوند.</p>
+              <label className="rounded-xl border border-dashed border-light-outline-variant p-3 flex flex-col gap-1"><span>انتخاب فایل Excel / CSV</span><input type="file" accept=".xlsx,.xls,.csv" onChange={e=>readVoucherImportFile(e.target.files?.[0])}/>{voucherImportFile&&<span>{voucherImportFile} · {toPersianDigits(voucherImportRows.length)} ردیف</span>}{voucherImportError&&<span className="text-rose-600">{voucherImportError}</span>}</label>
+              {voucherImportHeaders.length>0&&<>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-3">{voucherImportFields.map(field=><label key={field.key} className="flex flex-col gap-1 text-[10px]"><span>{field.label}</span><select value={voucherImportMap[field.key]??''} onChange={e=>setVoucherImportMap(prev=>({...prev,[field.key]:e.target.value}))} className="min-w-0 px-2 py-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low"><option value="">— انتخاب نشده —</option>{voucherImportHeaders.map(h=><option key={h} value={h}>{h}</option>)}</select></label>)}</div>
+                <div className="flex flex-wrap gap-4"><span className="text-emerald-700">اسناد تراز و قابل ثبت: {toPersianDigits(voucherImportGroups.entries.length)}</span><span className="text-rose-700">نامعتبر / نامتوازن: {toPersianDigits(voucherImportGroups.invalidCount)}</span><span className="text-amber-700">شماره تکراری: {toPersianDigits(voucherImportGroups.duplicateCount)}</span></div>
+                <div className="max-h-32 overflow-auto border border-light-outline-variant rounded-lg">{voucherImportGroups.entries.slice(0,6).map(entry=><div key={entry.id} className="px-2.5 py-1.5 border-b border-light-outline-variant">{entry.docNumber} · {entry.description} · {toPersianDigits(entry.debit)} ریال</div>)}</div>
+              </>}
+              <div className="flex justify-end gap-2"><button type="button" onClick={()=>setVoucherImportOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container">انصراف</button><button type="button" disabled={!voucherImportGroups.entries.length} onClick={commitVoucherImport} className="px-4 py-1.5 rounded-lg bg-light-primary text-white disabled:opacity-40">ثبت {toPersianDigits(voucherImportGroups.entries.length)} سند پیش‌نویس</button></div>
+            </div>
+          </div>
+        )}
         {accountImportOpen && (
           <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setAccountImportOpen(false)}>
             <div onClick={e => e.stopPropagation()} className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
