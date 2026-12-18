@@ -573,45 +573,14 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               </div>
             </dl>
 
-            {/* 7-Day Interactive Liquidity Bars */}
-            <div className="border-t border-light-outline-variant dark:border-dark-outline-variant pt-2.5 flex flex-col gap-1.5">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-light-on-surface dark:text-dark-on-surface font-medium">
-                  نوسان نقدینگی ۷ روزه
-                </span>
-                <span className="font-bold text-on-success-container dark:text-emerald-300 tabular-nums sensitive-money">
-                  {activeLiquidityDay.day}: +{activeLiquidityDay.val}
-                </span>
-              </div>
-              <div className="grid grid-cols-7 gap-1 items-end h-9">
-                {LIQUIDITY_7DAYS.map((d, idx) => {
-                  const active = idx === selectedDayIdx;
-                  return (
-                    <button
-                      key={d.day}
-                      type="button"
-                      onClick={() => setSelectedDayIdx(idx)}
-                      onMouseEnter={() => setSelectedDayIdx(idx)}
-                      className="flex flex-col items-center justify-end h-full gap-0.5 cursor-pointer"
-                    >
-                      <span
-                        className={`w-full rounded-sm transition-colors ${d.h} ${
-                          active ? 'bg-light-primary dark:bg-dark-primary' : d.tone
-                        }`}
-                      />
-                      <span className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                        {d.short}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="border-t border-light-outline-variant dark:border-dark-outline-variant pt-2.5 text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              نقدینگی روزانه از گردش خزانه و بانک محاسبه می‌شود؛ داده گردش روزانه در این نمایه موجود نیست.
             </div>
 
             <div className="border-t border-light-outline-variant dark:border-dark-outline-variant pt-2 flex flex-col gap-1 text-[11px]">
               <div className="flex items-center justify-between">
                 <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">جمع بدهکار کل</span>
-                <span className="font-bold tabular-nums sensitive-money">{formatMoney(1_238_610_202, currencyUnit)}</span>
+                <span className="font-bold tabular-nums sensitive-money">{formatMoney(journalMetrics.debitTurnover, currencyUnit)}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">جمع بستانکار کل</span>
