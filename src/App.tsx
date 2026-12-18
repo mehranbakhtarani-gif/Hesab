@@ -30,6 +30,7 @@ import {
 } from './components/ParityOverlays';
 import { PartiesWorkspace } from './components/PartiesWorkspace';
 import { PrintPreviewModal } from './components/PrintPreviewModal';
+import { PurchaseOrdersWorkspace } from './components/PurchaseOrdersWorkspace';
 import { ReportsWorkspace } from './components/ReportsWorkspace';
 import { SendToCustomerModal } from './components/SendToCustomerModal';
 import { SettingsModal, SettingsTabKey } from './components/SettingsModal';
@@ -45,6 +46,8 @@ import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import { getSavedSharedDevice, getSavedSharedSession, isDeviceActivatedLocally } from './data/sharedSync';
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
+import { approvePurchaseOrder, buildPurchaseOrder, cancelPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './data/purchaseOrders';
+import { buildPurchaseOrderFifoReceiptPlan } from './data/purchaseOrderReceiving';
 import {
   applyInvoiceInventoryAndFifo,
   applyManualInventoryMovementAndFifo,
@@ -140,6 +143,7 @@ import {
   loadStored,
   resetAllDemoData,
   saveStored,
+  saveStoredBatch,
   STORAGE_KEYS,
 } from './data/storage';
 import {
@@ -265,6 +269,9 @@ function HesabApp() {
   );
   const [inventory, setInventory] = useState<InventoryItem[]>(() =>
     loadStored(STORAGE_KEYS.inventory, INITIAL_INVENTORY)
+  );
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderRecord[]>(() =>
+    loadStored(STORAGE_KEYS.purchaseOrders, [])
   );
   const [movements, setMovements] = useState<WarehouseMovement[]>(() =>
     loadStored(STORAGE_KEYS.movements, INITIAL_MOVEMENTS)
@@ -616,6 +623,7 @@ function HesabApp() {
           if (recoveredValues[STORAGE_KEYS.cheques]) setCheques(recoveredValues[STORAGE_KEYS.cheques] as ChequeItem[]);
           if (recoveredValues[STORAGE_KEYS.assets]) setAssets(recoveredValues[STORAGE_KEYS.assets] as FixedAsset[]);
           if (recoveredValues[STORAGE_KEYS.inventory]) setInventory(recoveredValues[STORAGE_KEYS.inventory] as InventoryItem[]);
+          if (recoveredValues[STORAGE_KEYS.purchaseOrders]) setPurchaseOrders(recoveredValues[STORAGE_KEYS.purchaseOrders] as PurchaseOrderRecord[]);
           if (recoveredValues[STORAGE_KEYS.movements]) setMovements(recoveredValues[STORAGE_KEYS.movements] as WarehouseMovement[]);
           if (recoveredValues[STORAGE_KEYS.fifoLayers]) setFifoLayers(recoveredValues[STORAGE_KEYS.fifoLayers] as FifoCostLayer[]);
           if (recoveredValues[STORAGE_KEYS.bankTxs]) setBankTxs(recoveredValues[STORAGE_KEYS.bankTxs] as BankTransaction[]);
@@ -699,6 +707,7 @@ function HesabApp() {
   useEffect(() => persistDomainKey(STORAGE_KEYS.cheques, cheques), [cheques, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.assets, assets), [assets, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.inventory, inventory), [inventory, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.purchaseOrders, purchaseOrders), [purchaseOrders, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.movements, movements), [movements, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.fifoLayers, fifoLayers), [fifoLayers, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.bankTxs, bankTxs), [bankTxs, persistDomainKey]);
@@ -1504,6 +1513,7 @@ function HesabApp() {
       if (snap.cheques) setCheques(snap.cheques);
       if (snap.assets) setAssets(snap.assets);
       if (snap.inventory) setInventory(snap.inventory);
+      if (snap.purchaseOrders) setPurchaseOrders(snap.purchaseOrders);
       if (snap.movements) setMovements(snap.movements);
       if (snap.fifoLayers) setFifoLayers(snap.fifoLayers);
       if (snap.bankTxs) setBankTxs(snap.bankTxs);
@@ -1591,6 +1601,7 @@ function HesabApp() {
     setCheques(INITIAL_CHEQUES);
     setAssets(INITIAL_ASSETS);
     setInventory(INITIAL_INVENTORY);
+    setPurchaseOrders([]);
     setFifoLayers(seedInitialFifoLayers(INITIAL_INVENTORY));
     setMovements(INITIAL_MOVEMENTS);
     setBankTxs(INITIAL_BANK_TXS);
@@ -1664,6 +1675,123 @@ function HesabApp() {
     appendAudit('مرتب‌سازی و شماره‌گذاری اسناد', 'حسابرسی و کنترل', 'عطف اسناد بر اساس تاریخ مجدداً شماره‌گذاری شد.');
     playAudioCue('success', audioEnabled);
     showToast('تمام اسناد حسابداری به ترتیب تاریخ مرتب و شماره‌گذاری شد.');
+  };
+
+  const handleCreatePurchaseOrder = (input: {
+    orderNumber: string;
+    supplierPartyId: string;
+    lines: Array<{ inventoryItemId: string; quantity: number; estimatedUnitCost: number }>;
+    notes: string;
+  }) => {
+    if (!userPrefs.permissions.canEditInventory) {
+      showToast('شما مجوز ایجاد سفارش خرید را ندارید.');
+      return;
+    }
+    const supplier = parties.find((party) => party.id === input.supplierPartyId);
+    if (!supplier) {
+      showToast('تأمین‌کننده انتخاب‌شده پیدا نشد.');
+      return;
+    }
+    try {
+      const order = buildPurchaseOrder(inventory, input.lines, {
+        id: `po-${crypto.randomUUID()}`,
+        orderNumber: input.orderNumber,
+        supplierName: supplier.name,
+        supplierPartyId: supplier.id,
+        createdAt: new Date().toISOString(),
+        notes: input.notes,
+      });
+      setPurchaseOrders((prev) => [order, ...prev]);
+      appendAudit('ایجاد سفارش خرید', 'تدارکات', `${order.orderNumber} · ${supplier.name} · ${toPersianDigits(order.lines.length)} قلم`);
+      showToast(`سفارش خرید ${order.orderNumber} به‌صورت پیش‌نویس ثبت شد؛ هنوز موجودی یا بدهی ایجاد نشده است.`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'ایجاد سفارش خرید ناموفق بود.');
+    }
+  };
+
+  const handleApprovePurchaseOrder = (orderId: string) => {
+    if (!userPrefs.permissions.canEditInventory) {
+      showToast('شما مجوز تأیید سفارش خرید را ندارید.');
+      return;
+    }
+    try {
+      setPurchaseOrders((prev) => prev.map((order) => order.id === orderId
+        ? approvePurchaseOrder(order, new Date().toISOString()) : order));
+      appendAudit('تأیید سفارش خرید', 'تدارکات', orderId);
+      showToast('سفارش خرید تأیید شد؛ هنوز بدهی حسابداری ایجاد نشده است.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'تأیید سفارش ناموفق بود.');
+    }
+  };
+
+  const handleOrderPurchaseOrder = (orderId: string, expectedDate: string) => {
+    if (!userPrefs.permissions.canEditInventory) {
+      showToast('شما مجوز سفارش‌گذاری را ندارید.');
+      return;
+    }
+    try {
+      setPurchaseOrders((prev) => prev.map((order) => order.id === orderId
+        ? markPurchaseOrderOrdered(order, new Date().toISOString(), expectedDate || undefined) : order));
+      appendAudit('ارسال سفارش خرید به تأمین‌کننده', 'تدارکات', orderId);
+      showToast('وضعیت سفارش به سفارش‌گذاری‌شده تغییر کرد.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'سفارش‌گذاری ناموفق بود.');
+    }
+  };
+
+  const handleCancelPurchaseOrder = (orderId: string) => {
+    if (!userPrefs.permissions.canEditInventory) {
+      showToast('شما مجوز لغو سفارش خرید را ندارید.');
+      return;
+    }
+    try {
+      setPurchaseOrders((prev) => prev.map((order) => order.id === orderId
+        ? cancelPurchaseOrder(order) : order));
+      appendAudit('لغو سفارش خرید', 'تدارکات', orderId);
+      showToast('سفارش خرید لغو شد؛ رسیدهای ثبت‌شده قابل لغو خودکار نیستند.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'لغو سفارش ناموفق بود.');
+    }
+  };
+
+  const handleReceivePurchaseOrder = async (input: {
+    orderId: string;
+    inventoryItemId: string;
+    quantity: number;
+    unitCost: number;
+    receivedDate: string;
+    referenceDoc: string;
+  }) => {
+    if (!userPrefs.permissions.canEditInventory) throw new Error('شما مجوز دریافت کالا را ندارید.');
+    const order = purchaseOrders.find((candidate) => candidate.id === input.orderId);
+    if (!order) throw new Error('سفارش خرید پیدا نشد.');
+    const plan = buildPurchaseOrderFifoReceiptPlan({
+      order,
+      inventory,
+      fifoLayers,
+      receiptId: `rcpt-${crypto.randomUUID()}`,
+      inventoryItemId: input.inventoryItemId,
+      quantity: input.quantity,
+      unitCost: input.unitCost,
+      receivedDate: input.receivedDate,
+      referenceDoc: input.referenceDoc,
+    });
+    if (!plan.ok) throw new Error(plan.message);
+    const nextOrders = purchaseOrders.map((candidate) => candidate.id === order.id ? plan.order : candidate);
+    const nextMovements = [plan.movement, ...movements];
+    // Commit order, stock, central FIFO layers and warehouse movement together.
+    await saveStoredBatch({
+      [STORAGE_KEYS.purchaseOrders]: nextOrders,
+      [STORAGE_KEYS.inventory]: plan.inventory,
+      [STORAGE_KEYS.fifoLayers]: plan.fifoLayers,
+      [STORAGE_KEYS.movements]: nextMovements,
+    });
+    setPurchaseOrders(nextOrders);
+    setInventory(plan.inventory);
+    setFifoLayers(plan.fifoLayers);
+    setMovements(nextMovements);
+    appendAudit('دریافت مرحله‌ای سفارش خرید و ثبت FIFO', 'تدارکات و انبار', `${order.orderNumber} · ${input.referenceDoc} · ${toPersianDigits(input.quantity)} واحد`);
+    showToast(`رسید ${input.referenceDoc} ثبت شد؛ موجودی و FIFO به‌روزرسانی شدند. بدهی فقط با فاکتور خرید تأییدشده ایجاد می‌شود.`);
   };
 
   const selectedModelId = userPrefs.selectedLocalModelId ?? aiModels[0]?.id ?? 'qwen-2.5-7b-fin';
@@ -2180,6 +2308,20 @@ function HesabApp() {
               setSettingsInitialTab('invoice');
               setSettingsModalOpen(true);
             }}
+          />
+        )}
+
+        {activeTab === 'inventory' && (
+          <PurchaseOrdersWorkspace
+            orders={purchaseOrders}
+            inventory={inventory}
+            parties={parties}
+            permissions={userPrefs.permissions}
+            onCreate={handleCreatePurchaseOrder}
+            onApprove={handleApprovePurchaseOrder}
+            onOrder={handleOrderPurchaseOrder}
+            onCancel={handleCancelPurchaseOrder}
+            onReceive={handleReceivePurchaseOrder}
           />
         )}
 
