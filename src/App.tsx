@@ -1240,49 +1240,67 @@ export default function App() {
               const targetInvoice = invoices.find((inv) => inv.id === id);
               const totalPaidNow = cashIrr + bankIrr + chequeIrr;
               const normalizedChequeDate = (chequeDetails?.dueDate ?? '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
-              const chequeDetailsValid = chequeIrr === 0 || (!!chequeDetails?.chequeNumber.trim() && !!chequeDetails?.bank.trim() && /^\d{4}\/\d{2}\/\d{2}$/.test(normalizedChequeDate));
-              const normalizedChequeNumber = (chequeDetails?.chequeNumber ?? '').replace(/\s/g, '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
-              const duplicateChequeNumber = chequeIrr > 0 && cheques.some((item) => item.chequeNumber.replace(/\s/g, '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632)) === normalizedChequeNumber);
-              if (!targetInvoice || ![cashIrr, bankIrr, chequeIrr, totalPaidNow].every(Number.isFinite) || cashIrr < 0 || bankIrr < 0 || chequeIrr < 0 || totalPaidNow <= 0 || totalPaidNow > targetInvoice.creditAmount || !chequeDetailsValid || duplicateChequeNumber) {
-                showToast(duplicateChequeNumber ? 'شماره چک قبلاً در خزانه ثبت شده است.' : 'مبلغ تسویه یا مشخصات چک معتبر نیست؛ مبلغ باید بیشتر از صفر و حداکثر برابر مانده فاکتور باشد.');
+              const chequeDetailsValid = chequeIrr === 0 || (!!chequeDetails?.chequeNumber.trim() && !!chequeDetails?.bank.trim() && /^\\d{4}\\/\\d{2}\\/\\d{2}$/.test(normalizedChequeDate));
+              const normalizedChequeNumber = (chequeDetails?.chequeNumber ?? '').replace(/\\s/g, '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
+              const duplicateChequeNumber = chequeIrr > 0 && cheques.some((item) => item.chequeNumber.replace(/\\s/g, '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632)) === normalizedChequeNumber);
+              if (!targetInvoice || targetInvoice.invoiceType !== 'sale' || ['پیش‌نویس', 'ابطال‌شده'].includes(targetInvoice.status) || ![cashIrr, bankIrr, chequeIrr, totalPaidNow].every(Number.isFinite) || cashIrr < 0 || bankIrr < 0 || chequeIrr < 0 || totalPaidNow <= 0 || totalPaidNow > targetInvoice.creditAmount || !chequeDetailsValid || duplicateChequeNumber) {
+                showToast(duplicateChequeNumber ? 'شماره چک قبلاً در خزانه ثبت شده است.' : 'فاکتور فروش تاییدشده و مبلغ تسویه یا مشخصات چک معتبر نیست.');
                 return;
               }
+              const paymentId = Date.now();
               const undoSnap: UndoPayload = { label: 'تسویه ترکیبی فاکتور', journals, invoices, cheques };
-              let settledNum = '';
-              let settledParty = '';
-              setInvoices((prev) =>
-                prev.map((inv) => {
-                  if (inv.id !== id) return inv;
-                  settledNum = inv.invoiceNumber;
-                  settledParty = inv.partyName;
-                  const newPaid = Math.min(inv.amount, inv.paidAmount + totalPaidNow);
-                  const newCredit = Math.max(0, inv.amount - newPaid);
-                  return {
-                    ...inv,
-                    paidAmount: newPaid,
-                    creditAmount: newCredit,
-                    status: newCredit === 0 ? 'تسویه شده' : 'تایید شده',
-                  };
-                })
-              );
-              if (chequeIrr > 0) {
-                setCheques((prev) => [
-                  {
-                    id: `chk-mix-${Date.now()}`,
-                    chequeNumber: chequeDetails!.chequeNumber.trim(),
-                    party: settledParty || 'مشتری',
-                    bank: chequeDetails!.bank.trim(),
-                    dueDate: toPersianDigits(normalizedChequeDate),
-                    amount: chequeIrr,
-                    type: 'دریافتنی',
-                    status: 'در جریان',
-                  },
-                  ...prev,
-                ]);
+              const partyName = targetInvoice.partyName;
+              const lines: NonNullable<JournalEntry['lineItems']> = [];
+              const addPaymentLine = (accountCode: string, accountName: string, description: string, debit: number, credit: number) => {
+                lines.push({ accountCode, accountName, description, partyName, debit, credit });
+              };
+              if (cashIrr > 0) addPaymentLine('10101', 'صندوق مرکزی', `دریافت نقدی فاکتور ${targetInvoice.invoiceNumber}`, cashIrr, 0);
+              if (bankIrr > 0) addPaymentLine('10201', 'بانک ملت — جاری ۲۴۸۹', `واریز بانک/POS فاکتور ${targetInvoice.invoiceNumber}`, bankIrr, 0);
+              if (chequeIrr > 0) addPaymentLine('10301', 'چک‌های دریافتنی', `دریافت چک ${chequeDetails!.chequeNumber.trim()} بابت فاکتور ${targetInvoice.invoiceNumber}`, chequeIrr, 0);
+              addPaymentLine('10401', 'حساب‌های دریافتنی تجاری', `تسویه مطالبات فاکتور ${targetInvoice.invoiceNumber}`, 0, totalPaidNow);
+              const debit = lines.reduce((sum, line) => sum + line.debit, 0);
+              const credit = lines.reduce((sum, line) => sum + line.credit, 0);
+              if (Math.abs(debit - credit) > 1) {
+                showToast('سند تسویه تراز نیست؛ هیچ تغییری ثبت نشد.');
+                return;
               }
-              appendAudit('تسویه ترکیبی (F9)', 'فاکتورها', `${settledNum} | نقد: ${cashIrr} | بانک/POS: ${bankIrr} | چک: ${chequeIrr}${chequeIrr > 0 ? ` (${chequeDetails!.chequeNumber}، ${chequeDetails!.bank}، سررسید ${toPersianDigits(normalizedChequeDate)})` : ''} | جمع: ${totalPaidNow} ریال`);
+              const paymentJournal: JournalEntry = {
+                id: `j-settle-${id}-${paymentId}`,
+                docNumber: `DOC-PAY-${targetInvoice.invoiceNumber}-${paymentId}`,
+                date: getTodayShamsi(),
+                description: `سند دریافت وجه فاکتور ${targetInvoice.invoiceNumber} | نقد ${cashIrr} | بانک/POS ${bankIrr} | چک ${chequeIrr}`,
+                accountCode: lines[0].accountCode,
+                accountName: lines[0].accountName,
+                partyName,
+                voucherType: 'خزانه‌داری',
+                debit,
+                credit,
+                status: 'قطعی',
+                reference: targetInvoice.invoiceNumber,
+                lineItems: lines,
+              };
+              setJournals((prev) => [paymentJournal, ...prev]);
+              setInvoices((prev) => prev.map((inv) => {
+                if (inv.id !== id) return inv;
+                const newPaid = Math.min(inv.amount, inv.paidAmount + totalPaidNow);
+                const newCredit = Math.max(0, inv.amount - newPaid);
+                return { ...inv, paidAmount: newPaid, creditAmount: newCredit, status: newCredit === 0 ? 'تسویه شده' : 'تایید شده' };
+              }));
+              if (chequeIrr > 0) {
+                setCheques((prev) => [{
+                  id: `chk-mix-${paymentId}`,
+                  chequeNumber: chequeDetails!.chequeNumber.trim(),
+                  party: partyName,
+                  bank: chequeDetails!.bank.trim(),
+                  dueDate: toPersianDigits(normalizedChequeDate),
+                  amount: chequeIrr,
+                  type: 'دریافتنی',
+                  status: 'در جریان',
+                }, ...prev]);
+              }
+              appendAudit('تسویه ترکیبی (F9)', 'فاکتورها و خزانه', `${targetInvoice.invoiceNumber} | نقد: ${cashIrr} | بانک/POS: ${bankIrr} | چک: ${chequeIrr}${chequeIrr > 0 ? ` (${chequeDetails!.chequeNumber}، ${chequeDetails!.bank}، سررسید ${toPersianDigits(normalizedChequeDate)})` : ''} | سند ${paymentJournal.docNumber} | جمع: ${totalPaidNow} ریال`);
               playAudioCue('success', audioEnabled);
-              showToast(`تسویه ترکیبی برای ${settledNum || 'فاکتور'} ثبت شد.`, undoSnap);
+              showToast(`تسویه ترکیبی برای ${targetInvoice.invoiceNumber} ثبت شد؛ سند دریافت وجه نیز صادر شد.`, undoSnap);
             }}
             onConvertProformaToSale={(inv) => {
               const nextNum = generateNextInvoiceNumber(
