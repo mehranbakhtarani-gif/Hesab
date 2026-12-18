@@ -244,9 +244,5 @@ export async function resolveSharedSyncConflict(
     );
   }
   const resolved: LocalSyncConflict = { ...conflict, status: 'resolved' };
-  const existing = await listLocalSyncConflicts();
-  if (existing.some((item) => item.id === conflictId)) {
-    const { saveLocalSyncConflict } = await import('./localDatabase');
-    await saveLocalSyncConflict(resolved);
-  }
+  await saveLocalSyncConflict(resolved);
 }
