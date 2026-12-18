@@ -134,6 +134,8 @@ interface UndoPayload {
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
   cheques: ChequeItem[];
+  inventory?: InventoryItem[];
+  movements?: WarehouseMovement[];
 }
 
 export default function App() {
@@ -307,6 +309,8 @@ export default function App() {
     setJournals(lastUndo.journals);
     setInvoices(lastUndo.invoices);
     setCheques(lastUndo.cheques);
+    if (lastUndo.inventory) setInventory(lastUndo.inventory);
+    if (lastUndo.movements) setMovements(lastUndo.movements);
     const lbl = lastUndo.label;
     setLastUndo(null);
     playAudioCue('click', audioEnabled);
@@ -895,6 +899,53 @@ export default function App() {
     appendAudit('مرتب‌سازی و شماره‌گذاری اسناد', 'حسابرسی و کنترل', 'عطف اسناد بر اساس تاریخ مجدداً شماره‌گذاری شد.');
     playAudioCue('success', audioEnabled);
     showToast('تمام اسناد حسابداری به ترتیب تاریخ مرتب و شماره‌گذاری شد.');
+  };
+
+  const postInvoiceStock = (invoice: InvoiceRecord): { ok: boolean; message?: string } => {
+    if (invoice.stockPosted) return { ok: true };
+    const movementType = invoice.invoiceType === 'sale' || invoice.invoiceType === 'purchase_return' || invoice.invoiceType === 'waste'
+      ? 'خروج'
+      : invoice.invoiceType === 'purchase' || invoice.invoiceType === 'sale_return'
+      ? 'ورود'
+      : null;
+    if (!movementType) return { ok: true };
+    if (!invoice.items.length) return { ok: false, message: 'فاکتور فاقد ردیف کالاست و قابل ثبت در کاردکس نیست.' };
+    const resolved = invoice.items.map((line) => {
+      const item = inventory.find((entry) => entry.sku === line.sku && entry.warehouse === invoice.warehouse);
+      return { line, item };
+    });
+    if (resolved.some((entry) => !entry.item || !Number.isFinite(entry.line.quantity) || entry.line.quantity <= 0)) {
+      return { ok: false, message: 'کد کالا یا انبار یکی از ردیف‌های فاکتور معتبر نیست.' };
+    }
+    const outgoingBySku = new Map<string, number>();
+    if (movementType === 'خروج') {
+      for (const { line } of resolved) outgoingBySku.set(line.sku, (outgoingBySku.get(line.sku) ?? 0) + line.quantity);
+      for (const [sku, qty] of outgoingBySku) {
+        const item = resolved.find((entry) => entry.line.sku === sku)?.item;
+        if (!item || item.qtyOnHand < qty) return { ok: false, message: `موجودی ${item?.name ?? sku} کافی نیست؛ موجودی قابل استفاده: ${item?.qtyOnHand ?? 0}.` };
+      }
+    }
+    const date = invoice.date || getTodayShamsi();
+    const nextInventory = inventory.map((item) => {
+      const delta = resolved.filter((entry) => entry.item?.id === item.id).reduce((sum, entry) => sum + (movementType === 'ورود' ? entry.line.quantity : -entry.line.quantity), 0);
+      if (!delta) return item;
+      const nextQty = item.qtyOnHand + delta;
+      return { ...item, qtyOnHand: nextQty, totalValue: nextQty * item.fifoUnitCost, lastBatchDate: movementType === 'ورود' ? date : item.lastBatchDate };
+    });
+    const newMovements: WarehouseMovement[] = resolved.map(({ line, item }) => ({
+      id: `m-inv-${invoice.id}-${line.id}`,
+      date,
+      type: movementType,
+      sku: line.sku,
+      itemName: item!.name,
+      qty: line.quantity,
+      unitCost: movementType === 'ورود' && invoice.invoiceType === 'purchase' ? line.unitPrice : item!.fifoUnitCost,
+      referenceDoc: invoice.invoiceNumber,
+      warehouse: invoice.warehouse,
+    }));
+    setInventory(nextInventory);
+    setMovements((prev) => [...newMovements, ...prev]);
+    return { ok: true };
   };
 
   const selectedModelId = userPrefs.selectedLocalModelId ?? aiModels[0]?.id ?? 'qwen-2.5-7b-fin';
