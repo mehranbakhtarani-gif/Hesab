@@ -53,7 +53,7 @@ export function reconcileFixedAssetDepreciation(
   for (const journal of journals) {
     if (journal.status !== 'قطعی') continue;
     const lines = journalLines(journal);
-    const isDepreciation = journal.voucherType === 'استهلاک' || journal.description.includes('استهلاک');
+    const isDepreciation = journal.voucherType === 'استهلاک';
     if (isDepreciation) {
       depreciationJournalCount += 1;
       const period = normalizedPeriod(journal.date);
