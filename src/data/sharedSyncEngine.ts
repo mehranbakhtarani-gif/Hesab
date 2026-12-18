@@ -157,7 +157,7 @@ export async function runSharedSyncCycle(): Promise<SharedSyncResult> {
         // server snapshot has been fully reconciled on this device.
         for (const row of localRows) {
           if (!remoteKeys.has(row.key) && !row.deleted) {
-            await persistLocalRecord(row.key, row.data, { enqueueForSync: true, expectedVersion: 0 });
+            await enqueueLocalRecordForSync(row.key, row.data, 0, false);
           }
         }
       } else {
