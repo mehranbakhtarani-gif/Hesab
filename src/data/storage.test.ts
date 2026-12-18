@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFullBackupSnapshot, STORAGE_KEYS } from './storage';
+import { createFullBackupSnapshot, SHARED_STORAGE_KEY_MAP, STORAGE_KEYS } from './storage';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
 
 test('version 4 backup includes enterprise collections and excludes device PIN credentials', () => {
@@ -60,4 +60,9 @@ test('first-run backup retains seeded accounts, employees, and import dossiers',
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
     else Reflect.deleteProperty(globalThis, 'window');
   }
+});
+
+test('purchase orders are stored under the local-first shared record allowlist', () => {
+  assert.equal(STORAGE_KEYS.purchaseOrders, 'billion_hesab_purchase_orders_v1');
+  assert.equal(SHARED_STORAGE_KEY_MAP[STORAGE_KEYS.purchaseOrders], 'purchaseOrders');
 });
