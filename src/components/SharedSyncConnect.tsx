@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { FormEvent } from 'react';
 import { Cloud, LockKeyhole, X } from 'lucide-react';
 import { loginSharedDevice, type SharedDeviceId } from '../data/sharedSync';
 
@@ -16,7 +17,7 @@ export function SharedSyncConnect({ deviceId, isOnline, onConnected }: SharedSyn
 
   if (!isOnline) return null;
 
-  const connect = async (event: React.FormEvent<HTMLFormElement>) => {
+  const connect = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy || password.length < 8) return;
     setBusy(true);
