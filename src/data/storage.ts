@@ -46,6 +46,7 @@ import {
   INITIAL_NOTIFICATIONS,
 } from './accountingData';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
+import { persistLocalRecord, seedLocalRecordIfMissing } from './localDatabase';
 
 export const STORAGE_KEYS = {
   journals: 'billion_hesab_journals_v2',
@@ -106,13 +107,81 @@ export function loadStored<T>(key: string, fallback: T): T {
   }
 }
 
+const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, import('./sharedSync').SharedRecordKey>> = {
+  [STORAGE_KEYS.journals]: 'journals',
+  [STORAGE_KEYS.invoices]: 'invoices',
+  [STORAGE_KEYS.cheques]: 'cheques',
+  [STORAGE_KEYS.assets]: 'assets',
+  [STORAGE_KEYS.inventory]: 'inventory',
+  [STORAGE_KEYS.movements]: 'movements',
+  [STORAGE_KEYS.bankTxs]: 'bankTxs',
+  [STORAGE_KEYS.auditLogs]: 'auditLogs',
+  [STORAGE_KEYS.notifications]: 'notifications',
+  [STORAGE_KEYS.company]: 'company',
+  [STORAGE_KEYS.invoiceSettings]: 'invoiceSettings',
+  [STORAGE_KEYS.currencies]: 'currencies',
+  [STORAGE_KEYS.filterPresets]: 'filterPresets',
+  [STORAGE_KEYS.parties]: 'parties',
+  [STORAGE_KEYS.costCenters]: 'costCenters',
+  [STORAGE_KEYS.accounts]: 'accounts',
+  [STORAGE_KEYS.employees]: 'employees',
+  [STORAGE_KEYS.importDossiers]: 'importDossiers',
+  [STORAGE_KEYS.voucherTemplates]: 'voucherTemplates',
+  [STORAGE_KEYS.pettyCash]: 'pettyCash',
+  [STORAGE_KEYS.recurringVouchers]: 'recurringVouchers',
+  [STORAGE_KEYS.bankLoans]: 'bankLoans',
+  [STORAGE_KEYS.dyeLots]: 'dyeLots',
+  [STORAGE_KEYS.warehouseSlips]: 'warehouseSlips',
+  [STORAGE_KEYS.bomFormulas]: 'bomFormulas',
+  [STORAGE_KEYS.installments]: 'installments',
+  [STORAGE_KEYS.pinnedInvoices]: 'pinnedInvoices',
+  'hesab_locked_fiscal_years': 'lockedFiscalYears',
+};
+
+export const MAX_BACKUP_SNAPSHOTS = 10;
+
 export function saveStored<T>(key: string, value: T): void {
   if (typeof window === 'undefined') return;
+  // Recovery snapshots are intentionally bounded to the ten newest entries.
+  const storedValue = key === STORAGE_KEYS.snapshots && Array.isArray(value)
+    ? value.slice(0, MAX_BACKUP_SNAPSHOTS)
+    : value;
   try {
-    window.localStorage.setItem(key, JSON.stringify(value));
+    window.localStorage.setItem(key, JSON.stringify(storedValue));
   } catch {
-    // ignore storage quota errors
+    // Keep the existing localStorage behavior; the durable mirror is best-effort.
   }
+
+  const sharedKey = SHARED_STORAGE_KEY_MAP[key];
+  if (sharedKey) {
+    // Mirror only; do not enqueue defaults or claim cross-device synchronization.
+    void persistLocalRecord(sharedKey, storedValue).catch(() => undefined);
+  }
+}
+
+/**
+ * One-time, non-destructive migration of existing localStorage records.
+ * Only keys already present are copied; missing keys/defaults are never seeded.
+ * Existing IndexedDB rows always win, so this cannot overwrite newer local data.
+ */
+export async function migrateLegacyStorageToIndexedDB(): Promise<{ copied: number; skipped: number }> {
+  if (typeof window === 'undefined') return { copied: 0, skipped: 0 };
+  let copied = 0;
+  let skipped = 0;
+  for (const [legacyKey, sharedKey] of Object.entries(SHARED_STORAGE_KEY_MAP)) {
+    const raw = window.localStorage.getItem(legacyKey);
+    if (raw === null) continue;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      const inserted = await seedLocalRecordIfMissing(sharedKey, parsed);
+      if (inserted) copied += 1;
+      else skipped += 1;
+    } catch {
+      // Preserve malformed legacy values untouched; report them as skipped.
+      skipped += 1;
+    }
+  }
+  return { copied, skipped };
 }
 
 export interface FullBackupSnapshot {

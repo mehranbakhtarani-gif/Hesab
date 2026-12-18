@@ -88,3 +88,10 @@ The application must remain usable without any external network. The browser/PWA
 - Local-only mode is not a replica of the shared workspace: each device sees its own previously stored data until sync is implemented and connectivity is available. Conflict resolution must preserve both versions and require an explicit choice; do not overwrite silently.
 - The three fixed device choices remain exactly `mehran_mobile`, `ehsan_mobile`, and `shop_laptop`; no fourth slot, invitations, or user creation flow is allowed.
 
+## Supabase history retention (2026-12-18)
+
+- Keep only the 10 most recent synchronized operations in `hesab_operation_receipts` and their corresponding `hesab_change_events`.
+- Keep only the 10 most recent diagnostic audit events in `hesab_audit_events`.
+- Never prune the current materialized business state in `hesab_records`.
+- When a device cursor is older than retained change history, the API responds with `reset_required: true` and a current snapshot. The client must apply that snapshot before advancing its cursor.
+- Cloud backup snapshots are not currently stored in Supabase; the current backup/export path remains local. If cloud backups are introduced, retain at most 10 snapshots separately.

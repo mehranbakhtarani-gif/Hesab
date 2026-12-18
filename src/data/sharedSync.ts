@@ -195,12 +195,24 @@ export async function pullSharedChanges(cursor: number, session = getSavedShared
   changes: Array<Record<string, unknown>>;
   cursor: number;
   hasMore: boolean;
+  resetRequired: boolean;
+  records: SharedRecord[];
 }> {
   if (!session) throw new Error('نشست مشترک معتبر نیست.');
-  const result = await sharedRequest<{ changes: Array<Record<string, unknown>>; cursor: number; has_more: boolean }>(
-    'pull', { cursor }, session.token,
-  );
-  return { changes: result.changes ?? [], cursor: Number(result.cursor ?? cursor), hasMore: Boolean(result.has_more) };
+  const result = await sharedRequest<{
+    changes: Array<Record<string, unknown>>;
+    cursor: number;
+    has_more: boolean;
+    reset_required?: boolean;
+    records?: SharedRecord[];
+  }>('pull', { cursor }, session.token);
+  return {
+    changes: result.changes ?? [],
+    cursor: Number(result.cursor ?? cursor),
+    hasMore: Boolean(result.has_more),
+    resetRequired: Boolean(result.reset_required),
+    records: result.records ?? [],
+  };
 }
 
 export async function applySharedChanges(
