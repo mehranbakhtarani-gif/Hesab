@@ -6,6 +6,7 @@ import {
   STATIC_ACTION_PALETTE_ENTRIES,
 } from '../data/parityEngines';
 import { CurrencyUnit, OfflineQueueItem } from '../types';
+import { ViewportPopover } from './ViewportPopover';
 
 /* ============================================================================
  * 1. ACCOUNTING ACTION PALETTE MODAL (Alt+P / Ctrl+Shift+K)
@@ -522,7 +523,12 @@ export const TableColumnCustomizer: React.FC<{
         <span>ستون‌ها</span>
       </button>
       {open && (
-        <div className="absolute end-0 mt-1.5 w-52 max-w-[calc(100vw-2rem)] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl p-2 z-50 text-[11.5px] space-y-1">
+        <ViewportPopover
+          preferredAlign="end"
+          onClose={() => setOpen(false)}
+          ariaLabel="شخصی‌سازی ستون‌ها"
+          className="top-full end-0 w-52 max-w-[calc(100vw-1.5rem)] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl p-2 z-50 text-[11.5px] space-y-1"
+        >
           <div className="flex items-center justify-between border-b border-light-outline-variant pb-1 mb-1">
             <span className="font-bold">شخصی‌سازی ستون‌ها</span>
             <button
@@ -546,7 +552,7 @@ export const TableColumnCustomizer: React.FC<{
               </label>
             );
           })}
-        </div>
+        </ViewportPopover>
       )}
     </div>
   );

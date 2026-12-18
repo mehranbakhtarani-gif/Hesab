@@ -347,7 +347,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                 </p>
               </div>
             </div>
-            <div className="text-left text-[11px] space-y-0.5">
+            <div className="text-end text-[11px] space-y-0.5">
               <div className="font-bold text-[13px]">
                 {invoice ? invoiceSettings.customTitle || INVOICE_TYPE_LABELS[invoice.invoiceType] : 'سند حسابداری روزنامه'}
               </div>

@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { ViewportPopover } from './ViewportPopover';
 import { formatMoney, getTodayShamsi, toPersianDigits } from '../data/accountingData';
 import type { PartySummary } from '../data/enterpriseEngines';
 import {
@@ -366,22 +367,30 @@ export const FinancialRatioBadge: React.FC<{
   formulaHint: string;
 }> = ({ label, valueText, formulaHint }) => {
   const [open, setOpen] = useState(false);
+  const badgeRef = useRef<HTMLDivElement>(null);
   return (
-    <div className="relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px]">
+    <div ref={badgeRef} className="relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px]">
       <span className="text-light-on-surface-variant">{label}:</span>
       <strong className="font-mono">{valueText}</strong>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label={`توضیح ${label}`}
+        aria-expanded={open}
         className="w-4 h-4 rounded-full bg-light-tertiary/15 text-light-tertiary dark:text-dark-tertiary font-bold text-[10px] flex items-center justify-center cursor-pointer"
       >
         ؟
       </button>
       {open && (
-        <div className="absolute top-full start-0 mt-1.5 w-60 max-w-[calc(100vw-2rem)] p-2.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl z-40 text-[11px] leading-5">
+        <ViewportPopover
+          preferredAlign="start"
+          closeOutsideRef={badgeRef}
+          onClose={() => setOpen(false)}
+          ariaLabel={`توضیح ${label}`}
+          className="top-full start-0 w-60 max-w-[calc(100vw-1.5rem)] p-2.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl z-50 text-[11px] leading-5"
+        >
           {formulaHint}
-        </div>
+        </ViewportPopover>
       )}
     </div>
   );

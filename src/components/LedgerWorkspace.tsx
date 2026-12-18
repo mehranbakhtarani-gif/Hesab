@@ -12,7 +12,9 @@ import { parseBatchJournalsRows } from '../data/enterpriseEngines';
 import { loadStored, saveStored, STORAGE_KEYS } from '../data/storage';
 import { isEditableTarget } from '../hooks/useAccountingShortcuts';
 import { ColumnPreferenceMap, CurrencyUnit, JournalEntry, RbacPermissions, VoucherTemplateRecord, VoucherType } from '../types';
+import { MobileTableStatusBar } from './MobileTableStatusBar';
 import { LiveTableTotalsBar, TableColumnCustomizer } from './ParityOverlays';
+import { QuickPeekCard } from './QuickPeekCard';
 
 interface LedgerWorkspaceProps {
   journals: JournalEntry[];
@@ -64,7 +66,10 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
   const [sortBy, setSortBy] = useState<'date' | 'docNumber' | 'amount'>('date');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [expandedId, setExpandedId] = useState<string | null>(journals[0]?.id ?? null);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [inspectedJournalId, setInspectedJournalId] = useState<string | null>(null);
+  const [focusedIdx, setFocusedIdx] = useState<number>(-1);
+  const [quickPeekJournal, setQuickPeekJournal] = useState<JournalEntry | null>(null);
   const [batchModalOpen, setBatchModalOpen] = useState(false);
   const [batchJournalText, setBatchJournalText] = useState(
     '1404/10/01,70401,هزینه اجاره و شارژ,اجاره انبار مرکزی دی‌ماه,45000000,10201,مالک انبار'
@@ -195,11 +200,36 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
         const curIdx = filtered.findIndex((j) => j.id === expandedId);
         const prevIdx = Math.max(0, curIdx <= 0 ? 0 : curIdx - 1);
         setExpandedId(filtered[prevIdx].id);
+      } else if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'j' && filtered.length > 0) {
+        e.preventDefault();
+        setFocusedIdx((prev) => {
+          const next = Math.min(filtered.length - 1, prev + 1);
+          document.querySelector(`[data-ledger-row="${next}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          return next;
+        });
+      } else if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'k' && filtered.length > 0) {
+        e.preventDefault();
+        setFocusedIdx((prev) => {
+          const next = prev <= 0 ? 0 : prev - 1;
+          document.querySelector(`[data-ledger-row="${next}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          return next;
+        });
+      } else if (e.key === 'Enter' && focusedIdx >= 0 && focusedIdx < filtered.length && !e.ctrlKey && !e.altKey) {
+        const tgt = e.target as HTMLElement | null;
+        if (tgt?.tagName === 'BUTTON' || tgt?.tagName === 'A') return;
+        e.preventDefault();
+        setInspectedJournalId(filtered[focusedIdx].id);
+      } else if (e.key === ' ' && focusedIdx >= 0 && focusedIdx < filtered.length && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        const tgt = e.target as HTMLElement | null;
+        if (tgt?.tagName === 'BUTTON' || tgt?.tagName === 'A') return;
+        e.preventDefault();
+        const item = filtered[focusedIdx];
+        setQuickPeekJournal((cur) => (cur?.id === item.id ? null : item));
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [filtered, expandedId, permissions.canCreateVoucher, onOpenNewJournal]);
+  }, [filtered, expandedId, focusedIdx, permissions.canCreateVoucher, onOpenNewJournal]);
 
   const handleExportCsv = () => {
     downloadCsvFile(
@@ -347,8 +377,48 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
           </button>
         </div>
 
+        {/* Mobile Sticky Search & Filter Bar */}
+        <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-low/92 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
+          <div className="relative flex-1 min-w-0">
+            <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" aria-hidden="true">
+              search
+            </span>
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="جستجوی سریع سند"
+              placeholder="جستجوی شماره سند یا شرح..."
+              className="w-full h-9 ps-8 pe-2.5 rounded-lg bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/70 dark:border-dark-outline-variant/70 text-[12px]"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen((v) => !v)}
+            aria-expanded={mobileFiltersOpen}
+            className={`inline-flex items-center gap-1 px-2.5 h-9 rounded-lg text-[11.5px] font-semibold border shrink-0 cursor-pointer ${
+              hasActiveFilters
+                ? 'bg-light-primary/10 border-light-primary/40 text-light-primary dark:text-dark-primary'
+                : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">tune</span>
+            <span>فیلتر</span>
+          </button>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetAllLedgerFilters}
+              aria-label="پاک‌سازی فیلترها"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-light-primary bg-light-primary/10 shrink-0 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+            </button>
+          )}
+        </div>
+
         {/* Complete Input Filters Bar */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <div className={`${mobileFiltersOpen ? 'grid' : 'hidden sm:grid'} grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant`}>
           <div className="sm:col-span-2 lg:col-span-4 relative">
             <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant absolute top-2.5 start-2.5" aria-hidden="true">
               search
@@ -566,11 +636,84 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
           </div>
         ) : (
           <>
-          <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-right border-collapse text-[12px]">
+          {/* Mobile Card View (<md) */}
+          <div className="md:hidden space-y-2.5">
+            {filtered.map((j) => {
+              const isExpanded = expandedId === j.id;
+              return (
+                <div key={j.id} className="bh-mobile-card">
+                  <div className="flex items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedId(isExpanded ? null : j.id)}
+                      className="text-right min-w-0 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-1.5 font-mono text-[12.5px] font-bold text-light-tertiary dark:text-dark-tertiary" dir="ltr">
+                        <span>{j.docNumber}</span>
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                          {isExpanded ? 'expand_less' : 'expand_more'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-light-on-surface-variant">
+                        {j.date} · {j.voucherType ?? 'عمومی'}{j.costCenter ? ` · ${j.costCenter}` : ''}
+                      </div>
+                    </button>
+                    <span
+                      className={`shrink-0 px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                        j.status === 'قطعی'
+                          ? 'bg-success-container text-on-success-container'
+                          : 'bg-warning-container text-on-warning-container'
+                      }`}
+                    >
+                      {j.status}
+                    </span>
+                  </div>
+                  <div className="text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface line-clamp-2">
+                    {j.description}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11.5px] bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 rounded-lg px-2.5 py-1.5 tabular-nums sensitive-money">
+                    <span>بدهکار: <strong>{j.debit > 0 ? formatMoney(j.debit, currencyUnit, false) : '—'}</strong></span>
+                    <span>بستانکار: <strong>{j.credit > 0 ? formatMoney(j.credit, currencyUnit, false) : '—'}</strong></span>
+                  </div>
+                  {isExpanded && j.lineItems && (
+                    <div className="animate-accordion space-y-1.5 pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                      {j.lineItems.map((line, idx) => (
+                        <div key={idx} className="text-[11px] flex items-center justify-between gap-2 px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container">
+                          <span className="truncate">{line.accountCode} · {line.accountName}</span>
+                          <span className="font-mono tabular-nums sensitive-money shrink-0">
+                            {line.debit > 0 ? `${formatMoney(line.debit, currencyUnit, false)} بد` : `${formatMoney(line.credit, currencyUnit, false)} بس`}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex items-center justify-end gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setInspectedJournalId(j.id)}
+                      className="px-3 h-9 rounded-lg bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11.5px] font-semibold cursor-pointer"
+                    >
+                      جزئیات
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onPrintJournal(j)}
+                      aria-label={`چاپ سند ${j.docNumber}`}
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">print</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto max-h-[68vh] bh-table-sticky-head">
+          <table className="w-full min-w-[680px] text-right border-collapse text-[12px]">
             <thead>
               <tr className="border-b border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                <th className="py-2 px-2">شماره سند</th>
+                <th className="py-2 px-2 bh-sticky-col-start">شماره سند</th>
                 {colPrefs.date !== false && <th className="py-2 px-2">تاریخ</th>}
                 {colPrefs.voucherType !== false && <th className="py-2 px-2">نوع / مرکز هزینه</th>}
                 {colPrefs.account !== false && <th className="py-2 px-2">حساب کل / معین</th>}
@@ -578,16 +721,24 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                 <th className="py-2 px-2 text-end">بدهکار</th>
                 <th className="py-2 px-2 text-end">بستانکار</th>
                 {colPrefs.status !== false && <th className="py-2 px-2 text-center">وضعیت</th>}
-                <th className="py-2 px-2 text-end">اقدامات</th>
+                <th className="py-2 px-2 text-end bh-sticky-col-end">اقدامات</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-              {filtered.map((j) => {
+              {filtered.map((j, idx) => {
                 const isExpanded = expandedId === j.id;
                 return (
                   <React.Fragment key={j.id}>
-                    <tr className="hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/50">
-                      <td className="py-2.5 px-2 font-mono font-semibold" dir="ltr">
+                    <tr
+                      data-ledger-row={idx}
+                      onClick={() => setFocusedIdx(idx)}
+                      className={`hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/50 transition-colors ${
+                        focusedIdx === idx
+                          ? 'ring-2 ring-inset ring-light-primary/55 bg-light-primary/[0.04] dark:bg-dark-primary-container/20'
+                          : ''
+                      }`}
+                    >
+                      <td className="py-2.5 px-2 font-mono font-semibold bh-sticky-col-start" dir="ltr">
                         <button
                           type="button"
                           onClick={() => setExpandedId(isExpanded ? null : j.id)}
@@ -651,7 +802,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                         </span>
                       </td>
                       )}
-                      <td className="py-2.5 px-2 text-end">
+                      <td className="py-2.5 px-2 text-end bh-sticky-col-end">
                         <div className="inline-flex items-center gap-1">
                           {j.status === 'پیش‌نویس' && permissions.canFinalizeVoucher && (
                             <button
@@ -1029,6 +1180,29 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
           </div>
         );
       })()}
+      <QuickPeekCard
+        open={Boolean(quickPeekJournal)}
+        title={quickPeekJournal ? `سند ${quickPeekJournal.docNumber}` : ''}
+        subtitle={quickPeekJournal?.description}
+        badge={quickPeekJournal?.status}
+        badgeTone={quickPeekJournal?.status === 'قطعی' ? 'success' : 'warning'}
+        fields={
+          quickPeekJournal
+            ? [
+                { label: 'تاریخ سند', value: toPersianDigits(quickPeekJournal.date), mono: true },
+                { label: 'نوع سند', value: quickPeekJournal.voucherType ?? 'عمومی' },
+                { label: 'کد حساب', value: toPersianDigits(quickPeekJournal.accountCode), mono: true },
+                { label: 'عنوان حساب', value: quickPeekJournal.accountName },
+                { label: 'بدهکار', value: formatMoney(quickPeekJournal.debit, currencyUnit), tone: quickPeekJournal.debit > 0 ? 'accent' : 'default' },
+                { label: 'بستانکار', value: formatMoney(quickPeekJournal.credit, currencyUnit), tone: quickPeekJournal.credit > 0 ? 'success' : 'default' },
+              ]
+            : []
+        }
+        onClose={() => setQuickPeekJournal(null)}
+        onOpenFull={quickPeekJournal ? () => setInspectedJournalId(quickPeekJournal.id) : undefined}
+        fullLabel="باز کردن پرونده سند"
+      />
+      <MobileTableStatusBar count={filtered.length} label="سند" />
     </div>
   );
 };

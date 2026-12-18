@@ -27,6 +27,32 @@ import {
 } from '../types';
 
 /* 1. Quick Search Modal (Ctrl/Cmd + K) */
+const QUICK_MODULE_SHORTCUTS: { tab: NavTab; label: string; keywords: string; icon: string }[] = [
+  { tab: 'overview', label: 'نمای کلی و داشبورد', keywords: 'داشبورد خانه اصلی نقدینگی ریسک', icon: 'dashboard' },
+  { tab: 'ledger', label: 'دفتر روزنامه و اسناد', keywords: 'سند حسابداری معین تراز کل', icon: 'receipt_long' },
+  { tab: 'invoices', label: 'فاکتورهای فروش و خرید', keywords: 'فاکتور فروش خرید پیش‌فاکتور مودیان گمرک', icon: 'description' },
+  { tab: 'inventory', label: 'انبار و موجودی FIFO', keywords: 'کالا موجودی کاردکس لات بارکد انبار', icon: 'inventory_2' },
+  { tab: 'assets', label: 'چک، خزانه و دارایی ثابت', keywords: 'چک صیادی بانک استهلاک اموال صندوق', icon: 'account_balance' },
+  { tab: 'parties', label: 'طرف‌حساب‌ها و مشتریان', keywords: 'مشتری تامین‌کننده واسطه کمیسیون بدهکار بستانکار', icon: 'groups' },
+  { tab: 'reports', label: 'گزارش‌های مالی و ترازنامه', keywords: 'گزارش سود زیان تراز آزمایشی مالیات فصلی', icon: 'bar_chart' },
+  { tab: 'audit', label: 'ممیزی و کنترل داخلی', keywords: 'کنترل داخلی مغایرت حسابرسی سلامت تراز', icon: 'fact_check' },
+  { tab: 'accounts', label: 'کدینگ سرفصل حساب‌ها', keywords: 'کدینگ گروه کل معین تفصیلی', icon: 'account_tree' },
+];
+
+function highlightSearchMatch(text: string, query: string): React.ReactNode {
+  const q = query.trim();
+  if (!q) return text;
+  const idx = text.toLowerCase().indexOf(q.toLowerCase());
+  if (idx === -1) return text;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark className="bh-highlight">{text.slice(idx, idx + q.length)}</mark>
+      {text.slice(idx + q.length)}
+    </>
+  );
+}
+
 export const QuickSearchModal: React.FC<{
   open: boolean;
   onClose: () => void;
@@ -47,9 +73,13 @@ export const QuickSearchModal: React.FC<{
   onSelectInvoice,
 }) => {
   const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
 
   const results = useMemo(() => {
     const q = query.trim();
+    const matchedModules = QUICK_MODULE_SHORTCUTS.filter(
+      (m) => !q || matchesSearchQuery(`${m.label} ${m.keywords}`, q)
+    ).slice(0, q ? 4 : 5);
     const matchedInvoices = invoices
       .filter((i) => !q || matchesSearchQuery(`${i.invoiceNumber} ${i.partyName} ${i.warehouse}`, q))
       .slice(0, 4);
@@ -59,10 +89,52 @@ export const QuickSearchModal: React.FC<{
     const matchedItems = inventory
       .filter((k) => !q || matchesSearchQuery(`${k.sku} ${k.name} ${k.lotNumber}`, q))
       .slice(0, 3);
-    return { matchedInvoices, matchedJournals, matchedItems };
+    return { matchedModules, matchedInvoices, matchedJournals, matchedItems };
   }, [query, invoices, journals, inventory]);
 
+  const flatActions = useMemo(() => {
+    const list: { key: string; run: () => void }[] = [];
+    results.matchedModules.forEach((m) =>
+      list.push({ key: `mod-${m.tab}`, run: () => { onJumpTab(m.tab); onClose(); } })
+    );
+    results.matchedInvoices.forEach((inv) =>
+      list.push({ key: `inv-${inv.id}`, run: () => { onSelectInvoice(inv); onClose(); } })
+    );
+    results.matchedJournals.forEach((j) =>
+      list.push({ key: `jr-${j.id}`, run: () => { onJumpTab('ledger'); onClose(); } })
+    );
+    results.matchedItems.forEach((it) =>
+      list.push({ key: `it-${it.id}`, run: () => { onJumpTab('inventory'); onClose(); } })
+    );
+    return list;
+  }, [results, onJumpTab, onSelectInvoice, onClose]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query, open]);
+
   if (!open) return null;
+
+  const modOffset = 0;
+  const invOffset = modOffset + results.matchedModules.length;
+  const jrOffset = invOffset + results.matchedInvoices.length;
+  const itOffset = jrOffset + results.matchedJournals.length;
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onClose();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (flatActions.length > 0) setActiveIndex((i) => (i + 1) % flatActions.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (flatActions.length > 0) setActiveIndex((i) => (i - 1 + flatActions.length) % flatActions.length);
+    } else if (e.key === 'Enter' && flatActions[activeIndex]) {
+      e.preventDefault();
+      flatActions[activeIndex].run();
+    }
+  };
 
   return (
     <div
@@ -75,97 +147,205 @@ export const QuickSearchModal: React.FC<{
       <div
         className="w-full max-w-xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-3.5 sm:p-4 flex flex-col gap-3 max-h-[82dvh]"
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={handleKeyDown}
       >
         <div className="flex items-center gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
-          <span className="material-symbols-outlined text-light-primary shrink-0">search</span>
+          <span className="material-symbols-outlined text-light-primary shrink-0" aria-hidden="true">search</span>
           <input
             type="text"
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="جستجوی سریع در فاکتورها، اسناد، کالاهای انبار..."
-            className="flex-1 min-w-0 bg-transparent outline-none text-[13px]"
+            placeholder="جستجو در ماژول‌ها، فاکتورها، اسناد و کالاهای انبار..."
+            className="flex-1 min-w-0 bg-transparent outline-none text-[13px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/75"
           />
-          <button type="button" onClick={onClose} className="text-[11px] px-2 py-0.5 rounded bg-light-surface-container shrink-0 cursor-pointer">
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              aria-label="پاک کردن عبارت جستجو"
+              className="p-1 rounded-full hover:bg-light-surface-container dark:hover:bg-dark-surface-container text-light-on-surface-variant shrink-0 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[15px]">close</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-[11px] px-2 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant shrink-0 cursor-pointer"
+          >
             ESC
           </button>
         </div>
 
         <div className="max-h-[55dvh] sm:max-h-80 overflow-y-auto space-y-3 text-[12px]">
-          {results.matchedInvoices.length > 0 && (
-            <div>
-              <div className="text-[11px] font-bold text-light-on-surface-variant mb-1">فاکتورها</div>
-              <div className="space-y-1">
-                {results.matchedInvoices.map((inv) => (
-                  <button
-                    key={inv.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectInvoice(inv);
-                      onClose();
-                    }}
-                    className="w-full text-right p-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between gap-2 cursor-pointer"
-                  >
-                    <span className="min-w-0 truncate">
-                      <span className="font-mono font-bold me-2">{inv.invoiceNumber}</span>
-                      {inv.partyName}
-                    </span>
-                    <span className="font-bold sensitive-money shrink-0">{formatMoney(inv.amount, currencyUnit)}</span>
-                  </button>
-                ))}
-              </div>
+          {flatActions.length === 0 ? (
+            <div className="py-8 px-4 text-center flex flex-col items-center gap-2.5">
+              <span className="material-symbols-outlined text-[32px] text-light-on-surface-variant/60" aria-hidden="true">
+                search_off
+              </span>
+              <p className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                موردی برای «{query}» پیدا نشد
+              </p>
+              <p className="text-[11px] text-light-on-surface-variant">
+                عبارت دیگری امتحان کنید یا جستجو را پاک کنید.
+              </p>
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="px-3 py-1.5 rounded-lg bg-light-primary text-white text-[11.5px] font-semibold cursor-pointer"
+              >
+                پاک کردن جستجو
+              </button>
             </div>
-          )}
+          ) : (
+            <>
+              {results.matchedModules.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-bold text-light-on-surface-variant mb-1">پرش سریع به ماژول‌ها</div>
+                  <div className="space-y-0.5">
+                    {results.matchedModules.map((m, i) => {
+                      const idx = modOffset + i;
+                      const isSel = activeIndex === idx;
+                      return (
+                        <button
+                          key={m.tab}
+                          type="button"
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          onClick={() => {
+                            onJumpTab(m.tab);
+                            onClose();
+                          }}
+                          className={`w-full text-right p-2 rounded-lg flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                            isSel
+                              ? 'bg-light-primary/12 dark:bg-dark-primary-container/30 text-light-primary dark:text-dark-primary font-semibold'
+                              : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2 min-w-0 truncate">
+                            <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">{m.icon}</span>
+                            <span>{highlightSearchMatch(m.label, query)}</span>
+                          </span>
+                          <span className="text-[10.5px] text-light-on-surface-variant shrink-0">رفتن به بخش</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
-          {results.matchedJournals.length > 0 && (
-            <div>
-              <div className="text-[11px] font-bold text-light-on-surface-variant mb-1">اسناد حسابداری</div>
-              <div className="space-y-1">
-                {results.matchedJournals.map((j) => (
-                  <button
-                    key={j.id}
-                    type="button"
-                    onClick={() => {
-                      onJumpTab('ledger');
-                      onClose();
-                    }}
-                    className="w-full text-right p-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between gap-2 cursor-pointer"
-                  >
-                    <span className="min-w-0 truncate">
-                      <span className="font-mono font-bold me-2">{j.docNumber}</span>
-                      {j.description}
-                    </span>
-                    <span className="text-[11px] text-light-on-surface-variant shrink-0">{j.date}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+              {results.matchedInvoices.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-bold text-light-on-surface-variant mb-1">فاکتورها</div>
+                  <div className="space-y-0.5">
+                    {results.matchedInvoices.map((inv, i) => {
+                      const idx = invOffset + i;
+                      const isSel = activeIndex === idx;
+                      return (
+                        <button
+                          key={inv.id}
+                          type="button"
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          onClick={() => {
+                            onSelectInvoice(inv);
+                            onClose();
+                          }}
+                          className={`w-full text-right p-2 rounded-lg flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                            isSel
+                              ? 'bg-light-primary/12 dark:bg-dark-primary-container/30'
+                              : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
+                          }`}
+                        >
+                          <span className="min-w-0 truncate">
+                            <span className="font-mono font-bold me-2">{highlightSearchMatch(inv.invoiceNumber, query)}</span>
+                            {highlightSearchMatch(inv.partyName, query)}
+                          </span>
+                          <span className="font-bold sensitive-money shrink-0 tabular-nums">{formatMoney(inv.amount, currencyUnit)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
-          {results.matchedItems.length > 0 && (
-            <div>
-              <div className="text-[11px] font-bold text-light-on-surface-variant mb-1">کالاهای انبار FIFO</div>
-              <div className="space-y-1">
-                {results.matchedItems.map((it) => (
-                  <button
-                    key={it.id}
-                    type="button"
-                    onClick={() => {
-                      onJumpTab('inventory');
-                      onClose();
-                    }}
-                    className="w-full text-right p-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between gap-2 cursor-pointer"
-                  >
-                    <span className="min-w-0 truncate">
-                      <span className="font-mono me-2">{it.sku}</span>
-                      {it.name}
-                    </span>
-                    <span className="tabular-nums shrink-0">{toPersianDigits(it.qtyOnHand)} {it.unit}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+              {results.matchedJournals.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-bold text-light-on-surface-variant mb-1">اسناد حسابداری</div>
+                  <div className="space-y-0.5">
+                    {results.matchedJournals.map((j, i) => {
+                      const idx = jrOffset + i;
+                      const isSel = activeIndex === idx;
+                      return (
+                        <button
+                          key={j.id}
+                          type="button"
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          onClick={() => {
+                            onJumpTab('ledger');
+                            onClose();
+                          }}
+                          className={`w-full text-right p-2 rounded-lg flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                            isSel
+                              ? 'bg-light-primary/12 dark:bg-dark-primary-container/30'
+                              : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
+                          }`}
+                        >
+                          <span className="min-w-0 truncate">
+                            <span className="font-mono font-bold me-2">{highlightSearchMatch(j.docNumber, query)}</span>
+                            {highlightSearchMatch(j.description, query)}
+                          </span>
+                          <span className="text-[11px] text-light-on-surface-variant shrink-0 tabular-nums">{j.date}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {results.matchedItems.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-bold text-light-on-surface-variant mb-1">کالاهای انبار FIFO</div>
+                  <div className="space-y-0.5">
+                    {results.matchedItems.map((it, i) => {
+                      const idx = itOffset + i;
+                      const isSel = activeIndex === idx;
+                      return (
+                        <button
+                          key={it.id}
+                          type="button"
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          onClick={() => {
+                            onJumpTab('inventory');
+                            onClose();
+                          }}
+                          className={`w-full text-right p-2 rounded-lg flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                            isSel
+                              ? 'bg-light-primary/12 dark:bg-dark-primary-container/30'
+                              : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
+                          }`}
+                        >
+                          <span className="min-w-0 truncate">
+                            <span className="font-mono me-2">{highlightSearchMatch(it.sku, query)}</span>
+                            {highlightSearchMatch(it.name, query)}
+                          </span>
+                          <span className="tabular-nums shrink-0">{toPersianDigits(it.qtyOnHand)} {it.unit}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </>
           )}
+        </div>
+
+        <div className="hidden sm:flex items-center justify-between gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant text-[10.5px] text-light-on-surface-variant">
+          <div className="flex items-center gap-3">
+            <span><kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">↑↓</kbd> حرکت</span>
+            <span><kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Enter</kbd> باز کردن</span>
+            <span><kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Esc</kbd> بستن</span>
+          </div>
+          <span className="tabular-nums">{toPersianDigits(flatActions.length)} نتیجه</span>
         </div>
       </div>
     </div>
@@ -187,6 +367,10 @@ export const AccountDrawer: React.FC<{
   );
   return (
     <div
+      dir="rtl"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`گردش حساب ${account.title}`}
       className="fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-xs no-print"
       onClick={onClose}
     >
@@ -305,21 +489,38 @@ export const NewJournalModal: React.FC<{
   const [error, setError] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [balanceNotice, setBalanceNotice] = useState('');
+  const [initialSnap, setInitialSnap] = useState('');
   const firstCodeInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const src = editJournal ?? prefill ?? null;
-    setDate(src?.date || getTodayShamsi());
-    setVoucherType(src?.voucherType ?? 'عمومی');
-    setCostCenter(src?.costCenter ?? 'ستاد مرکزی');
-    setDescription(src?.description ?? '');
-    setStatus(editJournal ? editJournal.status : 'پیش‌نویس');
-    setLines(buildLinesFromSource(src));
+    const initDate = src?.date || getTodayShamsi();
+    const initType = src?.voucherType ?? 'عمومی';
+    const initCC = src?.costCenter ?? 'ستاد مرکزی';
+    const initDesc = src?.description ?? '';
+    const initStatus = editJournal ? editJournal.status : 'پیش‌نویس';
+    const initLines = buildLinesFromSource(src);
+    setDate(initDate);
+    setVoucherType(initType);
+    setCostCenter(initCC);
+    setDescription(initDesc);
+    setStatus(initStatus);
+    setLines(initLines);
     setActiveLineIdx(1);
     setError('');
     setConfirmDiscard(false);
     setBalanceNotice('');
+    setInitialSnap(
+      JSON.stringify({
+        date: initDate,
+        voucherType: initType,
+        costCenter: initCC,
+        description: initDesc,
+        status: initStatus,
+        lines: initLines.map((l) => [l.accountCode, l.partyName, l.description, l.debit, l.credit]),
+      })
+    );
   }, [open, editJournal, prefill]);
 
   const totalDebit = useMemo(
@@ -350,7 +551,15 @@ export const NewJournalModal: React.FC<{
 
   if (!open) return null;
 
-  const isDirty = Boolean(description.trim());
+  const currentSnap = JSON.stringify({
+    date,
+    voucherType,
+    costCenter,
+    description,
+    status,
+    lines: lines.map((l) => [l.accountCode, l.partyName, l.description, l.debit, l.credit]),
+  });
+  const isDirty = initialSnap !== '' && currentSnap !== initialSnap;
 
   const requestClose = () => {
     if (isDirty && !confirmDiscard) {
@@ -528,11 +737,19 @@ export const NewJournalModal: React.FC<{
       >
         <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
           <div className="min-w-0">
-            <h2 className="font-title text-[15px] font-bold">
-              {editJournal
-                ? `ویرایش سند مرکب ${editJournal.docNumber}`
-                : 'ثبت سند حسابداری مرکب (N آرتیکل متوازن)'}
-            </h2>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="font-title text-[15px] font-bold">
+                {editJournal
+                  ? `ویرایش سند مرکب ${editJournal.docNumber}`
+                  : 'ثبت سند حسابداری مرکب (N آرتیکل متوازن)'}
+              </h2>
+              {isDirty && (
+                <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+                  تغییرات ذخیره‌نشده
+                </span>
+              )}
+            </div>
             <span className="text-[10.5px] text-light-on-surface-variant">
               توازن هوشمند: <kbd dir="ltr" className="font-mono">F9</kbd> · ذخیره: <kbd dir="ltr" className="font-mono">Alt+S</kbd>
               {!editJournal ? (
@@ -546,6 +763,31 @@ export const NewJournalModal: React.FC<{
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
+
+        {confirmDiscard && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-900 dark:text-amber-200 text-[11.5px] font-semibold">
+            <span>تغییرات ذخیره‌نشده دارید. مطمئن هستید که می‌خواهید بدون ذخیره خارج شوید؟</span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setConfirmDiscard(false)}
+                className="px-2.5 py-1 rounded-lg bg-white/80 dark:bg-slate-800 border border-amber-500/30 text-[11px] font-bold cursor-pointer"
+              >
+                ادامه ویرایش
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDiscard(false);
+                  onClose();
+                }}
+                className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+              >
+                بستن بدون ذخیره
+              </button>
+            </div>
+          </div>
+        )}
 
         <datalist id="journal-accounts-list">
           {accounts.map((acc) => (
@@ -638,7 +880,7 @@ export const NewJournalModal: React.FC<{
           </div>
         )}
 
-        {error && <div className="p-2.5 rounded-lg bg-light-error-container text-light-on-error-container font-semibold">{error}</div>}
+        {error && <div className="animate-shake p-2.5 rounded-lg bg-light-error-container text-light-on-error-container font-semibold">{error}</div>}
         {balanceNotice && <div className="p-2 rounded-lg bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 text-[11px] font-semibold">{balanceNotice}</div>}
         {dupMatch && (
           <div className="p-2 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11px]">

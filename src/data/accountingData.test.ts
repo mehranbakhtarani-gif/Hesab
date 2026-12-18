@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   applyManualInventoryMovementAndFifo,
+  buildAssetDisposalJournal,
   buildBankReconciliationAdjustmentJournal,
   buildCommissionSettlementJournal,
   buildDyeLotReworkJournal,
@@ -17,6 +18,7 @@ import {
   clearImportDossierToFifo,
   computeFiscalYearClosing,
   computeLive12MonthAnalytics,
+  computeLiveCostCenterActuals,
   computeLiveFinancialRatios,
   computeLiveTrialBalance,
   computeOverviewMetrics,
@@ -583,3 +585,97 @@ test('buildCommissionSettlementJournal and buildSubcontractFeeJournal produce ba
   assert.equal(sub.lineItems?.[1].accountCode, '30101');
 });
 
+test('computeLiveCostCenterActuals aggregates 7* journal lines and calculates variance', () => {
+  const centers = [
+    { id: 'cc-test-1', code: 'CC-901', name: 'سالن تولید آزمایشی', monthlyBudgetIrr: 100_000_000, actualExpenseIrr: 10_000_000 },
+  ];
+  const actuals = computeLiveCostCenterActuals(centers, [
+    {
+      id: 'j-cc-1',
+      docNumber: 'DOC-CC-1',
+      date: '1404/10/01',
+      description: 'برق سالن تولید',
+      accountCode: '70201',
+      accountName: 'هزینه برق',
+      costCenter: 'سالن تولید آزمایشی',
+      debit: 60_000_000,
+      credit: 60_000_000,
+      status: 'قطعی',
+      lineItems: [
+        { accountCode: '70201', accountName: 'هزینه برق', description: 'برق', debit: 60_000_000, credit: 0 },
+        { accountCode: '10201', accountName: 'بانک', description: 'پرداخت', debit: 0, credit: 60_000_000 },
+      ],
+    },
+    {
+      id: 'j-cc-2',
+      docNumber: 'DOC-CC-2',
+      date: '1404/10/02',
+      description: 'تعمیر و برگشت هزینه',
+      accountCode: '70202',
+      accountName: 'تعمیر و نگهداری',
+      costCenter: 'CC-901',
+      debit: 70_000_000,
+      credit: 70_000_000,
+      status: 'قطعی',
+      lineItems: [
+        { accountCode: '70202', accountName: 'تعمیر و نگهداری', description: 'تعمیر', debit: 70_000_000, credit: 0 },
+        { accountCode: '70202', accountName: 'تعمیر و نگهداری', description: 'برگشت', debit: 0, credit: 10_000_000 },
+        { accountCode: '10201', accountName: 'بانک', description: 'پرداخت', debit: 0, credit: 60_000_000 },
+      ],
+    },
+  ]);
+
+  assert.equal(actuals['cc-test-1'].journalCount, 2);
+  assert.equal(actuals['cc-test-1'].liveExpenseIrr, 120_000_000);
+  assert.equal(actuals['cc-test-1'].variancePct, 20);
+});
+
+test('buildAssetDisposalJournal produces balanced entries for sale gain, sale loss, and scrap', () => {
+  const baseAsset = {
+    id: 'ast-test-1',
+    code: 'AST-901',
+    name: 'دستگاه بافندگی تست',
+    cost: 100_000_000,
+    accumulatedDepreciation: 40_000_000,
+  };
+
+  // Sale with gain: proceeds 75M > bookValue 60M => gain 15M (Cr 60208)
+  const saleGain = buildAssetDisposalJournal({
+    asset: baseAsset,
+    disposalKind: 'sale',
+    proceedsIrr: 75_000_000,
+    docNumber: 'DOC-DISP-1',
+  });
+  assert.equal(saleGain.bookValueIrr, 60_000_000);
+  assert.equal(saleGain.gainLossIrr, 15_000_000);
+  assert.equal(saleGain.journal.debit, saleGain.journal.credit);
+  assert.equal(saleGain.journal.debit, 115_000_000);
+  assert.ok(saleGain.journal.lineItems?.some((l) => l.accountCode === '60208' && l.credit === 15_000_000));
+  assert.ok(saleGain.journal.lineItems?.some((l) => l.accountCode === '10201' && l.debit === 75_000_000));
+
+  // Sale with loss: proceeds 45M < bookValue 60M => loss 15M (Dr 70408)
+  const saleLoss = buildAssetDisposalJournal({
+    asset: baseAsset,
+    disposalKind: 'sale',
+    proceedsIrr: 45_000_000,
+    docNumber: 'DOC-DISP-2',
+  });
+  assert.equal(saleLoss.gainLossIrr, -15_000_000);
+  assert.equal(saleLoss.journal.debit, saleLoss.journal.credit);
+  assert.equal(saleLoss.journal.debit, 100_000_000);
+  assert.ok(saleLoss.journal.lineItems?.some((l) => l.accountCode === '70408' && l.debit === 15_000_000));
+
+  // Scrap: proceeds 0 => loss 60M (Dr 10602 40M + Dr 70408 60M vs Cr 10601 100M)
+  const scrap = buildAssetDisposalJournal({
+    asset: baseAsset,
+    disposalKind: 'scrap',
+    proceedsIrr: 999_999,
+    docNumber: 'DOC-DISP-3',
+  });
+  assert.equal(scrap.gainLossIrr, -60_000_000);
+  assert.equal(scrap.journal.debit, scrap.journal.credit);
+  assert.equal(scrap.journal.debit, 100_000_000);
+  assert.ok(scrap.journal.lineItems?.some((l) => l.accountCode === '10602' && l.debit === 40_000_000));
+  assert.ok(scrap.journal.lineItems?.some((l) => l.accountCode === '70408' && l.debit === 60_000_000));
+  assert.ok(scrap.journal.lineItems?.some((l) => l.accountCode === '10601' && l.credit === 100_000_000));
+});

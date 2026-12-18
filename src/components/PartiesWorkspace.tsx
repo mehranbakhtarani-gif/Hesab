@@ -12,7 +12,9 @@ import { downloadCsvFile, parseDelimitedTextRows, parseSpreadsheetOrCsvRows } fr
 import { loadStored, saveStored } from '../data/storage';
 import { isEditableTarget } from '../hooks/useAccountingShortcuts';
 import { CurrencyUnit, InvoiceRecord, PartyRecord, PriceTierKey } from '../types';
+import { MobileTableStatusBar } from './MobileTableStatusBar';
 import { LiveTableTotalsBar } from './ParityOverlays';
+import { QuickPeekCard } from './QuickPeekCard';
 import {
   BrokerCommissionSettlementPanel,
   ReceivablesFollowupDrawer,
@@ -28,6 +30,7 @@ interface PartiesWorkspaceProps {
   onBulkImportParties?: (parties: PartyRecord[]) => void;
   onUpdateParty: (party: PartyRecord) => void;
   onPrintInvoice: (inv: InvoiceRecord) => void;
+  onSettleBroker?: (brokerName: string, amountIrr: number) => void;
 }
 
 const PARTY_TYPE_LABELS: Record<PartyRecord['partyType'], string> = {
@@ -47,6 +50,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   onBulkImportParties,
   onUpdateParty,
   onPrintInvoice,
+  onSettleBroker,
 }) => {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | PartyRecord['partyType']>('all');
@@ -56,6 +60,8 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   const [followupOpen, setFollowupOpen] = useState(false);
   const [brokerPanelOpen, setBrokerPanelOpen] = useState(false);
   const [inspectedPartyId, setInspectedPartyId] = useState<string | null>(null);
+  const [focusedIdx, setFocusedIdx] = useState<number>(-1);
+  const [quickPeekParty, setQuickPeekParty] = useState<typeof filtered[number] | null>(null);
   const [batchImportOpen, setBatchImportOpen] = useState(false);
   const [batchPartyText, setBatchPartyText] = useState(
     'C-2010,شرکت بافت توس,مشتری,10380123456,411122334455,09121112233,مشهد,300000000,0'
@@ -81,6 +87,31 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
         setSearch('');
         setTypeFilter('all');
         setOnlyOverLimit(false);
+      } else if (!e.ctrlKey && !e.altKey && !e.metaKey && !modalOpen && !batchImportOpen && e.key.toLowerCase() === 'j' && filtered.length > 0) {
+        e.preventDefault();
+        setFocusedIdx((prev) => {
+          const next = Math.min(filtered.length - 1, prev + 1);
+          document.querySelector(`[data-party-row="${next}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          return next;
+        });
+      } else if (!e.ctrlKey && !e.altKey && !e.metaKey && !modalOpen && !batchImportOpen && e.key.toLowerCase() === 'k' && filtered.length > 0) {
+        e.preventDefault();
+        setFocusedIdx((prev) => {
+          const next = prev <= 0 ? 0 : prev - 1;
+          document.querySelector(`[data-party-row="${next}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          return next;
+        });
+      } else if (e.key === 'Enter' && !modalOpen && !batchImportOpen && focusedIdx >= 0 && focusedIdx < filtered.length && !e.ctrlKey && !e.altKey) {
+        const tgt = e.target as HTMLElement | null;
+        if (tgt?.tagName === 'BUTTON' || tgt?.tagName === 'A') return;
+        e.preventDefault();
+        setInspectedPartyId(filtered[focusedIdx].party.id);
+      } else if (e.key === ' ' && !modalOpen && !batchImportOpen && focusedIdx >= 0 && focusedIdx < filtered.length && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        const tgt = e.target as HTMLElement | null;
+        if (tgt?.tagName === 'BUTTON' || tgt?.tagName === 'A') return;
+        e.preventDefault();
+        const item = filtered[focusedIdx];
+        setQuickPeekParty((cur) => (cur?.party.id === item.party.id ? null : item));
       }
     };
     window.addEventListener('keydown', onKey);
@@ -104,6 +135,39 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   const [discountPct, setDiscountPct] = useState('0');
   const [commissionRate, setCommissionRate] = useState('1.5');
   const [formErr, setFormErr] = useState('');
+  const [initialFormSnap, setInitialFormSnap] = useState('');
+
+  const currentFormSnap = useMemo(
+    () =>
+      JSON.stringify({
+        name,
+        code,
+        partyType,
+        nationalId,
+        economicCode,
+        phone,
+        email,
+        city,
+        address,
+        creditLimit,
+        priceTier,
+        discountPct,
+        commissionRate,
+      }),
+    [name, code, partyType, nationalId, economicCode, phone, email, city, address, creditLimit, priceTier, discountPct, commissionRate]
+  );
+  const isModalDirty = modalOpen && initialFormSnap !== '' && currentFormSnap !== initialFormSnap;
+
+  const copyToClipboard = (text: string, label: string) => {
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => onNotify(`${label} کپی شد.`),
+        () => onNotify(`امکان کپی خودکار ${label} وجود ندارد.`)
+      );
+    } else {
+      onNotify(`${label}: ${text}`);
+    }
+  };
 
   const summaries = useMemo(() => computePartySummaries(parties, invoices), [parties, invoices]);
 
@@ -151,8 +215,9 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   const overLimitCount = summaries.filter((r) => r.overCreditLimit).length;
 
   const openCreateModal = () => {
+    const nextCode = `C-${1150 + parties.length}`;
     setEditingId(null);
-    setCode(`C-${1150 + parties.length}`);
+    setCode(nextCode);
     setName('');
     setPartyType('customer');
     setNationalId('');
@@ -166,10 +231,30 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
     setDiscountPct('0');
     setCommissionRate('1.5');
     setFormErr('');
+    setInitialFormSnap(
+      JSON.stringify({
+        name: '',
+        code: nextCode,
+        partyType: 'customer',
+        nationalId: '',
+        economicCode: '',
+        phone: '',
+        email: '',
+        city: 'تهران',
+        address: '',
+        creditLimit: '150000000',
+        priceTier: 'wholesale',
+        discountPct: '0',
+        commissionRate: '1.5',
+      })
+    );
     setModalOpen(true);
   };
 
   const openEditModal = (p: PartyRecord) => {
+    const nextCredit = String(p.creditLimit);
+    const nextDisc = String(p.discountPct);
+    const nextComm = String(p.commissionRate ?? 1.5);
     setEditingId(p.id);
     setCode(p.code);
     setName(p.name);
@@ -180,11 +265,28 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
     setEmail(p.email);
     setCity(p.city);
     setAddress(p.address);
-    setCreditLimit(String(p.creditLimit));
+    setCreditLimit(nextCredit);
     setPriceTier(p.priceTier);
-    setDiscountPct(String(p.discountPct));
-    setCommissionRate(String(p.commissionRate ?? 1.5));
+    setDiscountPct(nextDisc);
+    setCommissionRate(nextComm);
     setFormErr('');
+    setInitialFormSnap(
+      JSON.stringify({
+        name: p.name,
+        code: p.code,
+        partyType: p.partyType,
+        nationalId: p.nationalId,
+        economicCode: p.economicCode,
+        phone: p.phone,
+        email: p.email,
+        city: p.city,
+        address: p.address,
+        creditLimit: nextCredit,
+        priceTier: p.priceTier,
+        discountPct: nextDisc,
+        commissionRate: nextComm,
+      })
+    );
     setModalOpen(true);
   };
 
@@ -296,8 +398,8 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* Filter Bar */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+        {/* Filter Bar (Sticky search on mobile) */}
+        <div className="sticky top-[62px] z-20 sm:static grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 pt-2 bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-low/92 sm:bg-transparent sm:dark:bg-transparent backdrop-blur-sm sm:backdrop-blur-none pb-1.5 -mx-1 px-1 rounded-xl sm:rounded-none sm:mx-0 sm:px-0 border-t border-light-outline-variant dark:border-dark-outline-variant">
           <div className="sm:col-span-2 lg:col-span-5 relative">
             <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant absolute top-2 start-2.5">
               search
@@ -415,8 +517,128 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
             inspected ? 'xl:col-span-8' : 'xl:col-span-12'
           } min-w-0 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento`}
         >
-          <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] text-right border-collapse text-[12px]">
+          {/* Mobile Card View (<md) */}
+          <div className="md:hidden space-y-2.5">
+            {filtered.map((row) => (
+              <div
+                key={row.party.id}
+                className={`bh-mobile-card ${
+                  inspectedPartyId === row.party.id ? 'border-light-primary/60 bg-light-primary/5 dark:bg-dark-primary-container/15' : ''
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setInspectedPartyId(row.party.id)}
+                    className="text-right min-w-0 cursor-pointer"
+                  >
+                    <div className="font-bold text-[13px] truncate">{row.party.name}</div>
+                    <div className="text-[11px] text-light-on-surface-variant truncate">
+                      <span className="font-mono">{row.party.code}</span> · {row.party.city} · {PARTY_TYPE_LABELS[row.party.partyType]}
+                    </div>
+                  </button>
+                  <span
+                    className={`shrink-0 px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                      row.overCreditLimit
+                        ? 'bg-light-error-container text-light-on-error-container'
+                        : row.party.status === 'فعال'
+                        ? 'bg-success-container text-on-success-container'
+                        : 'bg-warning-container text-on-warning-container'
+                    }`}
+                  >
+                    {row.overCreditLimit ? 'بیش از سقف' : row.party.status}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[12px]">
+                  <span className="text-[11px] text-light-on-surface-variant">
+                    {PRICE_TIER_LABELS[row.party.priceTier]}
+                    {row.party.phone ? ` · ${row.party.phone}` : ''}
+                  </span>
+                  <span
+                    className={`font-bold tabular-nums sensitive-money ${
+                      row.overCreditLimit
+                        ? 'text-light-primary'
+                        : row.netBalanceIrr > 0
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : 'text-light-on-surface-variant'
+                    }`}
+                  >
+                    {row.netBalanceIrr === 0
+                      ? 'تسویه'
+                      : `${formatMoney(Math.abs(row.netBalanceIrr), currencyUnit, false)} ${row.netBalanceIrr > 0 ? 'بد' : 'بس'}`}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                  <div className="flex items-center gap-1.5">
+                    {row.party.phone && (
+                      <>
+                        <a
+                          href={`tel:${row.party.phone}`}
+                          aria-label={`تماس با ${row.party.name}`}
+                          className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/30"
+                        >
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">call</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard(row.party.phone, 'شماره تماس')}
+                          aria-label={`کپی شماره ${row.party.name}`}
+                          className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">content_copy</span>
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyToClipboard(
+                          row.netBalanceIrr === 0
+                            ? `${row.party.name}: تسویه`
+                            : `${row.party.name}: ${formatMoney(Math.abs(row.netBalanceIrr), currencyUnit, false)} ${row.netBalanceIrr > 0 ? 'بدهکار' : 'بستانکار'}`,
+                          'مانده حساب'
+                        )
+                      }
+                      aria-label={`کپی مانده حساب ${row.party.name}`}
+                      title="کپی مانده حساب"
+                      className="inline-flex items-center gap-1 px-2.5 h-9 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[14px]" aria-hidden="true">account_balance_wallet</span>
+                      <span>کپی مانده</span>
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setInspectedPartyId(row.party.id)}
+                      className="px-3 h-9 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold cursor-pointer"
+                    >
+                      گردش
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmPartyId(row.party.id)}
+                      aria-label={`گواهی مانده حساب ${row.party.name}`}
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">verified</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(row.party)}
+                      className="px-3 h-9 rounded-lg bg-light-primary/10 text-light-primary text-[11.5px] font-bold cursor-pointer"
+                    >
+                      ویرایش
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Tablet & Desktop Table View (md+) */}
+          <div className="hidden md:block overflow-x-auto max-h-[68vh] bh-table-sticky-head">
+          <table className="w-full min-w-[600px] text-right border-collapse text-[12px]">
             <thead>
               <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                 <th className="py-2 px-2">
@@ -432,7 +654,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                   </button>
                 </th>
                 <th className="py-2 px-2">نوع / سطح قیمت</th>
-                <th className="py-2 px-2">شناسه ملی / تماس</th>
+                <th className="hidden lg:table-cell py-2 px-2">شناسه ملی / تماس</th>
                 <th className="py-2 px-2 text-end">
                   <button type="button" onClick={() => toggleSort('creditLimit')} className="hover:text-light-primary cursor-pointer font-bold inline-flex items-center gap-0.5">
                     <span>سقف اعتبار</span>
@@ -449,11 +671,17 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-              {filtered.map((row) => (
+              {filtered.map((row, idx) => (
                 <React.Fragment key={row.party.id}>
                 <tr
-                  className={`hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/50 ${
+                  data-party-row={idx}
+                  onClick={() => setFocusedIdx(idx)}
+                  className={`hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/50 transition-colors ${
                     inspectedPartyId === row.party.id ? 'bg-light-primary/5 dark:bg-dark-primary-container/15' : ''
+                  } ${
+                    focusedIdx === idx
+                      ? 'ring-2 ring-inset ring-light-primary/55 bg-light-primary/[0.04] dark:bg-dark-primary-container/20'
+                      : ''
                   }`}
                 >
                   <td className="py-2.5 px-2 font-mono font-bold">{row.party.code}</td>
@@ -471,7 +699,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                     <div>{PARTY_TYPE_LABELS[row.party.partyType]}</div>
                     <div className="text-light-on-surface-variant">{PRICE_TIER_LABELS[row.party.priceTier]}</div>
                   </td>
-                  <td className="py-2.5 px-2 font-mono text-[11px]" dir="ltr">
+                  <td className="hidden lg:table-cell py-2.5 px-2 font-mono text-[11px]" dir="ltr">
                     <div>{row.party.nationalId || '—'}</div>
                     <div className="text-light-on-surface-variant">{row.party.phone || '—'}</div>
                   </td>
@@ -612,14 +840,18 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
           parties={parties}
           invoices={invoices}
           currencyUnit={currencyUnit}
-          onSettleBroker={(brokerName, amt) =>
-            onNotify(`تسویه پورسانت ${brokerName} به مبلغ ${formatMoney(amt, currencyUnit)} ثبت شد.`)
-          }
+          onSettleBroker={(brokerName, amt) => {
+            if (onSettleBroker) {
+              onSettleBroker(brokerName, amt);
+            } else {
+              onNotify(`تسویه پورسانت ${brokerName} به مبلغ ${formatMoney(amt, currencyUnit)} ثبت شد.`);
+            }
+          }}
           onClose={() => setBrokerPanelOpen(false)}
         />
 
         {inspected && (
-          <aside className="xl:col-span-4 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3 text-[12px]">
+          <aside className="xl:col-span-4 xl:sticky xl:top-[80px] self-start bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3 text-[12px]">
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
               <div>
                 <h2 className="font-title text-[14px] font-bold">{inspected.party.name}</h2>
@@ -697,15 +929,23 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px] max-h-[92dvh] overflow-y-auto"
           >
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-              <h2 className="font-title text-[15px] font-bold">
-                {editingId ? 'ویرایش پرونده طرف‌حساب' : 'تعریف طرف‌حساب جدید'}
-              </h2>
-              <button type="button" onClick={() => setModalOpen(false)} className="cursor-pointer">
+            <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className="font-title text-[15px] font-bold truncate">
+                  {editingId ? 'ویرایش پرونده طرف‌حساب' : 'تعریف طرف‌حساب جدید'}
+                </h2>
+                {isModalDirty && (
+                  <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+                    تغییرات ذخیره‌نشده
+                  </span>
+                )}
+              </div>
+              <button type="button" onClick={() => setModalOpen(false)} className="cursor-pointer shrink-0">
                 <span className="material-symbols-outlined">close</span>
               </button>
             </div>
-            {formErr && <div className="p-2 rounded bg-light-error-container text-light-on-error-container">{formErr}</div>}
+            {formErr && <div className="animate-shake p-2 rounded bg-light-error-container text-light-on-error-container">{formErr}</div>}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <label className="flex flex-col gap-1">
@@ -883,7 +1123,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                   <h2 className="font-title text-[17px] font-bold">گواهی تاییدیه مانده حساب طرف‌حساب</h2>
                   <p className="text-[11.5px] text-slate-600 dark:text-dark-on-surface-variant">{companyName}</p>
                 </div>
-                <div className="text-left text-[11px] font-mono">
+                <div className="text-end text-[11px] font-mono">
                   <div>تاریخ صدور: {getTodayShamsi()}</div>
                   <div>کد تفصیلی: <strong>{p.code}</strong></div>
                 </div>
@@ -952,6 +1192,29 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
           </div>
         );
       })()}
+      <QuickPeekCard
+        open={Boolean(quickPeekParty)}
+        title={quickPeekParty?.party.name ?? ''}
+        subtitle={quickPeekParty ? `${PARTY_TYPE_LABELS[quickPeekParty.party.partyType]} · کد ${toPersianDigits(quickPeekParty.party.code)}` : undefined}
+        badge={quickPeekParty?.party.status}
+        badgeTone={quickPeekParty?.party.status === 'فعال' ? 'success' : 'warning'}
+        fields={
+          quickPeekParty
+            ? [
+                { label: 'مانده خالص', value: formatMoney(quickPeekParty.netBalanceIrr, currencyUnit), tone: quickPeekParty.netBalanceIrr > 0 ? 'danger' : 'success' },
+                { label: 'سقف اعتبار', value: formatMoney(quickPeekParty.party.creditLimit, currencyUnit) },
+                { label: 'مجموع فروش', value: formatMoney(quickPeekParty.totalSalesIrr, currencyUnit), tone: 'accent' },
+                { label: 'تعداد فاکتور', value: `${toPersianDigits(quickPeekParty.invoiceCount)} فقره` },
+                { label: 'تلفن / موبایل', value: quickPeekParty.party.phone || '—', mono: true },
+                { label: 'شهر', value: quickPeekParty.party.city || '—' },
+              ]
+            : []
+        }
+        onClose={() => setQuickPeekParty(null)}
+        onOpenFull={quickPeekParty ? () => setInspectedPartyId(quickPeekParty.party.id) : undefined}
+        fullLabel="مشاهده پرونده طرف‌حساب"
+      />
+      <MobileTableStatusBar count={filtered.length} label="طرف‌حساب" />
     </div>
   );
 };

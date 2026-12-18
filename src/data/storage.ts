@@ -59,6 +59,7 @@ export const STORAGE_KEYS = {
   accounts: 'billion_hesab_accounts_v2',
   employees: 'billion_hesab_employees_v2',
   costCenters: 'billion_hesab_cost_centers_v2',
+  subcontractJobs: 'billion_hesab_subcontract_jobs_v2',
   importDossiers: 'billion_hesab_import_dossiers_v2',
   pairedPeers: 'billion_hesab_paired_peers_v2',
   operators: 'billion_hesab_operators_v2',

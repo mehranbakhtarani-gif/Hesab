@@ -3,6 +3,7 @@ import { computeFiscalYearClosing } from '../data/accountingCore';
 import {
   formatMoney,
   getTodayShamsi,
+  numberToPersianWords,
   toPersianDigits,
 } from '../data/accountingData';
 import {
@@ -153,6 +154,8 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   const [instTotal, setInstTotal] = useState('360000000');
   const [instDown, setInstDown] = useState('120000000');
   const [instMonths, setInstMonths] = useState('6');
+  const [printSlip, setPrintSlip] = useState<WarehouseSlipRecord | null>(null);
+  const [printInstallment, setPrintInstallment] = useState<InstallmentPlanRecord | null>(null);
 
   if (mode === 'finance-ops') {
     return (
@@ -716,15 +719,25 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                       )}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onToggleSlipStatus(sl.id)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
-                      sl.status === 'تحویل مشتری' ? 'bg-success-container text-on-success-container' : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                    }`}
-                  >
-                    {sl.status}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPrintSlip(sl)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px] font-semibold cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[14px]" aria-hidden="true">print</span>
+                      چاپ حواله
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleSlipStatus(sl.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                        sl.status === 'تحویل مشتری' ? 'bg-success-container text-on-success-container' : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                      }`}
+                    >
+                      {sl.status}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -780,6 +793,10 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               <button type="submit" className="py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
                 {slipSku ? 'صدور حواله و به‌روزرسانی FIFO' : 'صدور حواله انبار'}
               </button>
+              <div className="hidden sm:block text-[10.5px] text-light-on-surface-variant text-center">
+                <kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Tab</kbd> فیلد بعدی ·{' '}
+                <kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Enter</kbd> ثبت
+              </div>
             </form>
           </div>
         )}
@@ -917,14 +934,24 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                       کل قرارداد: {formatMoney(ins.totalAmountIrr, currencyUnit)} · پیش‌پرداخت: {formatMoney(ins.downPaymentIrr, currencyUnit)} · اقساط وصولی: {toPersianDigits(ins.paidCount)}/{toPersianDigits(ins.installmentsCount)}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    disabled={ins.paidCount >= ins.installmentsCount}
-                    onClick={() => onCollectInstallment(ins.id)}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-40 cursor-pointer"
-                  >
-                    ثبت وصول قسط ({formatMoney(ins.monthlyAmountIrr, currencyUnit)})
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPrintInstallment(ins)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px] font-semibold cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[14px]" aria-hidden="true">print</span>
+                      چاپ قرارداد
+                    </button>
+                    <button
+                      type="button"
+                      disabled={ins.paidCount >= ins.installmentsCount}
+                      onClick={() => onCollectInstallment(ins.id)}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-40 cursor-pointer"
+                    >
+                      ثبت وصول قسط ({formatMoney(ins.monthlyAmountIrr, currencyUnit)})
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -958,7 +985,139 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               <button type="submit" className="py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
                 ثبت قرارداد اقساط
               </button>
+              <div className="hidden sm:block text-[10.5px] text-light-on-surface-variant text-center">
+                <kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Tab</kbd> فیلد بعدی ·{' '}
+                <kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Enter</kbd> ثبت
+              </div>
             </form>
+          </div>
+        )}
+
+        {/* Printable Warehouse Slip Modal */}
+        {printSlip && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setPrintSlip(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xl rounded-2xl bg-white text-slate-900 border border-slate-300 p-6 shadow-2xl space-y-4 print-sheet text-[12px]"
+            >
+              <div className="flex items-start justify-between border-b-2 border-slate-900 pb-3">
+                <div>
+                  <h2 className="font-bold text-[16px]">{company.companyName}</h2>
+                  <p className="text-[11px] text-slate-600">فرم رسمی {printSlip.slipType}</p>
+                </div>
+                <div className="text-end font-mono text-[11px]">
+                  <div>شماره حواله: <strong>{printSlip.slipNumber}</strong></div>
+                  <div>تاریخ: {printSlip.date}</div>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div>تحویل‌گیرنده / طرف‌حساب: <strong>{printSlip.partyName}</strong></div>
+                <div>انبار مبدا: <strong>{printSlip.warehouse}</strong></div>
+                <div>راننده / حامل: <strong>{printSlip.driverName}</strong></div>
+                <div>وزن کل: <strong className="tabular-nums">{toPersianDigits(printSlip.totalWeightKg)} کیلوگرم</strong></div>
+                {printSlip.linkedSku && (
+                  <div className="col-span-2">کد کالای متصل (FIFO): <strong className="font-mono">{printSlip.linkedSku}</strong></div>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-4 pt-8 text-center text-[11px] font-semibold">
+                <div className="border-t border-slate-400 pt-2">امضای انباردار</div>
+                <div className="border-t border-slate-400 pt-2">امضای راننده / حامل</div>
+                <div className="border-t border-slate-400 pt-2">امضای تحویل‌گیرنده</div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2 no-print">
+                <button type="button" onClick={() => setPrintSlip(null)} className="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 cursor-pointer">بستن</button>
+                <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer">
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">print</span>
+                  چاپ حواله
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Printable Installment Contract Modal */}
+        {printInstallment && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setPrintInstallment(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-white text-slate-900 border border-slate-300 p-6 shadow-2xl space-y-4 print-sheet text-[12px]"
+            >
+              <div className="flex items-start justify-between border-b-2 border-slate-900 pb-3">
+                <div>
+                  <h2 className="font-bold text-[16px]">قرارداد رسمی فروش اقساطی</h2>
+                  <p className="text-[11px] text-slate-600">فروشنده: {company.companyName}</p>
+                </div>
+                <div className="text-end font-mono text-[11px]">
+                  <div>شماره قرارداد: <strong>{printInstallment.contractNumber}</strong></div>
+                  <div>تاریخ سررسید بعدی: {printInstallment.nextDueDate}</div>
+                </div>
+              </div>
+              <div className="space-y-1.5 leading-relaxed">
+                <p>
+                  خریدار محترم <strong>{printInstallment.customerName}</strong> متعهد به پرداخت مبلغ کل{' '}
+                  <strong className="tabular-nums">{formatMoney(printInstallment.totalAmountIrr, currencyUnit)}</strong>{' '}
+                  ({numberToPersianWords(printInstallment.totalAmountIrr, currencyUnit)}) بابت خرید اقساطی می‌باشد.
+                </p>
+                <div className="grid grid-cols-3 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
+                  <div>
+                    <div className="text-[10.5px] text-slate-500">پیش‌پرداخت</div>
+                    <div className="font-bold tabular-nums">{formatMoney(printInstallment.downPaymentIrr, currencyUnit)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10.5px] text-slate-500">تعداد اقساط</div>
+                    <div className="font-bold tabular-nums">{toPersianDigits(printInstallment.installmentsCount)} قسط</div>
+                  </div>
+                  <div>
+                    <div className="text-[10.5px] text-slate-500">مبلغ هر قسط</div>
+                    <div className="font-bold tabular-nums">{formatMoney(printInstallment.monthlyAmountIrr, currencyUnit)}</div>
+                  </div>
+                </div>
+              </div>
+              <table className="w-full text-right border-collapse border border-slate-300 text-[11px]">
+                <thead className="bg-slate-100">
+                  <tr>
+                    <th className="p-2 border border-slate-300">ردیف قسط</th>
+                    <th className="p-2 border border-slate-300">مبلغ قسط</th>
+                    <th className="p-2 border border-slate-300 text-center">وضعیت</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from({ length: printInstallment.installmentsCount }).map((_, idx) => {
+                    const paid = idx < printInstallment.paidCount;
+                    return (
+                      <tr key={idx}>
+                        <td className="p-1.5 border border-slate-300">قسط {toPersianDigits(idx + 1)}</td>
+                        <td className="p-1.5 border border-slate-300 tabular-nums">{formatMoney(printInstallment.monthlyAmountIrr, currencyUnit)}</td>
+                        <td className="p-1.5 border border-slate-300 text-center font-semibold">
+                          {paid ? 'وصول‌شده' : 'در انتظار سررسید'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <div className="grid grid-cols-2 gap-8 pt-8 text-center text-[11px] font-semibold">
+                <div className="border-t border-slate-400 pt-2">مهر و امضای فروشنده ({company.companyName})</div>
+                <div className="border-t border-slate-400 pt-2">امضای خریدار ({printInstallment.customerName})</div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2 no-print">
+                <button type="button" onClick={() => setPrintInstallment(null)} className="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 cursor-pointer">بستن</button>
+                <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer">
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">print</span>
+                  چاپ قرارداد
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </section>
@@ -1098,7 +1257,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               <div className="font-bold text-[15px]">{invoiceSettings.customTitle}</div>
               <div className="text-[11px] opacity-90">{company.companyName}</div>
             </div>
-            <div className="text-[10.5px] font-mono text-left">
+            <div className="text-[10.5px] font-mono text-end">
               <div>شناسه ملی: {company.nationalId}</div>
               <div>کاغذ: {invoiceSettings.paperSize}</div>
             </div>

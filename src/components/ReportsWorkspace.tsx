@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { MobileTableStatusBar } from './MobileTableStatusBar';
 import {
   buildMoadianBatchJson,
   computeLive12MonthAnalytics,
@@ -146,6 +147,13 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const [dateFrom, setDateFrom] = useState('1404/01/01');
   const [dateTo, setDateTo] = useState('1404/12/29');
   const [comparePeriods, setComparePeriods] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const hasReportFilters =
+    Boolean(search.trim()) ||
+    groupFilter !== 'همه' ||
+    !includeDrafts ||
+    dateFrom !== '1404/01/01' ||
+    dateTo !== '1404/12/29';
 
   // Moroor drill-down state
   const [moroorLevel, setMoroorLevel] = useState<'group' | 'kol' | 'moein'>('group');
@@ -532,8 +540,43 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           ))}
         </div>
 
+        {/* Mobile Filter Toggle */}
+        <div className="sm:hidden flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen((v) => !v)}
+            aria-expanded={mobileFiltersOpen}
+            className={`inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl text-[12px] font-semibold border cursor-pointer ${
+              hasReportFilters
+                ? 'bg-light-primary/10 border-light-primary/40 text-light-primary dark:text-dark-primary'
+                : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">tune</span>
+            <span>فیلترهای گزارش{hasReportFilters ? ' (فعال)' : ''}</span>
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              {mobileFiltersOpen ? 'expand_less' : 'expand_more'}
+            </span>
+          </button>
+          {hasReportFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setGroupFilter('همه');
+                setIncludeDrafts(true);
+                setDateFrom('1404/01/01');
+                setDateTo('1404/12/29');
+              }}
+              className="px-2.5 min-h-[40px] rounded-xl text-[11.5px] font-semibold text-light-primary cursor-pointer"
+            >
+              ریست
+            </button>
+          )}
+        </div>
+
         {/* Universal Filter Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 text-[12px]">
+        <div className={`${mobileFiltersOpen ? 'grid' : 'hidden sm:grid'} grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 text-[12px]`}>
           <div className="sm:col-span-2 lg:col-span-4 min-w-0">
             <input
               type="text"
@@ -604,7 +647,10 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
       </article>
 
       {/* Main Report Viewport */}
-      <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento min-w-0 flex flex-col gap-3">
+      <article
+        key={`${reportKind}-${dateFrom}-${dateTo}-${groupFilter}`}
+        className="animate-kpi-swap bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento min-w-0 flex flex-col gap-3"
+      >
         {reportKind === 'trial_balance' && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
@@ -626,7 +672,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 ))}
               </div>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto max-h-[65vh] bh-table-sticky-head">
             <table className="w-full min-w-[600px] text-right border-collapse text-[12px]">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
@@ -930,7 +976,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               <input type="checkbox" checked={includePartyCheques} onChange={(e) => setIncludePartyCheques(e.target.checked)} />
               <span>لحاظ کردن چک‌های صیادی در جریان طرف‌حساب‌ها</span>
             </label>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto max-h-[62vh] bh-table-sticky-head">
             <table className="w-full min-w-[580px] text-right border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
@@ -982,7 +1028,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               <button type="button" onClick={() => setProfitMode('product')} className={`px-3 py-1 rounded-lg font-semibold cursor-pointer ${profitMode === 'product' ? 'bg-light-primary text-white' : 'bg-light-surface-container-low dark:bg-dark-surface-container'}`}>تفکیک کالا</button>
               <button type="button" onClick={() => setProfitMode('invoice')} className={`px-3 py-1 rounded-lg font-semibold cursor-pointer ${profitMode === 'invoice' ? 'bg-light-primary text-white' : 'bg-light-surface-container-low dark:bg-dark-surface-container'}`}>تفکیک فاکتور</button>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto max-h-[62vh] bh-table-sticky-head">
             {profitMode === 'product' ? (
               <table className="w-full min-w-[600px] text-right border-collapse">
                 <thead>
@@ -1056,19 +1102,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         )}
 
         {reportKind === 'commissions' && (
-          <div className="overflow-x-auto">
-          <table className="w-full min-w-[540px] text-right border-collapse text-[12px]">
-            <thead>
-              <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                <th className="py-2 px-2">کد کارگزار / بازاریاب</th>
-                <th className="py-2 px-2">نام</th>
-                <th className="py-2 px-2 text-end">نرخ پورسانت</th>
-                <th className="py-2 px-2 text-end">فروش منتسب</th>
-                <th className="py-2 px-2 text-end">پورسانت قابل پرداخت</th>
-                {onSettleCommission && <th className="py-2 px-2 text-center">تسویه حسابداری</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-light-outline-variant">
+          <>
+            <div className="md:hidden space-y-2.5">
               {parties
                 .filter((p) => p.partyType === 'broker')
                 .map((b) => {
@@ -1078,69 +1113,153 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   const rate = b.commissionRate ?? 1.5;
                   const commissionIrr = Math.round((totalAssigned * rate) / 100);
                   return (
-                    <tr key={b.id}>
-                      <td className="py-2 px-2 font-mono">{b.code}</td>
-                      <td className="py-2 px-2 font-semibold">{b.name}</td>
-                      <td className="py-2 px-2 text-end">{toPersianDigits(rate)}٪</td>
-                      <td className="py-2 px-2 text-end sensitive-money">{formatMoney(totalAssigned, currencyUnit, false)}</td>
-                      <td className="py-2 px-2 text-end font-bold text-success sensitive-money">
-                        {formatMoney(commissionIrr, currencyUnit)}
-                      </td>
+                    <div key={b.id} className="bh-mobile-card">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-[13px] truncate">{b.name}</div>
+                          <div className="text-[11px] font-mono text-light-on-surface-variant">{b.code}</div>
+                        </div>
+                        <span className="shrink-0 px-2 py-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[10.5px] font-bold tabular-nums">
+                          نرخ {toPersianDigits(rate)}٪
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                        <div>
+                          <div className="text-[10px] text-light-on-surface-variant">فروش منتسب</div>
+                          <div className="font-semibold tabular-nums sensitive-money">{formatMoney(totalAssigned, currencyUnit, false)}</div>
+                        </div>
+                        <div className="text-end">
+                          <div className="text-[10px] text-light-on-surface-variant">پورسانت قابل پرداخت</div>
+                          <div className="font-bold text-success tabular-nums sensitive-money">{formatMoney(commissionIrr, currencyUnit)}</div>
+                        </div>
+                      </div>
                       {onSettleCommission && (
-                        <td className="py-2 px-2 text-center">
-                          <button
-                            type="button"
-                            disabled={commissionIrr <= 0}
-                            onClick={() =>
-                              onSettleCommission({
-                                brokerName: b.name,
-                                amountIrr: commissionIrr,
-                                ratePct: rate,
-                              })
-                            }
-                            className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-40 whitespace-nowrap min-h-[32px]"
-                          >
-                            ثبت سند تسویه پورسانت
-                          </button>
-                        </td>
+                        <button
+                          type="button"
+                          disabled={commissionIrr <= 0}
+                          onClick={() =>
+                            onSettleCommission({
+                              brokerName: b.name,
+                              amountIrr: commissionIrr,
+                              ratePct: rate,
+                            })
+                          }
+                          className="w-full h-9 rounded-lg bg-indigo-600 text-white text-[11.5px] font-semibold cursor-pointer disabled:opacity-40"
+                        >
+                          ثبت سند تسویه پورسانت
+                        </button>
                       )}
-                    </tr>
+                    </div>
                   );
                 })}
-            </tbody>
-          </table>
-          </div>
+            </div>
+            <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
+              <table className="w-full min-w-[540px] text-right border-collapse text-[12px]">
+                <thead>
+                  <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
+                    <th className="py-2 px-2">کد کارگزار / بازاریاب</th>
+                    <th className="py-2 px-2">نام</th>
+                    <th className="py-2 px-2 text-end">نرخ پورسانت</th>
+                    <th className="py-2 px-2 text-end">فروش منتسب</th>
+                    <th className="py-2 px-2 text-end">پورسانت قابل پرداخت</th>
+                    {onSettleCommission && <th className="py-2 px-2 text-center">تسویه حسابداری</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-light-outline-variant">
+                  {parties
+                    .filter((p) => p.partyType === 'broker')
+                    .map((b) => {
+                      const totalAssigned = filteredInvoices
+                        .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
+                        .reduce((s, i) => s + i.amount, 0);
+                      const rate = b.commissionRate ?? 1.5;
+                      const commissionIrr = Math.round((totalAssigned * rate) / 100);
+                      return (
+                        <tr key={b.id}>
+                          <td className="py-2 px-2 font-mono">{b.code}</td>
+                          <td className="py-2 px-2 font-semibold">{b.name}</td>
+                          <td className="py-2 px-2 text-end">{toPersianDigits(rate)}٪</td>
+                          <td className="py-2 px-2 text-end sensitive-money">{formatMoney(totalAssigned, currencyUnit, false)}</td>
+                          <td className="py-2 px-2 text-end font-bold text-success sensitive-money">
+                            {formatMoney(commissionIrr, currencyUnit)}
+                          </td>
+                          {onSettleCommission && (
+                            <td className="py-2 px-2 text-center">
+                              <button
+                                type="button"
+                                disabled={commissionIrr <= 0}
+                                onClick={() =>
+                                  onSettleCommission({
+                                    brokerName: b.name,
+                                    amountIrr: commissionIrr,
+                                    ratePct: rate,
+                                  })
+                                }
+                                className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-40 whitespace-nowrap min-h-[32px]"
+                              >
+                                ثبت سند تسویه پورسانت
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         {reportKind === 'abc_analysis' && (
-          <div className="overflow-x-auto">
-          <table className="w-full min-w-[540px] text-right border-collapse text-[12px]">
-            <thead>
-              <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                <th className="py-2 px-2">کد SKU</th>
-                <th className="py-2 px-2">نام کالا</th>
-                <th className="py-2 px-2 text-end">فروش تجمعی</th>
-                <th className="py-2 px-2 text-end">سهم از فروش</th>
-                <th className="py-2 px-2 text-center">کلاس پارتو (ABC)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-light-outline-variant">
+          <>
+            <div className="md:hidden space-y-2.5">
               {abcRows.map((r) => (
-                <tr key={r.sku}>
-                  <td className="py-2 px-2 font-mono">{r.sku}</td>
-                  <td className="py-2 px-2 font-semibold">{r.productName}</td>
-                  <td className="py-2 px-2 text-end sensitive-money">{formatMoney(r.revenueIrr, currencyUnit, false)}</td>
-                  <td className="py-2 px-2 text-end tabular-nums">{toPersianDigits(r.sharePct)}٪ (انباشته: {toPersianDigits(r.cumulativePct)}٪)</td>
-                  <td className="py-2 px-2 text-center">
-                    <span className={`px-2 py-0.5 rounded-full font-bold text-[11px] ${r.abcClass === 'A' ? 'bg-success-container text-on-success-container' : r.abcClass === 'B' ? 'bg-warning-container text-on-warning-container' : 'bg-light-surface-container'}`}>
+                <div key={r.sku} className="bh-mobile-card">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-[13px] truncate">{r.productName}</div>
+                      <div className="text-[11px] font-mono text-light-on-surface-variant">{r.sku}</div>
+                    </div>
+                    <span className={`shrink-0 px-2 py-0.5 rounded-full font-bold text-[10.5px] ${r.abcClass === 'A' ? 'bg-success-container text-on-success-container' : r.abcClass === 'B' ? 'bg-warning-container text-on-warning-container' : 'bg-light-surface-container'}`}>
                       کلاس {r.abcClass}
                     </span>
-                  </td>
-                </tr>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 tabular-nums">
+                    <span className="text-light-on-surface-variant">سهم: {toPersianDigits(r.sharePct)}٪ (انباشته: {toPersianDigits(r.cumulativePct)}٪)</span>
+                    <span className="font-bold sensitive-money">{formatMoney(r.revenueIrr, currencyUnit, false)}</span>
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table>
-          </div>
+            </div>
+            <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
+              <table className="w-full min-w-[540px] text-right border-collapse text-[12px]">
+                <thead>
+                  <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
+                    <th className="py-2 px-2">کد SKU</th>
+                    <th className="py-2 px-2">نام کالا</th>
+                    <th className="py-2 px-2 text-end">فروش تجمعی</th>
+                    <th className="py-2 px-2 text-end">سهم از فروش</th>
+                    <th className="py-2 px-2 text-center">کلاس پارتو (ABC)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-light-outline-variant">
+                  {abcRows.map((r) => (
+                    <tr key={r.sku}>
+                      <td className="py-2 px-2 font-mono">{r.sku}</td>
+                      <td className="py-2 px-2 font-semibold">{r.productName}</td>
+                      <td className="py-2 px-2 text-end sensitive-money">{formatMoney(r.revenueIrr, currencyUnit, false)}</td>
+                      <td className="py-2 px-2 text-end tabular-nums">{toPersianDigits(r.sharePct)}٪ (انباشته: {toPersianDigits(r.cumulativePct)}٪)</td>
+                      <td className="py-2 px-2 text-center">
+                        <span className={`px-2 py-0.5 rounded-full font-bold text-[11px] ${r.abcClass === 'A' ? 'bg-success-container text-on-success-container' : r.abcClass === 'B' ? 'bg-warning-container text-on-warning-container' : 'bg-light-surface-container'}`}>
+                          کلاس {r.abcClass}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         {reportKind === 'vat_moadian' && (
@@ -1193,7 +1312,63 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 <p>فاکتورهایی که وضعیت «تایید استاندارد» دارند بدون خطا در بسته دسته‌ای TPIS-V2 قرار می‌گیرند و پیش‌فاکتورها و اسناد ابطال‌شده به‌طور خودکار کنار گذاشته می‌شوند.</p>
               </div>
             )}
-          <div className="overflow-x-auto">
+          <div className="md:hidden space-y-2.5">
+            {filteredInvoices
+              .filter((i) => i.invoiceType === 'sale' || i.invoiceType === 'purchase')
+              .map((inv) => {
+                const matchedParty = parties.find(
+                  (p) => p.code === inv.partyCode || p.name === inv.partyName
+                );
+                const check = validateMoadianInvoice(inv, company, matchedParty);
+                return (
+                  <div key={inv.id} className="bh-mobile-card">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono font-bold text-[12.5px]">{inv.invoiceNumber}</div>
+                        <div className="text-[11.5px] text-light-on-surface-variant truncate">{inv.partyName}</div>
+                      </div>
+                      <span
+                        className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          check.valid
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                        }`}
+                      >
+                        {check.valid ? 'تایید استاندارد' : 'نیازمند بررسی'}
+                      </span>
+                    </div>
+                    <div className="text-[10.5px] font-mono text-light-on-surface-variant truncate">
+                      شناسه: {inv.moadianTaxId ?? 'ثبت‌نشده'}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                      <div>
+                        <div className="text-[10px] text-light-on-surface-variant">مبلغ مشمول</div>
+                        <div className="tabular-nums sensitive-money">{formatMoney(inv.subtotal - inv.discountAmount, currencyUnit, false)}</div>
+                      </div>
+                      <div className="text-end">
+                        <div className="text-[10px] text-light-on-surface-variant">ارزش افزوده (۱۰٪)</div>
+                        <div className="font-bold tabular-nums sensitive-money">{formatMoney(inv.vatAmount, currencyUnit, false)}</div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        downloadTextFile(
+                          `${inv.invoiceNumber}-moadian.json`,
+                          buildMoadianInvoiceJson(inv, company, matchedParty),
+                          'application/json;charset=utf-8'
+                        );
+                        onNotify(`فایل JSON مودیان برای ${inv.invoiceNumber} دانلود شد.`);
+                      }}
+                      className="w-full h-9 rounded-lg bg-light-primary/10 text-light-primary text-[11.5px] font-semibold cursor-pointer"
+                    >
+                      دانلود JSON مودیان
+                    </button>
+                  </div>
+                );
+              })}
+          </div>
+          <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
           <table className="w-full min-w-[680px] text-right border-collapse text-[12px]">
             <thead>
               <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
@@ -1259,34 +1434,62 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         )}
 
         {reportKind === 'seasonal_169' && (
-          <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-right border-collapse text-[12px]">
-            <thead>
-              <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                <th className="py-2 px-2">نام طرف‌حساب</th>
-                <th className="py-2 px-2">نقش معامله</th>
-                <th className="py-2 px-2">کد اقتصادی</th>
-                <th className="py-2 px-2">شناسه ملی</th>
-                <th className="py-2 px-2 text-end">تعداد فاکتور</th>
-                <th className="py-2 px-2 text-end">خالص معامله</th>
-                <th className="py-2 px-2 text-end">ارزش افزوده</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-light-outline-variant">
+          <>
+            <div className="md:hidden space-y-2.5">
               {seasonal169Rows.map((row, idx) => (
-                <tr key={idx}>
-                  <td className="py-2 px-2 font-semibold">{row.partyName}</td>
-                  <td className="py-2 px-2">{row.roleType}</td>
-                  <td className="py-2 px-2 font-mono">{row.economicCode}</td>
-                  <td className="py-2 px-2 font-mono">{row.nationalId}</td>
-                  <td className="py-2 px-2 text-end">{toPersianDigits(row.invoiceCount)}</td>
-                  <td className="py-2 px-2 text-end sensitive-money">{formatMoney(row.netAmountIrr, currencyUnit, false)}</td>
-                  <td className="py-2 px-2 text-end sensitive-money">{formatMoney(row.vatAmountIrr, currencyUnit, false)}</td>
-                </tr>
+                <div key={idx} className="bh-mobile-card">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="font-bold text-[13px] truncate">{row.partyName}</div>
+                    <span className="shrink-0 px-2 py-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[10.5px] font-semibold">
+                      {row.roleType} · {toPersianDigits(row.invoiceCount)} فاکتور
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10.5px] font-mono text-light-on-surface-variant">
+                    <span>اقتصادی: {row.economicCode}</span>
+                    <span>ملی: {row.nationalId}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                    <div>
+                      <div className="text-[10px] text-light-on-surface-variant">خالص معامله</div>
+                      <div className="font-semibold tabular-nums sensitive-money">{formatMoney(row.netAmountIrr, currencyUnit, false)}</div>
+                    </div>
+                    <div className="text-end">
+                      <div className="text-[10px] text-light-on-surface-variant">ارزش افزوده</div>
+                      <div className="font-bold tabular-nums sensitive-money">{formatMoney(row.vatAmountIrr, currencyUnit, false)}</div>
+                    </div>
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table>
-          </div>
+            </div>
+            <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
+              <table className="w-full min-w-[640px] text-right border-collapse text-[12px]">
+                <thead>
+                  <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
+                    <th className="py-2 px-2">نام طرف‌حساب</th>
+                    <th className="py-2 px-2">نقش معامله</th>
+                    <th className="py-2 px-2">کد اقتصادی</th>
+                    <th className="py-2 px-2">شناسه ملی</th>
+                    <th className="py-2 px-2 text-end">تعداد فاکتور</th>
+                    <th className="py-2 px-2 text-end">خالص معامله</th>
+                    <th className="py-2 px-2 text-end">ارزش افزوده</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-light-outline-variant">
+                  {seasonal169Rows.map((row, idx) => (
+                    <tr key={idx}>
+                      <td className="py-2 px-2 font-semibold">{row.partyName}</td>
+                      <td className="py-2 px-2">{row.roleType}</td>
+                      <td className="py-2 px-2 font-mono">{row.economicCode}</td>
+                      <td className="py-2 px-2 font-mono">{row.nationalId}</td>
+                      <td className="py-2 px-2 text-end">{toPersianDigits(row.invoiceCount)}</td>
+                      <td className="py-2 px-2 text-end sensitive-money">{formatMoney(row.netAmountIrr, currencyUnit, false)}</td>
+                      <td className="py-2 px-2 text-end sensitive-money">{formatMoney(row.vatAmountIrr, currencyUnit, false)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         {reportKind === 'statutory' && (
@@ -1480,7 +1683,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   </div>
                   <div className="text-[11px] text-slate-600">دوره: {dateFrom} تا {dateTo}</div>
                 </div>
-                <div className="text-left text-[11px]">
+                <div className="text-end text-[11px]">
                   <div>سال مالی: {toPersianDigits(company.fiscalYear)}</div>
                   <div>واحد مبالغ: {currencyUnit === 'IRR' ? 'ریال' : 'تومان'}</div>
                 </div>
@@ -1525,6 +1728,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           </div>
         </div>
       )}
+      <MobileTableStatusBar count={filteredInvoices.length} label="رکورد گزارش" />
     </div>
   );
 };

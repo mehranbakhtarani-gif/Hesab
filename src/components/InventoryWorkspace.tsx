@@ -397,186 +397,294 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       {/* Inventory Table + Movements */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
         <article className="xl:col-span-8 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento min-w-0">
-          <div className="overflow-x-auto">
-          <table className="w-full min-w-[700px] text-right border-collapse text-[12px]">
-            <thead>
-              <tr className="border-b border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant">
-                <th className="py-2 px-2">کد / لات</th>
-                <th className="py-2 px-2">نام کالا</th>
-                {colPrefs.warehouse !== false && <th className="py-2 px-2">انبار</th>}
-                <th className="py-2 px-2 text-end">موجودی</th>
-                {colPrefs.fifoUnitCost !== false && <th className="py-2 px-2 text-end">بهای واحد FIFO</th>}
-                <th className="py-2 px-2 text-end">ارزش کل</th>
-                {colPrefs.status !== false && <th className="py-2 px-2 text-center">وضعیت</th>}
-                <th className="py-2 px-2 text-end">عملیات</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-              {filteredItems.map((item) => {
-                const low = item.qtyOnHand <= item.reorderPoint;
-                return (
-                  <React.Fragment key={item.id}>
-                  <tr className="hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/50">
-                    <td className="py-2.5 px-2 font-mono text-[11px]" dir="ltr">
-                      <div className="font-bold">{item.sku}</div>
-                      <div className="text-light-on-surface-variant">{item.lotNumber}</div>
-                    </td>
-                    <td className="py-2.5 px-2">
-                      <div className="font-semibold">{item.name}</div>
-                      <div className="text-[11px] text-light-on-surface-variant">
-                        {item.category}{item.originCountry ? ` · ${item.originCountry}` : ''}{item.shelfLocation ? ` · قفسه ${item.shelfLocation}` : ''}
+          {filteredItems.length === 0 ? (
+            <div className="py-10 px-4 text-center flex flex-col items-center gap-2.5 border border-dashed border-light-outline-variant dark:border-dark-outline-variant rounded-2xl">
+              <span className="material-symbols-outlined text-[34px] text-light-on-surface-variant/60" aria-hidden="true">
+                inventory_2
+              </span>
+              <p className="text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                کالایی با فیلتر فعلی پیدا نشد
+              </p>
+              <p className="text-[11.5px] text-light-on-surface-variant">
+                عبارت جستجو، انبار یا فیلتر نقطه سفارش را تغییر دهید.
+              </p>
+              {hasFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="px-3.5 py-2 rounded-lg bg-light-primary text-white text-[12px] font-semibold cursor-pointer"
+                >
+                  پاک کردن فیلترها
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              {/* Compact Mobile Card View */}
+              <div className="md:hidden space-y-2.5">
+                {filteredItems.map((item) => {
+                  const low = item.qtyOnHand <= item.reorderPoint;
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-2 text-[12px]"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-light-on-surface dark:text-dark-on-surface truncate">
+                            {item.name}
+                          </div>
+                          <div className="text-[11px] font-mono text-light-on-surface-variant" dir="ltr">
+                            {item.sku} · {item.lotNumber}
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                            low
+                              ? 'bg-light-error-container text-light-on-error-container'
+                              : 'bg-success-container text-on-success-container'
+                          }`}
+                        >
+                          {low ? 'کمبود' : 'نرمال'}
+                        </span>
                       </div>
-                    </td>
-                    {colPrefs.warehouse !== false && <td className="py-2.5 px-2 text-[11px]">{item.warehouse}</td>}
-                    <td className="py-2.5 px-2 text-end tabular-nums">
-                      <div>{toPersianDigits(item.qtyOnHand)} {item.unit}</div>
-                      <div className="text-[10.5px] text-light-on-surface-variant">
-                        {toPersianDigits(item.cartonCount)} کارتن{item.bobbinCount ? ` · ${toPersianDigits(item.bobbinCount)} بوبین` : ''}
+
+                      <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                        <div>
+                          <div className="text-[10.5px] text-light-on-surface-variant">موجودی</div>
+                          <div className="font-bold tabular-nums">{toPersianDigits(item.qtyOnHand)} {item.unit}</div>
+                        </div>
+                        <div className="text-end">
+                          <div className="text-[10.5px] text-light-on-surface-variant">ارزش کل</div>
+                          <div className="font-bold tabular-nums sensitive-money">{formatMoney(item.totalValue, currencyUnit)}</div>
+                        </div>
                       </div>
-                    </td>
-                    {colPrefs.fifoUnitCost !== false && (
-                    <td className="py-2.5 px-2 text-end tabular-nums sensitive-money">
-                      {formatMoney(item.fifoUnitCost, currencyUnit, false)}
-                    </td>
-                    )}
-                    <td className="py-2.5 px-2 text-end font-bold tabular-nums sensitive-money">
-                      {formatMoney(item.totalValue, currencyUnit)}
-                    </td>
-                    {colPrefs.status !== false && (
-                    <td className="py-2.5 px-2 text-center">
-                      <span
-                        className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                          low
-                            ? 'bg-light-error-container text-light-on-error-container'
-                            : 'bg-success-container text-on-success-container'
-                        }`}
-                      >
-                        {low ? 'کمتر از نقطه سفارش' : 'نرمال'}
-                      </span>
-                    </td>
-                    )}
-                    <td className="py-2.5 px-2 text-end">
-                      <div className="inline-flex items-center gap-1">
+
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
                         <button
                           type="button"
                           onClick={() => setInspectedItemId(item.id)}
-                          title="مشاهده لایه‌های قیمت FIFO"
-                          className="px-2 py-1 rounded bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[10.5px] font-semibold cursor-pointer whitespace-nowrap"
+                          className="flex-1 min-w-[92px] py-2 px-2 rounded-lg bg-light-tertiary/12 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                         >
                           لایه‌های FIFO
                         </button>
                         <button
                           type="button"
                           onClick={() => setKardexTarget(item)}
-                          title="کاردکس ۴بخشی FIFO"
-                          className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[10.5px] font-semibold cursor-pointer"
+                          className="flex-1 min-w-[74px] py-2 px-2 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                         >
                           کاردکس
                         </button>
                         <button
                           type="button"
                           onClick={() => setBarcodeTarget(item)}
-                          title="چاپ برچسب بارکد"
-                          className="p-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant cursor-pointer"
+                          aria-label="چاپ برچسب بارکد"
+                          className="w-9 h-9 inline-flex items-center justify-center rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer shrink-0"
                         >
-                          <span className="material-symbols-outlined text-[15px]">qr_code</span>
+                          <span className="material-symbols-outlined text-[16px]">qr_code</span>
                         </button>
                         {permissions.canEditInventory && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (inlineEditId === item.id) {
-                                  setInlineEditId(null);
-                                } else {
-                                  setInlineEditId(item.id);
-                                  setInlineReorder(String(item.reorderPoint));
-                                  setInlinePrice(String(item.salePriceWholesale ?? Math.round(item.fifoUnitCost * 1.2)));
-                                }
-                              }}
-                              title="ویرایش سریع قیمت و نقطه سفارش"
-                              className="p-1 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 cursor-pointer"
-                            >
-                              <span className="material-symbols-outlined text-[15px]">bolt</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingProduct(item);
-                                setProductModalOpen(true);
-                              }}
-                              title="ویرایش مشخصات کالا"
-                              className="p-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant cursor-pointer"
-                            >
-                              <span className="material-symbols-outlined text-[15px]">edit</span>
-                            </button>
-                          </>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingProduct(item);
+                              setProductModalOpen(true);
+                            }}
+                            aria-label="ویرایش مشخصات کالا"
+                            className="w-9 h-9 inline-flex items-center justify-center rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer shrink-0"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">edit</span>
+                          </button>
                         )}
                       </div>
-                    </td>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Data Table */}
+              <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[700px] text-right border-collapse text-[12px]">
+                <thead>
+                  <tr className="border-b border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant">
+                    <th className="py-2 px-2">کد / لات</th>
+                    <th className="py-2 px-2">نام کالا</th>
+                    {colPrefs.warehouse !== false && <th className="py-2 px-2">انبار</th>}
+                    <th className="py-2 px-2 text-end">موجودی</th>
+                    {colPrefs.fifoUnitCost !== false && <th className="py-2 px-2 text-end">بهای واحد FIFO</th>}
+                    <th className="py-2 px-2 text-end">ارزش کل</th>
+                    {colPrefs.status !== false && <th className="py-2 px-2 text-center">وضعیت</th>}
+                    <th className="py-2 px-2 text-end">عملیات</th>
                   </tr>
-                  {inlineEditId === item.id && (
-                    <tr className="bg-amber-500/5 dark:bg-amber-500/10">
-                      <td colSpan={8} className="px-3 py-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold">ویرایش سریع «{item.name}»:</span>
-                            <label className="inline-flex items-center gap-1">
-                              <span>نقطه سفارش:</span>
-                              <input
-                                type="number"
-                                min={0}
-                                dir="ltr"
-                                value={inlineReorder}
-                                onChange={(e) => setInlineReorder(e.target.value)}
-                                className="w-20 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
-                              />
-                            </label>
-                            <label className="inline-flex items-center gap-1">
-                              <span>قیمت عمده (ریال):</span>
-                              <input
-                                type="number"
-                                min={0}
-                                dir="ltr"
-                                value={inlinePrice}
-                                onChange={(e) => setInlinePrice(e.target.value)}
-                                className="w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
-                              />
-                            </label>
+                </thead>
+                <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                  {filteredItems.map((item) => {
+                    const low = item.qtyOnHand <= item.reorderPoint;
+                    return (
+                      <React.Fragment key={item.id}>
+                      <tr className="hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/50">
+                        <td className="py-2.5 px-2 font-mono text-[11px]" dir="ltr">
+                          <div className="font-bold">{item.sku}</div>
+                          <div className="text-light-on-surface-variant">{item.lotNumber}</div>
+                        </td>
+                        <td className="py-2.5 px-2">
+                          <div className="font-semibold">{item.name}</div>
+                          <div className="text-[11px] text-light-on-surface-variant">
+                            {item.category}{item.originCountry ? ` · ${item.originCountry}` : ''}{item.shelfLocation ? ` · قفسه ${item.shelfLocation}` : ''}
                           </div>
-                          <div className="flex items-center gap-1.5">
+                        </td>
+                        {colPrefs.warehouse !== false && <td className="py-2.5 px-2 text-[11px]">{item.warehouse}</td>}
+                        <td className="py-2.5 px-2 text-end tabular-nums">
+                          <div>{toPersianDigits(item.qtyOnHand)} {item.unit}</div>
+                          <div className="text-[10.5px] text-light-on-surface-variant">
+                            {toPersianDigits(item.cartonCount)} کارتن{item.bobbinCount ? ` · ${toPersianDigits(item.bobbinCount)} بوبین` : ''}
+                          </div>
+                        </td>
+                        {colPrefs.fifoUnitCost !== false && (
+                        <td className="py-2.5 px-2 text-end tabular-nums sensitive-money">
+                          {formatMoney(item.fifoUnitCost, currencyUnit, false)}
+                        </td>
+                        )}
+                        <td className="py-2.5 px-2 text-end font-bold tabular-nums sensitive-money">
+                          {formatMoney(item.totalValue, currencyUnit)}
+                        </td>
+                        {colPrefs.status !== false && (
+                        <td className="py-2.5 px-2 text-center">
+                          <span
+                            className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                              low
+                                ? 'bg-light-error-container text-light-on-error-container'
+                                : 'bg-success-container text-on-success-container'
+                            }`}
+                          >
+                            {low ? 'کمتر از نقطه سفارش' : 'نرمال'}
+                          </span>
+                        </td>
+                        )}
+                        <td className="py-2.5 px-2 text-end">
+                          <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => setInlineEditId(null)}
-                              className="px-2.5 py-1 rounded bg-light-surface-container dark:bg-dark-surface-container cursor-pointer"
+                              onClick={() => setInspectedItemId(item.id)}
+                              title="مشاهده لایه‌های قیمت FIFO"
+                              className="px-2 py-1 rounded bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[10.5px] font-semibold cursor-pointer whitespace-nowrap"
                             >
-                              انصراف
+                              لایه‌های FIFO
                             </button>
                             <button
                               type="button"
-                              onClick={() => {
-                                onUpsertItem({
-                                  ...item,
-                                  reorderPoint: Math.max(0, Number(inlineReorder) || 0),
-                                  salePriceWholesale: Math.max(0, Number(inlinePrice) || 0),
-                                });
-                                setInlineEditId(null);
-                              }}
-                              className="px-3 py-1 rounded bg-emerald-600 text-white font-bold cursor-pointer"
+                              onClick={() => setKardexTarget(item)}
+                              title="کاردکس ۴بخشی FIFO"
+                              className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[10.5px] font-semibold cursor-pointer"
                             >
-                              ذخیره سریع
+                              کاردکس
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => setBarcodeTarget(item)}
+                              title="چاپ برچسب بارکد"
+                              className="p-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[15px]">qr_code</span>
+                            </button>
+                            {permissions.canEditInventory && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (inlineEditId === item.id) {
+                                      setInlineEditId(null);
+                                    } else {
+                                      setInlineEditId(item.id);
+                                      setInlineReorder(String(item.reorderPoint));
+                                      setInlinePrice(String(item.salePriceWholesale ?? Math.round(item.fifoUnitCost * 1.2)));
+                                    }
+                                  }}
+                                  title="ویرایش سریع قیمت و نقطه سفارش"
+                                  className="p-1 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 cursor-pointer"
+                                >
+                                  <span className="material-symbols-outlined text-[15px]">bolt</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingProduct(item);
+                                    setProductModalOpen(true);
+                                  }}
+                                  title="ویرایش مشخصات کالا"
+                                  className="p-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant cursor-pointer"
+                                >
+                                  <span className="material-symbols-outlined text-[15px]">edit</span>
+                                </button>
+                              </>
+                            )}
                           </div>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </React.Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-          </div>
+                        </td>
+                      </tr>
+                      {inlineEditId === item.id && (
+                        <tr className="bg-amber-500/5 dark:bg-amber-500/10">
+                          <td colSpan={8} className="px-3 py-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-bold">ویرایش سریع «{item.name}»:</span>
+                                <label className="inline-flex items-center gap-1">
+                                  <span>نقطه سفارش:</span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    dir="ltr"
+                                    value={inlineReorder}
+                                    onChange={(e) => setInlineReorder(e.target.value)}
+                                    className="w-20 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                                  />
+                                </label>
+                                <label className="inline-flex items-center gap-1">
+                                  <span>قیمت عمده (ریال):</span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    dir="ltr"
+                                    value={inlinePrice}
+                                    onChange={(e) => setInlinePrice(e.target.value)}
+                                    className="w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                                  />
+                                </label>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setInlineEditId(null)}
+                                  className="px-2.5 py-1 rounded bg-light-surface-container dark:bg-dark-surface-container cursor-pointer"
+                                >
+                                  انصراف
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onUpsertItem({
+                                      ...item,
+                                      reorderPoint: Math.max(0, Number(inlineReorder) || 0),
+                                      salePriceWholesale: Math.max(0, Number(inlinePrice) || 0),
+                                    });
+                                    setInlineEditId(null);
+                                  }}
+                                  className="px-3 py-1 rounded bg-emerald-600 text-white font-bold cursor-pointer"
+                                >
+                                  ذخیره سریع
+                                </button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+              </div>
+            </>
+          )}
           <LiveTableTotalsBar
             count={filteredItems.length}
             currencyUnit={currencyUnit}

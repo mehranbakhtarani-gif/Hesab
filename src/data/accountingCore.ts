@@ -3794,5 +3794,136 @@ export function buildSubcontractFeeJournal(params: {
   };
 }
 
+export function computeLiveCostCenterActuals(
+  costCenters: Array<{ id: string; code: string; name: string; monthlyBudgetIrr: number; actualExpenseIrr: number }>,
+  journals: JournalEntry[]
+): Record<string, { liveExpenseIrr: number; journalCount: number; variancePct: number }> {
+  const result: Record<string, { liveExpenseIrr: number; journalCount: number; variancePct: number }> = {};
+  for (const cc of costCenters) {
+    const keyName = cc.name.trim().toLowerCase();
+    const keyCode = cc.code.trim().toLowerCase();
+    let expenseSum = 0;
+    let journalCount = 0;
 
+    for (const j of journals) {
+      const jc = (j.costCenter ?? '').trim().toLowerCase();
+      const matched = jc && (jc === keyName || jc === keyCode || jc.includes(keyName) || keyName.includes(jc));
+      if (!matched) continue;
+      journalCount += 1;
+      if (j.lineItems && j.lineItems.length > 0) {
+        let lineExp = 0;
+        for (const li of j.lineItems) {
+          if (li.accountCode.startsWith('7')) {
+            lineExp += li.debit - li.credit;
+          }
+        }
+        expenseSum += lineExp > 0 ? lineExp : 0;
+      } else if (j.accountCode.startsWith('7')) {
+        expenseSum += j.debit - j.credit;
+      }
+    }
 
+    const liveExpenseIrr = expenseSum > 0 ? Math.round(expenseSum) : Math.max(0, cc.actualExpenseIrr);
+    const budget = Math.max(1, cc.monthlyBudgetIrr);
+    const variancePct = Math.round(((liveExpenseIrr - budget) / budget) * 100);
+    result[cc.id] = { liveExpenseIrr, journalCount, variancePct };
+  }
+  return result;
+}
+
+export function buildAssetDisposalJournal(params: {
+  asset: {
+    id: string;
+    code: string;
+    name: string;
+    cost: number;
+    accumulatedDepreciation: number;
+  };
+  disposalKind: 'sale' | 'scrap';
+  proceedsIrr: number;
+  docNumber: string;
+  date?: string;
+}): {
+  journal: JournalEntry;
+  bookValueIrr: number;
+  gainLossIrr: number;
+} {
+  const { asset, disposalKind, proceedsIrr, docNumber, date } = params;
+  const cost = Math.max(0, Math.round(asset.cost));
+  const accum = Math.min(cost, Math.max(0, Math.round(asset.accumulatedDepreciation)));
+  const bookValueIrr = cost - accum;
+  const proceeds = disposalKind === 'sale' ? Math.max(0, Math.round(proceedsIrr)) : 0;
+  const gainLossIrr = proceeds - bookValueIrr;
+
+  const desc =
+    disposalKind === 'sale'
+      ? `فروش و خروج دارایی ثابت ${asset.code} — ${asset.name} (${gainLossIrr >= 0 ? 'سود واگذاری' : 'زیان واگذاری'})`
+      : `اسقاط و خارج از رده کردن دارایی ثابت ${asset.code} — ${asset.name}`;
+
+  const rawLines: NonNullable<JournalEntry['lineItems']> = [];
+  if (proceeds > 0) {
+    rawLines.push({
+      accountCode: '10201',
+      accountName: 'بانک و خزانه',
+      description: desc,
+      debit: proceeds,
+      credit: 0,
+    });
+  }
+  if (accum > 0) {
+    rawLines.push({
+      accountCode: '10602',
+      accountName: 'استهلاک انباشته دارایی‌های ثابت',
+      description: desc,
+      debit: accum,
+      credit: 0,
+    });
+  }
+  if (gainLossIrr < 0) {
+    rawLines.push({
+      accountCode: '70408',
+      accountName: 'زیان فروش و اسقاط دارایی‌های ثابت',
+      description: desc,
+      debit: Math.abs(gainLossIrr),
+      credit: 0,
+    });
+  }
+  if (cost > 0) {
+    rawLines.push({
+      accountCode: '10601',
+      accountName: 'دارایی‌های ثابت مشهود',
+      description: desc,
+      debit: 0,
+      credit: cost,
+    });
+  }
+  if (gainLossIrr > 0) {
+    rawLines.push({
+      accountCode: '60208',
+      accountName: 'سود فروش دارایی‌های ثابت',
+      description: desc,
+      debit: 0,
+      credit: gainLossIrr,
+    });
+  }
+
+  const { lines, total } = normalizeBalancedLines(rawLines);
+  return {
+    bookValueIrr,
+    gainLossIrr,
+    journal: {
+      id: `j-disp-${asset.code}-${Date.now()}`,
+      docNumber,
+      date: date || getTodayShamsi(),
+      description: desc,
+      accountCode: '10601',
+      accountName: 'دارایی‌های ثابت مشهود',
+      voucherType: 'عمومی',
+      debit: total,
+      credit: total,
+      status: 'قطعی',
+      reference: asset.code,
+      lineItems: lines,
+    },
+  };
+}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { computeOverviewMetrics, computeSmartRiskAlerts } from '../data/accountingCore';
 import {
   formatCompactRial,
@@ -20,6 +20,7 @@ import {
   PartyRecord,
   UserRole,
 } from '../types';
+import { ViewportPopover } from './ViewportPopover';
 
 interface OverviewWorkspaceProps {
   role: UserRole;
@@ -35,6 +36,42 @@ interface OverviewWorkspaceProps {
   onSelectAccount: (code: string, title: string) => void;
   onOpenNewJournal: () => void;
   onOpenReconcile: () => void;
+}
+
+function useAnimatedNumber(target: number, durationMs = 380): number {
+  const [display, setDisplay] = useState(target);
+  const prevRef = useRef(target);
+
+  useEffect(() => {
+    const startVal = prevRef.current;
+    prevRef.current = target;
+    if (startVal === target) {
+      setDisplay(target);
+      return;
+    }
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      setDisplay(target);
+      return;
+    }
+    let rafId = 0;
+    const startTime = performance.now();
+    const tick = (now: number) => {
+      const elapsed = now - startTime;
+      const t = Math.min(1, elapsed / durationMs);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplay(Math.round(startVal + (target - startVal) * eased));
+      if (t < 1) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [target, durationMs]);
+
+  return display;
 }
 
 export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
@@ -62,6 +99,18 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   const [heatmapDirection, setHeatmapDirection] = useState<'all' | 'receivable' | 'payable'>('all');
   const [selectedHeatmapDay, setSelectedHeatmapDay] = useState<number | null>(null);
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
+  const layoutMenuRef = useRef<HTMLDivElement>(null);
+  const hotspotRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [executiveMode, setExecutiveMode] = useState<boolean>(() =>
+    loadStored<boolean>('bh_overview_exec_mode', false)
+  );
+  const toggleExecutiveMode = () => {
+    setExecutiveMode((prev) => {
+      const next = !prev;
+      saveStored('bh_overview_exec_mode', next);
+      return next;
+    });
+  };
   const DEFAULT_CARD_VISIBILITY = {
     riskAlerts: true,
     kpis: true,
@@ -96,6 +145,36 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
       }),
     [journals, invoices, cheques, bankTxs, inventory, assets, currencyUnit, heatmapYearMonth]
   );
+
+  const animatedJournalsCount = useAnimatedNumber(metrics.totalJournalsCount);
+  const animatedReconcilePct = useAnimatedNumber(metrics.bankReconcilePct);
+
+  const kpiDeltas = useMemo(() => {
+    // Active sales month-over-month delta
+    const byMonth = new Map<string, number>();
+    for (const inv of invoices) {
+      if (inv.invoiceType !== 'sale' || inv.status === 'ابطال‌شده') continue;
+      const ym = inv.date.slice(0, 7);
+      if (ym.length === 7) byMonth.set(ym, (byMonth.get(ym) ?? 0) + inv.amount);
+    }
+    const months = Array.from(byMonth.keys()).sort();
+    let salesDeltaPct: number | null = null;
+    if (months.length >= 2) {
+      const curr = byMonth.get(months[months.length - 1]) ?? 0;
+      const prev = byMonth.get(months[months.length - 2]) ?? 0;
+      if (prev > 0) salesDeltaPct = Math.round(((curr - prev) / prev) * 100);
+    }
+    const postedPct =
+      metrics.totalJournalsCount > 0
+        ? Math.round(
+            ((metrics.totalJournalsCount - metrics.draftJournalsCount) /
+              metrics.totalJournalsCount) *
+              100
+          )
+        : 100;
+    const unreconciledCount = bankTxs.filter((b) => !b.reconciled).length;
+    return { salesDeltaPct, postedPct, unreconciledCount };
+  }, [invoices, bankTxs, metrics.totalJournalsCount, metrics.draftJournalsCount]);
 
   const riskAlerts = useMemo(
     () =>
@@ -179,69 +258,92 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     null;
 
   return (
-    <div className="flex flex-col gap-2.5">
-      {/* Compact Dashboard Layout Customizer */}
-      <div className="flex items-center justify-end relative">
-        <button
-          type="button"
-          onClick={() => setLayoutMenuOpen((v) => !v)}
-          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant text-[11px] font-semibold text-light-on-surface-variant hover:border-light-primary cursor-pointer glass-bento-inner min-h-[32px]"
-        >
-          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">dashboard_customize</span>
-          <span>چیدمان داشبورد</span>
-        </button>
-        {layoutMenuOpen && (
-          <div className="animate-dropdown absolute top-full end-0 mt-1.5 w-60 rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-3 z-50 space-y-1.5 text-[11.5px]">
-            <div className="font-bold pb-1.5 border-b border-light-outline-variant flex items-center justify-between">
-              <span>نمایش کارت‌های نمای کلی</span>
-              <button
-                type="button"
-                onClick={() => setLayoutMenuOpen(false)}
-                className="text-light-on-surface-variant hover:text-light-primary cursor-pointer"
-                aria-label="بستن"
-              >
-                <span className="material-symbols-outlined text-[15px]">close</span>
-              </button>
-            </div>
-            {(
-              [
-                ['riskAlerts', 'هشدارهای هوشمند ریسک'],
-                ['kpis', 'شاخص‌های کلیدی حسابداری'],
-                ['ledgers', 'گزارش دفاتر کل و معین'],
-                ['hubMap', 'نمای سه‌بعدی عملیات'],
-                ['liquidity', 'نمای کلی مالی، ماتریس و گردش'],
-                ['calendar', 'تقویم گرمایی سررسیدها'],
-              ] as const
-            ).map(([k, label]) => (
-              <label key={k} className="flex items-center gap-2 py-1 px-1.5 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={cardVisibility[k]}
-                  onChange={() => toggleCard(k)}
-                  className="w-3.5 h-3.5 rounded"
-                />
-                <span>{label}</span>
-              </label>
-            ))}
-          </div>
-        )}
-      </div>
-
+    <div className="flex flex-col gap-3">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
         {/* RIGHT COLUMN: Priority Focus + KPIs + Ledgers */}
-        <section className="lg:col-span-4 min-w-0 order-2 lg:order-1 flex flex-col gap-3">
+        <section className={`${executiveMode ? 'lg:col-span-5' : 'lg:col-span-4'} min-w-0 order-2 lg:order-1 flex flex-col gap-3`}>
         {/* Role-Adaptive Priority Focus Card */}
-        <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-light-primary/10 dark:bg-dark-primary-container/25 text-light-primary dark:text-dark-primary text-[11px] font-bold">
-              <span className="w-1.5 h-1.5 rounded-full bg-light-primary live-dot-primary" />
+        <article className="relative bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-light-primary dark:text-dark-primary">
               {baseRoleFocus.badge}
+              <span className="mx-1.5 text-light-outline dark:text-dark-outline">·</span>
+              <span className="text-on-success-container dark:text-emerald-300 tabular-nums sensitive-money">
+                {baseRoleFocus.metricLabel}: {liveRoleMetricValue}
+              </span>
             </span>
-            <span className="text-[11px] font-semibold text-on-success-container dark:text-emerald-300 bg-success-container/70 dark:bg-emerald-950/60 px-2 py-0.5 rounded tabular-nums sensitive-money">
-              {baseRoleFocus.metricLabel}: {liveRoleMetricValue}
-            </span>
+
+            {/* Integrated Compact View Mode & Layout Customizer */}
+            <div ref={layoutMenuRef} className="flex items-center gap-1 relative shrink-0">
+              <button
+                type="button"
+                onClick={toggleExecutiveMode}
+                title={executiveMode ? 'بازگشت به نمای کامل داشبورد' : 'نمایش خلاصه مدیریتی (بدون شلوغی)'}
+                className={`inline-flex items-center gap-1 px-2.5 md:px-2 min-h-[36px] md:min-h-0 md:py-1 rounded-lg text-[10.5px] font-semibold cursor-pointer border transition-colors whitespace-nowrap ${
+                  executiveMode
+                    ? 'bg-light-primary/12 border-light-primary/40 text-light-primary dark:text-dark-primary'
+                    : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant hover:text-light-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[14px] md:text-[13px]" aria-hidden="true">
+                  {executiveMode ? 'visibility' : 'filter_center_focus'}
+                </span>
+                <span>{executiveMode ? 'نمای خلاصه' : 'خلاصه'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLayoutMenuOpen((v) => !v)}
+                aria-expanded={layoutMenuOpen}
+                aria-label="تنظیم چیدمان داشبورد"
+                title="نمایش یا پنهان‌کردن کارت‌های داشبورد"
+                className="inline-flex items-center justify-center w-9 h-9 md:w-7 md:h-7 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant hover:border-light-primary cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[17px] md:text-[15px]" aria-hidden="true">dashboard_customize</span>
+              </button>
+              {layoutMenuOpen && (
+                <ViewportPopover
+                  preferredAlign="end"
+                  closeOutsideRef={layoutMenuRef}
+                  onClose={() => setLayoutMenuOpen(false)}
+                  ariaLabel="تنظیم نمایش کارت‌های نمای کلی"
+                  className="top-full end-0 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-3 z-50 space-y-1.5 text-[11.5px]"
+                >
+                  <div className="font-bold pb-1.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+                    <span>نمایش کارت‌های نمای کلی</span>
+                    <button
+                      type="button"
+                      onClick={() => setLayoutMenuOpen(false)}
+                      className="text-light-on-surface-variant hover:text-light-primary cursor-pointer"
+                      aria-label="بستن"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">close</span>
+                    </button>
+                  </div>
+                  {(
+                    [
+                      ['riskAlerts', 'هشدارهای هوشمند ریسک'],
+                      ['kpis', 'شاخص‌های کلیدی حسابداری'],
+                      ['ledgers', 'گزارش دفاتر کل و معین'],
+                      ['hubMap', 'نمای سه‌بعدی عملیات'],
+                      ['liquidity', 'نمای کلی مالی، ماتریس و گردش'],
+                      ['calendar', 'تقویم گرمایی سررسیدها'],
+                    ] as const
+                  ).map(([k, label]) => (
+                    <label key={k} className="flex items-center gap-2 py-1 px-1.5 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={cardVisibility[k]}
+                        onChange={() => toggleCard(k)}
+                        className="w-3.5 h-3.5 rounded"
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </ViewportPopover>
+              )}
+            </div>
           </div>
-          <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
+          <h2 className="font-title text-[15px] font-bold text-light-on-surface dark:text-dark-on-surface leading-snug">
             {baseRoleFocus.title}
           </h2>
           <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-relaxed">
@@ -251,14 +353,14 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab(baseRoleFocus.targetTab)}
-              className="px-3 py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold hover:opacity-95 cursor-pointer"
+              className="px-3.5 py-2 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold hover:opacity-95 cursor-pointer whitespace-nowrap"
             >
               {baseRoleFocus.ctaLabel}
             </button>
             <button
               type="button"
               onClick={onOpenNewJournal}
-              className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container cursor-pointer"
+              className="px-3.5 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container cursor-pointer whitespace-nowrap"
             >
               + سند سریع
             </button>
@@ -325,7 +427,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
         {/* Card 1: Core Accounting & Journal Entries KPIs */}
         {cardVisibility.kpis && (
-        <article className="bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+        <article className={`bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5 ${executiveMode ? 'flex-1 justify-between' : ''}`}>
           <header className="flex items-center justify-between gap-2">
             <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
               شاخص‌های حسابداری و اسناد روزنامه
@@ -335,9 +437,9 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 type="button"
                 onClick={() => onNavigateTab('ledger')}
                 aria-label="فیلتر اسناد"
-                className="w-7 h-7 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center justify-center hover:text-light-primary cursor-pointer"
+                className="w-9 h-9 md:w-7 md:h-7 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center justify-center hover:text-light-primary cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                <span className="material-symbols-outlined text-[17px] md:text-[15px]" aria-hidden="true">
                   tune
                 </span>
               </button>
@@ -345,9 +447,9 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 type="button"
                 onClick={() => onNavigateTab('reports')}
                 aria-label="بازه تقویم شمسی"
-                className="w-7 h-7 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center justify-center hover:text-light-primary cursor-pointer"
+                className="w-9 h-9 md:w-7 md:h-7 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center justify-center hover:text-light-primary cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                <span className="material-symbols-outlined text-[17px] md:text-[15px]" aria-hidden="true">
                   calendar_today
                 </span>
               </button>
@@ -359,12 +461,15 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 اسناد روزنامه ثبت‌شده
               </span>
-              <div className="flex items-baseline gap-1.5">
+              <div className="flex items-baseline flex-wrap gap-1.5">
                 <span className="font-headline text-[24px] font-bold text-light-primary dark:text-dark-primary tabular-nums">
-                  {toPersianDigits(metrics.totalJournalsCount)}
+                  {toPersianDigits(animatedJournalsCount)}
                 </span>
-                <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  سند ({toPersianDigits(metrics.draftJournalsCount)} پیش‌نویس)
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  {toPersianDigits(kpiDeltas.postedPct)}٪ قطعی
+                </span>
+                <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  ({toPersianDigits(metrics.draftJournalsCount)} پیش‌نویس)
                 </span>
               </div>
             </div>
@@ -373,10 +478,32 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 نرخ تطبیق بانکی
               </span>
-              <div className="flex items-baseline gap-1.5">
+              <div className="flex items-baseline flex-wrap gap-1.5">
                 <span className="font-headline text-[24px] font-bold text-on-success-container dark:text-emerald-300 tabular-nums">
-                  {toPersianDigits(metrics.bankReconcilePct)}٪
+                  {toPersianDigits(animatedReconcilePct)}٪
                 </span>
+                {kpiDeltas.unreconciledCount > 0 ? (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 tabular-nums">
+                    {toPersianDigits(kpiDeltas.unreconciledCount)} باز
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
+                    کامل
+                  </span>
+                )}
+                {kpiDeltas.salesDeltaPct !== null && (
+                  <span
+                    className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold tabular-nums ${
+                      kpiDeltas.salesDeltaPct >= 0
+                        ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                    }`}
+                    title="تغییر فروش نسبت به ماه فعال قبلی"
+                  >
+                    {kpiDeltas.salesDeltaPct >= 0 ? '↑' : '↓'}
+                    {toPersianDigits(Math.abs(kpiDeltas.salesDeltaPct))}٪ فروش
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={onOpenReconcile}
@@ -423,7 +550,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-light-surface-container-low/65 dark:bg-dark-surface-container-low/70 border border-light-outline-variant dark:border-dark-outline-variant px-2.5 py-1.5">
+          <div
+            key={cashflowId}
+            className="animate-kpi-swap flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-light-surface-container-low/65 dark:bg-dark-surface-container-low/70 border border-light-outline-variant dark:border-dark-outline-variant px-2.5 py-1.5"
+          >
             <span className="inline-flex items-center gap-1.5 text-[11px] text-light-on-surface dark:text-dark-on-surface font-medium">
               <span className="w-2 h-2 rounded-full bg-success live-dot-success" aria-hidden="true" />
               <span className="sensitive-money">
@@ -438,7 +568,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         )}
 
         {/* Card 2: Ledgers & General Accounts Status */}
-        {cardVisibility.ledgers && (
+        {!executiveMode && cardVisibility.ledgers && (
         <article className="flex-1 bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
           <header className="flex items-center justify-between gap-2">
             <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
@@ -583,9 +713,9 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
       </section>
 
       {/* CENTER & LEFT AREA: Spatial 3D Isometric Stage + Bottom 3-Card Row + Jalali Due-Date Heatmap */}
-      <section className="lg:col-span-8 min-w-0 order-1 lg:order-2 flex flex-col justify-between gap-3">
+      <section className={`${executiveMode ? 'lg:col-span-7' : 'lg:col-span-8'} min-w-0 order-1 lg:order-2 flex flex-col justify-between gap-3`}>
         {/* Open Isometric Stage: own card Day/Night background on mobile/tablet, transparent open stage over app BackgroundScene on desktop */}
-        {cardVisibility.hubMap && (
+        {!executiveMode && cardVisibility.hubMap && (
         <div className="flex-1 min-h-[240px] sm:min-h-[300px] lg:min-h-[280px] relative flex items-center justify-center p-3 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant glass-bento shadow-sm lg:border-0 lg:outline-none lg:shadow-none lg:bg-transparent lg:dark:bg-transparent lg:backdrop-blur-none lg:rounded-none">
           {/* Card's Own Day / Night / Aura Background (Mobile Only) */}
           <div
@@ -647,7 +777,13 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           {hotspots.map((spot) => {
             const isOpen = activeHotspotId === spot.id;
             return (
-              <div key={spot.id} className={`hidden sm:block absolute z-20 ${spot.positionClass}`}>
+              <div
+                key={spot.id}
+                ref={(node) => {
+                  hotspotRefs.current[spot.id] = node;
+                }}
+                className={`hidden sm:block absolute ${isOpen ? 'z-40' : 'z-20'} ${spot.positionClass}`}
+              >
                 <button
                   type="button"
                   onClick={() => setActiveHotspotId(isOpen ? null : spot.id)}
@@ -663,7 +799,14 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   </span>
                 </button>
                 {isOpen && (
-                  <div className="animate-dropdown mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-3 text-right z-30">
+                  <ViewportPopover
+                    preferredAlign={spot.id === 'fifo' ? 'start' : 'end'}
+                    gap={8}
+                    closeOutsideRef={{ current: hotspotRefs.current[spot.id] }}
+                    onClose={() => setActiveHotspotId(null)}
+                    ariaLabel={spot.label}
+                    className="top-full w-64 max-w-[calc(100vw-1.5rem)] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-3 text-right z-50"
+                  >
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface">
                         {spot.label}
@@ -687,7 +830,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                     >
                       ورود به بخش {spot.label}
                     </button>
-                  </div>
+                  </ViewportPopover>
                 )}
               </div>
             );
@@ -884,7 +1027,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         )}
 
         {/* Interactive Jalali Receivable / Payable Due-Date Heatmap */}
-        {cardVisibility.calendar && (
+        {!executiveMode && cardVisibility.calendar && (
         <article className="bg-light-surface-container-lowest/70 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
           <header className="flex flex-wrap items-center justify-between gap-2">
             <div>

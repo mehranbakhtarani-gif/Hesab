@@ -37,8 +37,8 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
 
   return (
     <>
-      {/* Bottom-Start: Radial Quick-Add Floating Menu */}
-      <div className="fixed bottom-[76px] md:bottom-5 start-3 sm:start-5 z-[80] no-print" ref={containerRef}>
+      {/* Bottom-Start: Radial Quick-Add Floating Menu (Mobile & Tablet only — desktop uses Sidebar / Ctrl+K) */}
+      <div className="lg:hidden fixed bottom-[calc(4.85rem+env(safe-area-inset-bottom,0px))] start-3 sm:start-5 z-[65] no-print" ref={containerRef}>
         {radialOpen && (
           <div className="absolute bottom-14 start-0 flex flex-col items-start gap-2 animate-dropdown-up">
             {/* Action 1: New Invoice */}
@@ -107,24 +107,18 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
         </button>
       </div>
 
-      {/* Bottom-End: Mascot AI Assistant Button ("دکمه عروسکی ماسکت") */}
-      <div className="fixed bottom-[76px] md:bottom-5 end-3 sm:end-5 z-[80] no-print">
+      {/* Bottom-End: Circular Mascot AI Assistant Button (Desktop only — integrated in bottom dock on mobile & tablet) */}
+      <div className="hidden lg:block fixed bottom-5 end-5 z-[65] no-print">
         <button
           type="button"
           onClick={onOpenAi}
-          aria-label="دستیار عروسکی ماسکت"
-          title="دستیار هوشمند ماسکت - Ctrl+J"
-          className="group inline-flex items-center gap-2 sm:gap-2.5 px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-2xl bg-gradient-to-tr from-violet-600 via-purple-600 to-indigo-600 text-white shadow-2xl hover:scale-[1.03] active:scale-95 transition-all cursor-pointer border border-white/35"
+          aria-label="دستیار هوشمند ماسکت"
+          title="دستیار هوشمند ماسکت (Ctrl+J)"
+          className="group flex items-center justify-center w-12 h-12 rounded-full bg-gradient-to-tr from-violet-600 via-purple-600 to-indigo-600 text-white shadow-xl hover:scale-105 active:scale-95 transition-transform cursor-pointer border border-white/35"
         >
-          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0 shadow-inner">
-            <span className="material-symbols-outlined text-[18px] sm:text-[20px] group-hover:animate-bounce" aria-hidden="true">
-              smart_toy
-            </span>
-          </div>
-          <div className="flex flex-col text-right leading-tight">
-            <span className="text-[11px] sm:text-[12px] font-bold tracking-tight">ماسکت</span>
-            <span className="text-[9px] sm:text-[9.5px] text-white/85">هوش مصنوعی</span>
-          </div>
+          <span className="material-symbols-outlined text-[24px] transition-transform duration-200 group-hover:-translate-y-0.5" aria-hidden="true">
+            smart_toy
+          </span>
         </button>
       </div>
     </>

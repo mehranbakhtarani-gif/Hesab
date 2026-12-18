@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AiAssistantModal } from './components/AiAssistantModal';
 import { AssetsWorkspace } from './components/AssetsWorkspace';
 import { BackgroundScene } from './components/BackgroundScene';
+import { DesktopSidebar } from './components/DesktopSidebar';
 import { ExtraModulesWorkspace } from './components/ExtraModulesWorkspace';
 import {
   AccountDrawer,
@@ -42,6 +43,7 @@ import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import {
   applyInvoiceInventoryAndFifo,
   applyManualInventoryMovementAndFifo,
+  buildAssetDisposalJournal,
   buildBankReconciliationAdjustmentJournal,
   buildChequeLifecycleJournal,
   buildCommissionSettlementJournal,
@@ -123,6 +125,8 @@ import {
   INITIAL_WAREHOUSE_SLIPS,
   isTabAllowedForRole,
   playAudioCue,
+  PRIMARY_NAV_ITEMS,
+  SECONDARY_NAV_ITEMS,
   UI_ACCENT_PRESETS,
 } from './data/enterpriseEngines';
 import {
@@ -269,11 +273,15 @@ export default function App() {
   const [employees, setEmployees] = useState<EmployeeRecord[]>(() =>
     loadStored(STORAGE_KEYS.employees, INITIAL_EMPLOYEES)
   );
-  const [costCenters] = useState<CostCenterRecord[]>(INITIAL_COST_CENTERS);
+  const [costCenters, setCostCenters] = useState<CostCenterRecord[]>(() =>
+    loadStored(STORAGE_KEYS.costCenters, INITIAL_COST_CENTERS)
+  );
   const [importDossiers, setImportDossiers] = useState<ImportDossier[]>(() =>
     loadStored(STORAGE_KEYS.importDossiers, INITIAL_IMPORT_DOSSIERS)
   );
-  const [subcontractJobs, setSubcontractJobs] = useState<SubcontractJob[]>(INITIAL_SUBCONTRACT_JOBS);
+  const [subcontractJobs, setSubcontractJobs] = useState<SubcontractJob[]>(() =>
+    loadStored(STORAGE_KEYS.subcontractJobs, INITIAL_SUBCONTRACT_JOBS)
+  );
   const [fifoLayers, setFifoLayers] = useState<FifoCostLayer[]>(() => {
     const stored = loadStored<FifoCostLayer[]>(STORAGE_KEYS.fifoLayers, []);
     if (stored.length > 0) return stored;
@@ -301,6 +309,116 @@ export default function App() {
   const [userPrefs, setUserPrefs] = useState<UserPreferences>(() =>
     loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES)
   );
+  const [navLayoutMode, setNavLayoutMode] = useState<'topbar' | 'rail'>(() => {
+    try {
+      return window.localStorage.getItem('bh_nav_layout_mode_v2') === 'topbar' ? 'topbar' : 'rail';
+    } catch {
+      return 'rail';
+    }
+  });
+  const toggleNavLayoutMode = useCallback(() => {
+    setNavLayoutMode((prev) => {
+      const next = prev === 'rail' ? 'topbar' : 'rail';
+      try {
+        window.localStorage.setItem('bh_nav_layout_mode_v2', next);
+      } catch {
+        // ignore storage failure
+      }
+      return next;
+    });
+  }, []);
+  const [fullWidthMode, setFullWidthMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('bh_full_width_mode') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleFullWidthMode = useCallback(() => {
+    setFullWidthMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('bh_full_width_mode', next ? '1' : '0');
+      } catch {
+        // ignore storage failure
+      }
+      return next;
+    });
+  }, []);
+  const [fontScale, setFontScale] = useState<'sm' | 'md' | 'lg'>(() => {
+    try {
+      const saved = window.localStorage.getItem('bh_font_scale');
+      return saved === 'sm' || saved === 'lg' ? saved : 'md';
+    } catch {
+      return 'md';
+    }
+  });
+  const [highContrast, setHighContrast] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('bh_high_contrast') === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    document.documentElement.dataset.fontScale = fontScale;
+    try {
+      window.localStorage.setItem('bh_font_scale', fontScale);
+    } catch {
+      // ignore storage failure
+    }
+  }, [fontScale]);
+  useEffect(() => {
+    document.documentElement.classList.toggle('high-contrast', highContrast);
+    try {
+      window.localStorage.setItem('bh_high_contrast', highContrast ? '1' : '0');
+    } catch {
+      // ignore storage failure
+    }
+  }, [highContrast]);
+  const [recentTabs, setRecentTabs] = useState<NavTab[]>(['overview']);
+  const [sidebarPinned, setSidebarPinned] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('bh_sidebar_pinned');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+  const toggleSidebarPinned = useCallback(() => {
+    setSidebarPinned((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('bh_sidebar_pinned', next ? '1' : '0');
+      } catch {
+        // ignore storage failure
+      }
+      return next;
+    });
+  }, []);
+  const [pinnedModules, setPinnedModules] = useState<NavTab[]>(() => {
+    try {
+      const saved = window.localStorage.getItem('bh_pinned_modules');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore storage failure
+    }
+    return ['overview', 'invoices', 'ledger', 'reports'];
+  });
+  const togglePinModule = useCallback((tab: NavTab) => {
+    setPinnedModules((prev) => {
+      const next = prev.includes(tab) ? prev.filter((t) => t !== tab) : [...prev, tab];
+      try {
+        window.localStorage.setItem('bh_pinned_modules', JSON.stringify(next));
+      } catch {
+        // ignore storage failure
+      }
+      return next;
+    });
+  }, []);
 
   // Modals & Drawers State
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
@@ -456,7 +574,9 @@ export default function App() {
           if (recoveredValues[STORAGE_KEYS.parties]) setParties(recoveredValues[STORAGE_KEYS.parties] as PartyRecord[]);
           if (recoveredValues[STORAGE_KEYS.accounts]) setAccounts(recoveredValues[STORAGE_KEYS.accounts] as AccountNode[]);
           if (recoveredValues[STORAGE_KEYS.employees]) setEmployees(recoveredValues[STORAGE_KEYS.employees] as EmployeeRecord[]);
+          if (recoveredValues[STORAGE_KEYS.costCenters]) setCostCenters(recoveredValues[STORAGE_KEYS.costCenters] as CostCenterRecord[]);
           if (recoveredValues[STORAGE_KEYS.importDossiers]) setImportDossiers(recoveredValues[STORAGE_KEYS.importDossiers] as ImportDossier[]);
+          if (recoveredValues[STORAGE_KEYS.subcontractJobs]) setSubcontractJobs(recoveredValues[STORAGE_KEYS.subcontractJobs] as SubcontractJob[]);
           if (recoveredValues[STORAGE_KEYS.operators]) setOperators(recoveredValues[STORAGE_KEYS.operators] as RbacOperatorRecord[]);
           if (recoveredValues[STORAGE_KEYS.snapshots]) setSnapshots(recoveredValues[STORAGE_KEYS.snapshots] as LocalSnapshotRecord[]);
           if (recoveredValues[STORAGE_KEYS.company]) setCompany(recoveredValues[STORAGE_KEYS.company] as CompanySettings);
@@ -500,7 +620,9 @@ export default function App() {
   useEffect(() => persistDomainKey(STORAGE_KEYS.parties, parties), [parties, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.accounts, accounts), [accounts, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.employees, employees), [employees, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.costCenters, costCenters), [costCenters, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.importDossiers, importDossiers), [importDossiers, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.subcontractJobs, subcontractJobs), [subcontractJobs, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.operators, operators), [operators, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.snapshots, snapshots), [snapshots, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.aiModels, aiModels), [aiModels, persistDomainKey]);
@@ -864,6 +986,15 @@ export default function App() {
         setCompactHeaderNav((v) => !v);
         return;
       }
+      if (e.altKey && /^[1-5]$/.test(e.key) && !inInput) {
+        const idx = Number(e.key) - 1;
+        const targetTab = recentTabs[idx];
+        if (targetTab) {
+          e.preventDefault();
+          setActiveTab(targetTab);
+          return;
+        }
+      }
 
       if (e.key === 'Escape') {
         const hadModal =
@@ -951,6 +1082,7 @@ export default function App() {
     handlePerformUndo,
     handleRunShortcutAction,
     activeTab,
+    recentTabs,
     newJournalModalOpen,
     zenTableMode,
     quickSearchOpen,
@@ -996,7 +1128,26 @@ export default function App() {
       return;
     }
     setActiveTab(tab);
+    setRecentTabs((prev) => [tab, ...prev.filter((t) => t !== tab)].slice(0, 5));
   };
+
+  const sidebarBadges = useMemo<Partial<Record<NavTab, number>>>(() => {
+    const draftJournals = journals.filter((j) => j.status === 'پیش‌نویس').length;
+    const actionInvoices = invoices.filter(
+      (i) => i.status === 'نیازمند اقدام' || i.status === 'در انتظار تایید'
+    ).length;
+    const lowStock = inventory.filter((it) => it.qtyOnHand <= it.reorderPoint).length;
+    const pendingCheques = cheques.filter(
+      (c) => c.status === 'سررسید نزدیک' || c.status === 'برگشتی' || c.status === 'در جریان'
+    ).length;
+    return {
+      ledger: draftJournals,
+      invoices: actionInvoices,
+      inventory: lowStock,
+      assets: pendingCheques,
+      audit: draftJournals + lowStock,
+    };
+  }, [journals, invoices, inventory, cheques]);
 
   const handleCycleThemeMode = () => {
     setThemeMode((prev) => (prev === 'light' ? 'dark' : prev === 'dark' ? 'aura' : 'light'));
@@ -1330,7 +1481,7 @@ export default function App() {
   return (
     <div
       dir="rtl"
-      className={`relative min-h-screen w-full overflow-x-hidden flex flex-col justify-between bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface ${
+      className={`relative min-h-screen w-full overflow-x-clip flex flex-col justify-between bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface ${
         userPrefs.privacyBlur ? 'privacy-blur-active' : ''
       } ${userPrefs.tableDensity === 'compact' ? 'density-compact' : ''} ${
         userPrefs.renderQuality === 'max_performance' ? 'render-performance' : ''
@@ -1407,6 +1558,15 @@ export default function App() {
           onOpenOnboarding={() => setOnboardingOpen(true)}
           onOpenMobileQuickEntry={() => setMobileQuickEntryOpen(true)}
           onLockSession={() => setSessionLocked(true)}
+          onOpenAi={() => setAiAssistantOpen(true)}
+          navLayoutMode={navLayoutMode}
+          onToggleNavLayoutMode={toggleNavLayoutMode}
+          fullWidthMode={fullWidthMode}
+          onToggleFullWidthMode={toggleFullWidthMode}
+          fontScale={fontScale}
+          onChangeFontScale={setFontScale}
+          highContrast={highContrast}
+          onToggleHighContrast={() => setHighContrast((v) => !v)}
         />
       ) : (
         <div className="sticky top-2 z-40 mx-auto my-2 px-4 py-1.5 rounded-full bg-slate-900/90 dark:bg-slate-100/90 text-white dark:text-slate-900 shadow-xl backdrop-blur-md flex items-center gap-3 text-[11.5px] font-semibold no-print">
@@ -1422,7 +1582,99 @@ export default function App() {
         </div>
       )}
 
-      <main className="relative z-10 flex-1 px-3 sm:px-4 pb-36 sm:pb-32 md:pb-24 pt-1 max-w-[1600px] w-full mx-auto min-w-0 no-print">
+      <div className={`relative flex-1 w-full ${fullWidthMode ? 'max-w-none' : 'max-w-[1600px]'} mx-auto ${!zenTableMode && navLayoutMode === 'rail' ? 'lg:flex lg:items-start lg:gap-3 lg:px-4' : ''}`}>
+        {!zenTableMode && navLayoutMode === 'rail' && (
+          <DesktopSidebar
+            activeTab={activeTab}
+            onSelectTab={handleSelectTab}
+            onOpenSettings={() => {
+              setSettingsInitialTab('profile');
+              setSettingsModalOpen(true);
+            }}
+            role={role}
+            showAllModules={Boolean(userPrefs.showAllModules)}
+            onToggleShowAllModules={() => {
+              const nextShowAll = !Boolean(userPrefs.showAllModules);
+              setUserPrefs((prev) => ({ ...prev, showAllModules: nextShowAll }));
+              if (!nextShowAll && !isTabAllowedForRole(activeTab, role, false)) {
+                setActiveTab('overview');
+              }
+            }}
+            pinned={sidebarPinned}
+            onTogglePinned={toggleSidebarPinned}
+            onSwitchToTopbar={toggleNavLayoutMode}
+            pinnedModules={pinnedModules}
+            onTogglePinModule={togglePinModule}
+            badges={sidebarBadges}
+            onQuickNewInvoice={() => handleRunShortcutAction('new_sale')}
+            onQuickNewJournal={() => handleRunShortcutAction('new_journal')}
+            onQuickReconcile={() => setReconcileOpen(true)}
+          />
+        )}
+      <main className={`relative flex-1 ${!zenTableMode && navLayoutMode === 'rail' ? 'px-3 sm:px-4 lg:px-0' : 'px-3 sm:px-4'} pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] md:pb-24 pt-1 ${fullWidthMode ? 'max-w-none' : 'max-w-[1600px]'} w-full mx-auto min-w-0 no-print`}>
+        {/* Desktop Recent Workspace Tabs Strip (with Alt+1..5 & Pin toggle) */}
+        {!zenTableMode && recentTabs.length > 1 && (
+          <div className="hidden lg:flex items-center gap-1.5 mb-2.5 text-[11px] no-print flex-wrap">
+            <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant font-semibold shrink-0">
+              اخیر:
+            </span>
+            {recentTabs.map((rt, idx) => {
+              const meta = [...PRIMARY_NAV_ITEMS, ...SECONDARY_NAV_ITEMS].find((x) => x.id === rt);
+              if (!meta) return null;
+              const isCurr = activeTab === rt;
+              const isPinnedMod = pinnedModules.includes(rt);
+              return (
+                <div
+                  key={rt}
+                  className={`inline-flex items-center gap-0.5 rounded-full border transition-colors ${
+                    isCurr
+                      ? 'bg-light-primary/10 border-light-primary/35 text-light-primary dark:text-dark-primary font-bold'
+                      : 'bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant hover:text-light-on-surface'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    title={`میان‌بر Alt+${idx + 1}`}
+                    onClick={() => handleSelectTab(rt)}
+                    className="inline-flex items-center gap-1 ps-2.5 pe-1 py-1 cursor-pointer whitespace-nowrap"
+                  >
+                    <kbd dir="ltr" className="text-[9px] font-mono opacity-60 px-1 rounded bg-black/5 dark:bg-white/10">
+                      {idx + 1}
+                    </kbd>
+                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">{meta.icon}</span>
+                    <span>{meta.label}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={isPinnedMod ? `برداشتن سنجاق ${meta.label}` : `سنجاق کردن ${meta.label}`}
+                    title={isPinnedMod ? 'حذف از سنجاق‌شده‌ها' : 'سنجاق در نوار کناری'}
+                    onClick={() => togglePinModule(rt)}
+                    className={`p-0.5 cursor-pointer transition-colors ${
+                      isPinnedMod ? 'text-amber-500' : 'opacity-45 hover:opacity-100'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[12px]">
+                      {isPinnedMod ? 'star' : 'star_outline'}
+                    </span>
+                  </button>
+                  {recentTabs.length > 1 && (
+                    <button
+                      type="button"
+                      aria-label={`بستن تب ${meta.label}`}
+                      onClick={() => setRecentTabs((prev) => prev.filter((x) => x !== rt))}
+                      className="pe-2 py-1 opacity-65 hover:opacity-100 cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            <span className="text-[10px] text-light-on-surface-variant/65 ms-auto hidden xl:inline" dir="ltr">
+              Alt + 1..5
+            </span>
+          </div>
+        )}
         {activeTab === 'overview' && (
           <OverviewWorkspace
             role={role}
@@ -1936,6 +2188,35 @@ export default function App() {
               playAudioCue('click', audioEnabled);
             }}
             onOpenReconcile={() => setReconcileOpen(true)}
+            companyName={company.companyName}
+            onDisposeAsset={({ assetId, disposalKind, proceedsIrr }) => {
+              const target = assets.find((a) => a.id === assetId);
+              if (!target || target.status === 'خارج از رده') return;
+              const docNumber = `DOC-1404-${String(530 + journals.length)}`;
+              const { journal, gainLossIrr } = buildAssetDisposalJournal({
+                asset: target,
+                disposalKind,
+                proceedsIrr,
+                docNumber,
+              });
+              setJournals((prev) => [journal, ...prev]);
+              setAssets((prev) =>
+                prev.map((a) =>
+                  a.id === assetId
+                    ? { ...a, status: 'خارج از رده', accumulatedDepreciation: a.cost }
+                    : a
+                )
+              );
+              appendAudit(
+                disposalKind === 'sale' ? 'فروش دارایی ثابت' : 'اسقاط دارایی ثابت',
+                'دارایی‌های ثابت',
+                `${target.code} — ${target.name} · سند ${docNumber}`
+              );
+              playAudioCue('success', audioEnabled);
+              showToast(
+                `دارایی ${target.code} خارج از رده شد و سند ${docNumber} (${gainLossIrr >= 0 ? 'سود' : 'زیان'} ${Math.abs(gainLossIrr).toLocaleString('en-US')} ریال) ثبت گردید.`
+              );
+            }}
           />
         )}
 
@@ -1965,6 +2246,23 @@ export default function App() {
               showToast(`${toPersianDigits(list.length)} طرف‌حساب با موفقیت وارد شد.`);
             }}
             onPrintInvoice={(inv) => setPrintTarget({ invoice: inv })}
+            onSettleBroker={(brokerName, amountIrr) => {
+              const docNumber = `DOC-1404-${String(530 + journals.length)}`;
+              const j = buildCommissionSettlementJournal({
+                brokerName,
+                amountIrr,
+                ratePct: 2,
+                docNumber,
+              });
+              setJournals((prev) => [j, ...prev]);
+              appendAudit(
+                'تسویه پورسانت واسطه / بازاریاب',
+                'طرف‌حساب‌ها',
+                `${brokerName} · ${docNumber} · ${amountIrr.toLocaleString('en-US')} ریال`
+              );
+              playAudioCue('success', audioEnabled);
+              showToast(`سند تسویه پورسانت ${brokerName} (${docNumber}) در دفتر روزنامه ثبت شد.`);
+            }}
           />
         )}
 
@@ -2044,6 +2342,27 @@ export default function App() {
               showToast(`سند حقوق و بیمه ${payJournal.docNumber} در دفتر روزنامه ثبت شد.`);
             }}
             costCenters={costCenters}
+            onAddCostCenter={(cc) => {
+              setCostCenters((prev) => [...prev, cc]);
+              appendAudit('تعریف مرکز هزینه', 'مراکز هزینه و بودجه', `${cc.code} — ${cc.name}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`مرکز هزینه «${cc.name}» ثبت شد.`);
+            }}
+            onUpdateCostCenter={(cc) => {
+              setCostCenters((prev) => prev.map((item) => (item.id === cc.id ? cc : item)));
+              appendAudit('ویرایش مرکز هزینه', 'مراکز هزینه و بودجه', `${cc.code} — ${cc.name}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`مرکز هزینه «${cc.name}» به‌روزرسانی شد.`);
+            }}
+            onDeleteCostCenter={(id) => {
+              const target = costCenters.find((c) => c.id === id);
+              setCostCenters((prev) => prev.filter((item) => item.id !== id));
+              if (target) {
+                appendAudit('حذف مرکز هزینه', 'مراکز هزینه و بودجه', `${target.code} — ${target.name}`);
+                showToast(`مرکز هزینه «${target.name}» حذف شد.`);
+              }
+              playAudioCue('click', audioEnabled);
+            }}
             importDossiers={importDossiers}
             defaultFxRate={currencies.find((c) => c.code === 'USD')?.rateToIrr ?? 685_000}
             onAddImportDossier={(dossier) => {
@@ -2490,6 +2809,7 @@ export default function App() {
           />
         )}
       </main>
+      </div>
 
       <FloatingBottomActions
         onOpenAi={() => setAiAssistantOpen(true)}
@@ -2951,7 +3271,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-36 md:bottom-20 end-3 sm:end-5 z-[95] max-w-[calc(100vw-1.5rem)] px-3.5 sm:px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[12px] font-semibold shadow-xl no-print flex items-center gap-3"
+          className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:bottom-20 end-3 sm:end-5 z-[95] max-w-[calc(100vw-1.5rem)] px-3.5 sm:px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[12px] font-semibold shadow-xl no-print flex items-center gap-3"
         >
           <span>{toastMsg}</span>
           {lastUndo && (

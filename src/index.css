@@ -95,6 +95,10 @@
 
 :root {
   --accent-primary: #B50C08;
+  --radius-card: 1.25rem;
+  --radius-control: 0.75rem;
+  --radius-pill: 9999px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 html[dir="rtl"] body {
@@ -133,12 +137,36 @@ html[dir="rtl"] body {
     outline: 2px solid color-mix(in srgb, var(--accent-primary, #B50C08) 60%, transparent);
     outline-offset: 2px;
   }
+
+  /* Tactile physical press feel across all enabled interactive buttons */
+  button:not(:disabled),
+  a[role="button"] {
+    transition-property: transform, opacity, background-color, border-color, color, box-shadow;
+    transition-duration: 150ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  button:not(:disabled):active,
+  a[role="button"]:active {
+    transform: scale(0.962) translateY(0.5px);
+    transition-duration: 75ms;
+  }
+
+  /* Guarantee RTL flow and logical start alignment across all dialogs, menus, and popups */
+  [role="dialog"],
+  [role="menu"],
+  [role="listbox"],
+  .animate-dropdown,
+  .animate-dropdown-up {
+    direction: rtl;
+    text-align: start;
+  }
 }
 
 @layer components {
   /* Frosted Glass Bento Surfaces (Layer-safe so Tailwind rounded-* and lg:* overrides work cleanly) */
   .glass-bento {
-    border-radius: 1.25rem;
+    border-radius: var(--radius-card);
     backdrop-filter: blur(4px) saturate(165%);
     -webkit-backdrop-filter: blur(4px) saturate(165%);
     border-color: rgba(255, 255, 255, 0.9);
@@ -230,6 +258,10 @@ html[dir="rtl"] body {
   .prominent-red-btn:hover {
     transform: translateY(-1px);
     box-shadow: 0 6px 18px -2px rgba(181, 12, 8, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.42) !important;
+  }
+  .prominent-red-btn:active {
+    transform: scale(0.958) translateY(0.5px) !important;
+    box-shadow: 0 2px 8px -2px rgba(181, 12, 8, 0.48), inset 0 1px 2px rgba(0, 0, 0, 0.18) !important;
   }
 }
 
@@ -446,49 +478,54 @@ html.aura .warehouse-bg-scrim {
 [role="menu"],
 [role="listbox"] {
   transform-origin: top center;
-  animation: dropdownPopIn 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: dropdownPopIn 210ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   will-change: transform, opacity;
 }
 
 .animate-dropdown-up {
   transform-origin: bottom center;
-  animation: dropdownPopInUp 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: dropdownPopInUp 220ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   will-change: transform, opacity;
 }
 
 .animate-modal-panel {
-  animation: modalDialogIn 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: modalDialogIn 280ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   will-change: transform, opacity;
 }
 
 .animate-drawer-panel {
-  animation: drawerSlideInRtl 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: drawerSlideInRtl 300ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   will-change: transform, opacity;
 }
 
-/* Automatically animate all dialog modals and slide-over drawers app-wide */
+/* Automatically animate all dialog modals and slide-over drawers app-wide
+ * and keep fixed overlays safely above headers, sidebars, and sticky bars. */
 [role="dialog"] {
-  animation: modalBackdropIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: modalBackdropIn 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+[role="dialog"].fixed {
+  z-index: 85 !important;
 }
 
 [role="dialog"]:not(.justify-end):not(.justify-start) > div,
 [role="dialog"]:not(.justify-end):not(.justify-start) > form,
 [role="dialog"]:not(.justify-end):not(.justify-start) > aside {
-  animation: modalDialogIn 290ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: modalDialogIn 290ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   will-change: transform, opacity;
 }
 
 [role="dialog"].justify-end > div,
 [role="dialog"].justify-end > form,
 [role="dialog"].justify-end > aside {
-  animation: drawerSlideInRtl 310ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: drawerSlideInRtl 310ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   will-change: transform, opacity;
 }
 
 [role="dialog"].justify-start > div,
 [role="dialog"].justify-start > form,
 [role="dialog"].justify-start > aside {
-  animation: drawerSlideInStart 310ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: drawerSlideInStart 310ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   will-change: transform, opacity;
 }
 
@@ -496,25 +533,33 @@ html.aura .warehouse-bg-scrim {
 .relative > .absolute.z-50,
 .relative > .absolute.z-40,
 .relative > .absolute.z-30,
+.relative > .absolute.z-\[60\],
 .relative > .absolute.z-\[90\] {
   transform-origin: top center;
-  animation: dropdownPopIn 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: dropdownPopIn 210ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   will-change: transform, opacity;
 }
 
-/* Soft transition on active workspace containers */
+/* Elevate cards/containers that currently host an open dropdown so popups never hide behind sibling cards */
+.relative:has(> .absolute.z-50),
+.relative:has(> .absolute.z-40),
+.relative:has(> .absolute.z-30),
+.relative:has(> .absolute.z-\[60\]),
+.relative:has(> .absolute.z-\[90\]) {
+  z-index: 45;
+}
+
+.glass-bento:has(.absolute.z-30),
+.glass-bento:has(.absolute.z-40),
+.glass-bento:has(.absolute.z-50),
+.glass-bento:has(.absolute.z-\[60\]) {
+  z-index: 45;
+}
+
+/* Soft transition on active workspace containers (backwards avoids permanent transform containing block) */
 main > div,
 main > section {
-  animation: panelFadeLift 230ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* Tactile micro-feedback on modal/menu buttons */
-button {
-  transition: transform 120ms ease, background-color 150ms ease, border-color 150ms ease, opacity 150ms ease, box-shadow 150ms ease;
-}
-
-button:active:not(:disabled) {
-  transform: scale(0.975);
+  animation: panelFadeLift 230ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 /* Session Lock Overlay entrance */
@@ -525,6 +570,279 @@ button:active:not(:disabled) {
   animation: modalDialogIn 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Smooth Accordion & Sub-Row Reveal */
+@keyframes accordionReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-accordion,
+tbody tr.bg-light-surface-container-low\/70 > td,
+tbody tr.bg-amber-500\/5 > td {
+  animation: accordionReveal 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Accessible keyboard focus & search highlight contrast */
+:is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-primary) 72%, transparent);
+  outline-offset: 2px;
+}
+
+mark.bh-highlight {
+  background: rgba(245, 158, 11, 0.28);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.dark mark.bh-highlight {
+  background: rgba(251, 191, 36, 0.32);
+  color: #FEF3C7;
+}
+
+/* Unified Sticky Table Header (GPU-promoted, zero per-cell blur lag) */
+.bh-table-sticky-head {
+  contain: layout style;
+  overscroll-behavior: contain;
+}
+
+.bh-table-sticky-head thead th {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: color-mix(in srgb, var(--color-light-surface-container-lowest) 98%, transparent);
+  transform: translateZ(0);
+}
+
+html.dark .bh-table-sticky-head thead th,
+html.aura .bh-table-sticky-head thead th {
+  background: color-mix(in srgb, var(--color-dark-surface-container-low) 98%, transparent);
+}
+
+/* Consistent Mobile Entity Card Surface */
+.bh-mobile-card {
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-light-outline-variant);
+  background: color-mix(in srgb, var(--color-light-surface-container-lowest) 88%, transparent);
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+html.dark .bh-mobile-card,
+html.aura .bh-mobile-card {
+  border-color: var(--color-dark-outline-variant);
+  background: color-mix(in srgb, var(--color-dark-surface-container-low) 88%, transparent);
+}
+
+/* Mobile Ergonomics: Prevent iOS Safari Auto-Zoom & Convert Center Dialogs to Bottom Sheets */
+@keyframes mobileSheetUp {
+  from {
+    opacity: 0.6;
+    transform: translate3d(0, 28px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+@media (max-width: 639px) {
+  [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+
+  [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) > div,
+  [role="dialog"]:not(.print-only-container):not(.justify-end):not(.justify-start) > form {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 92dvh !important;
+    border-bottom-left-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+    border-top-left-radius: 1.5rem !important;
+    border-top-right-radius: 1.5rem !important;
+    padding-bottom: calc(1rem + var(--safe-bottom)) !important;
+    animation: mobileSheetUp 240ms cubic-bezier(0.16, 1, 0.3, 1) both !important;
+  }
+}
+
+/* Soft report tab crossfade */
+@keyframes reportPaneIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-report-pane {
+  animation: reportPaneIn 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Smooth Sliding Navigation Pill Indicator (GPU-composited transform + width) */
+.bh-sliding-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 0;
+  background: linear-gradient(135deg, #D92D20 0%, #B50C08 100%);
+  box-shadow: 0 4px 14px -2px rgba(181, 12, 8, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), width 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+  will-change: transform, width;
+}
+
+.bh-sliding-pill-vertical {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  border-radius: 0.75rem;
+  pointer-events: none;
+  z-index: 0;
+  background: linear-gradient(135deg, #D92D20 0%, #B50C08 100%);
+  box-shadow: 0 4px 14px -2px rgba(181, 12, 8, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), height 300ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+  will-change: transform, height;
+}
+
+/* RTL-safe Sticky Pinned Table Columns (Desktop — solid surface to prevent per-row blur lag) */
+@media (min-width: 1024px) {
+  .bh-sticky-col-start {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 5;
+    background: color-mix(in srgb, var(--color-light-surface-container-lowest) 98%, transparent);
+  }
+  .bh-sticky-col-end {
+    position: sticky;
+    inset-inline-end: 0;
+    z-index: 5;
+    background: color-mix(in srgb, var(--color-light-surface-container-lowest) 98%, transparent);
+  }
+  html.dark .bh-sticky-col-start,
+  html.dark .bh-sticky-col-end,
+  html.aura .bh-sticky-col-start,
+  html.aura .bh-sticky-col-end {
+    background: color-mix(in srgb, var(--color-dark-surface-container-low) 98%, transparent);
+  }
+  thead .bh-sticky-col-start,
+  thead .bh-sticky-col-end {
+    z-index: 15;
+  }
+}
+
+/* Desktop Circular 20% Matte & Frosted Frame Vignette */
+.bh-desktop-edge-frost {
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  mask-image: radial-gradient(ellipse 70% 68% at 50% 50%, transparent 46%, rgba(0, 0, 0, 0.92) 96%);
+  -webkit-mask-image: radial-gradient(ellipse 70% 68% at 50% 50%, transparent 46%, rgba(0, 0, 0, 0.92) 96%);
+}
+
+.bh-desktop-vignette {
+  background: radial-gradient(
+    ellipse 74% 72% at 50% 50%,
+    transparent 45%,
+    color-mix(in srgb, var(--color-light-surface) 22%, transparent) 100%
+  );
+  box-shadow: inset 0 0 90px 18px color-mix(in srgb, var(--color-light-surface) 20%, transparent);
+}
+
+html.dark .bh-desktop-vignette,
+html.aura .bh-desktop-vignette {
+  background: radial-gradient(
+    ellipse 74% 72% at 50% 50%,
+    transparent 45%,
+    color-mix(in srgb, var(--color-dark-surface) 28%, transparent) 100%
+  );
+  box-shadow: inset 0 0 95px 20px color-mix(in srgb, var(--color-dark-surface) 22%, transparent);
+}
+
+/* Accessibility: User Font Scale & High Contrast Mode */
+html[data-font-scale="sm"] {
+  font-size: 14.5px;
+}
+html[data-font-scale="md"] {
+  font-size: 16px;
+}
+html[data-font-scale="lg"] {
+  font-size: 17.5px;
+}
+
+html.high-contrast {
+  --color-light-outline-variant: #94A3B8;
+  --color-light-on-surface-variant: #1E293B;
+  --color-dark-outline-variant: #64748B;
+  --color-dark-on-surface-variant: #F1F5F9;
+}
+html.high-contrast .glass-bento,
+html.high-contrast .glass-bento-inner,
+html.high-contrast .glass-bento-callout {
+  border-color: #64748B !important;
+}
+html.high-contrast .bg-light-surface-container-lowest\/75,
+html.high-contrast .bg-light-surface-container-lowest\/85,
+html.high-contrast .bg-light-surface-container-lowest\/90 {
+  background-color: #FFFFFF !important;
+}
+html.dark.high-contrast .bg-dark-surface-container-lowest\/75,
+html.dark.high-contrast .bg-dark-surface-container-lowest\/85,
+html.dark.high-contrast .bg-dark-surface-container-lowest\/90 {
+  background-color: #0F172A !important;
+}
+
+/* Smooth KPI & Filter Switch Transition */
+@keyframes kpiSwap {
+  from {
+    opacity: 0.35;
+    transform: translate3d(0, 5px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-kpi-swap {
+  animation: kpiSwap 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Micro-shake Error Feedback for Invalid Form Submissions */
+@keyframes bhShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-5px, 0, 0); }
+  45% { transform: translate3d(5px, 0, 0); }
+  70% { transform: translate3d(-3px, 0, 0); }
+  88% { transform: translate3d(2px, 0, 0); }
+}
+
+.animate-shake {
+  animation: bhShake 260ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -532,4 +850,5 @@ button:active:not(:disabled) {
     transition-duration: 0.01ms !important;
   }
 }
+
 
