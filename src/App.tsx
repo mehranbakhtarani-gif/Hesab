@@ -54,6 +54,8 @@ import {
   DEFAULT_INVOICE_SETTINGS,
   DEFAULT_USER_PREFERENCES,
   generateNextInvoiceNumber,
+  getJournalMutationPermission,
+  getInvoiceMutationPermission,
   formatMoney,
   getTodayShamsi,
   normalizeDigitsToAscii,
@@ -329,6 +331,8 @@ export default function App() {
 
   const setJournals: typeof setJournalsRaw = (action) => {
     const next = typeof action === 'function' ? action(journals) : action;
+    const requiredPermission = getJournalMutationPermission(journals, next);
+    if (requiredPermission && !requirePermission(requiredPermission, 'تغییر اسناد حسابداری')) return;
     if (changesLockedPeriodRows(journals, next, lockedFiscalYears)) {
       showToast('این سند متعلق به دوره مالی قفل‌شده است؛ تغییر آن مجاز نیست.');
       return;
@@ -337,6 +341,8 @@ export default function App() {
   };
   const setInvoices: typeof setInvoicesRaw = (action) => {
     const next = typeof action === 'function' ? action(invoices) : action;
+    const requiredPermission = getInvoiceMutationPermission(invoices, next);
+    if (requiredPermission && !requirePermission(requiredPermission, 'تغییر فاکتورها')) return;
     if (changesLockedPeriodRows(invoices, next, lockedFiscalYears)) {
       showToast('این فاکتور متعلق به دوره مالی قفل‌شده است؛ تغییر آن مجاز نیست.');
       return;
@@ -350,6 +356,7 @@ export default function App() {
     setChequesRaw(typeof action === 'function' ? action(cheques) : action);
   };
   const setAssets: typeof setAssetsRaw = (action) => {
+    if (!requirePermission('canManageSettings', 'تغییر دارایی‌های ثابت')) return;
     if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ تغییر دارایی‌های ثابت مجاز نیست.'); return; }
     setAssetsRaw(typeof action === 'function' ? action(assets) : action);
   };
@@ -1021,6 +1028,9 @@ export default function App() {
   };
 
   const handleSelectiveReset = (scope: 'invoices' | 'journals' | 'settings') => {
+    if (scope === 'invoices' && !requirePermission('canIssueInvoice', 'بازنشانی فاکتورها')) return;
+    if (scope === 'journals' && !requirePermission('canDeleteRecords', 'بازنشانی اسناد حسابداری')) return;
+    if (scope === 'settings' && !requirePermission('canManageSettings', 'بازنشانی تنظیمات')) return;
     if (scope === 'invoices') {
       setInvoices(INITIAL_INVOICES);
       setPinnedInvoices([]);
@@ -1039,6 +1049,8 @@ export default function App() {
   };
 
   const handleResetDemo = () => {
+    if (!requirePermission('canManageSettings', 'بازنشانی کامل اطلاعات')) return;
+    if (!requirePermission('canDeleteRecords', 'حذف و بازنشانی داده‌های نمونه')) return;
     const beforeReset = createFullBackupSnapshot();
     const recoveryRecord: LocalSnapshotRecord = {
       id: `pre-reset-${Date.now()}`,
@@ -1093,6 +1105,7 @@ export default function App() {
   };
 
   const handleFinalizeAllDrafts = (): number => {
+    if (!requirePermission('canFinalizeVoucher', 'قطعی‌سازی دسته‌ای اسناد')) return 0;
     let finalizedCount = 0;
     const undoSnap: UndoPayload = { label: 'قطعی‌سازی دسته‌ای اسناد', journals, invoices, cheques };
     setJournals((prev) =>
@@ -1113,6 +1126,7 @@ export default function App() {
   };
 
   const handleRenumberJournals = () => {
+    if (!requirePermission('canFinalizeVoucher', 'شماره‌گذاری مجدد اسناد')) return;
     setJournals((prev) => {
       const sorted = [...prev].sort((a, b) => a.date.localeCompare(b.date));
       return sorted.map((j, idx) => ({
