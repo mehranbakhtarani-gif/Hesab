@@ -2416,7 +2416,7 @@ function HesabApp() {
               );
               const newEntries: JournalEntry[] = [];
               let seqOffset = 0;
-              if (status === 'تسویه شده' || status === 'ابطال‌شده') {
+              if (status === 'تسویه شده') {
                 for (const inv of targets) {
                   const docNum = generateNextDocNumber(journals, seqOffset);
                   if (status === 'تسویه شده' && inv.creditAmount > 0) {
@@ -2429,15 +2429,6 @@ function HesabApp() {
                     });
                     if (stl) {
                       newEntries.push(stl);
-                      seqOffset += 1;
-                    }
-                  } else if (status === 'ابطال‌شده' && inv.status !== 'ابطال‌شده') {
-                    const rev = buildInvoiceVoidReversalJournal({
-                      invoice: inv,
-                      docNumber: docNum,
-                    });
-                    if (rev) {
-                      newEntries.push(rev);
                       seqOffset += 1;
                     }
                   }
