@@ -4,6 +4,7 @@ import { CashShiftCloseModal } from './components/CashShiftCloseModal';
 import { PeriodCloseModal } from './components/PeriodCloseModal';
 import { AssetsWorkspace } from './components/AssetsWorkspace';
 import { BackgroundScene } from './components/BackgroundScene';
+import { LoginScreen } from './components/LoginScreen';
 import { ExtraModulesWorkspace } from './components/ExtraModulesWorkspace';
 import {
   AccountDrawer,
@@ -44,6 +45,7 @@ import { hasRbacPermission, RbacPermissionKey } from './data/authorization';
 import { getRoleNavigationItems } from './data/enterpriseEngines';
 import { buildFundTransferLines } from './data/journalPosting';
 import { hashSessionPin, isHashedSessionPin } from './data/sessionPin';
+import { getSavedSharedDevice, isDeviceActivatedLocally, SharedDeviceId } from './data/sharedSync';
 import { parseBackupRootSafely } from './data/backupValidation';
 import { buildInvoiceFifoPostingPlan, consumeFifoStock, planFifoWarehouseTransfer, receiveFifoStock } from './data/fifoInventory';
 import { buildInventoryAvailability, validateSaleInvoiceAvailability } from './data/inventoryAvailability';
@@ -159,6 +161,10 @@ function changesLockedPeriodRows<T extends { id: string; date: string }>(before:
 }
 
 export default function App() {
+  const [activeDevice, setActiveDevice] = useState<SharedDeviceId | null>(() => {
+    const savedDevice = getSavedSharedDevice();
+    return savedDevice && isDeviceActivatedLocally(savedDevice) ? savedDevice : null;
+  });
   const [activeTab, setActiveTabRaw] = useState<NavTab>('overview');
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
     const storedMode = loadStored<ThemeMode | null>(STORAGE_KEYS.themeMode, null);
@@ -1170,6 +1176,16 @@ export default function App() {
   };
 
   const selectedModelId = userPrefs.selectedLocalModelId ?? aiModels[0]?.id ?? 'qwen-2.5-7b-fin';
+
+  if (!activeDevice) {
+    return (
+      <LoginScreen
+        isOnline={isOnline}
+        onLoginSuccess={setActiveDevice}
+        onContinueOffline={setActiveDevice}
+      />
+    );
+  }
 
   return (
     <div
