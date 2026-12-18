@@ -114,6 +114,10 @@ export function applyInvoiceInventoryAndFifo(params: {
         return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
           error: `مقدار مرجوعی کالا ${line.sku} از مقدار فروش فاکتور مبدأ بیشتر است.` };
       }
+      if (!inventory.some((item) => item.sku === line.sku)) {
+        return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
+          error: `کالای ${line.sku} در فهرست موجودی جاری پیدا نشد؛ مرجوعی متوقف شد.` };
+      }
       const sourceAllocations = (sourceInvoice.fifoConsumptions ?? [])
         .filter((allocation) => allocation.invoiceLineId === sourceLine.id);
       if (!sourceAllocations.length ||
