@@ -2095,6 +2095,7 @@ function HesabApp() {
             bankTxs={bankTxs}
             inventory={inventory}
             assets={assets}
+            purchaseOrders={purchaseOrders}
             parties={parties}
             onNavigateTab={handleSelectTab}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
