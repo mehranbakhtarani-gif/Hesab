@@ -49,6 +49,7 @@ import { getSavedSharedDevice, getSavedSharedSession, isDeviceActivatedLocally }
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
+import { hasClosedPeriodMutation as detectClosedPeriodMutation } from './data/closedPeriodMutation';
 import { approvePurchaseOrder, buildPurchaseOrder, cancelPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './data/purchaseOrders';
 import { buildPurchaseOrderFifoReceiptPlan } from './data/purchaseOrderReceiving';
 import { linkPurchaseInvoiceToOrder, validatePurchaseInvoiceValueMatch } from './data/purchaseInvoiceReconciliation';
@@ -669,13 +670,8 @@ function HesabApp() {
   const hasClosedPeriodMutation = useCallback((key: string, value: unknown) => {
     if ((key !== STORAGE_KEYS.journals && key !== STORAGE_KEYS.invoices) || !Array.isArray(value)) return false;
     const previous = loadStored<Array<{ id: string; date?: string }>>(key, []);
-    const next = Array.isArray(value) ? value as Array<{ id: string; date?: string }> : [];
-    const previousById = new Map(previous.map((row) => [row.id, JSON.stringify(row)]));
-    const nextById = new Map(next.map((row) => [row.id, JSON.stringify(row)]));
-    const changed = next.filter((row) => previousById.get(row.id) !== JSON.stringify(row));
-    const removed = previous.filter((row) => !nextById.has(row.id));
-    const priorChanged = changed.map((row) => previous.find((item) => item.id === row.id)).filter(Boolean) as Array<{ id: string; date?: string }>;
-    return [...changed, ...priorChanged, ...removed].some((row) => isFiscalYearLocked(row.date ?? ''));
+    const next = value as Array<{ id: string; date?: string }>;
+    return detectClosedPeriodMutation(previous, next, isFiscalYearLocked);
   }, [isFiscalYearLocked]);
 
   const persistDomainKey = useCallback(
