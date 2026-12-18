@@ -42,10 +42,10 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
   const checkpoints = useMemo(() => {
     const fiscalYearPrefix = `${normalizeDigitsToAscii(fiscalYear)}/`;
     const periodJournals = journals.filter((row) =>
-      !row.date || normalizeDigitsToAscii(row.date).startsWith(fiscalYearPrefix)
+      !row.date || normalizeDigitsToAscii(row.date).replace(/-/g, '/').startsWith(fiscalYearPrefix)
     );
     const periodInvoices = invoices.filter((invoice) =>
-      !invoice.date || normalizeDigitsToAscii(invoice.date).startsWith(fiscalYearPrefix)
+      !invoice.date || normalizeDigitsToAscii(invoice.date).replace(/-/g, '/').startsWith(fiscalYearPrefix)
     );
     const byDoc = new Map<string, { debit: number; credit: number; rows: number }>();
     for (const row of periodJournals) {
@@ -69,7 +69,7 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
     ).length;
     const drafts = periodJournals.filter((j) => j.status === 'پیش‌نویس').length;
     const balanceEquation = calculateBalanceSheetEquation(accounts, periodJournals);
-    const balanceSheetMismatch = balanceEquation.classifiedLines === 0 || Math.abs(balanceEquation.difference) > 0.01 ? 1 : 0;
+    const balanceSheetMismatch = balanceEquation.classifiedLines === 0 || balanceEquation.unclassifiedLines > 0 || Math.abs(balanceEquation.difference) > 0.01 ? 1 : 0;
     const today = getTodayShamsi();
     const dueCheques = cheques.filter((c) => {
       if (c.status === 'پاس شده' || c.status === 'خرج شده') return false;
@@ -91,7 +91,7 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
     return [
       { id: 'balanced-journals', title: 'کنترل توازن اسناد حسابداری', description: 'اسناد هر شماره باید حداقل دو ردیف و جمع بدهکار و بستانکار برابر داشته باشند.', count: unbalanced, action: 'بررسی اسناد نامتوازن' },
       { id: 'draft-journals', title: 'تعیین تکلیف اسناد پیش‌نویس', description: 'پیش از بستن دوره، اسناد موقت باید بررسی و قطعی یا اصلاح شوند.', count: drafts, action: 'بررسی اسناد پیش‌نویس' },
-      { id: 'balance-equation', title: 'کنترل معادله ترازنامه', description: balanceEquation.classifiedLines === 0 ? 'حساب‌های ثبت‌شده با کدینگ فعلی قابل طبقه‌بندی نیستند؛ کدینگ و اسناد قطعی را بررسی کنید.' : `دارایی‌ها: ${Math.round(balanceEquation.assets)} · بدهی و سرمایه با نتیجه دوره: ${Math.round(balanceEquation.liabilitiesAndEquity)} · اختلاف: ${Math.round(balanceEquation.difference)}`, count: balanceSheetMismatch, action: 'بررسی ترازنامه و طبقه‌بندی حساب‌ها' },
+      { id: 'balance-equation', title: 'کنترل معادله ترازنامه', description: balanceEquation.classifiedLines === 0 || balanceEquation.unclassifiedLines > 0 ? `تعداد ردیف‌های طبقه‌بندی‌نشده: ${balanceEquation.unclassifiedLines} · کدینگ حساب‌ها را تکمیل کنید.` : `دارایی‌ها: ${Math.round(balanceEquation.assets)} · بدهی و سرمایه با نتیجه دوره: ${Math.round(balanceEquation.liabilitiesAndEquity)} · اختلاف: ${Math.round(balanceEquation.difference)}`, count: balanceSheetMismatch, action: 'بررسی ترازنامه و طبقه‌بندی حساب‌ها' },
       { id: 'due-cheques', title: 'تعیین تکلیف چک‌های سررسید و برگشتی', description: 'چک‌های سررسیدشده و برگشتی نباید بدون بررسی باقی بمانند.', count: dueCheques, action: 'بررسی چک‌ها' },
       { id: 'negative-stock', title: 'رفع موجودی منفی انبار', description: 'موجودی فیزیکی منفی باید پیش از بستن دوره بررسی و اصلاح شود.', count: negativeStock, action: 'بررسی انبار' },
       { id: 'over-reserved-stock', title: 'رفع رزرو بیش از موجودی فیزیکی', description: 'رزروهای فعال نباید از موجودی واقعی کالا بیشتر باشند.', count: overReserved, action: 'بررسی رزروهای انبار' },
