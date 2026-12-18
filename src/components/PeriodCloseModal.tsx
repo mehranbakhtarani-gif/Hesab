@@ -72,6 +72,10 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
       inv.invoiceType === 'sale' && inv.status !== 'ابطال‌شده' &&
       (inv.status === 'پیش‌نویس' || inv.status === 'در انتظار تایید' || inv.status === 'نیازمند اقدام')
     ).length;
+    const overdueBalances = invoices.filter((inv) =>
+      (inv.invoiceType === 'sale' || inv.invoiceType === 'purchase') &&
+      inv.status !== 'ابطال‌شده' && inv.creditAmount > 0 && inv.daysOverdue > 0
+    ).length;
 
     return [
       { id: 'balanced-journals', title: 'کنترل توازن اسناد حسابداری', description: 'اسناد هر شماره باید حداقل دو ردیف و جمع بدهکار و بستانکار برابر داشته باشند.', count: unbalanced, action: 'بررسی اسناد نامتوازن' },
@@ -79,6 +83,7 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
       { id: 'due-cheques', title: 'تعیین تکلیف چک‌های سررسید و برگشتی', description: 'چک‌های سررسیدشده و برگشتی نباید بدون بررسی باقی بمانند.', count: dueCheques, action: 'بررسی چک‌ها' },
       { id: 'stock-integrity', title: 'سلامت موجودی و رزرو انبار', description: 'موجودی منفی و رزرو بیش از موجودی فیزیکی باید رفع یا مستندسازی شوند.', count: negativeStock + overReserved, action: 'بررسی انبار' },
       { id: 'pending-sales', title: 'تعیین تکلیف فاکتورهای فروش باز', description: 'فاکتورهای پیش‌نویس، در انتظار تأیید و نیازمند اقدام باید بررسی شوند.', count: pendingInvoices, action: 'بررسی فاکتورها' },
+      { id: 'overdue-balances', title: 'بررسی مطالبات و بدهی‌های سررسید گذشته', description: 'فاکتورهای فروش و خرید با مانده باز و تاریخ سررسید گذشته باید پیگیری شوند.', count: overdueBalances, action: 'بررسی مانده‌های باز و گزارش سنی' },
     ];
   }, [journals, invoices, inventory, cheques, availability]);
 
