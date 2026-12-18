@@ -104,3 +104,11 @@ The application must remain usable without any external network. The browser/PWA
 - The currently connected Hesab Supabase workspace has already completed its one-time setup. Existing configured workspace logins are unaffected by this change.
 - A repeatable, operator-controlled provisioning procedure for creating a brand-new Supabase workspace is not yet automated. Do not describe a fresh workspace as self-service ready until that procedure and its secret-injection steps are implemented and tested.
 
+## Supabase privilege verification (2026-12-18)
+
+- Live project `uqoswufsvvpgmlsktwpp` was checked after the bootstrap/login changes.
+- All ten `hesab_*` application tables have RLS enabled. No table privileges are granted to `PUBLIC`, `anon`, or `authenticated`; the PWA accesses data only through the Edge Function using its server-side service role.
+- All eight `hesab_*` database functions checked deny EXECUTE to `anon` and `authenticated`; EXECUTE is granted to `service_role`.
+- Supabase's `rls_enabled_no_policy` advisor still reports ten informational findings because these tables intentionally have no client-facing RLS policies. The absence of table grants is part of the service-role-only access design; re-check grants and function privileges whenever new tables or RPCs are added.
+- Live workspace state at verification: setup complete, bootstrap hash cleared, exactly three active device slots, one active session (`mehran_mobile`), and zero shared business records, operation receipts, change events, or conflicts. This confirms infrastructure readiness only—not successful cross-device synchronization.
+
