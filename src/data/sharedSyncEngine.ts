@@ -15,6 +15,7 @@ import {
   listPendingLocalChanges,
   markLocalChangeConflict,
   markLocalChangesSynced,
+  acknowledgeLocalChanges,
   markLocalSyncBootstrapped,
   saveLocalSyncConflict,
   setLocalSyncCursor,
@@ -77,7 +78,10 @@ async function pushPending(): Promise<{ pushed: number; conflicts: number }> {
   try {
     const result = await applySharedChanges(pending.map(toSharedChange), undefined, operationId());
     if (result.status !== 'applied') return { pushed: 0, conflicts: 0 };
-    await markLocalChangesSynced(pending.map((row) => row.id));
+    const remoteVersions = Object.fromEntries(
+      (result.records ?? []).map((record) => [record.record_key, Number(record.version)]),
+    );
+    await acknowledgeLocalChanges(pending, remoteVersions);
     for (const record of result.records ?? []) {
       await updateLocalRemoteVersion(record.record_key, Number(record.version));
     }
