@@ -133,6 +133,8 @@ export interface InvoiceItem {
   sku: string;
   productName: string;
   lotNumber?: string;
+  /** Original invoice line for a purchase/sale return row. */
+  sourceLineId?: string;
   cartonCount?: number;
   bobbinCount?: number;
   quantity: number;
@@ -141,6 +143,17 @@ export interface InvoiceItem {
   discountPct: number;
   vatPct: number;
   lineTotal: number;
+}
+
+export interface InvoiceFifoConsumptionRecord {
+  invoiceLineId: string;
+  inventoryItemId: string;
+  sku: string;
+  layerId: string;
+  lotNumber: string;
+  quantity: number;
+  unitCost: number;
+  totalCost: number;
 }
 
 export interface InvoiceRecord {
@@ -156,7 +169,12 @@ export interface InvoiceRecord {
   brokerName?: string;
   brokerCommissionPct?: number;
   isReserved?: boolean;
+  stockPosted?: boolean;
+  /** Exact FIFO source layers consumed when this invoice was posted. */
+  fifoConsumptions?: InvoiceFifoConsumptionRecord[];
   invoiceType: InvoiceType;
+  /** Original invoice ID required for FIFO-linked returns. */
+  sourceInvoiceId?: string;
   partyName: string;
   partyCode?: string;
   partyPhone?: string;
@@ -234,6 +252,8 @@ export interface EmployeeRecord {
   housingAllowanceIrr: number;
   groceryBonusIrr: number;
   childrenCount: number;
+  /** Monthly overtime hours imported from payroll spreadsheets. */
+  overtimeHours?: number;
   active: boolean;
 }
 
@@ -278,6 +298,7 @@ export interface ChequeItem {
   sayadiId?: string;
   party: string;
   bank: string;
+  settlementAccount?: string;
   branchName?: string;
   issueDate?: string;
   dueDate: string;
@@ -312,6 +333,16 @@ export interface TrialBalanceRow {
   closingCredit: number;
 }
 
+export interface InventoryCostLayer {
+  id: string;
+  lotNumber: string;
+  receivedDate: string;
+  referenceDoc: string;
+  qtyReceived: number;
+  qtyRemaining: number;
+  unitCost: number;
+}
+
 export interface InventoryItem {
   id: string;
   sku: string;
@@ -328,6 +359,8 @@ export interface InventoryItem {
   unit: string;
   reorderPoint: number;
   fifoUnitCost: number;
+  /** Remaining FIFO cost layers; legacy stock is initialized as one opening layer. */
+  fifoLayers?: InventoryCostLayer[];
   purchasePrice?: number;
   salePriceWholesale?: number;
   salePricePartner?: number;
@@ -627,6 +660,8 @@ export interface OfflineQueueItem {
   payloadSummary: string;
   localVersion?: string;
   serverVersion?: string;
+  resolution?: 'keep_local' | 'keep_server';
+  lastCheckedAt?: string;
 }
 
 export interface PartyFollowupNote {

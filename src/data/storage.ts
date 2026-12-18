@@ -3,6 +3,7 @@ import {
   BankTransaction,
   ChequeItem,
   CompanySettings,
+  CostCenterRecord,
   CurrencyRate,
   FixedAsset,
   InventoryItem,
@@ -14,6 +15,18 @@ import {
   UserPreferences,
   UserRole,
   WarehouseMovement,
+  BankLoanRecord,
+  BomFormulaRecord,
+  DyeLotRecord,
+  InstallmentPlanRecord,
+  LocalAiModelConfig,
+  OfflineQueueItem,
+  PettyCashFund,
+  RbacOperatorRecord,
+  RecurringVoucherRule,
+  ThemeMode,
+  VoucherTemplateRecord,
+  WarehouseSlipRecord,
 } from '../types';
 import {
   DEFAULT_COMPANY_SETTINGS,
@@ -25,12 +38,14 @@ import {
   INITIAL_AUDIT_LOGS,
   INITIAL_BANK_TXS,
   INITIAL_CHEQUES,
+  INITIAL_COST_CENTERS,
   INITIAL_INVENTORY,
   INITIAL_INVOICES,
   INITIAL_JOURNAL_ENTRIES,
   INITIAL_MOVEMENTS,
   INITIAL_NOTIFICATIONS,
 } from './accountingData';
+import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
 
 export const STORAGE_KEYS = {
   journals: 'billion_hesab_journals_v2',
@@ -48,6 +63,10 @@ export const STORAGE_KEYS = {
   currencies: 'billion_hesab_currencies_v2',
   filterPresets: 'billion_hesab_filter_presets_v2',
   parties: 'billion_hesab_parties_v2',
+  costCenters: 'billion_hesab_cost_centers_v1',
+  accounts: 'billion_hesab_accounts_v1',
+  employees: 'billion_hesab_employees_v1',
+  importDossiers: 'billion_hesab_import_dossiers_v1',
   operators: 'billion_hesab_operators_v2',
   snapshots: 'billion_hesab_snapshots_v2',
   aiModels: 'billion_hesab_ai_models_v2',
@@ -114,16 +133,36 @@ export interface FullBackupSnapshot {
   auditLogs: AuditLogEntry[];
   notifications: NotificationItem[];
   filterPresets: SavedInvoiceFilterPreset[];
+  costCenters: CostCenterRecord[];
+  accounts: import('../types').AccountNode[];
+  employees: import('../types').EmployeeRecord[];
+  importDossiers: import('../types').ImportDossier[];
+  parties: import('../types').PartyRecord[];
+  operators: RbacOperatorRecord[];
+  aiModels: LocalAiModelConfig[];
+  voucherTemplates: VoucherTemplateRecord[];
+  pettyCash: PettyCashFund[];
+  recurringVouchers: RecurringVoucherRule[];
+  bankLoans: BankLoanRecord[];
+  dyeLots: DyeLotRecord[];
+  warehouseSlips: WarehouseSlipRecord[];
+  bomFormulas: BomFormulaRecord[];
+  installments: InstallmentPlanRecord[];
+  pinnedInvoices: string[];
+  offlineQueue: OfflineQueueItem[];
+  lockedFiscalYears: string[];
+  themeMode: ThemeMode;
 }
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {
   return {
-    version: 2,
+    version: 4,
     exportedAt: new Date().toISOString(),
     role: loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant'),
     company: loadStored(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS),
     invoiceSettings: loadStored(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS),
-    userPrefs: loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES),
+    // Session PIN is device-local authentication material and must never be exported.
+    userPrefs: { ...loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES), sessionPin: '' },
     currencies: loadStored(STORAGE_KEYS.currencies, DEFAULT_CURRENCY_RATES),
     journals: loadStored(STORAGE_KEYS.journals, INITIAL_JOURNAL_ENTRIES),
     invoices: loadStored(STORAGE_KEYS.invoices, INITIAL_INVOICES),
@@ -135,10 +174,32 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     auditLogs: loadStored(STORAGE_KEYS.auditLogs, INITIAL_AUDIT_LOGS),
     notifications: loadStored(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS),
     filterPresets: loadStored(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS),
+    costCenters: loadStored(STORAGE_KEYS.costCenters, INITIAL_COST_CENTERS),
+    accounts: loadStored(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS),
+    employees: loadStored(STORAGE_KEYS.employees, INITIAL_EMPLOYEES),
+    importDossiers: loadStored(STORAGE_KEYS.importDossiers, INITIAL_IMPORT_DOSSIERS),
+    parties: loadStored(STORAGE_KEYS.parties, []),
+    operators: loadStored(STORAGE_KEYS.operators, []),
+    aiModels: loadStored(STORAGE_KEYS.aiModels, []),
+    voucherTemplates: loadStored(STORAGE_KEYS.voucherTemplates, []),
+    pettyCash: loadStored(STORAGE_KEYS.pettyCash, []),
+    recurringVouchers: loadStored(STORAGE_KEYS.recurringVouchers, []),
+    bankLoans: loadStored(STORAGE_KEYS.bankLoans, []),
+    dyeLots: loadStored(STORAGE_KEYS.dyeLots, []),
+    warehouseSlips: loadStored(STORAGE_KEYS.warehouseSlips, []),
+    bomFormulas: loadStored(STORAGE_KEYS.bomFormulas, []),
+    installments: loadStored(STORAGE_KEYS.installments, []),
+    pinnedInvoices: loadStored(STORAGE_KEYS.pinnedInvoices, []),
+    offlineQueue: loadStored(STORAGE_KEYS.offlineQueue, []),
+    lockedFiscalYears: loadStored('hesab_locked_fiscal_years', []),
+    themeMode: loadStored(STORAGE_KEYS.themeMode, 'light'),
   };
 }
 
 export function resetAllDemoData(): void {
   if (typeof window === 'undefined') return;
-  Object.values(STORAGE_KEYS).forEach((k) => window.localStorage.removeItem(k));
+  // Keep recovery points across a demo-data reset so the user can still roll back.
+  Object.values(STORAGE_KEYS).forEach((k) => {
+    if (k !== STORAGE_KEYS.snapshots) window.localStorage.removeItem(k);
+  });
 }

@@ -1,5 +1,6 @@
 import {
   AgingBucketKey,
+  CostCenterRecord,
   AgingBucketSummary,
   AuditLogEntry,
   BankTransaction,
@@ -24,10 +25,13 @@ import {
   RbacPermissions,
   SavedInvoiceFilterPreset,
   TrialBalanceRow,
+  AccountNode,
   UserPreferences,
   UserRole,
   WarehouseMovement,
 } from '../types';
+
+export const INITIAL_COST_CENTERS: CostCenterRecord[] = [];
 
 export const USER_ROLE_LABELS: Record<UserRole, string> = {
   chief_accountant: 'حسابدار ارشد',
@@ -971,36 +975,283 @@ export function calculateInvoiceTotals(params: {
   grandTotal: number;
   foreignAmount?: number;
 } {
-  let subtotal = 0;
-  let lineDiscountTotal = 0;
-  for (const item of params.items) {
-    const qty = Math.max(0, Number(item.quantity) || 0);
-    const price = Math.max(0, Number(item.unitPrice) || 0);
-    const rawLine = Math.round(qty * price);
-    const discPct = Math.min(100, Math.max(0, Number(item.discountPct) || 0));
-    const lineDisc = Math.round((rawLine * discPct) / 100);
-    subtotal += rawLine;
-    lineDiscountTotal += lineDisc;
+  const lines = params.items.map((item) => {
+    const quantity = Math.max(0, Number(item.quantity) || 0);
+    const unitPrice = Math.max(0, Number(item.unitPrice) || 0);
+    const gross = Math.round(quantity * unitPrice);
+    const discountPct = Math.min(100, Math.max(0, Number(item.discountPct) || 0));
+    const discount = Math.round((gross * discountPct) / 100);
+    return {
+      gross,
+      afterLineDiscount: Math.max(0, gross - discount),
+      vatRate: params.vatRateOverridePct !== undefined
+        ? Math.max(0, Number(params.vatRateOverridePct) || 0)
+        : Math.max(0, Number(item.vatPct) || 0),
+    };
+  });
+
+  const subtotal = lines.reduce((sum, line) => sum + line.gross, 0);
+  const lineDiscountTotal = lines.reduce((sum, line) => sum + (line.gross - line.afterLineDiscount), 0);
+  const afterLineDiscount = lines.reduce((sum, line) => sum + line.afterLineDiscount, 0);
+  const invoiceDiscountPct = Math.min(100, Math.max(0, Number(params.invoiceDiscountPct) || 0));
+  const invoiceDiscount = Math.round((afterLineDiscount * invoiceDiscountPct) / 100);
+
+  // Allocate the invoice-level discount proportionally using the largest
+  // remainder method. This guarantees integer allocations sum exactly to the
+  // invoice discount without assigning a negative residual to the last line.
+  const discountAllocations = lines.map((line) =>
+    afterLineDiscount > 0
+      ? (invoiceDiscount * line.afterLineDiscount) / afterLineDiscount
+      : 0
+  );
+  const allocatedDiscounts = discountAllocations.map((share) => Math.floor(share));
+  let discountRemainder = invoiceDiscount - allocatedDiscounts.reduce((sum, value) => sum + value, 0);
+  const remainderOrder = discountAllocations
+    .map((share, index) => ({ index, fraction: share - Math.floor(share) }))
+    .sort((a, b) => b.fraction - a.fraction || a.index - b.index);
+  for (let i = 0; i < discountRemainder && i < remainderOrder.length; i += 1) {
+    allocatedDiscounts[remainderOrder[i].index] += 1;
   }
-  const afterLineDisc = Math.max(0, subtotal - lineDiscountTotal);
-  const extraDiscPct = Math.min(100, Math.max(0, Number(params.invoiceDiscountPct) || 0));
-  const extraDisc = Math.round((afterLineDisc * extraDiscPct) / 100);
-  const totalDiscount = lineDiscountTotal + extraDisc;
-  const taxableBase = Math.max(0, subtotal - totalDiscount);
-  const vatRate =
-    params.vatRateOverridePct !== undefined
-      ? Math.max(0, params.vatRateOverridePct)
-      : params.items[0]?.vatPct ?? 10;
-  const vatAmount = Math.round((taxableBase * vatRate) / 100);
+
+  let vatAmount = 0;
+  let taxableBase = 0;
+  lines.forEach((line, index) => {
+    const lineTaxableBase = Math.max(0, line.afterLineDiscount - allocatedDiscounts[index]);
+    taxableBase += lineTaxableBase;
+    vatAmount += Math.round((lineTaxableBase * line.vatRate) / 100);
+  });
+
+  const discountAmount = lineDiscountTotal + invoiceDiscount;
   const grandTotal = taxableBase + vatAmount;
   const rate = params.exchangeRate && params.exchangeRate > 1 ? params.exchangeRate : undefined;
   return {
     subtotal,
-    discountAmount: totalDiscount,
+    discountAmount,
     vatAmount,
     grandTotal,
     foreignAmount: rate ? Number((grandTotal / rate).toFixed(2)) : undefined,
   };
+}
+
+/** Rebuilds trial-balance movement from journal detail lines; opening balances come from the supplied opening snapshot. */
+export interface UnmappedTrialBalanceLine {
+  docNumber: string;
+  date: string;
+  accountCode: string;
+  accountName: string;
+  debit: number;
+  credit: number;
+}
+
+export function getUnmappedTrialBalanceLines(
+  openingRows: TrialBalanceRow[],
+  journals: JournalEntry[],
+  includeDrafts: boolean,
+  _dateFrom?: string,
+  dateTo?: string,
+  accounts: AccountNode[] = [],
+): UnmappedTrialBalanceLine[] {
+  const knownCodes = new Set([
+    ...openingRows.map((row) => row.code),
+    ...accounts.filter((account) => account.level !== 'group').map((account) => account.code),
+  ]);
+  const sortedAccounts = accounts.filter((account) => account.level !== 'group').sort((a, b) => b.code.length - a.code.length);
+  const unmapped: UnmappedTrialBalanceLine[] = [];
+  for (const journal of journals) {
+    if (!includeDrafts && journal.status !== 'قطعی') continue;
+    if (!isDateInShamsiRange(journal.date, undefined, dateTo)) continue;
+    const lines = journal.lineItems?.length ? journal.lineItems : [{
+      accountCode: journal.accountCode,
+      accountName: journal.accountName,
+      debit: journal.debit,
+      credit: journal.credit,
+    }];
+    for (const line of lines) {
+      const matched = knownCodes.has(line.accountCode) ||
+        sortedAccounts.some((account) => line.accountCode.startsWith(account.code));
+      if (!matched) unmapped.push({
+        docNumber: journal.docNumber,
+        date: journal.date,
+        accountCode: line.accountCode,
+        accountName: line.accountName ?? 'بدون عنوان',
+        debit: Number(line.debit) || 0,
+        credit: Number(line.credit) || 0,
+      });
+    }
+  }
+  return unmapped;
+}
+
+export interface AccountLedgerRow {
+  id: string;
+  docNumber: string;
+  date: string;
+  description: string;
+  debit: number;
+  credit: number;
+}
+
+export function buildAccountLedgerRows(
+  journals: JournalEntry[],
+  accountCode: string,
+  includeDrafts: boolean,
+  dateFrom?: string,
+  dateTo?: string,
+): AccountLedgerRow[] {
+  return journals.flatMap((journal) => {
+    if (!includeDrafts && journal.status !== 'قطعی') return [];
+    if (!isDateInShamsiRange(journal.date, dateFrom, dateTo)) return [];
+    const lines = journal.lineItems?.length ? journal.lineItems : [{
+      accountCode: journal.accountCode,
+      accountName: journal.accountName,
+      description: journal.description,
+      debit: journal.debit,
+      credit: journal.credit,
+    }];
+    return lines
+      .filter((line) => line.accountCode === accountCode || line.accountCode.startsWith(accountCode))
+      .map((line, index) => ({
+        id: `${journal.id}-${line.accountCode}-${index}`,
+        docNumber: journal.docNumber,
+        date: journal.date,
+        description: line.description || line.accountName || journal.description,
+        debit: Number(line.debit) || 0,
+        credit: Number(line.credit) || 0,
+      }));
+  });
+}
+
+export interface UnbalancedJournalDocument {
+  docNumber: string;
+  date: string;
+  debitTotal: number;
+  creditTotal: number;
+  difference: number;
+  invalidAmountCount: number;
+}
+
+export function getUnbalancedJournalDocuments(
+  journals: JournalEntry[],
+  includeDrafts: boolean,
+  _dateFrom?: string,
+  dateTo?: string,
+): UnbalancedJournalDocument[] {
+  const documents = new Map<string, UnbalancedJournalDocument>();
+  for (const journal of journals) {
+    if (!includeDrafts && journal.status !== 'قطعی') continue;
+    if (!isDateInShamsiRange(journal.date, undefined, dateTo)) continue;
+    const key = `${journal.date}|${journal.docNumber}|${journal.status}`;
+    const current = documents.get(key) ?? {
+      docNumber: journal.docNumber,
+      date: journal.date,
+      debitTotal: 0,
+      creditTotal: 0,
+      difference: 0,
+      invalidAmountCount: 0,
+    };
+    const lines = journal.lineItems?.length ? journal.lineItems : [{
+      debit: journal.debit,
+      credit: journal.credit,
+    }];
+    for (const line of lines) {
+      const debit = Number(line.debit);
+      const credit = Number(line.credit);
+      if (!Number.isFinite(debit) || !Number.isFinite(credit) || debit < 0 || credit < 0 || (debit > 0 && credit > 0)) {
+        current.invalidAmountCount += 1;
+        continue;
+      }
+      current.debitTotal += debit;
+      current.creditTotal += credit;
+    }
+    documents.set(key, current);
+  }
+  return Array.from(documents.values())
+    .map((document) => ({ ...document, difference: document.debitTotal - document.creditTotal }))
+    .filter((document) => document.invalidAmountCount > 0 || Math.abs(document.difference) > 0.000001);
+}
+
+export function buildTrialBalanceRows(
+  openingRows: TrialBalanceRow[],
+  journals: JournalEntry[],
+  includeDrafts: boolean,
+  dateFrom?: string,
+  dateTo?: string,
+  accounts: AccountNode[] = [],
+): TrialBalanceRow[] {
+  const rows = new Map(openingRows.map((row) => [row.code, {
+    ...row,
+    turnoverDebit: 0,
+    turnoverCredit: 0,
+  }]));
+
+  // Include accounts added by the user, not only the fixed demo opening snapshot.
+  for (const account of accounts) {
+    if (!rows.has(account.code)) {
+      rows.set(account.code, {
+        code: account.code,
+        title: account.title,
+        group: account.group,
+        openingDebit: 0,
+        openingCredit: 0,
+        turnoverDebit: 0,
+        turnoverCredit: 0,
+        closingDebit: 0,
+        closingCredit: 0,
+      });
+    }
+  }
+
+  const sortedAccounts = accounts.filter((account) => account.level !== 'group').sort((a, b) => b.code.length - a.code.length);
+  const fromNorm = dateFrom ? normalizeDigitsToAscii(dateFrom).trim() : '';
+  const toNorm = dateTo ? normalizeDigitsToAscii(dateTo).trim() : '';
+
+  for (const journal of journals) {
+    if (!includeDrafts && journal.status !== 'قطعی') continue;
+    const journalDate = normalizeDigitsToAscii(journal.date).trim();
+    if (toNorm && journalDate > toNorm) continue;
+    const isPriorPeriod = Boolean(fromNorm && journalDate < fromNorm);
+    const lines = journal.lineItems?.length
+      ? journal.lineItems
+      : [{
+          accountCode: journal.accountCode,
+          accountName: journal.accountName,
+          debit: journal.debit,
+          credit: journal.credit,
+        }];
+    for (const line of lines) {
+      const exactAccount = accounts.find((account) => account.code === line.accountCode);
+      let row = exactAccount?.level === 'group' ? undefined : rows.get(line.accountCode);
+      if (!row) {
+        const parent = sortedAccounts.find((account) => line.accountCode.startsWith(account.code));
+        if (parent) row = rows.get(parent.code);
+      }
+      // Never guess an unknown account's normal balance group.
+      if (!row) continue;
+      const debit = Number(line.debit) || 0;
+      const credit = Number(line.credit) || 0;
+      if (isPriorPeriod) {
+        row.openingDebit += debit;
+        row.openingCredit += credit;
+      } else if (isDateInShamsiRange(journal.date, dateFrom, dateTo)) {
+        row.turnoverDebit += debit;
+        row.turnoverCredit += credit;
+      }
+    }
+  }
+
+  return Array.from(rows.values()).map((row) => {
+    const debitNormal = row.group === 'دارایی' || row.group === 'هزینه';
+    const openingNet = row.openingDebit - row.openingCredit;
+    const movementNet = row.turnoverDebit - row.turnoverCredit;
+    const closingNet = openingNet + movementNet;
+    return {
+      ...row,
+      openingDebit: debitNormal ? Math.max(0, openingNet) : Math.max(0, -openingNet),
+      openingCredit: debitNormal ? Math.max(0, -openingNet) : Math.max(0, openingNet),
+      closingDebit: debitNormal ? Math.max(0, closingNet) : Math.max(0, -closingNet),
+      closingCredit: debitNormal ? Math.max(0, -closingNet) : Math.max(0, closingNet),
+    };
+  });
 }
 
 export function getAgingBucketKey(daysOverdue: number): Exclude<AgingBucketKey, 'all'> {
@@ -1017,14 +1268,21 @@ export function computeAgingBreakdown(invoices: InvoiceRecord[]): AgingBucketSum
     { key: '61_90', label: '۶۱ تا ۹۰ روز', min: 61, max: 90 },
     { key: 'over_90', label: 'بیش از ۹۰ روز (مشکوک‌الوصول)', min: 91, max: Number.POSITIVE_INFINITY },
   ];
-  const open = invoices.filter((inv) => inv.status !== 'تسویه شده' && inv.status !== 'ابطال‌شده');
-  const totalOpen = open.reduce((s, inv) => s + (inv.creditAmount || inv.amount), 0) || 1;
-  return buckets.map((b) => {
-    const matched = open.filter((inv) => inv.daysOverdue >= b.min && inv.daysOverdue <= b.max);
-    const amount = matched.reduce((s, inv) => s + (inv.creditAmount || inv.amount), 0);
+  const open = invoices.filter((inv) =>
+    inv.status !== 'تسویه شده' &&
+    inv.status !== 'ابطال‌شده' &&
+    Number.isFinite(inv.creditAmount) &&
+    inv.creditAmount > 0
+  );
+  const totalOpen = open.reduce((sum, invoice) => sum + invoice.creditAmount, 0) || 1;
+  return buckets.map((bucket) => {
+    const matched = open.filter((invoice) =>
+      invoice.daysOverdue >= bucket.min && invoice.daysOverdue <= bucket.max
+    );
+    const amount = matched.reduce((sum, invoice) => sum + invoice.creditAmount, 0);
     return {
-      key: b.key,
-      label: b.label,
+      key: bucket.key,
+      label: bucket.label,
       count: matched.length,
       amount,
       percent: Math.round((amount / totalOpen) * 100),

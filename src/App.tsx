@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AiAssistantModal } from './components/AiAssistantModal';
+import { CashShiftCloseModal } from './components/CashShiftCloseModal';
+import { PeriodCloseModal } from './components/PeriodCloseModal';
 import { AssetsWorkspace } from './components/AssetsWorkspace';
 import { BackgroundScene } from './components/BackgroundScene';
 import { ExtraModulesWorkspace } from './components/ExtraModulesWorkspace';
@@ -38,6 +40,12 @@ import {
   TimeMachineModal,
 } from './components/UtilityModals';
 import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/parityEngines';
+import { hasRbacPermission, RbacPermissionKey } from './data/authorization';
+import { buildFundTransferLines } from './data/journalPosting';
+import { hashSessionPin, isHashedSessionPin } from './data/sessionPin';
+import { parseBackupRootSafely } from './data/backupValidation';
+import { buildInvoiceFifoPostingPlan, consumeFifoStock, planFifoWarehouseTransfer, receiveFifoStock } from './data/fifoInventory';
+import { buildInventoryAvailability, validateSaleInvoiceAvailability } from './data/inventoryAvailability';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import {
   DEFAULT_COMPANY_SETTINGS,
@@ -46,7 +54,9 @@ import {
   DEFAULT_INVOICE_SETTINGS,
   DEFAULT_USER_PREFERENCES,
   generateNextInvoiceNumber,
+  formatMoney,
   getTodayShamsi,
+  normalizeDigitsToAscii,
   INITIAL_ASSETS,
   INITIAL_AUDIT_LOGS,
   INITIAL_BANK_TXS,
@@ -133,6 +143,16 @@ interface UndoPayload {
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
   cheques: ChequeItem[];
+  inventory?: InventoryItem[];
+  movements?: WarehouseMovement[];
+}
+
+function changesLockedPeriodRows<T extends { id: string; date: string }>(before: T[], after: T[], lockedYears: string[]): boolean {
+  const locked = new Set(lockedYears);
+  const scope = (rows: T[]) => rows
+    .filter((row) => locked.has(normalizeDigitsToAscii(row.date || '').replace(/-/g, '/').slice(0, 4)))
+    .sort((left, right) => left.id.localeCompare(right.id));
+  return JSON.stringify(scope(before)) !== JSON.stringify(scope(after));
 }
 
 export default function App() {
@@ -148,27 +168,30 @@ export default function App() {
   const [role, setRole] = useState<UserRole>(() =>
     loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant')
   );
+  const [lockedFiscalYears, setLockedFiscalYears] = useState<string[]>(() =>
+    loadStored<string[]>('hesab_locked_fiscal_years', [])
+  );
 
   // Core ERP State persisted in localStorage
-  const [journals, setJournals] = useState<JournalEntry[]>(() =>
+  const [journals, setJournalsRaw] = useState<JournalEntry[]>(() =>
     loadStored(STORAGE_KEYS.journals, INITIAL_JOURNAL_ENTRIES)
   );
-  const [invoices, setInvoices] = useState<InvoiceRecord[]>(() =>
+  const [invoices, setInvoicesRaw] = useState<InvoiceRecord[]>(() =>
     loadStored(STORAGE_KEYS.invoices, INITIAL_INVOICES)
   );
-  const [cheques, setCheques] = useState<ChequeItem[]>(() =>
+  const [cheques, setChequesRaw] = useState<ChequeItem[]>(() =>
     loadStored(STORAGE_KEYS.cheques, INITIAL_CHEQUES)
   );
-  const [assets, setAssets] = useState<FixedAsset[]>(() =>
+  const [assets, setAssetsRaw] = useState<FixedAsset[]>(() =>
     loadStored(STORAGE_KEYS.assets, INITIAL_ASSETS)
   );
-  const [inventory, setInventory] = useState<InventoryItem[]>(() =>
+  const [inventory, setInventoryRaw] = useState<InventoryItem[]>(() =>
     loadStored(STORAGE_KEYS.inventory, INITIAL_INVENTORY)
   );
-  const [movements, setMovements] = useState<WarehouseMovement[]>(() =>
+  const [movements, setMovementsRaw] = useState<WarehouseMovement[]>(() =>
     loadStored(STORAGE_KEYS.movements, INITIAL_MOVEMENTS)
   );
-  const [bankTxs, setBankTxs] = useState<BankTransaction[]>(() =>
+  const [bankTxs, setBankTxsRaw] = useState<BankTransaction[]>(() =>
     loadStored(STORAGE_KEYS.bankTxs, INITIAL_BANK_TXS)
   );
   const [currencies, setCurrencies] = useState<CurrencyRate[]>(() =>
@@ -214,10 +237,10 @@ export default function App() {
     loadStored(STORAGE_KEYS.pinnedInvoices, [])
   );
 
-  const [accounts, setAccounts] = useState<AccountNode[]>(INITIAL_ACCOUNTS);
-  const [employees, setEmployees] = useState<EmployeeRecord[]>(INITIAL_EMPLOYEES);
-  const [costCenters] = useState<CostCenterRecord[]>(INITIAL_COST_CENTERS);
-  const [importDossiers, setImportDossiers] = useState<ImportDossier[]>(INITIAL_IMPORT_DOSSIERS);
+  const [accounts, setAccounts] = useState<AccountNode[]>(() => loadStored(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS));
+  const [employees, setEmployees] = useState<EmployeeRecord[]>(() => loadStored(STORAGE_KEYS.employees, INITIAL_EMPLOYEES));
+  const [costCenters, setCostCenters] = useState<CostCenterRecord[]>(() => loadStored(STORAGE_KEYS.costCenters, INITIAL_COST_CENTERS));
+  const [importDossiers, setImportDossiers] = useState<ImportDossier[]>(() => loadStored(STORAGE_KEYS.importDossiers, INITIAL_IMPORT_DOSSIERS));
   const [subcontractJobs] = useState<SubcontractJob[]>(INITIAL_SUBCONTRACT_JOBS);
 
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
@@ -248,6 +271,8 @@ export default function App() {
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTabKey>('profile');
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   const [reconcileOpen, setReconcileOpen] = useState(false);
+  const [cashShiftCloseOpen, setCashShiftCloseOpen] = useState(false);
+  const [periodCloseOpen, setPeriodCloseOpen] = useState(false);
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const [timeMachineOpen, setTimeMachineOpen] = useState(false);
   const [systemHealthOpen, setSystemHealthOpen] = useState(false);
@@ -300,11 +325,69 @@ export default function App() {
     }, withUndo ? 5500 : 3400);
   }, []);
 
+  useEffect(() => saveStored('hesab_locked_fiscal_years', lockedFiscalYears), [lockedFiscalYears]);
+
+  const setJournals: typeof setJournalsRaw = (action) => {
+    const next = typeof action === 'function' ? action(journals) : action;
+    if (changesLockedPeriodRows(journals, next, lockedFiscalYears)) {
+      showToast('این سند متعلق به دوره مالی قفل‌شده است؛ تغییر آن مجاز نیست.');
+      return;
+    }
+    setJournalsRaw(next);
+  };
+  const setInvoices: typeof setInvoicesRaw = (action) => {
+    const next = typeof action === 'function' ? action(invoices) : action;
+    if (changesLockedPeriodRows(invoices, next, lockedFiscalYears)) {
+      showToast('این فاکتور متعلق به دوره مالی قفل‌شده است؛ تغییر آن مجاز نیست.');
+      return;
+    }
+    setInvoicesRaw(next);
+  };
+  const isCurrentFiscalYearLocked = () => lockedFiscalYears.includes(normalizeDigitsToAscii(company.fiscalYear));
+  const setCheques: typeof setChequesRaw = (action) => {
+    if (!requirePermission('canManageTreasury', 'تغییر یا ثبت چک')) return;
+    if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ تغییر وضعیت چک‌ها مجاز نیست.'); return; }
+    setChequesRaw(typeof action === 'function' ? action(cheques) : action);
+  };
+  const setAssets: typeof setAssetsRaw = (action) => {
+    if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ تغییر دارایی‌های ثابت مجاز نیست.'); return; }
+    setAssetsRaw(typeof action === 'function' ? action(assets) : action);
+  };
+  const setInventory: typeof setInventoryRaw = (action) => {
+    if (!requirePermission('canEditInventory', 'ثبت گردش یا اصلاح موجودی انبار')) return;
+    if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ ثبت گردش یا اصلاح موجودی انبار مجاز نیست.'); return; }
+    setInventoryRaw(typeof action === 'function' ? action(inventory) : action);
+  };
+  const setMovements: typeof setMovementsRaw = (action) => {
+    if (!requirePermission('canEditInventory', 'ثبت گردش انبار')) return;
+    if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ ثبت گردش انبار مجاز نیست.'); return; }
+    setMovementsRaw(typeof action === 'function' ? action(movements) : action);
+  };
+  const setBankTxs: typeof setBankTxsRaw = (action) => {
+    if (!requirePermission('canManageTreasury', 'ثبت یا تطبیق تراکنش بانکی')) return;
+    if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ تغییر تطبیق بانکی مجاز نیست.'); return; }
+    setBankTxsRaw(typeof action === 'function' ? action(bankTxs) : action);
+  };
+  const isFiscalYearLocked = (date: string) => {
+    const year = normalizeDigitsToAscii(date || '').replace(/-/g, '/').slice(0, 4);
+    return lockedFiscalYears.includes(year);
+  };
+  const lockCurrentFiscalYear = () => {
+    if (!requirePermission('canManageSettings', 'قفل دوره مالی')) return;
+    const year = normalizeDigitsToAscii(company.fiscalYear);
+    if (lockedFiscalYears.includes(year)) return;
+    setLockedFiscalYears((prev) => [...prev, year]);
+    appendAudit('قفل دوره مالی', 'حسابرسی و کنترل', `سال مالی ${year} قفل شد.`);
+    showToast(`دوره مالی ${toPersianDigits(year)} قفل شد. تغییر اسناد و فاکتورهای این سال مسدود است.`);
+  };
+
   const handlePerformUndo = useCallback(() => {
     if (!lastUndo) return;
     setJournals(lastUndo.journals);
     setInvoices(lastUndo.invoices);
     setCheques(lastUndo.cheques);
+    if (lastUndo.inventory) setInventory(lastUndo.inventory);
+    if (lastUndo.movements) setMovements(lastUndo.movements);
     const lbl = lastUndo.label;
     setLastUndo(null);
     playAudioCue('click', audioEnabled);
@@ -323,6 +406,27 @@ export default function App() {
     };
     setAuditLogs((prev) => [entry, ...prev]);
   };
+
+  // Re-check permissions in mutation handlers; hiding a UI control is not sufficient.
+  function requirePermission(permission: RbacPermissionKey, action: string): boolean {
+    if (hasRbacPermission(userPrefs.permissions, permission)) return true;
+    appendAudit('تلاش ناموفق به دلیل نبود مجوز', 'کنترل دسترسی', action);
+    showToast('مجوز کافی برای انجام این عملیات را ندارید.');
+    playAudioCue('warning', audioEnabled);
+    return false;
+  }
+
+  function requestSessionLock(promptForPinSetup = true): void {
+    if (!userPrefs.sessionPin.trim()) {
+      if (promptForPinSetup) {
+        showToast('برای قفل‌کردن امن نشست، ابتدا PIN را در تنظیمات کاربر تعریف کنید.');
+        setSettingsInitialTab('profile');
+        setSettingsModalOpen(true);
+      }
+      return;
+    }
+    setSessionLocked(true);
+  }
 
   // Sync themeMode with <html class="dark" / "aura"> and primary accent CSS var
   useEffect(() => {
@@ -379,6 +483,10 @@ export default function App() {
   useEffect(() => saveStored(STORAGE_KEYS.bankTxs, bankTxs), [bankTxs]);
   useEffect(() => saveStored(STORAGE_KEYS.currencies, currencies), [currencies]);
   useEffect(() => saveStored(STORAGE_KEYS.parties, parties), [parties]);
+  useEffect(() => saveStored(STORAGE_KEYS.costCenters, costCenters), [costCenters]);
+  useEffect(() => saveStored(STORAGE_KEYS.accounts, accounts), [accounts]);
+  useEffect(() => saveStored(STORAGE_KEYS.employees, employees), [employees]);
+  useEffect(() => saveStored(STORAGE_KEYS.importDossiers, importDossiers), [importDossiers]);
   useEffect(() => saveStored(STORAGE_KEYS.operators, operators), [operators]);
   useEffect(() => saveStored(STORAGE_KEYS.snapshots, snapshots), [snapshots]);
   useEffect(() => saveStored(STORAGE_KEYS.aiModels, aiModels), [aiModels]);
@@ -509,12 +617,27 @@ export default function App() {
           setUserPrefs((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }));
           break;
         case 'lock_session':
-          setSessionLocked(true);
+          requestSessionLock();
           break;
       }
     },
     []
   );
+
+  // Resolve manifest shortcuts into existing application actions, then remove the one-shot query.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const shortcut = params.get('shortcut');
+    if (!shortcut) return;
+    handleRunShortcutAction(shortcut);
+    params.delete('shortcut');
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      '',
+      `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
+    );
+  }, [handleRunShortcutAction]);
 
   // Global keyboard shortcuts (Ctrl/Cmd+K, Ctrl/Cmd+J, Alt+P, Alt+G, Alt+F, F1-F10, Escape)
   useEffect(() => {
@@ -582,7 +705,7 @@ export default function App() {
       }
       if (e.altKey && lower === 'l') {
         e.preventDefault();
-        setSessionLocked(true);
+        requestSessionLock();
         return;
       }
       if (e.altKey && lower === 'b' && !newJournalModalOpen) {
@@ -700,10 +823,10 @@ export default function App() {
   // Idle auto-lock timer
   useEffect(() => {
     if (!userPrefs.idleLockMinutes) return;
-    let timer = window.setTimeout(() => setSessionLocked(true), userPrefs.idleLockMinutes * 60_000);
+    let timer = window.setTimeout(() => requestSessionLock(false), userPrefs.idleLockMinutes * 60_000);
     const bump = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => setSessionLocked(true), userPrefs.idleLockMinutes * 60_000);
+      timer = window.setTimeout(() => requestSessionLock(false), userPrefs.idleLockMinutes * 60_000);
     };
     window.addEventListener('mousemove', bump);
     window.addEventListener('keydown', bump);
@@ -729,6 +852,10 @@ export default function App() {
   };
 
   const handleChangeRole = (nextRole: UserRole) => {
+    if (!hasRbacPermission(userPrefs.permissions, 'canManageSettings')) {
+      requirePermission('canManageSettings', 'تغییر نقش کاربر');
+      return;
+    }
     setRole(nextRole);
     setUserPrefs((prev) => ({
       ...prev,
@@ -739,6 +866,14 @@ export default function App() {
   };
 
   const handleSwitchOperator = (op: RbacOperatorRecord) => {
+    if (!hasRbacPermission(userPrefs.permissions, 'canManageSettings')) {
+      requirePermission('canManageSettings', 'تغییر اپراتور فعال');
+      return;
+    }
+    if (!op.active) {
+      showToast('اپراتور غیرفعال اجازه ورود به نشست را ندارد.');
+      return;
+    }
     setRole(op.role);
     setUserPrefs((prev) => ({
       ...prev,
@@ -753,9 +888,69 @@ export default function App() {
 
   const handleImportBackup = (jsonText: string) => {
     try {
-      const snap = JSON.parse(jsonText) as Partial<FullBackupSnapshot> & {
-        parties?: PartyRecord[];
+      const raw = parseBackupRootSafely(jsonText);
+      if (raw.version !== undefined && raw.version !== 1 && raw.version !== 2 && raw.version !== 3 && raw.version !== 4) {
+        throw new Error('نسخه فایل پشتیبان پشتیبانی نمی‌شود.');
+      }
+      const collectionKeys = [
+        'journals', 'invoices', 'cheques', 'assets', 'inventory', 'movements',
+        'bankTxs', 'currencies', 'parties', 'costCenters', 'accounts', 'employees', 'importDossiers', 'filterPresets',
+        'auditLogs', 'notifications', 'operators', 'aiModels', 'voucherTemplates',
+        'pettyCash', 'recurringVouchers', 'bankLoans', 'dyeLots', 'warehouseSlips',
+        'bomFormulas', 'installments', 'offlineQueue',
+      ];
+      const stringArrayKeys = ['pinnedInvoices', 'lockedFiscalYears'];
+      for (const key of collectionKeys) {
+        if (raw[key] !== undefined && (!Array.isArray(raw[key]) || (raw[key] as unknown[]).some((row) => !row || typeof row !== 'object' || Array.isArray(row)))) {
+          throw new Error(`ساختار مجموعه «${key}» در فایل پشتیبان نامعتبر است؛ هیچ داده‌ای بازیابی نشد.`);
+        }
+      }
+      for (const key of ['company', 'invoiceSettings', 'userPrefs']) {
+        if (raw[key] !== undefined && (!raw[key] || typeof raw[key] !== 'object' || Array.isArray(raw[key]))) {
+          throw new Error(`ساختار تنظیمات «${key}» در فایل پشتیبان نامعتبر است؛ هیچ داده‌ای بازیابی نشد.`);
+        }
+      }
+      for (const key of stringArrayKeys) {
+        if (raw[key] !== undefined && (!Array.isArray(raw[key]) || (raw[key] as unknown[]).some((item) => typeof item !== 'string'))) {
+          throw new Error(`ساختار فهرست «${key}» در فایل پشتیبان نامعتبر است؛ هیچ داده‌ای بازیابی نشد.`);
+        }
+      }
+      if (raw.themeMode !== undefined && !['light', 'dark', 'aura'].includes(String(raw.themeMode))) {
+        throw new Error('حالت نمایش ذخیره‌شده در فایل پشتیبان نامعتبر است.');
+      }
+      if (raw.role !== undefined && !['chief_accountant', 'cfo', 'warehouse', 'auditor'].includes(String(raw.role))) {
+        throw new Error('نقش کاربری در فایل پشتیبان نامعتبر است.');
+      }
+      if (raw.userPrefs && (raw.userPrefs as Record<string, unknown>).permissions !== undefined) {
+        const permissions = (raw.userPrefs as Record<string, unknown>).permissions;
+        if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions) ||
+            Object.values(permissions as Record<string, unknown>).some((value) => typeof value !== 'boolean')) {
+          throw new Error('ساختار مجوزهای کاربر در فایل پشتیبان نامعتبر است.');
+        }
+      }
+      const snap = raw as Partial<FullBackupSnapshot> & { parties?: PartyRecord[] };
+      if (!collectionKeys.some((key) => Array.isArray(raw[key]))) {
+        throw new Error('فایل پشتیبان هیچ مجموعه داده قابل بازیابی ندارد.');
+      }
+
+      // Persist a verified pre-restore recovery point before changing any live collection.
+      const beforeRestore = createFullBackupSnapshot();
+      const recoveryRecord: LocalSnapshotRecord = {
+        id: `pre-restore-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+        label: 'پشتیبان خودکار پیش از بازیابی',
+        journalCount: beforeRestore.journals.length,
+        invoiceCount: beforeRestore.invoices.length,
+        payloadJson: JSON.stringify(beforeRestore),
       };
+      const nextSnapshots = [recoveryRecord, ...snapshots.filter((item) => item.id !== recoveryRecord.id)].slice(0, 12);
+      saveStored(STORAGE_KEYS.snapshots, nextSnapshots);
+      const persistedSnapshots = loadStored<LocalSnapshotRecord[]>(STORAGE_KEYS.snapshots, []);
+      if (!persistedSnapshots.some((item) => item.id === recoveryRecord.id)) {
+        throw new Error('ذخیره نقطه بازیابی پیش از عملیات ناموفق بود؛ هیچ داده‌ای بازیابی نشد.');
+      }
+      setSnapshots(nextSnapshots);
+
       if (snap.journals) setJournals(snap.journals);
       if (snap.invoices) setInvoices(snap.invoices);
       if (snap.cheques) setCheques(snap.cheques);
@@ -765,16 +960,37 @@ export default function App() {
       if (snap.bankTxs) setBankTxs(snap.bankTxs);
       if (snap.currencies) setCurrencies(snap.currencies);
       if (snap.parties) setParties(snap.parties);
-      if (snap.company) setCompany(snap.company);
-      if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
-      if (snap.userPrefs) setUserPrefs(snap.userPrefs);
+      if (snap.costCenters) setCostCenters(snap.costCenters);
+      if (snap.accounts) setAccounts(snap.accounts);
+      if (snap.employees) setEmployees(snap.employees);
+      if (snap.importDossiers) setImportDossiers(snap.importDossiers);
+      if (snap.operators) setOperators(snap.operators);
+      if (snap.aiModels) setAiModels(snap.aiModels);
+      if (snap.voucherTemplates) setVoucherTemplates(snap.voucherTemplates);
+      if (snap.pettyCash) setPettyCash(snap.pettyCash);
+      if (snap.recurringVouchers) setRecurringVouchers(snap.recurringVouchers);
+      if (snap.bankLoans) setBankLoans(snap.bankLoans);
+      if (snap.dyeLots) setDyeLots(snap.dyeLots);
+      if (snap.warehouseSlips) setWarehouseSlips(snap.warehouseSlips);
+      if (snap.bomFormulas) setBomFormulas(snap.bomFormulas);
+      if (snap.installments) setInstallments(snap.installments);
+      if (snap.pinnedInvoices) setPinnedInvoices(snap.pinnedInvoices);
+      if (snap.offlineQueue) setOfflineQueue(snap.offlineQueue);
+      if (snap.lockedFiscalYears) setLockedFiscalYears(snap.lockedFiscalYears);
+      // Preserve the destination session role; backup data must not elevate privileges.
+      if (snap.themeMode) setThemeMode(snap.themeMode);
+      if (snap.company) setCompany({ ...company, ...snap.company });
+      if (snap.invoiceSettings) setInvoiceSettings({ ...invoiceSettings, ...snap.invoiceSettings });
+      // Keep the destination device's PIN; authentication credentials are not portable in backups.
+      // Restore profile preferences only. Keep destination PIN and authorization grants local.
+      if (snap.userPrefs) setUserPrefs({ ...userPrefs, ...snap.userPrefs, sessionPin: userPrefs.sessionPin, permissions: userPrefs.permissions });
       if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
       appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل از فایل پشتیبان بارگذاری شد.');
       playAudioCue('success', audioEnabled);
       showToast('فایل پشتیبان با موفقیت بازیابی شد.');
-    } catch {
+    } catch (error) {
       playAudioCue('warning', audioEnabled);
-      showToast('فایل JSON معتبر نیست.');
+      showToast(error instanceof Error ? error.message : 'بازیابی فایل پشتیبان انجام نشد.');
     }
   };
 
@@ -823,6 +1039,22 @@ export default function App() {
   };
 
   const handleResetDemo = () => {
+    const beforeReset = createFullBackupSnapshot();
+    const recoveryRecord: LocalSnapshotRecord = {
+      id: `pre-reset-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      label: 'پشتیبان خودکار پیش از بازنشانی کامل',
+      journalCount: beforeReset.journals.length,
+      invoiceCount: beforeReset.invoices.length,
+      payloadJson: JSON.stringify(beforeReset),
+    };
+    saveStored(STORAGE_KEYS.snapshots, [recoveryRecord]);
+    const persistedRecovery = loadStored<LocalSnapshotRecord[]>(STORAGE_KEYS.snapshots, []);
+    if (!persistedRecovery.some((item) => item.id === recoveryRecord.id)) {
+      showToast('ذخیره نقطه بازیابی ناموفق بود؛ بازنشانی انجام نشد.');
+      playAudioCue('warning', audioEnabled);
+      return;
+    }
     resetAllDemoData();
     setJournals(INITIAL_JOURNAL_ENTRIES);
     setInvoices(INITIAL_INVOICES);
@@ -833,8 +1065,9 @@ export default function App() {
     setBankTxs(INITIAL_BANK_TXS);
     setCurrencies(DEFAULT_CURRENCY_RATES);
     setParties(INITIAL_PARTIES);
+    setCostCenters(INITIAL_COST_CENTERS);
     setOperators(INITIAL_OPERATORS);
-    setSnapshots([]);
+    setSnapshots([recoveryRecord]);
     setAiModels(DEFAULT_AI_MODELS);
     setVoucherTemplates(INITIAL_VOUCHER_TEMPLATES);
     setPettyCash(INITIAL_PETTY_CASH);
@@ -890,6 +1123,13 @@ export default function App() {
     appendAudit('مرتب‌سازی و شماره‌گذاری اسناد', 'حسابرسی و کنترل', 'عطف اسناد بر اساس تاریخ مجدداً شماره‌گذاری شد.');
     playAudioCue('success', audioEnabled);
     showToast('تمام اسناد حسابداری به ترتیب تاریخ مرتب و شماره‌گذاری شد.');
+  };
+
+  const postInvoiceStock = (invoice: InvoiceRecord) => {
+    if (invoice.stockPosted) {
+      return { ok: false as const, message: 'گردش انبار این فاکتور قبلاً ثبت شده است.' };
+    }
+    return buildInvoiceFifoPostingPlan(inventory, invoice, invoices);
   };
 
   const selectedModelId = userPrefs.selectedLocalModelId ?? aiModels[0]?.id ?? 'qwen-2.5-7b-fin';
@@ -965,7 +1205,9 @@ export default function App() {
           onOpenShortcutHelp={() => setShortcutHelpOpen(true)}
           onOpenOnboarding={() => setOnboardingOpen(true)}
           onOpenMobileQuickEntry={() => setMobileQuickEntryOpen(true)}
-          onLockSession={() => setSessionLocked(true)}
+          onOpenCashShift={() => setCashShiftCloseOpen(true)}
+          onOpenPeriodClose={() => setPeriodCloseOpen(true)}
+          onLockSession={() => requestSessionLock()}
         />
       ) : (
         <div className="sticky top-2 z-40 mx-auto my-2 px-4 py-1.5 rounded-full bg-slate-900/90 dark:bg-slate-100/90 text-white dark:text-slate-900 shadow-xl backdrop-blur-md flex items-center gap-3 text-[11.5px] font-semibold no-print">
@@ -991,6 +1233,7 @@ export default function App() {
             onNavigateTab={handleSelectTab}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
             onOpenNewJournal={() => {
+              if (!requirePermission('canCreateVoucher', 'ایجاد سند از داشبورد')) return;
               setJournalPrefill(null);
               setNewJournalModalOpen(true);
             }}
@@ -1005,15 +1248,18 @@ export default function App() {
             permissions={userPrefs.permissions}
             templates={voucherTemplates}
             onAddTemplate={(tpl) => {
+              if (!requirePermission('canCreateVoucher', 'ذخیره الگوی سند')) return;
               setVoucherTemplates((prev) => [tpl, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`الگوی سند «${tpl.label}» ذخیره شد.`);
             }}
             onDeleteTemplate={(id) => {
+              if (!requirePermission('canDeleteRecords', 'حذف الگوی سند')) return;
               setVoucherTemplates((prev) => prev.filter((t) => t.id !== id));
               showToast('الگوی سند حذف شد.');
             }}
             onFinalizeJournal={(id) => {
+              if (!requirePermission('canFinalizeVoucher', 'قطعی‌سازی سند حسابداری')) return;
               const undoSnap: UndoPayload = { label: 'قطعی‌سازی سند', journals, invoices, cheques };
               setJournals((prev) =>
                 prev.map((j) => (j.id === id ? { ...j, status: 'قطعی' } : j))
@@ -1023,6 +1269,7 @@ export default function App() {
               showToast('سند حسابداری با موفقیت قطعی شد.', undoSnap);
             }}
             onOpenNewJournal={(tpl) => {
+              if (!requirePermission('canCreateVoucher', 'ایجاد سند حسابداری')) return;
               setJournalPrefill(tpl ?? null);
               setNewJournalModalOpen(true);
             }}
@@ -1035,6 +1282,7 @@ export default function App() {
           <InvoicesWorkspace
             invoices={invoices}
             inventory={inventory}
+            accounts={accounts}
             parties={parties}
             costCenters={costCenters}
             currencies={currencies}
@@ -1055,6 +1303,8 @@ export default function App() {
             openComposerSignal={invoiceComposerSignal}
             composerSignalType={invoiceComposerTypeSignal}
             onAddInvoice={(inv) => {
+              if (!requirePermission('canIssueInvoice', 'صدور فاکتور')) return;
+              if (isFiscalYearLocked(inv.date)) { showToast('دوره مالی این فاکتور قفل شده است؛ صدور یا تغییر فاکتور در این سال مجاز نیست.'); return; }
               setInvoices((prev) => [inv, ...prev]);
               setInvoiceSettings((prev) => ({
                 ...prev,
@@ -1065,81 +1315,214 @@ export default function App() {
               showToast(`فاکتور ${inv.invoiceNumber} با موفقیت صادر شد.`);
             }}
             onUpdateInvoiceStatus={(id, status) => {
-              const undoSnap: UndoPayload = { label: `تغییر وضعیت فاکتور به ${status}`, journals, invoices, cheques };
+              if (!requirePermission('canIssueInvoice', 'تغییر وضعیت فاکتور')) return;
+              const targetInvoice = invoices.find((inv) => inv.id === id);
+              if (!targetInvoice) return;
+              if (isFiscalYearLocked(targetInvoice.date)) { showToast('دوره مالی این فاکتور قفل شده است؛ تغییر وضعیت یا ثبت گردش آن مجاز نیست.'); return; }
+              if (status === 'تسویه شده') {
+                showToast('تسویه فاکتور باید از مسیر «تسویه ترکیبی (F9)» و با ثبت روش واقعی پرداخت انجام شود.');
+                return;
+              }
+              const shouldPostStock = status === 'تایید شده' && !targetInvoice.stockPosted &&
+                ['sale', 'purchase', 'sale_return', 'purchase_return', 'waste'].includes(targetInvoice.invoiceType);
+              if (shouldPostStock && journals.some((entry) => entry.id === `j-inv-${targetInvoice.id}`)) {
+                showToast('برای این فاکتور سندی با همین شناسه وجود دارد؛ ابتدا مغایرت سند و کاردکس را بررسی کنید.');
+                return;
+              }
+              if (shouldPostStock && targetInvoice.invoiceType === 'sale') {
+                const availabilityError = validateSaleInvoiceAvailability(inventory, invoices, targetInvoice);
+                if (availabilityError) {
+                  showToast(availabilityError);
+                  return;
+                }
+              }
+              const stockPlan = shouldPostStock ? postInvoiceStock(targetInvoice) : null;
+              if (stockPlan && !stockPlan.ok) {
+                showToast(stockPlan.message ?? 'برنامه ثبت FIFO معتبر نیست؛ هیچ تغییری اعمال نشد.');
+                return;
+              }
+              let invoiceJournal: JournalEntry | null = null;
+              if (shouldPostStock && !journals.some((entry) => entry.id === `j-inv-${targetInvoice.id}`)) {
+                const netAmount = Math.max(0, targetInvoice.amount - targetInvoice.vatAmount);
+                const inventoryCost = stockPlan?.ok ? stockPlan.inventoryCost : 0;
+                const inventoryReceiptValue = stockPlan?.ok ? stockPlan.inventoryValueAdded : 0;
+                const partyName = targetInvoice.partyName;
+                const line = (accountCode: string, accountName: string, description: string, debit: number, credit: number) => ({
+                  accountCode, accountName, description, partyName, debit, credit,
+                });
+                let lines: NonNullable<JournalEntry['lineItems']> = [];
+                if (targetInvoice.invoiceType === 'sale') {
+                  lines = [
+                    line('10401', 'حساب‌های دریافتنی تجاری', `بدهکار بابت فاکتور ${targetInvoice.invoiceNumber}`, targetInvoice.amount, 0),
+                    line('60101', 'درآمد فروش داخلی و صادراتی', `درآمد فاکتور ${targetInvoice.invoiceNumber}`, 0, netAmount),
+                    ...(targetInvoice.vatAmount > 0 ? [line('30401', 'مالیات بر ارزش افزوده فروش (۱۰٪)', 'مالیات خروجی فروش', 0, targetInvoice.vatAmount)] : []),
+                    ...(inventoryCost > 0 ? [line('70101', 'بهای تمام‌شده کالای فروش‌رفته (FIFO)', 'بهای تمام‌شده فروش', inventoryCost, 0), line('10501', 'موجودی کالا (انبار مرکزی FIFO)', 'خروج موجودی بابت فروش', 0, inventoryCost)] : []),
+                  ];
+                } else if (targetInvoice.invoiceType === 'sale_return') {
+                  lines = [
+                    line('60101', 'درآمد فروش داخلی و صادراتی', `برگشت از فروش ${targetInvoice.invoiceNumber}`, netAmount, 0),
+                    ...(targetInvoice.vatAmount > 0 ? [line('30401', 'مالیات بر ارزش افزوده فروش (۱۰٪)', 'برگشت مالیات فروش', targetInvoice.vatAmount, 0)] : []),
+                    line('10401', 'حساب‌های دریافتنی تجاری', 'کاهش مطالبات بابت برگشت از فروش', 0, targetInvoice.amount),
+                    ...(inventoryCost > 0 ? [line('10501', 'موجودی کالا (انبار مرکزی FIFO)', 'بازگشت کالا به انبار', inventoryCost, 0), line('70101', 'بهای تمام‌شده کالای فروش‌رفته (FIFO)', 'برگشت بهای تمام‌شده فروش', 0, inventoryCost)] : []),
+                  ];
+                } else if (targetInvoice.invoiceType === 'purchase') {
+                  lines = [
+                    line('10501', 'موجودی کالا (انبار مرکزی FIFO)', `ورود خرید ${targetInvoice.invoiceNumber}`, inventoryReceiptValue, 0),
+                    ...(targetInvoice.vatAmount > 0 ? [line('10601', 'اعتبار مالیاتی ارزش افزوده خرید', 'مالیات ورودی خرید', targetInvoice.vatAmount, 0)] : []),
+                    line('30101', 'حساب‌های پرداختنی تجاری', `بستانکار بابت خرید ${targetInvoice.invoiceNumber}`, 0, targetInvoice.amount),
+                  ];
+                } else if (targetInvoice.invoiceType === 'purchase_return') {
+                  lines = [
+                    line('30101', 'حساب‌های پرداختنی تجاری', `کاهش بدهی بابت برگشت خرید ${targetInvoice.invoiceNumber}`, targetInvoice.amount, 0),
+                    line('10501', 'موجودی کالا (انبار مرکزی FIFO)', 'خروج کالا بابت برگشت خرید با بهای لایه مبدأ', 0, inventoryCost),
+                    ...(targetInvoice.vatAmount > 0 ? [line('10601', 'اعتبار مالیاتی ارزش افزوده خرید', 'برگشت مالیات ورودی خرید', 0, targetInvoice.vatAmount)] : []),
+                  ];
+                } else if (targetInvoice.invoiceType === 'waste') {
+                  lines = [
+                    line('70101', 'بهای تمام‌شده کالای فروش‌رفته (FIFO)', `ضایعات کالا ${targetInvoice.invoiceNumber}`, inventoryCost, 0),
+                    line('10501', 'موجودی کالا (انبار مرکزی FIFO)', 'خروج موجودی بابت ضایعات', 0, inventoryCost),
+                  ];
+                }
+                const debit = lines.reduce((sum, entry) => sum + entry.debit, 0);
+                const credit = lines.reduce((sum, entry) => sum + entry.credit, 0);
+                if (!lines.length || Math.abs(debit - credit) > 1) {
+                  showToast('سند خودکار فاکتور تراز نیست؛ وضعیت فاکتور تغییر نکرد.');
+                  return;
+                }
+                const firstLine = lines[0];
+                invoiceJournal = {
+                  id: `j-inv-${targetInvoice.id}`,
+                  docNumber: `DOC-INV-${targetInvoice.invoiceNumber}`,
+                  date: targetInvoice.date || getTodayShamsi(),
+                  description: `سند خودکار ${targetInvoice.invoiceType === 'sale' ? 'فروش' : targetInvoice.invoiceType === 'purchase' ? 'خرید' : targetInvoice.invoiceType === 'sale_return' ? 'برگشت از فروش' : targetInvoice.invoiceType === 'purchase_return' ? 'برگشت از خرید' : 'ضایعات'} | ${targetInvoice.invoiceNumber}`,
+                  accountCode: firstLine.accountCode,
+                  accountName: firstLine.accountName,
+                  partyName,
+                  costCenter: targetInvoice.costCenter,
+                  voucherType: targetInvoice.invoiceType === 'sale' || targetInvoice.invoiceType === 'sale_return' ? 'فروش' : targetInvoice.invoiceType === 'purchase' || targetInvoice.invoiceType === 'purchase_return' ? 'خرید' : 'عمومی',
+                  debit,
+                  credit,
+                  status: 'قطعی',
+                  reference: targetInvoice.invoiceNumber,
+                  lineItems: lines,
+                };
+              }
+              if (shouldPostStock && stockPlan?.ok) {
+                // Commit inventory and movements only after the generated voucher passed balance validation.
+                setInventory(stockPlan.inventory);
+                setMovements((prev) => [...stockPlan.movements, ...prev]);
+                if (invoiceJournal) {
+                  setJournals((prev) => [invoiceJournal!, ...prev]);
+                  appendAudit('صدور سند خودکار فاکتور', 'اسناد حسابداری', `${invoiceJournal.docNumber} | ${targetInvoice.invoiceNumber} | بدهکار و بستانکار: ${invoiceJournal.debit}`);
+                }
+              }
+              const undoSnap: UndoPayload = { label: `تغییر وضعیت فاکتور به ${status}`, journals, invoices, cheques, ...(shouldPostStock ? { inventory, movements } : {}) };
               setInvoices((prev) =>
                 prev.map((inv) =>
                   inv.id === id
-                    ? {
-                        ...inv,
-                        status,
-                        paidAmount: status === 'تسویه شده' ? inv.amount : inv.paidAmount,
-                        creditAmount: status === 'تسویه شده' ? 0 : inv.creditAmount,
-                      }
+                    ? { ...inv, status, stockPosted: shouldPostStock ? true : inv.stockPosted, ...(shouldPostStock && stockPlan?.ok ? { fifoConsumptions: stockPlan.consumptions } : {}) }
                     : inv
                 )
               );
-              appendAudit('تغییر وضعیت فاکتور', 'فاکتورها', `وضعیت فاکتور ${id} به ${status} تغییر یافت.`);
+              appendAudit('تغییر وضعیت فاکتور', 'فاکتورها', `وضعیت فاکتور ${id} به ${status}${shouldPostStock ? ' | گردش انبار ثبت شد' : ''}.`);
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
             }}
             onBulkUpdateStatus={(ids, status: InvoiceStatus) => {
-              const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, journals, invoices, cheques };
+              if (!requirePermission('canIssueInvoice', 'تغییر گروهی وضعیت فاکتورها')) return;
+              if (status === 'تسویه شده') {
+                showToast('تسویه گروهی از تغییر وضعیت جداست؛ برای هر فاکتور باید روش پرداخت واقعی ثبت شود.');
+                return;
+              }
               const idSet = new Set(ids);
-              setInvoices((prev) =>
-                prev.map((inv) =>
-                  idSet.has(inv.id)
-                    ? {
-                        ...inv,
-                        status,
-                        paidAmount: status === 'تسویه شده' ? inv.amount : inv.paidAmount,
-                        creditAmount: status === 'تسویه شده' ? 0 : inv.creditAmount,
-                      }
-                    : inv
-                )
-              );
+              if (status === 'تایید شده' && invoices.some((inv) => idSet.has(inv.id) && !inv.stockPosted && ['sale', 'purchase', 'sale_return', 'purchase_return', 'waste'].includes(inv.invoiceType))) {
+                showToast('برای جلوگیری از ثبت ناقص موجودی، فاکتورهای دارای گردش انبار را جداگانه تایید کنید.');
+                return;
+              }
+              const undoSnap: UndoPayload = { label: 'تغییر وضعیت گروهی فاکتورها', journals, invoices, cheques };
+              setInvoices((prev) => prev.map((inv) => idSet.has(inv.id) ? { ...inv, status } : inv));
               playAudioCue('success', audioEnabled);
               showToast(`وضعیت ${toPersianDigits(ids.length)} فاکتور به «${status}» تغییر یافت.`, undoSnap);
             }}
-            onMixedSettleInvoice={(id, cashIrr, bankIrr, chequeIrr) => {
-              const undoSnap: UndoPayload = { label: 'تسویه ترکیبی فاکتور', journals, invoices, cheques };
+            onMixedSettleInvoice={(id, cashIrr, bankIrr, chequeIrr, chequeDetails, bankAccountCode) => {
+              if (!requirePermission('canManageTreasury', 'تسویه ترکیبی فاکتور')) return false;
+              const targetInvoice = invoices.find((inv) => inv.id === id);
               const totalPaidNow = cashIrr + bankIrr + chequeIrr;
-              let settledNum = '';
-              let settledParty = '';
-              setInvoices((prev) =>
-                prev.map((inv) => {
-                  if (inv.id !== id) return inv;
-                  settledNum = inv.invoiceNumber;
-                  settledParty = inv.partyName;
-                  const newPaid = Math.min(inv.amount, inv.paidAmount + totalPaidNow);
-                  const newCredit = Math.max(0, inv.amount - newPaid);
-                  return {
-                    ...inv,
-                    paidAmount: newPaid,
-                    creditAmount: newCredit,
-                    status: newCredit === 0 ? 'تسویه شده' : 'تایید شده',
-                  };
-                })
-              );
-              if (chequeIrr > 0) {
-                setCheques((prev) => [
-                  {
-                    id: `chk-mix-${Date.now()}`,
-                    chequeNumber: `CHK-${String(Date.now()).slice(-5)}`,
-                    party: settledParty || 'مشتری',
-                    bank: 'بانک ملت',
-                    dueDate: getTodayShamsi(),
-                    amount: chequeIrr,
-                    type: 'دریافتنی',
-                    status: 'در جریان',
-                  },
-                  ...prev,
-                ]);
+              const normalizedChequeDate = (chequeDetails?.dueDate ?? '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
+              const chequeDetailsValid = chequeIrr === 0 || (!!chequeDetails?.chequeNumber.trim() && !!chequeDetails?.bank.trim() && /^\d{4}\/\d{2}\/\d{2}$/.test(normalizedChequeDate));
+              const normalizedChequeNumber = (chequeDetails?.chequeNumber ?? '').replace(/\s/g, '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
+              const duplicateChequeNumber = chequeIrr > 0 && cheques.some((item) => item.chequeNumber.replace(/\s/g, '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632)) === normalizedChequeNumber);
+              if (!targetInvoice || targetInvoice.invoiceType !== 'sale' || ['پیش‌نویس', 'ابطال‌شده'].includes(targetInvoice.status) || ![cashIrr, bankIrr, chequeIrr, totalPaidNow].every(Number.isFinite) || cashIrr < 0 || bankIrr < 0 || chequeIrr < 0 || totalPaidNow <= 0 || totalPaidNow > targetInvoice.creditAmount || !chequeDetailsValid || duplicateChequeNumber) {
+                showToast(duplicateChequeNumber ? 'شماره چک قبلاً در خزانه ثبت شده است.' : 'فاکتور فروش تاییدشده و مبلغ تسویه یا مشخصات چک معتبر نیست.');
+                return false;
               }
-              appendAudit('تسویه ترکیبی (F9)', 'فاکتورها', `${settledNum} به مبلغ ${totalPaidNow} ریال`);
+              const paymentId = Date.now();
+              const undoSnap: UndoPayload = { label: 'تسویه ترکیبی فاکتور', journals, invoices, cheques };
+              const partyName = targetInvoice.partyName;
+              const resolvePaymentAccount = (code: string) => accounts.find((account) => account.code === code && account.level === 'moein');
+              const cashAccount = cashIrr > 0 ? resolvePaymentAccount('10101') : undefined;
+              const bankAccount = bankIrr > 0 ? resolvePaymentAccount(bankAccountCode ?? '') : undefined;
+              const chequeAccount = chequeIrr > 0 ? resolvePaymentAccount('10301') : undefined;
+              const receivableAccount = resolvePaymentAccount('10401');
+              if ((cashIrr > 0 && !cashAccount) || (bankIrr > 0 && !bankAccount) || (chequeIrr > 0 && !chequeAccount) || !receivableAccount) {
+                showToast('حساب معین صندوق، بانک، چک دریافتنی یا دریافتنی تجاری در کدینگ فعال پیدا نشد؛ تسویه ثبت نشد.');
+                return false;
+              }
+              const lines: NonNullable<JournalEntry['lineItems']> = [];
+              const addPaymentLine = (accountCode: string, accountName: string, description: string, debit: number, credit: number) => {
+                lines.push({ accountCode, accountName, description, partyName, debit, credit });
+              };
+              if (cashIrr > 0) addPaymentLine(cashAccount!.code, cashAccount!.title, `دریافت نقدی فاکتور ${targetInvoice.invoiceNumber}`, cashIrr, 0);
+              if (bankIrr > 0) addPaymentLine(bankAccount!.code, bankAccount!.title, `واریز بانک/POS فاکتور ${targetInvoice.invoiceNumber}`, bankIrr, 0);
+              if (chequeIrr > 0) addPaymentLine(chequeAccount!.code, chequeAccount!.title, `دریافت چک ${chequeDetails!.chequeNumber.trim()} بابت فاکتور ${targetInvoice.invoiceNumber}`, chequeIrr, 0);
+              addPaymentLine(receivableAccount!.code, receivableAccount!.title, `تسویه مطالبات فاکتور ${targetInvoice.invoiceNumber}`, 0, totalPaidNow);
+              const debit = lines.reduce((sum, line) => sum + line.debit, 0);
+              const credit = lines.reduce((sum, line) => sum + line.credit, 0);
+              if (Math.abs(debit - credit) > 1) {
+                showToast('سند تسویه تراز نیست؛ هیچ تغییری ثبت نشد.');
+                return false;
+              }
+              const paymentJournal: JournalEntry = {
+                id: `j-settle-${id}-${paymentId}`,
+                docNumber: `DOC-PAY-${targetInvoice.invoiceNumber}-${paymentId}`,
+                date: getTodayShamsi(),
+                description: `سند دریافت وجه فاکتور ${targetInvoice.invoiceNumber} | نقد ${cashIrr} | بانک/POS ${bankIrr} | چک ${chequeIrr}`,
+                accountCode: lines[0].accountCode,
+                accountName: lines[0].accountName,
+                partyName,
+                voucherType: 'خزانه‌داری',
+                debit,
+                credit,
+                status: 'قطعی',
+                reference: targetInvoice.invoiceNumber,
+                lineItems: lines,
+              };
+              setJournals((prev) => [paymentJournal, ...prev]);
+              setInvoices((prev) => prev.map((inv) => {
+                if (inv.id !== id) return inv;
+                const newCredit = Math.max(0, Math.min(inv.amount, inv.creditAmount - totalPaidNow));
+                const newPaid = inv.amount - newCredit;
+                return { ...inv, paidAmount: newPaid, creditAmount: newCredit, status: newCredit === 0 ? 'تسویه شده' : 'تایید شده' };
+              }));
+              if (chequeIrr > 0) {
+                setCheques((prev) => [{
+                  id: `chk-mix-${paymentId}`,
+                  chequeNumber: chequeDetails!.chequeNumber.trim(),
+                  party: partyName,
+                  bank: chequeDetails!.bank.trim(),
+                  dueDate: toPersianDigits(normalizedChequeDate),
+                  amount: chequeIrr,
+                  type: 'دریافتنی',
+                  status: 'در جریان',
+                }, ...prev]);
+              }
+              appendAudit('تسویه ترکیبی (F9)', 'فاکتورها و خزانه', `${targetInvoice.invoiceNumber} | نقد: ${cashIrr} | بانک/POS: ${bankIrr} | چک: ${chequeIrr}${chequeIrr > 0 ? ` (${chequeDetails!.chequeNumber}، ${chequeDetails!.bank}، سررسید ${toPersianDigits(normalizedChequeDate)})` : ''} | سند ${paymentJournal.docNumber} | جمع: ${totalPaidNow} ریال`);
               playAudioCue('success', audioEnabled);
-              showToast(`تسویه ترکیبی برای ${settledNum || 'فاکتور'} ثبت شد.`, undoSnap);
+              showToast(`تسویه ترکیبی برای ${targetInvoice.invoiceNumber} ثبت شد؛ سند دریافت وجه نیز صادر شد.`, undoSnap);
+              return true;
             }}
             onConvertProformaToSale={(inv) => {
+              if (!requirePermission('canIssueInvoice', 'تبدیل پیش‌فاکتور به فاکتور فروش')) return;
               const nextNum = generateNextInvoiceNumber(
                 invoiceSettings.invoicePrefix,
                 invoiceSettings.nextInvoiceSeq
@@ -1163,6 +1546,7 @@ export default function App() {
               showToast(`پیش‌فاکتور ${inv.invoiceNumber} به فاکتور رسمی ${nextNum} تبدیل شد.`);
             }}
             onCreateCorrectiveInvoice={(inv) => {
+              if (!requirePermission('canIssueInvoice', 'ایجاد فاکتور اصلاحی')) return;
               const nextNum = generateNextInvoiceNumber(
                 invoiceSettings.invoicePrefix,
                 invoiceSettings.nextInvoiceSeq
@@ -1189,6 +1573,7 @@ export default function App() {
             onPrintInvoice={(inv) => setPrintTarget({ invoice: inv })}
             onSendToCustomer={(inv) => setSendCustomerInvoice(inv)}
             onOpenInvoiceSettings={() => {
+              if (!requirePermission('canManageSettings', 'بازکردن تنظیمات فاکتور')) return;
               setSettingsInitialTab('invoice');
               setSettingsModalOpen(true);
             }}
@@ -1199,46 +1584,55 @@ export default function App() {
           <InventoryWorkspace
             items={inventory}
             movements={movements}
+            invoices={invoices}
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
-            onAddMovement={({ itemId, type, qty, cartons, bobbins, targetWarehouse, unitCost, referenceDoc }) => {
-              const target = inventory.find((i) => i.id === itemId);
-              if (!target) return;
-              const nextQty =
-                type === 'ورود'
-                  ? target.qtyOnHand + qty
-                  : type === 'خروج'
-                  ? Math.max(0, target.qtyOnHand - qty)
-                  : target.qtyOnHand;
-              setInventory((prev) =>
-                prev.map((i) =>
-                  i.id === itemId
-                    ? {
-                        ...i,
-                        qtyOnHand: nextQty,
-                        warehouse: type === 'انتقال' && targetWarehouse ? targetWarehouse : i.warehouse,
-                        cartonCount:
-                          cartons !== undefined
-                            ? type === 'ورود'
-                              ? i.cartonCount + cartons
-                              : type === 'خروج'
-                              ? Math.max(0, i.cartonCount - cartons)
-                              : i.cartonCount
-                            : i.cartonCount,
-                        bobbinCount:
-                          bobbins !== undefined
-                            ? type === 'ورود'
-                              ? (i.bobbinCount ?? 0) + bobbins
-                              : type === 'خروج'
-                              ? Math.max(0, (i.bobbinCount ?? 0) - bobbins)
-                              : i.bobbinCount
-                            : i.bobbinCount,
-                        fifoUnitCost: type === 'ورود' ? unitCost : i.fifoUnitCost,
-                        totalValue: nextQty * (type === 'ورود' ? unitCost : i.fifoUnitCost),
-                      }
-                    : i
-                )
-              );
+            onAddMovement={({ itemId, type, qty, cartons, bobbins, unitCost, referenceDoc, allowReservedReduction }) => {
+              if (!userPrefs.permissions.canEditInventory) {
+                showToast('مجوز ثبت گردش انبار برای این کاربر فعال نیست.');
+                return;
+              }
+              if (type === 'انتقال') {
+                showToast('برای انتقال بین انبارها از عملیات انتقال FIFO استفاده کنید.');
+                return;
+              }
+              const target = inventory.find((item) => item.id === itemId);
+              if (!target || !Number.isFinite(qty) || qty <= 0) {
+                showToast('کالا یا مقدار گردش انبار معتبر نیست.');
+                return;
+              }
+              if (type === 'خروج' && !allowReservedReduction) {
+                const available = buildInventoryAvailability(inventory, invoices)[itemId]?.available ?? target.qtyOnHand;
+                if (qty > available) {
+                  showToast(`موجودی قابل فروش پس از کسر رزروها کافی نیست؛ قابل فروش: ${toPersianDigits(available)} ${target.unit}.`);
+                  return;
+                }
+              }
+              const stockPlan = type === 'ورود'
+                ? receiveFifoStock(target, {
+                    layerId: `manual-${Date.now()}-${referenceDoc}`,
+                    lotNumber: target.lotNumber || target.sku,
+                    receivedDate: getTodayShamsi(),
+                    referenceDoc,
+                    quantity: qty,
+                    unitCost,
+                  })
+                : consumeFifoStock(target, qty);
+              if (!stockPlan.ok) {
+                showToast(stockPlan.message);
+                return;
+              }
+              const actualUnitCost = type === 'ورود' ? unitCost : stockPlan.totalCost / qty;
+              const nextItem = {
+                ...stockPlan.item,
+                cartonCount: cartons !== undefined
+                  ? type === 'ورود' ? target.cartonCount + cartons : Math.max(0, target.cartonCount - cartons)
+                  : target.cartonCount,
+                bobbinCount: bobbins !== undefined
+                  ? type === 'ورود' ? (target.bobbinCount ?? 0) + bobbins : Math.max(0, (target.bobbinCount ?? 0) - bobbins)
+                  : target.bobbinCount,
+              };
+              setInventory((prev) => prev.map((item) => item.id === itemId ? nextItem : item));
               setMovements((prev) => [
                 {
                   id: `m-${Date.now()}`,
@@ -1247,15 +1641,69 @@ export default function App() {
                   sku: target.sku,
                   itemName: target.name,
                   qty,
-                  unitCost,
+                  unitCost: actualUnitCost,
                   referenceDoc,
-                  warehouse: type === 'انتقال' && targetWarehouse ? `${target.warehouse} ← ${targetWarehouse}` : target.warehouse,
+                  warehouse: target.warehouse,
                 },
                 ...prev,
               ]);
-              appendAudit(`ثبت ${type} انبار`, 'انبار FIFO', `${toPersianDigits(qty)} ${target.unit} از ${target.name}`);
+              appendAudit(`ثبت ${type} انبار با حفظ FIFO`, 'انبار FIFO', `${toPersianDigits(qty)} ${target.unit} از ${target.name} | بهای واحد: ${formatMoney(actualUnitCost, userPrefs.currencyUnit)}`);
               playAudioCue('success', audioEnabled);
-              showToast(`سند ${type} انبار در کاردکس FIFO ثبت شد.`);
+              showToast(`سند ${type} انبار با حفظ لایه‌های FIFO ثبت شد.`);
+            }}
+            onTransferFifo={({ itemId, targetWarehouse, qty, cartons, bobbins, referenceDoc }) => {
+              if (!userPrefs.permissions.canEditInventory) {
+                showToast('مجوز انتقال موجودی انبار برای این کاربر فعال نیست.');
+                return;
+              }
+              const source = inventory.find((item) => item.id === itemId);
+              if (!source) return;
+              const available = buildInventoryAvailability(inventory, invoices)[itemId]?.available ?? source.qtyOnHand;
+              if (qty > available) {
+                showToast(`انتقال بیش از موجودی آزاد مجاز نیست؛ پس از کسر رزروها ${toPersianDigits(available)} ${source.unit} قابل انتقال است.`);
+                return;
+              }
+              const existingDestination = inventory.find((item) => item.sku === source.sku && item.warehouse === targetWarehouse);
+              const destination: InventoryItem = existingDestination ?? {
+                ...source,
+                id: `inv-transfer-${source.sku}-${Date.now()}`,
+                warehouse: targetWarehouse,
+                qtyOnHand: 0,
+                totalValue: 0,
+                fifoUnitCost: 0,
+                fifoLayers: [],
+                cartonCount: 0,
+                bobbinCount: 0,
+              };
+              const plan = planFifoWarehouseTransfer({
+                source, destination, quantity: qty, date: getTodayShamsi(), referenceDoc,
+              });
+              if (!plan.ok) {
+                showToast(plan.message);
+                return;
+              }
+              const sourceCartons = cartons;
+              const sourceBobbins = bobbins;
+              const nextSource = {
+                ...plan.sourceItem,
+                cartonCount: Math.max(0, source.cartonCount - sourceCartons),
+                bobbinCount: Math.max(0, (source.bobbinCount ?? 0) - sourceBobbins),
+              };
+              const nextDestination = {
+                ...plan.destinationItem,
+                cartonCount: destination.cartonCount + sourceCartons,
+                bobbinCount: (destination.bobbinCount ?? 0) + sourceBobbins,
+              };
+              setInventory((prev) => {
+                const hasDestination = prev.some((item) => item.id === destination.id);
+                return prev
+                  .map((item) => item.id === source.id ? nextSource : item.id === destination.id ? nextDestination : item)
+                  .concat(hasDestination ? [] : [nextDestination]);
+              });
+              setMovements((prev) => [...plan.movements, ...prev]);
+              appendAudit('انتقال بین انبارها با حفظ FIFO', 'انبار FIFO', `${source.sku} | ${source.warehouse} ← ${targetWarehouse} | مقدار: ${toPersianDigits(qty)} | بهای منتقل‌شده: ${formatMoney(plan.totalCost, userPrefs.currencyUnit)}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`انتقال ${source.name} با حفظ لایه‌های FIFO از «${source.warehouse}» به «${targetWarehouse}» ثبت شد.`);
             }}
             onUpsertItem={(item) => {
               setInventory((prev) => {
@@ -1304,8 +1752,10 @@ export default function App() {
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
             onUpdateChequeStatus={(id, status) => {
+              const currentCheque = cheques.find((c) => c.id === id);
               const undoSnap: UndoPayload = { label: `تغییر وضعیت چک به ${status}`, journals, invoices, cheques };
               setCheques((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
+              appendAudit('تغییر وضعیت چک', 'خزانه و چک‌ها', `${currentCheque?.chequeNumber ?? id}: ${currentCheque?.status ?? 'نامشخص'} ← ${status} | بانک صادرکننده: ${currentCheque?.bank ?? 'نامشخص'} | حساب وصول/پرداخت: ${currentCheque?.settlementAccount ?? 'تعیین‌نشده'}`);
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت چک به «${status}» تغییر یافت.`, undoSnap);
             }}
@@ -1328,6 +1778,12 @@ export default function App() {
               showToast('تراکنش بانکی در لیست تطبیق ثبت شد.');
             }}
             onFundTransfer={(fromAcc, toAcc, amountIrr, note) => {
+              const posting = buildFundTransferLines(fromAcc, toAcc, amountIrr, note);
+              if (!posting.ok) {
+                showToast(posting.message);
+                playAudioCue('warning', audioEnabled);
+                return;
+              }
               const docNum = `DOC-1404-${String(530 + journals.length)}`;
               setJournals((prev) => [
                 {
@@ -1335,13 +1791,14 @@ export default function App() {
                   docNumber: docNum,
                   date: getTodayShamsi(),
                   description: `انتقال وجه: ${fromAcc} ← ${toAcc} (${note})`,
-                  accountCode: '10201',
-                  accountName: toAcc,
+                  accountCode: posting.lines[0].accountCode,
+                  accountName: posting.lines[0].accountName,
                   voucherType: 'خزانه‌داری',
                   costCenter: 'خزانه‌داری',
                   debit: amountIrr,
                   credit: amountIrr,
                   status: 'قطعی',
+                  lineItems: posting.lines,
                 },
                 ...prev,
               ]);
@@ -1405,11 +1862,11 @@ export default function App() {
             journals={journals}
             invoices={invoices}
             inventory={inventory}
-            cheques={cheques}
             parties={parties}
             accounts={accounts}
             employees={employees}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
+            onOpenPeriodClose={() => setPeriodCloseOpen(true)}
             onNotify={showToast}
           />
         )}
@@ -1427,6 +1884,12 @@ export default function App() {
               playAudioCue('success', audioEnabled);
               showToast(`حساب «${node.title}» به کدینگ اضافه شد.`);
             }}
+            onImportJournals={(entries) => {
+              setJournals((prev) => [...entries, ...prev]);
+              appendAudit('ورود گروهی اسناد حسابداری', 'دفتر روزنامه', `${toPersianDigits(entries.length)} سند پیش‌نویس وارد شد.`);
+              playAudioCue('success', audioEnabled);
+              showToast(`${toPersianDigits(entries.length)} سند تراز به‌صورت پیش‌نویس وارد شد.`);
+            }}
             journals={journals}
             invoices={invoices}
             inventory={inventory}
@@ -1440,6 +1903,12 @@ export default function App() {
               showToast(`پرسنل جدید «${emp.fullName}» ثبت شد.`);
             }}
             costCenters={costCenters}
+            onAddCostCenter={(center) => {
+              setCostCenters((prev) => [center, ...prev]);
+              appendAudit('ثبت مرکز هزینه', 'بودجه و مراکز هزینه', `${center.code} - ${center.name}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`مرکز هزینه «${center.name}» ثبت شد.`);
+            }}
             importDossiers={importDossiers}
             onAddImportDossier={(dossier) => {
               setImportDossiers((prev) => [dossier, ...prev]);
@@ -1466,11 +1935,13 @@ export default function App() {
             onUpdateInvoiceSettings={setInvoiceSettings}
             pettyCash={pettyCash}
             onAddPettyCash={(fund) => {
+              if (!requirePermission('canManageTreasury', 'ایجاد تنخواه')) return;
               setPettyCash((prev) => [fund, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`تنخواه «${fund.title}» ایجاد شد.`);
             }}
             onReplenishOrSpendPettyCash={(id, deltaIrr, reason) => {
+              if (!requirePermission('canManageTreasury', 'شارژ یا برداشت تنخواه')) return;
               setPettyCash((prev) =>
                 prev.map((pc) =>
                   pc.id === id
@@ -1504,16 +1975,19 @@ export default function App() {
             }}
             recurringVouchers={recurringVouchers}
             onAddRecurringVoucher={(rule) => {
+              if (!requirePermission('canCreateVoucher', 'تعریف سند تکرارشونده')) return;
               setRecurringVouchers((prev) => [rule, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`سند تکرارشونده «${rule.title}» ذخیره شد.`);
             }}
-            onToggleRecurringActive={(id) =>
+            onToggleRecurringActive={(id) => {
+              if (!requirePermission('canManageSettings', 'تغییر وضعیت سند تکرارشونده')) return;
               setRecurringVouchers((prev) =>
                 prev.map((r) => (r.id === id ? { ...r, active: !r.active } : r))
-              )
-            }
+              );
+            }}
             onExecuteRecurringVoucher={(rule) => {
+              if (!requirePermission('canCreateVoucher', 'اجرای سند تکرارشونده')) return;
               const docNum = `DOC-1404-${String(540 + journals.length)}`;
               setJournals((prev) => [
                 {
@@ -1536,11 +2010,13 @@ export default function App() {
             }}
             bankLoans={bankLoans}
             onAddBankLoan={(loan) => {
+              if (!requirePermission('canManageTreasury', 'ثبت تسهیلات بانکی')) return;
               setBankLoans((prev) => [loan, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`قرارداد تسهیلات ${loan.bankName} ثبت شد.`);
             }}
             onPayLoanInstallment={(id) => {
+              if (!requirePermission('canManageTreasury', 'ثبت پرداخت قسط تسهیلات')) return;
               setBankLoans((prev) =>
                 prev.map((l) =>
                   l.id === id
@@ -1552,6 +2028,8 @@ export default function App() {
               showToast('قسط تسهیلات بانکی پرداخت و ثبت شد.');
             }}
             onCloseFiscalYear={(nextYear) => {
+              if (!requirePermission('canManageSettings', 'بستن سال مالی')) return;
+              if (!requirePermission('canFinalizeVoucher', 'صدور سند اختتامیه')) return;
               handleCreateSnapshot(`قبل از بستن سال مالی ${company.fiscalYear}`);
               setCompany((prev) => ({ ...prev, fiscalYear: nextYear }));
               setJournals((prev) => [
@@ -1575,11 +2053,13 @@ export default function App() {
             }}
             dyeLots={dyeLots}
             onAddDyeLot={(lot) => {
+              if (!requirePermission('canEditInventory', 'ثبت لات رنگرزی')) return;
               setDyeLots((prev) => [lot, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`لات رنگرزی ${lot.lotCode} ثبت شد.`);
             }}
             onCycleDyeLotStatus={(id, status) => {
+              if (!requirePermission('canEditInventory', 'تغییر وضعیت کنترل کیفیت لات')) return;
               setDyeLots((prev) =>
                 prev.map((d) => (d.id === id ? { ...d, qualityStatus: status } : d))
               );
@@ -1587,32 +2067,37 @@ export default function App() {
             }}
             warehouseSlips={warehouseSlips}
             onAddWarehouseSlip={(slip) => {
+              if (!requirePermission('canEditInventory', 'صدور حواله انبار')) return;
               setWarehouseSlips((prev) => [slip, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`حواله ${slip.slipNumber} صادر شد.`);
             }}
-            onToggleSlipStatus={(id) =>
+            onToggleSlipStatus={(id) => {
+              if (!requirePermission('canEditInventory', 'تغییر وضعیت حواله انبار')) return;
               setWarehouseSlips((prev) =>
                 prev.map((s) =>
                   s.id === id
                     ? { ...s, status: s.status === 'صادر شده' ? 'تحویل مشتری' : 'صادر شده' }
                     : s
                 )
-              )
-            }
+              );
+            }}
             bomFormulas={bomFormulas}
             onAddBomFormula={(bom) => {
+              if (!requirePermission('canEditInventory', 'ثبت فرمول ساخت')) return;
               setBomFormulas((prev) => [bom, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`فرمول ساخت «${bom.outputName}» ثبت شد.`);
             }}
             installments={installments}
             onAddInstallmentPlan={(plan) => {
+              if (!requirePermission('canManageTreasury', 'ثبت قرارداد اقساط')) return;
               setInstallments((prev) => [plan, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`قرارداد اقساط ${plan.contractNumber} ثبت شد.`);
             }}
             onCollectInstallment={(id) => {
+              if (!requirePermission('canManageTreasury', 'وصول قسط قرارداد')) return;
               setInstallments((prev) =>
                 prev.map((ins) =>
                   ins.id === id
@@ -1704,6 +2189,38 @@ export default function App() {
         onNotify={showToast}
       />
 
+      <PeriodCloseModal
+        open={periodCloseOpen}
+        onClose={() => setPeriodCloseOpen(false)}
+        onNavigate={(tab) => handleSelectTab(tab)}
+        fiscalYear={company.fiscalYear}
+        currencyUnit={userPrefs.currencyUnit}
+        journals={journals}
+        accounts={accounts}
+        invoices={invoices}
+        inventory={inventory}
+        cheques={cheques}
+        isPeriodLocked={lockedFiscalYears.includes(normalizeDigitsToAscii(company.fiscalYear))}
+        onLockPeriod={lockCurrentFiscalYear}
+      />
+
+      <CashShiftCloseModal
+        open={cashShiftCloseOpen}
+        onClose={() => setCashShiftCloseOpen(false)}
+        accounts={accounts}
+        journals={journals}
+        invoices={invoices}
+        operatorName={userPrefs.displayName}
+        currencyUnit={userPrefs.currencyUnit}
+        onCreateJournal={(entry) => {
+          setJournals((prev) => [entry, ...prev]);
+          appendAudit('ثبت سند تعدیل بستن شیفت صندوق', 'خزانه و صندوق', `${entry.docNumber}: ${entry.description}`);
+          playAudioCue('success', audioEnabled);
+        }}
+        onAudit={(action, details) => appendAudit(action, 'خزانه و صندوق', details)}
+        onNotify={showToast}
+      />
+
       <QuickSearchModal
         open={quickSearchOpen}
         onClose={() => setQuickSearchOpen(false)}
@@ -1732,6 +2249,7 @@ export default function App() {
         nextSeq={journals.length + 1}
         onClose={() => setNewJournalModalOpen(false)}
         onCreate={(entry) => {
+          if (!requirePermission('canCreateVoucher', 'ثبت سند حسابداری')) return;
           setJournals((prev) => [entry, ...prev]);
           appendAudit('ثبت سند جدید', 'اسناد', `${entry.docNumber}: ${entry.description}`);
           playAudioCue('success', audioEnabled);
@@ -1744,6 +2262,7 @@ export default function App() {
         transactions={bankTxs}
         currencyUnit={userPrefs.currencyUnit}
         onReconcile={(id) => {
+          if (!requirePermission('canManageTreasury', 'تطبیق تراکنش بانکی')) return;
           setBankTxs((prev) =>
             prev.map((bt) =>
               bt.id === id ? { ...bt, reconciled: true, matchedDocNumber: 'DOC-1404-0529' } : bt
@@ -1753,6 +2272,7 @@ export default function App() {
           showToast('تراکنش بانکی با دفتر کل تطبیق داده شد.');
         }}
         onAddBankTx={(tx) => {
+          if (!requirePermission('canManageTreasury', 'ثبت تراکنش بانکی')) return;
           setBankTxs((prev) => [tx, ...prev]);
           playAudioCue('success', audioEnabled);
           showToast('تراکنش بانکی دستی به جدول تطبیق اضافه شد.');
@@ -1770,8 +2290,12 @@ export default function App() {
         currentJournalsCount={journals.length}
         currentInvoicesCount={invoices.length}
         onCreateSnapshot={handleCreateSnapshot}
-        onRestoreSnapshot={handleRestoreSnapshot}
-        onDeleteSnapshot={handleDeleteSnapshot}
+        onRestoreSnapshot={(snap) => {
+          if (requirePermission('canManageSettings', 'بازیابی نسخه در ماشین زمان')) handleRestoreSnapshot(snap);
+        }}
+        onDeleteSnapshot={(id) => {
+          if (requirePermission('canDeleteRecords', 'حذف نسخه در ماشین زمان')) handleDeleteSnapshot(id);
+        }}
         onClose={() => setTimeMachineOpen(false)}
       />
 
@@ -1812,12 +2336,18 @@ export default function App() {
       <OfflineQueueMonitorDrawer
         open={offlineQueueOpen}
         items={offlineQueue}
+        isOnline={isOnline}
         onRetryAll={() => {
+          if (!isOnline) {
+            showToast('دستگاه آفلاین است؛ موارد در صف باقی می‌مانند و هیچ موردی همگام‌شده علامت نمی‌خورد.');
+            return;
+          }
           setOfflineQueue((prev) =>
-            prev.map((q) => (q.status === 'pending' ? { ...q, status: 'synced' } : q))
+            prev.map((q) =>
+              q.status === 'pending' ? { ...q, lastCheckedAt: new Date().toISOString() } : q
+            )
           );
-          playAudioCue('success', audioEnabled);
-          showToast('تمامی اقلام در صف آفلاین همگام‌سازی شدند.');
+          showToast('اتصال اینترنت بررسی شد؛ سرویس انتقال بین دستگاه‌ها هنوز پیکربندی نشده است. موارد در صف باقی ماندند.');
         }}
         onClearSynced={() => {
           setOfflineQueue((prev) => prev.filter((q) => q.status !== 'synced'));
@@ -1834,7 +2364,7 @@ export default function App() {
           setConflictItemTarget(null);
           appendAudit('رفع تداخل همگام‌سازی آفلاین', 'P2P / آفلاین', `آیتم ${id} (${resolution})`);
           playAudioCue('success', audioEnabled);
-          showToast('تداخل نسخه برطرف و وضعیت به همگام‌شده تغییر یافت.');
+          showToast('تصمیم رفع تداخل ثبت شد؛ تا دریافت تأیید از سرویس همگام‌سازی، مورد در صف باقی می‌ماند.');
         }}
         onClose={() => setConflictItemTarget(null)}
       />
@@ -1849,11 +2379,13 @@ export default function App() {
         open={mobileQuickEntryOpen}
         currencyUnit={userPrefs.currencyUnit}
         onQuickCreateJournal={(entry) => {
+          if (!requirePermission('canCreateVoucher', 'ثبت سند سریع')) return;
           setJournals((prev) => [entry, ...prev]);
           playAudioCue('success', audioEnabled);
           showToast(`سند سریع ${entry.docNumber} ثبت شد.`);
         }}
         onQuickCreateCheque={(chk) => {
+          if (!requirePermission('canManageTreasury', 'ثبت چک سریع')) return;
           setCheques((prev) => [chk, ...prev]);
           playAudioCue('success', audioEnabled);
           showToast(`چک ${chk.chequeNumber} ثبت شد.`);
@@ -1875,27 +2407,43 @@ export default function App() {
         onChangeRole={handleChangeRole}
         operators={operators}
         onAddOperator={(op) => {
+          if (!requirePermission('canManageSettings', 'تعریف اپراتور جدید')) return;
           setOperators((prev) => [op, ...prev]);
           appendAudit('تعریف کاربر RBAC جدید', 'تنظیمات', `${op.fullName} (${op.role})`);
           playAudioCue('success', audioEnabled);
         }}
         onSwitchOperator={handleSwitchOperator}
-        onToggleOperatorActive={(id) =>
-          setOperators((prev) => prev.map((o) => (o.id === id ? { ...o, active: !o.active } : o)))
-        }
+        onToggleOperatorActive={(id) => {
+          if (!requirePermission('canManageSettings', 'تغییر وضعیت اپراتور')) return;
+          setOperators((prev) => prev.map((o) => (o.id === id ? { ...o, active: !o.active } : o)));
+        }}
         userPrefs={userPrefs}
         onUpdateUserPrefs={setUserPrefs}
         company={company}
-        onUpdateCompany={setCompany}
+        onUpdateCompany={(next) => {
+          if (requirePermission('canManageSettings', 'تغییر تنظیمات شرکت')) setCompany(next);
+        }}
         invoiceSettings={invoiceSettings}
-        onUpdateInvoiceSettings={setInvoiceSettings}
+        onUpdateInvoiceSettings={(next) => {
+          if (requirePermission('canManageSettings', 'تغییر تنظیمات فاکتور')) setInvoiceSettings(next);
+        }}
         snapshots={snapshots}
         onCreateSnapshot={handleCreateSnapshot}
-        onRestoreSnapshot={handleRestoreSnapshot}
-        onDeleteSnapshot={handleDeleteSnapshot}
-        onImportBackup={handleImportBackup}
-        onSelectiveReset={handleSelectiveReset}
-        onResetDemo={handleResetDemo}
+        onRestoreSnapshot={(snap) => {
+          if (requirePermission('canManageSettings', 'بازیابی نسخه پشتیبان')) handleRestoreSnapshot(snap);
+        }}
+        onDeleteSnapshot={(id) => {
+          if (requirePermission('canDeleteRecords', 'حذف نقطه بازیابی')) handleDeleteSnapshot(id);
+        }}
+        onImportBackup={(json) => {
+          if (requirePermission('canManageSettings', 'بازیابی فایل پشتیبان')) handleImportBackup(json);
+        }}
+        onSelectiveReset={(scope) => {
+          if (requirePermission('canManageSettings', 'بازنشانی انتخابی داده‌ها')) handleSelectiveReset(scope);
+        }}
+        onResetDemo={() => {
+          if (requirePermission('canDeleteRecords', 'بازنشانی کامل داده‌های برنامه')) handleResetDemo();
+        }}
         canInstallPwa={Boolean(deferredPwaPrompt)}
         onInstallPwa={async () => {
           if (!deferredPwaPrompt) return;
@@ -1950,7 +2498,17 @@ export default function App() {
         locked={sessionLocked}
         requiredPin={userPrefs.sessionPin}
         userName={userPrefs.displayName}
-        onUnlock={() => setSessionLocked(false)}
+        onUnlock={() => {
+          const legacyPin = userPrefs.sessionPin;
+          setSessionLocked(false);
+          if (legacyPin && !isHashedSessionPin(legacyPin)) {
+            void hashSessionPin(legacyPin)
+              .then((hashedPin) => setUserPrefs((prev) => (
+                prev.sessionPin === legacyPin ? { ...prev, sessionPin: hashedPin } : prev
+              )))
+              .catch(() => showToast('مهاجرت امن PIN قدیمی انجام نشد؛ آن را از تنظیمات دوباره ثبت کنید.'));
+          }
+        }}
       />
 
       {toastMsg && (

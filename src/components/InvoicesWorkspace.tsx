@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as XLSX from 'xlsx';
 import {
   calculateInvoiceTotals,
   computeAgingBreakdown,
@@ -17,6 +18,7 @@ import { loadStored, saveStored, STORAGE_KEYS } from '../data/storage';
 import { isEditableTarget, useHardwareBarcodeScanner } from '../hooks/useAccountingShortcuts';
 import { LiveTableTotalsBar, TableColumnCustomizer } from './ParityOverlays';
 import {
+  AccountNode,
   AgingBucketKey,
   ColumnPreferenceMap,
   CostCenterRecord,
@@ -26,6 +28,7 @@ import {
   InventoryItem,
   InvoicePrintSettings,
   InvoiceRecord,
+  InvoiceItem,
   InvoiceSortField,
   InvoiceStatus,
   InvoiceType,
@@ -41,6 +44,7 @@ import {
 interface InvoicesWorkspaceProps {
   invoices: InvoiceRecord[];
   inventory: InventoryItem[];
+  accounts: AccountNode[];
   parties: PartyRecord[];
   costCenters: CostCenterRecord[];
   currencies: CurrencyRate[];
@@ -55,7 +59,7 @@ interface InvoicesWorkspaceProps {
   onAddInvoice: (invoice: InvoiceRecord) => void;
   onUpdateInvoiceStatus: (id: string, status: InvoiceStatus) => void;
   onBulkUpdateStatus: (ids: string[], status: InvoiceStatus) => void;
-  onMixedSettleInvoice: (id: string, cashIrr: number, bankIrr: number, chequeIrr: number) => void;
+  onMixedSettleInvoice: (id: string, cashIrr: number, bankIrr: number, chequeIrr: number, chequeDetails?: { chequeNumber: string; bank: string; dueDate: string }, bankAccountCode?: string) => boolean;
   onConvertProformaToSale: (inv: InvoiceRecord) => void;
   onCreateCorrectiveInvoice: (inv: InvoiceRecord) => void;
   onPrintInvoice: (invoice: InvoiceRecord) => void;
@@ -89,6 +93,7 @@ const INVOICE_STATUS_OPTIONS: ('همه' | InvoiceStatus)[] = [
 export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   invoices,
   inventory,
+  accounts,
   parties,
   costCenters,
   currencies,
@@ -101,7 +106,6 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   pinnedIds,
   onTogglePin,
   onAddInvoice,
-  onUpdateInvoiceStatus,
   onBulkUpdateStatus,
   onMixedSettleInvoice,
   onConvertProformaToSale,
@@ -135,7 +139,17 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [mixedSettleTarget, setMixedSettleTarget] = useState<InvoiceRecord | null>(null);
   const [mixCash, setMixCash] = useState('0');
   const [mixBank, setMixBank] = useState('0');
+  const [mixBankAccountCode, setMixBankAccountCode] = useState('');
+  const bankAccounts = accounts.filter((account) => account.level === 'moein' && account.code.startsWith('102'));
+
   const [mixCheque, setMixCheque] = useState('0');
+  const [mixChequeNumber, setMixChequeNumber] = useState('');
+  const [mixChequeBank, setMixChequeBank] = useState('');
+  const [mixChequeDueDate, setMixChequeDueDate] = useState('');
+  const mixedSettlementTotal = Math.max(0, Number(mixCash) || 0) + Math.max(0, Number(mixBank) || 0) + Math.max(0, Number(mixCheque) || 0);
+  const mixedChequeAmount = Math.max(0, Number(mixCheque) || 0);
+  const mixedChequeDetailsValid = mixedChequeAmount === 0 || (!!mixChequeNumber.trim() && !!mixChequeBank.trim() && /^[0-9۰-۹٠-٩]{4}\/[0-9۰-۹٠-٩]{2}\/[0-9۰-۹٠-٩]{2}$/.test(mixChequeDueDate.trim()));
+  const mixedSettlementValid = !!mixedSettleTarget && mixedSettlementTotal > 0 && mixedSettlementTotal <= mixedSettleTarget.creditAmount && mixedChequeDetailsValid && (Number(mixBank) <= 0 || !!mixBankAccountCode);
   const [consolidatedOpen, setConsolidatedOpen] = useState(false);
   const [consolidatedParty, setConsolidatedParty] = useState(parties[0]?.name ?? '');
   const [compareModalOpen, setCompareModalOpen] = useState(false);
@@ -166,6 +180,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [lastSignal, setLastSignal] = useState(openComposerSignal);
   const [barcodeInput, setBarcodeInput] = useState('');
   const [newType, setNewType] = useState<InvoiceType>('sale');
+  const [newSourceInvoiceId, setNewSourceInvoiceId] = useState('');
+  const [newSourceLineId, setNewSourceLineId] = useState('');
   if (openComposerSignal !== lastSignal) {
     setLastSignal(openComposerSignal);
     if (openComposerSignal > 0) {
@@ -194,6 +210,100 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [newVatPct, setNewVatPct] = useState(String(invoiceSettings.defaultVatRate));
   const [newPaymentTerms, setNewPaymentTerms] = useState(invoiceSettings.defaultPaymentTerms);
   const [formError, setFormError] = useState('');
+  const [invoiceImportOpen, setInvoiceImportOpen] = useState(false);
+  const [invoiceImportRows, setInvoiceImportRows] = useState<Record<string, unknown>[]>([]);
+  const [invoiceImportHeaders, setInvoiceImportHeaders] = useState<string[]>([]);
+  const [invoiceImportMap, setInvoiceImportMap] = useState<Record<string, string>>({});
+  const [invoiceImportFile, setInvoiceImportFile] = useState('');
+  const [invoiceImportError, setInvoiceImportError] = useState('');
+
+
+
+  const invoiceImportFields = [
+    {key:'invoiceNumber',label:'شماره فاکتور',aliases:['invoice number','invoicenumber','شماره فاکتور','شماره سند','شماره']},
+    {key:'date',label:'تاریخ',aliases:['date','تاریخ','تاریخ فاکتور']},
+    {key:'dueDate',label:'سررسید',aliases:['due date','duedate','سررسید','تاریخ سررسید']},
+    {key:'type',label:'نوع فاکتور',aliases:['type','invoice type','نوع','نوع فاکتور']},
+    {key:'party',label:'کد / نام طرف‌حساب',aliases:['party','party name','customer','vendor','طرف حساب','طرف‌حساب','نام مشتری','نام تامین کننده','نام تأمین‌کننده','کد طرف حساب']},
+    {key:'sku',label:'کد کالا',aliases:['sku','کد کالا','کد محصول','بارکد']},
+    {key:'product',label:'شرح کالا',aliases:['product','product name','item','شرح کالا','نام کالا','شرح']},
+    {key:'qty',label:'مقدار',aliases:['qty','quantity','مقدار','تعداد','وزن']},
+    {key:'unit',label:'واحد',aliases:['unit','واحد']},
+    {key:'price',label:'قیمت واحد',aliases:['unit price','price','قیمت','قیمت واحد','نرخ']},
+    {key:'discount',label:'تخفیف درصدی',aliases:['discount','discount pct','تخفیف','درصد تخفیف']},
+    {key:'vat',label:'مالیات درصدی',aliases:['vat','vat pct','tax','مالیات','درصد مالیات','ارزش افزوده']},
+    {key:'notes',label:'توضیحات',aliases:['notes','description','یادداشت','توضیحات']},
+  ];
+  const normalizeInvoiceImportHeader = (v:string) => v.toLowerCase().replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').replace(/[\u200c\s_\-]/g,'').trim();
+  const parseInvoiceImportNumber = (v:unknown) => {
+    const raw=String(v??'').replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/[,،]/g,'').trim();
+    const n=Number(raw); return Number.isFinite(n)?n:NaN;
+  };
+  const invoiceImportGroups = useMemo(() => {
+    const groups=new Map<string,{invoiceNumber:string;date:string;dueDate:string;type:InvoiceType;party:PartyRecord|null;notes:string;items:InvoiceItem[];invalid:boolean}>();
+    invoiceImportRows.forEach((row,index)=>{
+      const cell=(key:string)=>String(row[invoiceImportMap[key]??'']??'').trim();
+      const invoiceNumber=cell('invoiceNumber');
+      const partyText=cell('party');
+      const party=parties.find(p=>p.code.trim()===partyText || p.name.trim().toLowerCase()===partyText.toLowerCase())??null;
+      const sku=cell('sku');
+      const productText=cell('product');
+      const item=inventory.find(p=>sku ? p.sku.trim().toLowerCase()===sku.toLowerCase() : (productText && p.name.trim().toLowerCase()===productText.toLowerCase()))??null;
+      const qty=parseInvoiceImportNumber(row[invoiceImportMap.qty??'']);
+      const price=parseInvoiceImportNumber(row[invoiceImportMap.price??'']);
+      const discount=parseInvoiceImportNumber(row[invoiceImportMap.discount??'']||0);
+      const vat=parseInvoiceImportNumber(row[invoiceImportMap.vat??'']||0);
+      const rawType=cell('type').toLowerCase();
+      const type:InvoiceType=rawType.includes('برگشت خرید')||rawType.includes('purchase_return')?'purchase_return':rawType.includes('برگشت فروش')||rawType.includes('sale_return')?'sale_return':rawType.includes('پیش')||rawType.includes('proforma')?'proforma':rawType.includes('خرید')||rawType.includes('purchase')?'purchase':'sale';
+      const valid=!!invoiceNumber && !!cell('date') && !!party && !!item && Number.isFinite(qty) && qty>0 && Number.isFinite(price) && price>0 && Number.isFinite(discount) && discount>=0 && discount<=100 && Number.isFinite(vat) && vat>=0 && vat<=100;
+      const itemSubtotal=Number.isFinite(qty)&&Number.isFinite(price)?qty*price:0;
+      const itemDiscount=itemSubtotal*(Number.isFinite(discount)?discount:0)/100;
+      const taxable=itemSubtotal-itemDiscount;
+      const lineTotal=Math.round(taxable*(1+(Number.isFinite(vat)?vat:0)/100));
+      const invoiceItem:InvoiceItem={id:`import-line-${index}`,sku:item?.sku??sku,productName:item?.name??productText,lotNumber:item?.lotNumber,quantity:qty,unit:cell('unit')||item?.unit||'عدد',unitPrice:price,discountPct:discount,vatPct:vat,lineTotal};
+      const current=groups.get(invoiceNumber);
+      if(current){current.items.push(invoiceItem);current.invalid ||= !valid || current.party?.id!==party?.id || current.type!==type || current.date!==cell('date');}
+      else groups.set(invoiceNumber,{invoiceNumber,date:cell('date'),dueDate:cell('dueDate')||cell('date'),type,party,notes:cell('notes'),items:[invoiceItem],invalid:!valid});
+    });
+    const validInvoices:InvoiceRecord[]=[];
+    let invalidCount=0,duplicateCount=0;
+    groups.forEach(group=>{
+      const duplicate=invoices.some(inv=>inv.invoiceNumber.trim().toLowerCase()===group.invoiceNumber.trim().toLowerCase());
+      if(group.invalid || !group.party || !group.items.length || duplicate){invalidCount++;if(duplicate)duplicateCount++;return;}
+      const subtotal=group.items.reduce((s,i)=>s+i.quantity*i.unitPrice,0);
+      const discountAmount=group.items.reduce((s,i)=>s+i.quantity*i.unitPrice*i.discountPct/100,0);
+      const vatAmount=group.items.reduce((s,i)=>s+(i.quantity*i.unitPrice-i.quantity*i.unitPrice*i.discountPct/100)*i.vatPct/100,0);
+      const amount=group.items.reduce((s,i)=>s+i.lineTotal,0);
+      validInvoices.push({
+        id:`import-invoice-${group.invoiceNumber}`,invoiceNumber:group.invoiceNumber,invoiceType:group.type,
+        partyName:group.party.name,partyCode:group.party.code,partyPhone:group.party.phone,partyEmail:group.party.email,partyNationalId:group.party.nationalId,
+        warehouse:group.items[0]?.sku?inventory.find(i=>i.sku===group.items[0].sku)?.warehouse??'انبار مرکزی FIFO':'انبار مرکزی FIFO',
+        date:group.date,dueDate:group.dueDate,subtotal,discountAmount,vatAmount,amount,paidAmount:0,creditAmount:amount,
+        currencyCode:'IRR',exchangeRate:1,daysOverdue:0,status:'پیش‌نویس',paymentTerms:'نقدی',notes:group.notes,items:group.items,
+      });
+    });
+    return {validInvoices,invalidCount,duplicateCount,total:groups.size};
+  },[invoiceImportRows,invoiceImportMap,parties,inventory,invoices]);
+  const readInvoiceImportFile=async(file?:File)=>{
+    if(!file)return;
+    try{
+      setInvoiceImportError('');
+      const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});
+      const sheet=wb.Sheets[wb.SheetNames[0]];
+      if(!sheet)throw new Error('برگه‌ای در فایل وجود ندارد.');
+      const rows=XLSX.utils.sheet_to_json<Record<string,unknown>>(sheet,{defval:''});
+      if(!rows.length)throw new Error('فایل ردیف داده ندارد.');
+      const headers=Object.keys(rows[0]),map:Record<string,string>={};
+      invoiceImportFields.forEach(field=>{const match=headers.find(h=>field.aliases.some(a=>normalizeInvoiceImportHeader(a)===normalizeInvoiceImportHeader(h)));if(match)map[field.key]=match;});
+      for(const key of ['invoiceNumber','date','party','sku','qty','price'])if(!map[key])throw new Error('ستون‌های شماره فاکتور، تاریخ، طرف‌حساب، کد کالا، مقدار و قیمت واحد الزامی‌اند.');
+      setInvoiceImportRows(rows);setInvoiceImportHeaders(headers);setInvoiceImportMap(map);setInvoiceImportFile(file.name);
+    }catch(error){setInvoiceImportError(error instanceof Error?error.message:'خواندن فایل ناموفق بود.');setInvoiceImportRows([]);setInvoiceImportHeaders([]);setInvoiceImportFile('');}
+  };
+  const commitInvoiceImport=()=>{
+    if(!invoiceImportGroups.validInvoices.length)return;
+    invoiceImportGroups.validInvoices.forEach(onAddInvoice);
+    setInvoiceImportOpen(false);setInvoiceImportRows([]);setInvoiceImportHeaders([]);setInvoiceImportMap({});setInvoiceImportFile('');
+  };
 
   const agingBreakdown = useMemo(() => computeAgingBreakdown(invoices), [invoices]);
 
@@ -383,15 +493,19 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
         setComposerOpen(true);
       } else if (e.key === 'F9' && permissions.canIssueInvoice) {
         const candidate =
-          filteredInvoices.find((i) => selectedIds.includes(i.id) && i.status !== 'تسویه شده') ??
-          filteredInvoices.find((i) => i.status !== 'تسویه شده');
+          filteredInvoices.find((i) => selectedIds.includes(i.id) && i.invoiceType === 'sale' && !['تسویه شده', 'پیش‌نویس', 'ابطال‌شده'].includes(i.status)) ??
+          filteredInvoices.find((i) => i.invoiceType === 'sale' && !['تسویه شده', 'پیش‌نویس', 'ابطال‌شده'].includes(i.status));
         if (candidate) {
           e.preventDefault();
           e.stopPropagation();
           setMixedSettleTarget(candidate);
           setMixCash(String(candidate.creditAmount));
           setMixBank('0');
+          setMixBankAccountCode('');
           setMixCheque('0');
+          setMixChequeNumber('');
+          setMixChequeBank('');
+          setMixChequeDueDate('');
         }
       }
     };
@@ -402,6 +516,22 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const submitInvoiceRecord = (asReserve: boolean) => {
     if (!newPartyName.trim() || !newProductName.trim()) {
       setFormError('نام طرف‌حساب و شرح کالا الزامی است.');
+      return;
+    }
+    const selectedProduct = inventory.find((item) => item.name.trim().toLowerCase() === newProductName.trim().toLowerCase() && item.warehouse === newWarehouse);
+    if (!selectedProduct) {
+      setFormError('کالای انتخاب‌شده با نام و انبار مشخص‌شده در فهرست کالاها پیدا نشد. ابتدا کالا را از فهرست یا بارکد انتخاب کنید.');
+      return;
+    }
+    const isReturn = newType === 'sale_return' || newType === 'purchase_return';
+    const sourceInvoice = isReturn ? invoices.find((entry) =>
+      entry.id === newSourceInvoiceId &&
+      entry.invoiceType === (newType === 'sale_return' ? 'sale' : 'purchase') &&
+      entry.stockPosted
+    ) : undefined;
+    const sourceLine = sourceInvoice?.items.find((entry) => entry.id === newSourceLineId && entry.sku === selectedProduct.sku);
+    if (isReturn && (!sourceInvoice || !sourceLine)) {
+      setFormError('برای برگشت، فاکتور مبدأ ثبت‌شده و ردیف کالای متناظر را انتخاب کنید.');
       return;
     }
     const qty = Number(newQty);
@@ -430,6 +560,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       brokerName: newBrokerName.trim() || undefined,
       isReserved: asReserve,
       invoiceType: newType,
+      sourceInvoiceId: sourceInvoice?.id,
       partyName: newPartyName.trim(),
       partyPhone: newPartyPhone.trim() || undefined,
       partyEmail: newPartyEmail.trim() || undefined,
@@ -451,9 +582,10 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       items: [
         {
           id: `it-${Date.now()}`,
-          sku: `SKU-${Math.floor(1000 + Math.random() * 8999)}`,
-          productName: newProductName.trim(),
-          lotNumber: 'LOT-1404',
+          sku: selectedProduct.sku,
+          sourceLineId: sourceLine?.id,
+          productName: selectedProduct.name,
+          lotNumber: selectedProduct.lotNumber,
           cartonCount: Math.max(1, Number(newCartons) || Math.round(qty / 20)),
           bobbinCount: Math.max(0, Number(newBobbins) || 0),
           quantity: qty,
@@ -519,6 +651,11 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               <option value="2_units">حالت ۲ واحدی (وزن + کارتن)</option>
               <option value="3_units">حالت ۳ واحدی (وزن + کارتن + بوبین)</option>
             </select>
+            {permissions.canIssueInvoice && (
+            <button type="button" onClick={()=>setInvoiceImportOpen(true)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium hover:border-light-primary cursor-pointer">
+              <span className="material-symbols-outlined text-[15px]">upload_file</span> ورود گروهی فاکتورها
+            </button>
+            )}
             <button
               type="button"
               onClick={() => setConsolidatedOpen(true)}
@@ -1041,14 +1178,18 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                             تبدیل به فروش
                           </button>
                         )}
-                        {inv.status !== 'تسویه شده' && permissions.canIssueInvoice && (
+                        {inv.invoiceType === 'sale' && !['تسویه شده', 'پیش‌نویس', 'ابطال‌شده'].includes(inv.status) && permissions.canIssueInvoice && (
                           <button
                             type="button"
                             onClick={() => {
                               setMixedSettleTarget(inv);
                               setMixCash(String(inv.creditAmount));
                               setMixBank('0');
+                              setMixBankAccountCode('');
                               setMixCheque('0');
+                              setMixChequeNumber('');
+                              setMixChequeBank('');
+                              setMixChequeDueDate('');
                             }}
                             title="تسویه ترکیبی نقد، بانک/POS و چک (F9)"
                             className="px-2 py-1 rounded-lg bg-light-primary/10 text-light-primary dark:text-dark-primary text-[11px] font-semibold hover:bg-light-primary hover:text-white cursor-pointer"
@@ -1124,6 +1265,32 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               </div>
             </div>
 
+            <div className="grid grid-cols-2 gap-2">
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container">
+                <div className="text-[10px] text-light-on-surface-variant">مبلغ وصول‌شده</div>
+                <div className="text-[13px] font-bold tabular-nums sensitive-money">{formatMoney(inspectedInvoice.paidAmount, currencyUnit)}</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container">
+                <div className="text-[10px] text-light-on-surface-variant">مانده قابل وصول</div>
+                <div className="text-[13px] font-bold tabular-nums sensitive-money">{formatMoney(inspectedInvoice.creditAmount, currencyUnit)}</div>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[10px] text-light-on-surface-variant">
+                <span>پیشرفت وصول</span>
+                <span className="font-bold tabular-nums">{toPersianDigits(inspectedInvoice.amount > 0 ? Math.min(100, Math.max(0, Math.round((inspectedInvoice.paidAmount / inspectedInvoice.amount) * 100))) : 0)}٪</span>
+              </div>
+              <div className="h-2 rounded-full bg-light-surface-container dark:bg-dark-surface-container overflow-hidden">
+                <div className="h-full rounded-full bg-emerald-500" style={{ width: `${inspectedInvoice.amount > 0 ? Math.min(100, Math.max(0, (inspectedInvoice.paidAmount / inspectedInvoice.amount) * 100)) : 0}%` }} />
+              </div>
+              {inspectedInvoice.daysOverdue > 0 && inspectedInvoice.creditAmount > 0 && (
+                <div className="flex items-center gap-1.5 text-[10.5px] text-rose-700 dark:text-rose-300">
+                  <span className="material-symbols-outlined text-[14px]">warning</span>
+                  {toPersianDigits(inspectedInvoice.daysOverdue)} روز تأخیر در وصول مانده فاکتور
+                </div>
+              )}
+            </div>
+
             <div className="border-t border-light-outline-variant dark:border-dark-outline-variant pt-2">
               <div className="text-[11px] font-bold mb-1.5">اقلام کالا ({toPersianDigits(inspectedInvoice.items.length)} ردیف):</div>
               <div className="space-y-1.5">
@@ -1170,10 +1337,19 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   صدور صورتحساب اصلاحی سامانه مودیان
                 </button>
               )}
-              {inspectedInvoice.status !== 'تسویه شده' && permissions.canIssueInvoice && (
+              {inspectedInvoice.invoiceType === 'sale' && !['تسویه شده', 'پیش‌نویس', 'ابطال‌شده'].includes(inspectedInvoice.status) && permissions.canIssueInvoice && (
                 <button
                   type="button"
-                  onClick={() => onUpdateInvoiceStatus(inspectedInvoice.id, 'تسویه شده')}
+                  onClick={() => {
+                    setMixedSettleTarget(inspectedInvoice);
+                    setMixCash(String(inspectedInvoice.creditAmount));
+                    setMixBank('0');
+                    setMixBankAccountCode('');
+                    setMixCheque('0');
+                    setMixChequeNumber('');
+                    setMixChequeBank('');
+                    setMixChequeDueDate('');
+                  }}
                   className="col-span-2 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold cursor-pointer"
                 >
                   تسویه یکجا نقدی
@@ -1183,6 +1359,22 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           </aside>
         )}
       </div>
+
+      {invoiceImportOpen && (
+        <div className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={()=>setInvoiceImportOpen(false)}>
+          <div onClick={e=>e.stopPropagation()} className="w-full max-w-4xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-3 sm:p-5 flex flex-col gap-3 text-[12px]">
+            <div className="flex items-center justify-between"><h2 className="font-title text-[15px] font-bold">ورود گروهی فاکتورها از Excel / CSV</h2><button type="button" onClick={()=>setInvoiceImportOpen(false)}>بستن</button></div>
+            <p className="text-light-on-surface-variant">هر شماره فاکتور یک سند با چند ردیف کالا می‌سازد. طرف‌حساب و کالا باید در اطلاعات Hesab موجود باشند؛ فاکتورهای واردشده به‌صورت پیش‌نویس ثبت می‌شوند.</p>
+            <label className="rounded-xl border border-dashed border-light-outline-variant p-3 flex flex-col gap-1"><span className="font-semibold">انتخاب فایل Excel / CSV</span><input type="file" accept=".xlsx,.xls,.csv" onChange={e=>readInvoiceImportFile(e.target.files?.[0])}/>{invoiceImportFile&&<span>{invoiceImportFile} · {toPersianDigits(invoiceImportRows.length)} ردیف</span>}{invoiceImportError&&<span className="text-rose-600">{invoiceImportError}</span>}</label>
+            {invoiceImportHeaders.length>0&&<>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-3">{invoiceImportFields.map(field=><label key={field.key} className="flex flex-col gap-1 text-[10px]"><span>{field.label}</span><select value={invoiceImportMap[field.key]??''} onChange={e=>setInvoiceImportMap(prev=>({...prev,[field.key]:e.target.value}))} className="min-w-0 px-2 py-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low"><option value="">— انتخاب نشده —</option>{invoiceImportHeaders.map(h=><option key={h} value={h}>{h}</option>)}</select></label>)}</div>
+              <div className="flex flex-wrap gap-4"><span className="text-emerald-700">فاکتور قابل ثبت: {toPersianDigits(invoiceImportGroups.validInvoices.length)}</span><span className="text-rose-700">نامعتبر / ناقص: {toPersianDigits(invoiceImportGroups.invalidCount)}</span><span className="text-amber-700">شماره تکراری: {toPersianDigits(invoiceImportGroups.duplicateCount)}</span></div>
+              <div className="max-h-36 overflow-auto rounded-lg border border-light-outline-variant">{invoiceImportGroups.validInvoices.slice(0,7).map(inv=><div key={inv.id} className="px-2.5 py-1.5 border-b border-light-outline-variant flex justify-between gap-2"><span>{inv.invoiceNumber} · {inv.partyName} · {toPersianDigits(inv.items.length)} ردیف</span><span>{formatMoney(inv.amount,currencyUnit)}</span></div>)}</div>
+            </>}
+            <div className="flex justify-end gap-2"><button type="button" onClick={()=>setInvoiceImportOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container">انصراف</button><button type="button" disabled={!invoiceImportGroups.validInvoices.length} onClick={commitInvoiceImport} className="px-4 py-1.5 rounded-lg bg-light-primary text-white disabled:opacity-40">ثبت {toPersianDigits(invoiceImportGroups.validInvoices.length)} فاکتور پیش‌نویس</button></div>
+          </div>
+        </div>
+      )}
 
       {/* New Invoice Composer Modal */}
       {composerOpen && (
@@ -1367,6 +1559,43 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   ))}
                 </select>
               </label>
+
+              {(newType === 'sale_return' || newType === 'purchase_return') && (
+                <label className="flex flex-col gap-1 sm:col-span-3">
+                  <span className="font-semibold">فاکتور مبدأ برگشت</span>
+                  <select
+                    value={newSourceInvoiceId}
+                    onChange={(e) => {
+                      const selectedSource = invoices.find((entry) => entry.id === e.target.value);
+                      setNewSourceInvoiceId(e.target.value);
+                      setNewSourceLineId('');
+                      if (selectedSource) {
+                        setNewWarehouse(selectedSource.warehouse);
+                        setNewPartyName(selectedSource.partyName);
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                  >
+                    <option value="">انتخاب فاکتور ثبت‌شده</option>
+                    {invoices.filter((entry) => entry.invoiceType === (newType === 'sale_return' ? 'sale' : 'purchase') && entry.stockPosted).map((entry) => (
+                      <option key={entry.id} value={entry.id}>{entry.invoiceNumber} — {entry.partyName}</option>
+                    ))}
+                  </select>
+                  <span className="font-semibold mt-2">ردیف کالای فاکتور مبدأ</span>
+                  <select
+                    value={newSourceLineId}
+                    onChange={(e) => setNewSourceLineId(e.target.value)}
+                    disabled={!newSourceInvoiceId}
+                    className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant disabled:opacity-50"
+                  >
+                    <option value="">انتخاب ردیف کالا</option>
+                    {invoices.find((entry) => entry.id === newSourceInvoiceId)?.items.map((line) => (
+                      <option key={line.id} value={line.id}>{line.productName} — {line.sku} — مقدار {toPersianDigits(line.quantity)}</option>
+                    ))}
+                  </select>
+                  <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">ردیف دقیق کالا را انتخاب کنید؛ کد کالای آن باید با کالای فاکتور برگشت یکسان باشد.</span>
+                </label>
+              )}
 
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">سطح قیمت فروش</span>
@@ -1669,13 +1898,16 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              onMixedSettleInvoice(
+              if (!mixedSettlementValid) return;
+              const settled = onMixedSettleInvoice(
                 mixedSettleTarget.id,
                 Math.max(0, Number(mixCash) || 0),
                 Math.max(0, Number(mixBank) || 0),
-                Math.max(0, Number(mixCheque) || 0)
+                Math.max(0, Number(mixCheque) || 0),
+                mixedChequeAmount > 0 ? { chequeNumber: mixChequeNumber.trim(), bank: mixChequeBank.trim(), dueDate: mixChequeDueDate.trim() } : undefined,
+                mixBankAccountCode || undefined
               );
-              setMixedSettleTarget(null);
+              if (settled) setMixedSettleTarget(null);
             }}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]"
@@ -1695,17 +1927,38 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               <span className="font-semibold">کارتخوان POS / حواله پایا بانکی (ریال)</span>
               <input type="number" min={0} value={mixBank} onChange={(e) => setMixBank(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
+            {Number(mixBank) > 0 && (
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">حساب بانکی مقصد</span>
+                <select value={mixBankAccountCode} onChange={(e) => setMixBankAccountCode(e.target.value)} required className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                  <option value="">انتخاب حساب بانکی</option>
+                  {bankAccounts.map((account) => <option key={account.code} value={account.code}>{account.code} · {account.title}</option>)}
+                </select>
+                {!bankAccounts.length && <span className="text-rose-600">در کدینگ حساب معین بانکی تعریف نشده است.</span>}
+              </label>
+            )}
             <label className="flex flex-col gap-1">
               <span className="font-semibold">چک صیادی دریافتی (ریال)</span>
               <input type="number" min={0} value={mixCheque} onChange={(e) => setMixCheque(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
+            {mixedChequeAmount > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl border border-light-outline-variant p-3">
+                <label className="flex flex-col gap-1"><span className="font-semibold">شماره چک</span><input value={mixChequeNumber} onChange={(e) => setMixChequeNumber(e.target.value)} required className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" /></label>
+                <label className="flex flex-col gap-1"><span className="font-semibold">بانک صادرکننده</span><input value={mixChequeBank} onChange={(e) => setMixChequeBank(e.target.value)} required className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" /></label>
+                <label className="flex flex-col gap-1 sm:col-span-2"><span className="font-semibold">تاریخ سررسید (شمسی: ۱۴۰۵/۰۹/۲۸)</span><input value={mixChequeDueDate} onChange={(e) => setMixChequeDueDate(e.target.value)} placeholder="۱۴۰۵/۰۹/۲۸" required pattern="[0-9۰-۹٠-٩]{4}/[0-9۰-۹٠-٩]{2}/[0-9۰-۹٠-٩]{2}" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" /></label>
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setMixedSettleTarget(null)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">
                 انصراف
               </button>
-              <button type="submit" className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer">
-                ثبت تسویه ترکیبی
-              </button>
+              <div className="flex flex-col items-end gap-1">
+                <span className={mixedSettlementTotal > mixedSettleTarget.creditAmount ? 'text-rose-600' : 'text-light-on-surface-variant'}>جمع پرداخت: {formatMoney(mixedSettlementTotal, currencyUnit)} / مانده: {formatMoney(mixedSettleTarget.creditAmount, currencyUnit)}</span>
+                {mixedSettlementTotal > mixedSettleTarget.creditAmount && <span className="text-rose-600">مبلغ پرداخت از مانده فاکتور بیشتر است.</span>}
+                <button type="submit" disabled={!mixedSettlementValid} className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                  ثبت تسویه ترکیبی
+                </button>
+              </div>
             </div>
           </form>
         </div>
@@ -1745,7 +1998,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               const sumOpen = rows.reduce((s, r) => s + r.creditAmount, 0);
               return (
                 <>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container">
                       <div className="text-[11px] text-light-on-surface-variant">تعداد فاکتورها</div>
                       <div className="font-bold text-[14px]">{toPersianDigits(rows.length)} فقره</div>

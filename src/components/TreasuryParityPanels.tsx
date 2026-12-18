@@ -47,6 +47,12 @@ export const ChequeCashflowCalendar: React.FC<{
                 {formatMoney(net, currencyUnit)}
               </span>
             </div>
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container px-2.5 py-2">
+              <span className="text-[10.5px] text-light-on-surface-variant">خالص تجمعی چک‌های باز تا این تاریخ</span>
+              <span className={`text-[11px] font-bold tabular-nums sensitive-money ${g.cumulativeNetIrr >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>
+                {g.cumulativeNetIrr >= 0 ? '+' : ''}{formatMoney(g.cumulativeNetIrr, currencyUnit)}
+              </span>
+            </div>
             <div className="space-y-1.5">
               {g.cheques.map((ch) => (
                 <div

@@ -9,6 +9,7 @@ import {
 } from '../types';
 import {
   formatMoney,
+  getTodayShamsi,
   matchesSearchQuery,
   normalizeDigitsToAscii,
   numberToPersianWords,
@@ -70,7 +71,7 @@ async function deriveAesKey(password: string, salt: Uint8Array): Promise<CryptoK
     {
       name: 'PBKDF2',
       salt: salt as BufferSource,
-      iterations: 60000,
+      iterations: 120000,
       hash: 'SHA-256',
     },
     baseKey,
@@ -85,43 +86,29 @@ export async function encryptBackupPayload(
   passphrase: string
 ): Promise<EncryptedBackupEnvelope> {
   const cleanPass = passphrase.trim();
-  if (cleanPass.length < 4) {
-    throw new Error('رمز عبور پشتیبان‌گیری باید حداقل ۴ کاراکتر باشد.');
+  if (cleanPass.length < 6 || cleanPass.length > 128) {
+    throw new Error('رمز عبور پشتیبان‌گیری باید بین ۶ تا ۱۲۸ نویسه باشد.');
   }
   const encoder = new TextEncoder();
   const data = encoder.encode(plainJson);
 
-  if (globalThis.crypto?.subtle && typeof globalThis.crypto.getRandomValues === 'function') {
-    const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
-    const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
-    const key = await deriveAesKey(cleanPass, salt);
-    const cipherBuf = await globalThis.crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv: iv as BufferSource },
-      key,
-      data as BufferSource
-    );
-    return {
-      format: 'BILLION_HESAB_ENC_V1',
-      alg: 'AES-GCM-PBKDF2',
-      salt: bytesToBase64(salt),
-      iv: bytesToBase64(iv),
-      ciphertext: bytesToBase64(new Uint8Array(cipherBuf)),
-      createdAt: new Date().toISOString(),
-    };
+  if (!globalThis.crypto?.subtle || typeof globalThis.crypto.getRandomValues !== 'function') {
+    throw new Error('رمزنگاری امن AES-GCM در این مرورگر در دسترس نیست؛ از نسخه HTTPS استفاده کنید.');
   }
-
-  // Fallback for non-secure HTTP contexts lacking crypto.subtle
-  const keyBytes = encoder.encode(cleanPass);
-  const xorBytes = new Uint8Array(data.length);
-  for (let i = 0; i < data.length; i++) {
-    xorBytes[i] = data[i] ^ keyBytes[i % keyBytes.length];
-  }
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveAesKey(cleanPass, salt);
+  const cipherBuf = await globalThis.crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: iv as BufferSource },
+    key,
+    data as BufferSource
+  );
   return {
     format: 'BILLION_HESAB_ENC_V1',
-    alg: 'XOR-UTF8-B64',
-    salt: bytesToBase64(encoder.encode('bhesab')),
-    iv: bytesToBase64(encoder.encode('fallback')),
-    ciphertext: bytesToBase64(xorBytes),
+    alg: 'AES-GCM-PBKDF2',
+    salt: bytesToBase64(salt),
+    iv: bytesToBase64(iv),
+    ciphertext: bytesToBase64(new Uint8Array(cipherBuf)),
     createdAt: new Date().toISOString(),
   };
 }
@@ -209,12 +196,16 @@ export interface ChequeCalendarDayGroup {
   dayNumber: number;
   inflowIrr: number;
   outflowIrr: number;
+  netIrr: number;
+  cumulativeNetIrr: number;
   cheques: ChequeItem[];
 }
 
 export function buildChequeCashflowCalendar(cheques: ChequeItem[]): ChequeCalendarDayGroup[] {
   const byDate = new Map<string, ChequeCalendarDayGroup>();
   for (const ch of cheques) {
+    // Settled/endorsed cheques no longer contribute to the projected cash position.
+    if (ch.status === 'پاس شده' || ch.status === 'خرج شده') continue;
     const normDate = normalizeDigitsToAscii(ch.dueDate).trim();
     const parts = normDate.split('/');
     const dayNum = Number(parts[2]) || 1;
@@ -223,6 +214,8 @@ export function buildChequeCashflowCalendar(cheques: ChequeItem[]): ChequeCalend
       dayNumber: dayNum,
       inflowIrr: 0,
       outflowIrr: 0,
+      netIrr: 0,
+      cumulativeNetIrr: 0,
       cheques: [],
     };
     if (ch.type === 'دریافتنی') existing.inflowIrr += ch.amount;
@@ -230,9 +223,15 @@ export function buildChequeCashflowCalendar(cheques: ChequeItem[]): ChequeCalend
     existing.cheques.push(ch);
     byDate.set(normDate, existing);
   }
+  let cumulativeNetIrr = 0;
   return Array.from(byDate.entries())
     .sort((a, b) => a[0].localeCompare(b[0], 'en'))
-    .map(([, group]) => group);
+    .map(([, group]) => {
+      group.netIrr = group.inflowIrr - group.outflowIrr;
+      cumulativeNetIrr += group.netIrr;
+      group.cumulativeNetIrr = cumulativeNetIrr;
+      return group;
+    });
 }
 
 export interface ChequeMaturityBucket {
@@ -244,20 +243,31 @@ export interface ChequeMaturityBucket {
 }
 
 export function buildChequeMaturityTimeline(cheques: ChequeItem[]): ChequeMaturityBucket[] {
+  const today = normalizeDigitsToAscii(getTodayShamsi()).trim();
   const buckets: ChequeMaturityBucket[] = [
-    { key: 'overdue_or_bounced', label: 'برگشتی / اقدام فوری', count: 0, totalIrr: 0, items: [] },
-    { key: 'near_due', label: 'سررسید نزدیک (اولویت وصول/تامین)', count: 0, totalIrr: 0, items: [] },
-    { key: 'upcoming', label: 'در جریان (آتی و خرج‌شده)', count: 0, totalIrr: 0, items: [] },
+    { key: 'overdue_or_bounced', label: 'سررسیدگذشته / برگشتی / اقدام فوری', count: 0, totalIrr: 0, items: [] },
+    { key: 'near_due', label: 'سررسید امروز تا ۷ روز آینده', count: 0, totalIrr: 0, items: [] },
+    { key: 'upcoming', label: 'سررسید بیش از ۷ روز آینده', count: 0, totalIrr: 0, items: [] },
     { key: 'cleared', label: 'پاس‌شده / تسویه‌شده', count: 0, totalIrr: 0, items: [] },
   ];
   for (const ch of cheques) {
+    const due = normalizeDigitsToAscii(ch.dueDate).trim();
+    const dayDelta = due.localeCompare(today, 'en');
     const target =
-      ch.status === 'برگشتی'
-        ? buckets[0]
-        : ch.status === 'سررسید نزدیک'
-          ? buckets[1]
-          : ch.status === 'پاس شده'
-            ? buckets[3]
+      ch.status === 'پاس شده' || ch.status === 'خرج شده'
+        ? buckets[3]
+        : ch.status === 'برگشتی' || dayDelta < 0
+          ? buckets[0]
+          : dayDelta <= 0 || (() => {
+              const dueParts = due.split('/').map(Number);
+              const todayParts = today.split('/').map(Number);
+              if (dueParts.length !== 3 || todayParts.length !== 3 || [...dueParts, ...todayParts].some(Number.isNaN)) return false;
+              // Compare the next seven Jalali calendar dates without converting calendars.
+              const dueOrdinal = dueParts[0] * 372 + dueParts[1] * 31 + dueParts[2];
+              const todayOrdinal = todayParts[0] * 372 + todayParts[1] * 31 + todayParts[2];
+              return dueOrdinal - todayOrdinal <= 7;
+            })()
+            ? buckets[1]
             : buckets[2];
     target.items.push(ch);
     target.count += 1;
@@ -599,11 +609,14 @@ export function resolveOfflineConflict(
     if (item.id !== itemId) return item;
     return {
       ...item,
-      status: 'synced',
+      // Choosing a winner is not the same as transporting/applying it to another device.
+      // Keep the operation pending until a real sync transport acknowledges it.
+      status: 'pending',
+      resolution,
       payloadSummary:
         resolution === 'keep_local'
-          ? `اعمال نسخه محلی: ${item.localVersion ?? item.payloadSummary}`
-          : `اعمال نسخه سرور/همکار: ${item.serverVersion ?? item.payloadSummary}`,
+          ? `نسخه محلی انتخاب شد؛ منتظر ارسال و تأیید همگام‌سازی: ${item.localVersion ?? item.payloadSummary}`
+          : `نسخه همکار انتخاب شد؛ منتظر دریافت و اعمال واقعی: ${item.serverVersion ?? item.payloadSummary}`,
     };
   });
 }

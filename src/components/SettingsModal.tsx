@@ -13,6 +13,7 @@ import {
   isEncryptedBackupEnvelope,
 } from '../data/parityEngines';
 import { createFullBackupSnapshot } from '../data/storage';
+import { hashSessionPin, verifySessionPin } from '../data/sessionPin';
 import {
   CompanySettings,
   ConflictPolicy,
@@ -288,7 +289,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-5 flex flex-col gap-4 max-h-[92vh] overflow-y-auto"
+        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-3 sm:p-5 flex flex-col gap-3 sm:gap-4 max-h-[92vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-3">
@@ -722,15 +723,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
                   <button
                     type="button"
-                    onClick={() => {
-                      if (userPrefs.sessionPin && currentPinInput !== userPrefs.sessionPin) {
+                    onClick={async () => {
+                      if (userPrefs.sessionPin && !(await verifySessionPin(currentPinInput, userPrefs.sessionPin))) {
                         setPinMsg('رمز PIN فعلی اشتباه است.');
                         return;
                       }
-                      onUpdateUserPrefs({ ...userPrefs, sessionPin: newPinInput.trim() });
-                      setCurrentPinInput('');
-                      setNewPinInput('');
-                      setPinMsg(newPinInput.trim() ? 'رمز PIN جدید ذخیره شد.' : 'رمز PIN حذف شد.');
+                      try {
+                        const cleanPin = newPinInput.trim();
+                        const storedPin = cleanPin ? await hashSessionPin(cleanPin) : '';
+                        onUpdateUserPrefs({ ...userPrefs, sessionPin: storedPin });
+                        setCurrentPinInput('');
+                        setNewPinInput('');
+                        setPinMsg(cleanPin ? 'PIN به‌صورت هش‌شده و نمک‌دار ذخیره شد.' : 'رمز PIN حذف شد.');
+                      } catch (error) {
+                        setPinMsg(error instanceof Error ? error.message : 'ذخیره PIN ناموفق بود.');
+                      }
                     }}
                     className="px-3 py-1 rounded bg-light-primary text-white font-semibold cursor-pointer"
                   >
@@ -1267,7 +1274,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   dir="ltr"
                   value={backupPassphrase}
                   onChange={(e) => setBackupPassphrase(e.target.value)}
-                  placeholder="رمز عبور رمزگذاری (حداقل ۴ کاراکتر)"
+                  placeholder="رمز عبور رمزگذاری (حداقل ۶ نویسه)"
                   className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px]"
                 />
                 <button
@@ -1473,9 +1480,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="font-bold">همگام‌سازی شبکه مش ۳-دستگاهی (P2P Mesh)</div>
+                  <div className="font-bold">آماده‌سازی شبکه همگام‌سازی دستگاه‌ها (P2P)</div>
                   <div className="text-[11px] text-light-on-surface-variant">
-                    ارسال و دریافت همزمان تغییرات میان تب‌های باز و ایستگاه‌های کاری محلی
+                    تنظیم نام ایستگاه و سیاست تعارض؛ انتقال داده بین دستگاه‌ها هنوز فعال نشده است
                   </div>
                 </div>
                 <button
@@ -1486,12 +1493,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       ch.postMessage({ type: 'PING', from: userPrefs.deviceName || 'ایستگاه حسابداری' });
                       ch.close();
                     }
-                    onNotify('پالس همگام‌سازی P2P در شبکه تب‌های محلی ارسال شد.');
+                    onNotify('پالس آزمایشی فقط میان تب‌های باز همین مرورگر ارسال شد؛ داده‌ای بین دستگاه‌ها منتقل نشد.');
                   }}
                   className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer"
                 >
-                  ارسال پالس همگام‌سازی بین تب‌ها
+                  ارسال پالس آزمایشی بین تب‌ها
                 </button>
+              </div>
+              <div className="rounded-lg border border-amber-300/70 bg-amber-50/70 dark:bg-amber-950/20 px-3 py-2 text-[10.5px] leading-5 text-amber-900 dark:text-amber-200">
+                وضعیت فعلی: فقط پیام آزمایشی BroadcastChannel بین تب‌های همین مرورگر کار می‌کند. سرویس signaling، اتصال PeerJS و انتقال واقعی اطلاعات بین دستگاه‌ها هنوز راه‌اندازی نشده است.
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <label className="flex flex-col gap-1">
@@ -1504,7 +1514,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="font-semibold">سیاست حل تعارض همگام‌سازی (Conflict Policy)</span>
+                  <span className="font-semibold">سیاست پیشنهادی حل تعارض (پس از فعال‌سازی انتقال)</span>
                   <select
                     value={userPrefs.p2pConflictPolicy ?? 'lww'}
                     onChange={(e) =>

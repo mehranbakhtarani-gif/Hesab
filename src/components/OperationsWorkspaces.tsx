@@ -207,7 +207,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               </div>
 
               <div className="p-3 rounded-xl bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 border border-light-outline-variant flex flex-wrap items-end gap-2">
-                <label className="flex flex-col gap-1 flex-1 min-w-[160px]">
+                <label className="flex flex-col gap-1 flex-1 min-w-0">
                   <span className="font-semibold">انتخاب تنخواه</span>
                   <select
                     value={pcActionId || pettyCash[0]?.id || ''}
@@ -228,7 +228,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                     className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
                   />
                 </label>
-                <label className="flex flex-col gap-1 flex-1 min-w-[160px]">
+                <label className="flex flex-col gap-1 flex-1 min-w-0">
                   <span className="font-semibold">بابت</span>
                   <input
                     type="text"

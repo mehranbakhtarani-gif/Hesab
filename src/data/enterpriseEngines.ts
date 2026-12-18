@@ -309,10 +309,14 @@ export const INITIAL_ACCOUNTS: AccountNode[] = [
   { code: '10101', title: 'صندوق مرکزی', level: 'moein', parentCode: '101', group: 'دارایی', normalSide: 'بد' },
   { code: '102', title: 'بانک‌ها و سپرده‌ها', level: 'kol', parentCode: '1', group: 'دارایی', normalSide: 'بد' },
   { code: '10201', title: 'بانک ملت — جاری ۲۴۸۹', level: 'moein', parentCode: '102', group: 'دارایی', normalSide: 'بد' },
+  { code: '103', title: 'اسناد دریافتنی', level: 'kol', parentCode: '1', group: 'دارایی', normalSide: 'بد', requiresParty: true },
+  { code: '10301', title: 'چک‌های دریافتنی', level: 'moein', parentCode: '103', group: 'دارایی', normalSide: 'بد', requiresParty: true },
   { code: '104', title: 'دریافتنی‌های تجاری', level: 'kol', parentCode: '1', group: 'دارایی', normalSide: 'بد', requiresParty: true },
   { code: '10401', title: 'حساب‌های دریافتنی تجاری', level: 'moein', parentCode: '104', group: 'دارایی', normalSide: 'بد', requiresParty: true },
   { code: '105', title: 'موجودی کالا و مواد', level: 'kol', parentCode: '1', group: 'دارایی', normalSide: 'بد' },
   { code: '10501', title: 'موجودی کالا (انبار مرکزی FIFO)', level: 'moein', parentCode: '105', group: 'دارایی', normalSide: 'بد' },
+  { code: '106', title: 'مالیات و عوارض ارزش افزوده خرید', level: 'kol', parentCode: '1', group: 'دارایی', normalSide: 'بد' },
+  { code: '10601', title: 'اعتبار مالیاتی ارزش افزوده خرید', level: 'moein', parentCode: '106', group: 'دارایی', normalSide: 'بد' },
   { code: '2', title: 'دارایی‌های غیرجاری', level: 'group', group: 'دارایی', normalSide: 'بد' },
   { code: '201', title: 'دارایی‌های ثابت مشهود', level: 'kol', parentCode: '2', group: 'دارایی', normalSide: 'بد' },
   { code: '20101', title: 'ماشین‌آلات، سوله و ناوگان', level: 'moein', parentCode: '201', group: 'دارایی', normalSide: 'بد' },
@@ -816,28 +820,60 @@ export interface CashFlowSection {
   investingCashOut: number;
   financingCashIn: number;
   netCashChange: number;
-  endingCashBalance: number;
+  endingCashBalance: number | null;
 }
 
 export function computeCashFlowStatement(
   journals: JournalEntry[],
-  invoices: InvoiceRecord[]
+  _invoices: InvoiceRecord[],
+  openingCashBalanceIrr?: number,
+  dateFrom?: string,
+  dateTo?: string
 ): CashFlowSection {
-  const collectedSales = invoices
-    .filter((i) => i.invoiceType === 'sale')
-    .reduce((s, i) => s + i.paidAmount, 0);
-  const voucherInflow = journals
-    .filter((j) => j.accountCode.startsWith('102') || j.accountCode.startsWith('101'))
-    .reduce((s, j) => s + j.debit, 0);
-  const operatingCashIn = Math.max(collectedSales, voucherInflow);
-  const operatingCashOut = journals
-    .filter((j) => j.accountCode.startsWith('70'))
-    .reduce((s, j) => s + j.debit, 0);
+  let operatingCashIn = 0;
+  let operatingCashOut = 0;
+
+  const fromNorm = dateFrom ? normalizeDigitsToAscii(dateFrom).trim() : '';
+  const toNorm = dateTo ? normalizeDigitsToAscii(dateTo).trim() : '';
+
+  for (const journal of journals) {
+    if (journal.status !== 'قطعی') continue;
+    const journalDate = normalizeDigitsToAscii(journal.date).trim();
+    if (fromNorm && journalDate < fromNorm) continue;
+    if (toNorm && journalDate > toNorm) continue;
+    const lines = journal.lineItems?.length
+      ? journal.lineItems
+      : [{
+          accountCode: journal.accountCode,
+          debit: journal.debit,
+          credit: journal.credit,
+        }];
+
+    let voucherCashIn = 0;
+    let voucherCashOut = 0;
+    for (const line of lines) {
+      // Cash and bank control accounts are 101xx and 102xx in the chart.
+      if (!/^(101|102)/.test(line.accountCode)) continue;
+      voucherCashIn += Math.max(0, Number(line.debit) || 0);
+      voucherCashOut += Math.max(0, Number(line.credit) || 0);
+    }
+    // Offset same-voucher cash debits and credits (e.g. bank-to-cash transfers)
+    // so internal treasury movements are not reported as external cash flows.
+    const internalTransfer = Math.min(voucherCashIn, voucherCashOut);
+    operatingCashIn += voucherCashIn - internalTransfer;
+    operatingCashOut += voucherCashOut - internalTransfer;
+  }
+
   const netOperatingCash = operatingCashIn - operatingCashOut;
-  const investingCashOut = 145_000_000;
+  // Investing/financing classification needs explicit counterpart-account
+  // mapping; do not fabricate figures when that mapping is unavailable.
+  const investingCashOut = 0;
   const financingCashIn = 0;
   const netCashChange = netOperatingCash - investingCashOut + financingCashIn;
-  const endingCashBalance = 22_500_000 + 282_600_000;
+  const endingCashBalance = Number.isFinite(openingCashBalanceIrr)
+    ? (openingCashBalanceIrr as number) + netCashChange
+    : null;
+
   return {
     operatingCashIn,
     operatingCashOut,
@@ -847,6 +883,96 @@ export function computeCashFlowStatement(
     netCashChange,
     endingCashBalance,
   };
+}
+
+export interface MonthlyProfitLossRow {
+  month: string;
+  revenue: number;
+  cogs: number;
+  expense: number;
+  netProfit: number;
+}
+
+const SHAMSI_MONTH_NAMES = [
+  'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
+  'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند',
+];
+
+export function computeMonthlyProfitLoss(
+  journals: JournalEntry[],
+  accounts: AccountNode[],
+  dateFrom?: string,
+  dateTo?: string,
+  yearOffset = 0,
+): MonthlyProfitLossRow[] {
+  const normalizeDate = (value: string) => normalizeDigitsToAscii(value).trim();
+  const shiftYear = (value: string) => value.replace(/^(\d{4})/, (year) => String(Number(year) + yearOffset));
+  const from = dateFrom ? shiftYear(normalizeDate(dateFrom)) : '';
+  const to = dateTo ? shiftYear(normalizeDate(dateTo)) : '';
+  const fromParts = from ? from.split('/') : [];
+  const toParts = to ? to.split('/') : [];
+  const fallbackYear = Number(normalizeDate(getTodayShamsi()).split('/')[0]) + yearOffset;
+  const firstYear = Number(fromParts[0] || toParts[0] || fallbackYear);
+  const lastYear = Number(toParts[0] || fromParts[0] || firstYear);
+  const firstMonth = Math.max(1, Number(fromParts[1] || 1));
+  const lastMonth = Math.min(12, Number(toParts[1] || 12));
+  const rows = new Map<string, MonthlyProfitLossRow>();
+
+  for (let year = firstYear; year <= lastYear; year += 1) {
+    for (let month = 1; month <= 12; month += 1) {
+      if (year === firstYear && month < firstMonth) continue;
+      if (year === lastYear && month > lastMonth) continue;
+      rows.set(`${year}/${String(month).padStart(2, '0')}`, {
+        month: `${SHAMSI_MONTH_NAMES[month - 1]} ${toPersianDigits(year)}`,
+        revenue: 0,
+        cogs: 0,
+        expense: 0,
+        netProfit: 0,
+      });
+    }
+  }
+
+  const sortedAccounts = [...accounts].sort((a, b) => b.code.length - a.code.length);
+  for (const journal of journals) {
+    if (journal.status !== 'قطعی') continue;
+    const date = normalizeDate(journal.date);
+    if (from && date < from) continue;
+    if (to && date > to) continue;
+    const parts = date.split('/');
+    const monthKey = `${Number(parts[0])}/${String(Number(parts[1])).padStart(2, '0')}`;
+    const row = rows.get(monthKey);
+    if (!row) continue;
+    const lines = journal.lineItems?.length ? journal.lineItems : [{
+      accountCode: journal.accountCode,
+      accountName: journal.accountName,
+      debit: journal.debit,
+      credit: journal.credit,
+    }];
+    for (const line of lines) {
+      const account = sortedAccounts.find((candidate) =>
+        line.accountCode === candidate.code || line.accountCode.startsWith(candidate.code)
+      );
+      if (!account) continue;
+      const debit = Number(line.debit) || 0;
+      const credit = Number(line.credit) || 0;
+      if (account.group === 'درآمد') row.revenue += credit - debit;
+      if (account.group === 'هزینه') {
+        if (line.accountCode.startsWith('701') || (line.accountName ?? account.title).includes('بهای تمام‌شده')) {
+          row.cogs += debit - credit;
+        } else {
+          row.expense += debit - credit;
+        }
+      }
+    }
+  }
+
+  return Array.from(rows.values()).map((row) => ({
+    ...row,
+    revenue: Number((row.revenue / 1_000_000).toFixed(2)),
+    cogs: Number((row.cogs / 1_000_000).toFixed(2)),
+    expense: Number((row.expense / 1_000_000).toFixed(2)),
+    netProfit: Number(((row.revenue - row.cogs - row.expense) / 1_000_000).toFixed(2)),
+  }));
 }
 
 export interface AbcProductRow {
@@ -1602,29 +1728,55 @@ export function parseBankSmsText(rawSms: string): ParsedBankSms | null {
   };
 }
 
+function parseDelimitedRow(line: string, delimiter: string): string[] {
+  const values: string[] = [];
+  let value = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (quoted && line[i + 1] === '"') {
+        value += '"';
+        i += 1;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (ch === delimiter && !quoted) {
+      values.push(value.trim());
+      value = '';
+    } else {
+      value += ch;
+    }
+  }
+  values.push(value.trim());
+  return values;
+}
+
+function parseImportNumber(raw: string | undefined, fallback = 0): number {
+  const normalized = normalizeDigitsToAscii(raw ?? '').replace(/[٬,\s]/g, '').replace(/[٫]/g, '.');
+  const value = Number(normalized);
+  return Number.isFinite(value) ? value : fallback;
+}
+
 export function parseBulkCsvProducts(csvText: string): Omit<InventoryItem, 'id'>[] {
-  const lines = normalizeDigitsToAscii(csvText || '')
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const lines = (csvText || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const items: Omit<InventoryItem, 'id'>[] = [];
   for (let i = 0; i < lines.length; i += 1) {
-    const delim = lines[i].includes('\t') ? '\t' : ',';
-    const cols = lines[i].split(delim).map((c) => c.trim().replace(/^"|"$/g, ''));
+    const delimiter = lines[i].includes('\t') ? '\t' : ',';
+    const cols = parseDelimitedRow(lines[i], delimiter);
     if (cols.length < 2) continue;
-    const firstLower = cols[0].toLowerCase();
-    if (i === 0 && (firstLower === 'sku' || firstLower.includes('کد') || firstLower.includes('نام'))) {
-      continue;
-    }
+    const firstLower = normalizeDigitsToAscii(cols[0] ?? '').toLowerCase();
+    if (i === 0 && (firstLower === 'sku' || firstLower.includes('کد') || firstLower.includes('نام'))) continue;
+
     const sku = cols[0] || `SKU-${1000 + i}`;
     const name = cols[1];
     if (!name) continue;
     const category = cols[2] || 'نخ و منسوجات';
     const warehouse = cols[3] || 'انبار مرکزی FIFO';
-    const qtyOnHand = Math.max(0, Number(cols[4]) || 0);
+    const qtyOnHand = Math.max(0, parseImportNumber(cols[4]));
     const unit = cols[5] || 'کیلوگرم';
-    const fifoUnitCost = Math.max(0, Number(cols[6]) || 200_000);
-    const salePriceWholesale = Math.max(0, Number(cols[7]) || Math.round(fifoUnitCost * 1.2));
+    const fifoUnitCost = Math.max(0, parseImportNumber(cols[6], 200_000));
+    const salePriceWholesale = Math.max(0, parseImportNumber(cols[7], Math.round(fifoUnitCost * 1.2)));
     const lotNumber = cols[8] || 'LOT-1404';
     const shelfLocation = cols[9] || 'A-01';
     const originCountry = cols[10] || 'ایران';

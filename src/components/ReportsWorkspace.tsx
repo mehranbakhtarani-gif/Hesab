@@ -3,8 +3,11 @@ import {
   computeAgingBreakdown,
   formatMoney,
   INITIAL_TRIAL_BALANCE,
+  buildTrialBalanceRows,
+  getUnmappedTrialBalanceLines,
+  getUnbalancedJournalDocuments,
+  buildAccountLedgerRows,
   matchesSearchQuery,
-  REPORTS_12MONTH_ANALYTICS,
   toPersianDigits,
 } from '../data/accountingData';
 import {
@@ -16,6 +19,7 @@ import {
   computeCashFlowStatement,
   computePartySummaries,
   computeSeasonal169Report,
+  computeMonthlyProfitLoss,
 } from '../data/enterpriseEngines';
 import { downloadCsvFile, exportElementToPdf } from '../data/exportUtils';
 import {
@@ -25,7 +29,6 @@ import {
 } from './PartiesAndReportsExtras';
 import {
   AccountNode,
-  ChequeItem,
   CompanySettings,
   CurrencyUnit,
   EmployeeRecord,
@@ -41,11 +44,11 @@ interface ReportsWorkspaceProps {
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
   inventory: InventoryItem[];
-  cheques: ChequeItem[];
   parties: PartyRecord[];
   accounts: AccountNode[];
   employees: EmployeeRecord[];
   onSelectAccount: (code: string, title: string) => void;
+  onOpenPeriodClose: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -117,18 +120,18 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   journals,
   invoices,
   inventory,
-  cheques,
   parties,
   accounts,
   employees,
   onSelectAccount,
+  onOpenPeriodClose,
   onNotify,
 }) => {
   const [reportKind, setReportKind] = useState<ReportKind>('trial_balance');
   const [trialColsCount, setTrialColsCount] = useState<2 | 4 | 6 | 8>(6);
   const [search, setSearch] = useState('');
   const [groupFilter, setGroupFilter] = useState('همه');
-  const [includeDrafts, setIncludeDrafts] = useState(true);
+  const [includeDrafts, setIncludeDrafts] = useState(false);
   const [dateFrom, setDateFrom] = useState('1404/01/01');
   const [dateTo, setDateTo] = useState('1404/09/30');
   const [comparePeriods, setComparePeriods] = useState(false);
@@ -147,7 +150,6 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const [profitMode, setProfitMode] = useState<'product' | 'invoice'>('product');
 
   // Month-End Close Checklist modal
-  const [closeModalOpen, setCloseModalOpen] = useState(false);
 
   // ReportPrintPdfModal State
   const [printPdfModalOpen, setPrintPdfModalOpen] = useState(false);
@@ -158,24 +160,28 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const [pdfBusy, setPdfBusy] = useState(false);
   const printSheetRef = useRef<HTMLDivElement>(null);
 
-  const filteredTrialRows = useMemo(() => {
-    return INITIAL_TRIAL_BALANCE.filter((row) => {
+  const trialBalanceRows = useMemo(
+    () => buildTrialBalanceRows(INITIAL_TRIAL_BALANCE, journals, includeDrafts, dateFrom, dateTo, accounts),
+    [journals, includeDrafts, dateFrom, dateTo, accounts]
+  );
+  const filteredTrialRows = useMemo(
+    () => trialBalanceRows.filter((row) => {
       if (groupFilter !== 'همه' && row.group !== groupFilter) return false;
-      if (search.trim() && !matchesSearchQuery(`${row.code} ${row.title} ${row.group}`, search)) {
-        return false;
-      }
+      if (search.trim() && !matchesSearchQuery(`${row.code} ${row.title} ${row.group}`, search)) return false;
       return true;
-    }).map((row) => {
-      const factor = includeDrafts ? 1 : 0.94;
-      return {
-        ...row,
-        turnoverDebit: Math.round(row.turnoverDebit * factor),
-        turnoverCredit: Math.round(row.turnoverCredit * factor),
-        closingDebit: Math.round(row.closingDebit * factor),
-        closingCredit: Math.round(row.closingCredit * factor),
-      };
-    });
-  }, [groupFilter, search, includeDrafts]);
+    }),
+    [trialBalanceRows, groupFilter, search]
+  );
+
+  const unbalancedJournalDocuments = useMemo(
+    () => getUnbalancedJournalDocuments(journals, includeDrafts, dateFrom, dateTo),
+    [journals, includeDrafts, dateFrom, dateTo]
+  );
+
+  const unmappedTrialLines = useMemo(
+    () => getUnmappedTrialBalanceLines(INITIAL_TRIAL_BALANCE, journals, includeDrafts, dateFrom, dateTo, accounts),
+    [journals, includeDrafts, dateFrom, dateTo, accounts]
+  );
 
   const moroorRows = useMemo(
     () => computeAccountReview(accounts, filteredTrialRows, moroorLevel, moroorParent),
@@ -188,17 +194,50 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   );
 
   const agingBreakdown = useMemo(() => computeAgingBreakdown(invoices), [invoices]);
-  const cashflow = useMemo(() => computeCashFlowStatement(journals, invoices), [journals, invoices]);
+  const profitLossRows = useMemo(
+    () => computeMonthlyProfitLoss(journals, accounts, dateFrom, dateTo),
+    [journals, accounts, dateFrom, dateTo]
+  );
+  const priorYearProfitLossRows = useMemo(
+    () => computeMonthlyProfitLoss(journals, accounts, dateFrom, dateTo, -1),
+    [journals, accounts, dateFrom, dateTo]
+  );
+  const profitLossTotals = profitLossRows.reduce(
+    (totals, row) => ({
+      revenue: totals.revenue + row.revenue,
+      cogs: totals.cogs + row.cogs,
+      expense: totals.expense + row.expense,
+      netProfit: totals.netProfit + row.netProfit,
+    }),
+    { revenue: 0, cogs: 0, expense: 0, netProfit: 0 }
+  );
+  const currentAssets = trialBalanceRows
+    .filter((row) => row.group === 'دارایی' && /^(101|102|104|105)/.test(row.code))
+    .reduce((sum, row) => sum + row.closingDebit, 0);
+  const currentLiabilities = trialBalanceRows
+    .filter((row) => row.group === 'بدهی' && /^(301|302|303|304)/.test(row.code))
+    .reduce((sum, row) => sum + row.closingCredit, 0);
+  const quickAssets = trialBalanceRows
+    .filter((row) => row.group === 'دارایی' && /^(101|102|104)/.test(row.code))
+    .reduce((sum, row) => sum + row.closingDebit, 0);
+  const cashflow = useMemo(() => computeCashFlowStatement(journals, invoices, undefined, dateFrom, dateTo), [journals, invoices, dateFrom, dateTo]);
   const abcRows = useMemo(() => computeAbcProductAnalysis(invoices, inventory), [invoices, inventory]);
   const seasonal169Rows = useMemo(() => computeSeasonal169Report(invoices, parties), [invoices, parties]);
 
-  const accountLedgerRows = useMemo(() => {
-    return journals.filter(
-      (j) =>
-        j.accountCode.startsWith(ledgerAccountCode.slice(0, 3)) ||
-        (j.lineItems ?? []).some((l) => l.accountCode.startsWith(ledgerAccountCode.slice(0, 3)))
-    );
-  }, [journals, ledgerAccountCode]);
+  const accountLedgerRows = useMemo(
+    () => buildAccountLedgerRows(journals, ledgerAccountCode, includeDrafts, dateFrom, dateTo),
+    [journals, ledgerAccountCode, includeDrafts, dateFrom, dateTo]
+  );
+
+  const accountLedgerOpening = useMemo(
+    () => trialBalanceRows.find((row) => row.code === ledgerAccountCode),
+    [trialBalanceRows, ledgerAccountCode]
+  );
+  const accountLedgerDebitTotal = accountLedgerRows.reduce((sum, row) => sum + row.debit, 0);
+  const accountLedgerCreditTotal = accountLedgerRows.reduce((sum, row) => sum + row.credit, 0);
+  const accountLedgerClosingNet =
+    (accountLedgerOpening?.openingDebit ?? 0) - (accountLedgerOpening?.openingCredit ?? 0) +
+    accountLedgerDebitTotal - accountLedgerCreditTotal;
 
   const visibleColumns = columns.filter((c) => {
     if (!c.visible) return false;
@@ -275,9 +314,6 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     }
   };
 
-  const draftsPending = journals.filter((j) => j.status === 'پیش‌نویس').length;
-  const urgentChequesCount = cheques.filter((c) => c.status === 'سررسید نزدیک').length;
-
   return (
     <div className="flex flex-col gap-3.5">
       {/* Header & Actions */}
@@ -294,11 +330,11 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setCloseModalOpen(true)}
+              onClick={onOpenPeriodClose}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-[12px] font-semibold cursor-pointer"
             >
               <span className="material-symbols-outlined text-[16px]">task_alt</span>
-              چک‌لیست بستن دوره
+              بستن دوره مالی
             </button>
             <button
               type="button"
@@ -389,7 +425,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 checked={includeDrafts}
                 onChange={(e) => setIncludeDrafts(e.target.checked)}
               />
-              <span>با پیش‌نویس</span>
+              <span>شامل پیش‌نویس‌های غیرقطعی</span>
             </label>
             <button
               type="button"
@@ -431,6 +467,43 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 ))}
               </div>
             </div>
+            {unbalancedJournalDocuments.length > 0 && (
+              <div role="alert" className="rounded-xl border border-rose-500/50 bg-rose-500/10 p-3 text-[12px] space-y-1">
+                <div className="font-bold text-rose-800 dark:text-rose-300">
+                  هشدار توازن اسناد: {toPersianDigits(unbalancedJournalDocuments.length)} سند دارای اختلاف بدهکار و بستانکار یا مبلغ نامعتبر است.
+                </div>
+                <div>
+                  جمع اختلاف خالص اسناد: {formatMoney(unbalancedJournalDocuments.reduce((sum, document) => sum + document.difference, 0), currencyUnit, false)}
+                </div>
+                <div className="max-h-28 overflow-y-auto">
+                  {unbalancedJournalDocuments.slice(0, 8).map((document, index) => (
+                    <div key={`${document.date}-${document.docNumber}-${index}`} className="font-mono">
+                      {document.docNumber} · {document.date} · بدهکار: {formatMoney(document.debitTotal, currencyUnit, false)} · بستانکار: {formatMoney(document.creditTotal, currencyUnit, false)}
+                      {document.invalidAmountCount > 0 ? ` · مبالغ نامعتبر: ${toPersianDigits(document.invalidAmountCount)}` : ''}
+                    </div>
+                  ))}
+                  {unbalancedJournalDocuments.length > 8 && <div>و {toPersianDigits(unbalancedJournalDocuments.length - 8)} سند دیگر…</div>}
+                </div>
+                <div>این کنترل، اسناد قبل از شروع بازه را نیز بررسی می‌کند؛ چون در مانده اول دوره اثر دارند. تا اصلاح اسناد نامتوازن، گزارش تراز آزمایشی قابل اتکا نیست.</div>
+              </div>
+            )}
+            {unmappedTrialLines.length > 0 && (
+              <div role="alert" className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-[12px] space-y-1">
+                <div className="font-bold text-amber-800 dark:text-amber-300">
+                  هشدار کنترل کدینگ (شامل اسناد پیش از شروع بازه): {toPersianDigits(unmappedTrialLines.length)} سطر سند به حساب‌های تراز آزمایشی نگاشت نشده‌اند.
+                </div>
+                <div>جمع سطرهای نگاشت‌نشده — بدهکار: {formatMoney(unmappedTrialLines.reduce((sum, line) => sum + line.debit, 0), currencyUnit, false)} | بستانکار: {formatMoney(unmappedTrialLines.reduce((sum, line) => sum + line.credit, 0), currencyUnit, false)}</div>
+                <div className="max-h-28 overflow-y-auto">
+                  {unmappedTrialLines.slice(0, 8).map((line, index) => (
+                    <div key={`${line.docNumber}-${line.accountCode}-${index}`} className="font-mono">
+                      {line.docNumber} · {line.accountCode} · {line.accountName}
+                    </div>
+                  ))}
+                  {unmappedTrialLines.length > 8 && <div>و {toPersianDigits(unmappedTrialLines.length - 8)} سطر دیگر…</div>}
+                </div>
+                <div>تا رفع این مغایرت، جمع تراز آزمایشی کامل تلقی نشود.</div>
+              </div>
+            )}
             <table className="w-full text-right border-collapse text-[12px]">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
@@ -599,6 +672,15 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                <tr className="bg-light-surface-container dark:bg-dark-surface-container font-semibold">
+                  <td className="py-2 px-2" colSpan={3}>مانده ابتدای دوره</td>
+                  <td className="py-2 px-2 text-end sensitive-money">
+                    {(accountLedgerOpening?.openingDebit ?? 0) > 0 ? formatMoney(accountLedgerOpening!.openingDebit, currencyUnit, false) : '—'}
+                  </td>
+                  <td className="py-2 px-2 text-end sensitive-money">
+                    {(accountLedgerOpening?.openingCredit ?? 0) > 0 ? formatMoney(accountLedgerOpening!.openingCredit, currencyUnit, false) : '—'}
+                  </td>
+                </tr>
                 {accountLedgerRows.map((j) => (
                   <tr key={j.id}>
                     <td className="py-2 px-2 font-mono font-bold">{j.docNumber}</td>
@@ -608,6 +690,20 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     <td className="py-2 px-2 text-end sensitive-money">{j.credit > 0 ? formatMoney(j.credit, currencyUnit, false) : '—'}</td>
                   </tr>
                 ))}
+                <tr className="border-t-2 border-light-outline-variant dark:border-dark-outline-variant font-bold">
+                  <td className="py-2 px-2" colSpan={3}>جمع گردش دوره</td>
+                  <td className="py-2 px-2 text-end sensitive-money">{formatMoney(accountLedgerDebitTotal, currencyUnit, false)}</td>
+                  <td className="py-2 px-2 text-end sensitive-money">{formatMoney(accountLedgerCreditTotal, currencyUnit, false)}</td>
+                </tr>
+                <tr className="font-bold">
+                  <td className="py-2 px-2" colSpan={3}>مانده پایان دوره</td>
+                  <td className="py-2 px-2 text-end sensitive-money">
+                    {accountLedgerClosingNet > 0 ? formatMoney(accountLedgerClosingNet, currencyUnit, false) : '—'}
+                  </td>
+                  <td className="py-2 px-2 text-end sensitive-money">
+                    {accountLedgerClosingNet < 0 ? formatMoney(Math.abs(accountLedgerClosingNet), currencyUnit, false) : '—'}
+                  </td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -620,17 +716,17 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 <h2 className="font-bold">صورت سود و زیان ۱۲ ماهه (میلیون ریال)</h2>
                 <FinancialRatioBadge
                   label="نسبت جاری"
-                  valueText="۱.۸۵"
+                  valueText={currentLiabilities > 0 ? toPersianDigits((currentAssets / currentLiabilities).toFixed(2)) : "—"}
                   formulaHint="نسبت دارایی‌های جاری (نقد + مطالبات + انبار) به بدهی‌های جاری. عدد بالای ۱.۵ نشانگر نقدینگی سالم است."
                 />
                 <FinancialRatioBadge
                   label="نسبت آنی"
-                  valueText="۱.۱۲"
+                  valueText={currentLiabilities > 0 ? toPersianDigits((quickAssets / currentLiabilities).toFixed(2)) : "—"}
                   formulaHint="(دارایی جاری منهای موجودی کالا) تقسیم بر بدهی جاری — توان پرداخت فوری بدهی‌ها بدون فروش انبار."
                 />
                 <FinancialRatioBadge
                   label="حاشیه سود خالص"
-                  valueText="۲۷.۲٪"
+                  valueText={profitLossTotals.revenue !== 0 ? `${toPersianDigits(((profitLossTotals.netProfit / profitLossTotals.revenue) * 100).toFixed(1))}٪` : "—"}
                   formulaHint="سود خالص دوره تقسیم بر درآمد فروش خالص. نشانگر بازدهی نهایی عملیات بازرگانی است."
                 />
               </div>
@@ -656,7 +752,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                {REPORTS_12MONTH_ANALYTICS.map((m) => (
+                {profitLossRows.map((m, index) => (
                   <tr key={m.month}>
                     <td className="py-2 px-2 font-semibold">{m.month}</td>
                     <td className="py-2 px-2 text-end sensitive-money">{toPersianDigits(m.revenue)}</td>
@@ -665,7 +761,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     <td className="py-2 px-2 text-end font-bold text-success sensitive-money">{toPersianDigits(m.netProfit)}</td>
                     {comparePeriods && (
                       <td className="py-2 px-2 text-end text-light-tertiary">
-                        {toPersianDigits(Math.round(m.netProfit * 0.84))} (+۱۹٪)
+                        {priorYearProfitLossRows[index] ? `${toPersianDigits(priorYearProfitLossRows[index].netProfit)} / ${priorYearProfitLossRows[index].netProfit !== 0 ? `${toPersianDigits(Math.round(((m.netProfit - priorYearProfitLossRows[index].netProfit) / Math.abs(priorYearProfitLossRows[index].netProfit)) * 100))}٪` : '—'}` : '—'}
                       </td>
                     )}
                   </tr>
@@ -705,16 +801,16 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         {reportKind === 'cashflow' && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[12px]">
             <div className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
-              <div className="text-light-on-surface-variant">خالص جریان وجوه نقد عملیاتی</div>
+              <div className="text-light-on-surface-variant">خالص دریافت و پرداخت ثبت‌شده صندوق و بانک</div>
               <div className="text-[16px] font-bold text-success sensitive-money">{formatMoney(cashflow.netOperatingCash, currencyUnit)}</div>
             </div>
             <div className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
-              <div className="text-light-on-surface-variant">جریان فعالیت‌های سرمایه‌گذاری</div>
-              <div className="text-[16px] font-bold text-light-primary sensitive-money">-{formatMoney(cashflow.investingCashOut, currencyUnit)}</div>
+              <div className="text-light-on-surface-variant">خالص تغییر وجه نقد ثبت‌شده</div>
+              <div className="text-[16px] font-bold text-light-primary sensitive-money">{formatMoney(cashflow.netCashChange, currencyUnit)}</div>
             </div>
             <div className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
-              <div className="text-light-on-surface-variant">مانده نقدی پایان دوره (صندوق و بانک‌ها)</div>
-              <div className="text-[16px] font-bold sensitive-money">{formatMoney(cashflow.endingCashBalance, currencyUnit)}</div>
+              <div className="text-light-on-surface-variant">مانده پایان دوره (نیازمند مانده افتتاحیه)</div>
+              <div className="text-[16px] font-bold sensitive-money">{cashflow.endingCashBalance === null ? '—' : formatMoney(cashflow.endingCashBalance, currencyUnit)}</div>
             </div>
           </div>
         )}
@@ -1026,58 +1122,6 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           </div>
         )}
       </article>
-
-      {/* Month-End Close Checklist Modal */}
-      {closeModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setCloseModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 space-y-3 text-[12px]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-              <h2 className="font-title text-[15px] font-bold">چک‌لیست بستن دوره مالی و تراز پایان ماه</h2>
-              <button type="button" onClick={() => setCloseModalOpen(false)} className="cursor-pointer">
-                <span className="material-symbols-outlined">close</span>
-              </button>
-            </div>
-            <div className="space-y-2">
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
-                <span>۱. توازن بدهکار و بستانکار اسناد:</span>
-                <span className="font-bold text-success">تایید (متوازن)</span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
-                <span>۲. اسناد پیش‌نویس باقی‌مانده:</span>
-                <span className="font-bold">{toPersianDigits(draftsPending)} سند</span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
-                <span>۳. چک‌های صیادی سررسید نزدیک:</span>
-                <span className="font-bold">{toPersianDigits(urgentChequesCount)} فقره</span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
-                <span>۴. تطبیق انبار FIFO و فایل‌های مالیاتی:</span>
-                <span className="font-bold text-success">آماده ارسال</span>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setCloseModalOpen(false);
-                  onNotify('دوره مالی آذر ۱۴۰۴ تایید و قفل موقت گردید.');
-                }}
-                className="px-4 py-1.5 rounded-xl bg-light-primary text-white font-semibold cursor-pointer"
-              >
-                تایید وضعیت دوره
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ReportPrintPdfModal */}
       {printPdfModalOpen && (

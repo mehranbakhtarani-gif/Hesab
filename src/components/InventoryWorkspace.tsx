@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import * as XLSX from 'xlsx';
 import {
   formatMoney,
   getTodayShamsi,
@@ -7,14 +8,16 @@ import {
 } from '../data/accountingData';
 import { PRICE_TIER_LABELS, parseBulkCsvProducts } from '../data/enterpriseEngines';
 import { downloadCsvFile } from '../data/exportUtils';
+import { buildInventoryAvailability } from '../data/inventoryAvailability';
 import { loadStored, saveStored, STORAGE_KEYS } from '../data/storage';
 import { useHardwareBarcodeScanner } from '../hooks/useAccountingShortcuts';
-import { ColumnPreferenceMap, CurrencyUnit, InventoryItem, RbacPermissions, WarehouseMovement } from '../types';
+import { ColumnPreferenceMap, CurrencyUnit, InventoryItem, InvoiceRecord, RbacPermissions, WarehouseMovement } from '../types';
 import { LiveTableTotalsBar, TableColumnCustomizer } from './ParityOverlays';
 
 interface InventoryWorkspaceProps {
   items: InventoryItem[];
   movements: WarehouseMovement[];
+  invoices: InvoiceRecord[];
   currencyUnit: CurrencyUnit;
   permissions: RbacPermissions;
   onAddMovement: (payload: {
@@ -26,6 +29,15 @@ interface InventoryWorkspaceProps {
     targetWarehouse?: string;
     unitCost: number;
     referenceDoc: string;
+    allowReservedReduction?: boolean;
+  }) => void;
+  onTransferFifo: (payload: {
+    itemId: string;
+    targetWarehouse: string;
+    qty: number;
+    cartons: number;
+    bobbins: number;
+    referenceDoc: string;
   }) => void;
   onUpsertItem: (item: InventoryItem) => void;
   onBulkImportItems: (items: InventoryItem[]) => void;
@@ -35,9 +47,11 @@ interface InventoryWorkspaceProps {
 export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   items,
   movements,
+  invoices,
   currencyUnit,
   permissions,
   onAddMovement,
+  onTransferFifo,
   onUpsertItem,
   onBulkImportItems,
   onBulkAdjustPrices,
@@ -67,11 +81,18 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [csvPasteText, setCsvPasteText] = useState(
     'YRN-901,نخ اسپندکس ۷۰ دنیه,نخ و الیاف,انبار مرکزی FIFO,500,کیلوگرم,310000,380000,LOT-88,B-12,کره جنوبی,70D'
   );
+  const [excelHeaders, setExcelHeaders] = useState<string[]>([]);
+  const [excelRows, setExcelRows] = useState<unknown[][]>([]);
+  const [excelFileName, setExcelFileName] = useState('');
+  const [excelColumnMap, setExcelColumnMap] = useState<Record<string, string>>({});
+  const [excelReadError, setExcelReadError] = useState('');
 
   // Price List & Bulk % Updater Modal
   const [priceListOpen, setPriceListOpen] = useState(false);
   const [priceDeltaPct, setPriceDeltaPct] = useState('10');
   const [priceCat, setPriceCat] = useState('همه');
+  const [reorderOpen, setReorderOpen] = useState(false);
+  const [reorderCoverage, setReorderCoverage] = useState<1.5 | 2 | 3>(2);
 
   // Stocktake & Barcode & 4-Section Kardex Modals
   const [stocktakeOpen, setStocktakeOpen] = useState(false);
@@ -84,6 +105,72 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
     const all = loadStored<ColumnPreferenceMap>(STORAGE_KEYS.columnPrefs, {});
     return all.inventory ?? { warehouse: true, fifoUnitCost: true, status: true };
   });
+
+  const excelProductFields = [
+    { key: 'sku', label: 'کد کالا', aliases: ['sku', 'کد کالا', 'کد', 'بارکد'] },
+    { key: 'name', label: 'نام کالا', aliases: ['name', 'نام کالا', 'نام', 'شرح کالا'] },
+    { key: 'category', label: 'دسته‌بندی', aliases: ['category', 'دسته', 'دسته بندی', 'گروه کالا'] },
+    { key: 'warehouse', label: 'انبار', aliases: ['warehouse', 'انبار'] },
+    { key: 'qty', label: 'موجودی', aliases: ['qty', 'quantity', 'موجودی', 'تعداد', 'وزن'] },
+    { key: 'unit', label: 'واحد', aliases: ['unit', 'واحد'] },
+    { key: 'cost', label: 'بهای FIFO', aliases: ['cost', 'fifo', 'بهای خرید', 'فی خرید', 'بهای fifo'] },
+    { key: 'sale', label: 'قیمت عمده', aliases: ['sale', 'price', 'قیمت عمده', 'فی فروش'] },
+    { key: 'lot', label: 'لات', aliases: ['lot', 'لات', 'سری ساخت'] },
+    { key: 'shelf', label: 'قفسه', aliases: ['shelf', 'قفسه'] },
+    { key: 'country', label: 'کشور سازنده', aliases: ['country', 'کشور'] },
+    { key: 'denier', label: 'دنیه', aliases: ['denier', 'دنیه'] },
+  ];
+  const normalizeExcelHeader = (value: string) => value.toLowerCase().replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک').replace(/[\s_\-]/g, '').trim();
+  const excelPreview = useMemo(() => {
+    if (!excelRows.length) return { parsed: [] as InventoryItem[], duplicates: 0, invalid: 0 };
+    const idx = (key: string) => excelHeaders.indexOf(excelColumnMap[key] ?? '');
+    const quote = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const csv = excelRows.map((row) => {
+      const val = (key: string) => { const i = idx(key); return i >= 0 ? row[i] ?? '' : ''; };
+      return [
+        val('sku'), val('name'), val('category'), val('warehouse'), val('qty'), val('unit'),
+        val('cost'), val('sale'), val('lot'), val('shelf'), val('country'), val('denier'),
+      ].map(quote).join(',');
+    }).join('\n');
+    const parsed = parseBulkCsvProducts(csv).map((item, i) => ({ ...item, id: `inv-xlsx-${i}` }));
+    const existingSkus = new Set(items.map((item) => item.sku.trim().toLowerCase()));
+    const seen = new Set<string>();
+    let duplicates = 0;
+    for (const item of parsed) {
+      const sku = item.sku.trim().toLowerCase();
+      if (existingSkus.has(sku) || seen.has(sku)) duplicates++;
+      seen.add(sku);
+    }
+    const invalid = excelRows.length - parsed.length;
+    return { parsed, duplicates, invalid };
+  }, [excelRows, excelHeaders, excelColumnMap, items]);
+  const handleExcelFile = async (file?: File) => {
+    if (!file) return;
+    setExcelReadError('');
+    try {
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      const firstSheet = workbook.SheetNames[0];
+      if (!firstSheet) throw new Error('برگه‌ای در فایل وجود ندارد.');
+      const matrix = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[firstSheet], { header: 1, defval: '' });
+      const headers = (matrix[0] ?? []).map((value) => String(value ?? '').trim());
+      const rows = matrix.slice(1).filter((row) => row.some((value) => String(value ?? '').trim() !== ''));
+      if (!headers.length || !rows.length) throw new Error('فایل فاقد سطر عنوان یا داده است.');
+      const map: Record<string, string> = {};
+      for (const field of excelProductFields) {
+        const match = headers.find((header) => field.aliases.some((alias) => normalizeExcelHeader(alias) === normalizeExcelHeader(header)));
+        if (match) map[field.key] = match;
+      }
+      setExcelHeaders(headers);
+      setExcelRows(rows);
+      setExcelColumnMap(map);
+      setExcelFileName(file.name);
+    } catch (error) {
+      setExcelReadError(error instanceof Error ? error.message : 'خواندن فایل ناموفق بود.');
+      setExcelHeaders([]);
+      setExcelRows([]);
+      setExcelFileName('');
+    }
+  };
 
   const toggleCol = (key: string) => {
     setColPrefs((prev) => {
@@ -115,12 +202,26 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
     () => ['همه', ...Array.from(new Set(items.map((i) => i.warehouse)))],
     [items]
   );
+  const availabilityByItem = useMemo(
+    () => buildInventoryAvailability(items, invoices),
+    [items, invoices]
+  );
+
+  const stocktakeTarget = items.find((item) => item.id === stocktakeItemId);
+  const stocktakeCountValue = stocktakeCounted.trim() === '' ? NaN : Number(stocktakeCounted);
+  const stocktakeDiff = stocktakeTarget && Number.isFinite(stocktakeCountValue)
+    ? stocktakeCountValue - stocktakeTarget.qtyOnHand
+    : 0;
+  const stocktakeEstimatedValue = stocktakeTarget
+    ? Math.abs(stocktakeDiff) * stocktakeTarget.fifoUnitCost
+    : 0;
+  const stocktakeAvailability = stocktakeTarget ? availabilityByItem[stocktakeTarget.id] : undefined;
 
   const filteredItems = useMemo(() => {
     const list = items.filter((item) => {
       if (categoryFilter !== 'همه' && item.category !== categoryFilter) return false;
       if (warehouseFilter !== 'همه' && item.warehouse !== warehouseFilter) return false;
-      if (onlyLowStock && item.qtyOnHand > item.reorderPoint) return false;
+      if (onlyLowStock && (availabilityByItem[item.id]?.available ?? item.qtyOnHand) > item.reorderPoint) return false;
       if (search.trim()) {
         const blob = `${item.sku} ${item.barcode ?? ''} ${item.name} ${item.category} ${item.warehouse} ${item.lotNumber}`;
         if (!matchesSearchQuery(blob, search)) return false;
@@ -132,10 +233,12 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       if (sortBy === 'qty') return b.qtyOnHand - a.qtyOnHand;
       return b.totalValue - a.totalValue;
     });
-  }, [items, categoryFilter, warehouseFilter, onlyLowStock, search, sortBy]);
+  }, [items, categoryFilter, warehouseFilter, onlyLowStock, search, sortBy, availabilityByItem]);
 
   const totalInventoryValue = filteredItems.reduce((s, i) => s + i.totalValue, 0);
-  const lowStockCount = items.filter((i) => i.qtyOnHand <= i.reorderPoint).length;
+  const lowStockItems = useMemo(() => items.filter((i) => (availabilityByItem[i.id]?.available ?? i.qtyOnHand) <= i.reorderPoint).sort((a, b) => ((availabilityByItem[a.id]?.available ?? a.qtyOnHand) - a.reorderPoint) - ((availabilityByItem[b.id]?.available ?? b.qtyOnHand) - b.reorderPoint)), [items, availabilityByItem]);
+  const lowStockCount = lowStockItems.length;
+  const getSuggestedReorderQty = (item: InventoryItem) => Math.max(0, Math.ceil(Math.max(item.reorderPoint * reorderCoverage, item.maxStockLevel ?? 0) - (availabilityByItem[item.id]?.available ?? item.qtyOnHand)));
   const hasFilters =
     Boolean(search.trim()) ||
     categoryFilter !== 'همه' ||
@@ -155,24 +258,41 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
     const qty = Number(moveQty);
     const cost = Number(moveCost);
     const item = items.find((i) => i.id === selectedItemId);
-    if (!item || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(cost) || cost <= 0) {
+    if (!item || !Number.isFinite(qty) || qty <= 0 || (moveType !== 'انتقال' && (!Number.isFinite(cost) || cost <= 0))) {
       setFormErr('کالا، تعداد مثبت و بهای تمام‌شده معتبر را وارد کنید.');
       return;
     }
-    if (moveType === 'خروج' && qty > item.qtyOnHand) {
-      setFormErr('موجودی انبار برای خروج این مقدار کافی نیست.');
+    const availableQty = availabilityByItem[item.id]?.available ?? item.qtyOnHand;
+    if ((moveType === 'خروج' || moveType === 'انتقال') && qty > availableQty) {
+      setFormErr(`موجودی آزاد پس از کسر رزروها کافی نیست؛ قابل مصرف یا انتقال: ${toPersianDigits(availableQty)} ${item.unit}.`);
       return;
     }
-    onAddMovement({
-      itemId: item.id,
-      type: moveType,
-      qty,
-      cartons: Number(moveCartons) || 0,
-      bobbins: Number(moveBobbins) || 0,
-      targetWarehouse: moveType === 'انتقال' ? targetWarehouse : undefined,
-      unitCost: cost,
-      referenceDoc: moveRef.trim() || `WH-${getTodayShamsi()}`,
-    });
+    if (moveType === 'انتقال') {
+      if (!targetWarehouse.trim() || targetWarehouse.trim() === item.warehouse) {
+        setFormErr('انبار مقصد باید با انبار مبدأ متفاوت باشد.');
+        return;
+      }
+      const cartons = Number(moveCartons) || 0;
+      const bobbins = Number(moveBobbins) || 0;
+      if (cartons < 0 || bobbins < 0 || cartons > item.cartonCount || bobbins > (item.bobbinCount ?? 0)) {
+        setFormErr('تعداد کارتن یا بوبین انتقالی از موجودی مبدأ بیشتر است.');
+        return;
+      }
+      onTransferFifo({
+        itemId: item.id, targetWarehouse: targetWarehouse.trim(), qty, cartons, bobbins,
+        referenceDoc: moveRef.trim() || `WH-${getTodayShamsi()}`,
+      });
+    } else {
+      onAddMovement({
+        itemId: item.id,
+        type: moveType,
+        qty,
+        cartons: Number(moveCartons) || 0,
+        bobbins: Number(moveBobbins) || 0,
+        unitCost: cost,
+        referenceDoc: moveRef.trim() || `WH-${getTodayShamsi()}`,
+      });
+    }
     setModalOpen(false);
     setFormErr('');
     setMoveRef('');
@@ -256,6 +376,13 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setReorderOpen(true)}
+              className="px-3 py-1.5 rounded-lg bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-[12px] font-semibold cursor-pointer"
+            >
+              سفارش‌گذاری هوشمند ({toPersianDigits(lowStockCount)})
+            </button>
+            <button
+              type="button"
               disabled={!permissions.canEditInventory}
               onClick={() => {
                 setStocktakeItemId(items[0]?.id ?? '');
@@ -271,18 +398,26 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               onClick={() =>
                 downloadCsvFile(
                   'billion-hesab-fifo-inventory.csv',
-                  ['کد کالا', 'نام کالا', 'دسته‌بندی', 'انبار', 'لات', 'موجودی', 'واحد', 'بهای FIFO', 'ارزش کل'],
-                  filteredItems.map((i) => [
-                    i.sku,
-                    i.name,
-                    i.category,
-                    i.warehouse,
-                    i.lotNumber,
-                    i.qtyOnHand,
-                    i.unit,
-                    i.fifoUnitCost,
-                    i.totalValue,
-                  ])
+                  ['کد کالا', 'نام کالا', 'دسته‌بندی', 'انبار', 'لات', 'موجودی فیزیکی', 'رزروشده', 'موجودی آزاد', 'کسری رزرو', 'واحد', 'بهای FIFO', 'ارزش کل'],
+                  filteredItems.map((i) => {
+                    const availability = availabilityByItem[i.id] ?? {
+                      onHand: i.qtyOnHand, reserved: 0, available: i.qtyOnHand, overReserved: 0,
+                    };
+                    return [
+                      i.sku,
+                      i.name,
+                      i.category,
+                      i.warehouse,
+                      i.lotNumber,
+                      availability.onHand,
+                      availability.reserved,
+                      availability.available,
+                      availability.overReserved,
+                      i.unit,
+                      i.fifoUnitCost,
+                      i.totalValue,
+                    ];
+                  })
                 )
               }
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium cursor-pointer"
@@ -395,7 +530,9 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 <th className="py-2 px-2">کد / لات</th>
                 <th className="py-2 px-2">نام کالا</th>
                 {colPrefs.warehouse !== false && <th className="py-2 px-2">انبار</th>}
-                <th className="py-2 px-2 text-end">موجودی</th>
+                <th className="py-2 px-2 text-end">موجودی فیزیکی</th>
+                <th className="py-2 px-2 text-end">رزروشده</th>
+                <th className="py-2 px-2 text-end">قابل فروش</th>
                 {colPrefs.fifoUnitCost !== false && <th className="py-2 px-2 text-end">بهای واحد FIFO</th>}
                 <th className="py-2 px-2 text-end">ارزش کل</th>
                 {colPrefs.status !== false && <th className="py-2 px-2 text-center">وضعیت</th>}
@@ -404,7 +541,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             </thead>
             <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
               {filteredItems.map((item) => {
-                const low = item.qtyOnHand <= item.reorderPoint;
+                const stockAvailability = availabilityByItem[item.id] ?? { onHand: item.qtyOnHand, reserved: 0, available: item.qtyOnHand, overReserved: 0 };
+                const low = stockAvailability.available <= item.reorderPoint;
                 return (
                   <tr key={item.id} className="hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/50">
                     <td className="py-2.5 px-2 font-mono text-[11px]" dir="ltr">
@@ -423,6 +561,21 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                       <div className="text-[10.5px] text-light-on-surface-variant">
                         {toPersianDigits(item.cartonCount)} کارتن{item.bobbinCount ? ` · ${toPersianDigits(item.bobbinCount)} بوبین` : ''}
                       </div>
+                    </td>
+                    <td className="py-2.5 px-2 text-end tabular-nums">
+                      <span className={stockAvailability.reserved > 0 ? 'text-amber-700 dark:text-amber-300 font-semibold' : 'text-light-on-surface-variant'}>
+                        {toPersianDigits(stockAvailability.reserved)} {item.unit}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-2 text-end tabular-nums font-semibold">
+                      <span className={stockAvailability.overReserved > 0 ? 'text-light-error dark:text-dark-error' : ''}>
+                        {toPersianDigits(stockAvailability.available)} {item.unit}
+                      </span>
+                      {stockAvailability.overReserved > 0 && (
+                        <div className="text-[10px] text-light-error dark:text-dark-error">
+                          کسری رزرو: {toPersianDigits(stockAvailability.overReserved)}
+                        </div>
+                      )}
                     </td>
                     {colPrefs.fifoUnitCost !== false && (
                     <td className="py-2.5 px-2 text-end tabular-nums sensitive-money">
@@ -592,8 +745,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 />
               </label>
             </div>
-            <div className="grid grid-cols-3 gap-2 text-[12px]">
-              <label className="flex flex-col gap-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[12px]">
+              <label className="flex flex-col gap-1 min-w-0">
                 <span className="font-semibold">تعداد کارتن</span>
                 <input
                   type="number"
@@ -746,7 +899,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <label className="flex flex-col gap-1">
                 <span>موجودی فعلی</span>
-                <input type="number" min={0} value={editingProduct.qtyOnHand ?? 0} onChange={(e) => setEditingProduct((p) => ({ ...p, qtyOnHand: Number(e.target.value) }))} className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+                <input type="number" min={0} value={editingProduct.qtyOnHand ?? 0} disabled={Boolean(editingProduct.id)} onChange={(e) => setEditingProduct((p) => ({ ...p, qtyOnHand: Number(e.target.value) }))} className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono disabled:opacity-60" />
               </label>
               <label className="flex flex-col gap-1">
                 <span>نقطه سفارش (Min)</span>
@@ -758,9 +911,14 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               </label>
               <label className="flex flex-col gap-1">
                 <span>بهای FIFO (ریال)</span>
-                <input type="number" min={0} value={editingProduct.fifoUnitCost ?? 0} onChange={(e) => setEditingProduct((p) => ({ ...p, fifoUnitCost: Number(e.target.value) }))} className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+                <input type="number" min={0} value={editingProduct.fifoUnitCost ?? 0} disabled={Boolean(editingProduct.id)} onChange={(e) => setEditingProduct((p) => ({ ...p, fifoUnitCost: Number(e.target.value) }))} className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono disabled:opacity-60" />
               </label>
             </div>
+            {editingProduct.id && (
+              <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                برای حفظ لایه‌های بهای FIFO، موجودی و بهای واحد کالای ثبت‌شده از این فرم قابل تغییر نیست؛ از «گردش انبار» یا «انبارگردانی فیزیکی» استفاده کنید.
+              </p>
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <label className="flex flex-col gap-1">
                 <span>قیمت عمده</span>
@@ -793,19 +951,63 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
             <h2 className="font-title text-[15px] font-bold">ورود گروهی کالاها از اکسل / CSV</h2>
             <p className="text-[11px] text-light-on-surface-variant">فرمت ستون‌ها: SKU,نام کالا,دسته‌بندی,انبار,موجودی,واحد,بهای FIFO,قیمت عمده,لات,قفسه,کشور,دنیه</p>
-            <textarea rows={5} dir="ltr" value={csvPasteText} onChange={(e) => setCsvPasteText(e.target.value)} className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]" />
+            <label className="flex flex-col gap-1.5 rounded-xl border border-dashed border-light-outline-variant p-3">
+              <span className="font-semibold">انتخاب فایل Excel یا CSV</span>
+              <input type="file" accept=".xlsx,.xls,.csv" onChange={(e) => handleExcelFile(e.target.files?.[0])} className="text-[11px]" />
+              {excelFileName && <span className="text-[10px] text-light-on-surface-variant">{excelFileName} · {toPersianDigits(excelRows.length)} ردیف داده</span>}
+              {excelReadError && <span className="text-[10px] text-rose-600">{excelReadError}</span>}
+            </label>
+            {excelHeaders.length > 0 && (
+              <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-3 space-y-2">
+                <div className="font-semibold">نگاشت ستون‌ها</div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {excelProductFields.map((field) => (
+                    <label key={field.key} className="flex flex-col gap-1 text-[10px]">
+                      <span>{field.label}</span>
+                      <select value={excelColumnMap[field.key] ?? ''} onChange={(e) => setExcelColumnMap((prev) => ({ ...prev, [field.key]: e.target.value }))} className="min-w-0 px-2 py-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low">
+                        <option value="">— انتخاب نشده —</option>
+                        {excelHeaders.map((header) => <option key={header} value={header}>{header}</option>)}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-3 text-[10px]">
+                  <span className="text-emerald-700 dark:text-emerald-300">قابل بررسی: {toPersianDigits(excelPreview.parsed.length - excelPreview.duplicates)}</span>
+                  <span className="text-amber-700 dark:text-amber-300">تکراری: {toPersianDigits(excelPreview.duplicates)}</span>
+                  <span className="text-rose-700 dark:text-rose-300">نامعتبر: {toPersianDigits(excelPreview.invalid)}</span>
+                </div>
+                <div className="max-h-28 overflow-auto text-[10px]">
+                  {excelPreview.parsed.slice(0, 5).map((item) => <div key={item.id} className="py-1 border-b border-light-outline-variant">{item.sku} · {item.name} · {toPersianDigits(item.qtyOnHand)} {item.unit}</div>)}
+                </div>
+              </div>
+            )}
+            <details className="text-[10px]">
+              <summary className="cursor-pointer">یا داده‌ها را به‌صورت CSV وارد کنید</summary>
+              <textarea rows={4} dir="ltr" value={csvPasteText} onChange={(e) => setCsvPasteText(e.target.value)} className="mt-2 w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]" />
+            </details>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setCsvModalOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
               <button
                 type="button"
                 onClick={() => {
-                  const parsed = parseBulkCsvProducts(csvPasteText).map((it, i) => ({ ...it, id: `inv-csv-${Date.now()}-${i}` }));
+                  const source = excelRows.length > 0 ? excelPreview.parsed : parseBulkCsvProducts(csvPasteText);
+                  const seen = new Set<string>();
+                  const parsed = source.filter((item) => {
+                    const sku = item.sku.trim().toLowerCase();
+                    if (!sku || items.some((existing) => existing.sku.trim().toLowerCase() === sku) || seen.has(sku)) return false;
+                    seen.add(sku);
+                    return true;
+                  }).map((item, i) => ({ ...item, id: `inv-import-${Date.now()}-${i}` }));
                   if (parsed.length > 0) onBulkImportItems(parsed);
+                  setExcelHeaders([]);
+                  setExcelRows([]);
+                  setExcelFileName('');
+                  setExcelColumnMap({});
                   setCsvModalOpen(false);
                 }}
                 className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
               >
-                افزودن {toPersianDigits(parseBulkCsvProducts(csvPasteText).length)} کالا به انبار
+                افزودن {toPersianDigits(excelRows.length > 0 ? excelPreview.parsed.filter((item) => !items.some((existing) => existing.sku.trim().toLowerCase() === item.sku.trim().toLowerCase())).length : parseBulkCsvProducts(csvPasteText).filter((item) => !items.some((existing) => existing.sku.trim().toLowerCase() === item.sku.trim().toLowerCase())).length)} کالا به انبار
               </button>
             </div>
           </div>
@@ -816,9 +1018,12 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       {priceListOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setPriceListOpen(false)}>
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 max-h-[88vh] overflow-y-auto text-[12px]">
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-              <h2 className="font-title text-[15px] font-bold">کاتالوگ قیمت ۴ سطحی و تعدیل گروهی درصدی</h2>
-              <button type="button" onClick={() => setPriceListOpen(false)} className="p-1 cursor-pointer"><span className="material-symbols-outlined">close</span></button>
+            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2 gap-2">
+              <h2 className="font-title text-[15px] font-bold">Price List Builder · کاتالوگ قیمت ۴ سطحی</h2>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => downloadCsvFile('hesab-price-list.csv', ['SKU','کالا','دسته‌بندی','عمده','همکار','خرده','VIP'], items.map(i => [i.sku,i.name,i.category,i.salePriceWholesale ?? '',i.salePricePartner ?? '',i.salePriceRetail ?? '',i.salePriceVip ?? '']))} className="px-3 py-1.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer">خروجی Excel / CSV</button>
+                <button type="button" onClick={() => setPriceListOpen(false)} className="p-1 cursor-pointer"><span className="material-symbols-outlined">close</span></button>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container">
               <span>تغییر گروهی قیمت‌های فروش:</span>
@@ -871,16 +1076,26 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             </select>
             <label className="flex flex-col gap-1">
               <span>موجودی واقعی شمارش‌شده در انبار</span>
-              <input type="number" min={0} value={stocktakeCounted} onChange={(e) => setStocktakeCounted(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+              <input type="number" min={0} step="any" value={stocktakeCounted} onChange={(e) => setStocktakeCounted(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
+            <div className="grid grid-cols-2 gap-2 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container p-3">
+              <div><span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">موجودی سیستم</span><p className="font-bold font-mono">{toPersianDigits(stocktakeTarget?.qtyOnHand ?? 0)}</p></div>
+              <div><span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">موجودی شمارش‌شده</span><p className="font-bold font-mono">{Number.isFinite(stocktakeCountValue) ? toPersianDigits(stocktakeCountValue) : '—'}</p></div>
+              <div><span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">مغایرت تعدادی</span><p className={`font-bold font-mono ${stocktakeDiff < 0 ? 'text-rose-600' : stocktakeDiff > 0 ? 'text-emerald-600' : ''}`}>{Number.isFinite(stocktakeCountValue) ? `${stocktakeDiff > 0 ? '+' : ''}${toPersianDigits(stocktakeDiff)}` : '—'}</p></div>
+              <div><span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">ارزش برآوردی مغایرت</span><p className="font-bold font-mono sensitive-money">{Number.isFinite(stocktakeCountValue) ? formatMoney(stocktakeEstimatedValue, currencyUnit) : '—'}</p></div>
+              <div className="col-span-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                رزرو فعال: {toPersianDigits(stocktakeAvailability?.reserved ?? 0)} · موجودی آزاد: {toPersianDigits(stocktakeAvailability?.available ?? stocktakeTarget?.qtyOnHand ?? 0)}
+              </div>
+            </div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setStocktakeOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
               <button
                 type="button"
+                disabled={!stocktakeTarget || !Number.isFinite(stocktakeCountValue) || stocktakeCountValue < 0}
                 onClick={() => {
                   const target = items.find((i) => i.id === stocktakeItemId);
-                  if (!target) return;
-                  const counted = Math.max(0, Number(stocktakeCounted) || 0);
+                  const counted = stocktakeCounted.trim() === '' ? NaN : Number(stocktakeCounted);
+                  if (!target || !Number.isFinite(counted) || counted < 0) return;
                   const diff = counted - target.qtyOnHand;
                   if (diff !== 0) {
                     onAddMovement({
@@ -889,6 +1104,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                       qty: Math.abs(diff),
                       unitCost: target.fifoUnitCost,
                       referenceDoc: `STK-${getTodayShamsi()}`,
+                      allowReservedReduction: true,
                     });
                   }
                   setStocktakeOpen(false);
@@ -962,6 +1178,42 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
               <span>۴. وضعیت کنترل نقطه سفارش: حداقل {toPersianDigits(kardexTarget.reorderPoint)} / سقف {toPersianDigits(kardexTarget.maxStockLevel ?? 2000)}</span>
               <span className="font-bold">{kardexTarget.qtyOnHand <= kardexTarget.reorderPoint ? 'نیازمند سفارش تامین' : 'نرمال'}</span>
+            </div>
+          </div>
+        </div>
+      )}
+      {reorderOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Smart Reorder Dashboard" onClick={() => setReorderOpen(false)}>
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 max-h-[88vh] overflow-y-auto text-[12px]">
+            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+              <div>
+                <h2 className="font-title text-[15px] font-bold">Smart Reorder Dashboard · سفارش‌گذاری هوشمند</h2>
+                <p className="text-[11px] text-light-on-surface-variant">پیشنهاد مقدار سفارش بر اساس نقطه سفارش و سقف موجودی تعریف‌شده برای هر کالا</p>
+              </div>
+              <button type="button" onClick={() => setReorderOpen(false)} className="p-1 cursor-pointer"><span className="material-symbols-outlined">close</span></button>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container">
+              <span className="font-semibold">سیاست پوشش موجودی</span>
+              <select value={reorderCoverage} onChange={(e) => setReorderCoverage(Number(e.target.value) as 1.5 | 2 | 3)} className="px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant">
+                <option value={1.5}>۱٫۵ برابر نقطه سفارش</option><option value={2}>۲ برابر نقطه سفارش</option><option value={3}>۳ برابر نقطه سفارش</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-xl p-3 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-light-on-surface-variant">کالاهای نیازمند سفارش</div><div className="text-lg font-bold tabular-nums">{toPersianDigits(lowStockItems.length)}</div></div>
+              <div className="rounded-xl p-3 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-light-on-surface-variant">تعداد کل پیشنهادی</div><div className="text-lg font-bold tabular-nums">{toPersianDigits(lowStockItems.reduce((s,i)=>s+getSuggestedReorderQty(i),0))}</div></div>
+              <div className="rounded-xl p-3 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-light-on-surface-variant">ارزش برآوردی سفارش</div><div className="text-sm font-bold tabular-nums sensitive-money">{formatMoney(lowStockItems.reduce((s,i)=>s+getSuggestedReorderQty(i)*(i.purchasePrice ?? 0),0),currencyUnit)}</div></div>
+            </div>
+            <div className="overflow-x-auto rounded-xl border border-light-outline-variant">
+              <table className="w-full text-right text-[11px]">
+                <thead className="bg-light-surface-container-low dark:bg-dark-surface-container"><tr><th className="p-2">کالا</th><th className="p-2">موجودی</th><th className="p-2">نقطه سفارش</th><th className="p-2">مقدار پیشنهادی</th><th className="p-2">ارزش خرید</th></tr></thead>
+                <tbody>
+                  {lowStockItems.length === 0 ? <tr><td colSpan={5} className="p-5 text-center text-light-on-surface-variant">در حال حاضر کالایی زیر نقطه سفارش نیست.</td></tr> : lowStockItems.map(i => { const qty=Math.max(0,(i.maxStockLevel ?? i.reorderPoint * 2)-i.qtyOnHand); return <tr key={i.id} className="border-t border-light-outline-variant"><td className="p-2"><div className="font-semibold">{i.name}</div><div className="text-[10px] text-light-on-surface-variant">{i.sku} · {i.warehouse}</div></td><td className="p-2 tabular-nums">{toPersianDigits(i.qtyOnHand)}</td><td className="p-2 tabular-nums">{toPersianDigits(i.reorderPoint)}</td><td className="p-2 tabular-nums font-bold">{toPersianDigits(qty)} {i.unit}</td><td className="p-2 tabular-nums sensitive-money">{formatMoney(qty*(i.purchasePrice ?? 0),currencyUnit)}</td></tr>; })}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => downloadCsvFile('hesab-smart-reorder.csv', ['SKU','کالا','موجودی','نقطه سفارش','مقدار پیشنهادی','ارزش خرید'], lowStockItems.map(i=>[i.sku,i.name,i.qtyOnHand,i.reorderPoint,getSuggestedReorderQty(i),getSuggestedReorderQty(i)*(i.purchasePrice ?? 0)]))} className="px-3 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer">خروجی پیشنهاد سفارش</button>
+              <button type="button" onClick={() => setReorderOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant cursor-pointer">بستن</button>
             </div>
           </div>
         </div>

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import * as XLSX from 'xlsx';
 import { formatMoney, matchesSearchQuery, toPersianDigits } from '../data/accountingData';
 import { computePartySummaries, PRICE_TIER_LABELS } from '../data/enterpriseEngines';
 import { PartySortField, sortPartiesByField } from '../data/parityEngines';
@@ -64,6 +65,92 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   const [discountPct, setDiscountPct] = useState('0');
   const [commissionRate, setCommissionRate] = useState('1.5');
   const [formErr, setFormErr] = useState('');
+  const [partyImportOpen, setPartyImportOpen] = useState(false);
+  const [partyImportHeaders, setPartyImportHeaders] = useState<string[]>([]);
+  const [partyImportRows, setPartyImportRows] = useState<Record<string, unknown>[]>([]);
+  const [partyImportMap, setPartyImportMap] = useState<Record<string, string>>({});
+  const [partyImportName, setPartyImportName] = useState('');
+  const [partyImportError, setPartyImportError] = useState('');
+
+
+  const partyImportFields = [
+    { key: 'name', label: 'نام طرف‌حساب', aliases: ['name', 'نام', 'نام طرف حساب', 'نام طرف‌حساب', 'نام شرکت', 'مشتری'] },
+    { key: 'code', label: 'کد تفصیلی', aliases: ['code', 'کد', 'کد تفصیلی', 'کد مشتری'] },
+    { key: 'partyType', label: 'نوع شخص', aliases: ['type', 'partytype', 'نوع', 'نوع شخص', 'نوع طرف حساب'] },
+    { key: 'phone', label: 'تلفن', aliases: ['phone', 'mobile', 'تلفن', 'موبایل', 'شماره تماس'] },
+    { key: 'nationalId', label: 'شناسه ملی', aliases: ['nationalid', 'national id', 'شناسه ملی', 'کد ملی'] },
+    { key: 'economicCode', label: 'کد اقتصادی', aliases: ['economiccode', 'economic code', 'کد اقتصادی'] },
+    { key: 'creditLimit', label: 'سقف اعتبار', aliases: ['creditlimit', 'credit limit', 'سقف اعتبار', 'اعتبار'] },
+    { key: 'openingBalance', label: 'مانده اول دوره', aliases: ['openingbalance', 'opening balance', 'مانده', 'مانده اول دوره'] },
+    { key: 'city', label: 'شهر', aliases: ['city', 'شهر'] },
+    { key: 'address', label: 'نشانی', aliases: ['address', 'آدرس', 'نشانی'] },
+    { key: 'email', label: 'ایمیل', aliases: ['email', 'ایمیل'] },
+  ];
+  const normalizePartyHeader = (v: string) => v.toLowerCase().replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک').replace(/[\u200c\s_\-]/g, '').trim();
+  const parsePartyImportNumber = (v: unknown) => {
+    const raw = String(v ?? '').replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 1632)).replace(/,/g, '').trim();
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const partyImportCandidates = useMemo(() => partyImportRows.map((row, i) => {
+    const cell = (key: string) => String(row[partyImportMap[key] ?? ''] ?? '').trim();
+    const rawType = cell('partyType').toLowerCase();
+    const partyType: PartyRecord['partyType'] = rawType.includes('تامین') || rawType.includes('تأمین') || rawType.includes('vendor') ? 'vendor' : rawType.includes('هردو') || rawType.includes('هر دو') || rawType.includes('both') ? 'both' : rawType.includes('واسطه') || rawType.includes('بازاریاب') || rawType.includes('broker') ? 'broker' : 'customer';
+    return {
+      id: `party-import-${i}`, code: cell('code') || `IMP-P-${i + 1}`, name: cell('name'), partyType,
+      nationalId: cell('nationalId'), economicCode: cell('economicCode'), phone: cell('phone'),
+      email: cell('email'), city: cell('city') || 'تهران', address: cell('address'),
+      creditLimit: Math.max(0, parsePartyImportNumber(row[partyImportMap.creditLimit ?? ''])),
+      priceTier: 'wholesale' as PriceTierKey, discountPct: 0,
+      openingBalance: parsePartyImportNumber(row[partyImportMap.openingBalance ?? '']),
+      status: 'فعال' as const,
+    };
+  }), [partyImportRows, partyImportMap]);
+  const partyImportDuplicates = useMemo(() => {
+    const codes = new Set(parties.map(p => p.code.trim().toLowerCase()));
+    const ids = new Set(parties.filter(p => p.nationalId).map(p => p.nationalId.trim()));
+    const seenCodes = new Set<string>(), seenIds = new Set<string>();
+    return partyImportCandidates.filter(p => {
+      const code = p.code.trim().toLowerCase(), nid = p.nationalId.trim();
+      const duplicate = !p.name || codes.has(code) || seenCodes.has(code) || (!!nid && (ids.has(nid) || seenIds.has(nid)));
+      seenCodes.add(code); if (nid) seenIds.add(nid);
+      return duplicate;
+    }).length;
+  }, [partyImportCandidates, parties]);
+  const readPartyImportFile = async (file?: File) => {
+    if (!file) return;
+    try {
+      setPartyImportError('');
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      if (!sheet) throw new Error('برگه‌ای در فایل پیدا نشد.');
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
+      if (!rows.length) throw new Error('فایل ردیف داده ندارد.');
+      const headers = Object.keys(rows[0]), map: Record<string, string> = {};
+      partyImportFields.forEach(field => {
+        const match = headers.find(header => field.aliases.some(alias => normalizePartyHeader(alias) === normalizePartyHeader(header)));
+        if (match) map[field.key] = match;
+      });
+      if (!map.name) throw new Error('ستون نام طرف‌حساب شناسایی نشد؛ نگاشت را بررسی کنید.');
+      setPartyImportHeaders(headers); setPartyImportRows(rows); setPartyImportMap(map); setPartyImportName(file.name);
+    } catch (error) {
+      setPartyImportError(error instanceof Error ? error.message : 'خواندن فایل ناموفق بود.');
+      setPartyImportHeaders([]); setPartyImportRows([]); setPartyImportName('');
+    }
+  };
+  const commitPartyImport = () => {
+    const codes = new Set(parties.map(p => p.code.trim().toLowerCase()));
+    const ids = new Set(parties.filter(p => p.nationalId).map(p => p.nationalId.trim()));
+    const seenCodes = new Set<string>(), seenIds = new Set<string>();
+    const accepted = partyImportCandidates.filter(p => {
+      const code = p.code.trim().toLowerCase(), nid = p.nationalId.trim();
+      if (!p.name || codes.has(code) || seenCodes.has(code) || (!!nid && (ids.has(nid) || seenIds.has(nid)))) return false;
+      seenCodes.add(code); if (nid) seenIds.add(nid); return true;
+    }).map((p, i) => ({...p, id: `party-import-${Date.now()}-${i}`}));
+    accepted.forEach(onAddParty);
+    onNotify(`${toPersianDigits(accepted.length)} طرف‌حساب وارد شد؛ موارد تکراری یا فاقد نام نادیده گرفته شدند.`);
+    setPartyImportOpen(false); setPartyImportRows([]); setPartyImportHeaders([]); setPartyImportMap({}); setPartyImportName('');
+  };
 
   const summaries = useMemo(() => computePartySummaries(parties, invoices), [parties, invoices]);
 
@@ -234,6 +321,9 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
             >
               <span className="material-symbols-outlined text-[16px]">download</span>
               خروجی CSV
+            </button>
+            <button type="button" onClick={() => setPartyImportOpen(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-semibold cursor-pointer">
+              <span className="material-symbols-outlined text-[16px]">upload_file</span> ورود گروهی از Excel
             </button>
             <button
               type="button"
@@ -494,6 +584,24 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
           </aside>
         )}
       </div>
+
+      {partyImportOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setPartyImportOpen(false)}>
+          <div onClick={e => e.stopPropagation()} className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+            <div className="flex items-center justify-between"><h2 className="font-title text-[15px] font-bold">ورود گروهی طرف‌حساب‌ها از Excel / CSV</h2><button type="button" onClick={() => setPartyImportOpen(false)}>بستن</button></div>
+            <p className="text-light-on-surface-variant">نام طرف‌حساب الزامی است. کد خالی خودکار ساخته می‌شود؛ کد یا شناسه ملی تکراری ثبت نمی‌شود.</p>
+            <label className="rounded-xl border border-dashed border-light-outline-variant p-3 flex flex-col gap-1"><span className="font-semibold">انتخاب فایل</span><input type="file" accept=".xlsx,.xls,.csv" onChange={e => readPartyImportFile(e.target.files?.[0])}/>{partyImportName && <span>{partyImportName} · {toPersianDigits(partyImportRows.length)} ردیف</span>}{partyImportError && <span className="text-rose-600">{partyImportError}</span>}</label>
+            {partyImportHeaders.length > 0 && <>
+              <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-3"><div className="font-semibold mb-2">نگاشت ستون‌ها</div><div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {partyImportFields.map(field => <label key={field.key} className="flex flex-col gap-1 text-[10px]"><span>{field.label}</span><select value={partyImportMap[field.key] ?? ''} onChange={e => setPartyImportMap(prev => ({...prev, [field.key]: e.target.value}))} className="min-w-0 px-2 py-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low"><option value="">— انتخاب نشده —</option>{partyImportHeaders.map(header => <option key={header} value={header}>{header}</option>)}</select></label>)}
+              </div></div>
+              <div className="flex flex-wrap gap-3"><span className="text-emerald-700">قابل ثبت: {toPersianDigits(partyImportCandidates.length-partyImportDuplicates)}</span><span className="text-amber-700">تکراری / ناقص: {toPersianDigits(partyImportDuplicates)}</span></div>
+              <div className="max-h-36 overflow-auto rounded-lg border border-light-outline-variant">{partyImportCandidates.slice(0,8).map((p,i)=><div key={i} className="px-2.5 py-1.5 border-b border-light-outline-variant flex justify-between gap-2"><span>{p.code} · {p.name || 'بدون نام'}</span><span>{p.phone}</span></div>)}</div>
+            </>}
+            <div className="flex justify-end gap-2"><button type="button" onClick={() => setPartyImportOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container">انصراف</button><button type="button" disabled={!partyImportRows.length || partyImportCandidates.length===partyImportDuplicates} onClick={commitPartyImport} className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold disabled:opacity-40">ثبت {toPersianDigits(partyImportCandidates.length-partyImportDuplicates)} طرف‌حساب</button></div>
+          </div>
+        </div>
+      )}
 
       {/* Add/Edit Party Modal */}
       {modalOpen && (

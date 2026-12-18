@@ -40,6 +40,8 @@ interface HeaderBarProps {
   onOpenShortcutHelp: () => void;
   onOpenOnboarding: () => void;
   onOpenMobileQuickEntry: () => void;
+  onOpenCashShift?: () => void;
+  onOpenPeriodClose?: () => void;
   onLockSession: () => void;
 }
 
@@ -92,6 +94,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onOpenShortcutHelp,
   onOpenOnboarding,
   onOpenMobileQuickEntry,
+  onOpenCashShift,
+  onOpenPeriodClose,
   onLockSession,
 }) => {
   const [notifOpen, setNotifOpen] = useState(false);
@@ -241,7 +245,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </button>
 
             {moreModulesOpen && (
-              <div className="absolute top-full end-0 mt-2.5 w-76 max-w-[calc(100vw-2rem)] max-h-[75vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
+              <div className="absolute top-full end-0 mt-2.5 w-72 max-w-[calc(100vw-2rem)] max-h-[75vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
                 <div className="px-2.5 py-1 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
                   سایر بخش‌های تخصصی بیلیون حساب
                 </div>
@@ -286,7 +290,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       {/* Mobile Floating Bottom Navigation Bar (Floating pill with smooth expanding animation) */}
       <nav
         aria-label="منوی موبایل بیلیون حساب"
-        className="flex md:hidden fixed bottom-4 left-3 right-3 max-w-xl mx-auto z-50 bg-light-surface-container-lowest/70 dark:bg-dark-surface-container-lowest/70 backdrop-blur-md border border-light-outline-variant/50 dark:border-dark-outline-variant/50 px-2.5 py-1.5 rounded-full shadow-2xl items-center justify-between gap-0.5 overflow-hidden glass-bento"
+        className="hesab-mobile-nav flex md:hidden fixed left-3 right-3 max-w-xl mx-auto z-50 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-2 py-2 rounded-2xl items-center justify-start gap-1 overflow-x-auto glass-bento"
       >
         {PRIMARY_NAV_ITEMS.map((tab) => {
           const active = activeTab === tab.id;
@@ -298,9 +302,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               aria-selected={active}
               title={tab.label}
               onClick={() => onSelectTab(tab.id)}
-              className={`flex items-center gap-1.5 p-1.5 rounded-full shrink-0 transition-all duration-400 ease-[cubic-bezier(0.25,1,0.5,1)] cursor-pointer ${
+              className={`flex items-center gap-1.5 p-1.5 rounded-full shrink-0 transition-colors duration-150 cursor-pointer ${
                 active
-                  ? 'prominent-red-btn text-white px-3 scale-105 shadow-lg'
+                  ? 'prominent-red-btn text-white px-3'
                   : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container/80 dark:hover:bg-dark-surface-container/70'
               }`}
             >
@@ -329,7 +333,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             aria-expanded={moreModulesOpen}
             className={`flex items-center gap-1.5 p-1.5 rounded-full shrink-0 transition-all duration-400 ease-[cubic-bezier(0.25,1,0.5,1)] cursor-pointer ${
               isSecondaryActive
-                ? 'prominent-red-btn text-white px-3 scale-105 shadow-lg'
+                ? 'prominent-red-btn text-white px-3'
                 : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container/80 dark:hover:bg-dark-surface-container/70'
             }`}
           >
@@ -346,7 +350,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </button>
 
           {moreModulesOpen && (
-            <div className="absolute bottom-full end-0 mb-3 w-76 max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
+            <div className="absolute bottom-full end-0 mb-3 w-72 max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
               <div className="px-2.5 py-1 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
                 سایر بخش‌های تخصصی بیلیون حساب
               </div>
@@ -608,6 +612,32 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 </button>
               )}
               <div className="border-t border-light-outline-variant my-0.5" />
+              {onOpenPeriodClose && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsOpen(false);
+                    onOpenPeriodClose();
+                  }}
+                  className="text-right px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center gap-2 cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px] text-emerald-600">fact_check</span>
+                  <span>چک‌لیست بستن ماه و پایان دوره</span>
+                </button>
+              )}
+              {onOpenCashShift && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsOpen(false);
+                    onOpenCashShift();
+                  }}
+                  className="text-right px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center gap-2 cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px] text-teal-600">point_of_sale</span>
+                  <span>بستن شیفت و گزارش Z صندوق</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

@@ -182,7 +182,7 @@ html.dark .glass-bento-callout {
 
 /* Prominent Red Selector Buttons */
 .prominent-red-btn {
-  background: linear-gradient(135deg, #38BDF8 0%, #00668A 100%) !important;
+  background: linear-gradient(135deg, #D92D20 0%, #B50C08 100%) !important;
   box-shadow: 0 4px 16px -2px rgba(181, 12, 8, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
   border: 1px solid rgba(255, 255, 255, 0.4) !important;
   transition: all 200ms ease;
@@ -308,6 +308,296 @@ html.aura .warehouse-bg-scrim {
   }
 }
 
+/* Responsive UI refinement — Hesab visual system */
+:root {
+  --ui-radius-sm: 0.5rem;
+  --ui-radius-md: 0.75rem;
+  --ui-radius-lg: 1rem;
+  --ui-control-height: 2.5rem;
+  --ui-focus-ring: 0 0 0 3px rgba(181, 12, 8, 0.18);
+  --ui-shadow-card: 0 1px 3px rgba(15, 23, 42, 0.045), 0 5px 16px rgba(15, 23, 42, 0.035);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+body {
+  min-width: 320px;
+  overflow-x: hidden;
+  font-family: 'Vazirmatn', 'Instrument Sans', sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+  text-rendering: optimizeLegibility;
+}
+
+button, input, select, textarea {
+  font: inherit;
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="button"]:focus-visible,
+[role="tab"]:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+/* Calm down the previous oversized glass / bento treatment. */
+.glass-bento,
+.glass-bento-callout {
+  border-radius: var(--ui-radius-lg);
+  backdrop-filter: blur(2px) saturate(112%);
+  -webkit-backdrop-filter: blur(2px) saturate(112%);
+  box-shadow: var(--ui-shadow-card);
+  transition: box-shadow 160ms ease, border-color 160ms ease;
+}
+
+.glass-bento-inner {
+  border-radius: var(--ui-radius-md);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.035);
+}
+
+html.dark .glass-bento,
+html.dark .glass-bento-callout {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 5px 16px rgba(0, 0, 0, 0.12);
+}
+
+html.dark .glass-bento-inner {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+
+/* Primary actions use one stable brand color instead of glow/gradient. */
+.prominent-red-btn {
+  background: var(--accent-primary) !important;
+  border: 1px solid var(--accent-primary) !important;
+  box-shadow: none !important;
+  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.prominent-red-btn:hover {
+  background: #970a07 !important;
+  border-color: #970a07 !important;
+  box-shadow: none !important;
+  transform: none;
+}
+
+.prominent-red-btn:active {
+  opacity: 0.9;
+}
+
+/* Consistent, readable form controls across all workspaces and dialogs. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+select,
+textarea {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+select {
+  min-height: 40px;
+}
+
+textarea {
+  min-height: 88px;
+  resize: vertical;
+}
+
+input::placeholder,
+textarea::placeholder {
+  opacity: 0.72;
+}
+
+label {
+  min-width: 0;
+  line-height: 1.5;
+}
+
+/* Tables remain readable without forcing the whole page wider. */
+table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+th {
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+td, th {
+  vertical-align: middle;
+}
+
+/* Dialog backdrops must cover the viewport; constrain the actual dialog panel instead. */
+[role="dialog"],
+[aria-modal="true"] {
+  width: 100%;
+  max-width: none;
+}
+[role="dialog"] > :first-child,
+[aria-modal="true"] > :first-child {
+  max-width: min(calc(100vw - 1rem), 72rem);
+  max-height: calc(100dvh - 1rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .glass-bento:hover,
+  .glass-bento-callout:hover {
+    box-shadow: 0 3px 12px rgba(15, 23, 42, 0.07);
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1279px) {
+  body {
+    font-size: 13.5px;
+  }
+
+  .glass-bento,
+  .glass-bento-callout {
+    border-radius: 0.875rem;
+  }
+
+  /* Keep navigation and data surfaces inside the tablet viewport. */
+  header {
+    row-gap: 0.5rem;
+  }
+
+  [class*="overflow-x-auto"] {
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+  }
+}
+
+@media (max-width: 767px) {
+  body {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  #root {
+    width: 100%;
+    min-height: 100dvh;
+    overflow-x: clip;
+  }
+
+  .glass-bento,
+  .glass-bento-callout {
+    border-radius: 0.875rem;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .glass-bento-inner {
+    border-radius: 0.75rem;
+  }
+
+  /* Reliable touch targets without making every action visually oversized. */
+  button:not([class*="w-"]):not([class*="h-"]) {
+    min-height: 36px;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select {
+    min-height: 42px;
+    font-size: 16px; /* Prevents automatic zoom in iOS form controls. */
+  }
+
+  textarea {
+    font-size: 16px;
+  }
+
+  table {
+    font-size: 12px;
+  }
+
+  [class*="overflow-x-auto"] {
+    max-width: 100%;
+    overscroll-behavior-inline: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  [role="dialog"],
+  [aria-modal="true"] {
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+  }
+
+  [role="dialog"] > :first-child,
+  [aria-modal="true"] > :first-child {
+    max-width: calc(100vw - 1rem);
+    max-height: calc(100dvh - 1rem);
+    overflow-y: auto;
+  }
+
+  /* Avoid decorative shadows and animated scale effects on touch screens. */
+  .prominent-red-btn:hover {
+    transform: none;
+  }
+
+  .live-dot-success,
+  .live-dot-primary {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* Full-screen print preview is itself the dialog; do not constrain its toolbar as a modal panel. */
+.print-only-container > :first-child {
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+}
+
+/* Mobile primary navigation: compact, scrollable and safe-area aware. */
+.hesab-mobile-nav {
+  bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  min-height: 52px;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.12);
+}
+.hesab-mobile-nav::-webkit-scrollbar {
+  display: none;
+}
+.hesab-mobile-nav > button,
+.hesab-mobile-nav > div > button {
+  min-height: 40px;
+  flex: 0 0 auto;
+}
 
 /* Billion.co spatial glass design system */
 :root {
@@ -371,18 +661,19 @@ html:not(.dark) .glass-bento-callout {
   box-shadow: 0 12px 30px rgba(27,52,80,.08), inset 0 1px 0 rgba(255,255,255,.95);
 }
 .prominent-red-btn {
-  background: linear-gradient(135deg, #38BDF8 0%, #00668A 100%) !important;
+  background: #38BDF8 !important;
   color: #002B3D !important;
   border: 1px solid rgba(103,232,249,.42) !important;
-  box-shadow: 0 6px 20px rgba(56,189,248,.20), inset 0 1px 0 rgba(255,255,255,.28) !important;
-  transition: transform 170ms cubic-bezier(.2,0,0,1), box-shadow 170ms ease !important;
+  box-shadow: none !important;
+  transition: background-color 150ms ease !important;
 }
 .prominent-red-btn:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 10px 26px rgba(56,189,248,.28), inset 0 1px 0 rgba(255,255,255,.32) !important;
+  background: #67E8F9 !important;
+  transform: none;
+  box-shadow: none !important;
 }
 html.dark .prominent-red-btn {
-  background: linear-gradient(135deg, #67E8F9 0%, #38BDF8 100%) !important;
+  background: #67E8F9 !important;
   color: #00354A !important;
 }
 button, input, select, textarea { font-family: inherit; }
