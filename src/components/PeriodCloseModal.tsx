@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { buildInventoryAvailability } from '../data/inventoryAvailability';
-import { getTodayShamsi, toPersianDigits } from '../data/accountingData';
+import { getTodayShamsi, normalizeDigitsToAscii, toPersianDigits } from '../data/accountingData';
 import { ChequeItem, CurrencyUnit, InventoryItem, InvoiceRecord, JournalEntry } from '../types';
 
 interface PeriodCloseModalProps {
@@ -62,8 +62,9 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
     const today = getTodayShamsi();
     const dueCheques = cheques.filter((c) => {
       if (c.status === 'پاس شده' || c.status === 'خرج شده') return false;
-      const date = c.dueDate.replace(/-/g, '/');
-      return c.status === 'برگشتی' || (date.length === 10 && date <= today);
+      const date = normalizeDigitsToAscii(c.dueDate).replace(/-/g, '/');
+      const normalizedToday = normalizeDigitsToAscii(today);
+      return c.status === 'برگشتی' || (date.length === 10 && date <= normalizedToday);
     }).length;
     const negativeStock = inventory.filter((item) => item.qtyOnHand < 0).length;
     const overReserved = Object.values(availability).filter((item) => item.overReserved > 0).length;
