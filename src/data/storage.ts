@@ -205,7 +205,8 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
     previous.set(key, window.localStorage.getItem(key));
     serialized.set(key, JSON.stringify(stored) ?? 'null');
     const recordKey = SHARED_STORAGE_KEY_MAP[key];
-    if (recordKey && previous.get(key) !== serialized.get(key)) shared.push({ recordKey, data: stored, options: { enqueueForSync: true } });
+    // First insertion of a seeded/default key is initialization, not a business mutation.
+    if (recordKey && previous.get(key) !== null && previous.get(key) !== serialized.get(key)) shared.push({ recordKey, data: stored, options: { enqueueForSync: true } });
   }
   const written: string[] = [];
   try {
