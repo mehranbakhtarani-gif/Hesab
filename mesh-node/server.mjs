@@ -253,14 +253,14 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
       const dir = join(MESH_DIR,MESH_DEVICE_ID);
       mkdirSync(dir,{recursive:true,mode:0o700});
       const record = JSON.stringify(relayed);
-      const file = join(dir,relayData.id + '.json');
+      const file = join(dir,relayed.id + '.json');
       if (!existsSync(file)) {
         const usage = getSpoolUsage(dir);
         if (usage.messages >= maxMessagesPerDevice || usage.bytes + Buffer.byteLength(record) > maxBytesPerDevice) {
           return reply(507,{error:'spool_full'});
         }
       }
-      const stored = atomicStoreMessage(dir,relayData.id + '.json',record);
+      const stored = atomicStoreMessage(dir,relayed.id + '.json',record);
       if (stored === 'conflict') return reply(409,{error:'message_id_conflict'});
       return reply(200,{relayed:true,duplicate:stored === 'duplicate'});
     }
