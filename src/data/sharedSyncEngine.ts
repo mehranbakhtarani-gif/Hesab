@@ -28,6 +28,7 @@ import {
 } from './localDatabase';
 import { applyRemoteSharedRecord, applyResolvedSharedRecord, migrateLegacyStorageToIndexedDB } from './storage';
 import { areSharedValuesEqual, planSnapshotReconciliation } from './sharedSyncPlanner';
+import { createSingleFlight } from './singleFlight';
 
 export interface SharedSyncResult {
   status: 'synced' | 'offline' | 'no_session';
@@ -230,26 +231,23 @@ async function runSharedSyncCycleInternal(): Promise<SharedSyncResult> {
   };
 }
 
-let activeSyncCycle: Promise<SharedSyncResult> | null = null;
-
 /**
- * Coalesce concurrent sync triggers in this JavaScript runtime. Focus, online,
- * timer and post-save events share one in-flight cycle instead of racing cursors
- * or sending the same outbox batch concurrently.
+ * Coalesce concurrent triggers in this runtime. Web Locks additionally serialize
+ * the cycle across tabs when the browser supports the API.
  */
+const executeSharedSyncCycle = createSingleFlight(() => {
+  if (typeof navigator !== 'undefined' && 'locks' in navigator) {
+    return navigator.locks.request(
+      'hesab-shared-sync-cycle',
+      { mode: 'exclusive' },
+      () => runSharedSyncCycleInternal(),
+    );
+  }
+  return runSharedSyncCycleInternal();
+});
+
 export function runSharedSyncCycle(): Promise<SharedSyncResult> {
-  if (activeSyncCycle) return activeSyncCycle;
-  const cycle = typeof navigator !== 'undefined' && 'locks' in navigator
-    ? navigator.locks.request('hesab-shared-sync-cycle', { mode: 'exclusive' }, () => runSharedSyncCycleInternal())
-    : runSharedSyncCycleInternal();
-  activeSyncCycle = cycle;
-  void cycle.finally(() => {
-    if (activeSyncCycle === cycle) activeSyncCycle = null;
-  }).catch(() => {
-    // The original caller receives the rejection; this handler prevents an
-    // unhandled rejection from the cleanup promise.
-  });
-  return cycle;
+  return executeSharedSyncCycle();
 }
 
 
