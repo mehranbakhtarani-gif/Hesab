@@ -181,6 +181,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [barcodeInput, setBarcodeInput] = useState('');
   const [newType, setNewType] = useState<InvoiceType>('sale');
   const [newSourceInvoiceId, setNewSourceInvoiceId] = useState('');
+  const [newSourceLineId, setNewSourceLineId] = useState('');
   if (openComposerSignal !== lastSignal) {
     setLastSignal(openComposerSignal);
     if (openComposerSignal > 0) {
@@ -528,7 +529,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       entry.invoiceType === (newType === 'sale_return' ? 'sale' : 'purchase') &&
       entry.stockPosted
     ) : undefined;
-    const sourceLine = sourceInvoice?.items.find((entry) => entry.sku === selectedProduct.sku);
+    const sourceLine = sourceInvoice?.items.find((entry) => entry.id === newSourceLineId && entry.sku === selectedProduct.sku);
     if (isReturn && (!sourceInvoice || !sourceLine)) {
       setFormError('برای برگشت، فاکتور مبدأ ثبت‌شده و ردیف کالای متناظر را انتخاب کنید.');
       return;
@@ -1564,7 +1565,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   <span className="font-semibold">فاکتور مبدأ برگشت</span>
                   <select
                     value={newSourceInvoiceId}
-                    onChange={(e) => setNewSourceInvoiceId(e.target.value)}
+                    onChange={(e) => { setNewSourceInvoiceId(e.target.value); setNewSourceLineId(''); }}
                     className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
                   >
                     <option value="">انتخاب فاکتور ثبت‌شده</option>
@@ -1572,7 +1573,19 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                       <option key={entry.id} value={entry.id}>{entry.invoiceNumber} — {entry.partyName}</option>
                     ))}
                   </select>
-                  <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">ردیف کالا به‌صورت خودکار بر اساس کالای انتخاب‌شده به فاکتور مبدأ متصل می‌شود.</span>
+                  <span className="font-semibold mt-2">ردیف کالای فاکتور مبدأ</span>
+                  <select
+                    value={newSourceLineId}
+                    onChange={(e) => setNewSourceLineId(e.target.value)}
+                    disabled={!newSourceInvoiceId}
+                    className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant disabled:opacity-50"
+                  >
+                    <option value="">انتخاب ردیف کالا</option>
+                    {invoices.find((entry) => entry.id === newSourceInvoiceId)?.items.map((line) => (
+                      <option key={line.id} value={line.id}>{line.productName} — {line.sku} — مقدار {toPersianDigits(line.quantity)}</option>
+                    ))}
+                  </select>
+                  <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">ردیف دقیق کالا را انتخاب کنید؛ کد کالای آن باید با کالای فاکتور برگشت یکسان باشد.</span>
                 </label>
               )}
 
