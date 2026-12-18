@@ -1316,6 +1316,7 @@ export function computeInvoiceMaturitySummary(invoices: InvoiceRecord[]): Invoic
   const eligible = invoices.filter((invoice) =>
     invoice.status !== 'پیش‌نویس' &&
     invoice.status !== 'ابطال‌شده' &&
+    invoice.status !== 'تسویه شده' &&
     Number.isFinite(invoice.creditAmount) &&
     invoice.creditAmount > 0 &&
     Number.isFinite(invoice.daysOverdue) &&
