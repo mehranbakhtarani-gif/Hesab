@@ -2321,10 +2321,9 @@ function HesabApp() {
                     return;
                   }
                   const reversal = buildInvoiceVoidReversalJournal({
-                        invoice: target,
-                        docNumber: generateNextDocNumber(journals),
-                      })
-                    : null;
+                    invoice: target,
+                    docNumber: generateNextDocNumber(journals),
+                  });
                   if (hasOriginalJournal && !reversal) {
                     showToast('سند معکوس ساخته نشد؛ ابطال فاکتور متوقف شد تا تراز حسابداری تغییر نکند.');
                     return;
