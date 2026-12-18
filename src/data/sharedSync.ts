@@ -63,6 +63,11 @@ export function isSharedRecordKey(value: string): value is SharedRecordKey {
   return (SHARED_RECORD_KEYS as readonly string[]).includes(value);
 }
 
+/** Never attribute malformed remote metadata to a real device. */
+export function normalizeRemoteDeviceId(value: unknown): SharedDeviceId | 'unknown' {
+  return isSharedDeviceId(typeof value === 'string' ? value : '') ? value as SharedDeviceId : 'unknown';
+}
+
 export function getSharedDeviceLabel(deviceId: SharedDeviceId): string {
   return SHARED_DEVICE_OPTIONS.find((device) => device.id === deviceId)?.label ?? '';
 }
