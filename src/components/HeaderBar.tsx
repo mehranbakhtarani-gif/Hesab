@@ -40,6 +40,7 @@ interface HeaderBarProps {
   onOpenShortcutHelp: () => void;
   onOpenOnboarding: () => void;
   onOpenMobileQuickEntry: () => void;
+  onOpenCashShift?: () => void;
   onLockSession: () => void;
 }
 
@@ -92,6 +93,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onOpenShortcutHelp,
   onOpenOnboarding,
   onOpenMobileQuickEntry,
+  onOpenCashShift,
   onLockSession,
 }) => {
   const [notifOpen, setNotifOpen] = useState(false);
@@ -608,6 +610,19 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 </button>
               )}
               <div className="border-t border-light-outline-variant my-0.5" />
+              {onOpenCashShift && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsOpen(false);
+                    onOpenCashShift();
+                  }}
+                  className="text-right px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center gap-2 cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px] text-teal-600">point_of_sale</span>
+                  <span>بستن شیفت و گزارش Z صندوق</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
