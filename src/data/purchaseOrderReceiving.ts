@@ -1,0 +1,114 @@
+import type { InventoryItem, WarehouseMovement } from '../types';
+import { receiveFifoStock } from './fifoInventory';
+import { recordPurchaseOrderReceipt, type PurchaseOrderRecord } from './purchaseOrders';
+
+export interface PurchaseOrderReceiptRecord {
+  id: string;
+  inventoryItemId: string;
+  quantity: number;
+  unitCost: number;
+  receivedDate: string;
+  referenceDoc: string;
+}
+
+export interface PurchaseOrderFifoReceiptPlan {
+  ok: true;
+  order: PurchaseOrderRecord;
+  inventory: InventoryItem[];
+  movement: WarehouseMovement;
+  inventoryValueAdded: number;
+  receipt: PurchaseOrderReceiptRecord;
+}
+
+export type PurchaseOrderFifoReceiptResult =
+  | PurchaseOrderFifoReceiptPlan
+  | { ok: false; message: string };
+
+/**
+ * Creates one atomic in-memory receipt plan for the PO, FIFO layer and warehouse
+ * movement. The caller must persist all returned records together; this does not
+ * create a supplier payable or a journal entry.
+ */
+export function buildPurchaseOrderFifoReceiptPlan(input: {
+  order: PurchaseOrderRecord;
+  inventory: InventoryItem[];
+  receiptId: string;
+  inventoryItemId: string;
+  quantity: number;
+  unitCost: number;
+  receivedDate: string;
+  referenceDoc: string;
+}): PurchaseOrderFifoReceiptResult {
+  const { order, inventory, receiptId, inventoryItemId, quantity, unitCost, receivedDate, referenceDoc } = input;
+  if (!receiptId.trim() || !referenceDoc.trim() ||
+      !/^\d{4}[/-]\d{2}[/-]\d{2}$/.test(receivedDate)) {
+    return { ok: false, message: 'شناسه رسید، شماره مرجع یا تاریخ دریافت معتبر نیست.' };
+  }
+  if (!Number.isSafeInteger(quantity) || quantity <= 0 ||
+      !Number.isSafeInteger(unitCost) || unitCost < 0 ||
+      !Number.isSafeInteger(quantity * unitCost)) {
+    return { ok: false, message: 'مقدار یا بهای واقعی رسید معتبر نیست یا از محدوده عددی مجاز بیشتر است.' };
+  }
+  const receipts = (order as PurchaseOrderRecord & { receipts?: PurchaseOrderReceiptRecord[] }).receipts ?? [];
+  if (receipts.some((receipt) => receipt.id === receiptId)) {
+    return { ok: false, message: 'شناسه این رسید قبلاً در سفارش ثبت شده است.' };
+  }
+  const line = order.lines.find((candidate) => candidate.inventoryItemId === inventoryItemId);
+  if (!line) return { ok: false, message: 'قلم کالا در سفارش خرید پیدا نشد.' };
+  const item = inventory.find((candidate) =>
+    candidate.id === inventoryItemId &&
+    candidate.sku === line.sku &&
+    candidate.warehouse === line.warehouse
+  );
+  if (!item) return { ok: false, message: 'کالای متناظر سفارش در انبار فعلی پیدا نشد.' };
+
+  let nextOrder: PurchaseOrderRecord;
+  try {
+    nextOrder = recordPurchaseOrderReceipt(order, inventoryItemId, quantity, unitCost);
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : 'ثبت دریافت سفارش ناموفق بود.' };
+  }
+
+  const layerId = `po-receipt-${order.id}-${receiptId}`;
+  const fifo = receiveFifoStock(item, {
+    layerId,
+    lotNumber: `PO-${order.orderNumber}-${receiptId}`,
+    receivedDate,
+    referenceDoc,
+    quantity,
+    unitCost,
+  });
+  if (!fifo.ok) return fifo;
+
+  const receipt: PurchaseOrderReceiptRecord = {
+    id: receiptId,
+    inventoryItemId,
+    quantity,
+    unitCost,
+    receivedDate,
+    referenceDoc,
+  };
+  nextOrder = {
+    ...nextOrder,
+    receipts: [...receipts, receipt],
+  };
+  const movement: WarehouseMovement = {
+    id: `m-po-${order.id}-${receiptId}`,
+    date: receivedDate,
+    type: 'ورود',
+    sku: item.sku,
+    itemName: item.name,
+    qty: quantity,
+    unitCost,
+    referenceDoc,
+    warehouse: item.warehouse,
+  };
+  return {
+    ok: true,
+    order: nextOrder,
+    inventory: inventory.map((candidate) => candidate.id === item.id ? fifo.item : candidate),
+    movement,
+    inventoryValueAdded: fifo.totalCost,
+    receipt,
+  };
+}
