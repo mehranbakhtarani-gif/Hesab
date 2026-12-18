@@ -42,6 +42,7 @@ import {
 import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/parityEngines';
 import { hasRbacPermission, RbacPermissionKey } from './data/authorization';
 import { hashSessionPin, isHashedSessionPin } from './data/sessionPin';
+import { parseBackupRootSafely } from './data/backupValidation';
 import { buildInvoiceFifoPostingPlan, consumeFifoStock, planFifoWarehouseTransfer, receiveFifoStock } from './data/fifoInventory';
 import { buildInventoryAvailability, validateSaleInvoiceAvailability } from './data/inventoryAvailability';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
@@ -882,11 +883,7 @@ export default function App() {
 
   const handleImportBackup = (jsonText: string) => {
     try {
-      const parsed: unknown = JSON.parse(jsonText);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error('ساختار ریشه فایل پشتیبان نامعتبر است.');
-      }
-      const raw = parsed as Record<string, unknown>;
+      const raw = parseBackupRootSafely(jsonText);
       if (raw.version !== undefined && raw.version !== 1 && raw.version !== 2 && raw.version !== 3) {
         throw new Error('نسخه فایل پشتیبان پشتیبانی نمی‌شود.');
       }
