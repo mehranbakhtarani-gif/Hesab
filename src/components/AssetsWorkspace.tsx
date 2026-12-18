@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import React, { useMemo, useState } from 'react';
 import {
   formatMoney,
@@ -151,6 +152,54 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
     };
   }, [batchText, cheques]);
 
+  const [excelOpen,setExcelOpen]=useState(false);
+  const [excelRows,setExcelRows]=useState<Record<string,unknown>[]>([]);
+  const [excelHeaders,setExcelHeaders]=useState<string[]>([]);
+  const [excelMap,setExcelMap]=useState<Record<string,string>>({});
+  const [excelError,setExcelError]=useState('');
+  const fields=[
+    {key:'number',label:'شماره چک',aliases:['شماره چک','سریال','cheque number']},
+    {key:'sayad',label:'شناسه صیاد',aliases:['شناسه صیاد','sayadi id']},
+    {key:'party',label:'طرف‌حساب',aliases:['طرف حساب','طرف‌حساب','party']},
+    {key:'bank',label:'بانک',aliases:['بانک','bank']},
+    {key:'date',label:'سررسید',aliases:['سررسید','تاریخ سررسید','due date']},
+    {key:'amount',label:'مبلغ ریال',aliases:['مبلغ','مبلغ ریال','amount']},
+    {key:'type',label:'نوع',aliases:['نوع','type']},
+    {key:'account',label:'حساب وصول / پرداخت',aliases:['حساب وصول','حساب پرداخت','settlement account']}
+  ];
+  const norm=(s:string)=>s.toLowerCase().replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').replace(/[\s_\u200c-]/g,'');
+  const digits=(s:string)=>s.replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632));
+  const readExcel=async(file?:File)=>{
+    if(!file)return;
+    setExcelError('');setExcelRows([]);setExcelHeaders([]);setExcelMap({});
+    try{
+      const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});
+      const sheet=wb.Sheets[wb.SheetNames[0]];
+      if(!sheet)throw Error('برگه یافت نشد.');
+      const rows=XLSX.utils.sheet_to_json<Record<string,unknown>>(sheet,{defval:'',raw:false});
+      if(!rows.length)throw Error('فایل خالی است.');
+      const headers=Object.keys(rows[0]),map:Record<string,string>={};
+      fields.forEach(f=>{const h=headers.find(h=>f.aliases.some(a=>norm(a)===norm(h)));if(h)map[f.key]=h;});
+      setExcelRows(rows);setExcelHeaders(headers);setExcelMap(map);
+    }catch(e){setExcelError(e instanceof Error?e.message:'خطا در خواندن فایل');}
+  };
+  const excelAnalysis=useMemo(()=>{
+    const numbers=new Set(cheques.map(c=>digits(c.chequeNumber.trim())));
+    const ids=new Set(cheques.map(c=>digits((c.sayadiId??'').trim())).filter(Boolean));
+    const ready:ChequeItem[]=[];let skipped=0;
+    excelRows.forEach((row,i)=>{
+      const cell=(k:string)=>digits(String(row[excelMap[k]??'']??'').trim());
+      const number=cell('number'),sayad=cell('sayad'),party=cell('party'),bank=cell('bank'),date=cell('date').replace(/-/g,'/');
+      const amount=Number(cell('amount').replace(/[,،٬\s]/g,''));
+      const rawType=cell('type');
+      const type=rawType==='دریافتنی'||rawType.toLowerCase()==='receivable'?'دریافتنی':rawType==='پرداختنی'||rawType.toLowerCase()==='payable'?'پرداختنی':null;
+      if(!number||!party||!bank||!type||!/^\d{4}\/\d{2}\/\d{2}$/.test(date)||!Number.isSafeInteger(amount)||amount<=0||numbers.has(number)||(sayad&&ids.has(sayad))){skipped++;return;}
+      numbers.add(number);if(sayad)ids.add(sayad);
+      ready.push({id:`excel-chk-${i}`,chequeNumber:number,sayadiId:sayad||undefined,party,bank,dueDate:date,amount,type,status:'در جریان',settlementAccount:cell('account')||undefined});
+    });
+    return {ready,skipped};
+  },[excelRows,excelMap,cheques]);
+
   const selectedFxRate = currencies.find((c) => c.code === fxCode)?.rateToIrr ?? 685_000;
   const convertedIrr = (Number(fxAmount) || 0) * selectedFxRate;
 
@@ -224,6 +273,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                 >
                   + ثبت چک صیادی
                 </button>
+                <button type="button" disabled={!permissions.canManageTreasury} onClick={()=>setExcelOpen(true)} className="px-3 py-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-low text-[12px] disabled:opacity-50">ورود گروهی چک از Excel</button>
                 <button
                   type="button"
                   disabled={!permissions.canManageTreasury || filteredCheques.length === 0}
@@ -741,6 +791,19 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
         </div>
       )}
 
+      {excelOpen && <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true">
+        <div className="w-full max-w-3xl max-h-[88vh] overflow-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+          <h2 className="font-title text-[15px] font-bold">ورود گروهی چک‌های صیادی</h2>
+          <input type="file" accept=".xlsx,.xls,.csv" onChange={e=>readExcel(e.target.files?.[0])}/>
+          {excelError&&<p className="text-rose-600">{excelError}</p>}
+          {excelHeaders.length>0&&<>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">{fields.map(f=><label key={f.key} className="flex flex-col gap-1">{f.label}<select className="rounded-lg border border-light-outline-variant p-2 bg-light-surface-container-lowest dark:bg-dark-surface-container" value={excelMap[f.key]??''} onChange={e=>setExcelMap(m=>({...m,[f.key]:e.target.value}))}><option value="">انتخاب نشده</option>{excelHeaders.map(h=><option key={h}>{h}</option>)}</select></label>)}</div>
+            <p>قابل ثبت: {toPersianDigits(excelAnalysis.ready.length)} · تکراری یا نامعتبر: {toPersianDigits(excelAnalysis.skipped)}</p>
+            {excelAnalysis.ready.slice(0,6).map(ch=><div key={ch.id}>{ch.chequeNumber} · {ch.party} · {formatMoney(ch.amount,currencyUnit)}</div>)}
+          </>}
+          <div className="flex justify-end gap-2"><button onClick={()=>setExcelOpen(false)}>انصراف</button><button disabled={!permissions.canManageTreasury||!excelAnalysis.ready.length} className="rounded-lg bg-light-primary text-white px-3 py-2 disabled:opacity-40" onClick={()=>{if(!permissions.canManageTreasury)return;onBatchAddCheques(excelAnalysis.ready.map((ch,i)=>({...ch,id:`excel-chk-${Date.now()}-${i}`})));setExcelOpen(false);setExcelRows([]);setExcelHeaders([]);setExcelMap({});}}>ثبت چک‌ها</button></div>
+        </div>
+      </div>}
       {/* Batch Cheque Wizard Modal */}
       {batchChequeOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setBatchChequeOpen(false)}>
