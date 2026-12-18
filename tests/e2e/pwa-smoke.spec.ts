@@ -41,7 +41,7 @@ test('inventory, treasury, and financial reports open without runtime errors or 
 
   const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
   await sidebar.hover();
-  await page.getByRole('button', { name: 'دارایی، حقوق و گزارش‌ها', exact: true }).click();
+  await page.getByRole('button', { name: /دارایی، حقوق و گزارش‌ها/ }).click();
   await page.getByRole('button', { name: 'خزانه و چک‌ها', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'خزانه‌داری، چک‌های صیادی، ارز و دفتر اموال ثابت' })).toBeVisible();
 
