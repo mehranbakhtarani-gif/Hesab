@@ -3,6 +3,7 @@ import { ArrowLeft, BookOpenCheck, Check, CloudOff, Eye, EyeOff, Laptop, LockKey
 import {
   getSavedSharedDevice,
   isDeviceActivatedLocally,
+  markDeviceActivatedLocally,
   loginSharedDevice,
   SHARED_DEVICE_OPTIONS,
   SharedDeviceId,
@@ -130,22 +131,23 @@ export function LoginScreen({ isOnline, onLoginSuccess, onContinueOffline }: Log
             </button>
           </form>
 
-          {canOpenOffline && (
-            <button
-              type="button"
-              onClick={() => onContinueOffline(deviceId)}
-              className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.035] text-sm font-medium text-slate-300 transition hover:bg-white/[0.07] hover:text-white"
-            >
-              <CloudOff size={16} />
-              ادامه آفلاین با اطلاعات همین دستگاه
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              markDeviceActivatedLocally(deviceId);
+              onContinueOffline(deviceId);
+            }}
+            className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.035] text-sm font-medium text-slate-300 transition hover:bg-white/[0.07] hover:text-white"
+          >
+            <CloudOff size={16} />
+            ادامه به‌صورت آفلاین
+          </button>
 
           <div className="mt-5 border-t border-white/[0.07] pt-4 text-center">
             <p className="text-[11px] leading-6 text-slate-500">
               {canOpenOffline
-                ? 'در قطعی اینترنت، اطلاعات ذخیره‌شده روی همین دستگاه قابل استفاده است.'
-                : 'برای فعال‌سازی اولیه این دستگاه، یک‌بار به اینترنت دسترسی لازم است.'}
+                ? 'این دستگاه قبلاً فعال شده؛ اطلاعات محلی حتی بدون اینترنت در دسترس است.'
+                : 'ورود آفلاین، اطلاعات را روی همین دستگاه نگه می‌دارد. برای اشتراک‌گذاری بین دستگاه‌ها بعداً وارد شو.'}
             </p>
           </div>
         </div>
