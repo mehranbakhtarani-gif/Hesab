@@ -171,6 +171,8 @@ export default function App() {
     });
   }, []);
   const [hasSharedSession, setHasSharedSession] = useState(() => Boolean(getSavedSharedSession()));
+  // Prevent initial React defaults from being persisted over the shared snapshot.
+  const [sharedDataReady, setSharedDataReady] = useState(() => !getSavedSharedSession());
   const [activeDevice, setActiveDevice] = useState<SharedDeviceId | null>(() => {
     const savedDevice = getSavedSharedDevice();
     return savedDevice && isDeviceActivatedLocally(savedDevice) ? savedDevice : null;
@@ -381,6 +383,7 @@ export default function App() {
         if (cancelled) return;
         if (result.status === 'no_session') {
           setHasSharedSession(false);
+          setSharedDataReady(true);
           return;
         }
         setSharedSyncConflicts(await listLocalSyncConflicts());
@@ -393,8 +396,10 @@ export default function App() {
         if (result.conflicts > 0) {
           showToast(`${result.conflicts} تعارض همگام‌سازی شناسایی شد؛ هیچ نسخه‌ای حذف نشد.`);
         }
+        setSharedDataReady(true);
       } catch {
-        // A network outage must never block local-first use.
+        // A network outage must never block local-first use; local writes remain enabled.
+        if (!cancelled) setSharedDataReady(true);
       } finally {
         syncing = false;
       }
@@ -408,7 +413,7 @@ export default function App() {
   }, [activeDevice, isOnline, hasSharedSession, showToast]);
 
 
-  useEffect(() => saveStored('hesab_locked_fiscal_years', lockedFiscalYears), [lockedFiscalYears]);
+  useEffect(() => persistAppState('hesab_locked_fiscal_years', lockedFiscalYears), [lockedFiscalYears, activeDevice, hasSharedSession, sharedDataReady]);
 
   const setJournals: typeof setJournalsRaw = (action) => {
     const next = typeof action === 'function' ? action(journals) : action;
@@ -578,38 +583,43 @@ export default function App() {
 
   // Persist domain states cleanly
   useEffect(() => saveStored(STORAGE_KEYS.role, role), [role]);
-  useEffect(() => saveStored(STORAGE_KEYS.journals, journals), [journals]);
-  useEffect(() => saveStored(STORAGE_KEYS.invoices, invoices), [invoices]);
-  useEffect(() => saveStored(STORAGE_KEYS.cheques, cheques), [cheques]);
-  useEffect(() => saveStored(STORAGE_KEYS.assets, assets), [assets]);
-  useEffect(() => saveStored(STORAGE_KEYS.inventory, inventory), [inventory]);
-  useEffect(() => saveStored(STORAGE_KEYS.movements, movements), [movements]);
-  useEffect(() => saveStored(STORAGE_KEYS.bankTxs, bankTxs), [bankTxs]);
-  useEffect(() => saveStored(STORAGE_KEYS.currencies, currencies), [currencies]);
-  useEffect(() => saveStored(STORAGE_KEYS.parties, parties), [parties]);
-  useEffect(() => saveStored(STORAGE_KEYS.costCenters, costCenters), [costCenters]);
-  useEffect(() => saveStored(STORAGE_KEYS.accounts, accounts), [accounts]);
-  useEffect(() => saveStored(STORAGE_KEYS.employees, employees), [employees]);
-  useEffect(() => saveStored(STORAGE_KEYS.importDossiers, importDossiers), [importDossiers]);
-  useEffect(() => saveStored(STORAGE_KEYS.operators, operators), [operators]);
-  useEffect(() => saveStored(STORAGE_KEYS.snapshots, snapshots), [snapshots]);
-  useEffect(() => saveStored(STORAGE_KEYS.aiModels, aiModels), [aiModels]);
-  useEffect(() => saveStored(STORAGE_KEYS.voucherTemplates, voucherTemplates), [voucherTemplates]);
-  useEffect(() => saveStored(STORAGE_KEYS.pettyCash, pettyCash), [pettyCash]);
-  useEffect(() => saveStored(STORAGE_KEYS.recurringVouchers, recurringVouchers), [recurringVouchers]);
-  useEffect(() => saveStored(STORAGE_KEYS.bankLoans, bankLoans), [bankLoans]);
-  useEffect(() => saveStored(STORAGE_KEYS.dyeLots, dyeLots), [dyeLots]);
-  useEffect(() => saveStored(STORAGE_KEYS.warehouseSlips, warehouseSlips), [warehouseSlips]);
-  useEffect(() => saveStored(STORAGE_KEYS.bomFormulas, bomFormulas), [bomFormulas]);
-  useEffect(() => saveStored(STORAGE_KEYS.installments, installments), [installments]);
-  useEffect(() => saveStored(STORAGE_KEYS.pinnedInvoices, pinnedInvoices), [pinnedInvoices]);
-  useEffect(() => saveStored(STORAGE_KEYS.offlineQueue, offlineQueue), [offlineQueue]);
-  useEffect(() => saveStored(STORAGE_KEYS.auditLogs, auditLogs), [auditLogs]);
-  useEffect(() => saveStored(STORAGE_KEYS.notifications, notifications), [notifications]);
-  useEffect(() => saveStored(STORAGE_KEYS.filterPresets, savedFilterPresets), [savedFilterPresets]);
-  useEffect(() => saveStored(STORAGE_KEYS.company, company), [company]);
-  useEffect(() => saveStored(STORAGE_KEYS.invoiceSettings, invoiceSettings), [invoiceSettings]);
-  useEffect(() => saveStored(STORAGE_KEYS.userPrefs, userPrefs), [userPrefs]);
+  const persistAppState = (key: string, value: unknown) => {
+    if (!activeDevice || (hasSharedSession && !sharedDataReady)) return;
+    saveStored(key, value);
+  };
+
+  useEffect(() => persistAppState(STORAGE_KEYS.journals, journals), [journals, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.invoices, invoices), [invoices, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.cheques, cheques), [cheques, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.assets, assets), [assets, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.inventory, inventory), [inventory, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.movements, movements), [movements, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.bankTxs, bankTxs), [bankTxs, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.currencies, currencies), [currencies, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.parties, parties), [parties, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.costCenters, costCenters), [costCenters, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.accounts, accounts), [accounts, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.employees, employees), [employees, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.importDossiers, importDossiers), [importDossiers, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.operators, operators), [operators, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.snapshots, snapshots), [snapshots, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.aiModels, aiModels), [aiModels, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.voucherTemplates, voucherTemplates), [voucherTemplates, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.pettyCash, pettyCash), [pettyCash, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.recurringVouchers, recurringVouchers), [recurringVouchers, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.bankLoans, bankLoans), [bankLoans, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.dyeLots, dyeLots), [dyeLots, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.warehouseSlips, warehouseSlips), [warehouseSlips, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.bomFormulas, bomFormulas), [bomFormulas, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.installments, installments), [installments, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.pinnedInvoices, pinnedInvoices), [pinnedInvoices, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.offlineQueue, offlineQueue), [offlineQueue, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.auditLogs, auditLogs), [auditLogs, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.notifications, notifications), [notifications, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.filterPresets, savedFilterPresets), [savedFilterPresets, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.company, company), [company, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.invoiceSettings, invoiceSettings), [invoiceSettings, activeDevice, hasSharedSession, sharedDataReady]);
+  useEffect(() => persistAppState(STORAGE_KEYS.userPrefs, userPrefs), [userPrefs, activeDevice, hasSharedSession, sharedDataReady]);
 
   // P2P Mesh BroadcastChannel multi-tab sync + auto backup on close
   useEffect(() => {
@@ -1226,8 +1236,8 @@ export default function App() {
     return (
       <LoginScreen
         isOnline={isOnline}
-        onLoginSuccess={(deviceId) => { setActiveDevice(deviceId); setHasSharedSession(true); }}
-        onContinueOffline={(deviceId) => { setActiveDevice(deviceId); setHasSharedSession(false); }}
+        onLoginSuccess={(deviceId) => { setSharedDataReady(false); setActiveDevice(deviceId); setHasSharedSession(true); }}
+        onContinueOffline={(deviceId) => { setSharedDataReady(true); setActiveDevice(deviceId); setHasSharedSession(false); }}
       />
     );
   }
@@ -1247,7 +1257,7 @@ export default function App() {
         <SharedSyncConnect
           deviceId={activeDevice}
           isOnline={isOnline}
-          onConnected={() => setHasSharedSession(true)}
+          onConnected={() => { setSharedDataReady(false); setHasSharedSession(true); }}
         />
       )}
 
