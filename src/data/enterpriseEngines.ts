@@ -25,6 +25,7 @@ import {
   TrialBalanceRow,
   VoucherTemplateRecord,
   WarehouseSlipRecord,
+  UserRole,
 } from '../types';
 import {
   formatCompactRial,
@@ -125,6 +126,26 @@ export const SECONDARY_NAV_ITEMS: { id: NavTab; label: string; icon: string; des
   { id: 'studio', label: 'استودیو برند و چاپ', icon: 'palette', desc: 'سربرگ اختصاصی، لوگو و طراحی برگه چاپ' },
   { id: 'settings', label: 'تنظیمات سیستم', icon: 'settings', desc: 'پوسته، RBAC، قالب فاکتور، شبکه P2P و پشتیبان' },
 ];
+
+
+/** Role-specific navigation visibility; action handlers remain the actual authorization boundary. */
+export function getRoleNavigationItems(role: UserRole) {
+  if (role === 'warehouse') {
+    return {
+      primary: PRIMARY_NAV_ITEMS.filter((item) =>
+        ['overview', 'invoices', 'inventory', 'parties', 'reports'].includes(item.id)
+      ),
+      secondary: [] as typeof SECONDARY_NAV_ITEMS,
+    };
+  }
+  if (role === 'auditor') {
+    return {
+      primary: PRIMARY_NAV_ITEMS,
+      secondary: SECONDARY_NAV_ITEMS.filter((item) => !['settings', 'studio'].includes(item.id)),
+    };
+  }
+  return { primary: PRIMARY_NAV_ITEMS, secondary: SECONDARY_NAV_ITEMS };
+}
 
 /* ============================================================================
  * WEB AUDIO SOUND FEEDBACK (Zero external files needed)

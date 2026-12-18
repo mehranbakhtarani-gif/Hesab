@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CurrencyUnit, NavTab, NotificationItem, TableDensity, ThemeMode, TopBarPreferences, UserRole } from '../types';
+import { CurrencyUnit, NavTab, NotificationItem, RbacPermissions, TableDensity, ThemeMode, TopBarPreferences, UserRole } from '../types';
 import { toPersianDigits, USER_ROLE_LABELS } from '../data/accountingData';
-import { PRIMARY_NAV_ITEMS, SECONDARY_NAV_ITEMS } from '../data/enterpriseEngines';
+import { getRoleNavigationItems } from '../data/enterpriseEngines';
 
 interface HeaderBarProps {
   activeTab: NavTab;
@@ -9,6 +9,7 @@ interface HeaderBarProps {
   themeMode: ThemeMode;
   onCycleThemeMode: () => void;
   role: UserRole;
+  permissions: RbacPermissions;
   onChangeRole: (role: UserRole) => void;
   operatorName: string;
   operatorPhotoUrl?: string;
@@ -63,6 +64,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   themeMode,
   onCycleThemeMode,
   role,
+  permissions,
   onChangeRole,
   operatorName,
   operatorPhotoUrl,
@@ -110,7 +112,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const toolsRef = useRef<HTMLDivElement>(null);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
-  const isSecondaryActive = SECONDARY_NAV_ITEMS.some((s) => s.id === activeTab);
+  const { primary: visiblePrimaryItems, secondary: roleSecondaryItems } = getRoleNavigationItems(role);
+  const visibleSecondaryItems = roleSecondaryItems.filter((item) => item.id !== 'settings' || permissions.canManageSettings);
+  const isSecondaryActive = visibleSecondaryItems.some((s) => s.id === activeTab);
   const showClock = topBarPrefs?.showClock !== false;
   const showAudioToggle = topBarPrefs?.showAudioToggle !== false;
   const showCurrencyToggle = topBarPrefs?.showCurrencyToggle !== false;
@@ -196,7 +200,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           aria-label="بخش‌های اصلی سامانه"
           className="inline-flex flex-wrap justify-center items-center gap-1 p-1.5 rounded-3xl xl:rounded-full max-w-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant glass-bento"
         >
-          {PRIMARY_NAV_ITEMS.map((tab) => {
+          {visiblePrimaryItems.map((tab) => {
             const active = activeTab === tab.id;
             return (
               <button
@@ -249,7 +253,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 <div className="px-2.5 py-1 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
                   سایر بخش‌های تخصصی بیلیون حساب
                 </div>
-                {SECONDARY_NAV_ITEMS.map((item) => {
+                {visibleSecondaryItems.map((item) => {
                   const active = activeTab === item.id;
                   return (
                     <button
@@ -292,7 +296,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         aria-label="منوی موبایل بیلیون حساب"
         className="hesab-mobile-nav flex md:hidden fixed left-3 right-3 max-w-xl mx-auto z-50 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-2 py-2 rounded-2xl items-center justify-start gap-1 overflow-x-auto glass-bento"
       >
-        {PRIMARY_NAV_ITEMS.map((tab) => {
+        {visiblePrimaryItems.map((tab) => {
           const active = activeTab === tab.id;
           return (
             <button
@@ -354,7 +358,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <div className="px-2.5 py-1 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
                 سایر بخش‌های تخصصی بیلیون حساب
               </div>
-              {SECONDARY_NAV_ITEMS.map((item) => {
+              {visibleSecondaryItems.map((item) => {
                 const active = activeTab === item.id;
                 return (
                   <button
@@ -804,7 +808,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <div className="px-2.5 py-1 text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
                 اپراتور: <strong className="text-light-on-surface dark:text-dark-on-surface">{operatorName}</strong>
               </div>
-              {(Object.keys(USER_ROLE_LABELS) as UserRole[]).map((rk) => (
+              {permissions.canManageSettings && (Object.keys(USER_ROLE_LABELS) as UserRole[]).map((rk) => (
                 <button
                   key={rk}
                   type="button"
@@ -843,17 +847,19 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          aria-label="تنظیمات سیستم"
-          title="تنظیمات سیستم (پوسته، RBAC، قالب فاکتور، پشتیبان)"
-          className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
-        >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-            settings
-          </span>
-        </button>
+        {permissions.canManageSettings && (
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="تنظیمات سیستم"
+            title="تنظیمات سیستم (پوسته، RBAC، قالب فاکتور، پشتیبان)"
+            className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              settings
+            </span>
+          </button>
+        )}
       </div>
     </header>
   );
