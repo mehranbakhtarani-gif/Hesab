@@ -175,19 +175,19 @@ export default function App() {
   const [invoices, setInvoicesRaw] = useState<InvoiceRecord[]>(() =>
     loadStored(STORAGE_KEYS.invoices, INITIAL_INVOICES)
   );
-  const [cheques, setCheques] = useState<ChequeItem[]>(() =>
+  const [cheques, setChequesRaw] = useState<ChequeItem[]>(() =>
     loadStored(STORAGE_KEYS.cheques, INITIAL_CHEQUES)
   );
-  const [assets, setAssets] = useState<FixedAsset[]>(() =>
+  const [assets, setAssetsRaw] = useState<FixedAsset[]>(() =>
     loadStored(STORAGE_KEYS.assets, INITIAL_ASSETS)
   );
-  const [inventory, setInventory] = useState<InventoryItem[]>(() =>
+  const [inventory, setInventoryRaw] = useState<InventoryItem[]>(() =>
     loadStored(STORAGE_KEYS.inventory, INITIAL_INVENTORY)
   );
-  const [movements, setMovements] = useState<WarehouseMovement[]>(() =>
+  const [movements, setMovementsRaw] = useState<WarehouseMovement[]>(() =>
     loadStored(STORAGE_KEYS.movements, INITIAL_MOVEMENTS)
   );
-  const [bankTxs, setBankTxs] = useState<BankTransaction[]>(() =>
+  const [bankTxs, setBankTxsRaw] = useState<BankTransaction[]>(() =>
     loadStored(STORAGE_KEYS.bankTxs, INITIAL_BANK_TXS)
   );
   const [currencies, setCurrencies] = useState<CurrencyRate[]>(() =>
@@ -338,6 +338,27 @@ export default function App() {
       return;
     }
     setInvoicesRaw(next);
+  };
+  const isCurrentFiscalYearLocked = () => lockedFiscalYears.includes(normalizeDigitsToAscii(company.fiscalYear));
+  const setCheques: typeof setChequesRaw = (action) => {
+    if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ تغییر وضعیت چک‌ها مجاز نیست.'); return; }
+    setChequesRaw(typeof action === 'function' ? action(cheques) : action);
+  };
+  const setAssets: typeof setAssetsRaw = (action) => {
+    if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ تغییر دارایی‌های ثابت مجاز نیست.'); return; }
+    setAssetsRaw(typeof action === 'function' ? action(assets) : action);
+  };
+  const setInventory: typeof setInventoryRaw = (action) => {
+    if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ ثبت گردش یا اصلاح موجودی انبار مجاز نیست.'); return; }
+    setInventoryRaw(typeof action === 'function' ? action(inventory) : action);
+  };
+  const setMovements: typeof setMovementsRaw = (action) => {
+    if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ ثبت گردش انبار مجاز نیست.'); return; }
+    setMovementsRaw(typeof action === 'function' ? action(movements) : action);
+  };
+  const setBankTxs: typeof setBankTxsRaw = (action) => {
+    if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ تغییر تطبیق بانکی مجاز نیست.'); return; }
+    setBankTxsRaw(typeof action === 'function' ? action(bankTxs) : action);
   };
   const isFiscalYearLocked = (date: string) => {
     const year = normalizeDigitsToAscii(date || '').replace(/-/g, '/').slice(0, 4);
