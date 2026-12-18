@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import * as XLSX from 'xlsx';
 import {
   formatMoney,
   getTodayShamsi,
@@ -67,6 +68,11 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [csvPasteText, setCsvPasteText] = useState(
     'YRN-901,نخ اسپندکس ۷۰ دنیه,نخ و الیاف,انبار مرکزی FIFO,500,کیلوگرم,310000,380000,LOT-88,B-12,کره جنوبی,70D'
   );
+  const [excelHeaders, setExcelHeaders] = useState<string[]>([]);
+  const [excelRows, setExcelRows] = useState<unknown[][]>([]);
+  const [excelFileName, setExcelFileName] = useState('');
+  const [excelColumnMap, setExcelColumnMap] = useState<Record<string, string>>({});
+  const [excelReadError, setExcelReadError] = useState('');
 
   // Price List & Bulk % Updater Modal
   const [priceListOpen, setPriceListOpen] = useState(false);
@@ -86,6 +92,72 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
     const all = loadStored<ColumnPreferenceMap>(STORAGE_KEYS.columnPrefs, {});
     return all.inventory ?? { warehouse: true, fifoUnitCost: true, status: true };
   });
+
+  const excelProductFields = [
+    { key: 'sku', label: 'کد کالا', aliases: ['sku', 'کد کالا', 'کد', 'بارکد'] },
+    { key: 'name', label: 'نام کالا', aliases: ['name', 'نام کالا', 'نام', 'شرح کالا'] },
+    { key: 'category', label: 'دسته‌بندی', aliases: ['category', 'دسته', 'دسته بندی', 'گروه کالا'] },
+    { key: 'warehouse', label: 'انبار', aliases: ['warehouse', 'انبار'] },
+    { key: 'qty', label: 'موجودی', aliases: ['qty', 'quantity', 'موجودی', 'تعداد', 'وزن'] },
+    { key: 'unit', label: 'واحد', aliases: ['unit', 'واحد'] },
+    { key: 'cost', label: 'بهای FIFO', aliases: ['cost', 'fifo', 'بهای خرید', 'فی خرید', 'بهای fifo'] },
+    { key: 'sale', label: 'قیمت عمده', aliases: ['sale', 'price', 'قیمت عمده', 'فی فروش'] },
+    { key: 'lot', label: 'لات', aliases: ['lot', 'لات', 'سری ساخت'] },
+    { key: 'shelf', label: 'قفسه', aliases: ['shelf', 'قفسه'] },
+    { key: 'country', label: 'کشور سازنده', aliases: ['country', 'کشور'] },
+    { key: 'denier', label: 'دنیه', aliases: ['denier', 'دنیه'] },
+  ];
+  const normalizeExcelHeader = (value: string) => value.toLowerCase().replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک').replace(/[\s_\-]/g, '').trim();
+  const excelPreview = useMemo(() => {
+    if (!excelRows.length) return { parsed: [] as InventoryItem[], duplicates: 0, invalid: 0 };
+    const idx = (key: string) => excelHeaders.indexOf(excelColumnMap[key] ?? '');
+    const quote = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const csv = excelRows.map((row) => {
+      const val = (key: string) => { const i = idx(key); return i >= 0 ? row[i] ?? '' : ''; };
+      return [
+        val('sku'), val('name'), val('category'), val('warehouse'), val('qty'), val('unit'),
+        val('cost'), val('sale'), val('lot'), val('shelf'), val('country'), val('denier'),
+      ].map(quote).join(',');
+    }).join('\n');
+    const parsed = parseBulkCsvProducts(csv).map((item, i) => ({ ...item, id: `inv-xlsx-${i}` }));
+    const existingSkus = new Set(items.map((item) => item.sku.trim().toLowerCase()));
+    const seen = new Set<string>();
+    let duplicates = 0;
+    for (const item of parsed) {
+      const sku = item.sku.trim().toLowerCase();
+      if (existingSkus.has(sku) || seen.has(sku)) duplicates++;
+      seen.add(sku);
+    }
+    const invalid = excelRows.length - parsed.length;
+    return { parsed, duplicates, invalid };
+  }, [excelRows, excelHeaders, excelColumnMap, items]);
+  const handleExcelFile = async (file?: File) => {
+    if (!file) return;
+    setExcelReadError('');
+    try {
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      const firstSheet = workbook.SheetNames[0];
+      if (!firstSheet) throw new Error('برگه‌ای در فایل وجود ندارد.');
+      const matrix = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[firstSheet], { header: 1, defval: '' });
+      const headers = (matrix[0] ?? []).map((value) => String(value ?? '').trim());
+      const rows = matrix.slice(1).filter((row) => row.some((value) => String(value ?? '').trim() !== ''));
+      if (!headers.length || !rows.length) throw new Error('فایل فاقد سطر عنوان یا داده است.');
+      const map: Record<string, string> = {};
+      for (const field of excelProductFields) {
+        const match = headers.find((header) => field.aliases.some((alias) => normalizeExcelHeader(alias) === normalizeExcelHeader(header)));
+        if (match) map[field.key] = match;
+      }
+      setExcelHeaders(headers);
+      setExcelRows(rows);
+      setExcelColumnMap(map);
+      setExcelFileName(file.name);
+    } catch (error) {
+      setExcelReadError(error instanceof Error ? error.message : 'خواندن فایل ناموفق بود.');
+      setExcelHeaders([]);
+      setExcelRows([]);
+      setExcelFileName('');
+    }
+  };
 
   const toggleCol = (key: string) => {
     setColPrefs((prev) => {
