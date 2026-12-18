@@ -74,6 +74,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   const [chkSayadi, setChkSayadi] = useState('');
   const [chkParty, setChkParty] = useState('');
   const [chkBank, setChkBank] = useState('بانک ملت');
+  const [chkSettlementAccount, setChkSettlementAccount] = useState('بانک ملت — جاری ۲۴۸۹');
   const [chkBranch, setChkBranch] = useState('شعبه بازار');
   const [chkIssueDate, setChkIssueDate] = useState(() => getTodayShamsi());
   const [chkDueDate, setChkDueDate] = useState('۱۴۰۴/۱۰/۲۰');
@@ -698,6 +699,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                 sayadiId: chkSayadi.trim() || undefined,
                 party: chkParty.trim(),
                 bank: chkBank.trim(),
+                settlementAccount: chkSettlementAccount.trim() || undefined,
                 branchName: chkBranch.trim(),
                 issueDate: chkIssueDate.trim(),
                 dueDate: chkDueDate.trim(),
@@ -724,6 +726,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               </select>
               <input type="text" value={chkBank} onChange={(e) => setChkBank(e.target.value)} placeholder="نام بانک" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <input type="text" value={chkBranch} onChange={(e) => setChkBranch(e.target.value)} placeholder="نام شعبه" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+              <input type="text" value={chkSettlementAccount} onChange={(e) => setChkSettlementAccount(e.target.value)} placeholder="حساب بانکی محل وصول / پرداخت" className="col-span-2 px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <input type="text" value={chkIssueDate} onChange={(e) => setChkIssueDate(e.target.value)} placeholder="تاریخ صدور" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="text" value={chkDueDate} onChange={(e) => setChkDueDate(e.target.value)} placeholder="تاریخ سررسید" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="number" min={1000} value={chkAmount} onChange={(e) => setChkAmount(e.target.value)} placeholder="مبلغ چک (ریال)" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
