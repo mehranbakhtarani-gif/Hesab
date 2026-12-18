@@ -673,7 +673,7 @@ function HesabApp() {
   );
 
   const hasClosedPeriodMutation = useCallback((key: string, value: unknown) => {
-    if ((key !== STORAGE_KEYS.journals && key !== STORAGE_KEYS.invoices) || !Array.isArray(value)) return false;
+    if ((key !== STORAGE_KEYS.journals && key !== STORAGE_KEYS.invoices && key !== STORAGE_KEYS.cheques) || !Array.isArray(value)) return false;
     const previous = loadStored<Array<{ id: string; date?: string }>>(key, []);
     const next = value as Array<{ id: string; date?: string }>;
     return detectClosedPeriodMutation(previous, next, isFiscalYearLocked);
@@ -2583,7 +2583,8 @@ function HesabApp() {
                 amount: chequeIrr, type: 'دریافتنی' as const, status: 'در جریان' as const,
               }, ...cheques] : cheques;
               if (hasClosedPeriodMutation(STORAGE_KEYS.invoices, nextInvoices) ||
-                  hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals)) {
+                  hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals) ||
+                  (chequeIrr > 0 && hasClosedPeriodMutation(STORAGE_KEYS.cheques, nextCheques))) {
                 showToast('تسویه به دلیل قفل بودن دوره مالی متوقف شد.'); return;
               }
               try {
