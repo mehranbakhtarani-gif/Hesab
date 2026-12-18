@@ -173,6 +173,7 @@ export default function App() {
   const [hasSharedSession, setHasSharedSession] = useState(() => Boolean(getSavedSharedSession()));
   // Prevent initial React defaults from being persisted over the shared snapshot.
   const [sharedDataReady, setSharedDataReady] = useState(() => !getSavedSharedSession());
+  const initializedPersistenceKeys = useRef(new Set<string>());
   const [activeDevice, setActiveDevice] = useState<SharedDeviceId | null>(() => {
     const savedDevice = getSavedSharedDevice();
     return savedDevice && isDeviceActivatedLocally(savedDevice) ? savedDevice : null;
@@ -585,6 +586,12 @@ export default function App() {
   useEffect(() => saveStored(STORAGE_KEYS.role, role), [role]);
   const persistAppState = (key: string, value: unknown) => {
     if (!activeDevice || (hasSharedSession && !sharedDataReady)) return;
+    // React runs persistence effects once on mount; those initial values are
+    // defaults or already-loaded data, not a new business mutation.
+    if (!initializedPersistenceKeys.current.has(key)) {
+      initializedPersistenceKeys.current.add(key);
+      return;
+    }
     saveStored(key, value);
   };
 
@@ -1239,6 +1246,18 @@ export default function App() {
         onLoginSuccess={(deviceId) => { setSharedDataReady(false); setActiveDevice(deviceId); setHasSharedSession(true); }}
         onContinueOffline={(deviceId) => { setSharedDataReady(true); setActiveDevice(deviceId); setHasSharedSession(false); }}
       />
+    );
+  }
+
+  if (hasSharedSession && !sharedDataReady) {
+    return (
+      <div dir="rtl" className="flex min-h-screen items-center justify-center bg-slate-950 text-cyan-100">
+        <div className="rounded-2xl border border-cyan-300/20 bg-slate-900/80 px-6 py-5 text-center shadow-2xl">
+          <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-cyan-300/25 border-t-cyan-300" />
+          <p className="text-sm font-semibold">در حال دریافت و تطبیق اطلاعات مشترک…</p>
+          <p className="mt-2 text-xs text-slate-400">تا پایان بررسی، تغییری در اطلاعات ثبت نمی‌شود.</p>
+        </div>
+      </div>
     );
   }
 
