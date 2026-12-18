@@ -2197,6 +2197,7 @@ export default function App() {
       <OfflineQueueMonitorDrawer
         open={offlineQueueOpen}
         items={offlineQueue}
+        isOnline={isOnline}
         onRetryAll={() => {
           if (!isOnline) {
             showToast('دستگاه آفلاین است؛ موارد در صف باقی می‌مانند و هیچ موردی همگام‌شده علامت نمی‌خورد.');
