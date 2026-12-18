@@ -18,6 +18,10 @@ function canonical(value: unknown): string {
   return JSON.stringify(value) ?? 'undefined';
 }
 
+export function areSharedValuesEqual(left: unknown, right: unknown): boolean {
+  return canonical(left) === canonical(right);
+}
+
 /**
  * Reconcile a remote snapshot without ever overwriting an existing local value.
  * Local-only records are intentionally not included: publishing them requires a
@@ -32,7 +36,7 @@ export function planSnapshotReconciliation(
     const local = localByKey.get(remote.record_key);
     if (!local) return { kind: 'apply_remote', remote };
     if (remote.deleted_at && local.deleted) return { kind: 'already_in_sync', remote };
-    if (!remote.deleted_at && !local.deleted && canonical(local.data) === canonical(remote.record_data)) {
+    if (!remote.deleted_at && !local.deleted && areSharedValuesEqual(local.data, remote.record_data)) {
       return { kind: 'already_in_sync', remote };
     }
     return { kind: 'preserve_local_conflict', local, remote };
