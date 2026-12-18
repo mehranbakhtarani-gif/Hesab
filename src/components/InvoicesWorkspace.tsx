@@ -662,9 +662,12 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   }, [composerOpen, permissions.canIssueInvoice, filteredInvoices, selectedIds, focusedRowIdx]);
 
   const submitInvoiceRecord = async (asReserve: boolean, keepOpen = false) => {
-    if (newType === 'purchase_return' &&
-        !invoices.some((item) => item.id === newSourceInvoiceId && item.invoiceType === 'purchase' && item.stockPosted)) {
-      setFormError('برای مرجوعی خرید، انتخاب یک فاکتور خرید ثبت‌شده الزامی است.');
+    const sourceInvoice = invoices.find((item) => item.id === newSourceInvoiceId);
+    if ((newType === 'purchase_return' && (!sourceInvoice || sourceInvoice.invoiceType !== 'purchase' || !sourceInvoice.stockPosted)) ||
+        (newType === 'sale_return' && (!sourceInvoice || sourceInvoice.invoiceType !== 'sale' || !sourceInvoice.stockPosted))) {
+      setFormError(newType === 'sale_return'
+        ? 'برای مرجوعی فروش، انتخاب فاکتور فروش ثبت‌شده الزامی است.'
+        : 'برای مرجوعی خرید، انتخاب یک فاکتور خرید ثبت‌شده الزامی است.');
       return;
     }
     if (!newPartyName.trim()) {
@@ -702,8 +705,15 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       const resolvedSku =
         line.sku || matchedInvItem?.sku || `SKU-${Math.floor(1000 + Math.random() * 8999)}`;
       const resolvedLot = line.lotNumber || matchedInvItem?.lotNumber || 'LOT-1404';
+      const sourceMatches = newType === 'sale_return'
+        ? sourceInvoice?.items.filter((sourceLine) => sourceLine.sku === resolvedSku) ?? []
+        : [];
+      if (newType === 'sale_return' && sourceMatches.length !== 1) {
+        throw new Error(`ردیف کالا «${line.productName}» باید دقیقاً با یک ردیف یکتای فاکتور فروش مبدأ تطبیق داشته باشد.`);
+      }
       return {
         id: `it-${Date.now()}-${idx}`,
+        ...(newType === 'sale_return' ? { sourceLineId: sourceMatches[0].id } : {}),
         sku: resolvedSku,
         productName: line.productName.trim(),
         lotNumber: resolvedLot,
@@ -736,7 +746,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       partyNationalId: matchedParty?.nationalId || matchedParty?.economicCode,
       warehouse: newWarehouse,
       ...(newType === 'purchase' && newPurchaseOrderId ? { purchaseOrderId: newPurchaseOrderId } : {}),
-      ...(newType === 'purchase_return' && newSourceInvoiceId ? { sourceInvoiceId: newSourceInvoiceId } : {}),
+      ...((newType === 'purchase_return' || newType === 'sale_return') && newSourceInvoiceId ? { sourceInvoiceId: newSourceInvoiceId } : {}),
       date: newDate.trim() || getTodayShamsi(),
       dueDate: newDueDate.trim() || '۱۴۰۴/۱۰/۲۸',
       subtotal: composerTotals.subtotal,
@@ -1934,7 +1944,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   onChange={(e) => {
                     const nextType = e.target.value as InvoiceType;
                     setNewType(nextType);
-                    if (nextType !== 'purchase_return') setNewSourceInvoiceId('');
+                    if (nextType !== 'purchase_return' && nextType !== 'sale_return') setNewSourceInvoiceId('');
                   }}
                   className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
                 >
@@ -1946,10 +1956,11 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 </select>
               </label>
 
-              {newType === 'purchase_return' && (
+              {(newType === 'purchase_return' || newType === 'sale_return') && (
                 <label className="flex flex-col gap-1 sm:col-span-3">
-                  <span className="font-semibold">فاکتور خرید مبدأ (الزامی)</span>
+                  <span className="font-semibold">{newType === 'sale_return' ? 'فاکتور فروش مبدأ (الزامی)' : 'فاکتور خرید مبدأ (الزامی)'}</span>
                   <select
+                    aria-label={newType === 'sale_return' ? 'فاکتور فروش مبدأ' : 'فاکتور خرید مبدأ'}
                     value={newSourceInvoiceId}
                     onChange={(e) => {
                       const source = invoices.find((item) => item.id === e.target.value);
@@ -1964,15 +1975,17 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                     required
                     className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
                   >
-                    <option value="">انتخاب فاکتور خرید ثبت‌شده</option>
-                    {invoices.filter((item) => item.invoiceType === 'purchase' && item.stockPosted).map((item) => (
+                    <option value="">انتخاب فاکتور {newType === 'sale_return' ? 'فروش' : 'خرید'} ثبت‌شده</option>
+                    {invoices.filter((item) => item.invoiceType === (newType === 'sale_return' ? 'sale' : 'purchase') && item.stockPosted).map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.invoiceNumber} — {item.partyName} — {item.date}
                       </option>
                     ))}
                   </select>
                   <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    مقدار مرجوعی فقط از موجودی باقی‌ماندهٔ لایه‌های FIFO همین فاکتور قابل ثبت است.
+                    {newType === 'sale_return'
+                      ? 'هر ردیف باید با کالای فاکتور فروش مبدأ تطبیق یکتا داشته باشد؛ مقدار برگشتی بیش از فروش پذیرفته نمی‌شود.'
+                      : 'مقدار مرجوعی فقط از موجودی باقی‌ماندهٔ لایه‌های FIFO همین فاکتور قابل ثبت است.'}
                   </span>
                 </label>
               )}
