@@ -2308,11 +2308,19 @@ function HesabApp() {
                 if (target.status !== 'ابطال‌شده') {
                   const nextInvoices = invoices.map((inv) => inv.id === id ? { ...inv, status } : inv);
                   const hasOriginalJournal = journals.some((entry) =>
-                    entry.id.startsWith(`j-inv-${target.id}-`) ||
-                    (entry.reference === target.invoiceNumber && !entry.reference.startsWith('VOID-'))
+                    entry.id.startsWith(`j-inv-${target.id}-`)
                   );
-                  const reversal = hasOriginalJournal
-                    ? buildInvoiceVoidReversalJournal({
+                  const hasExistingReversal = journals.some((entry) =>
+                    entry.id.startsWith(`j-void-${target.id}-`) ||
+                    entry.reference === `VOID-${target.invoiceNumber}`
+                  );
+                  if (!hasOriginalJournal || hasExistingReversal) {
+                    showToast(!hasOriginalJournal
+                      ? 'ابطال فاکتور متوقف شد؛ سند اصلی ثبت‌شدهٔ فاکتور پیدا نشد.'
+                      : 'ابطال فاکتور متوقف شد؛ سند معکوس قبلی برای این فاکتور وجود دارد.');
+                    return;
+                  }
+                  const reversal = buildInvoiceVoidReversalJournal({
                         invoice: target,
                         docNumber: generateNextDocNumber(journals),
                       })
@@ -2418,10 +2426,18 @@ function HesabApp() {
                 const reversals: JournalEntry[] = [];
                 for (const inv of pendingTargets) {
                   const hasOriginalJournal = journals.some((entry) =>
-                    entry.id.startsWith(`j-inv-${inv.id}-`) ||
-                    (entry.reference === inv.invoiceNumber && !entry.reference.startsWith('VOID-'))
+                    entry.id.startsWith(`j-inv-${inv.id}-`)
                   );
-                  if (!hasOriginalJournal) continue;
+                  const hasExistingReversal = journals.some((entry) =>
+                    entry.id.startsWith(`j-void-${inv.id}-`) ||
+                    entry.reference === `VOID-${inv.invoiceNumber}`
+                  );
+                  if (!hasOriginalJournal || hasExistingReversal) {
+                    showToast(!hasOriginalJournal
+                      ? `ابطال گروهی متوقف شد: سند اصلی فاکتور ${inv.invoiceNumber} پیدا نشد؛ هیچ تغییری اعمال نشد.`
+                      : `ابطال گروهی متوقف شد: سند معکوس فاکتور ${inv.invoiceNumber} قبلاً ثبت شده؛ هیچ تغییری اعمال نشد.`);
+                    return;
+                  }
                   const reversal = buildInvoiceVoidReversalJournal({
                     invoice: inv,
                     docNumber: generateNextDocNumber(journals, seqOffset),
