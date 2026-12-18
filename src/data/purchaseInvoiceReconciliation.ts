@@ -1,4 +1,4 @@
-import type { InvoiceRecord, PartyRecord } from '../types';
+import type { InvoiceFifoConsumptionRecord, InvoiceRecord, PartyRecord } from '../types';
 import type { PurchaseOrderRecord } from './purchaseOrders';
 
 export interface PurchaseInvoiceMatchSummary {
@@ -279,4 +279,65 @@ export function validatePurchaseInvoiceValueMatch(input: {
     };
   }
   return { ok: true, invoiceNetValue, receivedValue };
+}
+
+
+/**
+ * Resolves the exact PO receipt FIFO layers allocated to one supplier invoice.
+ * When multiple supplier invoices share a PO, historical receipt allocation is
+ * not persisted yet; fail closed rather than guessing which receipt belongs to
+ * which invoice.
+ */
+export function getPurchaseInvoiceFifoAllocations(
+  order: PurchaseOrderRecord,
+  invoice: InvoiceRecord,
+  existingInvoices: InvoiceRecord[],
+): InvoiceFifoConsumptionRecord[] {
+  if (invoice.invoiceType !== 'purchase' || invoice.purchaseOrderId !== order.id) {
+    throw new Error('فاکتور خرید به سفارش موردنظر متصل نیست.');
+  }
+  const otherLinkedInvoices = existingInvoices.filter((candidate) =>
+    candidate.id !== invoice.id &&
+    candidate.purchaseOrderId === order.id &&
+    candidate.invoiceType === 'purchase' &&
+    candidate.status !== 'ابطال‌شده'
+  );
+  if (otherLinkedInvoices.length > 0) {
+    throw new Error('تخصیص لایه‌های FIFO برای چند فاکتور یک سفارش هنوز قطعی نیست؛ مرجوعی/تخصیص خودکار متوقف شد.');
+  }
+  const receipts = order.receipts ?? [];
+  if (receipts.length === 0) throw new Error('رسیدهای FIFO سفارش برای اتصال به فاکتور پیدا نشد.');
+  const allocations: InvoiceFifoConsumptionRecord[] = [];
+  for (const item of invoice.items) {
+    const matches = order.lines.filter((line) =>
+      line.sku === item.sku && line.warehouse === invoice.warehouse
+    );
+    if (matches.length !== 1) throw new Error('قلم فاکتور با سفارش خرید به‌طور یکتا تطبیق ندارد.');
+    const orderLine = matches[0];
+    let remaining = item.quantity;
+    if (!Number.isSafeInteger(remaining) || remaining <= 0) {
+      throw new Error('مقدار فاکتور برای تخصیص FIFO معتبر نیست.');
+    }
+    for (const receipt of receipts.filter((entry) => entry.inventoryItemId === orderLine.inventoryItemId)) {
+      if (remaining <= 0) break;
+      const allocated = Math.min(remaining, receipt.quantity);
+      if (allocated <= 0) continue;
+      const layerId = `po-receipt-${order.id}-${receipt.id}`;
+      const totalCost = allocated * receipt.unitCost;
+      if (!Number.isSafeInteger(totalCost)) throw new Error('بهای لایه FIFO از محدوده عددی مجاز بیشتر است.');
+      allocations.push({
+        invoiceLineId: item.id,
+        inventoryItemId: orderLine.inventoryItemId,
+        sku: orderLine.sku,
+        layerId,
+        lotNumber: `PO-${order.orderNumber}-${receipt.id}`,
+        quantity: allocated,
+        unitCost: receipt.unitCost,
+        totalCost,
+      });
+      remaining -= allocated;
+    }
+    if (remaining > 0) throw new Error('رسیدهای FIFO برای پوشش مقدار فاکتور کافی نیستند.');
+  }
+  return allocations;
 }
