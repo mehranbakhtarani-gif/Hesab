@@ -21,6 +21,7 @@ export default defineConfig(() => ({
         'pwa-512x512.png',
         'pwa-maskable-192x192.png',
         'pwa-maskable-512x512.png',
+        'apple-touch-icon.png',
       ],
       manifest: {
         id: './',
@@ -33,8 +34,8 @@ export default defineConfig(() => ({
         scope: './',
         display: 'standalone',
         orientation: 'any',
-        background_color: '#f8fafc',
-        theme_color: '#b50c08',
+        background_color: '#0B131E',
+        theme_color: '#0B131E',
         icons: [
           { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
           { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
