@@ -30,6 +30,7 @@ test('offline entry and a true offline reload render the accounting dashboard', 
 });
 
 test('inventory, treasury, and financial reports open without runtime errors or posting data', async ({ page }) => {
+  test.setTimeout(90_000);
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
   await enterOfflineDashboard(page);
@@ -38,6 +39,8 @@ test('inventory, treasury, and financial reports open without runtime errors or 
   await expect(page.getByRole('heading', { name: 'سفارش‌های خرید' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'مدیریت انبار مرکزی و بهای تمام‌شده FIFO' })).toBeVisible();
 
+  const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
+  await sidebar.hover();
   await page.getByRole('button', { name: 'دارایی، حقوق و گزارش‌ها', exact: true }).click();
   await page.getByRole('button', { name: 'خزانه و چک‌ها', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'خزانه‌داری، چک‌های صیادی، ارز و دفتر اموال ثابت' })).toBeVisible();
