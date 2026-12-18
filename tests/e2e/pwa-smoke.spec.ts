@@ -227,3 +227,79 @@ test('purchase order receipt updates stock and FIFO atomically without creating 
   expect(persisted.invoices).toBe(baseline.invoices);
   expect(pageErrors).toEqual([]);
 });
+
+test('purchase order receipt is blocked in a locked fiscal year without changing stock or FIFO', async ({ page }) => {
+  test.setTimeout(90_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  const order = {
+    id: 'po-locked-e2e',
+    orderNumber: 'PO-LOCKED-E2E',
+    supplierPartyId: 'p-3',
+    supplierName: 'تامین‌کننده آسیا تجارت',
+    createdAt: '2026-12-18T10:00:00.000Z',
+    approvedAt: '2026-12-18T11:00:00.000Z',
+    orderedAt: '2026-12-18T12:00:00.000Z',
+    status: 'سفارش‌گذاری‌شده',
+    notes: 'Playwright locked-period fixture',
+    lines: [{
+      inventoryItemId: 'inv-k1',
+      sku: 'SKU-1042',
+      productName: 'پانل کامپوزیت آلومینیوم (بسته ۲۴ عددی)',
+      warehouse: 'انبار مرکزی FIFO',
+      unit: 'کیلوگرم',
+      quantity: 3,
+      receivedQuantity: 0,
+      estimatedUnitCost: 500,
+      receivedValue: 0,
+    }],
+    receipts: [],
+    estimatedTotal: 1500,
+  };
+  await page.addInitScript((fixture) => {
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    localStorage.setItem('billion_hesab_purchase_orders_v1', JSON.stringify([fixture]));
+    localStorage.setItem('hesab_locked_fiscal_years', JSON.stringify(['2026']));
+  }, order);
+  await enterOfflineDashboard(page);
+  await page.getByRole('button', { name: 'انبار و کالا', exact: true }).click();
+
+  const workspace = page.locator('section').filter({
+    has: page.getByRole('heading', { name: 'سفارش‌های خرید' }),
+  }).first();
+  const baseline = await page.evaluate(() => ({
+    inventory: localStorage.getItem('billion_hesab_inventory_v2'),
+    fifoLayers: localStorage.getItem('billion_hesab_fifo_layers_v2'),
+    movements: localStorage.getItem('billion_hesab_movements_v2'),
+    journals: localStorage.getItem('billion_hesab_journals_v2'),
+    invoices: localStorage.getItem('billion_hesab_invoices_v2'),
+  }));
+
+  const receiveButton = workspace.getByRole('button', { name: 'ثبت دریافت و ورود FIFO' });
+  const receivePanel = receiveButton.locator('xpath=..');
+  await receivePanel.locator('input[type="number"]').nth(0).fill('1');
+  await receivePanel.locator('input[type="number"]').nth(1).fill('650');
+  await receivePanel.locator('input[type="date"]').fill('2026-12-19');
+  await receivePanel.locator('input[type="text"], input:not([type])').fill('GRN-LOCKED-E2E');
+  await receiveButton.click();
+
+  await expect(workspace.getByRole('alert')).toHaveText('تاریخ رسید در دوره مالی قفل‌شده قرار دارد؛ دریافت کالا متوقف شد.');
+  const after = await page.evaluate(() => ({
+    orders: JSON.parse(localStorage.getItem('billion_hesab_purchase_orders_v1') || '[]'),
+    inventory: localStorage.getItem('billion_hesab_inventory_v2'),
+    fifoLayers: localStorage.getItem('billion_hesab_fifo_layers_v2'),
+    movements: localStorage.getItem('billion_hesab_movements_v2'),
+    journals: localStorage.getItem('billion_hesab_journals_v2'),
+    invoices: localStorage.getItem('billion_hesab_invoices_v2'),
+  }));
+  expect(after.orders[0]).toMatchObject({
+    id: 'po-locked-e2e', status: 'سفارش‌گذاری‌شده', receipts: [],
+    lines: [expect.objectContaining({ receivedQuantity: 0, receivedValue: 0 })],
+  });
+  expect(after.inventory).toBe(baseline.inventory);
+  expect(after.fifoLayers).toBe(baseline.fifoLayers);
+  expect(after.movements).toBe(baseline.movements);
+  expect(after.journals).toBe(baseline.journals);
+  expect(after.invoices).toBe(baseline.invoices);
+  expect(pageErrors).toEqual([]);
+});
