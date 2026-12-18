@@ -223,12 +223,43 @@ Deno.serve(async (req: Request) => {
   if (action === "pull") {
     const cursor = Math.max(0, Number(body.cursor ?? 0));
     if (!Number.isSafeInteger(cursor)) return json(req, { error: "نشانگر همگام‌سازی نامعتبر است." }, 400);
-    const changes = await admin.from("hesab_change_events").select("event_id,operation_id,record_key,record_version,device_id,event_type,record_data,created_at")
+
+    const [oldestResult, latestResult] = await Promise.all([
+      admin.from("hesab_change_events").select("event_id").order("event_id", { ascending: true }).limit(1),
+      admin.from("hesab_change_events").select("event_id").order("event_id", { ascending: false }).limit(1),
+    ]);
+    if (oldestResult.error || latestResult.error) return json(req, { error: "بررسی تاریخچه همگام‌سازی انجام نشد." }, 500);
+    const oldest = Number(oldestResult.data?.[0]?.event_id ?? 0);
+    const latestRetained = Number(latestResult.data?.[0]?.event_id ?? 0);
+
+    // A device behind the retention window receives a full snapshot, never a partial history.
+    if (oldest > 0 && cursor < oldest - 1) {
+      const snapshot = await admin.from("hesab_records")
+        .select("record_key,record_data,version,updated_by_device,updated_at,deleted_at")
+        .is("deleted_at", null);
+      if (snapshot.error) return json(req, { error: "بازیابی تصویر جدید اطلاعات مشترک انجام نشد." }, 500);
+      await admin.from("hesab_sync_cursors").upsert({
+        device_id: session.deviceId,
+        last_event_id: latestRetained,
+        updated_at: new Date().toISOString(),
+      });
+      return json(req, {
+        success: true,
+        reset_required: true,
+        records: snapshot.data ?? [],
+        changes: [],
+        cursor: latestRetained,
+        has_more: false,
+      });
+    }
+
+    const changes = await admin.from("hesab_change_events")
+      .select("event_id,operation_id,record_key,record_version,device_id,event_type,record_data,created_at")
       .gt("event_id", cursor).order("event_id", { ascending: true }).limit(500);
     if (changes.error) return json(req, { error: "دریافت تغییرات جدید انجام نشد." }, 500);
-    const latest = changes.data?.length ? changes.data[changes.data.length - 1].event_id : cursor;
+    const latest = changes.data?.length ? Number(changes.data[changes.data.length - 1].event_id) : Math.max(cursor, latestRetained);
     await admin.from("hesab_sync_cursors").upsert({ device_id: session.deviceId, last_event_id: latest, updated_at: new Date().toISOString() });
-    return json(req, { success: true, changes: changes.data ?? [], cursor: latest, has_more: (changes.data?.length ?? 0) === 500 });
+    return json(req, { success: true, reset_required: false, changes: changes.data ?? [], cursor: latest, has_more: (changes.data?.length ?? 0) === 500 });
   }
 
   if (action === "apply") {
