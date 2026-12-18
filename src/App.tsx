@@ -48,6 +48,7 @@ import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSync
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
 import { approvePurchaseOrder, buildPurchaseOrder, cancelPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './data/purchaseOrders';
 import { buildPurchaseOrderFifoReceiptPlan } from './data/purchaseOrderReceiving';
+import { linkPurchaseInvoiceToOrder } from './data/purchaseInvoiceReconciliation';
 import {
   applyInvoiceInventoryAndFifo,
   applyManualInventoryMovementAndFifo,
@@ -2088,6 +2089,7 @@ function HesabApp() {
           <InvoicesWorkspace
             invoices={invoices}
             inventory={inventory}
+            purchaseOrders={purchaseOrders}
             parties={parties}
             costCenters={costCenters}
             currencies={currencies}
@@ -2110,6 +2112,26 @@ function HesabApp() {
             composerSignalType={invoiceComposerTypeSignal}
             onNotify={showToast}
             onAddInvoice={(inv) => issueInvoiceWithAccounting(inv)}
+            onLinkPurchaseInvoiceToOrder={(invoiceId, orderId) => {
+              const invoice = invoices.find((candidate) => candidate.id === invoiceId);
+              const order = purchaseOrders.find((candidate) => candidate.id === orderId);
+              if (!invoice || !order) { showToast('فاکتور یا سفارش خرید پیدا نشد.'); return false; }
+              const supplierParty = parties.find((party) =>
+                (party.code && party.code === invoice.partyCode) || party.name.trim() === invoice.partyName.trim()
+              );
+              try {
+                const linked = linkPurchaseInvoiceToOrder({
+                  order, invoice, existingInvoices: invoices, supplierParty,
+                });
+                setInvoices((prev) => prev.map((candidate) => candidate.id === invoiceId ? linked : candidate));
+                appendAudit('تطبیق فاکتور خرید با سفارش', 'تدارکات و حساب‌های پرداختنی', `${invoice.invoiceNumber} ← ${order.orderNumber}`);
+                showToast('فاکتور خرید پس از تطبیق تأمین‌کننده و مقدار دریافت‌شده به سفارش متصل شد.');
+                return true;
+              } catch (error) {
+                showToast(error instanceof Error ? error.message : 'تطبیق فاکتور خرید ناموفق بود.');
+                return false;
+              }
+            }}
             onUpdateInvoiceStatus={(id, status) => {
               const target = invoices.find((inv) => inv.id === id);
               const undoSnap: UndoPayload = {
