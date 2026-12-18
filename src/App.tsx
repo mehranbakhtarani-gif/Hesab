@@ -54,8 +54,8 @@ import {
   DEFAULT_INVOICE_SETTINGS,
   DEFAULT_USER_PREFERENCES,
   generateNextInvoiceNumber,
-  getJournalMutationPermission,
-  getInvoiceMutationPermission,
+  getJournalMutationPermissions,
+  getInvoiceMutationPermissions,
   formatMoney,
   getTodayShamsi,
   normalizeDigitsToAscii,
@@ -331,8 +331,8 @@ export default function App() {
 
   const setJournals: typeof setJournalsRaw = (action) => {
     const next = typeof action === 'function' ? action(journals) : action;
-    const requiredPermission = getJournalMutationPermission(journals, next);
-    if (requiredPermission && !requirePermission(requiredPermission, 'تغییر اسناد حسابداری')) return;
+    const requiredPermissions = getJournalMutationPermissions(journals, next);
+    if (requiredPermissions.some((permission) => !requirePermission(permission, 'تغییر اسناد حسابداری'))) return;
     if (changesLockedPeriodRows(journals, next, lockedFiscalYears)) {
       showToast('این سند متعلق به دوره مالی قفل‌شده است؛ تغییر آن مجاز نیست.');
       return;
@@ -341,8 +341,8 @@ export default function App() {
   };
   const setInvoices: typeof setInvoicesRaw = (action) => {
     const next = typeof action === 'function' ? action(invoices) : action;
-    const requiredPermission = getInvoiceMutationPermission(invoices, next);
-    if (requiredPermission && !requirePermission(requiredPermission, 'تغییر فاکتورها')) return;
+    const requiredPermissions = getInvoiceMutationPermissions(invoices, next);
+    if (requiredPermissions.some((permission) => !requirePermission(permission, 'تغییر فاکتورها'))) return;
     if (changesLockedPeriodRows(invoices, next, lockedFiscalYears)) {
       showToast('این فاکتور متعلق به دوره مالی قفل‌شده است؛ تغییر آن مجاز نیست.');
       return;
