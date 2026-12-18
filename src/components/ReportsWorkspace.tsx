@@ -50,6 +50,7 @@ interface ReportsWorkspaceProps {
   accounts: AccountNode[];
   employees: EmployeeRecord[];
   onSelectAccount: (code: string, title: string) => void;
+  onOpenPeriodClose: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -126,6 +127,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   accounts,
   employees,
   onSelectAccount,
+  onOpenPeriodClose,
   onNotify,
 }) => {
   const [reportKind, setReportKind] = useState<ReportKind>('trial_balance');
@@ -335,11 +337,11 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setCloseModalOpen(true)}
+              onClick={onOpenPeriodClose}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-[12px] font-semibold cursor-pointer"
             >
               <span className="material-symbols-outlined text-[16px]">task_alt</span>
-              چک‌لیست بستن دوره
+              بستن دوره مالی
             </button>
             <button
               type="button"
