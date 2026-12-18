@@ -448,7 +448,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   همگام‌سازی مودیان و تراز کل
                 </h3>
                 <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  ID: 14040928-TX · تراز آزمایشی: متوازن
+                  ID: 14040928-TX · تراز آزمایشی: نیازمند محاسبه گزارش
                 </p>
               </div>
             </div>
@@ -570,7 +570,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">جمع بستانکار کل</span>
-                <span className="font-bold tabular-nums sensitive-money">{formatMoney(1_238_610_202, currencyUnit)}</span>
+                <span className="font-bold tabular-nums sensitive-money">{formatMoney(journalMetrics.creditTurnover, currencyUnit)}</span>
               </div>
             </div>
           </article>
