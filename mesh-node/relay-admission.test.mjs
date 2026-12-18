@@ -28,7 +28,8 @@ test('rejects invalid origin attestation, intermediary identity and target bindi
   assert.throws(()=>validateRelayOperatorDelivery({...request(),originDeviceId:'device-X'}),/relay_route/);
   assert.throws(()=>validateRelayOperatorDelivery(request({viaDeviceId:'device-X'})),/relay_route/);
   assert.throws(()=>validateRelayOperatorDelivery(request({targetDeviceId:'device-X'})),/relay_route/);
-  assert.throws(()=>validateRelayOperatorDelivery(request({originDeviceId:'device-C'})),/relay_attestation/);
+  assert.throws(()=>validateRelayOperatorDelivery(request({originDeviceId:'device-C'})),/relay_route/);
+  assert.throws(()=>validateRelayOperatorDelivery({...request(),originDeviceId:'device-C'}),/relay_attestation/);
 });
 
 test('rejects multi-hop, non-encrypted and oversized or misaddressed requests',()=>{
