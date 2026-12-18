@@ -244,6 +244,8 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
       const invitation = await parseMeshPairingInvitation(pairingChallengeInput);
       const signingIdentity = await getOrCreateMeshSigningIdentity(identity.deviceId);
       const result = await createMeshPairingResponse(invitation,signingIdentity);
+      setMeshPublicKey(signingIdentity.publicKeySpki);
+      setMeshFingerprint(result.fingerprint);
       setPairingResponseOutput(JSON.stringify({body:result.rawBody,headers:result.signatureHeaders,fingerprint:result.fingerprint},null,2));
       setNotice('پاسخ امضاشده آماده شد. اثرانگشت را از کانال مستقل اعلام کنید و بسته را محرمانه به اپراتور دستگاه دعوت‌کننده برسانید.');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'ساخت پاسخ Pairing ناموفق بود.'); }
