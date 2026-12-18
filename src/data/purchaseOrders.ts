@@ -80,6 +80,8 @@ export function buildPurchaseOrder(
       receivedValue: 0,
     };
   });
+  const estimatedTotal = orderLines.reduce((sum, line) => sum + line.quantity * line.estimatedUnitCost, 0);
+  if (!Number.isSafeInteger(estimatedTotal)) throw new Error('جمع کل سفارش از محدوده عددی مجاز بیشتر است.');
   return {
     id: input.id.trim(),
     orderNumber: input.orderNumber.trim(),
@@ -89,7 +91,7 @@ export function buildPurchaseOrder(
     status: 'پیش‌نویس',
     notes: input.notes?.trim() ?? '',
     lines: orderLines,
-    estimatedTotal: orderLines.reduce((sum, line) => sum + line.quantity * line.estimatedUnitCost, 0),
+    estimatedTotal,
   };
 }
 
