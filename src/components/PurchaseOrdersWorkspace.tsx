@@ -17,6 +17,7 @@ interface PurchaseOrdersWorkspaceProps {
   }) => void;
   onApprove: (orderId: string) => void;
   onOrder: (orderId: string, expectedDate: string) => void;
+  onCancel: (orderId: string) => void;
   onReceive: (input: {
     orderId: string;
     inventoryItemId: string;
@@ -28,7 +29,7 @@ interface PurchaseOrdersWorkspaceProps {
 }
 
 export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = ({
-  orders, inventory, parties, permissions, onCreate, onApprove, onOrder, onReceive,
+  orders, inventory, parties, permissions, onCreate, onApprove, onOrder, onCancel, onReceive,
 }) => {
   const vendors = useMemo(() => parties.filter((party) => party.partyType === 'vendor' || party.partyType === 'both'), [parties]);
   const [orderNumber, setOrderNumber] = useState('');
@@ -147,6 +148,7 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
                 <strong className="text-xs">{order.orderNumber} · {order.supplierName}</strong>
                 <span className="text-[10px] rounded-full bg-light-surface-container dark:bg-dark-surface-container px-2 py-1">{order.status}</span>
               </div>
+              <div className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">{order.lines.length} قلم · جمع برآوردی: {order.estimatedTotal.toLocaleString('fa-IR')}</div>
               {order.lines.map((line) => (
                 <div key={line.inventoryItemId} className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   {line.productName} · {line.warehouse} · سفارش {line.quantity} / دریافت {line.receivedQuantity}
@@ -162,6 +164,9 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
                 )}
                 {(order.status === 'سفارش‌گذاری‌شده' || order.status === 'دریافت ناقص') && (
                   <button type="button" onClick={() => { setSelectedOrderId(order.id); setReceiptItemId(''); }} className="rounded-lg border border-light-outline-variant px-2 py-1 text-[11px]">انتخاب برای دریافت</button>
+                )}
+                {['پیش‌نویس', 'تأییدشده', 'سفارش‌گذاری‌شده'].includes(order.status) && order.lines.every((line) => line.receivedQuantity === 0) && permissions.canEditInventory && (
+                  <button type="button" onClick={() => onCancel(order.id)} className="rounded-lg border border-rose-300 px-2 py-1 text-[11px] text-rose-700">لغو سفارش</button>
                 )}
               </div>
             </article>
