@@ -61,7 +61,7 @@ interface InvoicesWorkspaceProps {
   onSavePresets: (next: SavedInvoiceFilterPreset[]) => void;
   pinnedIds: string[];
   onTogglePin: (id: string) => void;
-  onAddInvoice: (invoice: InvoiceRecord) => boolean;
+  onAddInvoice: (invoice: InvoiceRecord) => boolean | Promise<boolean>;
   onLinkPurchaseInvoiceToOrder: (invoiceId: string, orderId: string) => boolean;
   onUpdateInvoiceStatus: (id: string, status: InvoiceStatus) => void;
   onBulkUpdateStatus: (ids: string[], status: InvoiceStatus) => void;
@@ -752,7 +752,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       items: invoiceItems,
     };
 
-    if (!onAddInvoice(created)) return;
+    if (!(await onAddInvoice(created))) return;
     setFormError('');
     setNewPurchaseOrderId('');
     setNewPartyName('');
