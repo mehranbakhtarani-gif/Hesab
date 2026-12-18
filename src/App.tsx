@@ -170,6 +170,12 @@ export default function App() {
       // The legacy localStorage copy remains authoritative if IndexedDB is unavailable.
     });
   }, []);
+
+  useEffect(() => {
+    // A previously authenticated device must still open locally when the network is down.
+    // Re-enter the reconciliation gate only when connectivity returns.
+    setSharedDataReady(!hasSharedSession || !isOnline);
+  }, [hasSharedSession, isOnline]);
   const [hasSharedSession, setHasSharedSession] = useState(() => Boolean(getSavedSharedSession()));
   // Prevent initial React defaults from being persisted over the shared snapshot.
   const [sharedDataReady, setSharedDataReady] = useState(() => !getSavedSharedSession());
