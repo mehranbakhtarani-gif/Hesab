@@ -1130,8 +1130,8 @@ export function computeAgingBreakdown(invoices: InvoiceRecord[]): AgingBucketSum
     );
     const amount = matched.reduce((sum, invoice) => sum + invoice.creditAmount, 0);
     return {
-      key: b.key,
-      label: b.label,
+      key: bucket.key,
+      label: bucket.label,
       count: matched.length,
       amount,
       percent: Math.round((amount / totalOpen) * 100),
