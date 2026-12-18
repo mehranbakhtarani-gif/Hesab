@@ -229,7 +229,7 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
       ? value.slice(0, MAX_BACKUP_SNAPSHOTS)
       : value;
     previous.set(key, window.localStorage.getItem(key));
-    serialized.set(key, JSON.stringify(storedValue));
+    serialized.set(key, JSON.stringify(storedValue) ?? 'null');
     const recordKey = SHARED_STORAGE_KEY_MAP[key];
     if (recordKey && previous.get(key) !== serialized.get(key)) {
       shared.push({ recordKey, data: storedValue, options: { enqueueForSync: true } });
@@ -246,6 +246,7 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
   } catch (error) {
     for (const key of written.reverse()) {
       try {
+        if (window.localStorage.getItem(key) !== serialized.get(key)) continue;
         const oldValue = previous.get(key);
         if (oldValue === null || oldValue === undefined) window.localStorage.removeItem(key);
         else window.localStorage.setItem(key, oldValue);
