@@ -508,7 +508,7 @@ td, th {
   }
 
   /* Reliable touch targets without making every action visually oversized. */
-  button {
+  button:not([class*="w-"]):not([class*="h-"]) {
     min-height: 36px;
   }
 
