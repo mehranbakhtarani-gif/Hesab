@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createFullBackupSnapshot, STORAGE_KEYS } from './storage';
+import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
 
 test('version 4 backup includes enterprise collections and excludes device PIN credentials', () => {
   const values = new Map<string, string>([
@@ -37,6 +38,24 @@ test('version 4 backup includes enterprise collections and excludes device PIN c
     assert.equal(snapshot.dyeLots[0]?.id, 'dye-1');
     assert.equal(snapshot.offlineQueue[0]?.id, 'queue-1');
     assert.deepEqual(snapshot.lockedFiscalYears, ['1404']);
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
+
+
+test('first-run backup retains seeded accounts, employees, and import dossiers', () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined } },
+  });
+  try {
+    const snapshot = createFullBackupSnapshot();
+    assert.deepEqual(snapshot.accounts, INITIAL_ACCOUNTS);
+    assert.deepEqual(snapshot.employees, INITIAL_EMPLOYEES);
+    assert.deepEqual(snapshot.importDossiers, INITIAL_IMPORT_DOSSIERS);
   } finally {
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
     else Reflect.deleteProperty(globalThis, 'window');
