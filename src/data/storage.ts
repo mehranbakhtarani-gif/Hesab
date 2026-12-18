@@ -146,6 +146,12 @@ export async function applyRemoteSharedRecord(record: SharedRecord): Promise<voi
   if (!storageKey) throw new Error(`کلید ذخیره‌سازی ${record.record_key} شناخته‌شده نیست.`);
   if (record.deleted_at) {
     await writeRemoteTombstone(record.record_key, record.version);
+    if (typeof window !== 'undefined') {
+      const tombstoneValue = record.record_key === 'company'
+        ? DEFAULT_COMPANY_SETTINGS
+        : record.record_key === 'invoiceSettings' ? DEFAULT_INVOICE_SETTINGS : [];
+      window.localStorage.setItem(storageKey, JSON.stringify(tombstoneValue));
+    }
     return;
   }
   // Commit to IndexedDB first; its transaction rejects if a local row appeared
@@ -168,8 +174,14 @@ export async function applyResolvedSharedRecord(
   if (!storageKey) throw new Error(`کلید ذخیره‌سازی ${recordKey} شناخته‌شده نیست.`);
   await replaceLocalRecordWithRemote(recordKey, data, version, deleted);
   if (typeof window !== 'undefined') {
-    if (deleted) window.localStorage.removeItem(storageKey);
-    else window.localStorage.setItem(storageKey, JSON.stringify(data));
+    if (deleted) {
+      const tombstoneValue = recordKey === 'company'
+        ? DEFAULT_COMPANY_SETTINGS
+        : recordKey === 'invoiceSettings' ? DEFAULT_INVOICE_SETTINGS : [];
+      window.localStorage.setItem(storageKey, JSON.stringify(tombstoneValue));
+    } else {
+      window.localStorage.setItem(storageKey, JSON.stringify(data));
+    }
   }
 }
 
