@@ -15,6 +15,18 @@ import {
   UserPreferences,
   UserRole,
   WarehouseMovement,
+  BankLoanRecord,
+  BomFormulaRecord,
+  DyeLotRecord,
+  InstallmentPlanRecord,
+  LocalAiModelConfig,
+  OfflineQueueItem,
+  PettyCashFund,
+  RbacOperatorRecord,
+  RecurringVoucherRule,
+  ThemeMode,
+  VoucherTemplateRecord,
+  WarehouseSlipRecord,
 } from '../types';
 import {
   DEFAULT_COMPANY_SETTINGS,
@@ -119,16 +131,31 @@ export interface FullBackupSnapshot {
   filterPresets: SavedInvoiceFilterPreset[];
   costCenters: CostCenterRecord[];
   parties: import('../types').PartyRecord[];
+  operators: RbacOperatorRecord[];
+  aiModels: LocalAiModelConfig[];
+  voucherTemplates: VoucherTemplateRecord[];
+  pettyCash: PettyCashFund[];
+  recurringVouchers: RecurringVoucherRule[];
+  bankLoans: BankLoanRecord[];
+  dyeLots: DyeLotRecord[];
+  warehouseSlips: WarehouseSlipRecord[];
+  bomFormulas: BomFormulaRecord[];
+  installments: InstallmentPlanRecord[];
+  pinnedInvoices: string[];
+  offlineQueue: OfflineQueueItem[];
+  lockedFiscalYears: string[];
+  themeMode: ThemeMode;
 }
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {
   return {
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     role: loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant'),
     company: loadStored(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS),
     invoiceSettings: loadStored(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS),
-    userPrefs: loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES),
+    // Session PIN is device-local authentication material and must never be exported.
+    userPrefs: { ...loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES), sessionPin: '' },
     currencies: loadStored(STORAGE_KEYS.currencies, DEFAULT_CURRENCY_RATES),
     journals: loadStored(STORAGE_KEYS.journals, INITIAL_JOURNAL_ENTRIES),
     invoices: loadStored(STORAGE_KEYS.invoices, INITIAL_INVOICES),
@@ -142,6 +169,20 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     filterPresets: loadStored(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS),
     costCenters: loadStored(STORAGE_KEYS.costCenters, INITIAL_COST_CENTERS),
     parties: loadStored(STORAGE_KEYS.parties, []),
+    operators: loadStored(STORAGE_KEYS.operators, []),
+    aiModels: loadStored(STORAGE_KEYS.aiModels, []),
+    voucherTemplates: loadStored(STORAGE_KEYS.voucherTemplates, []),
+    pettyCash: loadStored(STORAGE_KEYS.pettyCash, []),
+    recurringVouchers: loadStored(STORAGE_KEYS.recurringVouchers, []),
+    bankLoans: loadStored(STORAGE_KEYS.bankLoans, []),
+    dyeLots: loadStored(STORAGE_KEYS.dyeLots, []),
+    warehouseSlips: loadStored(STORAGE_KEYS.warehouseSlips, []),
+    bomFormulas: loadStored(STORAGE_KEYS.bomFormulas, []),
+    installments: loadStored(STORAGE_KEYS.installments, []),
+    pinnedInvoices: loadStored(STORAGE_KEYS.pinnedInvoices, []),
+    offlineQueue: loadStored(STORAGE_KEYS.offlineQueue, []),
+    lockedFiscalYears: loadStored('hesab_locked_fiscal_years', []),
+    themeMode: loadStored(STORAGE_KEYS.themeMode, 'light'),
   };
 }
 
