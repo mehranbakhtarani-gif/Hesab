@@ -8,7 +8,6 @@ import {
   getUnbalancedJournalDocuments,
   buildAccountLedgerRows,
   matchesSearchQuery,
-  REPORTS_12MONTH_ANALYTICS,
   toPersianDigits,
 } from '../data/accountingData';
 import {
@@ -20,6 +19,7 @@ import {
   computeCashFlowStatement,
   computePartySummaries,
   computeSeasonal169Report,
+  computeMonthlyProfitLoss,
 } from '../data/enterpriseEngines';
 import { downloadCsvFile, exportElementToPdf } from '../data/exportUtils';
 import {
@@ -192,6 +192,32 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   );
 
   const agingBreakdown = useMemo(() => computeAgingBreakdown(invoices), [invoices]);
+  const profitLossRows = useMemo(
+    () => computeMonthlyProfitLoss(journals, accounts, dateFrom, dateTo),
+    [journals, accounts, dateFrom, dateTo]
+  );
+  const priorYearProfitLossRows = useMemo(
+    () => computeMonthlyProfitLoss(journals, accounts, dateFrom, dateTo, -1),
+    [journals, accounts, dateFrom, dateTo]
+  );
+  const profitLossTotals = profitLossRows.reduce(
+    (totals, row) => ({
+      revenue: totals.revenue + row.revenue,
+      cogs: totals.cogs + row.cogs,
+      expense: totals.expense + row.expense,
+      netProfit: totals.netProfit + row.netProfit,
+    }),
+    { revenue: 0, cogs: 0, expense: 0, netProfit: 0 }
+  );
+  const currentAssets = filteredTrialRows
+    .filter((row) => row.group === 'دارایی' && /^(101|102|104|105)/.test(row.code))
+    .reduce((sum, row) => sum + row.closingDebit, 0);
+  const currentLiabilities = filteredTrialRows
+    .filter((row) => row.group === 'بدهی' && /^(301|302|303|304)/.test(row.code))
+    .reduce((sum, row) => sum + row.closingCredit, 0);
+  const quickAssets = filteredTrialRows
+    .filter((row) => row.group === 'دارایی' && /^(101|102|104)/.test(row.code))
+    .reduce((sum, row) => sum + row.closingDebit, 0);
   const cashflow = useMemo(() => computeCashFlowStatement(journals, invoices, undefined, dateFrom, dateTo), [journals, invoices, dateFrom, dateTo]);
   const abcRows = useMemo(() => computeAbcProductAnalysis(invoices, inventory), [invoices, inventory]);
   const seasonal169Rows = useMemo(() => computeSeasonal169Report(invoices, parties), [invoices, parties]);
@@ -692,17 +718,17 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 <h2 className="font-bold">صورت سود و زیان ۱۲ ماهه (میلیون ریال)</h2>
                 <FinancialRatioBadge
                   label="نسبت جاری"
-                  valueText="۱.۸۵"
+                  valueText={currentLiabilities > 0 ? toPersianDigits((currentAssets / currentLiabilities).toFixed(2)) : "—"}
                   formulaHint="نسبت دارایی‌های جاری (نقد + مطالبات + انبار) به بدهی‌های جاری. عدد بالای ۱.۵ نشانگر نقدینگی سالم است."
                 />
                 <FinancialRatioBadge
                   label="نسبت آنی"
-                  valueText="۱.۱۲"
+                  valueText={currentLiabilities > 0 ? toPersianDigits((quickAssets / currentLiabilities).toFixed(2)) : "—"}
                   formulaHint="(دارایی جاری منهای موجودی کالا) تقسیم بر بدهی جاری — توان پرداخت فوری بدهی‌ها بدون فروش انبار."
                 />
                 <FinancialRatioBadge
                   label="حاشیه سود خالص"
-                  valueText="۲۷.۲٪"
+                  valueText={profitLossTotals.revenue !== 0 ? `${toPersianDigits(((profitLossTotals.netProfit / profitLossTotals.revenue) * 100).toFixed(1))}٪` : "—"}
                   formulaHint="سود خالص دوره تقسیم بر درآمد فروش خالص. نشانگر بازدهی نهایی عملیات بازرگانی است."
                 />
               </div>
@@ -728,7 +754,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                {REPORTS_12MONTH_ANALYTICS.map((m) => (
+                {profitLossRows.map((m, index) => (
                   <tr key={m.month}>
                     <td className="py-2 px-2 font-semibold">{m.month}</td>
                     <td className="py-2 px-2 text-end sensitive-money">{toPersianDigits(m.revenue)}</td>
@@ -737,7 +763,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     <td className="py-2 px-2 text-end font-bold text-success sensitive-money">{toPersianDigits(m.netProfit)}</td>
                     {comparePeriods && (
                       <td className="py-2 px-2 text-end text-light-tertiary">
-                        {toPersianDigits(Math.round(m.netProfit * 0.84))} (+۱۹٪)
+                        {priorYearProfitLossRows[index] ? `${toPersianDigits(priorYearProfitLossRows[index].netProfit)} / ${priorYearProfitLossRows[index].netProfit !== 0 ? `${toPersianDigits(Math.round(((m.netProfit - priorYearProfitLossRows[index].netProfit) / Math.abs(priorYearProfitLossRows[index].netProfit)) * 100))}٪` : '—'}` : '—'}
                       </td>
                     )}
                   </tr>
