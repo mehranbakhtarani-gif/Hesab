@@ -2624,6 +2624,10 @@ function HesabApp() {
             }}
             onRunMonthlyDepreciation={() => {
               const depreciationDate = getTodayShamsi();
+              if (isFiscalYearLocked(depreciationDate)) {
+                showToast(`دوره مالی ${toPersianDigits(normalizeFiscalYear(depreciationDate))} قفل است؛ ثبت استهلاک در این دوره مجاز نیست.`);
+                return;
+              }
               const normalizePeriod = (value: string) => value
                 .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
                 .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
@@ -2671,6 +2675,11 @@ function HesabApp() {
             onOpenReconcile={() => setReconcileOpen(true)}
             companyName={company.companyName}
             onDisposeAsset={({ assetId, disposalKind, proceedsIrr }) => {
+              const disposalDate = getTodayShamsi();
+              if (isFiscalYearLocked(disposalDate)) {
+                showToast(`دوره مالی ${toPersianDigits(normalizeFiscalYear(disposalDate))} قفل است؛ واگذاری دارایی در این دوره مجاز نیست.`);
+                return;
+              }
               const target = assets.find((a) => a.id === assetId);
               if (!target || target.status === 'خارج از رده') return;
               const docNumber = generateNextDocNumber(journals);
@@ -2679,6 +2688,7 @@ function HesabApp() {
                 disposalKind,
                 proceedsIrr,
                 docNumber,
+                date: disposalDate,
               });
               setJournals((prev) => [journal, ...prev]);
               setAssets((prev) =>
