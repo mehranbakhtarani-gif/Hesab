@@ -9,6 +9,7 @@ import {
   INITIAL_INVOICES,
   matchesSearchQuery,
   normalizeIranianPhoneForWhatsApp,
+  normalizeDigitsToAscii,
   numberToPersianWords,
 } from './accountingData';
 import { buildSelectedColumnsCsvData } from './exportUtils';
@@ -21,6 +22,11 @@ test('fuzzy Persian search normalizes Arabic characters, ZWNJ, and Persian digit
   assert.equal(matchesSearchQuery('پیش‌فاکتور فروش نخ', 'پيش فاكتور'), true);
   assert.equal(matchesSearchQuery('شركت نساجي زرين‌بافت', 'شرکت زرین بافت'), true);
   assert.equal(matchesSearchQuery('انبار مرکزی FIFO', 'گمرک شهید رجایی'), false);
+});
+
+test('Shamsi date normalization compares Persian and Arabic numerals consistently', () => {
+  assert.equal(normalizeDigitsToAscii('۱۴۰۵/۰۱/۰۹'), '1405/01/09');
+  assert.equal(normalizeDigitsToAscii('١٤٠٥-٠١-٠٩').replace(/-/g, '/'), '1405/01/09');
 });
 
 test('numberToPersianWords converts IRR and IRT amounts accurately', () => {
