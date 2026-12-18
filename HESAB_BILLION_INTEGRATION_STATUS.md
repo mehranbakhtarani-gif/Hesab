@@ -240,3 +240,12 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - Cloudflare Chromium loaded [deployment 379c9618](https://379c9618.hesab-billion-integration-preview.pages.dev/) at a 390×844 mobile viewport; HTTP status was 200, page title was Hesab and the dashboard rendered inside `#root`.
 - The served manifest returned `short_name=Hesab`, `display=standalone` and `start_url=./`.
 - Service-worker registration was present. The first-navigation check observed the worker in `activating` state with no controller; verify after a second navigation in a persistent browser and on a physical Android device.
+
+
+## 2026-12-18 — autonomous relay worker
+- Added a Node-service relay worker on the intermediary. It scans the durable mailbox for one-hop relay envelopes, retains original signed request metadata, and forwards through a distinct target-side relay-operator credential.
+- The destination validates the relay operator, origin, intermediary, target and bounded hop metadata before storing the envelope in its own inbox.
+- The intermediary deletes its local copy only after the destination confirms durable enqueue. Failures persist retry state with exponential backoff (5 seconds to 15 minutes) and resume after process restart.
+- CI tests cover success, duplicate confirmation, missing target, invalid origin binding and restart-safe retry.
+- The Node host must remain running; this is not a native phone companion and does not remove carrier/CGNAT reachability constraints.
+- Real two-host TLS/restart and three-device carrier acceptance remain open.
