@@ -1524,12 +1524,40 @@ function HesabApp() {
 
     // A linked PO receipt has already increased stock and FIFO. Do not receive it twice
     // when the supplier invoice is posted; the invoice creates the canonical payable/journal.
-    const fifoRes = linkedPurchaseOrder
-      ? { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0 }
-      : applyInvoiceInventoryAndFifo({ invoice: invoiceToPost, inventory, fifoLayers });
+    let fifoRes;
+    if (invoiceToPost.invoiceType === 'purchase_return') {
+      const sourceInvoice = invoices.find((candidate) => candidate.id === invoiceToPost.sourceInvoiceId);
+      if (!sourceInvoice || sourceInvoice.invoiceType !== 'purchase' || !sourceInvoice.stockPosted ||
+          sourceInvoice.partyCode !== invoiceToPost.partyCode ||
+          sourceInvoice.partyName.trim() !== invoiceToPost.partyName.trim()) {
+        showToast('ثبت مرجوعی خرید متوقف شد: فاکتور مبدأ معتبر و متعلق به همین تأمین‌کننده پیدا نشد.');
+        return false;
+      }
+      const sourceOrder = sourceInvoice.purchaseOrderId
+        ? purchaseOrders.find((order) => order.id === sourceInvoice.purchaseOrderId)
+        : undefined;
+      const sourceFifoDocuments = sourceInvoice.purchaseOrderId
+        ? (sourceOrder?.receipts ?? []).map((receipt) => receipt.referenceDoc).filter(Boolean)
+        : [sourceInvoice.invoiceNumber];
+      fifoRes = applyInvoiceInventoryAndFifo({
+        invoice: invoiceToPost,
+        inventory,
+        fifoLayers,
+        sourceInvoice,
+        sourceFifoDocuments,
+      });
+    } else {
+      fifoRes = linkedPurchaseOrder
+        ? { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0 }
+        : applyInvoiceInventoryAndFifo({ invoice: invoiceToPost, inventory, fifoLayers });
+    }
+    if (fifoRes.error) {
+      showToast(`ثبت مرجوعی خرید متوقف شد: ${fifoRes.error}`);
+      return false;
+    }
     if (invoiceToPost.invoiceType === 'purchase_return' &&
         Math.round(fifoRes.totalCogsIrr) !== Math.max(0, invoiceToPost.amount - invoiceToPost.vatAmount)) {
-      showToast('ثبت مرجوعی خرید متوقف شد: بهای خروج واقعی FIFO با مبلغ خالص مرجوعی برابر نیست؛ ابتدا اختلاف ارزش‌گذاری باید تعیین تکلیف شود.');
+      showToast('ثبت مرجوعی خرید متوقف شد: بهای خروج واقعی از لایه‌های فاکتور مبدأ با مبلغ خالص مرجوعی برابر نیست؛ ابتدا اختلاف ارزش‌گذاری باید تعیین تکلیف شود.');
       return false;
     }
     const stockPosted = invoiceToPost.invoiceType !== 'proforma' && invoiceToPost.status !== 'ابطال‌شده';
