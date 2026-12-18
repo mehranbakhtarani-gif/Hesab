@@ -89,6 +89,32 @@ test('rejects duplicate invoice numbers and links to a different order', () => {
   }).ok, false);
 });
 
+test('rejects malformed quantities on previously linked supplier invoices', () => {
+  const order = makeOrder();
+  const priorBase = invoice({ id: 'inv-prior', invoiceNumber: 'SUP-000', purchaseOrderId: order.id });
+  for (const quantity of [-1, 0, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    const prior = { ...priorBase, items: [{ ...priorBase.items[0], quantity }] };
+    const result = validatePurchaseInvoiceMatch({
+      order,
+      invoice: invoice({ id: 'inv-next', invoiceNumber: 'SUP-002' }),
+      existingInvoices: [prior],
+      supplierParty: supplier,
+    });
+    assert.equal(result.ok, false, `prior quantity ${quantity} must be rejected`);
+  }
+});
+
+test('FIFO receipt valuation rejects non-positive or fractional invoice quantities', () => {
+  const order = makeOrder();
+  for (const quantity of [-1, 0, 1.5]) {
+    const malformed = invoice({
+      purchaseOrderId: order.id,
+      items: [{ ...invoice().items[0], quantity }],
+    });
+    assert.throws(() => getPurchaseInvoiceReceiptValue(order, malformed), /مقدار اقلام فاکتور/);
+  }
+});
+
 test('draft or cancelled purchase orders cannot be invoiced', () => {
   const order = makeOrder();
   assert.equal(validatePurchaseInvoiceMatch({
