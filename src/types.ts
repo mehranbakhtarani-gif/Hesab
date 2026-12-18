@@ -143,6 +143,17 @@ export interface InvoiceItem {
   lineTotal: number;
 }
 
+export interface InvoiceFifoConsumptionRecord {
+  invoiceLineId: string;
+  inventoryItemId: string;
+  sku: string;
+  layerId: string;
+  lotNumber: string;
+  quantity: number;
+  unitCost: number;
+  totalCost: number;
+}
+
 export interface InvoiceRecord {
   id: string;
   invoiceNumber: string;
@@ -157,6 +168,8 @@ export interface InvoiceRecord {
   brokerCommissionPct?: number;
   isReserved?: boolean;
   stockPosted?: boolean;
+  /** Exact FIFO source layers consumed when this invoice was posted. */
+  fifoConsumptions?: InvoiceFifoConsumptionRecord[];
   invoiceType: InvoiceType;
   partyName: string;
   partyCode?: string;
