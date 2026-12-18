@@ -547,14 +547,26 @@ export function buildInvoiceAutoJournal(params: {
         credit: 0,
       });
     }
-    rawLines.push({
-      accountCode: '10401',
-      accountName: 'حساب‌های دریافتنی تجاری',
-      description: `کاهش مانده بدهی مشتری بابت مرجوعی ${descPrefix}`,
-      partyName: invoice.partyName,
-      debit: 0,
-      credit: invoice.amount,
-    });
+    if (paid > 0) {
+      rawLines.push({
+        accountCode: '10201',
+        accountName: 'بانک‌ها و خزانه',
+        description: `استرداد وجه مرجوعی فروش ${descPrefix}`,
+        partyName: invoice.partyName,
+        debit: 0,
+        credit: paid,
+      });
+    }
+    if (unpaid > 0) {
+      rawLines.push({
+        accountCode: '10401',
+        accountName: 'حساب‌های دریافتنی تجاری',
+        description: `کاهش مانده بدهی مشتری بابت مرجوعی ${descPrefix}`,
+        partyName: invoice.partyName,
+        debit: 0,
+        credit: unpaid,
+      });
+    }
     if (totalCogsIrr > 0) {
       rawLines.push({
         accountCode: '10501',
