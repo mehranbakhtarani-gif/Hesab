@@ -43,3 +43,39 @@ export const buildInventoryAvailability = (
     }];
   }));
 };
+
+
+/** Validate a sale posting without consuming quantities reserved by other sales. */
+export const validateSaleInvoiceAvailability = (
+  items: InventoryItem[],
+  invoices: InvoiceRecord[],
+  invoice: InvoiceRecord
+): string | null => {
+  if (invoice.invoiceType !== 'sale' || invoice.stockPosted) return null;
+  const availability = buildInventoryAvailability(items, invoices);
+  const ownReservation = new Map<string, number>();
+  if (invoice.isReserved && invoice.status !== 'ابطال‌شده') {
+    for (const line of invoice.items) {
+      const key = line.sku.trim().toLocaleLowerCase();
+      ownReservation.set(key, (ownReservation.get(key) ?? 0) + line.quantity);
+    }
+  }
+  const requested = new Map<string, number>();
+  for (const line of invoice.items) {
+    const key = line.sku.trim().toLocaleLowerCase();
+    requested.set(key, (requested.get(key) ?? 0) + line.quantity);
+  }
+  for (const [sku, quantity] of requested) {
+    const item = items.find((entry) =>
+      entry.sku.trim().toLocaleLowerCase() === sku &&
+      entry.warehouse.trim().toLocaleLowerCase() === invoice.warehouse.trim().toLocaleLowerCase()
+    );
+    if (!item) continue; // The FIFO posting planner reports missing stock items.
+    const available = availability[item.id]?.available ?? item.qtyOnHand;
+    const availableIncludingOwnReservation = available + (ownReservation.get(sku) ?? 0);
+    if (quantity > availableIncludingOwnReservation) {
+      return `موجودی قابل فروش کالای ${item.name} پس از حفظ رزروهای دیگر کافی نیست؛ قابل فروش: ${availableIncludingOwnReservation} ${item.unit}.`;
+    }
+  }
+  return null;
+};
