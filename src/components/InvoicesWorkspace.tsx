@@ -660,7 +660,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [composerOpen, permissions.canIssueInvoice, filteredInvoices, selectedIds, focusedRowIdx]);
 
-  const submitInvoiceRecord = (asReserve: boolean, keepOpen = false) => {
+  const submitInvoiceRecord = async (asReserve: boolean, keepOpen = false) => {
     if (!newPartyName.trim()) {
       setFormError('نام طرف‌حساب الزامی است.');
       return;
