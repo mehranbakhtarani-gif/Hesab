@@ -60,3 +60,8 @@ When `MESH_PEER_REGISTRY_FILE` and one or more `MESH_REMOTE_ADMIN_ENDPOINTS` are
 ### Always-on Linux host
 
 For a supervised Linux deployment, use the hardened systemd unit and installation guide under `mesh-node/deploy/systemd/`. It runs the Node service as an unprivileged account, restarts it after process failure, starts it after network-online, and keeps spool/retry/pairing state in a protected persistent directory. This is a Linux host deployment option only; it is not the native Android/iOS companion still required for phone-hosted background execution.
+
+
+## Physical three-device acceptance
+
+Before declaring the mesh ready, execute the complete device, reciprocal pairing, direct/relay, restart/retry, replay-negative, revocation and carrier test matrix in [THREE-DEVICE-ACCEPTANCE.md](./THREE-DEVICE-ACCEPTANCE.md). The runbook is a test procedure, not evidence that physical acceptance has passed. Use disposable test data and redact all credentials from evidence.
