@@ -454,7 +454,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
 
         {voucherImportOpen && (
           <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={()=>setVoucherImportOpen(false)}>
-            <div onClick={e=>e.stopPropagation()} className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+            <div onClick={e=>e.stopPropagation()} className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-3 sm:p-5 flex flex-col gap-3 text-[12px]">
               <h2 className="font-title text-[15px] font-bold">ورود گروهی اسناد حسابداری</h2>
               <p className="text-light-on-surface-variant">ردیف‌های هم‌شماره یک سند می‌سازند. کد حساب باید در کدینگ موجود باشد و جمع بدهکار و بستانکار هر سند برابر باشد. اسناد واردشده به‌صورت پیش‌نویس ذخیره می‌شوند.</p>
               <label className="rounded-xl border border-dashed border-light-outline-variant p-3 flex flex-col gap-1"><span>انتخاب فایل Excel / CSV</span><input type="file" accept=".xlsx,.xls,.csv" onChange={e=>readVoucherImportFile(e.target.files?.[0])}/>{voucherImportFile&&<span>{voucherImportFile} · {toPersianDigits(voucherImportRows.length)} ردیف</span>}{voucherImportError&&<span className="text-rose-600">{voucherImportError}</span>}</label>
@@ -469,7 +469,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
         )}
         {accountImportOpen && (
           <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setAccountImportOpen(false)}>
-            <div onClick={e => e.stopPropagation()} className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+            <div onClick={e => e.stopPropagation()} className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-3 sm:p-5 flex flex-col gap-3 text-[12px]">
               <h2 className="font-title text-[15px] font-bold">ورود گروهی کدینگ حساب‌ها</h2>
               <p className="text-light-on-surface-variant">کد و عنوان الزامی است؛ کد تکراری یا حساب دارای والد تعریف‌نشده وارد نمی‌شود.</p>
               <label className="rounded-xl border border-dashed border-light-outline-variant p-3 flex flex-col gap-1"><span>انتخاب فایل Excel / CSV</span><input type="file" accept=".xlsx,.xls,.csv" onChange={e => readAccountImportFile(e.target.files?.[0])}/>{accountImportFile && <span>{accountImportFile} · {toPersianDigits(accountImportRows.length)} ردیف</span>}{accountImportError && <span className="text-rose-600">{accountImportError}</span>}</label>
@@ -485,7 +485,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
         <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-4 glass-bento overflow-x-auto">
           {employeeImportOpen && (
             <div className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={()=>setEmployeeImportOpen(false)}>
-              <div onClick={e=>e.stopPropagation()} className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+              <div onClick={e=>e.stopPropagation()} className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-3 sm:p-5 flex flex-col gap-3 text-[12px]">
                 <div className="flex items-center justify-between"><h2 className="font-title text-[15px] font-bold">ورود گروهی اطلاعات پرسنل</h2><button type="button" onClick={()=>setEmployeeImportOpen(false)}>بستن</button></div>
                 <p className="text-light-on-surface-variant">نام و حقوق پایه الزامی‌اند. کد خالی خودکار ساخته می‌شود؛ کد پرسنلی یا کد ملی تکراری ثبت نمی‌شود.</p>
                 <label className="rounded-xl border border-dashed border-light-outline-variant p-3 flex flex-col gap-1"><span>انتخاب فایل Excel / CSV</span><input type="file" accept=".xlsx,.xls,.csv" onChange={e=>readEmployeeImportFile(e.target.files?.[0])}/>{employeeImportFile&&<span>{employeeImportFile} · {toPersianDigits(employeeImportRows.length)} ردیف</span>}{employeeImportError&&<span className="text-rose-600">{employeeImportError}</span>}</label>
@@ -869,7 +869,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
         </article>
         {costCenterImportOpen&&(
           <div className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={()=>setCostCenterImportOpen(false)}>
-            <div onClick={e=>e.stopPropagation()} className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+            <div onClick={e=>e.stopPropagation()} className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-3 sm:p-5 flex flex-col gap-3 text-[12px]">
               <div className="flex items-center justify-between"><h2 className="font-title text-[15px] font-bold">ورود گروهی مراکز هزینه و بودجه</h2><button type="button" onClick={()=>setCostCenterImportOpen(false)}>بستن</button></div>
               <p className="text-light-on-surface-variant">نام مرکز هزینه الزامی است؛ بودجه و هزینه واقعی اختیاری‌اند و در صورت ورود نباید منفی باشند. کد خالی خودکار ساخته می‌شود و کد یا نام تکراری ثبت نمی‌شود.</p>
               <label className="rounded-xl border border-dashed border-light-outline-variant p-3 flex flex-col gap-1"><span>انتخاب فایل Excel / CSV</span><input type="file" accept=".xlsx,.xls,.csv" onChange={e=>readCostCenterImportFile(e.target.files?.[0])}/>{costCenterImportFile&&<span>{costCenterImportFile} · {toPersianDigits(costCenterImportRows.length)} ردیف</span>}{costCenterImportError&&<span className="text-rose-600">{costCenterImportError}</span>}</label>
