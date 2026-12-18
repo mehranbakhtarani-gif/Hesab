@@ -21,6 +21,7 @@ import {
   updateLocalRemoteVersion,
   writeRemoteTombstone,
   enqueueLocalRecordForSync,
+  persistLocalRecord,
   toSharedChange,
   type LocalSyncConflict,
 } from './localDatabase';
