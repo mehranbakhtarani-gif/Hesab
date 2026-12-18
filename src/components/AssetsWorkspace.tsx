@@ -799,7 +799,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-[13px] font-bold">تطبیق استهلاک دفتر اموال با دفتر کل</div>
-              <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">بر مبنای اسناد قطعی و حساب ۲۰۱۹۹</div>
+              <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">مانده تمام گردش‌های قطعی حساب ۲۰۱۹۹ · {toPersianDigits(depreciationReconciliation.postedLedgerLineCount)} ردیف دفتر کل</div>
             </div>
             <span className={`text-[11px] font-bold rounded-full px-2.5 py-1 ${depreciationReconciliation.difference === 0 && depreciationReconciliation.unsupportedLines === 0 && depreciationReconciliation.duplicatePeriods.length === 0 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300'}`}>
               {depreciationReconciliation.difference === 0 && depreciationReconciliation.unsupportedLines === 0 && depreciationReconciliation.duplicatePeriods.length === 0 ? 'تراز است' : 'نیازمند بررسی'}
