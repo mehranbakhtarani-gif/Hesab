@@ -1110,7 +1110,7 @@ export default function App() {
               const targetInvoice = invoices.find((inv) => inv.id === id);
               const totalPaidNow = cashIrr + bankIrr + chequeIrr;
               const normalizedChequeDate = (chequeDetails?.dueDate ?? '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
-              const chequeDetailsValid = chequeIrr === 0 || (!!chequeDetails?.chequeNumber.trim() && !!chequeDetails?.bank.trim() && /^\\d{4}\\/\\d{2}\\/\\d{2}$/.test(normalizedChequeDate));
+              const chequeDetailsValid = chequeIrr === 0 || (!!chequeDetails?.chequeNumber.trim() && !!chequeDetails?.bank.trim() && /^\d{4}\/\d{2}\/\d{2}$/.test(normalizedChequeDate));
               if (!targetInvoice || ![cashIrr, bankIrr, chequeIrr, totalPaidNow].every(Number.isFinite) || cashIrr < 0 || bankIrr < 0 || chequeIrr < 0 || totalPaidNow <= 0 || totalPaidNow > targetInvoice.creditAmount || !chequeDetailsValid) {
                 showToast('مبلغ تسویه باید بیشتر از صفر و حداکثر برابر مانده فاکتور باشد.');
                 return;
