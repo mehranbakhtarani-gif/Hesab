@@ -590,9 +590,4 @@ td, th {
   min-height: 40px;
   flex: 0 0 auto;
 }
-@media (max-width: 767px) {
-  body {
-    padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
-  }
-}
 
