@@ -57,6 +57,7 @@ test('three-device A-B-C relay and C-B-A acknowledgement survive worker restart 
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const mailbox=id=>join(root,id);
   const retry=join(root,'.relay-retry');
+  mkdirSync(retry,{recursive:true});
   for(const id of devices) mkdirSync(mailbox(id),{recursive:true});
 
   // A -> B -> C: intermediary B stores the original signed envelope before forwarding.
