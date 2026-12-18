@@ -108,7 +108,7 @@ export function markPurchaseOrderOrdered(
 ): PurchaseOrderRecord {
   if (order.status !== 'تأییدشده') throw new Error('فقط سفارش تأییدشده قابل سفارش‌گذاری است.');
   if (!Number.isFinite(Date.parse(orderedAt))) throw new Error('زمان سفارش‌گذاری معتبر نیست.');
-  if (expectedDeliveryDate && !/^\d{4}[-/]\d{2}[-/]\d{2}$/.test(expectedDeliveryDate)) {
+  if (expectedDeliveryDate && (!/^\d{4}[-/]\d{2}[-/]\d{2}$/.test(expectedDeliveryDate) || (() => { const parts = expectedDeliveryDate.split(/[-/]/).map(Number); return parts[1] < 1 || parts[1] > 12 || parts[2] < 1 || parts[2] > 31; })())) {
     throw new Error('تاریخ تحویل مورد انتظار معتبر نیست.');
   }
   return {
