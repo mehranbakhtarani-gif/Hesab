@@ -22,6 +22,7 @@ import {
 } from '../types';
 import { ViewportPopover } from './ViewportPopover';
 import type { PurchaseOrderRecord } from '../data/purchaseOrders';
+import { computeOperationalOverview } from '../data/operationalOverview';
 
 interface OverviewWorkspaceProps {
   role: UserRole;
@@ -150,25 +151,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     [journals, invoices, cheques, bankTxs, inventory, assets, currencyUnit, heatmapYearMonth]
   );
 
-  const operationalMetrics = useMemo(() => {
-    const openOrders = purchaseOrders.filter((order) => order.status !== 'دریافت کامل' && order.status !== 'لغوشده');
-    let unreceivedQuantity = 0;
-    let unreceivedEstimatedValue = 0;
-    for (const order of openOrders) {
-      for (const line of order.lines) {
-        const remaining = Math.max(0, line.quantity - line.receivedQuantity);
-        unreceivedQuantity += remaining;
-        unreceivedEstimatedValue += remaining * Math.max(0, line.estimatedUnitCost);
-      }
-    }
-    const reorderItems = inventory.filter((item) => item.reorderPoint > 0 && item.qtyOnHand <= item.reorderPoint);
-    return {
-      openOrderCount: openOrders.length,
-      unreceivedQuantity,
-      unreceivedEstimatedValue,
-      reorderSkuCount: reorderItems.length,
-    };
-  }, [purchaseOrders, inventory]);
+  const operationalMetrics = useMemo(
+    () => computeOperationalOverview(purchaseOrders, inventory),
+    [purchaseOrders, inventory],
+  );
 
   const animatedJournalsCount = useAnimatedNumber(metrics.totalJournalsCount);
   const animatedReconcilePct = useAnimatedNumber(metrics.bankReconcilePct);
