@@ -911,7 +911,7 @@ export function computeMonthlyProfitLoss(
   const to = dateTo ? shiftYear(normalizeDate(dateTo)) : '';
   const fromParts = from ? from.split('/') : [];
   const toParts = to ? to.split('/') : [];
-  const fallbackYear = normalizeDate(getTodayShamsi()).split('/')[0];
+  const fallbackYear = Number(normalizeDate(getTodayShamsi()).split('/')[0]) + yearOffset;
   const firstYear = Number(fromParts[0] || toParts[0] || fallbackYear);
   const lastYear = Number(toParts[0] || fromParts[0] || firstYear);
   const firstMonth = Math.max(1, Number(fromParts[1] || 1));
