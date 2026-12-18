@@ -8,6 +8,7 @@ export interface BalanceSheetEquation {
   liabilitiesAndEquity: number;
   difference: number;
   classifiedLines: number;
+  unclassifiedLines: number;
 }
 
 /**
@@ -25,6 +26,7 @@ export function calculateBalanceSheetEquation(
   let equity = 0;
   let currentYearResult = 0;
   let classifiedLines = 0;
+  let unclassifiedLines = 0;
 
   for (const journal of journals) {
     if (journal.status !== 'قطعی') continue;
@@ -41,7 +43,10 @@ export function calculateBalanceSheetEquation(
 
     for (const line of lines) {
       const account = sortedAccounts.find((candidate) => line.accountCode === candidate.code || line.accountCode.startsWith(candidate.code));
-      if (!account) continue;
+      if (!account) {
+        unclassifiedLines += 1;
+        continue;
+      }
       const debit = Number(line.debit) || 0;
       const credit = Number(line.credit) || 0;
       if (account.group === 'دارایی') {
@@ -69,5 +74,6 @@ export function calculateBalanceSheetEquation(
     liabilitiesAndEquity,
     difference: assets - liabilitiesAndEquity,
     classifiedLines,
+    unclassifiedLines,
   };
 }
