@@ -1106,10 +1106,12 @@ export default function App() {
               playAudioCue('success', audioEnabled);
               showToast(`وضعیت ${toPersianDigits(ids.length)} فاکتور به «${status}» تغییر یافت.`, undoSnap);
             }}
-            onMixedSettleInvoice={(id, cashIrr, bankIrr, chequeIrr) => {
+            onMixedSettleInvoice={(id, cashIrr, bankIrr, chequeIrr, chequeDetails) => {
               const targetInvoice = invoices.find((inv) => inv.id === id);
               const totalPaidNow = cashIrr + bankIrr + chequeIrr;
-              if (!targetInvoice || !Number.isFinite(totalPaidNow) || totalPaidNow <= 0 || totalPaidNow > targetInvoice.creditAmount) {
+              const normalizedChequeDate = (chequeDetails?.dueDate ?? '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
+              const chequeDetailsValid = chequeIrr === 0 || (!!chequeDetails?.chequeNumber.trim() && !!chequeDetails?.bank.trim() && /^\\d{4}\\/\\d{2}\\/\\d{2}$/.test(normalizedChequeDate));
+              if (!targetInvoice || ![cashIrr, bankIrr, chequeIrr, totalPaidNow].every(Number.isFinite) || cashIrr < 0 || bankIrr < 0 || chequeIrr < 0 || totalPaidNow <= 0 || totalPaidNow > targetInvoice.creditAmount || !chequeDetailsValid) {
                 showToast('مبلغ تسویه باید بیشتر از صفر و حداکثر برابر مانده فاکتور باشد.');
                 return;
               }
@@ -1135,10 +1137,10 @@ export default function App() {
                 setCheques((prev) => [
                   {
                     id: `chk-mix-${Date.now()}`,
-                    chequeNumber: `CHK-${String(Date.now()).slice(-5)}`,
+                    chequeNumber: chequeDetails!.chequeNumber.trim(),
                     party: settledParty || 'مشتری',
-                    bank: 'بانک ملت',
-                    dueDate: getTodayShamsi(),
+                    bank: chequeDetails!.bank.trim(),
+                    dueDate: chequeDetails!.dueDate.trim(),
                     amount: chequeIrr,
                     type: 'دریافتنی',
                     status: 'در جریان',
