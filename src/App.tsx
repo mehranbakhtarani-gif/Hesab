@@ -77,7 +77,6 @@ import {
   INITIAL_NOTIFICATIONS,
   RBAC_ROLE_PRESETS,
   toPersianDigits,
-  USER_ROLE_LABELS,
 } from './data/accountingData';
 import {
   DEFAULT_AI_MODELS,
