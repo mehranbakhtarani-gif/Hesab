@@ -133,6 +133,8 @@ export interface InvoiceItem {
   sku: string;
   productName: string;
   lotNumber?: string;
+  /** Original invoice line for a purchase/sale return row. */
+  sourceLineId?: string;
   cartonCount?: number;
   bobbinCount?: number;
   quantity: number;
@@ -171,6 +173,8 @@ export interface InvoiceRecord {
   /** Exact FIFO source layers consumed when this invoice was posted. */
   fifoConsumptions?: InvoiceFifoConsumptionRecord[];
   invoiceType: InvoiceType;
+  /** Original invoice ID required for FIFO-linked returns. */
+  sourceInvoiceId?: string;
   partyName: string;
   partyCode?: string;
   partyPhone?: string;
