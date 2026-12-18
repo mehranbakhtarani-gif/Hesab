@@ -147,5 +147,8 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
 
 export function resetAllDemoData(): void {
   if (typeof window === 'undefined') return;
-  Object.values(STORAGE_KEYS).forEach((k) => window.localStorage.removeItem(k));
+  // Keep recovery points across a demo-data reset so the user can still roll back.
+  Object.values(STORAGE_KEYS).forEach((k) => {
+    if (k !== STORAGE_KEYS.snapshots) window.localStorage.removeItem(k);
+  });
 }
