@@ -2248,6 +2248,16 @@ function HesabApp() {
             }}
             onUpdateInvoiceStatus={(id, status) => {
               const target = invoices.find((inv) => inv.id === id);
+              if (status === 'ابطال‌شده' && target) {
+                if (target.stockPosted) {
+                  showToast('ابطال مستقیم این فاکتور مجاز نیست؛ ثبت انبار/FIFO قبلاً انجام شده است. برای برگشت کالا از سند مرجوعی یا اصلاحی استفاده کنید.');
+                  return;
+                }
+                if (isFiscalYearLocked(target.date) || isFiscalYearLocked(getTodayShamsi())) {
+                  showToast('ابطال فاکتور به دلیل قفل بودن دوره مالی متوقف شد.');
+                  return;
+                }
+              }
               const undoSnap: UndoPayload = {
                 label: `تغییر وضعیت فاکتور به ${status}`,
                 journals,
@@ -2293,9 +2303,21 @@ function HesabApp() {
               showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
             }}
             onBulkUpdateStatus={(ids, status: InvoiceStatus) => {
-              const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, journals, invoices, cheques };
               const idSet = new Set(ids);
               const targets = invoices.filter((inv) => idSet.has(inv.id));
+              if (status === 'ابطال‌شده') {
+                const blockedStock = targets.some((inv) => inv.status !== 'ابطال‌شده' && inv.stockPosted);
+                const blockedPeriod = targets.some((inv) => inv.status !== 'ابطال‌شده' && isFiscalYearLocked(inv.date));
+                if (blockedStock) {
+                  showToast('ابطال گروهی متوقف شد: حداقل یک فاکتور قبلاً در انبار/FIFO ثبت شده است؛ برای آن از سند مرجوعی یا اصلاحی استفاده کنید.');
+                  return;
+                }
+                if (blockedPeriod || isFiscalYearLocked(getTodayShamsi())) {
+                  showToast('ابطال گروهی به دلیل قفل بودن دوره مالی متوقف شد.');
+                  return;
+                }
+              }
+              const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, journals, invoices, cheques };
               setInvoices((prev) =>
                 prev.map((inv) =>
                   idSet.has(inv.id)
