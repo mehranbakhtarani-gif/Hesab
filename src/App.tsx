@@ -1107,8 +1107,13 @@ export default function App() {
               showToast(`وضعیت ${toPersianDigits(ids.length)} فاکتور به «${status}» تغییر یافت.`, undoSnap);
             }}
             onMixedSettleInvoice={(id, cashIrr, bankIrr, chequeIrr) => {
-              const undoSnap: UndoPayload = { label: 'تسویه ترکیبی فاکتور', journals, invoices, cheques };
+              const targetInvoice = invoices.find((inv) => inv.id === id);
               const totalPaidNow = cashIrr + bankIrr + chequeIrr;
+              if (!targetInvoice || !Number.isFinite(totalPaidNow) || totalPaidNow <= 0 || totalPaidNow > targetInvoice.creditAmount) {
+                showToast('مبلغ تسویه باید بیشتر از صفر و حداکثر برابر مانده فاکتور باشد.');
+                return;
+              }
+              const undoSnap: UndoPayload = { label: 'تسویه ترکیبی فاکتور', journals, invoices, cheques };
               let settledNum = '';
               let settledParty = '';
               setInvoices((prev) =>
