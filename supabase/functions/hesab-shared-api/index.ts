@@ -168,7 +168,7 @@ Deno.serve(async (req: Request) => {
     const deviceId = String(body.device_id ?? "");
     const password = typeof body.password === "string" ? body.password : "";
     if (!DEVICE_IDS.has(deviceId)) return json(req, { error: "دستگاه انتخاب‌شده معتبر نیست." }, 400);
-    if (password.length < 12 || password.length > 128) return json(req, { error: "رمز مشترک باید بین ۱۲ تا ۱۲۸ نویسه باشد." }, 400);
+    if (password.length < 8 || password.length > 128) return json(req, { error: "رمز مشترک باید بین ۸ تا ۱۲۸ نویسه باشد." }, 400);
     const throttle = await authThrottle(req);
     if (!throttle.ok) return json(req, { error: "تعداد تلاش‌ها بیش از حد مجاز است؛ ۱۵ دقیقه بعد دوباره تلاش کنید." }, 429);
 
