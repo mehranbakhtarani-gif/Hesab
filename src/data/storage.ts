@@ -46,7 +46,7 @@ import {
   INITIAL_NOTIFICATIONS,
 } from './accountingData';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
-import { persistLocalRecord, replaceLocalRecordWithRemote, seedLocalRecordIfMissing, writeRemoteLocalRecord, writeRemoteTombstone } from './localDatabase';
+import { persistLocalRecord, reconcileLegacyLocalRecord, replaceLocalRecordWithRemote, seedLocalRecordIfMissing, writeRemoteLocalRecord, writeRemoteTombstone } from './localDatabase';
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 
 export const STORAGE_KEYS = {
@@ -195,14 +195,16 @@ export function saveStored<T>(key: string, value: T): void {
     : value;
   const serialized = JSON.stringify(storedValue);
   const previous = window.localStorage.getItem(key);
+  let localStorageSaved = false;
   try {
     window.localStorage.setItem(key, serialized);
+    localStorageSaved = true;
   } catch {
-    // Keep the existing localStorage behavior; the durable mirror is best-effort.
+    // Do not publish a value the UI's authoritative localStorage copy failed to save.
   }
 
   const sharedKey = SHARED_STORAGE_KEY_MAP[key];
-  if (sharedKey && previous !== serialized) {
+  if (localStorageSaved && sharedKey && previous !== serialized) {
     // Only actual local changes enter the outbox. This also preserves remote tombstones:
     // re-saving the same UI fallback value after a reload cannot resurrect a deleted row.
     void persistLocalRecord(sharedKey, storedValue, { enqueueForSync: true }).catch(() => undefined);
@@ -225,6 +227,7 @@ export async function migrateLegacyStorageToIndexedDB(): Promise<{ copied: numbe
       const parsed: unknown = JSON.parse(raw);
       const inserted = await seedLocalRecordIfMissing(sharedKey, parsed);
       if (inserted) copied += 1;
+      else if (await reconcileLegacyLocalRecord(sharedKey, parsed)) copied += 1;
       else skipped += 1;
     } catch {
       // Preserve malformed legacy values untouched; report them as skipped.

@@ -1,9 +1,9 @@
 import {
   applySharedChanges,
+  normalizeRemoteDeviceId,
   fetchSharedSnapshot,
   getSavedSharedSession,
   pullSharedChanges,
-  type SharedDeviceId,
   type SharedRecord,
   type SharedRecordKey,
 } from './sharedSync';
@@ -14,6 +14,7 @@ import {
   listPendingLocalChanges,
   markLocalChangeConflict,
   markLocalChangesSynced,
+  acknowledgeLocalChanges,
   markLocalSyncBootstrapped,
   saveLocalSyncConflict,
   setLocalSyncCursor,
@@ -27,6 +28,7 @@ import {
 } from './localDatabase';
 import { applyRemoteSharedRecord, applyResolvedSharedRecord, migrateLegacyStorageToIndexedDB } from './storage';
 import { areSharedValuesEqual, planSnapshotReconciliation } from './sharedSyncPlanner';
+import { createSingleFlight } from './singleFlight';
 
 export interface SharedSyncResult {
   status: 'synced' | 'offline' | 'no_session';
@@ -39,11 +41,6 @@ export interface SharedSyncResult {
 function operationId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
   throw new Error('ساخت شناسه یکتای عملیات همگام‌سازی ممکن نشد.');
-}
-
-function asDeviceId(value: unknown): SharedDeviceId {
-  if (value === 'mehran_mobile' || value === 'ehsan_mobile' || value === 'shop_laptop') return value;
-  return 'shop_laptop';
 }
 
 async function saveConflict(
@@ -69,7 +66,7 @@ async function saveConflict(
     remoteData: remote?.record_data ?? null,
     remoteVersion: remote?.version ?? 0,
     remoteDeleted: Boolean(remote?.deleted_at),
-    remoteDevice: asDeviceId(remote?.updated_by_device),
+    remoteDevice: normalizeRemoteDeviceId(remote?.updated_by_device),
     createdAt: new Date().toISOString(),
     status: 'open',
   });
@@ -81,7 +78,10 @@ async function pushPending(): Promise<{ pushed: number; conflicts: number }> {
   try {
     const result = await applySharedChanges(pending.map(toSharedChange), undefined, operationId());
     if (result.status !== 'applied') return { pushed: 0, conflicts: 0 };
-    await markLocalChangesSynced(pending.map((row) => row.id));
+    const remoteVersions = Object.fromEntries(
+      (result.records ?? []).map((record) => [record.record_key, Number(record.version)]),
+    );
+    await acknowledgeLocalChanges(pending, remoteVersions);
     for (const record of result.records ?? []) {
       await updateLocalRemoteVersion(record.record_key, Number(record.version));
     }
@@ -108,7 +108,7 @@ async function pushPending(): Promise<{ pushed: number; conflicts: number }> {
  * Online sync cycle. First sync reconciles a full snapshot before publishing any
  * local-only keys. Later cycles pull remote events before pushing local outbox rows.
  */
-export async function runSharedSyncCycle(): Promise<SharedSyncResult> {
+async function runSharedSyncCycleInternal(): Promise<SharedSyncResult> {
   const session = getSavedSharedSession();
   if (!session) return { status: 'no_session', appliedRemote: 0, pushedLocal: 0, conflicts: 0, cursor: 0 };
 
@@ -177,7 +177,7 @@ export async function runSharedSyncCycle(): Promise<SharedSyncResult> {
         for (const item of page.changes) {
           const event = item as {
             event_id: number; record_key: SharedRecordKey; record_version: number;
-            device_id: SharedDeviceId; event_type: 'upsert' | 'delete';
+            device_id: unknown; event_type: 'upsert' | 'delete';
             record_data: unknown; created_at: string;
           };
           const local = (await listLocalRecords()).find((row) => row.key === event.record_key);
@@ -185,7 +185,7 @@ export async function runSharedSyncCycle(): Promise<SharedSyncResult> {
             record_key: event.record_key,
             record_data: event.record_data,
             version: Number(event.record_version),
-            updated_by_device: asDeviceId(event.device_id),
+            updated_by_device: normalizeRemoteDeviceId(event.device_id),
             updated_at: event.created_at,
             deleted_at: event.event_type === 'delete' ? event.created_at : null,
           };
@@ -229,6 +229,25 @@ export async function runSharedSyncCycle(): Promise<SharedSyncResult> {
     conflicts: conflicts + pushed.conflicts,
     cursor,
   };
+}
+
+/**
+ * Coalesce concurrent triggers in this runtime. Web Locks additionally serialize
+ * the cycle across tabs when the browser supports the API.
+ */
+const executeSharedSyncCycle = createSingleFlight(() => {
+  if (typeof navigator !== 'undefined' && 'locks' in navigator) {
+    return navigator.locks.request(
+      'hesab-shared-sync-cycle',
+      { mode: 'exclusive' },
+      () => runSharedSyncCycleInternal(),
+    );
+  }
+  return runSharedSyncCycleInternal();
+});
+
+export function runSharedSyncCycle(): Promise<SharedSyncResult> {
+  return executeSharedSyncCycle();
 }
 
 

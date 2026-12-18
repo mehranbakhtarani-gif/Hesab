@@ -147,6 +147,28 @@ export async function persistLocalRecord(
   });
 }
 
+
+function stableLocalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableLocalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stableLocalJson(item)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'undefined';
+}
+
+/** Recover a localStorage write if the browser closed before its IndexedDB mirror committed. */
+export async function reconcileLegacyLocalRecord(recordKey: SharedRecordKey, data: unknown): Promise<boolean> {
+  const existing = await getDatabase().records.get(recordKey);
+  if (!existing || existing.deleted || stableLocalJson(existing.data) === stableLocalJson(data)) return false;
+  await persistLocalRecord(recordKey, data, {
+    expectedVersion: existing.remoteVersion ?? 0,
+    enqueueForSync: true,
+  });
+  return true;
+}
+
 /** Read the durable local copy; localStorage remains the UI read path for now. */
 export async function readLocalRecord<T = unknown>(recordKey: SharedRecordKey): Promise<T | undefined> {
   const row = await getDatabase().records.get(recordKey);
@@ -199,6 +221,40 @@ export async function markLocalChangesSynced(ids: string[]): Promise<void> {
 export async function markLocalChangeConflict(id: string, conflict: unknown): Promise<void> {
   await getDatabase().outbox.update(id, { status: 'conflict', conflict });
 }
+
+/** True only when the stored queue row is still the exact revision sent. */
+export function isSameOutboxRevision(sentRevision: number, currentRevision: number): boolean {
+  return sentRevision === currentRevision;
+}
+
+/**
+ * Acknowledge only the exact outbox revisions included in a successful request.
+ * If a row was edited while the request was in flight, keep the newer revision
+ * pending and advance its expected server version for the next retry.
+ */
+export async function acknowledgeLocalChanges(
+  sentRows: Array<Pick<LocalOutboxRow, 'id' | 'localRevision' | 'recordKey'>>,
+  remoteVersions: Record<string, number>,
+): Promise<void> {
+  if (!sentRows.length) return;
+  const db = getDatabase();
+  const syncedAt = new Date().toISOString();
+  await db.transaction('rw', db.outbox, async () => {
+    for (const sent of sentRows) {
+      const current = await db.outbox.get(sent.id);
+      if (!current || current.status !== 'pending') continue;
+      if (isSameOutboxRevision(sent.localRevision, current.localRevision)) {
+        await db.outbox.update(sent.id, { status: 'synced', syncedAt });
+      } else {
+        const acknowledgedVersion = remoteVersions[sent.recordKey];
+        await db.outbox.update(sent.id, {
+          ...(Number.isFinite(acknowledgedVersion) ? { expectedVersion: acknowledgedVersion } : {}),
+        });
+      }
+    }
+  });
+}
+
 
 /** Convert a pending journal row to the existing shared API change contract. */
 export function toSharedChange(row: LocalOutboxRow): SharedChange {
@@ -270,7 +326,7 @@ export interface LocalSyncConflict {
   remoteData: unknown;
   remoteVersion: number;
   remoteDeleted: boolean;
-  remoteDevice: SharedDeviceId;
+  remoteDevice: SharedDeviceId | 'unknown';
   createdAt: string;
   status: 'open' | 'resolved';
 }

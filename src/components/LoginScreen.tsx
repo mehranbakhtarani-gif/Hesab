@@ -33,7 +33,10 @@ export function LoginScreen({ isOnline, onLoginSuccess, onContinueOffline }: Log
       await loginSharedDevice(deviceId, password);
       onLoginSuccess(deviceId);
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : 'ورود انجام نشد.';
+      const failure = reason as Error & { status?: number; code?: string };
+      const message = failure.code === 'SETUP_REQUIRED' || failure.status === 428
+        ? 'فضای کاری مشترک هنوز راه‌اندازی نشده است. راه‌اندازی اولیه باید از مسیر امن مدیریتی انجام شود؛ ورود عادی از این صفحه این مرحله را انجام نمی‌دهد.'
+        : reason instanceof Error ? reason.message : 'ورود انجام نشد.';
       setError(canOpenOffline
         ? `${message} می‌توانی فعلاً با اطلاعات ذخیره‌شده همین دستگاه ادامه بدهی.`
         : message);
