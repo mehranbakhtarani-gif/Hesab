@@ -1275,6 +1275,7 @@ export default function App() {
         {activeTab === 'overview' && (
           <OverviewWorkspace
             role={role}
+            canCreateVoucher={userPrefs.permissions.canCreateVoucher}
             currencyUnit={userPrefs.currencyUnit}
             journals={journals}
             invoices={invoices}
