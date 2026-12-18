@@ -95,3 +95,12 @@ The application must remain usable without any external network. The browser/PWA
 - Never prune the current materialized business state in `hesab_records`.
 - When a device cursor is older than retained change history, the API responds with `reset_required: true` and a current snapshot. The client must apply that snapshot before advancing its cursor.
 - Cloud backup snapshots are not currently stored in Supabase; the current backup/export path remains local. If cloud backups are introduced, retain at most 10 snapshots separately.
+
+## Secure workspace provisioning (2026-12-18)
+
+- The public PWA login endpoint supports ordinary password authentication only. It must never automatically invoke the first-run `setup` action.
+- The one-time bootstrap token is an operator-side secret, checked against both the Edge Function secret `HESAB_BOOTSTRAP_TOKEN` and the one-time hash stored in the workspace configuration. It must never be embedded in the frontend bundle, browser storage, or a user-facing URL.
+- The login client now treats `SETUP_REQUIRED` as a provisioning state and displays an explanatory error instead of attempting an unauthenticated setup call.
+- The currently connected Hesab Supabase workspace has already completed its one-time setup. Existing configured workspace logins are unaffected by this change.
+- A repeatable, operator-controlled provisioning procedure for creating a brand-new Supabase workspace is not yet automated. Do not describe a fresh workspace as self-service ready until that procedure and its secret-injection steps are implemented and tested.
+
