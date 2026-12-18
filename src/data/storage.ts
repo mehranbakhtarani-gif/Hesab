@@ -111,6 +111,7 @@ export const STORAGE_KEYS = {
   bomFormulas: 'billion_hesab_bom_v2',
   installments: 'billion_hesab_installments_v2',
   pinnedInvoices: 'billion_hesab_pinned_inv_v2',
+  lockedFiscalYears: 'hesab_locked_fiscal_years',
   columnPrefs: 'billion_hesab_column_prefs_v2',
   offlineQueue: 'billion_hesab_offline_queue_v2',
   followupNotes: 'billion_hesab_followup_notes_v2',
@@ -153,7 +154,7 @@ export const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, SharedRecordKey>> =
   [STORAGE_KEYS.installments]: 'installments',
   [STORAGE_KEYS.pinnedInvoices]: 'pinnedInvoices',
   [STORAGE_KEYS.purchaseOrders]: 'purchaseOrders',
-  'hesab_locked_fiscal_years': 'lockedFiscalYears',
+  [STORAGE_KEYS.lockedFiscalYears]: 'lockedFiscalYears',
 };
 
 export async function applyRemoteSharedRecord(record: SharedRecord): Promise<void> {
@@ -356,7 +357,7 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     bomFormulas: loadStored<BomFormulaRecord[]>(STORAGE_KEYS.bomFormulas, []),
     pinnedInvoices: loadStored<string[]>(STORAGE_KEYS.pinnedInvoices, []),
     offlineQueue: loadStored<OfflineQueueItem[]>(STORAGE_KEYS.offlineQueue, []),
-    lockedFiscalYears: loadStored<string[]>('hesab_locked_fiscal_years', []),
+    lockedFiscalYears: loadStored<string[]>(STORAGE_KEYS.lockedFiscalYears, []),
   };
 }
 

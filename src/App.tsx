@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AiAssistantModal } from './components/AiAssistantModal';
 import { LoginScreen } from './components/LoginScreen';
 import { CashShiftCloseModal } from './components/CashShiftCloseModal';
+import { PeriodCloseModal } from './components/PeriodCloseModal';
 import { SyncConflictPanel } from './components/SyncConflictPanel';
 import { AssetsWorkspace } from './components/AssetsWorkspace';
 import { BackgroundScene } from './components/BackgroundScene';
@@ -360,6 +361,7 @@ function HesabApp() {
   const [company, setCompany] = useState<CompanySettings>(() =>
     loadStored(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS)
   );
+  const [lockedFiscalYears, setLockedFiscalYears] = useState<string[]>(() => loadStored(STORAGE_KEYS.lockedFiscalYears, []));
   const [invoiceSettings, setInvoiceSettings] = useState<InvoicePrintSettings>(() =>
     loadStored(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS)
   );
@@ -522,6 +524,7 @@ function HesabApp() {
   const [idbReady, setIdbReady] = useState(false);
   const [sharedSyncConflicts, setSharedSyncConflicts] = useState<LocalSyncConflict[]>([]);
   const [cashShiftCloseOpen, setCashShiftCloseOpen] = useState(false);
+  const [periodCloseOpen, setPeriodCloseOpen] = useState(false);
   const undoTimerRef = useRef<number | null>(null);
   const localTabIdRef = useRef(`tab-${Math.random().toString(36).slice(2, 10)}`);
   const relaySyncingRef = useRef(false);
@@ -640,6 +643,7 @@ function HesabApp() {
           if (recoveredValues[STORAGE_KEYS.operators]) setOperators(recoveredValues[STORAGE_KEYS.operators] as RbacOperatorRecord[]);
           if (recoveredValues[STORAGE_KEYS.snapshots]) setSnapshots(recoveredValues[STORAGE_KEYS.snapshots] as LocalSnapshotRecord[]);
           if (recoveredValues[STORAGE_KEYS.company]) setCompany(recoveredValues[STORAGE_KEYS.company] as CompanySettings);
+          if (recoveredValues[STORAGE_KEYS.lockedFiscalYears]) setLockedFiscalYears(recoveredValues[STORAGE_KEYS.lockedFiscalYears] as string[]);
           if (recoveredValues[STORAGE_KEYS.invoiceSettings]) setInvoiceSettings(recoveredValues[STORAGE_KEYS.invoiceSettings] as InvoicePrintSettings);
           if (recoveredValues[STORAGE_KEYS.userPrefs]) setUserPrefs(recoveredValues[STORAGE_KEYS.userPrefs] as UserPreferences);
           if (recoveredValues[STORAGE_KEYS.role]) setRole(recoveredValues[STORAGE_KEYS.role] as UserRole);
@@ -656,14 +660,37 @@ function HesabApp() {
     };
   }, [showToast]);
 
+  const isFiscalYearLocked = useCallback((date: string) => {
+    const normalized = (date ?? '').replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 1632)).replace(/-/g, '/');
+    return lockedFiscalYears.includes(normalized.slice(0, 4));
+  }, [lockedFiscalYears]);
+
+  const hasClosedPeriodMutation = useCallback((key: string, value: unknown) => {
+    if ((key !== STORAGE_KEYS.journals && key !== STORAGE_KEYS.invoices) || !Array.isArray(value)) return false;
+    const previous = loadStored<Array<{ id: string; date?: string }>>(key, []);
+    const next = Array.isArray(value) ? value as Array<{ id: string; date?: string }> : [];
+    const previousById = new Map(previous.map((row) => [row.id, JSON.stringify(row)]));
+    const nextById = new Map(next.map((row) => [row.id, JSON.stringify(row)]));
+    const changed = next.filter((row) => previousById.get(row.id) !== JSON.stringify(row));
+    const removed = previous.filter((row) => !nextById.has(row.id));
+    const priorChanged = changed.map((row) => previous.find((item) => item.id === row.id)).filter(Boolean) as Array<{ id: string; date?: string }>;
+    return [...changed, ...priorChanged, ...removed].some((row) => isFiscalYearLocked(row.date ?? ''));
+  }, [isFiscalYearLocked]);
+
   const persistDomainKey = useCallback(
     <T,>(key: string, value: T) => {
+      if (hasClosedPeriodMutation(key, value)) {
+        showToast('این دوره مالی بسته است؛ تغییر، حذف یا ثبت سند در سال قفل‌شده مجاز نیست.');
+        if (key === STORAGE_KEYS.journals) setJournals(loadStored(STORAGE_KEYS.journals, []));
+        else if (key === STORAGE_KEYS.invoices) setInvoices(loadStored(STORAGE_KEYS.invoices, []));
+        return;
+      }
       saveStored(key, value);
       if (idbReady) {
         void mirrorToIndexedDb(key, value);
       }
     },
-    [idbReady]
+    [idbReady, hasClosedPeriodMutation, showToast]
   );
 
   // Shared sync starts only after the legacy IndexedDB vault has recovered.
@@ -738,6 +765,7 @@ function HesabApp() {
   useEffect(() => persistDomainKey(STORAGE_KEYS.notifications, notifications), [notifications, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.filterPresets, savedFilterPresets), [savedFilterPresets, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.company, company), [company, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.lockedFiscalYears, lockedFiscalYears), [lockedFiscalYears, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.invoiceSettings, invoiceSettings), [invoiceSettings, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.userPrefs, userPrefs), [userPrefs, persistDomainKey]);
 
@@ -1306,6 +1334,10 @@ function HesabApp() {
     storageKey?: string,
     payload?: unknown
   ) => {
+    if (storageKey && hasClosedPeriodMutation(storageKey, payload)) {
+      showToast('این دوره مالی بسته است؛ تغییرات سند یا فاکتور در سال قفل‌شده منتشر نمی‌شود.');
+      return;
+    }
     const item: OfflineQueueItem = {
       id: `oq-${Date.now()}-${Math.floor(Math.random() * 999)}`,
       module,
@@ -1447,6 +1479,10 @@ function HesabApp() {
   };
 
   const issueInvoiceWithAccounting = (inv: InvoiceRecord, customToast?: string): boolean => {
+    if (isFiscalYearLocked(inv.date)) {
+      showToast('تاریخ فاکتور در دوره مالی قفل‌شده قرار دارد؛ ثبت متوقف شد.');
+      return false;
+    }
     if (inv.stockPosted) {
       showToast('این فاکتور قبلاً در موجودی ثبت شده و برای جلوگیری از ثبت تکراری، دوباره پردازش نمی‌شود.');
       return false;
@@ -1581,6 +1617,7 @@ function HesabApp() {
       if (snap.auditLogs) setAuditLogs(snap.auditLogs);
       if (snap.notifications) setNotifications(snap.notifications);
       if (snap.company) setCompany(snap.company);
+      if (snap.lockedFiscalYears) setLockedFiscalYears(snap.lockedFiscalYears);
       if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
       if (snap.userPrefs) setUserPrefs(snap.userPrefs);
       if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
@@ -1646,6 +1683,7 @@ function HesabApp() {
     setAssets(INITIAL_ASSETS);
     setInventory(INITIAL_INVENTORY);
     setPurchaseOrders([]);
+    setLockedFiscalYears([]);
     setFifoLayers(seedInitialFifoLayers(INITIAL_INVENTORY));
     setMovements(INITIAL_MOVEMENTS);
     setBankTxs(INITIAL_BANK_TXS);
@@ -2690,6 +2728,15 @@ function HesabApp() {
           />
         )}
 
+        {activeTab === 'reports' && userPrefs.permissions.canCreateVoucher && (
+          <div className="mb-3 flex justify-end">
+            <button type="button" onClick={() => setPeriodCloseOpen(true)}
+              className="rounded-xl border border-light-outline-variant bg-light-surface-container-low px-4 py-2 text-xs font-bold dark:border-dark-outline-variant dark:bg-dark-surface-container">
+              چک‌لیست بستن دوره مالی
+            </button>
+          </div>
+        )}
+
         {activeTab === 'reports' && (
           <ReportsWorkspace
             company={company}
@@ -3697,6 +3744,25 @@ function HesabApp() {
           playAudioCue('success', audioEnabled);
         }}
         onNotify={showToast}
+      />
+
+      <PeriodCloseModal
+        open={periodCloseOpen}
+        onClose={() => setPeriodCloseOpen(false)}
+        onNavigate={(tab) => { setActiveTab(tab); setPeriodCloseOpen(false); }}
+        fiscalYear={company.fiscalYear}
+        currencyUnit={userPrefs.currencyUnit}
+        journals={journals}
+        accounts={accounts}
+        invoices={invoices}
+        inventory={inventory}
+        cheques={cheques}
+        isPeriodLocked={lockedFiscalYears.includes(company.fiscalYear)}
+        onLockPeriod={() => {
+          setLockedFiscalYears((prev) => prev.includes(company.fiscalYear) ? prev : [...prev, company.fiscalYear]);
+          appendAudit('قفل دوره مالی', 'عملیات پایان دوره', `سال مالی ${company.fiscalYear}`);
+          showToast(`دوره مالی ${toPersianDigits(company.fiscalYear)} قفل شد؛ تغییر یا حذف اسناد این سال مسدود است.`);
+        }}
       />
 
       <CashShiftCloseModal
