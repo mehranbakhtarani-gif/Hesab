@@ -55,3 +55,8 @@ The source mailbox record is deleted only after C responds `relayed: true`. Netw
 ### Background reciprocal pairing monitor
 
 When `MESH_PEER_REGISTRY_FILE` and one or more `MESH_REMOTE_ADMIN_ENDPOINTS` are configured, the Node service starts a background reciprocal monitor. It checks each remote node's authenticated `GET /pairing/status` endpoint every `MESH_RECIPROCAL_POLL_INTERVAL_MS` (default 60000 ms), verifies whether that node's registry contains this device ID, and atomically persists the latest complete/partial result under `.pairing-monitor/reciprocal.json`. The authenticated `GET /pairing/reciprocal-status` endpoint returns the cached result. The monitor continues while the PWA is closed, but only while the Node service itself is running. It reports connectivity/configuration failures; it does not automatically pair devices or replace physical acceptance tests.
+
+
+### Always-on Linux host
+
+For a supervised Linux deployment, use the hardened systemd unit and installation guide under `mesh-node/deploy/systemd/`. It runs the Node service as an unprivileged account, restarts it after process failure, starts it after network-online, and keeps spool/retry/pairing state in a protected persistent directory. This is a Linux host deployment option only; it is not the native Android/iOS companion still required for phone-hosted background execution.
