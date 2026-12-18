@@ -1202,9 +1202,14 @@ export function buildTrialBalanceRows(
   }
 
   const sortedAccounts = accounts.filter((account) => account.level !== 'group').sort((a, b) => b.code.length - a.code.length);
+  const fromNorm = dateFrom ? normalizeDigitsToAscii(dateFrom).trim() : '';
+  const toNorm = dateTo ? normalizeDigitsToAscii(dateTo).trim() : '';
+
   for (const journal of journals) {
     if (!includeDrafts && journal.status !== 'قطعی') continue;
-    if (!isDateInShamsiRange(journal.date, dateFrom, dateTo)) continue;
+    const journalDate = normalizeDigitsToAscii(journal.date).trim();
+    if (toNorm && journalDate > toNorm) continue;
+    const isPriorPeriod = Boolean(fromNorm && journalDate < fromNorm);
     const lines = journal.lineItems?.length
       ? journal.lineItems
       : [{
@@ -1222,18 +1227,27 @@ export function buildTrialBalanceRows(
       }
       // Never guess an unknown account's normal balance group.
       if (!row) continue;
-      row.turnoverDebit += Number(line.debit) || 0;
-      row.turnoverCredit += Number(line.credit) || 0;
+      const debit = Number(line.debit) || 0;
+      const credit = Number(line.credit) || 0;
+      if (isPriorPeriod) {
+        row.openingDebit += debit;
+        row.openingCredit += credit;
+      } else if (isDateInShamsiRange(journal.date, dateFrom, dateTo)) {
+        row.turnoverDebit += debit;
+        row.turnoverCredit += credit;
+      }
     }
   }
 
   return Array.from(rows.values()).map((row) => {
+    const debitNormal = row.group === 'دارایی' || row.group === 'هزینه';
     const openingNet = row.openingDebit - row.openingCredit;
     const movementNet = row.turnoverDebit - row.turnoverCredit;
     const closingNet = openingNet + movementNet;
-    const debitNormal = row.group === 'دارایی' || row.group === 'هزینه';
     return {
       ...row,
+      openingDebit: debitNormal ? Math.max(0, openingNet) : Math.max(0, -openingNet),
+      openingCredit: debitNormal ? Math.max(0, -openingNet) : Math.max(0, openingNet),
       closingDebit: debitNormal ? Math.max(0, closingNet) : Math.max(0, -closingNet),
       closingCredit: debitNormal ? Math.max(0, -closingNet) : Math.max(0, closingNet),
     };
