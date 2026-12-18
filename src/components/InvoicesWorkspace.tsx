@@ -1362,7 +1362,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
 
       {invoiceImportOpen && (
         <div className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={()=>setInvoiceImportOpen(false)}>
-          <div onClick={e=>e.stopPropagation()} className="w-full max-w-4xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+          <div onClick={e=>e.stopPropagation()} className="w-full max-w-4xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-3 sm:p-5 flex flex-col gap-3 text-[12px]">
             <div className="flex items-center justify-between"><h2 className="font-title text-[15px] font-bold">ورود گروهی فاکتورها از Excel / CSV</h2><button type="button" onClick={()=>setInvoiceImportOpen(false)}>بستن</button></div>
             <p className="text-light-on-surface-variant">هر شماره فاکتور یک سند با چند ردیف کالا می‌سازد. طرف‌حساب و کالا باید در اطلاعات Hesab موجود باشند؛ فاکتورهای واردشده به‌صورت پیش‌نویس ثبت می‌شوند.</p>
             <label className="rounded-xl border border-dashed border-light-outline-variant p-3 flex flex-col gap-1"><span className="font-semibold">انتخاب فایل Excel / CSV</span><input type="file" accept=".xlsx,.xls,.csv" onChange={e=>readInvoiceImportFile(e.target.files?.[0])}/>{invoiceImportFile&&<span>{invoiceImportFile} · {toPersianDigits(invoiceImportRows.length)} ردیف</span>}{invoiceImportError&&<span className="text-rose-600">{invoiceImportError}</span>}</label>
