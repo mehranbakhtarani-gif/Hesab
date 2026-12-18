@@ -346,6 +346,7 @@ test('invoice maturity separates posted receivables and payables by outstanding 
     { ...base, id: 'purchase-open', invoiceType: 'purchase', amount: 2_000, paidAmount: 500, creditAmount: 1_500, daysOverdue: 95, status: 'تایید شده' },
     { ...base, id: 'draft-sale', invoiceType: 'sale', creditAmount: 900, daysOverdue: 10, status: 'پیش‌نویس' },
     { ...base, id: 'void-purchase', invoiceType: 'purchase', creditAmount: 800, daysOverdue: 65, status: 'ابطال‌شده' },
+    { ...base, id: 'settled-sale-with-stale-balance', invoiceType: 'sale', creditAmount: 300, daysOverdue: 40, status: 'تسویه شده' },
     { ...base, id: 'sale-return', invoiceType: 'sale_return', creditAmount: 700, daysOverdue: 20, status: 'تایید شده' },
     { ...base, id: 'proforma', invoiceType: 'proforma', creditAmount: 600, daysOverdue: 20, status: 'تایید شده' },
   ];
