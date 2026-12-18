@@ -49,6 +49,7 @@ interface InventoryWorkspaceProps {
   onCreatePurchaseOrder: (input: { orderNumber: string; supplierPartyId: string; lines: Array<{ inventoryItemId: string; quantity: number; estimatedUnitCost: number }>; notes: string }) => void;
   onApprovePurchaseOrder: (orderId: string) => void;
   onOrderPurchaseOrder: (orderId: string, expectedDate: string) => void;
+  onCancelPurchaseOrder: (orderId: string) => void;
   onReceivePurchaseOrder: (input: { orderId: string; inventoryItemId: string; quantity: number; unitCost: number; receivedDate: string; referenceDoc: string }) => Promise<void>;
 }
 
@@ -68,6 +69,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   onCreatePurchaseOrder,
   onApprovePurchaseOrder,
   onOrderPurchaseOrder,
+  onCancelPurchaseOrder,
   onReceivePurchaseOrder,
 }) => {
   const [search, setSearch] = useState('');
@@ -322,6 +324,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
         onCreate={onCreatePurchaseOrder}
         onApprove={onApprovePurchaseOrder}
         onOrder={onOrderPurchaseOrder}
+        onCancel={onCancelPurchaseOrder}
         onReceive={onReceivePurchaseOrder}
       />
       {/* Header & Filters */}
