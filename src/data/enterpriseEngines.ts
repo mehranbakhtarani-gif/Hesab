@@ -849,12 +849,19 @@ export function computeCashFlowStatement(
           credit: journal.credit,
         }];
 
+    let voucherCashIn = 0;
+    let voucherCashOut = 0;
     for (const line of lines) {
       // Cash and bank control accounts are 101xx and 102xx in the chart.
       if (!/^(101|102)/.test(line.accountCode)) continue;
-      operatingCashIn += Math.max(0, Number(line.debit) || 0);
-      operatingCashOut += Math.max(0, Number(line.credit) || 0);
+      voucherCashIn += Math.max(0, Number(line.debit) || 0);
+      voucherCashOut += Math.max(0, Number(line.credit) || 0);
     }
+    // Offset same-voucher cash debits and credits (e.g. bank-to-cash transfers)
+    // so internal treasury movements are not reported as external cash flows.
+    const internalTransfer = Math.min(voucherCashIn, voucherCashOut);
+    operatingCashIn += voucherCashIn - internalTransfer;
+    operatingCashOut += voucherCashOut - internalTransfer;
   }
 
   const netOperatingCash = operatingCashIn - operatingCashOut;
