@@ -30,6 +30,7 @@ interface ExtraModulesWorkspaceProps {
   employees: EmployeeRecord[];
   onAddEmployee: (emp: EmployeeRecord) => void;
   costCenters: CostCenterRecord[];
+  onAddCostCenter: (center: CostCenterRecord) => void;
   importDossiers: ImportDossier[];
   onAddImportDossier: (dossier: ImportDossier) => void;
   subcontractJobs: SubcontractJob[];
@@ -52,6 +53,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   employees,
   onAddEmployee,
   costCenters,
+  onAddCostCenter,
   importDossiers,
   onAddImportDossier,
   subcontractJobs,
@@ -97,6 +99,12 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   const [employeeImportMap, setEmployeeImportMap] = useState<Record<string, string>>({});
   const [employeeImportFile, setEmployeeImportFile] = useState('');
   const [employeeImportError, setEmployeeImportError] = useState('');
+  const [costCenterImportOpen,setCostCenterImportOpen]=useState(false);
+  const [costCenterImportRows,setCostCenterImportRows]=useState<Record<string,unknown>[]>([]);
+  const [costCenterImportHeaders,setCostCenterImportHeaders]=useState<string[]>([]);
+  const [costCenterImportMap,setCostCenterImportMap]=useState<Record<string,string>>({});
+  const [costCenterImportFile,setCostCenterImportFile]=useState('');
+  const [costCenterImportError,setCostCenterImportError]=useState('');
 
 
 
@@ -114,6 +122,56 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
     {key:'active',label:'وضعیت فعالیت',aliases:['active','status','وضعیت','فعال']},
   ];
   const normalizeEmployeeHeader=(v:string)=>v.toLowerCase().replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').replace(/[\u200c\s_\-]/g,'').trim();
+  const costCenterImportFields=[
+    {key:'code',label:'کد مرکز هزینه',aliases:['code','cost center code','costcenter code','کد','کد مرکز هزینه']},
+    {key:'name',label:'نام مرکز هزینه',aliases:['name','cost center','cost center name','نام','نام مرکز هزینه','عنوان']},
+    {key:'manager',label:'مسئول',aliases:['manager','owner','مسئول','مدیر']},
+    {key:'budget',label:'بودجه ماهانه ریال',aliases:['budget','monthly budget','monthlybudgetirr','بودجه','بودجه ماهانه']},
+    {key:'actual',label:'هزینه واقعی ریال',aliases:['actual','actual expense','actualexpenseirr','هزینه واقعی','عملکرد']},
+    {key:'status',label:'وضعیت',aliases:['status','وضعیت']}
+  ];
+  const costCenterImportCandidates=useMemo(()=>costCenterImportRows.map((row,index)=>{
+    const cell=(key:string)=>String(row[costCenterImportMap[key]??'']??'').trim();
+    const status=cell('status');
+    return {id:`cost-center-import-${index}`,code:cell('code')||`CC-IMP-${index+1}`,name:cell('name'),manager:cell('manager')||'تعیین‌نشده',monthlyBudgetIrr:employeeImportNumber(row[costCenterImportMap.budget??'']),actualExpenseIrr:employeeImportNumber(row[costCenterImportMap.actual??'']),status:status.includes('بسته')||status.toLowerCase()==='closed'?'بسته':'فعال'} as CostCenterRecord;
+  }),[costCenterImportRows,costCenterImportMap]);
+  const costCenterImportDuplicateCount=useMemo(()=>{
+    const codes=new Set(costCenters.map(c=>c.code.trim().toLowerCase()));
+    const names=new Set(costCenters.map(c=>c.name.trim().toLowerCase()));
+    const seenCodes=new Set<string>(),seenNames=new Set<string>();
+    return costCenterImportCandidates.filter(center=>{
+      const code=center.code.trim().toLowerCase(),name=center.name.trim().toLowerCase();
+      const invalid=!name||center.monthlyBudgetIrr<=0||center.actualExpenseIrr<0||codes.has(code)||seenCodes.has(code)||names.has(name)||seenNames.has(name);
+      seenCodes.add(code);seenNames.add(name);return invalid;
+    }).length;
+  },[costCenterImportCandidates,costCenters]);
+  const readCostCenterImportFile=async(file?:File)=>{
+    if(!file)return;
+    try{
+      setCostCenterImportError('');
+      const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});
+      const sheet=wb.Sheets[wb.SheetNames[0]];
+      if(!sheet)throw new Error('برگه‌ای در فایل وجود ندارد.');
+      const rows=XLSX.utils.sheet_to_json<Record<string,unknown>>(sheet,{defval:''});
+      if(!rows.length)throw new Error('فایل ردیف داده ندارد.');
+      const headers=Object.keys(rows[0]),map:Record<string,string>={};
+      costCenterImportFields.forEach(field=>{const match=headers.find(h=>field.aliases.some(a=>normalizeEmployeeHeader(a)===normalizeEmployeeHeader(h)));if(match)map[field.key]=match;});
+      if(!map.name||!map.budget)throw new Error('ستون نام مرکز هزینه و بودجه ماهانه باید مشخص باشند.');
+      setCostCenterImportRows(rows);setCostCenterImportHeaders(headers);setCostCenterImportMap(map);setCostCenterImportFile(file.name);
+    }catch(error){setCostCenterImportError(error instanceof Error?error.message:'خواندن فایل ناموفق بود.');setCostCenterImportRows([]);setCostCenterImportHeaders([]);setCostCenterImportFile('');}
+  };
+  const commitCostCenterImport=()=>{
+    const codes=new Set(costCenters.map(c=>c.code.trim().toLowerCase()));
+    const names=new Set(costCenters.map(c=>c.name.trim().toLowerCase()));
+    const seenCodes=new Set<string>(),seenNames=new Set<string>();
+    const valid=costCenterImportCandidates.filter(center=>{
+      const code=center.code.trim().toLowerCase(),name=center.name.trim().toLowerCase();
+      if(!name||center.monthlyBudgetIrr<=0||center.actualExpenseIrr<0||codes.has(code)||seenCodes.has(code)||names.has(name)||seenNames.has(name))return false;
+      seenCodes.add(code);seenNames.add(name);return true;
+    }).map((center,index)=>({...center,id:`cost-center-import-${Date.now()}-${index}`}));
+    valid.forEach(onAddCostCenter);
+    setCostCenterImportOpen(false);setCostCenterImportRows([]);setCostCenterImportHeaders([]);setCostCenterImportMap({});setCostCenterImportFile('');
+  };
   const employeeImportNumber=(v:unknown)=>{
     const raw=String(v??'').replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/[,،٬\s]/g,'').replace(/ریال|تومان/g,'').trim();
     const n=Number(raw);return Number.isFinite(n)?n:0;
@@ -801,6 +859,26 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
           </table>
         </article>
       ) : (
+        <>
+        <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-3 glass-bento flex flex-wrap items-center justify-between gap-2 text-[12px]">
+          <div><b>مراکز هزینه</b><p className="text-[11px] text-light-on-surface-variant">ورود گروهی مراکز هزینه از فایل Excel یا CSV</p></div>
+          <button type="button" onClick={()=>setCostCenterImportOpen(true)} className="px-3 py-1.5 rounded-lg bg-light-primary text-white font-semibold">ورود گروهی مراکز هزینه</button>
+        </article>
+        {costCenterImportOpen&&(
+          <div className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={()=>setCostCenterImportOpen(false)}>
+            <div onClick={e=>e.stopPropagation()} className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+              <div className="flex items-center justify-between"><h2 className="font-title text-[15px] font-bold">ورود گروهی مراکز هزینه و بودجه</h2><button type="button" onClick={()=>setCostCenterImportOpen(false)}>بستن</button></div>
+              <p className="text-light-on-surface-variant">نام و بودجه ماهانه الزامی‌اند. کد خالی خودکار ساخته می‌شود؛ کد یا نام تکراری و هزینه واقعی منفی ثبت نمی‌شود.</p>
+              <label className="rounded-xl border border-dashed border-light-outline-variant p-3 flex flex-col gap-1"><span>انتخاب فایل Excel / CSV</span><input type="file" accept=".xlsx,.xls,.csv" onChange={e=>readCostCenterImportFile(e.target.files?.[0])}/>{costCenterImportFile&&<span>{costCenterImportFile} · {toPersianDigits(costCenterImportRows.length)} ردیف</span>}{costCenterImportError&&<span className="text-rose-600">{costCenterImportError}</span>}</label>
+              {costCenterImportHeaders.length>0&&<>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-3">{costCenterImportFields.map(field=><label key={field.key} className="flex flex-col gap-1 text-[10px]"><span>{field.label}</span><select value={costCenterImportMap[field.key]??''} onChange={e=>setCostCenterImportMap(prev=>({...prev,[field.key]:e.target.value}))} className="min-w-0 px-2 py-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low"><option value="">— انتخاب نشده —</option>{costCenterImportHeaders.map(h=><option key={h} value={h}>{h}</option>)}</select></label>)}</div>
+                <div className="flex flex-wrap gap-4"><span className="text-emerald-700">قابل ثبت: {toPersianDigits(costCenterImportCandidates.length-costCenterImportDuplicateCount)}</span><span className="text-amber-700">تکراری / ناقص: {toPersianDigits(costCenterImportDuplicateCount)}</span></div>
+                <div className="max-h-36 overflow-auto rounded-lg border border-light-outline-variant">{costCenterImportCandidates.slice(0,8).map(center=><div key={center.id} className="px-3 py-2 border-b border-light-outline-variant last:border-0">{center.code} · {center.name||'بدون نام'} · {formatMoney(center.monthlyBudgetIrr,currencyUnit,false)}</div>)}</div>
+              </>}
+              <div className="flex justify-end gap-2"><button type="button" onClick={()=>setCostCenterImportOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low">انصراف</button><button type="button" disabled={!costCenterImportRows.length||costCenterImportCandidates.length===costCenterImportDuplicateCount} onClick={commitCostCenterImport} className="px-4 py-1.5 rounded-lg bg-light-primary text-white disabled:opacity-40">ثبت مراکز هزینه</button></div>
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {costCenters.map((cc) => {
             const pct = Math.min(130, Math.round((cc.actualExpenseIrr / cc.monthlyBudgetIrr) * 100));
@@ -829,6 +907,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
             );
           })}
         </div>
+        </>
       )}
     </div>
   );
