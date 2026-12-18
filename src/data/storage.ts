@@ -140,18 +140,18 @@ export const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, SharedRecordKey>> =
 };
 
 
-export function applyRemoteSharedRecord(record: SharedRecord): void {
+export async function applyRemoteSharedRecord(record: SharedRecord): Promise<void> {
   const storageKey = Object.entries(SHARED_STORAGE_KEY_MAP)
     .find(([, sharedKey]) => sharedKey === record.record_key)?.[0];
   if (!storageKey) throw new Error(`کلید ذخیره‌سازی ${record.record_key} شناخته‌شده نیست.`);
   if (record.deleted_at) {
-    void writeRemoteTombstone(record.record_key, record.version);
+    await writeRemoteTombstone(record.record_key, record.version);
     return;
   }
   if (typeof window !== 'undefined') {
     window.localStorage.setItem(storageKey, JSON.stringify(record.record_data));
   }
-  void writeRemoteLocalRecord(record.record_key, record.record_data, record.version);
+  await writeRemoteLocalRecord(record.record_key, record.record_data, record.version);
 }
 
 export const MAX_BACKUP_SNAPSHOTS = 10;
