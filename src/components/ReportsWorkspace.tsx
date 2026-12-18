@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  computeAgingBreakdown,
+  computeInvoiceMaturitySummary,
   formatMoney,
   INITIAL_TRIAL_BALANCE,
   buildTrialBalanceRows,
@@ -193,7 +193,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     [parties, invoices]
   );
 
-  const agingBreakdown = useMemo(() => computeAgingBreakdown(invoices), [invoices]);
+  const invoiceMaturity = useMemo(() => computeInvoiceMaturitySummary(invoices), [invoices]);
   const profitLossRows = useMemo(
     () => computeMonthlyProfitLoss(journals, accounts, dateFrom, dateTo),
     [journals, accounts, dateFrom, dateTo]
@@ -854,14 +854,30 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         )}
 
         {reportKind === 'aging' && (
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-[12px]">
-            {agingBreakdown.map((b) => (
-              <div key={b.key} className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1.5">
-                <div className="font-bold">{b.label}</div>
-                <div className="text-[16px] font-bold text-light-primary sensitive-money">{formatMoney(b.amount, currencyUnit)}</div>
-                <div className="text-[11px] text-light-on-surface-variant">{toPersianDigits(b.count)} فاکتور · سهم {toPersianDigits(b.percent)}٪</div>
-              </div>
+          <div className="space-y-5 text-[12px]">
+            {([
+              { key: 'receivable', title: 'مطالبات از مشتریان', amount: invoiceMaturity.receivableAmount, count: invoiceMaturity.receivableCount, buckets: invoiceMaturity.receivablesByAge },
+              { key: 'payable', title: 'بدهی به تأمین‌کنندگان', amount: invoiceMaturity.payableAmount, count: invoiceMaturity.payableCount, buckets: invoiceMaturity.payablesByAge },
+            ]).map((group) => (
+              <section key={group.key} className="space-y-2">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="font-bold text-[13px]">{group.title}</h3>
+                  <div className="font-bold sensitive-money">{formatMoney(group.amount, currencyUnit)} · {toPersianDigits(group.count)} فاکتور باز</div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  {group.buckets.map((bucket) => (
+                    <div key={bucket.key} className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1.5">
+                      <div className="font-bold">{bucket.label}</div>
+                      <div className="text-[16px] font-bold text-light-primary sensitive-money">{formatMoney(bucket.amount, currencyUnit)}</div>
+                      <div className="text-[11px] text-light-on-surface-variant">{toPersianDigits(bucket.count)} فاکتور · سهم {toPersianDigits(bucket.percent)}٪</div>
+                    </div>
+                  ))}
+                </div>
+              </section>
             ))}
+            <p className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              مبنا: مانده باز ثبت‌شده هر فاکتور و سن ذخیره‌شده آن (daysOverdue). محاسبه سن از تاریخ سررسید و تاریخ روز هنوز مستقل نشده است.
+            </p>
           </div>
         )}
 
