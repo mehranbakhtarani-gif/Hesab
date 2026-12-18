@@ -13,7 +13,7 @@ import {
 } from './accountingData';
 import { buildSelectedColumnsCsvData } from './exportUtils';
 import { buildInvoiceFifoPostingPlan, consumeFifoStock, getFifoLayers, planFifoWarehouseTransfer, receiveFifoStock } from './fifoInventory';
-import { buildInventoryAvailability } from './inventoryAvailability';
+import { buildInventoryAvailability, validateSaleInvoiceAvailability } from './inventoryAvailability';
 import { InventoryItem, InvoiceRecord } from '../types';
 
 test('fuzzy Persian search normalizes Arabic characters, ZWNJ, and Persian digits', () => {
@@ -490,4 +490,23 @@ test('inventory availability exposes over-reservation without changing physical 
   const result = buildInventoryAvailability([item], [reservation]);
   assert.deepEqual(result['item-over'], { onHand: 3, reserved: 5, available: 0, overReserved: 2 });
   assert.equal(item.qtyOnHand, 3);
+});
+
+
+test('sale posting may consume its own reservation but preserves stock reserved by other sales', () => {
+  const item = fifoFixture({ id: 'item-sale-reserve', warehouse: 'انبار مرکزی', qtyOnHand: 10 });
+  const own = fifoInvoiceFixture('sale', {
+    id: 'own-reservation', warehouse: 'انبار مرکزی', isReserved: true, status: 'پیش‌نویس',
+    items: [{ id: 'own-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 6, unit: 'عدد', unitPrice: 100, discountPct: 0, vatPct: 0, lineTotal: 600 }],
+  });
+  const other = fifoInvoiceFixture('sale', {
+    id: 'other-reservation', warehouse: 'انبار مرکزی', isReserved: true, status: 'پیش‌نویس',
+    items: [{ id: 'other-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 4, unit: 'عدد', unitPrice: 100, discountPct: 0, vatPct: 0, lineTotal: 400 }],
+  });
+  assert.equal(validateSaleInvoiceAvailability([item], [own, other], own), null);
+  const unreservedSale = fifoInvoiceFixture('sale', {
+    id: 'unreserved-sale', warehouse: 'انبار مرکزی',
+    items: [{ id: 'unreserved-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 1, unit: 'عدد', unitPrice: 100, discountPct: 0, vatPct: 0, lineTotal: 100 }],
+  });
+  assert.match(validateSaleInvoiceAvailability([item], [own, other], unreservedSale) ?? '', /رزروهای دیگر/);
 });
