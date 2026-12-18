@@ -77,3 +77,12 @@ This file is a plan and audit record, not evidence that the above acceptance gat
 - Verified that order approval and receipt alone did not create a supplier payable or journal entry.
 - Full Program Reset succeeded in that isolated browser session; the temporary order disappeared and stock value returned to its pre-test amount.
 - No password was entered, shared sync was not connected, and no business records were modified in the live shared workspace.
+
+
+## Offline supplier-invoice acceptance test — 2026-12-18
+
+- In a second isolated offline browser session, created and received a one-unit purchase order at 650 IRR, then created a purchase/import invoice for the same supplier, item, quantity, and net value with the PO selected.
+- Invoice `INV-1404-0424` posted successfully and generated one accounting document `DOC-1404-0531`.
+- Stock remained at the post-GRN quantity/value after invoice posting; no second FIFO layer or inventory increase was observed.
+- Full Program Reset removed the temporary invoice, PO, GRN, journal, and FIFO layer and restored the pre-test stock quantity/value.
+- No password was entered and no shared/cloud sync was connected.
