@@ -20,6 +20,15 @@ export interface PurchaseOrderLine {
   receivedValue: number;
 }
 
+export interface PurchaseOrderReceiptRecord {
+  id: string;
+  inventoryItemId: string;
+  quantity: number;
+  unitCost: number;
+  receivedDate: string;
+  referenceDoc: string;
+}
+
 export interface PurchaseOrderRecord {
   id: string;
   orderNumber: string;
@@ -32,6 +41,7 @@ export interface PurchaseOrderRecord {
   status: PurchaseOrderStatus;
   notes: string;
   lines: PurchaseOrderLine[];
+  receipts?: PurchaseOrderReceiptRecord[];
   estimatedTotal: number;
 }
 
