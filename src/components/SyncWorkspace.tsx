@@ -60,6 +60,7 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
   const [pairingResponseInput, setPairingResponseInput] = useState('');
   const [pairingApprovedFingerprint, setPairingApprovedFingerprint] = useState('');
   const [pairingIssuedToken, setPairingIssuedToken] = useState('');
+  const [pairingReciprocalStatus, setPairingReciprocalStatus] = useState<{complete:boolean;peers:{deviceId:string;status:string}[]} | null>(null);
   const [meshFingerprint, setMeshFingerprint] = useState('');
   const [meshConnectionResults, setMeshConnectionResults] = useState<Record<string, {ok: boolean; detail: string}>>({});
   const [relayTargetId, setRelayTargetId] = useState('');
@@ -307,6 +308,29 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
     } finally { setBusy(false); }
   };
 
+  const handleCheckReciprocalPairing = async () => {
+    if (!localMeshUrl.trim() || localMeshToken.length < 32) {
+      setNotice('برای بررسی جفت‌سازی دوطرفه، آدرس سرور محلی و توکن اپراتور لازم است.'); return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch(localMeshUrl.trim().replace(/\/$/, '') + '/pairing/reciprocal-status', {
+        headers:{Authorization:'Bearer ' + localMeshToken},
+      });
+      const payload = await response.json() as {error?:string;complete?:boolean;peers?:{deviceId:string;status:string}[]};
+      if (!response.ok || typeof payload.complete !== 'boolean' || !Array.isArray(payload.peers)) {
+        throw new Error(payload.error || 'بررسی جفت‌سازی دوطرفه ناموفق بود.');
+      }
+      setPairingReciprocalStatus({complete:payload.complete,peers:payload.peers});
+      const pending = payload.peers.filter(peer => peer.status !== 'reciprocal').length;
+      setNotice(payload.complete
+        ? 'هر دو مسیر ارتباطی برای تمام همتاهای ثبت‌شده تأیید شد.'
+        : `جفت‌سازی دوطرفه هنوز کامل نیست؛ ${pending} همتا نیازمند بررسی است.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'بررسی جفت‌سازی دوطرفه ناموفق بود.');
+    } finally { setBusy(false); }
+  };
+
   const handleRotateMeshKey = async () => {
     if (!identity || meshActive) { setNotice('برای چرخش کلید، ابتدا مش را متوقف کنید.'); return; }
     setBusy(true);
@@ -467,6 +491,11 @@ export const SyncWorkspace: React.FC<SyncWorkspaceProps> = ({ currentRole }) => 
               <button type="button" onClick={()=>{void navigator.clipboard?.writeText(pairingIssuedToken).then(()=>setNotice('توکن کپی شد؛ آن را فقط از کانال امن به دستگاه مقابل منتقل کنید.')).catch(()=>setNotice('کپی خودکار در دسترس نیست؛ توکن را دستی منتقل کنید.'));}} className="rounded-lg border border-amber-400 px-3 py-2 text-xs text-amber-900">کپی توکن تحویلی</button>
             </div>}
           </div>
+          <button type="button" onClick={()=>void handleCheckReciprocalPairing()} disabled={busy} className="rounded-lg border border-outline-variant px-3 py-2 text-xs disabled:opacity-50">بررسی کامل بودن جفت‌سازی دوطرفه</button>
+          {pairingReciprocalStatus && <div className="rounded-lg border border-outline-variant bg-surface-container-low p-3 text-xs space-y-1">
+            <div className="font-semibold">{pairingReciprocalStatus.complete ? 'هر دو مسیر تأیید شده‌اند' : 'جفت‌سازی دوطرفه ناقص است'}</div>
+            {pairingReciprocalStatus.peers.map(peer => <div key={peer.deviceId} className="flex justify-between gap-2" dir="ltr"><span>{peer.deviceId}</span><span>{peer.status}</span></div>)}
+          </div>}
           <button type="button" onClick={()=>void handleRotateMeshKey()} disabled={busy || meshActive} className="rounded-lg border border-outline-variant px-3 py-2 text-xs disabled:opacity-50">چرخش کلید دستگاه</button>
           <p className="text-xs text-on-surface-variant">کلید عمومی را در MESH_PEER_PUBLIC_KEYS سرورهای مقصد ثبت کنید و fingerprint را از یک کانال مورداعتماد تطبیق دهید. پس از چرخش، کلید قبلی را در همه سرورها لغو کنید. کلید خصوصی فقط به‌صورت CryptoKey غیرقابل‌استخراج در IndexedDB همین دستگاه نگهداری می‌شود.</p>
         </div>}
