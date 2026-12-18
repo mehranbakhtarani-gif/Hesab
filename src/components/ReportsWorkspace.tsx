@@ -192,7 +192,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   );
 
   const agingBreakdown = useMemo(() => computeAgingBreakdown(invoices), [invoices]);
-  const cashflow = useMemo(() => computeCashFlowStatement(journals, invoices), [journals, invoices]);
+  const cashflow = useMemo(() => computeCashFlowStatement(journals, invoices, undefined, dateFrom, dateTo), [journals, invoices, dateFrom, dateTo]);
   const abcRows = useMemo(() => computeAbcProductAnalysis(invoices, inventory), [invoices, inventory]);
   const seasonal169Rows = useMemo(() => computeSeasonal169Report(invoices, parties), [invoices, parties]);
 
