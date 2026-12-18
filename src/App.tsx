@@ -1801,14 +1801,15 @@ export default function App() {
               if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ ایجاد سفارش خرید مجاز نیست.'); return; }
               const supplier = parties.find((party) => party.id === input.supplierPartyId);
               if (!supplier) { showToast('تأمین‌کننده انتخاب‌شده پیدا نشد.'); return; }
-              if (purchaseOrders.some((order) => order.orderNumber.trim().toLocaleLowerCase() === input.orderNumber.trim().toLocaleLowerCase())) {
+              const effectiveOrderNumber = input.orderNumber.trim() || `PO-${Date.now()}-${typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID().slice(0, 8) : 'local'}`;
+              if (purchaseOrders.some((order) => order.orderNumber.trim().toLocaleLowerCase() === effectiveOrderNumber.toLocaleLowerCase())) {
                 showToast('شماره سفارش خرید تکراری است.');
                 return;
               }
               try {
                 const order = buildPurchaseOrder(inventory, input.lines, {
                   id: `po-${Date.now()}`,
-                  orderNumber: input.orderNumber,
+                  orderNumber: effectiveOrderNumber,
                   supplierName: supplier.name,
                   supplierPartyId: supplier.id,
                   createdAt: new Date().toISOString(),
