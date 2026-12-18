@@ -6,6 +6,7 @@ import {
   buildTrialBalanceRows,
   getUnmappedTrialBalanceLines,
   getUnbalancedJournalDocuments,
+  isDateInShamsiRange,
   matchesSearchQuery,
   REPORTS_12MONTH_ANALYTICS,
   toPersianDigits,
@@ -197,6 +198,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
 
   const accountLedgerRows = useMemo(() => {
     return journals.flatMap((journal) => {
+      if (!includeDrafts && journal.status !== 'قطعی') return [];
+      if (!isDateInShamsiRange(journal.date, dateFrom, dateTo)) return [];
       const lines = journal.lineItems?.length
         ? journal.lineItems
         : [{
@@ -217,7 +220,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           credit: Number(line.credit) || 0,
         }));
     });
-  }, [journals, ledgerAccountCode]);
+  }, [journals, ledgerAccountCode, includeDrafts, dateFrom, dateTo]);
 
   const visibleColumns = columns.filter((c) => {
     if (!c.visible) return false;
