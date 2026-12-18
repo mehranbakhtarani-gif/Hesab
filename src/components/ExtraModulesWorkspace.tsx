@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import * as XLSX from 'xlsx';
 import { formatMoney, matchesSearchQuery, toPersianDigits } from '../data/accountingData';
 import { calculateIranPayrollItem, runEnterpriseAuditChecks } from '../data/enterpriseEngines';
 import {
@@ -63,6 +64,13 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   const [newAccCode, setNewAccCode] = useState('');
   const [newAccTitle, setNewAccTitle] = useState('');
   const [newAccGroup, setNewAccGroup] = useState<AccountNode['group']>('دارایی');
+  const [accountImportOpen, setAccountImportOpen] = useState(false);
+  const [accountImportRows, setAccountImportRows] = useState<Record<string, unknown>[]>([]);
+  const [accountImportHeaders, setAccountImportHeaders] = useState<string[]>([]);
+  const [accountImportMap, setAccountImportMap] = useState<Record<string, string>>({});
+  const [accountImportError, setAccountImportError] = useState('');
+  const [accountImportFile, setAccountImportFile] = useState('');
+
 
   // Commercial modal/form state
   const [cotageNumber, setCotageNumber] = useState('');
@@ -74,6 +82,73 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   const [corpTab, setCorpTab] = useState<'payroll' | 'cost_centers'>('payroll');
   const [empName, setEmpName] = useState('');
   const [empSalary, setEmpSalary] = useState('240000000');
+
+
+  const accountImportFields = [
+    { key: 'code', label: 'کد حساب', aliases: ['code', 'account code', 'کد', 'کد حساب', 'شماره حساب'] },
+    { key: 'title', label: 'عنوان حساب', aliases: ['title', 'name', 'account title', 'عنوان', 'عنوان حساب', 'نام حساب'] },
+    { key: 'level', label: 'سطح حساب', aliases: ['level', 'سطح', 'سطح حساب'] },
+    { key: 'category', label: 'طبقه حساب', aliases: ['category', 'طبقه', 'طبقه حساب', 'گروه حساب'] },
+    { key: 'nature', label: 'ماهیت', aliases: ['nature', 'ماهیت'] },
+    { key: 'parentCode', label: 'کد حساب والد', aliases: ['parent', 'parent code', 'کد والد', 'کد حساب والد', 'حساب والد'] },
+  ];
+  const normalizeAccountHeader = (v: string) => v.toLowerCase().replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک').replace(/[\u200c\s_\-]/g, '').trim();
+  const accountImportCandidates = useMemo(() => accountImportRows.map((row) => {
+    const cell = (key: string) => String(row[accountImportMap[key] ?? ''] ?? '').trim();
+    const code = cell('code').replace(/[۰-۹]/g, d => String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/\s/g,'');
+    const rawGroup = cell('category').toLowerCase();
+    const group: AccountNode['group'] = rawGroup.includes('دارایی') || rawGroup.includes('asset') ? 'دارایی' : rawGroup.includes('بدهی') || rawGroup.includes('liability') ? 'بدهی' : rawGroup.includes('سرمایه') || rawGroup.includes('equity') ? 'سرمایه' : rawGroup.includes('درآمد') || rawGroup.includes('revenue') ? 'درآمد' : 'هزینه';
+    const rawLevel = cell('level').toLowerCase();
+    const level: AccountNode['level'] = rawLevel.includes('گروه') || rawLevel.includes('group') ? 'group' : rawLevel.includes('کل') || rawLevel.includes('kol') ? 'kol' : rawLevel.includes('معین') || rawLevel.includes('moein') ? 'moein' : code.length <= 1 ? 'group' : code.length <= 3 ? 'kol' : 'moein';
+    const rawNature = cell('nature');
+    const normalSide: AccountNode['normalSide'] = rawNature.includes('بستانکار') || rawNature.toLowerCase().includes('credit') ? 'بس' : rawNature.includes('بدهکار') || rawNature.toLowerCase().includes('debit') ? 'بد' : group === 'دارایی' || group === 'هزینه' ? 'بد' : 'بس';
+    return { code, title: cell('title'), level, group, normalSide, parentCode: cell('parentCode').replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)) || undefined };
+  }), [accountImportRows, accountImportMap]);
+  const accountImportDuplicateCount = useMemo(() => {
+    const existing = new Set(accounts.map(a => a.code));
+    const seen = new Set<string>();
+    return accountImportCandidates.filter(a => {
+      const duplicate = !a.code || !a.title || existing.has(a.code) || seen.has(a.code);
+      if (a.code) seen.add(a.code);
+      return duplicate;
+    }).length;
+  }, [accountImportCandidates, accounts]);
+  const readAccountImportFile = async (file?: File) => {
+    if (!file) return;
+    try {
+      setAccountImportError('');
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      if (!sheet) throw new Error('برگه‌ای در فایل وجود ندارد.');
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
+      if (!rows.length) throw new Error('فایل ردیف داده ندارد.');
+      const headers = Object.keys(rows[0]), map: Record<string,string> = {};
+      accountImportFields.forEach(field => {
+        const match = headers.find(header => field.aliases.some(alias => normalizeAccountHeader(alias) === normalizeAccountHeader(header)));
+        if (match) map[field.key] = match;
+      });
+      if (!map.code || !map.title) throw new Error('ستون کد و عنوان حساب باید مشخص باشند.');
+      setAccountImportRows(rows); setAccountImportHeaders(headers); setAccountImportMap(map); setAccountImportFile(file.name);
+    } catch (error) {
+      setAccountImportError(error instanceof Error ? error.message : 'خواندن فایل ناموفق بود.');
+      setAccountImportRows([]); setAccountImportHeaders([]); setAccountImportFile('');
+    }
+  };
+  const commitAccountImport = () => {
+    const existing = new Set(accounts.map(a => a.code));
+    const seen = new Set<string>();
+    const valid = accountImportCandidates.filter(a => {
+      if (!a.code || !a.title || existing.has(a.code) || seen.has(a.code)) return false;
+      seen.add(a.code); return true;
+    });
+    const allCodes = new Set([...existing, ...valid.map(a => a.code)]);
+    const withValidParents = valid.filter(a => !a.parentCode || allCodes.has(a.parentCode));
+    withValidParents.forEach(({parentCode, ...node}) => onAddAccount({...node, parentCode}));
+    const skippedParents = valid.length - withValidParents.length;
+    onNavigateTab('accounts');
+    setAccountImportOpen(false); setAccountImportRows([]); setAccountImportHeaders([]); setAccountImportMap({}); setAccountImportFile('');
+    if (skippedParents) window.setTimeout(() => undefined, 0);
+  };
 
   const auditChecks = useMemo(
     () => runEnterpriseAuditChecks({ journals, invoices, inventory, cheques, parties }),
@@ -104,6 +179,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
+              <button type="button" onClick={() => setAccountImportOpen(true)} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer">ورود گروهی از Excel</button>
               {(['all', 'group', 'kol', 'moein'] as const).map((lv) => (
                 <button
                   key={lv}
@@ -172,6 +248,21 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
           </div>
         </article>
 
+        {accountImportOpen && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setAccountImportOpen(false)}>
+            <div onClick={e => e.stopPropagation()} className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+              <h2 className="font-title text-[15px] font-bold">ورود گروهی کدینگ حساب‌ها</h2>
+              <p className="text-light-on-surface-variant">کد و عنوان الزامی است؛ کد تکراری یا حساب دارای والد تعریف‌نشده وارد نمی‌شود.</p>
+              <label className="rounded-xl border border-dashed border-light-outline-variant p-3 flex flex-col gap-1"><span>انتخاب فایل Excel / CSV</span><input type="file" accept=".xlsx,.xls,.csv" onChange={e => readAccountImportFile(e.target.files?.[0])}/>{accountImportFile && <span>{accountImportFile} · {toPersianDigits(accountImportRows.length)} ردیف</span>}{accountImportError && <span className="text-rose-600">{accountImportError}</span>}</label>
+              {accountImportHeaders.length>0 && <>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-3">{accountImportFields.map(field=><label key={field.key} className="flex flex-col gap-1 text-[10px]"><span>{field.label}</span><select value={accountImportMap[field.key]??''} onChange={e=>setAccountImportMap(prev=>({...prev,[field.key]:e.target.value}))} className="min-w-0 px-2 py-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low"><option value="">— انتخاب نشده —</option>{accountImportHeaders.map(h=><option key={h} value={h}>{h}</option>)}</select></label>)}</div>
+                <div className="flex gap-4"><span className="text-emerald-700">قابل ثبت: {toPersianDigits(accountImportCandidates.length-accountImportDuplicateCount)}</span><span className="text-amber-700">تکراری / ناقص: {toPersianDigits(accountImportDuplicateCount)}</span></div>
+                <div className="max-h-32 overflow-auto border border-light-outline-variant rounded-lg">{accountImportCandidates.slice(0,8).map((a,i)=><div key={i} className="px-2.5 py-1.5 border-b border-light-outline-variant">{a.code} · {a.title} · {a.level}</div>)}</div>
+              </>}
+              <div className="flex justify-end gap-2"><button type="button" onClick={()=>setAccountImportOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container">انصراف</button><button type="button" disabled={!accountImportRows.length || accountImportCandidates.length===accountImportDuplicateCount} onClick={commitAccountImport} className="px-4 py-1.5 rounded-lg bg-light-primary text-white disabled:opacity-40">ثبت کدینگ</button></div>
+            </div>
+          </div>
+        )}
         <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-4 glass-bento overflow-x-auto">
           <table className="w-full text-right border-collapse text-[12px]">
             <thead>
