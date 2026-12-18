@@ -1939,6 +1939,7 @@ export default function App() {
         fiscalYear={company.fiscalYear}
         currencyUnit={userPrefs.currencyUnit}
         journals={journals}
+        accounts={accounts}
         invoices={invoices}
         inventory={inventory}
         cheques={cheques}
