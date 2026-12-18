@@ -256,3 +256,9 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - It checks whether every remote peer registry contains this device, persists the complete/partial result atomically, and serves the latest cached status through the authenticated reciprocal-status endpoint.
 - Poll interval is configurable through `MESH_RECIPROCAL_POLL_INTERVAL_MS`; monitor starts only when a durable peer registry and remote operator endpoints are configured.
 - Automated tests cover complete status, partial status and state reload. Real three-node continuous-polling acceptance remains open.
+
+
+## 2026-12-18 — Linux service packaging
+- Added a hardened systemd service unit and install guide for an always-on Linux relay host.
+- The service runs unprivileged, restarts on failure, starts after network-online, and keeps spool, peer registry, relay retry and pairing monitor state in a protected persistent directory.
+- Real-host boot/network recovery validation remains open; this is not a native Android/iOS companion.
