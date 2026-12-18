@@ -820,28 +820,45 @@ export interface CashFlowSection {
   investingCashOut: number;
   financingCashIn: number;
   netCashChange: number;
-  endingCashBalance: number;
+  endingCashBalance: number | null;
 }
 
 export function computeCashFlowStatement(
   journals: JournalEntry[],
-  invoices: InvoiceRecord[]
+  _invoices: InvoiceRecord[],
+  openingCashBalanceIrr?: number
 ): CashFlowSection {
-  const collectedSales = invoices
-    .filter((i) => i.invoiceType === 'sale')
-    .reduce((s, i) => s + i.paidAmount, 0);
-  const voucherInflow = journals
-    .filter((j) => j.accountCode.startsWith('102') || j.accountCode.startsWith('101'))
-    .reduce((s, j) => s + j.debit, 0);
-  const operatingCashIn = Math.max(collectedSales, voucherInflow);
-  const operatingCashOut = journals
-    .filter((j) => j.accountCode.startsWith('70'))
-    .reduce((s, j) => s + j.debit, 0);
+  let operatingCashIn = 0;
+  let operatingCashOut = 0;
+
+  for (const journal of journals) {
+    if (journal.status !== 'قطعی') continue;
+    const lines = journal.lineItems?.length
+      ? journal.lineItems
+      : [{
+          accountCode: journal.accountCode,
+          debit: journal.debit,
+          credit: journal.credit,
+        }];
+
+    for (const line of lines) {
+      // Cash and bank control accounts are 101xx and 102xx in the chart.
+      if (!/^(101|102)/.test(line.accountCode)) continue;
+      operatingCashIn += Math.max(0, Number(line.debit) || 0);
+      operatingCashOut += Math.max(0, Number(line.credit) || 0);
+    }
+  }
+
   const netOperatingCash = operatingCashIn - operatingCashOut;
-  const investingCashOut = 145_000_000;
+  // Investing/financing classification needs explicit counterpart-account
+  // mapping; do not fabricate figures when that mapping is unavailable.
+  const investingCashOut = 0;
   const financingCashIn = 0;
   const netCashChange = netOperatingCash - investingCashOut + financingCashIn;
-  const endingCashBalance = 22_500_000 + 282_600_000;
+  const endingCashBalance = Number.isFinite(openingCashBalanceIrr)
+    ? (openingCashBalanceIrr as number) + netCashChange
+    : null;
+
   return {
     operatingCashIn,
     operatingCashOut,
