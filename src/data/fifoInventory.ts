@@ -151,6 +151,7 @@ export interface InvoiceFifoPostingPlan {
   inventory: InventoryItem[];
   movements: WarehouseMovement[];
   inventoryCost: number;
+  inventoryValueAdded: number;
 }
 
 export type InvoiceFifoPostingResult =
@@ -181,6 +182,11 @@ export const buildInvoiceFifoPostingPlan = (
   const working = new Map(inventory.map((item) => [item.id, item]));
   const movements: WarehouseMovement[] = [];
   let inventoryCost = 0;
+  let inventoryValueAdded = 0;
+  const subtotalBeforeInvoiceDiscount = Number.isFinite(invoice.subtotal) && invoice.subtotal > 0 ? invoice.subtotal : 0;
+  const invoiceDiscountFactor = subtotalBeforeInvoiceDiscount > 0
+    ? Math.max(0, Math.min(1, (subtotalBeforeInvoiceDiscount - Math.max(0, invoice.discountAmount || 0)) / subtotalBeforeInvoiceDiscount))
+    : 1;
 
   for (const line of invoice.items) {
     if (!Number.isFinite(line.quantity) || line.quantity <= 0 ||
@@ -195,7 +201,7 @@ export const buildInvoiceFifoPostingPlan = (
 
     if (invoice.invoiceType === 'purchase') {
       // VAT is excluded from inventory cost. Line discount is applied before receipt.
-      const unitCost = line.unitPrice * (1 - line.discountPct / 100);
+      const unitCost = line.unitPrice * (1 - line.discountPct / 100) * invoiceDiscountFactor;
       const received = receiveFifoStock(item, {
         layerId: `fifo-${invoice.id}-${line.id}`,
         lotNumber: line.lotNumber?.trim() || `LOT-${invoice.invoiceNumber}-${line.id}`,
@@ -206,6 +212,7 @@ export const buildInvoiceFifoPostingPlan = (
       });
       if (!received.ok) return received;
       working.set(item.id, received.item);
+      inventoryValueAdded += received.totalCost;
       movements.push({
         id: `m-inv-${invoice.id}-${line.id}`,
         date,
@@ -239,5 +246,5 @@ export const buildInvoiceFifoPostingPlan = (
     }));
   }
 
-  return { ok: true, inventory: inventory.map((item) => working.get(item.id) ?? item), movements, inventoryCost };
+  return { ok: true, inventory: inventory.map((item) => working.get(item.id) ?? item), movements, inventoryCost, inventoryValueAdded };
 };
