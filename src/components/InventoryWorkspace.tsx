@@ -8,14 +8,16 @@ import {
 } from '../data/accountingData';
 import { PRICE_TIER_LABELS, parseBulkCsvProducts } from '../data/enterpriseEngines';
 import { downloadCsvFile } from '../data/exportUtils';
+import { buildInventoryAvailability } from '../data/inventoryAvailability';
 import { loadStored, saveStored, STORAGE_KEYS } from '../data/storage';
 import { useHardwareBarcodeScanner } from '../hooks/useAccountingShortcuts';
-import { ColumnPreferenceMap, CurrencyUnit, InventoryItem, RbacPermissions, WarehouseMovement } from '../types';
+import { ColumnPreferenceMap, CurrencyUnit, InventoryItem, InvoiceRecord, RbacPermissions, WarehouseMovement } from '../types';
 import { LiveTableTotalsBar, TableColumnCustomizer } from './ParityOverlays';
 
 interface InventoryWorkspaceProps {
   items: InventoryItem[];
   movements: WarehouseMovement[];
+  invoices: InvoiceRecord[];
   currencyUnit: CurrencyUnit;
   permissions: RbacPermissions;
   onAddMovement: (payload: {
@@ -44,6 +46,7 @@ interface InventoryWorkspaceProps {
 export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   items,
   movements,
+  invoices,
   currencyUnit,
   permissions,
   onAddMovement,
@@ -198,12 +201,16 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
     () => ['همه', ...Array.from(new Set(items.map((i) => i.warehouse)))],
     [items]
   );
+  const availabilityByItem = useMemo(
+    () => buildInventoryAvailability(items, invoices),
+    [items, invoices]
+  );
 
   const filteredItems = useMemo(() => {
     const list = items.filter((item) => {
       if (categoryFilter !== 'همه' && item.category !== categoryFilter) return false;
       if (warehouseFilter !== 'همه' && item.warehouse !== warehouseFilter) return false;
-      if (onlyLowStock && item.qtyOnHand > item.reorderPoint) return false;
+      if (onlyLowStock && (availabilityByItem[item.id]?.available ?? item.qtyOnHand) > item.reorderPoint) return false;
       if (search.trim()) {
         const blob = `${item.sku} ${item.barcode ?? ''} ${item.name} ${item.category} ${item.warehouse} ${item.lotNumber}`;
         if (!matchesSearchQuery(blob, search)) return false;
@@ -215,12 +222,12 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       if (sortBy === 'qty') return b.qtyOnHand - a.qtyOnHand;
       return b.totalValue - a.totalValue;
     });
-  }, [items, categoryFilter, warehouseFilter, onlyLowStock, search, sortBy]);
+  }, [items, categoryFilter, warehouseFilter, onlyLowStock, search, sortBy, availabilityByItem]);
 
   const totalInventoryValue = filteredItems.reduce((s, i) => s + i.totalValue, 0);
-  const lowStockItems = useMemo(() => items.filter((i) => i.qtyOnHand <= i.reorderPoint).sort((a, b) => (a.qtyOnHand - a.reorderPoint) - (b.qtyOnHand - b.reorderPoint)), [items]);
+  const lowStockItems = useMemo(() => items.filter((i) => (availabilityByItem[i.id]?.available ?? i.qtyOnHand) <= i.reorderPoint).sort((a, b) => ((availabilityByItem[a.id]?.available ?? a.qtyOnHand) - a.reorderPoint) - ((availabilityByItem[b.id]?.available ?? b.qtyOnHand) - b.reorderPoint)), [items, availabilityByItem]);
   const lowStockCount = lowStockItems.length;
-  const getSuggestedReorderQty = (item: InventoryItem) => Math.max(0, Math.ceil(Math.max(item.reorderPoint * reorderCoverage, item.maxStockLevel ?? 0) - item.qtyOnHand));
+  const getSuggestedReorderQty = (item: InventoryItem) => Math.max(0, Math.ceil(Math.max(item.reorderPoint * reorderCoverage, item.maxStockLevel ?? 0) - (availabilityByItem[item.id]?.available ?? item.qtyOnHand)));
   const hasFilters =
     Boolean(search.trim()) ||
     categoryFilter !== 'همه' ||
@@ -503,7 +510,9 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 <th className="py-2 px-2">کد / لات</th>
                 <th className="py-2 px-2">نام کالا</th>
                 {colPrefs.warehouse !== false && <th className="py-2 px-2">انبار</th>}
-                <th className="py-2 px-2 text-end">موجودی</th>
+                <th className="py-2 px-2 text-end">موجودی فیزیکی</th>
+                <th className="py-2 px-2 text-end">رزروشده</th>
+                <th className="py-2 px-2 text-end">قابل فروش</th>
                 {colPrefs.fifoUnitCost !== false && <th className="py-2 px-2 text-end">بهای واحد FIFO</th>}
                 <th className="py-2 px-2 text-end">ارزش کل</th>
                 {colPrefs.status !== false && <th className="py-2 px-2 text-center">وضعیت</th>}
@@ -512,7 +521,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             </thead>
             <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
               {filteredItems.map((item) => {
-                const low = item.qtyOnHand <= item.reorderPoint;
+                const stockAvailability = availabilityByItem[item.id] ?? { onHand: item.qtyOnHand, reserved: 0, available: item.qtyOnHand, overReserved: 0 };
+                const low = stockAvailability.available <= item.reorderPoint;
                 return (
                   <tr key={item.id} className="hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/50">
                     <td className="py-2.5 px-2 font-mono text-[11px]" dir="ltr">
@@ -531,6 +541,21 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                       <div className="text-[10.5px] text-light-on-surface-variant">
                         {toPersianDigits(item.cartonCount)} کارتن{item.bobbinCount ? ` · ${toPersianDigits(item.bobbinCount)} بوبین` : ''}
                       </div>
+                    </td>
+                    <td className="py-2.5 px-2 text-end tabular-nums">
+                      <span className={stockAvailability.reserved > 0 ? 'text-amber-700 dark:text-amber-300 font-semibold' : 'text-light-on-surface-variant'}>
+                        {toPersianDigits(stockAvailability.reserved)} {item.unit}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-2 text-end tabular-nums font-semibold">
+                      <span className={stockAvailability.overReserved > 0 ? 'text-light-error dark:text-dark-error' : ''}>
+                        {toPersianDigits(stockAvailability.available)} {item.unit}
+                      </span>
+                      {stockAvailability.overReserved > 0 && (
+                        <div className="text-[10px] text-light-error dark:text-dark-error">
+                          کسری رزرو: {toPersianDigits(stockAvailability.overReserved)}
+                        </div>
+                      )}
                     </td>
                     {colPrefs.fifoUnitCost !== false && (
                     <td className="py-2.5 px-2 text-end tabular-nums sensitive-money">
