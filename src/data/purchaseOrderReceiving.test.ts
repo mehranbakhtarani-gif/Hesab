@@ -103,3 +103,36 @@ test('multi-line purchase order receipt updates only the selected inventory line
   assert.equal(result.inventory.find((candidate) => candidate.id === 'item-1')?.qtyOnHand, item.qtyOnHand);
   assert.equal(result.inventory.find((candidate) => candidate.id === 'item-2')?.qtyOnHand, 10);
 });
+
+
+test('successive partial receipts complete one purchase-order line without duplicating stock or FIFO layers', () => {
+  const ordered = makeOrdered();
+  const first = buildPurchaseOrderFifoReceiptPlan({
+    order: ordered, inventory, fifoLayers: [], receiptId: 'rcpt-part-1',
+    inventoryItemId: 'item-1', quantity: 4, unitCost: 650,
+    receivedDate: '2026/09/27', referenceDoc: 'GRN-PART-1',
+  });
+  assert.equal(first.ok, true);
+  if (!first.ok) return;
+
+  const second = buildPurchaseOrderFifoReceiptPlan({
+    order: first.order, inventory: first.inventory, fifoLayers: first.fifoLayers,
+    receiptId: 'rcpt-part-2', inventoryItemId: 'item-1', quantity: 6, unitCost: 700,
+    receivedDate: '2026/09/28', referenceDoc: 'GRN-PART-2',
+  });
+  assert.equal(second.ok, true);
+  if (!second.ok) return;
+
+  assert.equal(second.order.lines[0].receivedQuantity, 10);
+  assert.equal(second.order.lines[0].receivedValue, 6800);
+  assert.equal(second.order.receipts?.length, 2);
+  assert.equal(second.inventory[0].qtyOnHand, 12);
+  assert.equal(second.inventory[0].totalValue, 7600);
+  assert.equal(second.fifoLayers.length, 2);
+  assert.deepEqual(second.fifoLayers.map(layer => [layer.initialQty, layer.remainingQty, layer.unitCost]), [
+    [4, 4, 650],
+    [6, 6, 700],
+  ]);
+  assert.notEqual(first.movement.id, second.movement.id);
+  assert.equal(second.movement.qty, 6);
+});
