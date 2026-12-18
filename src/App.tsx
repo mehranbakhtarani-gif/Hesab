@@ -41,6 +41,7 @@ import {
 } from './components/UtilityModals';
 import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/parityEngines';
 import { hasRbacPermission, RbacPermissionKey } from './data/authorization';
+import { buildFundTransferLines } from './data/journalPosting';
 import { hashSessionPin, isHashedSessionPin } from './data/sessionPin';
 import { parseBackupRootSafely } from './data/backupValidation';
 import { buildInvoiceFifoPostingPlan, consumeFifoStock, planFifoWarehouseTransfer, receiveFifoStock } from './data/fifoInventory';
@@ -1775,6 +1776,12 @@ export default function App() {
               showToast('تراکنش بانکی در لیست تطبیق ثبت شد.');
             }}
             onFundTransfer={(fromAcc, toAcc, amountIrr, note) => {
+              const posting = buildFundTransferLines(fromAcc, toAcc, amountIrr, note);
+              if (!posting.ok) {
+                showToast(posting.message);
+                playAudioCue('warning', audioEnabled);
+                return;
+              }
               const docNum = `DOC-1404-${String(530 + journals.length)}`;
               setJournals((prev) => [
                 {
@@ -1782,13 +1789,14 @@ export default function App() {
                   docNumber: docNum,
                   date: getTodayShamsi(),
                   description: `انتقال وجه: ${fromAcc} ← ${toAcc} (${note})`,
-                  accountCode: '10201',
-                  accountName: toAcc,
+                  accountCode: posting.lines[0].accountCode,
+                  accountName: posting.lines[0].accountName,
                   voucherType: 'خزانه‌داری',
                   costCenter: 'خزانه‌داری',
                   debit: amountIrr,
                   credit: amountIrr,
                   status: 'قطعی',
+                  lineItems: posting.lines,
                 },
                 ...prev,
               ]);
