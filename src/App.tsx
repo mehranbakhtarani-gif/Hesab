@@ -41,6 +41,7 @@ import {
 } from './components/UtilityModals';
 import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/parityEngines';
 import { hasRbacPermission, RbacPermissionKey } from './data/authorization';
+import { getRoleNavigationItems } from './data/enterpriseEngines';
 import { buildFundTransferLines } from './data/journalPosting';
 import { hashSessionPin, isHashedSessionPin } from './data/sessionPin';
 import { parseBackupRootSafely } from './data/backupValidation';
@@ -158,7 +159,7 @@ function changesLockedPeriodRows<T extends { id: string; date: string }>(before:
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [activeTab, setActiveTabRaw] = useState<NavTab>('overview');
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
     const storedMode = loadStored<ThemeMode | null>(STORAGE_KEYS.themeMode, null);
     if (storedMode === 'light' || storedMode === 'dark' || storedMode === 'aura') {
@@ -422,6 +423,22 @@ export default function App() {
     playAudioCue('warning', audioEnabled);
     return false;
   }
+
+  const setActiveTab = (tab: NavTab): void => {
+    const allowed = tab === 'settings'
+      ? userPrefs.permissions.canManageSettings
+      : (() => {
+          const navigation = getRoleNavigationItems(role);
+          return navigation.primary.some((item) => item.id === tab) ||
+            navigation.secondary.some((item) => item.id === tab);
+        })();
+    if (!allowed) {
+      appendAudit('تلاش ناموفق برای دسترسی به ماژول', 'کنترل دسترسی', String(tab));
+      showToast('دسترسی به این بخش برای نقش فعال مجاز نیست.');
+      return;
+    }
+    setActiveTabRaw(tab);
+  };
 
   function requestSessionLock(promptForPinSetup = true): void {
     if (!userPrefs.sessionPin.trim()) {
@@ -846,6 +863,7 @@ export default function App() {
 
   const handleSelectTab = (tab: NavTab) => {
     if (tab === 'settings') {
+      if (!requirePermission('canManageSettings', 'بازکردن تنظیمات سیستم')) return;
       setSettingsInitialTab('profile');
       setSettingsModalOpen(true);
       return;
