@@ -1874,6 +1874,9 @@ function HesabApp() {
     referenceDoc: string;
   }) => {
     if (!userPrefs.permissions.canEditInventory) throw new Error('شما مجوز دریافت کالا را ندارید.');
+    if (isFiscalYearLocked(input.receivedDate)) {
+      throw new Error('تاریخ رسید در دوره مالی قفل‌شده قرار دارد؛ دریافت کالا متوقف شد.');
+    }
     const order = purchaseOrders.find((candidate) => candidate.id === input.orderId);
     if (!order) throw new Error('سفارش خرید پیدا نشد.');
     const plan = buildPurchaseOrderFifoReceiptPlan({
