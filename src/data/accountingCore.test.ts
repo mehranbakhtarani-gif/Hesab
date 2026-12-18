@@ -55,6 +55,54 @@ function totals(journal: NonNullable<ReturnType<typeof buildInvoiceAutoJournal>>
   };
 }
 
+test('invoice void reversal restores the original cash, receivable, payable and VAT accounts', () => {
+  const cases = [
+    {
+      invoice: purchaseInvoice({
+        invoiceType: 'sale', amount: 110_000, subtotal: 100_000, vatAmount: 10_000,
+        paidAmount: 30_000, creditAmount: 80_000,
+      }),
+      expected: [
+        ['60101', 100_000, 0], ['30401', 10_000, 0],
+        ['10201', 0, 30_000], ['10401', 0, 80_000],
+      ],
+    },
+    {
+      invoice: purchaseInvoice({
+        invoiceType: 'purchase_return', amount: 110_000, subtotal: 100_000, vatAmount: 10_000,
+        paidAmount: 30_000, creditAmount: 80_000,
+      }),
+      expected: [
+        ['10501', 100_000, 0], ['10405', 10_000, 0],
+        ['30101', 0, 80_000], ['10201', 0, 30_000],
+      ],
+    },
+    {
+      invoice: purchaseInvoice({
+        invoiceType: 'sale_return', amount: 110_000, subtotal: 100_000, vatAmount: 10_000,
+      }),
+      expected: [
+        ['10401', 110_000, 0], ['60102', 0, 100_000], ['30401', 0, 10_000],
+      ],
+    },
+  ] as const;
+
+  for (const [index, item] of cases.entries()) {
+    const reversal = buildInvoiceVoidReversalJournal({
+      invoice: item.invoice,
+      docNumber: `VOID-TEST-${index}`,
+    });
+    assert.ok(reversal);
+    const lines = reversal.lineItems ?? [];
+    assert.equal(lines.reduce((sum, line) => sum + line.debit, 0), item.invoice.amount);
+    assert.equal(lines.reduce((sum, line) => sum + line.credit, 0), item.invoice.amount);
+    assert.deepEqual(
+      lines.map((line) => [line.accountCode, line.debit, line.credit]),
+      item.expected,
+    );
+  }
+});
+
 test('unpaid linked purchase invoice debits FIFO inventory and credits supplier payable exactly once', () => {
   const journal = buildInvoiceAutoJournal({
     invoice: purchaseInvoice(),
