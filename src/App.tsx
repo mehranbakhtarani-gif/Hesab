@@ -1134,7 +1134,7 @@ export default function App() {
                 } else if (targetInvoice.invoiceType === 'purchase_return') {
                   lines = [
                     line('30101', 'حساب‌های پرداختنی تجاری', `کاهش بدهی بابت برگشت خرید ${targetInvoice.invoiceNumber}`, targetInvoice.amount, 0),
-                    line('10501', 'موجودی کالا (انبار مرکزی FIFO)', 'خروج کالا بابت برگشت خرید', 0, netAmount),
+                    line('10501', 'موجودی کالا (انبار مرکزی FIFO)', 'خروج کالا بابت برگشت خرید با بهای لایه مبدأ', 0, inventoryCost),
                     ...(targetInvoice.vatAmount > 0 ? [line('10601', 'اعتبار مالیاتی ارزش افزوده خرید', 'برگشت مالیات ورودی خرید', 0, targetInvoice.vatAmount)] : []),
                   ];
                 } else if (targetInvoice.invoiceType === 'waste') {
