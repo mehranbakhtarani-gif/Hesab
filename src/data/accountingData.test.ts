@@ -227,6 +227,35 @@ test('trial balance includes user-created accounts and rolls unknown detail code
   assert.equal(expense.closingDebit, 750);
 });
 
+test('trial balance carries movements before the selected period into opening balances', () => {
+  const opening = [{
+    code: '10101', title: 'صندوق', group: 'دارایی' as const,
+    openingDebit: 1_000, openingCredit: 0,
+    turnoverDebit: 0, turnoverCredit: 0, closingDebit: 1_000, closingCredit: 0,
+  }];
+  const journals: JournalEntry[] = [
+    {
+      id: 'prior', docNumber: 'PRIOR-1', date: '1405/01/20', description: 'گردش قبل از دوره',
+      accountCode: '10101', accountName: 'صندوق', debit: 200, credit: 0, status: 'قطعی',
+    },
+    {
+      id: 'current', docNumber: 'CURRENT-1', date: '1405/02/10', description: 'گردش دوره',
+      accountCode: '10101', accountName: 'صندوق', debit: 0, credit: 50, status: 'قطعی',
+    },
+    {
+      id: 'after', docNumber: 'AFTER-1', date: '1405/03/10', description: 'بعد از دوره',
+      accountCode: '10101', accountName: 'صندوق', debit: 500, credit: 0, status: 'قطعی',
+    },
+  ];
+  const rows = buildTrialBalanceRows(opening, journals, false, '1405/02/01', '1405/02/28');
+  assert.equal(rows[0].openingDebit, 1_200);
+  assert.equal(rows[0].openingCredit, 0);
+  assert.equal(rows[0].turnoverDebit, 0);
+  assert.equal(rows[0].turnoverCredit, 50);
+  assert.equal(rows[0].closingDebit, 1_150);
+  assert.equal(rows[0].closingCredit, 0);
+});
+
 test('aging breakdown uses only the actual outstanding balance and excludes zero-balance invoices', () => {
   const base = INITIAL_INVOICES[0];
   const invoices: InvoiceRecord[] = [
