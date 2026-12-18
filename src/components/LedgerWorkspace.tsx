@@ -648,7 +648,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
           >
             <h2 className="font-title text-[15px] font-bold">ذخیره قالب آماده سند حسابداری</h2>
             <input type="text" required value={tplLabel} onChange={(e) => setTplLabel(e.target.value)} placeholder="عنوان قالب (مثلاً پرداخت حمل بار)..." className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input type="text" value={tplAccCode} onChange={(e) => setTplAccCode(e.target.value)} placeholder="کد معین (10201)" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="text" value={tplAccName} onChange={(e) => setTplAccName(e.target.value)} placeholder="نام حساب" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
             </div>
