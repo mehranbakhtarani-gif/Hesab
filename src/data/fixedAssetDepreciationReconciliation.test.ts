@@ -48,15 +48,22 @@ test('ignores drafts and excludes disposed assets from the active subledger', ()
   assert.equal(result.depreciationJournalCount, 0);
 });
 
-test('includes fully depreciated assets and ignores non-depreciation disposal journals', () => {
-  const fullyDepreciated = { ...asset, id: 'FA-FULL', status: 'مستهلک کامل' as const, accumulatedDepreciation: 120000 };
+test('includes opening and disposal movements in the full GL control-account balance', () => {
+  const disposed = { ...asset, id: 'FA-DISPOSED', status: 'خارج از رده' as const, accumulatedDepreciation: 120000 };
+  const opening: JournalEntry = {
+    ...journal('OPENING', '۱۴۰۵/۰۱/۰۱', 120000),
+    voucherType: 'عمومی',
+    description: 'مانده افتتاحیه استهلاک انباشته',
+  };
   const disposal: JournalEntry = {
     ...journal('DISPOSAL', '۱۴۰۵/۰۴/۱۰', 0, 120000),
     voucherType: 'عمومی',
     description: 'واگذاری دارایی ثابت',
   };
-  const result = reconcileFixedAssetDepreciation([fullyDepreciated], [disposal]);
-  assert.equal(result.subledgerAccumulated, 120000);
+  const result = reconcileFixedAssetDepreciation([disposed], [opening, disposal]);
+  assert.equal(result.subledgerAccumulated, 0);
   assert.equal(result.ledgerAccumulated, 0);
+  assert.equal(result.difference, 0);
   assert.equal(result.depreciationJournalCount, 0);
+  assert.equal(result.postedLedgerLineCount, 2);
 });
