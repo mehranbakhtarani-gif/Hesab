@@ -34,15 +34,15 @@ test('inventory, treasury, and financial reports open without runtime errors or 
   page.on('pageerror', (error) => pageErrors.push(error.message));
   await enterOfflineDashboard(page);
 
-  await page.getByRole('button', { name: 'انبار و کالا' }).click();
+  await page.getByRole('button', { name: 'انبار و کالا', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'سفارش‌های خرید' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'مدیریت انبار مرکزی و بهای تمام‌شده FIFO' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'خزانه و چک‌ها' }).click();
+  await page.getByRole('button', { name: 'خزانه و چک‌ها', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'خزانه‌داری، چک‌های صیادی، ارز و دفتر اموال ثابت' })).toBeVisible();
 
   await page.getByRole('button', { name: 'دارایی، حقوق و گزارش‌ها' }).click();
-  await page.getByRole('button', { name: 'گزارش‌های مالی' }).click();
+  await page.getByRole('button', { name: 'گزارش‌های مالی', exact: true }).click();
   await expect(page.getByRole('heading', { name: /مرکز جامع گزارش‌های مالی/ })).toBeVisible();
 
   expect(pageErrors).toEqual([]);
