@@ -245,6 +245,7 @@ export interface LocalSyncConflict {
   id: string;
   recordKey: SharedRecordKey;
   localData: unknown;
+  localDeleted?: boolean;
   remoteData: unknown;
   remoteVersion: number;
   remoteDeleted: boolean;
@@ -323,5 +324,35 @@ export async function enqueueLocalRecordForSync(
     };
     if (pending) await db.outbox.put(row);
     else await db.outbox.add(row);
+  });
+}
+
+
+export async function replaceLocalRecordWithRemote(
+  recordKey: SharedRecordKey,
+  data: unknown,
+  remoteVersion: number,
+  deleted: boolean,
+): Promise<void> {
+  const db = getDatabase();
+  await db.transaction('rw', db.records, db.outbox, db.meta, async () => {
+    const currentRevision = await db.meta.get('localRevision');
+    const revision = Number(currentRevision?.value ?? 0) + 1;
+    await db.meta.put({ key: 'localRevision', value: revision });
+    await db.records.put({
+      key: recordKey,
+      data: deleted ? null : data,
+      remoteVersion,
+      revision,
+      deleted,
+      updatedAt: new Date().toISOString(),
+    });
+    const queued = await db.outbox.where('recordKey').equals(recordKey).toArray();
+    const syncedAt = new Date().toISOString();
+    for (const row of queued) {
+      if (row.status !== 'synced') {
+        await db.outbox.update(row.id, { status: 'synced', syncedAt });
+      }
+    }
   });
 }
