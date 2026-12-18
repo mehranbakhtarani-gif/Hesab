@@ -144,3 +144,82 @@ test('sales-return composer exposes the return document type without purchase-so
   await dialog.getByRole('button', { name: /بستن|انصراف/ }).first().click().catch(() => undefined);
   expect(pageErrors).toEqual([]);
 });
+
+test('purchase order receipt updates stock and FIFO atomically without creating a payable or journal', async ({ page }) => {
+  test.setTimeout(90_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    localStorage.setItem('billion_hesab_purchase_orders_v1', JSON.stringify([]));
+    localStorage.setItem('billion_hesab_fifo_layers_v2', JSON.stringify([]));
+  });
+  await enterOfflineDashboard(page);
+  await page.getByRole('button', { name: 'انبار و کالا', exact: true }).click();
+
+  const workspace = page.locator('section').filter({
+    has: page.getByRole('heading', { name: 'سفارش‌های خرید' }),
+  }).first();
+  await expect(workspace).toBeVisible();
+
+  const baseline = await page.evaluate(() => ({
+    inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
+    journals: localStorage.getItem('billion_hesab_journals_v2'),
+    invoices: localStorage.getItem('billion_hesab_invoices_v2'),
+  }));
+  const targetItem = baseline.inventory[0];
+  expect(targetItem).toBeTruthy();
+
+  await workspace.locator('input[placeholder="شماره سفارش (اختیاری)"]').fill('PO-E2E-RECEIPT-001');
+  const selects = workspace.locator('select');
+  await selects.nth(0).selectOption('p-3');
+  await selects.nth(1).selectOption(targetItem.id);
+  const orderInputs = workspace.locator('input[type="number"]');
+  await orderInputs.nth(0).fill('3');
+  await orderInputs.nth(1).fill('500');
+  await workspace.getByRole('button', { name: 'ایجاد پیش‌نویس سفارش' }).click();
+
+  const orderCard = workspace.locator('article').filter({ hasText: 'PO-E2E-RECEIPT-001' });
+  await expect(orderCard).toContainText('پیش‌نویس');
+  await orderCard.getByRole('button', { name: 'تأیید سفارش' }).click();
+  await expect(orderCard).toContainText('تأییدشده');
+  await orderCard.locator('input[type="date"]').fill('2026-12-20');
+  await orderCard.getByRole('button', { name: 'ثبت سفارش نزد فروشنده' }).click();
+  await expect(orderCard).toContainText('سفارش‌گذاری‌شده');
+
+  const receiveButton = workspace.getByRole('button', { name: 'ثبت دریافت و ورود FIFO' });
+  const receivePanel = receiveButton.locator('xpath=..');
+  await receivePanel.locator('input[type="number"]').nth(0).fill('2');
+  await receivePanel.locator('input[type="number"]').nth(1).fill('650');
+  await receivePanel.locator('input[type="date"]').fill('2026-12-19');
+  await receivePanel.locator('input[type="text"], input:not([type])').fill('GRN-E2E-001');
+  await receiveButton.click();
+
+  await expect(page.getByText(/رسید GRN-E2E-001 ثبت شد؛ موجودی و FIFO به‌روزرسانی شدند/)).toBeVisible();
+  await expect(orderCard).toContainText('دریافت ناقص');
+  const persisted = await page.evaluate(() => ({
+    orders: JSON.parse(localStorage.getItem('billion_hesab_purchase_orders_v1') || '[]'),
+    inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
+    fifoLayers: JSON.parse(localStorage.getItem('billion_hesab_fifo_layers_v2') || '[]'),
+    movements: JSON.parse(localStorage.getItem('billion_hesab_movements_v2') || '[]'),
+    journals: localStorage.getItem('billion_hesab_journals_v2'),
+    invoices: localStorage.getItem('billion_hesab_invoices_v2'),
+  }));
+  const savedOrder = persisted.orders.find((order: { orderNumber: string }) => order.orderNumber === 'PO-E2E-RECEIPT-001');
+  expect(savedOrder).toBeTruthy();
+  expect(savedOrder.lines[0]).toMatchObject({ receivedQuantity: 2, receivedValue: 1300 });
+  expect(savedOrder.receipts).toHaveLength(1);
+  const savedItem = persisted.inventory.find((item: { id: string }) => item.id === targetItem.id);
+  expect(savedItem.qtyOnHand).toBe(targetItem.qtyOnHand + 2);
+  expect(savedItem.totalValue).toBe(targetItem.totalValue + 1300);
+  expect(persisted.fifoLayers).toHaveLength(1);
+  expect(persisted.fifoLayers[0]).toMatchObject({
+    sku: targetItem.sku, initialQty: 2, remainingQty: 2, unitCost: 650, sourceDoc: 'GRN-E2E-001',
+  });
+  expect(persisted.movements.some((movement: { referenceDoc: string; qty: number; type: string }) =>
+    movement.referenceDoc === 'GRN-E2E-001' && movement.qty === 2 && movement.type === 'ورود'
+  )).toBe(true);
+  expect(persisted.journals).toBe(baseline.journals);
+  expect(persisted.invoices).toBe(baseline.invoices);
+  expect(pageErrors).toEqual([]);
+});
