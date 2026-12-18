@@ -62,7 +62,7 @@ interface InvoicesWorkspaceProps {
   pinnedIds: string[];
   onTogglePin: (id: string) => void;
   onAddInvoice: (invoice: InvoiceRecord) => void;
-  onLinkPurchaseInvoiceToOrder: (invoiceId: string, orderId: string) => void;
+  onLinkPurchaseInvoiceToOrder: (invoiceId: string, orderId: string) => boolean;
   onUpdateInvoiceStatus: (id: string, status: InvoiceStatus) => void;
   onBulkUpdateStatus: (ids: string[], status: InvoiceStatus) => void;
   onMixedSettleInvoice: (id: string, cashIrr: number, bankIrr: number, chequeIrr: number) => void;
@@ -1661,7 +1661,11 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 <button
                   type="button"
                   disabled={!purchaseOrderToLink || !permissions.canEditInventory || Boolean(inspectedInvoice.purchaseOrderId)}
-                  onClick={() => onLinkPurchaseInvoiceToOrder(inspectedInvoice.id, purchaseOrderToLink)}
+                  onClick={() => {
+                    if (onLinkPurchaseInvoiceToOrder(inspectedInvoice.id, purchaseOrderToLink)) {
+                      setInspectedInvoice({ ...inspectedInvoice, purchaseOrderId: purchaseOrderToLink });
+                    }
+                  }}
                   className="w-full rounded-lg bg-light-primary dark:bg-dark-primary-container px-3 py-2 text-[11px] font-semibold text-white disabled:opacity-40"
                 >
                   بررسی و اتصال به سفارش
