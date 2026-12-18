@@ -1,142 +1,146 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { computeOverviewMetrics } from '../data/accountingCore';
 import {
   formatCompactRial,
   formatMoney,
-  LEDGER_STATUS_CARDS,
-  REPORTS_12MONTH_ANALYTICS,
   ROLE_OVERVIEW_FOCUS,
   toPersianDigits,
 } from '../data/accountingData';
-import { CurrencyUnit, InvoiceRecord, JournalEntry, NavTab, UserRole } from '../types';
+import { findDefaultActiveShamsiMonth, shiftShamsiYearMonth } from '../data/parityEngines';
+import {
+  BankTransaction,
+  ChequeItem,
+  CurrencyUnit,
+  FixedAsset,
+  InventoryItem,
+  InvoiceRecord,
+  JournalEntry,
+  NavTab,
+  UserRole,
+} from '../types';
 
 interface OverviewWorkspaceProps {
   role: UserRole;
   currencyUnit: CurrencyUnit;
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
+  cheques: ChequeItem[];
+  bankTxs: BankTransaction[];
+  inventory: InventoryItem[];
+  assets: FixedAsset[];
   onNavigateTab: (tab: NavTab) => void;
   onSelectAccount: (code: string, title: string) => void;
   onOpenNewJournal: () => void;
   onOpenReconcile: () => void;
 }
 
-const CASHFLOW_MODES = [
-  {
-    id: 'inflow',
-    label: 'ورودی نقدی',
-    valueIrr: 42_800_000,
-    display: '+42.8M',
-    delta: 'رشد +۱۴٪ نسبت به هفته قبل',
-    tone: 'text-on-success-container dark:text-emerald-300',
-    path: 'M2 20L11 15L20 17L30 8L41 5',
-    area: 'M2 20L11 15L20 17L30 8L41 5V22H2V20Z',
-    cx: 41,
-    cy: 5,
-  },
-  {
-    id: 'outflow',
-    label: 'خروجی نقدی',
-    valueIrr: 18_400_000,
-    display: '18.4M',
-    delta: 'کاهش -۶٪ پرداخت‌های جاری',
-    tone: 'text-light-primary dark:text-dark-primary',
-    path: 'M2 8L12 12L21 10L31 16L41 18',
-    area: 'M2 8L12 12L21 10L31 16L41 18V22H2V8Z',
-    cx: 41,
-    cy: 18,
-  },
-  {
-    id: 'net',
-    label: 'خالص نقدینگی',
-    valueIrr: 24_400_000,
-    display: '+24.4M',
-    delta: 'تراز نقدی مثبت و پایدار',
-    tone: 'text-light-tertiary dark:text-dark-tertiary',
-    path: 'M2 18L12 13L22 15L32 7L41 6',
-    area: 'M2 18L12 13L22 15L32 7L41 6V22H2V18Z',
-    cx: 41,
-    cy: 6,
-  },
-];
-
-const LIQUIDITY_7DAYS = [
-  { day: 'شنبه', short: 'ش', val: '۹.۲M', h: 'h-4', tone: 'bg-light-tertiary/75 dark:bg-dark-tertiary/75' },
-  { day: 'یکشنبه', short: 'ی', val: '۱۲.۴M', h: 'h-5', tone: 'bg-light-tertiary/75 dark:bg-dark-tertiary/75' },
-  { day: 'دوشنبه', short: 'د', val: '۷.۸M', h: 'h-3', tone: 'bg-warning/80' },
-  { day: 'سه‌شنبه', short: 'س', val: '۱۵.۱M', h: 'h-6', tone: 'bg-light-tertiary/75 dark:bg-dark-tertiary/75' },
-  { day: 'چهارشنبه', short: 'چ', val: '۱۸.۵M', h: 'h-7', tone: 'bg-light-primary dark:bg-dark-primary' },
-  { day: 'پنج‌شنبه', short: 'پ', val: '۱۴.۰M', h: 'h-5', tone: 'bg-light-tertiary/75 dark:bg-dark-tertiary/75' },
-  { day: 'جمعه', short: 'ج', val: '۱۱.۲M', h: 'h-4', tone: 'bg-light-tertiary/75 dark:bg-dark-tertiary/75' },
-];
-
-const MATRIX_GROUPS = [
-  { code: '10100', title: 'صندوق و تنخواه', cells: [1, 9, 21, 14, 19, 6, 11, 28, 34] },
-  { code: '10200', title: 'حساب‌های بانکی', cells: [8, 16, 24, 20, 3, 12, 30, 22, 35] },
-  { code: '30100', title: 'حساب‌های پرداختنی', cells: [2, 15, 27, 24, 32, 18, 37, 14, 33] },
-  { code: '60100', title: 'درآمد فروش و خدمات', cells: [21, 34, 11, 29, 38, 4, 30, 26, 34] },
-];
-
-const SPATIAL_HOTSPOTS: {
-  id: string;
-  label: string;
-  badge: string;
-  detail: string;
-  positionClass: string;
-  targetTab: NavTab;
-  icon: string;
-}[] = [
-  {
-    id: 'fifo',
-    label: 'انبار مرکزی FIFO',
-    badge: '۹۴٪ ظرفیت',
-    detail: '۴۲۰ کیلوگرم پنل آلومینیوم + ۹۵ کیلوگرم نخ POY · لایه‌بندی خودکار بهای تمام‌شده',
-    positionClass: 'top-[14%] start-[6%]',
-    targetTab: 'inventory',
-    icon: 'inventory_2',
-  },
-  {
-    id: 'customs',
-    label: 'اسکله و ترخیص گمرک',
-    badge: '۲ کانتینر فعال',
-    detail: 'انبار شهید رجایی · ۶۰۰ کیلوگرم گرانول وارداتی آماده تسعیر ارز',
-    positionClass: 'top-[22%] lg:top-[32%] end-[3%]',
-    targetTab: 'invoices',
-    icon: 'directions_boat',
-  },
-  {
-    id: 'fleet',
-    label: 'ناوگان حمل و بارگیری',
-    badge: '۴ خودرو در مسیر',
-    detail: 'تحویل بارنامه شادآباد و استهلاک ماهانه ناوگان لجستیک',
-    positionClass: 'bottom-[14%] end-[22%]',
-    targetTab: 'assets',
-    icon: 'local_shipping',
-  },
-];
-
 export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   role,
   currencyUnit,
   journals,
   invoices,
+  cheques,
+  bankTxs,
+  inventory,
+  assets,
   onNavigateTab,
   onSelectAccount,
   onOpenNewJournal,
   onOpenReconcile,
 }) => {
-  const [cashflowId, setCashflowId] = useState('net');
+  const [cashflowId, setCashflowId] = useState<'inflow' | 'outflow' | 'net'>('net');
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'active' | 'full'>('all');
   const [selectedDayIdx, setSelectedDayIdx] = useState(4);
   const [activeHotspotId, setActiveHotspotId] = useState<string | null>(null);
+  const [heatmapYearMonth, setHeatmapYearMonth] = useState<string>(() =>
+    findDefaultActiveShamsiMonth(cheques, invoices)
+  );
+  const [heatmapDirection, setHeatmapDirection] = useState<'all' | 'receivable' | 'payable'>('all');
+  const [selectedHeatmapDay, setSelectedHeatmapDay] = useState<number | null>(null);
 
-  const roleFocus = ROLE_OVERVIEW_FOCUS[role];
-  const activeCashflow = CASHFLOW_MODES.find((c) => c.id === cashflowId) ?? CASHFLOW_MODES[2];
-  const filteredLedgers = LEDGER_STATUS_CARDS.filter(
+  const metrics = useMemo(
+    () =>
+      computeOverviewMetrics({
+        journals,
+        invoices,
+        cheques,
+        bankTxs,
+        inventory,
+        assets,
+        currencyUnit,
+        targetHeatmapYearMonth: heatmapYearMonth,
+      }),
+    [journals, invoices, cheques, bankTxs, inventory, assets, currencyUnit, heatmapYearMonth]
+  );
+
+  const baseRoleFocus = ROLE_OVERVIEW_FOCUS[role];
+  const liveRoleMetricValue =
+    role === 'cfo'
+      ? formatCompactRial(metrics.openReceivablesIrr, currencyUnit)
+      : role === 'warehouse'
+      ? `${toPersianDigits(metrics.hotspots.fifoQty.toLocaleString('en-US'))} واحد`
+      : role === 'auditor'
+      ? metrics.isTrialBalanced
+        ? 'متوازن (۰ مغایرت)'
+        : 'نیازمند بررسی'
+      : `${toPersianDigits(metrics.draftJournalsCount)} سند پیش‌نویس`;
+
+  const activeCashflow =
+    metrics.cashflowModes.find((c) => c.id === cashflowId) ?? metrics.cashflowModes[2];
+  const filteredLedgers = metrics.ledgerCards.filter(
     (card) => ledgerFilter === 'all' || card.status === ledgerFilter
   );
-  const draftJournalsCount = journals.filter((j) => j.status === 'پیش‌نویس').length;
-  const activeLiquidityDay = LIQUIDITY_7DAYS[selectedDayIdx];
-  const sixMonthData = REPORTS_12MONTH_ANALYTICS.slice(0, 6);
+  const activeLiquidityDay = metrics.liquidity7Days[selectedDayIdx] ?? metrics.liquidity7Days[0];
+  const maxTurnoverM = Math.max(
+    1,
+    ...metrics.sixMonthTurnover.flatMap((pt) => [pt.debitM, pt.creditM])
+  );
+
+  const hotspots: {
+    id: string;
+    label: string;
+    badge: string;
+    detail: string;
+    positionClass: string;
+    targetTab: NavTab;
+    icon: string;
+  }[] = [
+    {
+      id: 'fifo',
+      label: 'انبار مرکزی FIFO',
+      badge:
+        metrics.hotspots.lowStockCount > 0
+          ? `${toPersianDigits(metrics.hotspots.lowStockCount)} قلم کمبود`
+          : `${toPersianDigits(metrics.hotspots.fifoQty.toLocaleString('en-US'))} واحد`,
+      detail: `ارزش موجودی لایه‌ای FIFO: ${formatMoney(metrics.hotspots.fifoValueIrr, currencyUnit)} · ${toPersianDigits(inventory.length)} قلم کالا`,
+      positionClass: 'top-[14%] start-[6%]',
+      targetTab: 'inventory',
+      icon: 'inventory_2',
+    },
+    {
+      id: 'customs',
+      label: 'ارزی و ترخیص گمرک',
+      badge: `${toPersianDigits(metrics.hotspots.fxCustomsCount)} پرونده فعال`,
+      detail: `${toPersianDigits(metrics.hotspots.customsQty.toLocaleString('en-US'))} واحد موجودی در انبار گمرکی و اسناد ارزی آماده تسعیر`,
+      positionClass: 'top-[22%] lg:top-[32%] end-[3%]',
+      targetTab: 'invoices',
+      icon: 'directions_boat',
+    },
+    {
+      id: 'fleet',
+      label: 'خزانه، چک و دارایی ثابت',
+      badge: `${toPersianDigits(metrics.hotspots.nearDueChequesCount)} چک سررسید`,
+      detail: `${toPersianDigits(metrics.hotspots.activeAssetsCount)} دارایی ثابت فعال آماده استهلاک و ${toPersianDigits(cheques.length)} فقره چک ثبت‌شده`,
+      positionClass: 'bottom-[14%] end-[22%]',
+      targetTab: 'assets',
+      icon: 'local_shipping',
+    },
+  ];
+
+  const defaultSelectedDayObj =
+    metrics.dueDateHeatmap.days.find((d) => d.day === selectedHeatmapDay) ??
+    metrics.dueDateHeatmap.days.find((d) => d.items.length > 0) ??
+    null;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
@@ -147,25 +151,25 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-light-primary/10 dark:bg-dark-primary-container/25 text-light-primary dark:text-dark-primary text-[11px] font-bold">
               <span className="w-1.5 h-1.5 rounded-full bg-light-primary live-dot-primary" />
-              {roleFocus.badge}
+              {baseRoleFocus.badge}
             </span>
-            <span className="text-[11px] font-semibold text-on-success-container dark:text-emerald-300 bg-success-container/70 dark:bg-emerald-950/60 px-2 py-0.5 rounded">
-              {roleFocus.metricLabel}: {roleFocus.metricValue}
+            <span className="text-[11px] font-semibold text-on-success-container dark:text-emerald-300 bg-success-container/70 dark:bg-emerald-950/60 px-2 py-0.5 rounded tabular-nums sensitive-money">
+              {baseRoleFocus.metricLabel}: {liveRoleMetricValue}
             </span>
           </div>
           <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
-            {roleFocus.title}
+            {baseRoleFocus.title}
           </h2>
           <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-relaxed">
-            {roleFocus.summary}
+            {baseRoleFocus.summary}
           </p>
           <div className="flex items-center gap-2 pt-0.5">
             <button
               type="button"
-              onClick={() => onNavigateTab(roleFocus.targetTab)}
+              onClick={() => onNavigateTab(baseRoleFocus.targetTab)}
               className="px-3 py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold hover:opacity-95 cursor-pointer"
             >
-              {roleFocus.ctaLabel}
+              {baseRoleFocus.ctaLabel}
             </button>
             <button
               type="button"
@@ -214,10 +218,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               </span>
               <div className="flex items-baseline gap-1.5">
                 <span className="font-headline text-[24px] font-bold text-light-primary dark:text-dark-primary tabular-nums">
-                  {toPersianDigits(522 + journals.length)}
+                  {toPersianDigits(metrics.totalJournalsCount)}
                 </span>
                 <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  سند ({toPersianDigits(draftJournalsCount)} پیش‌نویس)
+                  سند ({toPersianDigits(metrics.draftJournalsCount)} پیش‌نویس)
                 </span>
               </div>
             </div>
@@ -228,7 +232,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               </span>
               <div className="flex items-baseline gap-1.5">
                 <span className="font-headline text-[24px] font-bold text-on-success-container dark:text-emerald-300 tabular-nums">
-                  ۷۲٪
+                  {toPersianDigits(metrics.bankReconcilePct)}٪
                 </span>
                 <button
                   type="button"
@@ -243,7 +247,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
           {/* 3 Interactive Cashflow Mini-Sparklines */}
           <div className="grid grid-cols-3 gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
-            {CASHFLOW_MODES.map((mode) => {
+            {metrics.cashflowModes.map((mode) => {
               const selected = cashflowId === mode.id;
               return (
                 <button
@@ -262,8 +266,8 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                     {mode.label}
                   </span>
                   <div className="flex items-center justify-between gap-1 w-full">
-                    <span className={`text-[12px] font-bold tabular-nums sensitive-money ${mode.tone}`} dir="ltr">
-                      {currencyUnit === 'IRT' ? formatCompactRial(mode.valueIrr, 'IRT') : mode.display}
+                    <span className={`text-[11.5px] font-bold tabular-nums sensitive-money ${mode.tone}`} dir="ltr">
+                      {formatCompactRial(mode.valueIrr, currencyUnit)}
                     </span>
                     <svg className={`w-10 h-5 shrink-0 ${mode.tone}`} viewBox="0 0 44 24" fill="none" aria-hidden="true">
                       <path d={mode.area} fill="currentColor" fillOpacity="0.16" />
@@ -432,10 +436,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         </article>
       </section>
 
-      {/* CENTER & LEFT AREA: Spatial 3D Isometric Stage + Bottom 3-Card Row */}
+      {/* CENTER & LEFT AREA: Spatial 3D Isometric Stage + Bottom 3-Card Row + Jalali Due-Date Heatmap */}
       <section className="lg:col-span-8 min-w-0 order-1 lg:order-2 flex flex-col justify-between gap-3">
         {/* Open Isometric Stage: own card Day/Night background on mobile/tablet, transparent open stage over app BackgroundScene on desktop */}
-        <div className="flex-1 min-h-[240px] sm:min-h-[320px] lg:min-h-[300px] relative flex items-center justify-center p-3 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant glass-bento shadow-sm lg:border-0 lg:outline-none lg:shadow-none lg:bg-transparent lg:dark:bg-transparent lg:backdrop-blur-none lg:rounded-none">
+        <div className="flex-1 min-h-[240px] sm:min-h-[300px] lg:min-h-[280px] relative flex items-center justify-center p-3 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant glass-bento shadow-sm lg:border-0 lg:outline-none lg:shadow-none lg:bg-transparent lg:dark:bg-transparent lg:backdrop-blur-none lg:rounded-none">
           {/* Card's Own Day / Night / Aura Background (Mobile Only) */}
           <div
             className="lg:hidden absolute inset-0 z-0 rounded-2xl overflow-hidden pointer-events-none select-none"
@@ -468,35 +472,9 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 اسناد حسابداری در جریان
               </span>
               <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                {toPersianDigits(draftJournalsCount)} سند پیش‌نویس · آماده تایید
+                {toPersianDigits(metrics.draftJournalsCount)} سند پیش‌نویس · {toPersianDigits(metrics.postedJournalsCount)} قطعی
               </span>
             </div>
-          </button>
-
-          {/* Center Primary Callout */}
-          <button
-            type="button"
-            onClick={() => onNavigateTab('reports')}
-            className="relative z-10 w-full max-w-[290px] sm:w-72 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3 flex items-center justify-between gap-2 glass-bento-callout hover:border-light-primary cursor-pointer"
-          >
-            <div className="flex items-center gap-2.5 text-right">
-              <span className="w-9 h-9 rounded-xl bg-light-primary/90 dark:bg-dark-primary-container text-white flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-                  account_balance
-                </span>
-              </span>
-              <div className="flex flex-col">
-                <h3 className="text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface">
-                  همگام‌سازی مودیان و تراز کل
-                </h3>
-                <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  ID: 14040928-TX · تراز آزمایشی: متوازن
-                </p>
-              </div>
-            </div>
-            <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">
-              north_west
-            </span>
           </button>
 
           {/* Bottom-Left Callout */}
@@ -513,13 +491,13 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 تطبیق حساب‌های بانکی
               </span>
               <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                ۷۲٪ تطبیق · ۳ حساب فعال
+                {toPersianDigits(metrics.bankReconcilePct)}٪ تطبیق · {toPersianDigits(metrics.activeBankAccountsCount)} حساب فعال
               </span>
             </div>
           </button>
 
           {/* 3 Interactive Spatial Hotspots */}
-          {SPATIAL_HOTSPOTS.map((spot) => {
+          {hotspots.map((spot) => {
             const isOpen = activeHotspotId === spot.id;
             return (
               <div key={spot.id} className={`hidden sm:block absolute z-20 ${spot.positionClass}`}>
@@ -585,17 +563,23 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             <dl className="flex flex-col gap-1.5 text-[12px]">
               <div className="flex items-center justify-between">
                 <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">اسناد روزنامه معوق</dt>
-                <dd className="font-bold tabular-nums">{toPersianDigits(draftJournalsCount)}</dd>
+                <dd className="font-bold tabular-nums">{toPersianDigits(metrics.draftJournalsCount)}</dd>
               </div>
               <div className="flex items-center justify-between">
                 <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">فاکتورهای ثبت‌شده</dt>
-                <dd className="font-bold tabular-nums">{toPersianDigits(invoices.length)}</dd>
+                <dd className="font-bold tabular-nums">{toPersianDigits(metrics.invoicesCount)}</dd>
               </div>
               <div className="flex items-center justify-between">
                 <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">تراز آزمایشی</dt>
                 <dd>
-                  <span className="inline-flex px-2 py-0.5 rounded bg-success-container text-on-success-container text-[11px] font-semibold">
-                    متوازن
+                  <span
+                    className={`inline-flex px-2 py-0.5 rounded text-[11px] font-semibold ${
+                      metrics.isTrialBalanced
+                        ? 'bg-success-container text-on-success-container'
+                        : 'bg-light-error-container text-light-on-error-container'
+                    }`}
+                  >
+                    {metrics.isTrialBalanced ? 'متوازن' : 'دارای مغایرت'}
                   </span>
                 </dd>
               </div>
@@ -608,11 +592,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   نوسان نقدینگی ۷ روزه
                 </span>
                 <span className="font-bold text-on-success-container dark:text-emerald-300 tabular-nums sensitive-money">
-                  {activeLiquidityDay.day}: +{activeLiquidityDay.val}
+                  {activeLiquidityDay.day}: {formatCompactRial(activeLiquidityDay.amountIrr, currencyUnit)}
                 </span>
               </div>
               <div className="grid grid-cols-7 gap-1 items-end h-9">
-                {LIQUIDITY_7DAYS.map((d, idx) => {
+                {metrics.liquidity7Days.map((d, idx) => {
                   const active = idx === selectedDayIdx;
                   return (
                     <button
@@ -623,7 +607,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                       className="flex flex-col items-center justify-end h-full gap-0.5 cursor-pointer"
                     >
                       <span
-                        className={`w-full rounded-sm transition-colors ${d.h} ${
+                        className={`w-full rounded-sm transition-colors ${d.heightClass} ${
                           active ? 'bg-light-primary dark:bg-dark-primary' : d.tone
                         }`}
                       />
@@ -639,11 +623,15 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             <div className="border-t border-light-outline-variant dark:border-dark-outline-variant pt-2 flex flex-col gap-1 text-[11px]">
               <div className="flex items-center justify-between">
                 <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">جمع بدهکار کل</span>
-                <span className="font-bold tabular-nums sensitive-money">{formatMoney(1_238_610_202, currencyUnit)}</span>
+                <span className="font-bold tabular-nums sensitive-money">
+                  {formatMoney(metrics.totalTrialDebitIrr, currencyUnit)}
+                </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">جمع بستانکار کل</span>
-                <span className="font-bold tabular-nums sensitive-money">{formatMoney(1_238_610_202, currencyUnit)}</span>
+                <span className="font-bold tabular-nums sensitive-money">
+                  {formatMoney(metrics.totalTrialCreditIrr, currencyUnit)}
+                </span>
               </div>
             </div>
           </article>
@@ -657,17 +645,17 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               <div className="flex items-center gap-2 text-[11px]">
                 <span className="inline-flex items-center gap-1">
                   <span className="w-2 h-0.5 bg-warning inline-block" />
-                  فعال
+                  پرتراکنش
                 </span>
                 <span className="inline-flex items-center gap-1 text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   <span className="w-2 h-0.5 bg-light-surface-container-highest dark:bg-dark-surface-container-highest inline-block" />
-                  بسته
+                  کم‌گردش
                 </span>
               </div>
             </header>
 
             <div className="grid grid-cols-4 gap-1.5 flex-1 items-center">
-              {MATRIX_GROUPS.map((grp) => (
+              {metrics.matrixGroups.map((grp) => (
                 <button
                   key={grp.code}
                   type="button"
@@ -683,14 +671,14 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                       <span
                         key={idx}
                         className={`py-0.5 rounded-sm text-[10px] font-semibold tabular-nums ${
-                          val >= 18
+                          val >= 12
                             ? 'bg-warning text-white'
-                            : val >= 8
+                            : val >= 3
                             ? 'bg-warning-container text-on-warning-container'
                             : 'bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant'
                         }`}
                       >
-                        {val}
+                        {toPersianDigits(val)}
                       </span>
                     ))}
                   </div>
@@ -703,7 +691,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           <article className="md:col-span-2 xl:col-span-1 bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
             <header className="flex items-center justify-between gap-2">
               <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
-                گردش اسناد و دفاتر
+                گردش اسناد و دفاتر (۶ ماهه)
               </h2>
               <div className="flex items-center gap-2 text-[11px]">
                 <span className="inline-flex items-center gap-1">
@@ -718,21 +706,21 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             </header>
 
             <div className="grid grid-cols-6 gap-1.5 items-end h-24 pt-1 flex-1">
-              {sixMonthData.map((pt) => {
-                const debPct = Math.round((pt.debit / 260) * 100);
-                const credPct = Math.round((pt.credit / 260) * 100);
+              {metrics.sixMonthTurnover.map((pt) => {
+                const debPct = Math.max(8, Math.round((pt.debitM / maxTurnoverM) * 100));
+                const credPct = Math.max(8, Math.round((pt.creditM / maxTurnoverM) * 100));
                 return (
                   <div key={pt.month} className="flex flex-col items-center justify-end gap-1 h-full">
                     <div className="flex items-end gap-0.5 flex-1 w-full justify-center min-h-0">
                       <span
                         className="w-2 rounded-t-sm bg-light-tertiary dark:bg-dark-tertiary"
                         style={{ height: `${debPct}%` }}
-                        title={`بدهکار: ${toPersianDigits(pt.debit)}M`}
+                        title={`بدهکار: ${toPersianDigits(pt.debitM)}M`}
                       />
                       <span
                         className="w-2 rounded-t-sm bg-warning"
                         style={{ height: `${credPct}%` }}
-                        title={`بستانکار: ${toPersianDigits(pt.credit)}M`}
+                        title={`بستانکار: ${toPersianDigits(pt.creditM)}M`}
                       />
                     </div>
                     <span className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
@@ -744,6 +732,157 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             </div>
           </article>
         </div>
+
+        {/* Interactive Jalali Receivable / Payable Due-Date Heatmap */}
+        <article className="bg-light-surface-container-lowest/70 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+          <header className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                تقویم گرمایی سررسیدهای جلالی — {metrics.dueDateHeatmap.monthTitle}
+              </h2>
+              <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                ورودی دریافتنی ماه: <strong className="text-emerald-700 dark:text-emerald-300 tabular-nums sensitive-money">{formatMoney(metrics.dueDateHeatmap.totalReceivableIrr, currencyUnit)}</strong> · خروجی پرداختنی ماه: <strong className="text-rose-700 dark:text-rose-300 tabular-nums sensitive-money">{formatMoney(metrics.dueDateHeatmap.totalPayableIrr, currencyUnit)}</strong>
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <div className="inline-flex rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant p-0.5">
+                {(['all', 'receivable', 'payable'] as const).map((dir) => (
+                  <button
+                    key={dir}
+                    type="button"
+                    onClick={() => setHeatmapDirection(dir)}
+                    className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
+                      heatmapDirection === dir
+                        ? 'bg-light-primary text-white'
+                        : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                    }`}
+                  >
+                    {dir === 'all' ? 'همه' : dir === 'receivable' ? 'دریافتنی' : 'پرداختنی'}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setHeatmapYearMonth((prev) => shiftShamsiYearMonth(prev, -1));
+                  setSelectedHeatmapDay(null);
+                }}
+                className="px-2 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-semibold cursor-pointer hover:border-light-primary"
+              >
+                ماه قبل
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHeatmapYearMonth((prev) => shiftShamsiYearMonth(prev, 1));
+                  setSelectedHeatmapDay(null);
+                }}
+                className="px-2 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-semibold cursor-pointer hover:border-light-primary"
+              >
+                ماه بعد
+              </button>
+            </div>
+          </header>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+            <div className="lg:col-span-7 grid grid-cols-7 sm:grid-cols-10 gap-1">
+              {metrics.dueDateHeatmap.days.map((d) => {
+                const relevantAmt =
+                  heatmapDirection === 'receivable'
+                    ? d.receivableIrr
+                    : heatmapDirection === 'payable'
+                    ? d.payableIrr
+                    : d.receivableIrr + d.payableIrr;
+                const filteredItems = d.items.filter(
+                  (it) => heatmapDirection === 'all' || it.direction === heatmapDirection
+                );
+                const isSelected = defaultSelectedDayObj?.day === d.day;
+                const hasReceivable = d.receivableIrr > 0;
+                const hasPayable = d.payableIrr > 0;
+
+                return (
+                  <button
+                    key={d.day}
+                    type="button"
+                    onClick={() => setSelectedHeatmapDay(d.day)}
+                    title={`${d.dateStr}: ${toPersianDigits(filteredItems.length)} سررسید`}
+                    className={`p-1.5 rounded-lg border text-center transition-all cursor-pointer flex flex-col items-center gap-0.5 ${
+                      isSelected
+                        ? 'ring-2 ring-light-primary border-light-primary bg-light-primary/10 dark:bg-dark-primary-container/25'
+                        : relevantAmt === 0
+                        ? 'border-light-outline-variant/50 dark:border-dark-outline-variant/50 bg-light-surface-container-low/40 dark:bg-dark-surface-container-low/40 text-light-on-surface-variant'
+                        : heatmapDirection === 'payable' || (!hasReceivable && hasPayable)
+                        ? 'border-rose-500/40 bg-rose-500/15 text-rose-800 dark:text-rose-200 font-bold'
+                        : hasReceivable && hasPayable
+                        ? 'border-amber-500/50 bg-amber-500/15 text-amber-900 dark:text-amber-200 font-bold'
+                        : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 font-bold'
+                    }`}
+                  >
+                    <span className="text-[11px] tabular-nums">{toPersianDigits(d.day)}</span>
+                    <span className="text-[9px] leading-none">
+                      {filteredItems.length > 0 ? `${toPersianDigits(filteredItems.length)} مورد` : '·'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="lg:col-span-5 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/75 border border-light-outline-variant p-2.5 flex flex-col gap-2 text-[11px]">
+              <div className="flex items-center justify-between border-b border-light-outline-variant/60 pb-1.5">
+                <span className="font-bold">
+                  {defaultSelectedDayObj
+                    ? `جزئیات سررسید ${defaultSelectedDayObj.dateStr}`
+                    : 'سررسیدی در این ماه ثبت نشده است'}
+                </span>
+                {defaultSelectedDayObj && (
+                  <span className="text-[10px] font-mono tabular-nums sensitive-money">
+                    خالص: {defaultSelectedDayObj.netIrr >= 0 ? '+' : ''}
+                    {formatCompactRial(defaultSelectedDayObj.netIrr, currencyUnit)}
+                  </span>
+                )}
+              </div>
+
+              {!defaultSelectedDayObj ||
+              defaultSelectedDayObj.items.filter(
+                (it) => heatmapDirection === 'all' || it.direction === heatmapDirection
+              ).length === 0 ? (
+                <div className="py-4 text-center text-light-on-surface-variant">
+                  در این روز چک یا فاکتور سررسیدداری وجود ندارد. روی روزهای رنگی تقویم کلیک کنید.
+                </div>
+              ) : (
+                <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                  {defaultSelectedDayObj.items
+                    .filter((it) => heatmapDirection === 'all' || it.direction === heatmapDirection)
+                    .map((it) => (
+                      <button
+                        key={it.id}
+                        type="button"
+                        onClick={() => onNavigateTab(it.targetTab)}
+                        className="w-full text-right p-2 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 hover:border-light-primary cursor-pointer flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold truncate">{it.partyName}</div>
+                          <div className="text-[10px] text-light-on-surface-variant truncate">
+                            {it.title} · {it.status}
+                          </div>
+                        </div>
+                        <span
+                          className={`font-bold tabular-nums sensitive-money shrink-0 ${
+                            it.direction === 'receivable'
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : 'text-rose-700 dark:text-rose-300'
+                          }`}
+                        >
+                          {it.direction === 'receivable' ? '+' : '-'}
+                          {formatCompactRial(it.amountIrr, currencyUnit)}
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </article>
       </section>
     </div>
   );

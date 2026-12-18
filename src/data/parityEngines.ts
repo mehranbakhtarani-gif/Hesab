@@ -235,6 +235,228 @@ export function buildChequeCashflowCalendar(cheques: ChequeItem[]): ChequeCalend
     .map(([, group]) => group);
 }
 
+export const SHAMSI_MONTH_TITLES: Record<number, string> = {
+  1: 'فروردین',
+  2: 'اردیبهشت',
+  3: 'خرداد',
+  4: 'تیر',
+  5: 'مرداد',
+  6: 'شهریور',
+  7: 'مهر',
+  8: 'آبان',
+  9: 'آذر',
+  10: 'دی',
+  11: 'بهمن',
+  12: 'اسفند',
+};
+
+function parseShamsiYearMonthDay(raw: string): { year: number; month: number; day: number } {
+  const ascii = normalizeDigitsToAscii(raw || '').trim();
+  const parts = ascii.split('/');
+  const y = Number(parts[0]);
+  const m = Number(parts[1]);
+  const d = Number(parts[2]);
+  return {
+    year: Number.isFinite(y) && y > 1300 ? y : 1404,
+    month: Number.isFinite(m) && m >= 1 && m <= 12 ? m : 9,
+    day: Number.isFinite(d) && d >= 1 && d <= 31 ? d : 1,
+  };
+}
+
+function isJalaliLeapYear(jy: number): boolean {
+  const breaks = [-61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394, 2456, 3178];
+  let jp = breaks[0];
+  let jump = 0;
+  for (let i = 1; i < breaks.length; i++) {
+    const jm = breaks[i];
+    jump = jm - jp;
+    if (jy < jm) break;
+    jp = jm;
+  }
+  let n = jy - jp;
+  if (jump - n < 6) n = n - jump + Math.floor((jump + 4) / 33) * 33;
+  let leap = ((n + 1) % 33 - 1) % 4;
+  if (leap === -1) leap = 4;
+  return leap === 0;
+}
+
+function jalaliToGregorian(jy: number, jm: number, jd: number): [number, number, number] {
+  let gy = jy <= 979 ? 621 : 1600;
+  const ry = jy <= 979 ? jy : jy - 979;
+  let days =
+    365 * ry +
+    Math.floor(ry / 33) * 8 +
+    Math.floor(((ry % 33) + 3) / 4) +
+    78 +
+    jd +
+    (jm < 7 ? (jm - 1) * 31 : (jm - 7) * 30 + 186);
+  gy += 400 * Math.floor(days / 146097);
+  days %= 146097;
+  if (days > 36524) {
+    gy += 100 * Math.floor(--days / 36524);
+    days %= 36524;
+    if (days >= 365) days++;
+  }
+  gy += 4 * Math.floor(days / 1461);
+  days %= 1461;
+  if (days > 365) {
+    gy += Math.floor((days - 1) / 365);
+    days = (days - 1) % 365;
+  }
+  let gd = days + 1;
+  const isLeap = (gy % 4 === 0 && gy % 100 !== 0) || gy % 400 === 0;
+  const monthDays = [0, 31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  let gm = 0;
+  for (; gm < 13 && gd > monthDays[gm]; gm++) gd -= monthDays[gm];
+  return [gy, gm, gd];
+}
+
+export function shiftShamsiYearMonth(yearMonth: string, deltaMonths: number): string {
+  const { year, month } = parseShamsiYearMonthDay(`${yearMonth}/01`);
+  const totalMonths = year * 12 + (month - 1) + deltaMonths;
+  const nextYear = Math.floor(totalMonths / 12);
+  const nextMonth = ((totalMonths % 12) + 12) % 12 + 1;
+  return `${nextYear}/${String(nextMonth).padStart(2, '0')}`;
+}
+
+export function findDefaultActiveShamsiMonth(
+  cheques: ChequeItem[],
+  invoices: InvoiceRecord[] = []
+): string {
+  const counts = new Map<string, number>();
+  for (const ch of cheques) {
+    if (ch.status === 'پاس شده') continue;
+    const { year, month } = parseShamsiYearMonthDay(ch.dueDate);
+    const key = `${year}/${String(month).padStart(2, '0')}`;
+    counts.set(key, (counts.get(key) ?? 0) + 2);
+  }
+  for (const inv of invoices) {
+    if (inv.status === 'ابطال‌شده' || inv.status === 'تسویه شده' || inv.creditAmount <= 0) continue;
+    const { year, month } = parseShamsiYearMonthDay(inv.dueDate);
+    const key = `${year}/${String(month).padStart(2, '0')}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  if (counts.size > 0) {
+    // Pick the earliest active open month or highest activity month
+    const sorted = Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0], 'en'));
+    return sorted[0][0];
+  }
+  if (cheques.length > 0) {
+    const { year, month } = parseShamsiYearMonthDay(cheques[0].dueDate);
+    return `${year}/${String(month).padStart(2, '0')}`;
+  }
+  return '1404/09';
+}
+
+export interface MonthlyJalaliCalendarCell {
+  day: number;
+  dateStr: string;
+  isoKey: string;
+  inflowIrr: number;
+  outflowIrr: number;
+  netIrr: number;
+  cheques: ChequeItem[];
+  dueInvoices: InvoiceRecord[];
+}
+
+export interface MonthlyJalaliCalendarGrid {
+  yearMonth: string;
+  year: number;
+  month: number;
+  monthTitle: string;
+  daysInMonth: number;
+  startWeekdayOffset: number; // 0 = شنبه .. 6 = جمعه
+  totalInflowIrr: number;
+  totalOutflowIrr: number;
+  netIrr: number;
+  cells: MonthlyJalaliCalendarCell[];
+}
+
+export function buildMonthlyJalaliCalendarGrid(
+  yearMonth: string,
+  cheques: ChequeItem[],
+  invoices: InvoiceRecord[] = []
+): MonthlyJalaliCalendarGrid {
+  const { year, month } = parseShamsiYearMonthDay(`${yearMonth}/01`);
+  const normYm = `${year}/${String(month).padStart(2, '0')}`;
+  const daysInMonth = month <= 6 ? 31 : month <= 11 ? 30 : isJalaliLeapYear(year) ? 30 : 29;
+  const [gy, gm, gd] = jalaliToGregorian(year, month, 1);
+  const jsWeekday = new Date(Date.UTC(gy, gm - 1, gd)).getUTCDay(); // 0=Sun..6=Sat
+  const startWeekdayOffset = (jsWeekday + 1) % 7; // 0=شنبه..6=جمعه
+
+  const chequeMap = new Map<number, ChequeItem[]>();
+  for (const ch of cheques) {
+    const p = parseShamsiYearMonthDay(ch.dueDate);
+    if (p.year === year && p.month === month) {
+      const list = chequeMap.get(p.day) ?? [];
+      list.push(ch);
+      chequeMap.set(p.day, list);
+    }
+  }
+
+  const invoiceMap = new Map<number, InvoiceRecord[]>();
+  for (const inv of invoices) {
+    if (inv.status === 'ابطال‌شده' || inv.status === 'تسویه شده' || inv.creditAmount <= 0) continue;
+    const p = parseShamsiYearMonthDay(inv.dueDate);
+    if (p.year === year && p.month === month) {
+      const list = invoiceMap.get(p.day) ?? [];
+      list.push(inv);
+      invoiceMap.set(p.day, list);
+    }
+  }
+
+  let totalInflowIrr = 0;
+  let totalOutflowIrr = 0;
+  const cells: MonthlyJalaliCalendarCell[] = [];
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dayCheques = chequeMap.get(d) ?? [];
+    const dayInvoices = invoiceMap.get(d) ?? [];
+    const chequeIn = dayCheques
+      .filter((c) => c.type === 'دریافتنی')
+      .reduce((s, c) => s + c.amount, 0);
+    const chequeOut = dayCheques
+      .filter((c) => c.type === 'پرداختنی')
+      .reduce((s, c) => s + c.amount, 0);
+    const invIn = dayInvoices
+      .filter((i) => i.invoiceType === 'sale' || i.invoiceType === 'proforma' || i.invoiceType === 'purchase_return')
+      .reduce((s, i) => s + i.creditAmount, 0);
+    const invOut = dayInvoices
+      .filter((i) => i.invoiceType === 'purchase' || i.invoiceType === 'sale_return')
+      .reduce((s, i) => s + i.creditAmount, 0);
+
+    const inflowIrr = chequeIn + invIn;
+    const outflowIrr = chequeOut + invOut;
+    totalInflowIrr += inflowIrr;
+    totalOutflowIrr += outflowIrr;
+
+    cells.push({
+      day: d,
+      isoKey: `${normYm}/${String(d).padStart(2, '0')}`,
+      dateStr: `${toPersianDigits(year)}/${toPersianDigits(String(month).padStart(2, '0'))}/${toPersianDigits(String(d).padStart(2, '0'))}`,
+      inflowIrr,
+      outflowIrr,
+      netIrr: inflowIrr - outflowIrr,
+      cheques: dayCheques,
+      dueInvoices: dayInvoices,
+    });
+  }
+
+  return {
+    yearMonth: normYm,
+    year,
+    month,
+    monthTitle: `${SHAMSI_MONTH_TITLES[month] ?? 'آذر'} ${toPersianDigits(year)}`,
+    daysInMonth,
+    startWeekdayOffset,
+    totalInflowIrr,
+    totalOutflowIrr,
+    netIrr: totalInflowIrr - totalOutflowIrr,
+    cells,
+  };
+}
+
+
 export interface ChequeMaturityBucket {
   key: 'overdue_or_bounced' | 'near_due' | 'upcoming' | 'cleared';
   label: string;

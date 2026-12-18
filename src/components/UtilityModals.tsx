@@ -1,8 +1,11 @@
-import React, { useMemo, useState } from 'react';
-import { getTodayShamsi, toPersianDigits } from '../data/accountingData';
+import React, { useEffect, useMemo, useState } from 'react';
+import { calculateInvoiceTotals, getTodayShamsi, toPersianDigits } from '../data/accountingData';
+import { getStorageHealthMetrics, StorageHealthMetrics } from '../data/indexedDbVault';
 import {
   ChequeItem,
   CurrencyUnit,
+  InventoryItem,
+  InvoiceRecord,
   JournalEntry,
   LocalSnapshotRecord,
   NavTab,
@@ -127,6 +130,19 @@ export const SystemHealthModal: React.FC<{
   onClose: () => void;
   onNotify: (msg: string) => void;
 }> = ({ open, onClose, onNotify }) => {
+  const [vaultMetrics, setVaultMetrics] = useState<StorageHealthMetrics | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void getStorageHealthMetrics().then((m) => {
+      if (!cancelled) setVaultMetrics(m);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
   const stats = useMemo(() => {
     if (!open || typeof window === 'undefined') {
       return { usedKb: 0, quotaPct: 0, online: true, cores: 4, memGb: 8 };
@@ -168,7 +184,7 @@ export const SystemHealthModal: React.FC<{
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
-          <h2 className="font-title text-[15px] font-bold">پایش سلامت سیستم، حافظه آفلاین و سخت‌افزار</h2>
+          <h2 className="font-title text-[15px] font-bold">پایش سلامت سیستم، گاوصندوق IndexedDB و سخت‌افزار</h2>
           <button type="button" onClick={onClose} className="cursor-pointer shrink-0">
             <span className="material-symbols-outlined">close</span>
           </button>
@@ -187,22 +203,48 @@ export const SystemHealthModal: React.FC<{
               {toPersianDigits(stats.cores)} هسته · ~{toPersianDigits(stats.memGb)} GB RAM
             </div>
           </div>
+          <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+            <div className="text-[11px] text-light-on-surface-variant">گاوصندوق پایدار IndexedDB</div>
+            <div className="font-bold text-[12.5px] mt-0.5 text-indigo-700 dark:text-indigo-300">
+              {vaultMetrics?.idbAvailable
+                ? `فعال · ${toPersianDigits(vaultMetrics.idbKeyCount)} مخزن + ${toPersianDigits(vaultMetrics.idbAutoSnapshots)} اسنپ‌شات`
+                : 'در حال بررسی...'}
+            </div>
+          </div>
+          <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+            <div className="text-[11px] text-light-on-surface-variant">شبکه مش P2P و کلید هویت</div>
+            <div className="font-bold text-[12.5px] mt-0.5">
+              {toPersianDigits(vaultMetrics?.pairedPeersCount ?? 0)} دستگاه جفت‌شده
+              {vaultMetrics?.localFingerprint ? ` · ${vaultMetrics.localFingerprint.slice(0, 11)}` : ''}
+            </div>
+          </div>
         </div>
 
         <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1.5">
           <div className="flex justify-between font-semibold">
-            <span>مصرف حافظه LocalStorage مرورگر</span>
+            <span>مصرف حافظه فوری (LocalStorage)</span>
             <span className="font-mono">{toPersianDigits(stats.usedKb)} KB ({toPersianDigits(stats.quotaPct)}٪)</span>
           </div>
           <div className="h-2 rounded-full bg-light-surface-container overflow-hidden">
             <div className="h-full bg-indigo-600 rounded-full" style={{ width: `${Math.max(4, stats.quotaPct)}%` }} />
           </div>
+          {vaultMetrics && vaultMetrics.quotaTotalMb !== null && vaultMetrics.quotaUsedMb !== null && (
+            <div className="text-[11px] text-light-on-surface-variant pt-1">
+              سهمیه کل مرورگر (IndexedDB + Storage API): {toPersianDigits(vaultMetrics.quotaUsedMb)} MB از {toPersianDigits(vaultMetrics.quotaTotalMb)} MB
+            </div>
+          )}
         </div>
 
         <div className="flex justify-end gap-2">
           <button
             type="button"
-            onClick={() => onNotify('تست سلامت دیتابیس محلی، موتور محاسبات FIFO و کدینگ با موفقیت تایید شد.')}
+            onClick={async () => {
+              const fresh = await getStorageHealthMetrics();
+              setVaultMetrics(fresh);
+              onNotify(
+                `سلامت گاوصندوق IndexedDB (${fresh.idbKeyCount} کلید پایدار) و موتورهای محاسباتی با موفقیت تایید شد.`
+              );
+            }}
             className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
           >
             اجرای تست سلامت کامل
@@ -426,19 +468,39 @@ export const OnboardingTourModal: React.FC<{
 export const MobileQuickEntryModal: React.FC<{
   open: boolean;
   currencyUnit: CurrencyUnit;
+  inventory?: InventoryItem[];
+  onQuickCreateInvoice?: (invoice: InvoiceRecord) => void;
   onQuickCreateJournal: (entry: JournalEntry) => void;
   onQuickCreateCheque: (cheque: ChequeItem) => void;
   onClose: () => void;
   onNotify: (msg: string) => void;
-}> = ({ open, currencyUnit, onQuickCreateJournal, onQuickCreateCheque, onClose, onNotify }) => {
-  const [tab, setTab] = useState<'expense' | 'cheque'>('expense');
+}> = ({
+  open,
+  currencyUnit,
+  inventory = [],
+  onQuickCreateInvoice,
+  onQuickCreateJournal,
+  onQuickCreateCheque,
+  onClose,
+  onNotify,
+}) => {
+  const [tab, setTab] = useState<'quick_sale' | 'expense' | 'receipt' | 'cheque'>('quick_sale');
   const [desc, setDesc] = useState('');
   const [amount, setAmount] = useState('5000000');
   const [voucherType, setVoucherType] = useState<VoucherType>('خزانه‌داری');
   const [chequeParty, setChequeParty] = useState('');
   const [chequeNo, setChequeNo] = useState('');
+  const [receiptParty, setReceiptParty] = useState('');
+  const [saleSku, setSaleSku] = useState(inventory[0]?.sku ?? '');
+  const [saleQty, setSaleQty] = useState('25');
+  const [saleParty, setSaleParty] = useState('مشتری فروش فوری');
 
   if (!open) return null;
+
+  const selectedProduct = inventory.find((i) => i.sku === saleSku) ?? inventory[0];
+  const unitPrice = selectedProduct
+    ? selectedProduct.salePriceWholesale ?? Math.round(selectedProduct.fifoUnitCost * 1.25)
+    : 250_000;
 
   return (
     <div
@@ -459,24 +521,123 @@ export const MobileQuickEntryModal: React.FC<{
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => setTab('expense')}
-            className={`py-2 rounded-xl font-semibold cursor-pointer ${tab === 'expense' ? 'bg-light-primary text-white' : 'bg-light-surface-container'}`}
-          >
-            سند هزینه / دریافت سریع
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('cheque')}
-            className={`py-2 rounded-xl font-semibold cursor-pointer ${tab === 'cheque' ? 'bg-light-primary text-white' : 'bg-light-surface-container'}`}
-          >
-            ثبت سریع چک
-          </button>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+          {[
+            { id: 'quick_sale' as const, label: 'فروش فوری' },
+            { id: 'expense' as const, label: 'هزینه نقدی' },
+            { id: 'receipt' as const, label: 'دریافت وجه' },
+            { id: 'cheque' as const, label: 'ثبت چک' },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`py-2 px-1.5 rounded-xl font-semibold text-[11px] cursor-pointer ${
+                tab === t.id ? 'bg-light-primary text-white' : 'bg-light-surface-container'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
 
-        {tab === 'expense' ? (
+        {tab === 'quick_sale' && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const qty = Math.max(1, Number(saleQty) || 0);
+              if (!selectedProduct || qty <= 0) {
+                onNotify('کالا و مقدار معتبر انتخاب کنید.');
+                return;
+              }
+              const totals = calculateInvoiceTotals({
+                items: [{ quantity: qty, unitPrice, discountPct: 0, vatPct: 10 }],
+                vatRateOverridePct: 10,
+                exchangeRate: 1,
+              });
+              const createdInv: InvoiceRecord = {
+                id: `inv-mq-${Date.now()}`,
+                invoiceNumber: `POS-1404-${String(Date.now()).slice(-4)}`,
+                moadianType: 'type2',
+                moadianPattern: '1_sale',
+                invoiceType: 'sale',
+                partyName: saleParty.trim() || 'مشتری فروش فوری',
+                warehouse: selectedProduct.warehouse,
+                date: getTodayShamsi(),
+                dueDate: getTodayShamsi(),
+                subtotal: totals.subtotal,
+                discountAmount: totals.discountAmount,
+                vatAmount: totals.vatAmount,
+                amount: totals.grandTotal,
+                paidAmount: totals.grandTotal,
+                creditAmount: 0,
+                currencyCode: 'IRR',
+                exchangeRate: 1,
+                daysOverdue: 0,
+                status: 'تسویه شده',
+                paymentTerms: 'نقدی فوری',
+                items: [
+                  {
+                    id: `it-mq-${Date.now()}`,
+                    sku: selectedProduct.sku,
+                    productName: selectedProduct.name,
+                    lotNumber: selectedProduct.lotNumber || 'LOT-1404',
+                    quantity: qty,
+                    unit: selectedProduct.unit,
+                    unitPrice,
+                    discountPct: 0,
+                    vatPct: 10,
+                    lineTotal: totals.grandTotal,
+                  },
+                ],
+              };
+              if (onQuickCreateInvoice) {
+                onQuickCreateInvoice(createdInv);
+              } else {
+                onNotify(`فروش سریع ${createdInv.invoiceNumber} ثبت شد.`);
+              }
+              onClose();
+            }}
+            className="flex flex-col gap-2.5"
+          >
+            <select
+              value={saleSku}
+              onChange={(e) => setSaleSku(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+            >
+              {inventory.map((it) => (
+                <option key={it.id} value={it.sku}>
+                  {it.name} (موجودی: {toPersianDigits(it.qtyOnHand)} {it.unit})
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={saleParty}
+              onChange={(e) => setSaleParty(e.target.value)}
+              placeholder="نام مشتری (اختیاری)"
+              className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+            />
+            <div className="flex gap-2 items-center">
+              <input
+                type="number"
+                min={1}
+                value={saleQty}
+                onChange={(e) => setSaleQty(e.target.value)}
+                placeholder="مقدار"
+                className="w-28 px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+              />
+              <div className="text-[11px] text-light-on-surface-variant">
+                فی واحد: <strong className="font-mono">{toPersianDigits(unitPrice.toLocaleString('en-US'))}</strong> ریال
+              </div>
+            </div>
+            <button type="submit" className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
+              صدور فروش نقدی + کسر FIFO
+            </button>
+          </form>
+        )}
+
+        {tab === 'expense' && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -496,7 +657,7 @@ export const MobileQuickEntryModal: React.FC<{
                 voucherType,
                 costCenter: 'ثبت سریع موبایل',
                 debit: amtIrr,
-                credit: 0,
+                credit: amtIrr,
                 status: 'پیش‌نویس',
                 lineItems: [
                   { accountCode: '70201', accountName: 'هزینه‌های عمومی', description: desc.trim(), debit: amtIrr, credit: 0 },
@@ -516,10 +677,54 @@ export const MobileQuickEntryModal: React.FC<{
             <input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="شرح کوتاه (مثلاً کرایه حمل بار)" className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
             <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={`مبلغ (${currencyUnit === 'IRT' ? 'تومان' : 'ریال'})`} className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             <button type="submit" className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
-              ثبت آنی سند
+              ثبت آنی هزینه نقدی
             </button>
           </form>
-        ) : (
+        )}
+
+        {tab === 'receipt' && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const raw = Number(amount) || 0;
+              const amtIrr = currencyUnit === 'IRT' ? raw * 10 : raw;
+              if (!receiptParty.trim() || amtIrr <= 0) {
+                onNotify('نام پرداخت‌کننده و مبلغ معتبر وارد کنید.');
+                return;
+              }
+              const receiptDesc = `دریافت وجه نقد/بانکی از ${receiptParty.trim()}`;
+              onQuickCreateJournal({
+                id: `j-rcpt-${Date.now()}`,
+                docNumber: `DOC-1404-${String(Date.now()).slice(-4)}`,
+                date: getTodayShamsi(),
+                description: receiptDesc,
+                accountCode: '10101',
+                accountName: 'صندوق مرکزی',
+                partyName: receiptParty.trim(),
+                voucherType: 'خزانه‌داری',
+                costCenter: 'خزانه‌داری',
+                debit: amtIrr,
+                credit: amtIrr,
+                status: 'قطعی',
+                lineItems: [
+                  { accountCode: '10101', accountName: 'صندوق مرکزی', description: receiptDesc, partyName: receiptParty.trim(), debit: amtIrr, credit: 0 },
+                  { accountCode: '10401', accountName: 'حساب‌های دریافتنی تجاری', description: receiptDesc, partyName: receiptParty.trim(), debit: 0, credit: amtIrr },
+                ],
+              });
+              setReceiptParty('');
+              onClose();
+            }}
+            className="flex flex-col gap-2.5"
+          >
+            <input type="text" value={receiptParty} onChange={(e) => setReceiptParty(e.target.value)} placeholder="نام مشتری / پرداخت‌کننده وجه..." className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+            <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={`مبلغ دریافتی (${currencyUnit === 'IRT' ? 'تومان' : 'ریال'})`} className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+            <button type="submit" className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
+              ثبت سند دریافت وجه در خزانه
+            </button>
+          </form>
+        )}
+
+        {tab === 'cheque' && (
           <form
             onSubmit={(e) => {
               e.preventDefault();

@@ -1,8 +1,12 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  buildMoadianBatchJson,
+  computeLiveTrialBalance,
+  validateMoadianInvoice,
+} from '../data/accountingCore';
+import {
   computeAgingBreakdown,
   formatMoney,
-  INITIAL_TRIAL_BALANCE,
   matchesSearchQuery,
   REPORTS_12MONTH_ANALYTICS,
   toPersianDigits,
@@ -29,6 +33,7 @@ import {
   CompanySettings,
   CurrencyUnit,
   EmployeeRecord,
+  FixedAsset,
   InventoryItem,
   InvoiceRecord,
   JournalEntry,
@@ -42,6 +47,7 @@ interface ReportsWorkspaceProps {
   invoices: InvoiceRecord[];
   inventory: InventoryItem[];
   cheques: ChequeItem[];
+  assets?: FixedAsset[];
   parties: PartyRecord[];
   accounts: AccountNode[];
   employees: EmployeeRecord[];
@@ -118,6 +124,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   invoices,
   inventory,
   cheques,
+  assets,
   parties,
   accounts,
   employees,
@@ -159,23 +166,15 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const printSheetRef = useRef<HTMLDivElement>(null);
 
   const filteredTrialRows = useMemo(() => {
-    return INITIAL_TRIAL_BALANCE.filter((row) => {
+    const liveRows = computeLiveTrialBalance(journals, { includeDrafts });
+    return liveRows.filter((row) => {
       if (groupFilter !== 'همه' && row.group !== groupFilter) return false;
       if (search.trim() && !matchesSearchQuery(`${row.code} ${row.title} ${row.group}`, search)) {
         return false;
       }
       return true;
-    }).map((row) => {
-      const factor = includeDrafts ? 1 : 0.94;
-      return {
-        ...row,
-        turnoverDebit: Math.round(row.turnoverDebit * factor),
-        turnoverCredit: Math.round(row.turnoverCredit * factor),
-        closingDebit: Math.round(row.closingDebit * factor),
-        closingCredit: Math.round(row.closingCredit * factor),
-      };
     });
-  }, [groupFilter, search, includeDrafts]);
+  }, [journals, groupFilter, search, includeDrafts]);
 
   const moroorRows = useMemo(
     () => computeAccountReview(accounts, filteredTrialRows, moroorLevel, moroorParent),
@@ -188,7 +187,10 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   );
 
   const agingBreakdown = useMemo(() => computeAgingBreakdown(invoices), [invoices]);
-  const cashflow = useMemo(() => computeCashFlowStatement(journals, invoices), [journals, invoices]);
+  const cashflow = useMemo(
+    () => computeCashFlowStatement(journals, invoices, assets),
+    [journals, invoices, assets]
+  );
   const abcRows = useMemo(() => computeAbcProductAnalysis(invoices, inventory), [invoices, inventory]);
   const seasonal169Rows = useMemo(() => computeSeasonal169Report(invoices, parties), [invoices, parties]);
 
@@ -903,14 +905,46 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
 
         {reportKind === 'vat_moadian' && (
           <div className="space-y-3">
-            <VatReadinessCard invoices={invoices} currencyUnit={currencyUnit} />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <VatReadinessCard invoices={invoices} currencyUnit={currencyUnit} />
+              <button
+                type="button"
+                onClick={() => {
+                  const targets = invoices.filter(
+                    (i) => i.invoiceType !== 'proforma' && i.status !== 'ابطال‌شده'
+                  );
+                  const batch = buildMoadianBatchJson(targets, company, parties);
+                  if (batch.validInvoices.length === 0) {
+                    onNotify('هیچ فاکتور واجد شرایط ارسال مودیان (دارای شناسه خریدار و مبلغ معتبر) یافت نشد.');
+                    return;
+                  }
+                  downloadTextFile(
+                    `moadian-tpis-v2-batch-${company.fiscalYear}.json`,
+                    batch.jsonText,
+                    'application/json;charset=utf-8'
+                  );
+                  onNotify(
+                    `بسته TPIS-V2 شامل ${toPersianDigits(batch.validInvoices.length)} فاکتور دانلود شد${
+                      batch.rejected.length > 0
+                        ? ` (${toPersianDigits(batch.rejected.length)} مورد نیازمند تکمیل کد اقتصادی خریدار بود)`
+                        : ''
+                    }.`
+                  );
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-[12px] font-semibold cursor-pointer shrink-0"
+              >
+                <span className="material-symbols-outlined text-[16px]">cloud_upload</span>
+                دانلود دسته‌ای TPIS-V2 مودیان
+              </button>
+            </div>
           <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-right border-collapse text-[12px]">
+          <table className="w-full min-w-[680px] text-right border-collapse text-[12px]">
             <thead>
               <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                 <th className="py-2 px-2">شماره فاکتور</th>
                 <th className="py-2 px-2">شناسه مودیان</th>
                 <th className="py-2 px-2">خریدار</th>
+                <th className="py-2 px-2">اعتبارسنجی مودیان</th>
                 <th className="py-2 px-2 text-end">مبلغ مشمول</th>
                 <th className="py-2 px-2 text-end">مالیات ارزش افزوده (۱۰٪)</th>
                 <th className="py-2 px-2 text-end">خروجی JSON</th>
@@ -919,32 +953,49 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
             <tbody className="divide-y divide-light-outline-variant">
               {invoices
                 .filter((i) => i.invoiceType === 'sale' || i.invoiceType === 'purchase')
-                .map((inv) => (
-                  <tr key={inv.id}>
-                    <td className="py-2 px-2 font-mono">{inv.invoiceNumber}</td>
-                    <td className="py-2 px-2 font-mono text-[11px]">{inv.moadianTaxId ?? 'ثبت‌نشده'}</td>
-                    <td className="py-2 px-2">{inv.partyName}</td>
-                    <td className="py-2 px-2 text-end sensitive-money">{formatMoney(inv.subtotal - inv.discountAmount, currencyUnit, false)}</td>
-                    <td className="py-2 px-2 text-end font-bold sensitive-money">{formatMoney(inv.vatAmount, currencyUnit, false)}</td>
-                    <td className="py-2 px-2 text-end">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const matchedParty = parties.find((p) => p.name === inv.partyName);
-                          downloadTextFile(
-                            `${inv.invoiceNumber}-moadian.json`,
-                            buildMoadianInvoiceJson(inv, company, matchedParty),
-                            'application/json;charset=utf-8'
-                          );
-                          onNotify(`فایل JSON مودیان برای ${inv.invoiceNumber} دانلود شد.`);
-                        }}
-                        className="px-2.5 py-1 rounded bg-light-primary/10 text-light-primary text-[11px] font-semibold cursor-pointer"
-                      >
-                        دانلود JSON
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                .map((inv) => {
+                  const matchedParty = parties.find(
+                    (p) => p.code === inv.partyCode || p.name === inv.partyName
+                  );
+                  const check = validateMoadianInvoice(inv, company, matchedParty);
+                  return (
+                    <tr key={inv.id}>
+                      <td className="py-2 px-2 font-mono">{inv.invoiceNumber}</td>
+                      <td className="py-2 px-2 font-mono text-[11px]">{inv.moadianTaxId ?? 'ثبت‌نشده'}</td>
+                      <td className="py-2 px-2">{inv.partyName}</td>
+                      <td className="py-2 px-2">
+                        <span
+                          title={check.errors.join(' | ') || check.warnings.join(' | ') || 'آماده ارسال به مودیان'}
+                          className={`inline-flex px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                            check.valid
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                          }`}
+                        >
+                          {check.valid ? 'تایید استاندارد' : check.errors[0] ?? 'نیازمند بررسی'}
+                        </span>
+                      </td>
+                      <td className="py-2 px-2 text-end sensitive-money">{formatMoney(inv.subtotal - inv.discountAmount, currencyUnit, false)}</td>
+                      <td className="py-2 px-2 text-end font-bold sensitive-money">{formatMoney(inv.vatAmount, currencyUnit, false)}</td>
+                      <td className="py-2 px-2 text-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            downloadTextFile(
+                              `${inv.invoiceNumber}-moadian.json`,
+                              buildMoadianInvoiceJson(inv, company, matchedParty),
+                              'application/json;charset=utf-8'
+                            );
+                            onNotify(`فایل JSON مودیان برای ${inv.invoiceNumber} دانلود شد.`);
+                          }}
+                          className="px-2.5 py-1 rounded bg-light-primary/10 text-light-primary text-[11px] font-semibold cursor-pointer"
+                        >
+                          دانلود JSON
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
             </tbody>
           </table>
           </div>

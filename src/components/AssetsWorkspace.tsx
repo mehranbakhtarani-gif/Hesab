@@ -20,12 +20,14 @@ import {
   CurrencyUnit,
   FixedAsset,
   ForeignCurrencyCode,
+  InvoiceRecord,
   RbacPermissions,
 } from '../types';
 
 interface AssetsWorkspaceProps {
   initialSubTab?: 'cheques' | 'currencies' | 'assets';
   cheques: ChequeItem[];
+  invoices?: InvoiceRecord[];
   bankTxs: BankTransaction[];
   assets: FixedAsset[];
   currencies: CurrencyRate[];
@@ -44,6 +46,7 @@ interface AssetsWorkspaceProps {
 export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   initialSubTab = 'cheques',
   cheques,
+  invoices = [],
   bankTxs,
   assets,
   currencies,
@@ -343,8 +346,11 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
             {chequeViewMode === 'calendar' ? (
               <ChequeCashflowCalendar
                 cheques={filteredCheques}
+                invoices={invoices}
                 currencyUnit={currencyUnit}
                 onCalibratePrint={setCalibratedCheque}
+                onUpdateStatus={onUpdateChequeStatus}
+                canManageTreasury={permissions.canManageTreasury}
               />
             ) : chequeViewMode === 'timeline' ? (
               <ChequeMaturityTimeline

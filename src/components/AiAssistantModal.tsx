@@ -1,9 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { computeLiveTrialBalance } from '../data/accountingCore';
 import {
   formatCompactRial,
   formatMoney,
   getTodayShamsi,
-  INITIAL_TRIAL_BALANCE,
   toPersianDigits,
 } from '../data/accountingData';
 import {
@@ -166,14 +166,18 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   );
 
   const simulatorResult = useMemo(() => {
-    const baseCash = INITIAL_TRIAL_BALANCE[1].closingDebit + INITIAL_TRIAL_BALANCE[0].closingDebit;
+    const liveTrial = computeLiveTrialBalance(journals, { includeDrafts: false });
+    const baseCash =
+      (liveTrial.find((r) => r.code === '10101')?.closingDebit ?? 0) +
+      (liveTrial.find((r) => r.code === '10201')?.closingDebit ?? 0);
     const openAr = invoices
       .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
       .reduce((s, i) => s + i.creditAmount, 0);
     const fxExposure = invoices
       .filter((i) => i.currencyCode !== 'IRR')
       .reduce((s, i) => s + i.amount, 0);
-    const monthlyBaseSales = 480_000_000;
+    const monthlyBaseSales =
+      liveTrial.find((r) => r.code === '60101')?.closingCredit || 480_000_000;
     const salesEffect = Math.round((monthlyBaseSales * salesDeltaPct) / 100);
     const fxEffect = Math.round((fxExposure * fxShockPct) / 100);
     const delayPenalty = Math.round((openAr * arDelayDays) / 90);
@@ -192,7 +196,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
       delayPenalty,
       riskLevel,
     };
-  }, [invoices, fxShockPct, salesDeltaPct, arDelayDays]);
+  }, [journals, invoices, fxShockPct, salesDeltaPct, arDelayDays]);
 
   const activeModels = models.filter((m) => m.enabled);
   const selectedModel = models.find((m) => m.id === selectedModelId) ?? activeModels[0] ?? models[0];

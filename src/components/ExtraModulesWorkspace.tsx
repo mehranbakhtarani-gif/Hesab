@@ -27,6 +27,7 @@ interface ExtraModulesWorkspaceProps {
   parties: PartyRecord[];
   employees: EmployeeRecord[];
   onAddEmployee: (emp: EmployeeRecord) => void;
+  onPostPayrollRun?: () => void;
   costCenters: CostCenterRecord[];
   importDossiers: ImportDossier[];
   onAddImportDossier: (dossier: ImportDossier) => void;
@@ -48,6 +49,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   parties,
   employees,
   onAddEmployee,
+  onPostPayrollRun,
   costCenters,
   importDossiers,
   onAddImportDossier,
@@ -457,7 +459,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
 
       {corpTab === 'payroll' ? (
         <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento flex flex-col gap-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[12px]">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-[12px]">
             <input
               type="text"
               value={empName}
@@ -496,6 +498,15 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
             >
               + افزودن پرسنل
             </button>
+            {onPostPayrollRun && (
+              <button
+                type="button"
+                onClick={onPostPayrollRun}
+                className="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
+              >
+                صدور سند اتوماتیک لیست حقوق
+              </button>
+            )}
           </div>
 
           <div className="overflow-x-auto">

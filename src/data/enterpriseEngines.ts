@@ -8,6 +8,7 @@ import {
   CurrencyUnit,
   DyeLotRecord,
   EmployeeRecord,
+  FixedAsset,
   ImportDossier,
   InstallmentPlanRecord,
   InventoryItem,
@@ -23,19 +24,87 @@ import {
   RecurringVoucherRule,
   SubcontractJob,
   TrialBalanceRow,
+  UserRole,
   VoucherTemplateRecord,
   WarehouseSlipRecord,
 } from '../types';
+import { computeLiveTrialBalance } from './accountingCore';
 import {
   formatCompactRial,
   formatMoney,
   getTodayShamsi,
-  INITIAL_TRIAL_BALANCE,
   normalizeDigitsToAscii,
   normalizeFuzzyText,
   RBAC_ROLE_PRESETS,
   toPersianDigits,
 } from './accountingData';
+
+export const ROLE_ALLOWED_TABS: Record<UserRole, NavTab[]> = {
+  chief_accountant: [
+    'overview',
+    'ledger',
+    'invoices',
+    'inventory',
+    'assets',
+    'parties',
+    'reports',
+    'accounts',
+    'currencies',
+    'audit',
+    'commercial',
+    'corporate',
+    'finance-ops',
+    'warehouse-crm',
+    'studio',
+    'settings',
+  ],
+  cfo: [
+    'overview',
+    'ledger',
+    'invoices',
+    'inventory',
+    'assets',
+    'parties',
+    'reports',
+    'accounts',
+    'currencies',
+    'audit',
+    'commercial',
+    'corporate',
+    'finance-ops',
+    'warehouse-crm',
+    'studio',
+    'settings',
+  ],
+  warehouse: [
+    'overview',
+    'inventory',
+    'invoices',
+    'warehouse-crm',
+    'parties',
+    'reports',
+    'settings',
+  ],
+  auditor: [
+    'overview',
+    'ledger',
+    'reports',
+    'audit',
+    'accounts',
+    'invoices',
+    'parties',
+    'settings',
+  ],
+};
+
+export function isTabAllowedForRole(
+  tab: NavTab,
+  role: UserRole,
+  showAllModules?: boolean
+): boolean {
+  if (showAllModules) return true;
+  return ROLE_ALLOWED_TABS[role].includes(tab);
+}
 
 /* ============================================================================
  * UI THEME PRESETS & NAV LABELS (Exact parity with billion-stable-2)
@@ -821,23 +890,39 @@ export interface CashFlowSection {
 
 export function computeCashFlowStatement(
   journals: JournalEntry[],
-  invoices: InvoiceRecord[]
+  invoices: InvoiceRecord[],
+  assets?: FixedAsset[]
 ): CashFlowSection {
+  const liveTrial = computeLiveTrialBalance(journals, { includeDrafts: false });
+  const cashRow = liveTrial.find((r) => r.code === '10101');
+  const bankRow = liveTrial.find((r) => r.code === '10201');
+  const endingCashBalance =
+    (cashRow ? cashRow.closingDebit - cashRow.closingCredit : 0) +
+    (bankRow ? bankRow.closingDebit - bankRow.closingCredit : 0);
+
   const collectedSales = invoices
-    .filter((i) => i.invoiceType === 'sale')
+    .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
     .reduce((s, i) => s + i.paidAmount, 0);
-  const voucherInflow = journals
-    .filter((j) => j.accountCode.startsWith('102') || j.accountCode.startsWith('101'))
-    .reduce((s, j) => s + j.debit, 0);
+  const voucherInflow =
+    (cashRow?.turnoverDebit ?? 0) + (bankRow?.turnoverDebit ?? 0);
   const operatingCashIn = Math.max(collectedSales, voucherInflow);
-  const operatingCashOut = journals
-    .filter((j) => j.accountCode.startsWith('70'))
-    .reduce((s, j) => s + j.debit, 0);
+
+  const operatingCashOut = liveTrial
+    .filter((r) => r.code.startsWith('70'))
+    .reduce((s, r) => s + r.turnoverDebit, 0);
   const netOperatingCash = operatingCashIn - operatingCashOut;
-  const investingCashOut = 145_000_000;
-  const financingCashIn = 0;
+
+  // Compute investing outflow from current year asset additions (e.g. 1403/1404 acquisitions)
+  const investingCashOut = (assets ?? [])
+    .filter((a) => normalizeDigitsToAscii(a.acquisitionDate).startsWith('1403') || normalizeDigitsToAscii(a.acquisitionDate).startsWith('1404'))
+    .reduce((s, a) => s + a.cost, 0);
+
+  const loanRow = liveTrial.find((r) => r.code === '30301');
+  const financingCashIn = loanRow
+    ? loanRow.turnoverCredit - loanRow.turnoverDebit
+    : 0;
+
   const netCashChange = netOperatingCash - investingCashOut + financingCashIn;
-  const endingCashBalance = 22_500_000 + 282_600_000;
   return {
     operatingCashIn,
     operatingCashOut,
@@ -1010,9 +1095,27 @@ export function runEnterpriseAuditChecks(params: {
       id: 'chk-8',
       title: 'تطبیق ارزش دفتری انبار FIFO با حساب معین ۱۰۵۰۱',
       category: 'انبار و بهای تمام‌شده',
-      status: 'pass',
-      count: 0,
-      details: 'مجموع لایه‌های کاردکس FIFO (۳۸۵.۶M ریال) با مانده معین ۱۰۵۰۱ منطبق است.',
+      status: (() => {
+        const liveTrial = computeLiveTrialBalance(journals, { includeDrafts: true });
+        const invGl = liveTrial.find((r) => r.code === '10501')?.closingDebit ?? 0;
+        const fifoSubledger = inventory.reduce((s, it) => s + it.totalValue, 0);
+        return Math.abs(invGl - fifoSubledger) <= 1_000_000 ? 'pass' : 'warning';
+      })(),
+      count: (() => {
+        const liveTrial = computeLiveTrialBalance(journals, { includeDrafts: true });
+        const invGl = liveTrial.find((r) => r.code === '10501')?.closingDebit ?? 0;
+        const fifoSubledger = inventory.reduce((s, it) => s + it.totalValue, 0);
+        return Math.abs(invGl - fifoSubledger) <= 1_000_000 ? 0 : 1;
+      })(),
+      details: (() => {
+        const liveTrial = computeLiveTrialBalance(journals, { includeDrafts: true });
+        const invGl = liveTrial.find((r) => r.code === '10501')?.closingDebit ?? 0;
+        const fifoSubledger = inventory.reduce((s, it) => s + it.totalValue, 0);
+        const diff = Math.abs(invGl - fifoSubledger);
+        return diff <= 1_000_000
+          ? `ارزش کاردکس FIFO (${formatCompactRial(fifoSubledger, 'IRR')}) با معین ۱۰۵۰۱ (${formatCompactRial(invGl, 'IRR')}) هم‌تراز است.`
+          : `اختلاف ${formatCompactRial(diff, 'IRR')} بین کاردکس انبار (${formatCompactRial(fifoSubledger, 'IRR')}) و معین ۱۰۵۰۱ (${formatCompactRial(invGl, 'IRR')}) مشاهده شد.`;
+      })(),
       targetTab: 'reports',
     },
   ];
@@ -1245,9 +1348,12 @@ export function runLocalCopilotQuery(params: {
 
   if (/(چک|خزانه|نقدینگی|بانک|وام)/.test(q)) {
     const chequeSum = urgentCheques.reduce((s, c) => s + c.amount, 0);
+    const liveTrial = computeLiveTrialBalance(journals, { includeDrafts: false });
+    const bankBal = liveTrial.find((r) => r.code === '10201')?.closingDebit ?? 0;
+    const cashBal = liveTrial.find((r) => r.code === '10101')?.closingDebit ?? 0;
     return {
       engineLabel: 'موتور بومی آفلاین (Local-SLM v3.0)',
-      reply: `🏦 **تحلیل نقدینگی و چک‌ها:** مانده تراز نقدینگی بانک‌ها ${formatMoney(INITIAL_TRIAL_BALANCE[1].closingDebit, currencyUnit)} و ${toPersianDigits(urgentCheques.length)} فقره چک سررسید نزدیک به ارزش ${formatMoney(chequeSum, currencyUnit)} دارید.`,
+      reply: `🏦 **تحلیل نقدینگی و چک‌ها:** مانده زنده نقد و بانک ${formatMoney(bankBal + cashBal, currencyUnit)} (بانک ${formatMoney(bankBal, currencyUnit)}) و ${toPersianDigits(urgentCheques.length)} فقره چک سررسید نزدیک به ارزش ${formatMoney(chequeSum, currencyUnit)} دارید.`,
       actions: [{ type: 'navigate', module: 'assets', label: 'ورود به خزانه و چک‌ها' }],
     };
   }

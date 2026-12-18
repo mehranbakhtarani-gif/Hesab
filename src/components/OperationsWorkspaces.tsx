@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { computeFiscalYearClosing } from '../data/accountingCore';
 import {
   formatMoney,
   getTodayShamsi,
@@ -15,6 +16,7 @@ import {
   InvoiceFontFamily,
   InvoicePaperSize,
   InvoicePrintSettings,
+  JournalEntry,
   PettyCashFund,
   RecurringVoucherRule,
   WarehouseSlipRecord,
@@ -24,6 +26,7 @@ interface OperationsWorkspacesProps {
   mode: 'finance-ops' | 'warehouse-crm' | 'studio';
   currencyUnit: CurrencyUnit;
   company: CompanySettings;
+  journals?: JournalEntry[];
   invoiceSettings: InvoicePrintSettings;
   onUpdateInvoiceSettings: (next: InvoicePrintSettings) => void;
   pettyCash: PettyCashFund[];
@@ -64,6 +67,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   mode,
   currencyUnit,
   company,
+  journals = [],
   invoiceSettings,
   onUpdateInvoiceSettings,
   pettyCash,
@@ -476,11 +480,48 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
 
         {finTab === 'fiscal' && (
           <div className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-5 rounded-2xl space-y-3 text-[12px]">
-            <div className="font-title text-[15px] font-bold">بستن حساب‌های موقت و انتقال به سال مالی جدید</div>
+            <div className="font-title text-[15px] font-bold">بستن حساب‌های موقت و انتقال واقعی به سال مالی جدید</div>
             <p className="text-light-on-surface-variant">
-              سال مالی فعال فعلی: <strong>{toPersianDigits(company.fiscalYear)}</strong>. با اجرای عملیات زیر، سند اختتامیه سود و زیان به سود انباشته منتقل شده و سند افتتاحیه ترازنامه در سال مالی جدید ثبت می‌شود.
+              سال مالی فعال فعلی: <strong>{toPersianDigits(company.fiscalYear)}</strong>. پیش از انتقال سال مالی، یک اسنپ‌شات خودکار ذخیره شده و تمام حساب‌های موقت درآمد (۶*) و هزینه (۷*) به حساب ۵۰۱۰۲ (سود و زیان انباشته) بسته شده و سند افتتاحیه ترازنامه (۱* تا ۵*) در سال جدید صادر می‌شود.
             </p>
-            <div className="flex flex-wrap items-center gap-3">
+            {(() => {
+              const preview = computeFiscalYearClosing({
+                journals,
+                company,
+                nextFiscalYear: nextFiscalYear.trim() || '۱۴۰۵',
+                closingDocNumber: 'PREVIEW-CLOSE',
+                openingDocNumber: 'PREVIEW-OPEN',
+              });
+              return (
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                  <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                    <div className="text-[11px] text-light-on-surface-variant">جمع درآمدهای بستنی (۶*)</div>
+                    <div className="font-bold text-emerald-700 dark:text-emerald-300 mt-0.5 sensitive-money">
+                      {formatMoney(preview.summary.totalRevenueIrr, currencyUnit)}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                    <div className="text-[11px] text-light-on-surface-variant">جمع بهای تمام‌شده و هزینه (۷*)</div>
+                    <div className="font-bold text-rose-700 dark:text-rose-300 mt-0.5 sensitive-money">
+                      {formatMoney(preview.summary.totalExpenseIrr, currencyUnit)}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                    <div className="text-[11px] text-light-on-surface-variant">سود/زیان انتقالی به ۵۰۱۰۲</div>
+                    <div className="font-bold text-indigo-700 dark:text-indigo-300 mt-0.5 sensitive-money">
+                      {formatMoney(preview.summary.netIncomeIrr, currencyUnit)}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                    <div className="text-[11px] text-light-on-surface-variant">تعداد آرتیکل بستن و افتتاحیه</div>
+                    <div className="font-bold mt-0.5">
+                      {toPersianDigits(preview.summary.tempAccountsClosed)} موقت · {toPersianDigits(preview.summary.permanentAccountsCarried)} دائمی
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <label className="flex items-center gap-2">
                 <span className="font-semibold">سال مالی مقصد:</span>
                 <input
@@ -495,7 +536,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 onClick={() => onCloseFiscalYear(nextFiscalYear.trim() || '۱۴۰۵')}
                 className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-semibold cursor-pointer"
               >
-                صدور سند اختتامیه و افتتاحیه سال مالی جدید
+                صدور سند بستن موقت، اختتامیه و افتتاحیه سال جدید
               </button>
             </div>
           </div>

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CurrencyUnit, NavTab, NotificationItem, TableDensity, ThemeMode, TopBarPreferences, UserRole } from '../types';
 import { toPersianDigits, USER_ROLE_LABELS } from '../data/accountingData';
-import { PRIMARY_NAV_ITEMS, SECONDARY_NAV_ITEMS } from '../data/enterpriseEngines';
+import { isTabAllowedForRole, PRIMARY_NAV_ITEMS, SECONDARY_NAV_ITEMS } from '../data/enterpriseEngines';
 
 interface HeaderBarProps {
   activeTab: NavTab;
@@ -24,6 +24,8 @@ interface HeaderBarProps {
   onToggleAudio?: () => void;
   topBarPrefs?: TopBarPreferences;
   compactHeaderNav?: boolean;
+  showAllModules?: boolean;
+  onToggleShowAllModules?: () => void;
   pendingOfflineCount?: number;
   notifications: NotificationItem[];
   onMarkAllRead: () => void;
@@ -76,6 +78,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onToggleAudio,
   topBarPrefs,
   compactHeaderNav = false,
+  showAllModules = false,
+  onToggleShowAllModules,
   pendingOfflineCount = 0,
   notifications,
   onMarkAllRead,
@@ -114,7 +118,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   };
 
   const unreadCount = notifications.filter((n) => !n.read).length;
-  const isSecondaryActive = SECONDARY_NAV_ITEMS.some((s) => s.id === activeTab);
+  const visiblePrimaryNav = PRIMARY_NAV_ITEMS.filter((tab) =>
+    isTabAllowedForRole(tab.id, role, showAllModules)
+  );
+  const visibleSecondaryNav = SECONDARY_NAV_ITEMS.filter((item) =>
+    isTabAllowedForRole(item.id, role, showAllModules)
+  );
+  const isSecondaryActive = visibleSecondaryNav.some((s) => s.id === activeTab);
   const showClock = topBarPrefs?.showClock !== false;
   const showAudioToggle = topBarPrefs?.showAudioToggle !== false;
   const showCurrencyToggle = topBarPrefs?.showCurrencyToggle !== false;
@@ -198,7 +208,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           aria-label="بخش‌های اصلی سامانه"
           className="inline-flex flex-wrap justify-center items-center gap-0.5 lg:gap-1 p-1 lg:p-1.5 rounded-2xl xl:rounded-full max-w-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant glass-bento"
         >
-          {PRIMARY_NAV_ITEMS.map((tab) => {
+          {visiblePrimaryNav.map((tab) => {
             const active = activeTab === tab.id;
             return (
               <button
@@ -251,10 +261,19 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
             {moreModulesOpen && (
               <div className="absolute top-full end-0 mt-2.5 w-76 max-w-[calc(100vw-1.5rem)] max-h-[75vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
-                <div className="px-2.5 py-1 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
-                  سایر بخش‌های تخصصی بیلیون حساب
+                <div className="px-2.5 py-1 flex items-center justify-between gap-2 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
+                  <span>{showAllModules ? 'همه ۱۶ ماژول سامانه' : `ماژول‌های مجاز (${USER_ROLE_LABELS[role]})`}</span>
+                  {onToggleShowAllModules && (
+                    <button
+                      type="button"
+                      onClick={onToggleShowAllModules}
+                      className="text-light-primary dark:text-dark-primary hover:underline cursor-pointer"
+                    >
+                      {showAllModules ? 'نمای متمرکز نقش' : 'نمایش همه ۱۶ ماژول'}
+                    </button>
+                  )}
                 </div>
-                {SECONDARY_NAV_ITEMS.map((item) => {
+                {visibleSecondaryNav.map((item) => {
                   const active = activeTab === item.id;
                   return (
                     <button
@@ -297,7 +316,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         aria-label="منوی موبایل بیلیون حساب"
         className="flex md:hidden fixed bottom-3 left-2.5 right-2.5 sm:left-4 sm:right-4 max-w-xl mx-auto z-50 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 backdrop-blur-md border border-light-outline-variant/60 dark:border-dark-outline-variant/60 px-2 py-1.5 rounded-full shadow-2xl items-center justify-between gap-0.5 glass-bento"
       >
-        {PRIMARY_NAV_ITEMS.map((tab) => {
+        {visiblePrimaryNav.map((tab) => {
           const active = activeTab === tab.id;
           return (
             <button
@@ -360,10 +379,19 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
           {moreModulesOpen && (
             <div className="absolute bottom-full end-0 mb-3 w-72 max-w-[calc(100vw-1.5rem)] max-h-[65dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
-              <div className="px-2.5 py-1 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
-                سایر بخش‌های تخصصی بیلیون حساب
+              <div className="px-2.5 py-1 flex items-center justify-between gap-2 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
+                <span>{showAllModules ? 'همه ۱۶ ماژول' : 'ماژول‌های نقش'}</span>
+                {onToggleShowAllModules && (
+                  <button
+                    type="button"
+                    onClick={onToggleShowAllModules}
+                    className="text-light-primary dark:text-dark-primary hover:underline cursor-pointer"
+                  >
+                    {showAllModules ? 'نمای متمرکز' : 'نمایش همه'}
+                  </button>
+                )}
               </div>
-              {SECONDARY_NAV_ITEMS.map((item) => {
+              {visibleSecondaryNav.map((item) => {
                 const active = activeTab === item.id;
                 return (
                   <button
@@ -887,6 +915,18 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   )}
                 </button>
               ))}
+              {onToggleShowAllModules && (
+                <button
+                  type="button"
+                  onClick={() => onToggleShowAllModules()}
+                  className="mt-1 border-t border-light-outline-variant dark:border-dark-outline-variant text-right px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold text-light-tertiary dark:text-dark-tertiary flex items-center justify-between gap-1.5 hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container cursor-pointer"
+                >
+                  <span>{showAllModules ? 'نمای متمرکز نقش' : 'نمایش همه ۱۶ ماژول'}</span>
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    {showAllModules ? 'filter_list' : 'apps'}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

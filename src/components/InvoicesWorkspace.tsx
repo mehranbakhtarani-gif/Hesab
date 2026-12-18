@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { buildMoadianBatchJson, validateMoadianInvoice } from '../data/accountingCore';
 import {
   calculateInvoiceTotals,
   computeAgingBreakdown,
   CURRENCY_META,
+  DEFAULT_COMPANY_SETTINGS,
   filterAndSortInvoices,
   formatMoney,
   generateNextInvoiceNumber,
@@ -19,6 +21,7 @@ import { LiveTableTotalsBar, TableColumnCustomizer } from './ParityOverlays';
 import {
   AgingBucketKey,
   ColumnPreferenceMap,
+  CompanySettings,
   CostCenterRecord,
   CurrencyRate,
   CurrencyUnit,
@@ -44,6 +47,7 @@ interface InvoicesWorkspaceProps {
   parties: PartyRecord[];
   costCenters: CostCenterRecord[];
   currencies: CurrencyRate[];
+  company?: CompanySettings;
   currencyUnit: CurrencyUnit;
   invoiceSettings: InvoicePrintSettings;
   onChangeUnitDisplayMode: (mode: InvoiceUnitMode) => void;
@@ -61,6 +65,7 @@ interface InvoicesWorkspaceProps {
   onPrintInvoice: (invoice: InvoiceRecord) => void;
   onSendToCustomer: (invoice: InvoiceRecord) => void;
   onOpenInvoiceSettings: () => void;
+  onNotify?: (msg: string) => void;
   openComposerSignal?: number;
   composerSignalType?: 'sale' | 'purchase';
 }
@@ -92,6 +97,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   parties,
   costCenters,
   currencies,
+  company = DEFAULT_COMPANY_SETTINGS,
   currencyUnit,
   invoiceSettings,
   onChangeUnitDisplayMode,
@@ -109,6 +115,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   onPrintInvoice,
   onSendToCustomer,
   onOpenInvoiceSettings,
+  onNotify,
   openComposerSignal = 0,
   composerSignalType = 'sale',
 }) => {
@@ -149,6 +156,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [composerZenMode, setComposerZenMode] = useState(false);
   const [confirmDiscardComposer, setConfirmDiscardComposer] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const partyInputRef = useRef<HTMLInputElement>(null);
   const [colPrefs, setColPrefs] = useState<Record<string, boolean>>(() => {
     const all = loadStored<ColumnPreferenceMap>(STORAGE_KEYS.columnPrefs, {});
     return all.invoices ?? { date: true, creditAmount: true, status: true };
@@ -185,15 +193,52 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [newDate, setNewDate] = useState(() => getTodayShamsi());
   const [newDueDate, setNewDueDate] = useState('۱۴۰۴/۱۰/۲۸');
   const [newCurrency, setNewCurrency] = useState<ForeignCurrencyCode>(invoiceSettings.defaultCurrency);
-  const [newProductName, setNewProductName] = useState('');
-  const [newQty, setNewQty] = useState('100');
-  const [newCartons, setNewCartons] = useState('4');
-  const [newBobbins, setNewBobbins] = useState('48');
-  const [newUnitPrice, setNewUnitPrice] = useState('250000');
-  const [newDiscountPct, setNewDiscountPct] = useState(String(invoiceSettings.defaultDiscountPct));
-  const [newVatPct, setNewVatPct] = useState(String(invoiceSettings.defaultVatRate));
+
+  interface DraftInvoiceLine {
+    id: string;
+    sku: string;
+    productName: string;
+    lotNumber: string;
+    unit: string;
+    qty: string;
+    cartons: string;
+    bobbins: string;
+    unitPrice: string;
+    discountPct: string;
+    vatPct: string;
+  }
+
+  const createEmptyDraftLine = (discountDefault?: string, vatDefault?: string): DraftInvoiceLine => ({
+    id: `dl-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
+    sku: '',
+    productName: '',
+    lotNumber: '',
+    unit: 'کیلوگرم',
+    qty: '100',
+    cartons: '4',
+    bobbins: '48',
+    unitPrice: '250000',
+    discountPct: discountDefault ?? String(invoiceSettings.defaultDiscountPct),
+    vatPct: vatDefault ?? String(invoiceSettings.defaultVatRate),
+  });
+
+  const [draftLines, setDraftLines] = useState<DraftInvoiceLine[]>(() => [
+    createEmptyDraftLine(
+      String(invoiceSettings.defaultDiscountPct),
+      String(invoiceSettings.defaultVatRate)
+    ),
+  ]);
+  const [activeLineId, setActiveLineId] = useState<string>('');
   const [newPaymentTerms, setNewPaymentTerms] = useState(invoiceSettings.defaultPaymentTerms);
+  const [instantCashSettle, setInstantCashSettle] = useState(false);
   const [formError, setFormError] = useState('');
+
+  const resolveTierPrice = (item: InventoryItem, tier: PriceTierKey): number => {
+    if (tier === 'vip') return item.salePriceVip ?? Math.round(item.fifoUnitCost * 1.18);
+    if (tier === 'retail') return item.salePriceRetail ?? Math.round(item.fifoUnitCost * 1.32);
+    if (tier === 'partner') return item.salePricePartner ?? Math.round(item.fifoUnitCost * 1.12);
+    return item.salePriceWholesale ?? Math.round(item.fifoUnitCost * 1.25);
+  };
 
   const agingBreakdown = useMemo(() => computeAgingBreakdown(invoices), [invoices]);
 
@@ -326,17 +371,135 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       ? 1
       : currencies.find((c) => c.code === newCurrency)?.rateToIrr ?? 685_000;
 
+  const computedDraftLines = useMemo(() => {
+    return draftLines.map((line) => {
+      const qty = Math.max(0, Number(line.qty) || 0);
+      const unitPrice = Math.max(0, Number(line.unitPrice) || 0);
+      const discountPct = Math.min(100, Math.max(0, Number(line.discountPct) || 0));
+      const vatPct = Math.min(30, Math.max(0, Number(line.vatPct) || 0));
+      const rawSub = Math.round(qty * unitPrice);
+      const discAmt = Math.round((rawSub * discountPct) / 100);
+      const net = Math.max(0, rawSub - discAmt);
+      const vatAmt = Math.round((net * vatPct) / 100);
+      const lineTotal = net + vatAmt;
+      return {
+        ...line,
+        numQty: qty,
+        numUnitPrice: unitPrice,
+        numDiscountPct: discountPct,
+        numVatPct: vatPct,
+        rawSub,
+        discAmt,
+        vatAmt,
+        lineTotal,
+      };
+    });
+  }, [draftLines]);
+
   const composerTotals = useMemo(() => {
-    const q = Number(newQty) || 0;
-    const p = Number(newUnitPrice) || 0;
-    const d = Number(newDiscountPct) || 0;
-    const v = Number(newVatPct) || 0;
-    return calculateInvoiceTotals({
-      items: [{ quantity: q, unitPrice: p, discountPct: d, vatPct: v }],
-      vatRateOverridePct: v,
+    const base = calculateInvoiceTotals({
+      items: computedDraftLines.map((l) => ({
+        quantity: l.numQty,
+        unitPrice: l.numUnitPrice,
+        discountPct: l.numDiscountPct,
+        vatPct: l.numVatPct,
+      })),
+      vatRateOverridePct: computedDraftLines[0]?.numVatPct ?? invoiceSettings.defaultVatRate,
       exchangeRate: selectedCurrencyRate,
     });
-  }, [newQty, newUnitPrice, newDiscountPct, newVatPct, selectedCurrencyRate]);
+    const perLineVatSum = computedDraftLines.reduce((s, l) => s + l.vatAmt, 0);
+    const hasMixedVat =
+      computedDraftLines.length > 1 &&
+      computedDraftLines.some((l) => l.numVatPct !== computedDraftLines[0].numVatPct);
+    const vatAmount = hasMixedVat ? perLineVatSum : base.vatAmount;
+    const grandTotal = Math.max(0, base.subtotal - base.discountAmount) + vatAmount;
+    const rate = selectedCurrencyRate > 1 ? selectedCurrencyRate : undefined;
+    return {
+      subtotal: base.subtotal,
+      discountAmount: base.discountAmount,
+      vatAmount,
+      grandTotal,
+      foreignAmount: rate ? Number((grandTotal / rate).toFixed(2)) : undefined,
+    };
+  }, [computedDraftLines, invoiceSettings.defaultVatRate, selectedCurrencyRate]);
+
+  const composerMoadianPreview = useMemo(() => {
+    const matchedParty = parties.find((p) => p.name === newPartyName.trim());
+    const validDraftItems = computedDraftLines
+      .filter((l) => l.productName.trim().length > 0)
+      .map((l, idx) => ({
+        id: l.id || `draft-it-${idx}`,
+        sku: l.sku || `SKU-${idx + 1}`,
+        productName: l.productName.trim(),
+        lotNumber: l.lotNumber || 'LOT-1404',
+        cartonCount: Math.max(1, Number(l.cartons) || Math.round(l.numQty / 20)),
+        bobbinCount: Math.max(0, Number(l.bobbins) || 0),
+        quantity: Math.max(1, l.numQty || 1),
+        unit: l.unit || 'کیلوگرم',
+        unitPrice: Math.max(1, l.numUnitPrice || 1),
+        discountPct: l.numDiscountPct,
+        vatPct: l.numVatPct,
+        lineTotal: l.lineTotal,
+      }));
+    const draftInv: InvoiceRecord = {
+      id: 'draft-preview',
+      invoiceNumber: 'DRAFT',
+      moadianType: newMoadianType,
+      moadianPattern: newMoadianPattern,
+      invoiceType: newType,
+      partyName: newPartyName.trim() || 'مشتری',
+      partyNationalId: matchedParty?.nationalId || matchedParty?.economicCode,
+      warehouse: newWarehouse,
+      date: newDate,
+      dueDate: newDueDate,
+      subtotal: composerTotals.subtotal,
+      discountAmount: composerTotals.discountAmount,
+      vatAmount: composerTotals.vatAmount,
+      amount: composerTotals.grandTotal,
+      paidAmount: instantCashSettle ? composerTotals.grandTotal : 0,
+      creditAmount: instantCashSettle ? 0 : composerTotals.grandTotal,
+      currencyCode: newCurrency,
+      exchangeRate: selectedCurrencyRate,
+      daysOverdue: 0,
+      status: 'در انتظار تایید',
+      paymentTerms: newPaymentTerms,
+      items: validDraftItems,
+    };
+    return validateMoadianInvoice(draftInv, company, matchedParty);
+  }, [
+    parties,
+    newPartyName,
+    newMoadianType,
+    newMoadianPattern,
+    newType,
+    newWarehouse,
+    newDate,
+    newDueDate,
+    composerTotals,
+    instantCashSettle,
+    newCurrency,
+    selectedCurrencyRate,
+    newPaymentTerms,
+    computedDraftLines,
+    company,
+  ]);
+
+  const updateDraftLine = (lineId: string, patch: Partial<DraftInvoiceLine>) => {
+    setDraftLines((prev) => prev.map((l) => (l.id === lineId ? { ...l, ...patch } : l)));
+  };
+
+  const applyPriceTierToDraftLines = (tier: PriceTierKey) => {
+    setNewPriceTier(tier);
+    setDraftLines((prev) =>
+      prev.map((l) => {
+        const match = inventory.find(
+          (it) => (l.sku && it.sku === l.sku) || (l.productName && it.name === l.productName)
+        );
+        if (!match) return l;
+        return { ...l, unitPrice: String(resolveTierPrice(match, tier)) };
+      })
+    );
+  };
 
   const applyBarcodeOrProduct = (codeQuery: string) => {
     const q = codeQuery.trim().toLowerCase();
@@ -348,16 +511,48 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
         it.name.toLowerCase().includes(q)
     );
     if (!match) return;
-    setNewProductName(match.name);
-    const tierPrice =
-      newPriceTier === 'vip'
-        ? match.salePriceVip
-        : newPriceTier === 'retail'
-        ? match.salePriceRetail
-        : newPriceTier === 'partner'
-        ? match.salePricePartner
-        : match.salePriceWholesale;
-    setNewUnitPrice(String(tierPrice ?? Math.round(match.fifoUnitCost * 1.25)));
+    const tierPrice = resolveTierPrice(match, newPriceTier);
+    setDraftLines((prev) => {
+      const existingSameSku = prev.find((l) => l.sku === match.sku && l.productName === match.name);
+      if (existingSameSku) {
+        return prev.map((l) =>
+          l.id === existingSameSku.id
+            ? {
+                ...l,
+                qty: String((Number(l.qty) || 0) + 25),
+                cartons: String((Number(l.cartons) || 0) + 1),
+              }
+            : l
+        );
+      }
+      const targetEmpty =
+        prev.find((l) => l.id === activeLineId && !l.productName.trim()) ??
+        prev.find((l) => !l.productName.trim());
+      if (targetEmpty) {
+        return prev.map((l) =>
+          l.id === targetEmpty.id
+            ? {
+                ...l,
+                sku: match.sku,
+                productName: match.name,
+                lotNumber: match.lotNumber || 'LOT-1404',
+                unit: match.unit || 'کیلوگرم',
+                unitPrice: String(tierPrice),
+              }
+            : l
+        );
+      }
+      const appended: DraftInvoiceLine = {
+        ...createEmptyDraftLine(prev[0]?.discountPct, prev[0]?.vatPct),
+        sku: match.sku,
+        productName: match.name,
+        lotNumber: match.lotNumber || 'LOT-1404',
+        unit: match.unit || 'کیلوگرم',
+        unitPrice: String(tierPrice),
+      };
+      setActiveLineId(appended.id);
+      return [...prev, appended];
+    });
     setBarcodeInput('');
   };
 
@@ -399,15 +594,21 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [composerOpen, permissions.canIssueInvoice, filteredInvoices, selectedIds]);
 
-  const submitInvoiceRecord = (asReserve: boolean) => {
-    if (!newPartyName.trim() || !newProductName.trim()) {
-      setFormError('نام طرف‌حساب و شرح کالا الزامی است.');
+  const submitInvoiceRecord = (asReserve: boolean, keepOpen = false) => {
+    if (!newPartyName.trim()) {
+      setFormError('نام طرف‌حساب الزامی است.');
       return;
     }
-    const qty = Number(newQty);
-    const price = Number(newUnitPrice);
-    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) {
-      setFormError('مقدار و قیمت واحد باید بزرگتر از صفر باشند.');
+    const populated = computedDraftLines.filter((l) => l.productName.trim().length > 0);
+    if (populated.length === 0) {
+      setFormError('حداقل یک ردیف کالا یا خدمات وارد کنید.');
+      return;
+    }
+    const invalidLine = populated.find(
+      (l) => !Number.isFinite(l.numQty) || l.numQty <= 0 || !Number.isFinite(l.numUnitPrice) || l.numUnitPrice <= 0
+    );
+    if (invalidLine) {
+      setFormError(`مقدار و قیمت واحد در ردیف «${invalidLine.productName}» باید بزرگ‌تر از صفر باشند.`);
       return;
     }
 
@@ -418,6 +619,32 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
         ? 'RET-1404-'
         : invoiceSettings.invoicePrefix;
     const nextNumber = generateNextInvoiceNumber(prefix, invoiceSettings.nextInvoiceSeq + invoices.length);
+
+    const matchedParty = parties.find((p) => p.name === newPartyName.trim());
+    const isInstantPaid = !asReserve && newType !== 'proforma' && instantCashSettle;
+
+    const invoiceItems = populated.map((line, idx) => {
+      const matchedInvItem = inventory.find(
+        (it) => (line.sku && it.sku === line.sku) || it.name.trim() === line.productName.trim()
+      );
+      const resolvedSku =
+        line.sku || matchedInvItem?.sku || `SKU-${Math.floor(1000 + Math.random() * 8999)}`;
+      const resolvedLot = line.lotNumber || matchedInvItem?.lotNumber || 'LOT-1404';
+      return {
+        id: `it-${Date.now()}-${idx}`,
+        sku: resolvedSku,
+        productName: line.productName.trim(),
+        lotNumber: resolvedLot,
+        cartonCount: Math.max(1, Number(line.cartons) || Math.round(line.numQty / 20)),
+        bobbinCount: Math.max(0, Number(line.bobbins) || 0),
+        quantity: line.numQty,
+        unit: line.unit || matchedInvItem?.unit || 'کیلوگرم',
+        unitPrice: line.numUnitPrice,
+        discountPct: line.numDiscountPct,
+        vatPct: line.numVatPct,
+        lineTotal: line.lineTotal,
+      };
+    });
 
     const created: InvoiceRecord = {
       id: `inv-${Date.now()}`,
@@ -431,8 +658,10 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       isReserved: asReserve,
       invoiceType: newType,
       partyName: newPartyName.trim(),
+      partyCode: matchedParty?.code,
       partyPhone: newPartyPhone.trim() || undefined,
       partyEmail: newPartyEmail.trim() || undefined,
+      partyNationalId: matchedParty?.nationalId || matchedParty?.economicCode,
       warehouse: newWarehouse,
       date: newDate.trim() || getTodayShamsi(),
       dueDate: newDueDate.trim() || '۱۴۰۴/۱۰/۲۸',
@@ -440,42 +669,66 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       discountAmount: composerTotals.discountAmount,
       vatAmount: composerTotals.vatAmount,
       amount: composerTotals.grandTotal,
-      paidAmount: 0,
-      creditAmount: composerTotals.grandTotal,
+      paidAmount: isInstantPaid ? composerTotals.grandTotal : 0,
+      creditAmount: isInstantPaid ? 0 : composerTotals.grandTotal,
       currencyCode: newCurrency,
       exchangeRate: selectedCurrencyRate,
       foreignAmount: composerTotals.foreignAmount,
       daysOverdue: 0,
-      status: asReserve || newType === 'proforma' ? 'پیش‌نویس' : 'در انتظار تایید',
+      status:
+        asReserve || newType === 'proforma'
+          ? 'پیش‌نویس'
+          : isInstantPaid
+          ? 'تسویه شده'
+          : 'در انتظار تایید',
       paymentTerms: newPaymentTerms,
-      items: [
-        {
-          id: `it-${Date.now()}`,
-          sku: `SKU-${Math.floor(1000 + Math.random() * 8999)}`,
-          productName: newProductName.trim(),
-          lotNumber: 'LOT-1404',
-          cartonCount: Math.max(1, Number(newCartons) || Math.round(qty / 20)),
-          bobbinCount: Math.max(0, Number(newBobbins) || 0),
-          quantity: qty,
-          unit: 'کیلوگرم',
-          unitPrice: price,
-          discountPct: Number(newDiscountPct) || 0,
-          vatPct: Number(newVatPct) || 0,
-          lineTotal: composerTotals.grandTotal,
-        },
-      ],
+      items: invoiceItems,
     };
 
     onAddInvoice(created);
-    setComposerOpen(false);
     setFormError('');
     setNewPartyName('');
-    setNewProductName('');
+    setNewPartyPhone('');
+    setNewPartyEmail('');
+    setDraftLines([
+      createEmptyDraftLine(
+        String(invoiceSettings.defaultDiscountPct),
+        String(invoiceSettings.defaultVatRate)
+      ),
+    ]);
+    setBarcodeInput('');
+    setInstantCashSettle(false);
+    setConfirmDiscardComposer(false);
+    if (keepOpen) {
+      window.setTimeout(() => partyInputRef.current?.focus(), 40);
+    } else {
+      setComposerOpen(false);
+    }
+  };
+
+  const handleDownloadMoadianBatch = () => {
+    const { jsonText, validInvoices, rejected } = buildMoadianBatchJson(
+      filteredInvoices,
+      company,
+      parties
+    );
+    const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `tpis-v2-batch-${Date.now()}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    onNotify?.(
+      `فایل دسته‌ای سامانه مودیان TPIS-V2 برای ${toPersianDigits(validInvoices.length)} فاکتور معتبر آماده شد (${toPersianDigits(rejected.length)} مورد رد یا پیش‌فاکتور).`
+    );
   };
 
   const handleCreateInvoice = (e: React.FormEvent) => {
     e.preventDefault();
-    submitInvoiceRecord(false);
+    submitInvoiceRecord(false, false);
   };
 
   return (
@@ -570,6 +823,16 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 download
               </span>
               CSV
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadMoadianBatch}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-tertiary/15 dark:bg-dark-tertiary/20 border border-light-tertiary/30 text-light-tertiary dark:text-dark-tertiary text-[12px] font-semibold cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                cloud_upload
+              </span>
+              خروجی دسته‌ای مودیان TPIS-V2
             </button>
             <button
               type="button"
@@ -1194,7 +1457,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           aria-modal="true"
           aria-label="صدور فاکتور جدید"
           onClick={() => {
-            if ((newPartyName.trim() || newProductName.trim()) && !confirmDiscardComposer) {
+            const hasDraftItems = draftLines.some((l) => l.productName.trim().length > 0);
+            if ((newPartyName.trim() || hasDraftItems) && !confirmDiscardComposer) {
               setConfirmDiscardComposer(true);
             } else {
               setConfirmDiscardComposer(false);
@@ -1205,9 +1469,12 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           <form
             onSubmit={handleCreateInvoice}
             onKeyDown={(e) => {
-              if (e.altKey && e.key.toLowerCase() === 's') {
+              if (e.altKey && e.key === 'Enter') {
                 e.preventDefault();
-                submitInvoiceRecord(false);
+                submitInvoiceRecord(false, true);
+              } else if (e.altKey && e.key.toLowerCase() === 's') {
+                e.preventDefault();
+                submitInvoiceRecord(false, false);
               } else if (
                 e.key === 'Enter' &&
                 !(e.target instanceof HTMLTextAreaElement) &&
@@ -1223,13 +1490,13 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               }
             }}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full ${composerZenMode ? 'max-w-5xl h-[96dvh] rounded-xl' : 'max-w-2xl max-h-[92dvh] rounded-2xl'} bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 overflow-y-auto`}
+            className={`w-full ${composerZenMode ? 'max-w-6xl h-[96dvh] rounded-xl' : 'max-w-4xl max-h-[92dvh] rounded-2xl'} bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 overflow-y-auto`}
           >
             <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
               <div>
-                <h2 className="font-title text-[16px] font-bold">صدور فاکتور / پیش‌فاکتور جدید</h2>
+                <h2 className="font-title text-[16px] font-bold">صدور فاکتور چندسطری / پیش‌فاکتور</h2>
                 <span className="text-[10.5px] text-light-on-surface-variant">
-                  بزرگنمایی فرم: <kbd dir="ltr" className="font-mono">Alt+Z</kbd> · ذخیره فوری: <kbd dir="ltr" className="font-mono">Alt+S</kbd>
+                  بزرگنمایی: <kbd dir="ltr" className="font-mono">Alt+Z</kbd> · ذخیره: <kbd dir="ltr" className="font-mono">Alt+S</kbd> · ثبت و بعدی: <kbd dir="ltr" className="font-mono">Alt+Enter</kbd>
                 </span>
               </div>
               <div className="flex items-center gap-1">
@@ -1246,7 +1513,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    if ((newPartyName.trim() || newProductName.trim()) && !confirmDiscardComposer) {
+                    const hasDraftItems = draftLines.some((l) => l.productName.trim().length > 0);
+                    if ((newPartyName.trim() || hasDraftItems) && !confirmDiscardComposer) {
                       setConfirmDiscardComposer(true);
                     } else {
                       setConfirmDiscardComposer(false);
@@ -1330,9 +1598,18 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                         const data = await resp.json();
                         if (data.ok && data.extracted) {
                           if (data.extracted.partyName) setNewPartyName(data.extracted.partyName);
-                          if (data.extracted.productOrDescription) setNewProductName(data.extracted.productOrDescription);
-                          if (data.extracted.quantity) setNewQty(String(data.extracted.quantity));
-                          if (data.extracted.unitPriceIrr) setNewUnitPrice(String(data.extracted.unitPriceIrr));
+                          setDraftLines((prev) =>
+                            prev.map((l, idx) =>
+                              idx === 0
+                                ? {
+                                    ...l,
+                                    productName: data.extracted.productOrDescription || l.productName,
+                                    qty: data.extracted.quantity ? String(data.extracted.quantity) : l.qty,
+                                    unitPrice: data.extracted.unitPriceIrr ? String(data.extracted.unitPriceIrr) : l.unitPrice,
+                                  }
+                                : l
+                            )
+                          );
                           setOcrInlineStatus('اطلاعات فاکتور از تصویر با موفقیت پر شد.');
                         } else {
                           setOcrInlineStatus(data.error || 'خطا در تحلیل تصویر OCR');
@@ -1374,7 +1651,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 <span className="font-semibold">سطح قیمت فروش</span>
                 <select
                   value={newPriceTier}
-                  onChange={(e) => setNewPriceTier(e.target.value as PriceTierKey)}
+                  onChange={(e) => applyPriceTierToDraftLines(e.target.value as PriceTierKey)}
                   className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
                 >
                   {(Object.keys(PRICE_TIER_LABELS) as PriceTierKey[]).map((pt) => (
@@ -1440,6 +1717,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">نام مشتری / طرف‌حساب *</span>
                 <input
+                  ref={partyInputRef}
                   type="text"
                   list="party-suggestions"
                   required
@@ -1451,8 +1729,12 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                     if (matched) {
                       if (matched.phone) setNewPartyPhone(matched.phone);
                       if (matched.email) setNewPartyEmail(matched.email);
-                      setNewPriceTier(matched.priceTier);
-                      if (matched.discountPct > 0) setNewDiscountPct(String(matched.discountPct));
+                      applyPriceTierToDraftLines(matched.priceTier);
+                      if (matched.discountPct > 0) {
+                        setDraftLines((prev) =>
+                          prev.map((l) => ({ ...l, discountPct: String(matched.discountPct) }))
+                        );
+                      }
                     }
                   }}
                   placeholder="مثلاً: نساجی کویر یزد"
@@ -1488,18 +1770,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               </label>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
-              <label className="flex flex-col gap-1">
-                <span className="font-semibold">شرح کالا / خدمات *</span>
-                <input
-                  type="text"
-                  required
-                  value={newProductName}
-                  onChange={(e) => setNewProductName(e.target.value)}
-                  placeholder="مثلاً: نخ پلی‌استر DTY 150/48"
-                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
-                />
-              </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[12px]">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">مرکز هزینه</span>
                 <select
@@ -1524,69 +1795,174 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               </label>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-[12px]">
-              <label className="flex flex-col gap-1">
-                <span className="font-semibold">وزن / مقدار</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={newQty}
-                  onChange={(e) => setNewQty(e.target.value)}
-                  className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-semibold">کارتن / عدل</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={newCartons}
-                  onChange={(e) => setNewCartons(e.target.value)}
-                  className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-semibold">بوبین / رول</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={newBobbins}
-                  onChange={(e) => setNewBobbins(e.target.value)}
-                  className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-semibold">فی واحد (ریال)</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={newUnitPrice}
-                  onChange={(e) => setNewUnitPrice(e.target.value)}
-                  className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-semibold">تخفیف (٪)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={newDiscountPct}
-                  onChange={(e) => setNewDiscountPct(e.target.value)}
-                  className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="font-semibold">ارزش افزوده (٪)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={30}
-                  value={newVatPct}
-                  onChange={(e) => setNewVatPct(e.target.value)}
-                  className="px-2 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
-                />
-              </label>
+            <datalist id="inventory-product-suggestions">
+              {inventory.map((it) => (
+                <option key={it.id} value={it.name}>
+                  {it.sku} — موجودی: {toPersianDigits(it.qtyOnHand)} {it.unit}
+                </option>
+              ))}
+            </datalist>
+
+            {/* Multi-line Items Editor */}
+            <div className="rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 p-3 flex flex-col gap-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[12.5px] font-bold">اقلام کالا و خدمات فاکتور</span>
+                  <span className="px-2 py-0.5 rounded-full bg-light-tertiary-container dark:bg-dark-tertiary-container text-[10.5px] font-bold">
+                    {toPersianDigits(draftLines.length)} ردیف
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const last = draftLines[draftLines.length - 1];
+                    const nextLine = createEmptyDraftLine(
+                      last?.discountPct ?? String(invoiceSettings.defaultDiscountPct),
+                      last?.vatPct ?? String(invoiceSettings.defaultVatRate)
+                    );
+                    setDraftLines((prev) => [...prev, nextLine]);
+                    setActiveLineId(nextLine.id);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-tertiary text-white text-[11px] font-semibold cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[14px]">add</span>
+                  افزودن ردیف کالا
+                </button>
+              </div>
+
+              <div className="space-y-2 max-h-64 overflow-y-auto pe-1">
+                {computedDraftLines.map((line, idx) => (
+                  <div
+                    key={line.id}
+                    onFocus={() => setActiveLineId(line.id)}
+                    className="rounded-xl border border-light-outline-variant/80 dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-2.5 flex flex-col gap-2 text-[11.5px]"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 flex-1 min-w-[200px]">
+                        <span className="w-5 h-5 rounded-md bg-light-surface-container dark:bg-dark-surface-container text-[10.5px] font-bold flex items-center justify-center shrink-0">
+                          {toPersianDigits(idx + 1)}
+                        </span>
+                        <input
+                          type="text"
+                          list="inventory-product-suggestions"
+                          value={line.productName}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const match = inventory.find((it) => it.name === val);
+                            if (match) {
+                              updateDraftLine(line.id, {
+                                productName: val,
+                                sku: match.sku,
+                                lotNumber: match.lotNumber || 'LOT-1404',
+                                unit: match.unit || 'کیلوگرم',
+                                unitPrice: String(resolveTierPrice(match, newPriceTier)),
+                              });
+                            } else {
+                              updateDraftLine(line.id, { productName: val });
+                            }
+                          }}
+                          placeholder="شرح کالا / خدمات (تایپ یا انتخاب از لیست انبار)..."
+                          className="flex-1 px-2 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                        />
+                        {line.sku && (
+                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0">
+                            {line.sku}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-bold tabular-nums sensitive-money text-light-primary dark:text-dark-primary">
+                          جمع سطر: {formatMoney(line.lineTotal, currencyUnit)}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={draftLines.length <= 1}
+                          onClick={() => setDraftLines((prev) => prev.filter((l) => l.id !== line.id))}
+                          title="حذف ردیف"
+                          className="p-1 rounded hover:bg-rose-500/15 text-rose-600 disabled:opacity-30 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">delete</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-7 gap-1.5 text-[11px]">
+                      <label className="flex flex-col gap-0.5">
+                        <span className="text-[10px] text-light-on-surface-variant">لات / بچ</span>
+                        <input
+                          type="text"
+                          value={line.lotNumber}
+                          onChange={(e) => updateDraftLine(line.id, { lotNumber: e.target.value })}
+                          placeholder="LOT-1404"
+                          className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-0.5">
+                        <span className="text-[10px] text-light-on-surface-variant">مقدار ({line.unit})</span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={line.qty}
+                          onChange={(e) => updateDraftLine(line.id, { qty: e.target.value })}
+                          className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-0.5">
+                        <span className="text-[10px] text-light-on-surface-variant">کارتن / عدل</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={line.cartons}
+                          onChange={(e) => updateDraftLine(line.id, { cartons: e.target.value })}
+                          className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-0.5">
+                        <span className="text-[10px] text-light-on-surface-variant">بوبین / رول</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={line.bobbins}
+                          onChange={(e) => updateDraftLine(line.id, { bobbins: e.target.value })}
+                          className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-0.5">
+                        <span className="text-[10px] text-light-on-surface-variant">فی واحد (ریال)</span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={line.unitPrice}
+                          onChange={(e) => updateDraftLine(line.id, { unitPrice: e.target.value })}
+                          className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-0.5">
+                        <span className="text-[10px] text-light-on-surface-variant">تخفیف (٪)</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={line.discountPct}
+                          onChange={(e) => updateDraftLine(line.id, { discountPct: e.target.value })}
+                          className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-0.5">
+                        <span className="text-[10px] text-light-on-surface-variant">مالیات (٪)</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={30}
+                          value={line.vatPct}
+                          onChange={(e) => updateDraftLine(line.id, { vatPct: e.target.value })}
+                          className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
@@ -1619,18 +1995,55 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               </label>
             </div>
 
-            <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-3 flex flex-wrap items-center justify-between gap-2 text-[12px]">
-              <div>
-                <div>جمع خالص: {formatMoney(composerTotals.grandTotal, currencyUnit)}</div>
-                <div className="text-[11px] text-light-on-surface-variant">
-                  به حروف: {numberToPersianWords(composerTotals.grandTotal, currencyUnit)}
+            <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-3 flex flex-col gap-2 text-[12px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="text-[11px] text-light-on-surface-variant">
+                      مبلغ ناخالص: <strong className="tabular-nums">{formatMoney(composerTotals.subtotal, currencyUnit)}</strong>
+                    </span>
+                    <span className="text-[11px] text-light-on-surface-variant">
+                      تخفیف: <strong className="tabular-nums">{formatMoney(composerTotals.discountAmount, currencyUnit)}</strong>
+                    </span>
+                    <span className="text-[11px] text-light-on-surface-variant">
+                      ارزش افزوده: <strong className="tabular-nums">{formatMoney(composerTotals.vatAmount, currencyUnit)}</strong>
+                    </span>
+                    <span className="font-bold text-light-primary dark:text-dark-primary">
+                      قابل پرداخت: <span className="tabular-nums">{formatMoney(composerTotals.grandTotal, currencyUnit)}</span>
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-light-on-surface-variant mt-0.5">
+                    به حروف: {numberToPersianWords(composerTotals.grandTotal, currencyUnit)}
+                  </div>
                 </div>
+                {composerTotals.foreignAmount && (
+                  <div className="font-mono font-bold text-light-tertiary">
+                    معادل ارزی: {composerTotals.foreignAmount} {newCurrency}
+                  </div>
+                )}
               </div>
-              {composerTotals.foreignAmount && (
-                <div className="font-mono font-bold text-light-tertiary">
-                  معادل ارزی: {composerTotals.foreignAmount} {newCurrency}
-                </div>
-              )}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-light-outline-variant/60 text-[11px]">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={instantCashSettle}
+                    onChange={(e) => setInstantCashSettle(e.target.checked)}
+                    disabled={newType === 'proforma'}
+                  />
+                  <span>تسویه نقدی/بانکی آنی هنگام صدور (ثبت همزمان سند خزانه)</span>
+                </label>
+                <span
+                  className={`px-2 py-0.5 rounded-full font-semibold ${
+                    composerMoadianPreview.valid
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                  }`}
+                >
+                  {composerMoadianPreview.valid
+                    ? 'مودیان: آماده ارسال TPIS-V2'
+                    : composerMoadianPreview.errors[0] || composerMoadianPreview.warnings[0] || 'نیازمند تکمیل مودیان'}
+                </span>
+              </div>
             </div>
 
             <div className="flex flex-wrap justify-end gap-2 pt-2">
@@ -1643,10 +2056,17 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => submitInvoiceRecord(true)}
+                onClick={() => submitInvoiceRecord(true, false)}
                 className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-[12px] font-semibold cursor-pointer"
               >
                 ذخیره در صف رزرو موقت
+              </button>
+              <button
+                type="button"
+                onClick={() => submitInvoiceRecord(false, true)}
+                className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-[12px] font-semibold cursor-pointer"
+              >
+                ثبت و فاکتور بعدی (Alt+Enter)
               </button>
               <button
                 type="submit"

@@ -394,7 +394,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                   </thead>
                   <tbody>
                     {invoice.items.map((item, idx) => (
-                      <tr key={item.id} className="border-b border-slate-200">
+                      <tr key={item.id} className="border-b border-slate-200 break-inside-avoid">
                         {visibleColumns.map((col) => (
                           <td key={col.key} className="p-2 border-e border-slate-200 last:border-e-0 tabular-nums">
                             {renderCell(col.key, idx)}
@@ -403,11 +403,31 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                       </tr>
                     ))}
                   </tbody>
+                  {invoice.items.length > 1 && (
+                    <tfoot>
+                      <tr className="bg-slate-100/90 border-t border-slate-300 font-bold text-[11px]">
+                        <td colSpan={visibleColumns.length} className="p-2">
+                          خلاصه {toPersianDigits(invoice.items.length)} ردیف کالا · جمع کل مقدار:{' '}
+                          <span className="tabular-nums">
+                            {toPersianDigits(
+                              invoice.items.reduce((s, it) => s + it.quantity, 0).toLocaleString('en-US')
+                            )}
+                          </span>{' '}
+                          · جمع کارتن/عدل:{' '}
+                          <span className="tabular-nums">
+                            {toPersianDigits(
+                              invoice.items.reduce((s, it) => s + (it.cartonCount ?? 0), 0)
+                            )}
+                          </span>
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
                 </table>
               </div>
 
               {/* Totals & Amount in Words & QR */}
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 mb-4 items-start">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 mb-4 items-start break-inside-avoid">
                 <div className="sm:col-span-7 border border-slate-300 rounded-lg p-3 text-[11.5px] space-y-1.5 bg-slate-50/60">
                   {invoiceSettings.showAmountInWords && (
                     <div>
@@ -457,7 +477,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               </div>
 
               {/* Tax QR & Signatures */}
-              <div className="flex flex-wrap items-end justify-between gap-4 pt-3 border-t border-slate-200">
+              <div className="flex flex-wrap items-end justify-between gap-4 pt-3 border-t border-slate-200 break-inside-avoid">
                 {invoiceSettings.showTaxQrBox && (
                   <div className="flex items-center gap-2 border border-slate-300 rounded-lg p-2 bg-slate-50">
                     {/* Deterministic Moadian Tax QR SVG */}
@@ -537,7 +557,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                         credit: journal.credit,
                       },
                     ]).map((line, i) => (
-                      <tr key={i} className="border-b border-slate-200">
+                      <tr key={i} className="border-b border-slate-200 break-inside-avoid">
                         <td className="p-2 border-e border-slate-200 font-mono">{line.accountCode}</td>
                         <td className="p-2 border-e border-slate-200">{line.accountName}</td>
                         <td className="p-2 border-e border-slate-200">{line.description}</td>
@@ -550,6 +570,19 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                       </tr>
                     ))}
                   </tbody>
+                  <tfoot>
+                    <tr className="bg-slate-100 border-t-2 border-slate-400 font-extrabold">
+                      <td colSpan={3} className="p-2 border-e border-slate-300">
+                        جمع کل سند متوازن ({toPersianDigits((journal.lineItems?.length ?? 1))} آرتیکل)
+                      </td>
+                      <td className="p-2 border-e border-slate-300 text-end tabular-nums">
+                        {formatMoney(journal.debit, currencyUnit, false)}
+                      </td>
+                      <td className="p-2 text-end tabular-nums">
+                        {formatMoney(journal.credit, currencyUnit, false)}
+                      </td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             </div>

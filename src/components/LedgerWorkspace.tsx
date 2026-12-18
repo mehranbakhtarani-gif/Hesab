@@ -22,6 +22,8 @@ interface LedgerWorkspaceProps {
   onDeleteTemplate: (id: string) => void;
   onFinalizeJournal: (id: string) => void;
   onOpenNewJournal: (template?: Partial<JournalEntry>) => void;
+  onEditJournal?: (entry: JournalEntry) => void;
+  onReverseJournal?: (entry: JournalEntry) => void;
   onPrintJournal: (entry: JournalEntry) => void;
   onSelectAccount: (code: string, title: string) => void;
 }
@@ -45,6 +47,8 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
   onDeleteTemplate,
   onFinalizeJournal,
   onOpenNewJournal,
+  onEditJournal,
+  onReverseJournal,
   onPrintJournal,
   onSelectAccount,
 }) => {
@@ -482,6 +486,11 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                             {isExpanded ? 'expand_less' : 'expand_more'}
                           </span>
                           {j.docNumber}
+                          {j.lineItems && j.lineItems.length > 2 && (
+                            <span className="ms-1 px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-[9.5px] font-bold">
+                              {toPersianDigits(j.lineItems.length)} آرتیکل
+                            </span>
+                          )}
                         </button>
                       </td>
                       {colPrefs.date !== false && <td className="py-2.5 px-2 tabular-nums">{j.date}</td>}
@@ -540,6 +549,32 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                               className="px-2 py-1 rounded bg-success text-white text-[11px] font-semibold hover:opacity-90 cursor-pointer"
                             >
                               قطعی‌سازی
+                            </button>
+                          )}
+                          {onEditJournal && permissions.canCreateVoucher && (
+                            <button
+                              type="button"
+                              onClick={() => onEditJournal(j)}
+                              aria-label={`ویرایش سند ${j.docNumber}`}
+                              title="ویرایش آرتیکل‌های سند"
+                              className="p-1.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                                edit
+                              </span>
+                            </button>
+                          )}
+                          {onReverseJournal && permissions.canCreateVoucher && (
+                            <button
+                              type="button"
+                              onClick={() => onReverseJournal(j)}
+                              aria-label={`سند معکوس ${j.docNumber}`}
+                              title="صدور سند معکوس / برگشتی"
+                              className="p-1.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant hover:border-amber-500 text-amber-700 dark:text-amber-300 cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                                swap_horiz
+                              </span>
                             </button>
                           )}
                           <button

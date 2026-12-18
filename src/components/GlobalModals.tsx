@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   formatMoney,
   getTodayShamsi,
@@ -8,6 +8,7 @@ import {
 import { downloadCsvFile } from '../data/exportUtils';
 import { detectDuplicateJournal } from '../data/enterpriseEngines';
 import {
+  AccountNode,
   AuditLogEntry,
   BankTransaction,
   CurrencyUnit,
@@ -220,43 +221,125 @@ export const AccountDrawer: React.FC<{
   );
 };
 
-/* 3. New Journal Entry Modal */
+interface DraftJournalLine {
+  id: string;
+  accountCode: string;
+  accountName: string;
+  partyName: string;
+  description: string;
+  debit: string;
+  credit: string;
+}
+
+/* 3. New / Edit Compound Journal Entry Modal */
 export const NewJournalModal: React.FC<{
   open: boolean;
   prefill?: Partial<JournalEntry> | null;
+  editJournal?: JournalEntry | null;
   existingJournals?: JournalEntry[];
+  accounts?: AccountNode[];
   onClose: () => void;
   onCreate: (entry: JournalEntry) => void;
+  onUpdate?: (entry: JournalEntry) => void;
   nextSeq: number;
-}> = ({ open, prefill, existingJournals = [], onClose, onCreate, nextSeq }) => {
-  const [date, setDate] = useState(() => prefill?.date || getTodayShamsi());
-  const [voucherType, setVoucherType] = useState<VoucherType>(prefill?.voucherType ?? 'عمومی');
-  const [costCenter, setCostCenter] = useState(prefill?.costCenter ?? 'ستاد مرکزی');
-  const [debitCode, setDebitCode] = useState(prefill?.accountCode ?? '10401');
-  const [debitName, setDebitName] = useState(prefill?.accountName ?? 'حساب‌های دریافتنی تجاری');
-  const [creditCode, setCreditCode] = useState('60101');
-  const [creditName, setCreditName] = useState('درآمد فروش کالا و خدمات');
-  const [description, setDescription] = useState(prefill?.description ?? '');
-  const [amount, setAmount] = useState(String(prefill?.debit || 25_000_000));
+}> = ({
+  open,
+  prefill,
+  editJournal = null,
+  existingJournals = [],
+  accounts = [],
+  onClose,
+  onCreate,
+  onUpdate,
+  nextSeq,
+}) => {
+  const buildLinesFromSource = (src?: Partial<JournalEntry> | null): DraftJournalLine[] => {
+    if (src?.lineItems && src.lineItems.length >= 2) {
+      return src.lineItems.map((l, idx) => ({
+        id: `jl-${idx}-${Date.now()}`,
+        accountCode: l.accountCode,
+        accountName: l.accountName,
+        partyName: l.partyName ?? '',
+        description: l.description ?? src.description ?? '',
+        debit: String(Math.round(l.debit || 0)),
+        credit: String(Math.round(l.credit || 0)),
+      }));
+    }
+    const baseAmt = Math.round(src?.debit || src?.credit || 25_000_000);
+    return [
+      {
+        id: `jl-0-${Date.now()}`,
+        accountCode: src?.accountCode ?? '10401',
+        accountName: src?.accountName ?? 'حساب‌های دریافتنی تجاری',
+        partyName: src?.partyName ?? '',
+        description: src?.description ?? '',
+        debit: String(baseAmt),
+        credit: '0',
+      },
+      {
+        id: `jl-1-${Date.now()}`,
+        accountCode: '60101',
+        accountName: 'درآمد فروش کالا و خدمات',
+        partyName: src?.partyName ?? '',
+        description: src?.description ?? '',
+        debit: '0',
+        credit: String(baseAmt),
+      },
+    ];
+  };
+
+  const [date, setDate] = useState(() => getTodayShamsi());
+  const [voucherType, setVoucherType] = useState<VoucherType>('عمومی');
+  const [costCenter, setCostCenter] = useState('ستاد مرکزی');
+  const [description, setDescription] = useState('');
   const [status, setStatus] = useState<'قطعی' | 'پیش‌نویس'>('پیش‌نویس');
+  const [lines, setLines] = useState<DraftJournalLine[]>(() => buildLinesFromSource(null));
+  const [activeLineIdx, setActiveLineIdx] = useState(1);
   const [error, setError] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [balanceNotice, setBalanceNotice] = useState('');
+  const firstCodeInputRef = useRef<HTMLInputElement>(null);
 
-  const dupMatch = useMemo(
-    () =>
-      detectDuplicateJournal(
-        {
-          date,
-          accountCode: debitCode,
-          debit: Number(amount) || 0,
-          credit: 0,
-          description,
-        },
-        existingJournals
-      ),
-    [date, debitCode, amount, description, existingJournals]
+  useEffect(() => {
+    if (!open) return;
+    const src = editJournal ?? prefill ?? null;
+    setDate(src?.date || getTodayShamsi());
+    setVoucherType(src?.voucherType ?? 'عمومی');
+    setCostCenter(src?.costCenter ?? 'ستاد مرکزی');
+    setDescription(src?.description ?? '');
+    setStatus(editJournal ? editJournal.status : 'پیش‌نویس');
+    setLines(buildLinesFromSource(src));
+    setActiveLineIdx(1);
+    setError('');
+    setConfirmDiscard(false);
+    setBalanceNotice('');
+  }, [open, editJournal, prefill]);
+
+  const totalDebit = useMemo(
+    () => lines.reduce((s, l) => s + Math.max(0, Math.round(Number(l.debit) || 0)), 0),
+    [lines]
   );
+  const totalCredit = useMemo(
+    () => lines.reduce((s, l) => s + Math.max(0, Math.round(Number(l.credit) || 0)), 0),
+    [lines]
+  );
+  const imbalanceDiff = totalDebit - totalCredit;
+  const isBalanced = totalDebit > 0 && imbalanceDiff === 0;
+
+  const firstAccCode = lines[0]?.accountCode ?? '10101';
+  const dupMatch = useMemo(() => {
+    if (editJournal) return null;
+    return detectDuplicateJournal(
+      {
+        date,
+        accountCode: firstAccCode,
+        debit: totalDebit,
+        credit: 0,
+        description,
+      },
+      existingJournals
+    );
+  }, [editJournal, date, firstAccCode, totalDebit, description, existingJournals]);
 
   if (!open) return null;
 
@@ -271,47 +354,127 @@ export const NewJournalModal: React.FC<{
     onClose();
   };
 
-  const triggerAutoBalance = () => {
-    const cleanAmt = Math.max(1000, Math.round(Number(amount) || 25_000_000));
-    setAmount(String(cleanAmt));
-    setBalanceNotice(`توازن دوبل به مبلغ ${toPersianDigits(cleanAmt.toLocaleString('en-US'))} ریال در دو طرف بدهکار و بستانکار برقرار شد (F9 / Alt+B).`);
+  const updateLine = (idx: number, patch: Partial<DraftJournalLine>) => {
+    setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
   };
 
-  const submitCore = () => {
-    const numAmt = Number(amount);
-    if (!description.trim() || !Number.isFinite(numAmt) || numAmt <= 0) {
-      setError('شرح سند و مبلغ معتبر (بزرگتر از صفر) الزامی است.');
+  const triggerAutoBalance = () => {
+    const targetIdx = Math.min(lines.length - 1, Math.max(0, activeLineIdx));
+    if (totalDebit === 0 && totalCredit === 0) {
+      setLines((prev) =>
+        prev.map((l, i) =>
+          i === 0 ? { ...l, debit: '25000000', credit: '0' } : i === 1 ? { ...l, debit: '0', credit: '25000000' } : l
+        )
+      );
+      setBalanceNotice('مبلغ پایه ۲۵,۰۰۰,۰۰۰ ریال برای توازن دوطرفه درج شد.');
       return;
     }
+    if (imbalanceDiff === 0) {
+      setBalanceNotice(
+        `سند هم‌اکنون متوازن است (جمع دو طرف: ${toPersianDigits(totalDebit.toLocaleString('en-US'))} ریال).`
+      );
+      return;
+    }
+    setLines((prev) =>
+      prev.map((l, i) => {
+        if (i !== targetIdx) return l;
+        const curDr = Math.max(0, Math.round(Number(l.debit) || 0));
+        const curCr = Math.max(0, Math.round(Number(l.credit) || 0));
+        if (imbalanceDiff > 0) {
+          // Need more credit
+          return { ...l, debit: '0', credit: String(curCr + imbalanceDiff) };
+        }
+        // Need more debit
+        return { ...l, debit: String(curDr + Math.abs(imbalanceDiff)), credit: '0' };
+      })
+    );
+    setBalanceNotice(
+      `اختلاف ${toPersianDigits(Math.abs(imbalanceDiff).toLocaleString('en-US'))} ریال در ردیف ${toPersianDigits(targetIdx + 1)} تراز شد (F9 / Alt+B).`
+    );
+  };
+
+  const submitCore = (keepOpen = false) => {
+    if (!description.trim()) {
+      setError('شرح کلی سند روزنامه الزامی است.');
+      return;
+    }
+    const cleanLines = lines
+      .map((l) => ({
+        accountCode: l.accountCode.trim(),
+        accountName: l.accountName.trim() || `حساب ${l.accountCode.trim()}`,
+        partyName: l.partyName.trim() || undefined,
+        description: l.description.trim() || description.trim(),
+        debit: Math.max(0, Math.round(Number(l.debit) || 0)),
+        credit: Math.max(0, Math.round(Number(l.credit) || 0)),
+      }))
+      .filter((l) => l.accountCode.length > 0 && (l.debit > 0 || l.credit > 0));
+
+    if (cleanLines.length < 2) {
+      setError('سند حسابداری باید حداقل ۲ آرتیکل معتبر (بدهکار و بستانکار) داشته باشد.');
+      return;
+    }
+    const sumDr = cleanLines.reduce((s, l) => s + l.debit, 0);
+    const sumCr = cleanLines.reduce((s, l) => s + l.credit, 0);
+    if (sumDr <= 0 || sumDr !== sumCr) {
+      setError(
+        `سند نامتوازن است! اختلاف بدهکار و بستانکار: ${toPersianDigits(Math.abs(sumDr - sumCr).toLocaleString('en-US'))} ریال (از کلید F9 برای تراز خودکار استفاده کنید).`
+      );
+      return;
+    }
+
+    if (editJournal && onUpdate) {
+      onUpdate({
+        ...editJournal,
+        date: date.trim() || editJournal.date,
+        description: description.trim(),
+        accountCode: cleanLines[0].accountCode,
+        accountName: cleanLines[0].accountName,
+        partyName: cleanLines[0].partyName ?? editJournal.partyName,
+        costCenter,
+        voucherType,
+        debit: sumDr,
+        credit: sumCr,
+        status,
+        lineItems: cleanLines,
+      });
+      setError('');
+      setConfirmDiscard(false);
+      onClose();
+      return;
+    }
+
     const docNum = `DOC-1404-0${528 + nextSeq}`;
     onCreate({
       id: `j-${Date.now()}`,
       docNumber: docNum,
       date: date.trim() || getTodayShamsi(),
       description: description.trim(),
-      accountCode: debitCode,
-      accountName: debitName,
+      accountCode: cleanLines[0].accountCode,
+      accountName: cleanLines[0].accountName,
+      partyName: cleanLines[0].partyName,
       costCenter,
       voucherType,
-      debit: numAmt,
-      credit: 0,
+      debit: sumDr,
+      credit: sumCr,
       status,
       reference: `REF-${nextSeq}`,
-      lineItems: [
-        { accountCode: debitCode, accountName: debitName, description: description.trim(), debit: numAmt, credit: 0 },
-        { accountCode: creditCode, accountName: creditName, description: description.trim(), debit: 0, credit: numAmt },
-      ],
+      lineItems: cleanLines,
     });
     setDescription('');
+    setLines(buildLinesFromSource(null));
     setError('');
     setConfirmDiscard(false);
-    setBalanceNotice('');
-    onClose();
+    setBalanceNotice(keepOpen ? `سند ${docNum} ثبت شد — آماده ورود سند بعدی.` : '');
+    if (keepOpen) {
+      window.setTimeout(() => firstCodeInputRef.current?.focus(), 30);
+    } else {
+      onClose();
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    submitCore();
+    submitCore(false);
   };
 
   const handleModalKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
@@ -319,10 +482,14 @@ export const NewJournalModal: React.FC<{
       e.preventDefault();
       e.stopPropagation();
       triggerAutoBalance();
+    } else if (e.altKey && e.key === 'Enter' && !editJournal) {
+      e.preventDefault();
+      e.stopPropagation();
+      submitCore(true);
     } else if (e.altKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
       e.stopPropagation();
-      submitCore();
+      submitCore(false);
     } else if (
       e.key === 'Enter' &&
       !(e.target instanceof HTMLTextAreaElement) &&
@@ -350,19 +517,36 @@ export const NewJournalModal: React.FC<{
         onSubmit={handleSubmit}
         onKeyDown={handleModalKeyDown}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px] max-h-[92dvh] overflow-y-auto"
+        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px] max-h-[92dvh] overflow-y-auto shadow-2xl"
       >
         <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
           <div className="min-w-0">
-            <h2 className="font-title text-[15px] font-bold">ثبت سند حسابداری متوازن (دوبل)</h2>
+            <h2 className="font-title text-[15px] font-bold">
+              {editJournal
+                ? `ویرایش سند مرکب ${editJournal.docNumber}`
+                : 'ثبت سند حسابداری مرکب (N آرتیکل متوازن)'}
+            </h2>
             <span className="text-[10.5px] text-light-on-surface-variant">
-              توازن سریع: <kbd dir="ltr" className="font-mono">F9</kbd> / <kbd dir="ltr" className="font-mono">Alt+B</kbd> · ذخیره: <kbd dir="ltr" className="font-mono">Alt+S</kbd>
+              توازن هوشمند: <kbd dir="ltr" className="font-mono">F9</kbd> · ذخیره: <kbd dir="ltr" className="font-mono">Alt+S</kbd>
+              {!editJournal ? (
+                <>
+                  {' '}· ثبت و بعدی: <kbd dir="ltr" className="font-mono">Alt+Enter</kbd>
+                </>
+              ) : null}
             </span>
           </div>
           <button type="button" onClick={requestClose} className="cursor-pointer shrink-0">
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
+
+        <datalist id="journal-accounts-list">
+          {accounts.map((acc) => (
+            <option key={acc.code} value={acc.code}>
+              {acc.title} ({acc.group})
+            </option>
+          ))}
+        </datalist>
 
         {confirmDiscard && (
           <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
@@ -378,15 +562,16 @@ export const NewJournalModal: React.FC<{
           </div>
         )}
 
-        {error && <div className="p-2 rounded bg-light-error-container text-light-on-error-container">{error}</div>}
-        {balanceNotice && <div className="p-2 rounded bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 text-[11px] font-semibold">{balanceNotice}</div>}
+        {error && <div className="p-2.5 rounded-lg bg-light-error-container text-light-on-error-container font-semibold">{error}</div>}
+        {balanceNotice && <div className="p-2 rounded-lg bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 text-[11px] font-semibold">{balanceNotice}</div>}
         {dupMatch && (
           <div className="p-2 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11px]">
             ⚠️ هشدار ثبت تکراری: سندی با همین تاریخ، حساب ({dupMatch.accountCode}) و مبلغ مشابه در شماره{' '}
             <strong className="font-mono">{dupMatch.docNumber}</strong> ثبت شده است.
           </div>
         )}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
           <label className="flex flex-col gap-1">
             <span className="font-semibold">تاریخ سند</span>
             <input type="text" value={date} onChange={(e) => setDate(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
@@ -403,24 +588,6 @@ export const NewJournalModal: React.FC<{
             <span className="font-semibold">مرکز هزینه</span>
             <input type="text" value={costCenter} onChange={(e) => setCostCenter(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
           </label>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <label className="flex flex-col gap-1">
-            <span className="font-semibold">حساب بدهکار (کد و نام)</span>
-            <input type="text" value={debitCode} onChange={(e) => setDebitCode(e.target.value)} className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono mb-1" />
-            <input type="text" value={debitName} onChange={(e) => setDebitName(e.target.value)} className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="font-semibold">حساب بستانکار (کد و نام)</span>
-            <input type="text" value={creditCode} onChange={(e) => setCreditCode(e.target.value)} className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono mb-1" />
-            <input type="text" value={creditName} onChange={(e) => setCreditName(e.target.value)} className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-          </label>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <label className="flex flex-col gap-1">
-            <span className="font-semibold">مبلغ متوازن (ریال)</span>
-            <input type="number" min={1} value={amount} onChange={(e) => setAmount(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
-          </label>
           <label className="flex flex-col gap-1">
             <span className="font-semibold">وضعیت ثبت</span>
             <select value={status} onChange={(e) => setStatus(e.target.value as 'قطعی' | 'پیش‌نویس')} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
@@ -429,17 +596,207 @@ export const NewJournalModal: React.FC<{
             </select>
           </label>
         </div>
+
         <label className="flex flex-col gap-1">
-          <span className="font-semibold">شرح سند روزنامه *</span>
-          <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="شرح کامل رویداد مالی..." className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
+          <span className="font-semibold">شرح کلی سند روزنامه *</span>
+          <input
+            type="text"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="شرح کامل رویداد مالی (مثلاً: ثبت هزینه اجاره و کرایه حمل با مالیات ارزش افزوده)..."
+            className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+          />
         </label>
+
+        {/* Compound Lines Table */}
+        <div className="rounded-xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/50 dark:bg-dark-surface-container/50 p-2.5 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-[12px]">ردیف‌های آرتیکل سند ({toPersianDigits(lines.length)} سطر)</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                  isBalanced
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                }`}
+              >
+                {isBalanced
+                  ? 'تراز دوبل برقرار است'
+                  : `اختلاف تراز: ${toPersianDigits(Math.abs(imbalanceDiff).toLocaleString('en-US'))} ریال`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setLines((prev) => [
+                  ...prev,
+                  {
+                    id: `jl-${Date.now()}-${prev.length}`,
+                    accountCode: '',
+                    accountName: '',
+                    partyName: '',
+                    description: description.trim(),
+                    debit: '0',
+                    credit: '0',
+                  },
+                ]);
+                setActiveLineIdx(lines.length);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-tertiary text-white text-[11px] font-semibold cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[14px]">add</span>
+              افزودن آرتیکل
+            </button>
+          </div>
+
+          <div className="overflow-x-auto max-h-64">
+            <table className="w-full min-w-[680px] text-right border-collapse text-[11px]">
+              <thead>
+                <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
+                  <th className="py-1.5 px-1.5 w-8">#</th>
+                  <th className="py-1.5 px-1.5 w-24">کد حساب</th>
+                  <th className="py-1.5 px-1.5">عنوان حساب کل / معین</th>
+                  <th className="py-1.5 px-1.5">شرح سطر</th>
+                  <th className="py-1.5 px-1.5 w-32">بدهکار (ریال)</th>
+                  <th className="py-1.5 px-1.5 w-32">بستانکار (ریال)</th>
+                  <th className="py-1.5 px-1 w-9" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant/60">
+                {lines.map((line, idx) => (
+                  <tr
+                    key={line.id}
+                    onFocus={() => setActiveLineIdx(idx)}
+                    className={activeLineIdx === idx ? 'bg-light-surface-container-low/60 dark:bg-dark-surface-container/60' : ''}
+                  >
+                    <td className="py-1.5 px-1.5 font-mono text-center">{toPersianDigits(idx + 1)}</td>
+                    <td className="py-1.5 px-1.5">
+                      <input
+                        ref={idx === 0 ? firstCodeInputRef : undefined}
+                        type="text"
+                        list="journal-accounts-list"
+                        value={line.accountCode}
+                        onChange={(e) => {
+                          const code = e.target.value;
+                          const found = accounts.find((a) => a.code === code.trim());
+                          updateLine(idx, {
+                            accountCode: code,
+                            accountName: found ? found.title : line.accountName,
+                          });
+                        }}
+                        placeholder="۱۰۱۰۱"
+                        className="w-full px-1.5 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                      />
+                    </td>
+                    <td className="py-1.5 px-1.5">
+                      <input
+                        type="text"
+                        value={line.accountName}
+                        onChange={(e) => updateLine(idx, { accountName: e.target.value })}
+                        placeholder="عنوان حساب..."
+                        className="w-full px-1.5 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant"
+                      />
+                    </td>
+                    <td className="py-1.5 px-1.5">
+                      <input
+                        type="text"
+                        value={line.description}
+                        onChange={(e) => updateLine(idx, { description: e.target.value })}
+                        placeholder="شرح ردیف..."
+                        className="w-full px-1.5 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant"
+                      />
+                    </td>
+                    <td className="py-1.5 px-1.5">
+                      <input
+                        type="number"
+                        min={0}
+                        value={line.debit}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          updateLine(idx, {
+                            debit: val,
+                            credit: Number(val) > 0 ? '0' : line.credit,
+                          });
+                        }}
+                        className="w-full px-1.5 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-end"
+                      />
+                    </td>
+                    <td className="py-1.5 px-1.5">
+                      <input
+                        type="number"
+                        min={0}
+                        value={line.credit}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          updateLine(idx, {
+                            credit: val,
+                            debit: Number(val) > 0 ? '0' : line.debit,
+                          });
+                        }}
+                        className="w-full px-1.5 py-1 rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-end"
+                      />
+                    </td>
+                    <td className="py-1.5 px-1 text-center">
+                      <button
+                        type="button"
+                        disabled={lines.length <= 2}
+                        onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+                        className="p-1 rounded text-rose-600 hover:bg-rose-500/15 disabled:opacity-30 cursor-pointer"
+                        title="حذف سطر"
+                      >
+                        <span className="material-symbols-outlined text-[15px]">delete</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-light-outline-variant font-bold bg-light-surface-container/60 dark:bg-dark-surface-container/70">
+                  <td colSpan={4} className="py-1.5 px-2">
+                    جمع کل بدهکار و بستانکار سند
+                  </td>
+                  <td className="py-1.5 px-2 text-end font-mono tabular-nums">
+                    {toPersianDigits(totalDebit.toLocaleString('en-US'))}
+                  </td>
+                  <td className="py-1.5 px-2 text-end font-mono tabular-nums">
+                    {toPersianDigits(totalCredit.toLocaleString('en-US'))}
+                  </td>
+                  <td />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-          <button type="button" onClick={triggerAutoBalance} className="px-3 py-1.5 rounded-lg bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 font-semibold cursor-pointer">
-            توازن خودکار (F9)
+          <button
+            type="button"
+            onClick={triggerAutoBalance}
+            className="px-3 py-1.5 rounded-lg bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 font-semibold cursor-pointer"
+          >
+            توازن خودکار روی ردیف فعال (F9)
           </button>
-          <div className="flex gap-2">
-            <button type="button" onClick={requestClose} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
-            <button type="submit" className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer">ثبت سند دوبل</button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={requestClose} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">
+              انصراف
+            </button>
+            {!editJournal && (
+              <button
+                type="button"
+                disabled={!isBalanced}
+                onClick={() => submitCore(true)}
+                className="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                ثبت و سند بعدی (Alt+Enter)
+              </button>
+            )}
+            <button
+              type="submit"
+              disabled={!isBalanced}
+              className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold disabled:opacity-50 cursor-pointer"
+            >
+              {editJournal ? 'ذخیره تغییرات سند' : 'ثبت سند مرکب'}
+            </button>
           </div>
         </div>
       </form>

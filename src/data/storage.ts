@@ -1,15 +1,22 @@
 import {
+  AccountNode,
   AuditLogEntry,
   BankTransaction,
   ChequeItem,
   CompanySettings,
+  CostCenterRecord,
   CurrencyRate,
+  EmployeeRecord,
+  FifoCostLayer,
   FixedAsset,
+  ImportDossier,
   InventoryItem,
   InvoicePrintSettings,
   InvoiceRecord,
   JournalEntry,
   NotificationItem,
+  PairedPeerRecord,
+  PartyRecord,
   SavedInvoiceFilterPreset,
   UserPreferences,
   UserRole,
@@ -39,6 +46,7 @@ export const STORAGE_KEYS = {
   assets: 'billion_hesab_assets_v2',
   inventory: 'billion_hesab_inventory_v2',
   movements: 'billion_hesab_movements_v2',
+  fifoLayers: 'billion_hesab_fifo_layers_v2',
   bankTxs: 'billion_hesab_bank_txs_v2',
   auditLogs: 'billion_hesab_audit_logs_v2',
   notifications: 'billion_hesab_notifications_v2',
@@ -48,6 +56,11 @@ export const STORAGE_KEYS = {
   currencies: 'billion_hesab_currencies_v2',
   filterPresets: 'billion_hesab_filter_presets_v2',
   parties: 'billion_hesab_parties_v2',
+  accounts: 'billion_hesab_accounts_v2',
+  employees: 'billion_hesab_employees_v2',
+  costCenters: 'billion_hesab_cost_centers_v2',
+  importDossiers: 'billion_hesab_import_dossiers_v2',
+  pairedPeers: 'billion_hesab_paired_peers_v2',
   operators: 'billion_hesab_operators_v2',
   snapshots: 'billion_hesab_snapshots_v2',
   aiModels: 'billion_hesab_ai_models_v2',
@@ -92,7 +105,7 @@ export function saveStored<T>(key: string, value: T): void {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // ignore storage quota errors
+    // ignore storage quota errors; IndexedDB mirror handles durable persistence
   }
 }
 
@@ -110,15 +123,22 @@ export interface FullBackupSnapshot {
   assets: FixedAsset[];
   inventory: InventoryItem[];
   movements: WarehouseMovement[];
+  fifoLayers?: FifoCostLayer[];
   bankTxs: BankTransaction[];
   auditLogs: AuditLogEntry[];
   notifications: NotificationItem[];
   filterPresets: SavedInvoiceFilterPreset[];
+  accounts?: AccountNode[];
+  parties?: PartyRecord[];
+  employees?: EmployeeRecord[];
+  costCenters?: CostCenterRecord[];
+  importDossiers?: ImportDossier[];
+  pairedPeers?: PairedPeerRecord[];
 }
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {
   return {
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     role: loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant'),
     company: loadStored(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS),
@@ -131,10 +151,17 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     assets: loadStored(STORAGE_KEYS.assets, INITIAL_ASSETS),
     inventory: loadStored(STORAGE_KEYS.inventory, INITIAL_INVENTORY),
     movements: loadStored(STORAGE_KEYS.movements, INITIAL_MOVEMENTS),
+    fifoLayers: loadStored<FifoCostLayer[]>(STORAGE_KEYS.fifoLayers, []),
     bankTxs: loadStored(STORAGE_KEYS.bankTxs, INITIAL_BANK_TXS),
     auditLogs: loadStored(STORAGE_KEYS.auditLogs, INITIAL_AUDIT_LOGS),
     notifications: loadStored(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS),
     filterPresets: loadStored(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS),
+    accounts: loadStored<AccountNode[]>(STORAGE_KEYS.accounts, []),
+    parties: loadStored<PartyRecord[]>(STORAGE_KEYS.parties, []),
+    employees: loadStored<EmployeeRecord[]>(STORAGE_KEYS.employees, []),
+    costCenters: loadStored<CostCenterRecord[]>(STORAGE_KEYS.costCenters, []),
+    importDossiers: loadStored<ImportDossier[]>(STORAGE_KEYS.importDossiers, []),
+    pairedPeers: loadStored<PairedPeerRecord[]>(STORAGE_KEYS.pairedPeers, []),
   };
 }
 

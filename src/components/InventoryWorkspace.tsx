@@ -26,6 +26,7 @@ interface InventoryWorkspaceProps {
     targetWarehouse?: string;
     unitCost: number;
     referenceDoc: string;
+    source?: 'movement' | 'stocktake';
   }) => void;
   onUpsertItem: (item: InventoryItem) => void;
   onBulkImportItems: (items: InventoryItem[]) => void;
@@ -862,49 +863,73 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       )}
 
       {/* Physical Stocktake Modal */}
-      {stocktakeOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setStocktakeOpen(false)}>
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
-            <h2 className="font-title text-[15px] font-bold">تعدیل انبارگردانی فیزیکی (Physical Stocktake)</h2>
-            <select value={stocktakeItemId} onChange={(e) => {
-              const found = items.find((i) => i.id === e.target.value);
-              setStocktakeItemId(e.target.value);
-              setStocktakeCounted(String(found?.qtyOnHand ?? 0));
-            }} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
-              {items.map((i) => <option key={i.id} value={i.id}>{i.sku} — {i.name} (سیستم: {toPersianDigits(i.qtyOnHand)})</option>)}
-            </select>
-            <label className="flex flex-col gap-1">
-              <span>موجودی واقعی شمارش‌شده در انبار</span>
-              <input type="number" min={0} value={stocktakeCounted} onChange={(e) => setStocktakeCounted(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
-            </label>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setStocktakeOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
-              <button
-                type="button"
-                onClick={() => {
-                  const target = items.find((i) => i.id === stocktakeItemId);
-                  if (!target) return;
-                  const counted = Math.max(0, Number(stocktakeCounted) || 0);
-                  const diff = counted - target.qtyOnHand;
-                  if (diff !== 0) {
+      {stocktakeOpen && (() => {
+        const target = items.find((i) => i.id === stocktakeItemId);
+        const counted = Math.max(0, Number(stocktakeCounted) || 0);
+        const diff = target ? counted - target.qtyOnHand : 0;
+        const estVarianceIrr = target ? Math.abs(diff) * (target.fifoUnitCost || 0) : 0;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setStocktakeOpen(false)}>
+            <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
+              <h2 className="font-title text-[15px] font-bold">تعدیل انبارگردانی فیزیکی (FIFO و صدور سند خودکار)</h2>
+              <select value={stocktakeItemId} onChange={(e) => {
+                const found = items.find((i) => i.id === e.target.value);
+                setStocktakeItemId(e.target.value);
+                setStocktakeCounted(String(found?.qtyOnHand ?? 0));
+              }} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                {items.map((i) => <option key={i.id} value={i.id}>{i.sku} — {i.name} (سیستم: {toPersianDigits(i.qtyOnHand)})</option>)}
+              </select>
+              <label className="flex flex-col gap-1">
+                <span>موجودی واقعی شمارش‌شده در انبار</span>
+                <input type="number" min={0} value={stocktakeCounted} onChange={(e) => setStocktakeCounted(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
+              </label>
+              {target && (
+                <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/70 space-y-1 text-[11px]">
+                  <div className="flex justify-between">
+                    <span>اختلاف تعدادی انبار:</span>
+                    <strong className={`tabular-nums ${diff > 0 ? 'text-emerald-600' : diff < 0 ? 'text-rose-600' : ''}`}>
+                      {diff > 0 ? `+${toPersianDigits(diff)} (اضافی)` : diff < 0 ? `-${toPersianDigits(Math.abs(diff))} (کسری)` : 'بدون مغایرت'} {target.unit}
+                    </strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>ارزش ریالی تعدیل (FIFO):</span>
+                    <strong className="tabular-nums sensitive-money">{formatMoney(estVarianceIrr, currencyUnit)}</strong>
+                  </div>
+                  {diff !== 0 && (
+                    <div className="text-[10.5px] text-light-on-surface-variant pt-1 border-t border-light-outline-variant/60">
+                      {diff > 0
+                        ? 'سند اتوماتیک بدهکار ۱۰۵۰۱ (موجودی کالا) و بستانکار ۶۰۲۰۹ (اضافات انبار) صادر می‌شود.'
+                        : 'سند اتوماتیک بدهکار ۷۰۲۰۴ (کسری و ضایعات انبار) و بستانکار ۱۰۵۰۱ (خروج FIFO) صادر می‌شود.'}
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setStocktakeOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
+                <button
+                  type="button"
+                  disabled={diff === 0}
+                  onClick={() => {
+                    if (!target || diff === 0) return;
                     onAddMovement({
                       itemId: target.id,
                       type: diff > 0 ? 'ورود' : 'خروج',
                       qty: Math.abs(diff),
                       unitCost: target.fifoUnitCost,
                       referenceDoc: `STK-${getTodayShamsi()}`,
+                      source: 'stocktake',
                     });
-                  }
-                  setStocktakeOpen(false);
-                }}
-                className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
-              >
-                ثبت سند کسری / اضافی انبارگردانی
-              </button>
+                    setStocktakeOpen(false);
+                  }}
+                  className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  ثبت سند کسری / اضافی انبارگردانی
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Printable Barcode Label Modal */}
       {barcodeTarget && (

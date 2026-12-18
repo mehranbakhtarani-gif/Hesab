@@ -40,6 +40,38 @@ import {
 import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/parityEngines';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import {
+  applyInvoiceInventoryAndFifo,
+  applyManualInventoryMovementAndFifo,
+  buildChequeLifecycleJournal,
+  buildDepreciationJournal,
+  buildInventoryVarianceJournal,
+  buildInvoiceAutoJournal,
+  buildInvoiceSettlementJournal,
+  buildInvoiceVoidReversalJournal,
+  buildLoanInstallmentJournal,
+  buildPayrollRunJournal,
+  buildReversalJournalEntry,
+  computeFiscalYearClosing,
+  seedInitialFifoLayers,
+} from './data/accountingCore';
+import {
+  ackMeshRelayMessages,
+  broadcastMeshPacket,
+  clearIndexedDbVault,
+  ensureLocalMeshIdentity,
+  fetchMeshRelayAcks,
+  loadPairedPeersFromIdb,
+  MESH_CHANNEL_NAME,
+  MeshDeltaPacket,
+  mirrorToIndexedDb,
+  pollMeshRelayInbox,
+  pushMeshRelayPacket,
+  recoverMissingKeysFromIndexedDb,
+  registerMeshRelayDevice,
+  revokePairedPeerInIdb,
+  saveAutoSnapshotToIdb,
+} from './data/indexedDbVault';
+import {
   DEFAULT_COMPANY_SETTINGS,
   DEFAULT_CURRENCY_RATES,
   DEFAULT_INVOICE_FILTER_PRESETS,
@@ -77,6 +109,7 @@ import {
   INITIAL_SUBCONTRACT_JOBS,
   INITIAL_VOUCHER_TEMPLATES,
   INITIAL_WAREHOUSE_SLIPS,
+  isTabAllowedForRole,
   playAudioCue,
   UI_ACCENT_PRESETS,
 } from './data/enterpriseEngines';
@@ -100,6 +133,7 @@ import {
   CurrencyRate,
   DyeLotRecord,
   EmployeeRecord,
+  FifoCostLayer,
   FixedAsset,
   ForeignCurrencyCode,
   ImportDossier,
@@ -133,6 +167,9 @@ interface UndoPayload {
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
   cheques: ChequeItem[];
+  inventory?: InventoryItem[];
+  movements?: WarehouseMovement[];
+  fifoLayers?: FifoCostLayer[];
 }
 
 export default function App() {
@@ -214,11 +251,23 @@ export default function App() {
     loadStored(STORAGE_KEYS.pinnedInvoices, [])
   );
 
-  const [accounts, setAccounts] = useState<AccountNode[]>(INITIAL_ACCOUNTS);
-  const [employees, setEmployees] = useState<EmployeeRecord[]>(INITIAL_EMPLOYEES);
+  const [accounts, setAccounts] = useState<AccountNode[]>(() =>
+    loadStored(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS)
+  );
+  const [employees, setEmployees] = useState<EmployeeRecord[]>(() =>
+    loadStored(STORAGE_KEYS.employees, INITIAL_EMPLOYEES)
+  );
   const [costCenters] = useState<CostCenterRecord[]>(INITIAL_COST_CENTERS);
-  const [importDossiers, setImportDossiers] = useState<ImportDossier[]>(INITIAL_IMPORT_DOSSIERS);
+  const [importDossiers, setImportDossiers] = useState<ImportDossier[]>(() =>
+    loadStored(STORAGE_KEYS.importDossiers, INITIAL_IMPORT_DOSSIERS)
+  );
   const [subcontractJobs] = useState<SubcontractJob[]>(INITIAL_SUBCONTRACT_JOBS);
+  const [fifoLayers, setFifoLayers] = useState<FifoCostLayer[]>(() => {
+    const stored = loadStored<FifoCostLayer[]>(STORAGE_KEYS.fifoLayers, []);
+    if (stored.length > 0) return stored;
+    const inv = loadStored(STORAGE_KEYS.inventory, INITIAL_INVENTORY);
+    return seedInitialFifoLayers(inv);
+  });
 
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
     loadStored(STORAGE_KEYS.auditLogs, INITIAL_AUDIT_LOGS)
@@ -258,6 +307,7 @@ export default function App() {
   const [mobileQuickEntryOpen, setMobileQuickEntryOpen] = useState(false);
   const [sessionLocked, setSessionLocked] = useState(false);
   const [newJournalModalOpen, setNewJournalModalOpen] = useState(false);
+  const [editingJournal, setEditingJournal] = useState<JournalEntry | null>(null);
   const [invoiceComposerSignal, setInvoiceComposerSignal] = useState(0);
   const [invoiceComposerTypeSignal, setInvoiceComposerTypeSignal] = useState<'sale' | 'purchase'>('sale');
   const [actionPaletteOpen, setActionPaletteOpen] = useState(false);
@@ -282,7 +332,11 @@ export default function App() {
   const [sendCustomerInvoice, setSendCustomerInvoice] = useState<InvoiceRecord | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [lastUndo, setLastUndo] = useState<UndoPayload | null>(null);
+  const [idbReady, setIdbReady] = useState(false);
   const undoTimerRef = useRef<number | null>(null);
+  const localTabIdRef = useRef(`tab-${Math.random().toString(36).slice(2, 10)}`);
+  const relaySyncingRef = useRef(false);
+  const relayFailCountRef = useRef(0);
 
   const audioEnabled = userPrefs.audioFeedbackEnabled !== false;
 
@@ -305,6 +359,9 @@ export default function App() {
     setJournals(lastUndo.journals);
     setInvoices(lastUndo.invoices);
     setCheques(lastUndo.cheques);
+    if (lastUndo.inventory) setInventory(lastUndo.inventory);
+    if (lastUndo.movements) setMovements(lastUndo.movements);
+    if (lastUndo.fifoLayers) setFifoLayers(lastUndo.fifoLayers);
     const lbl = lastUndo.label;
     setLastUndo(null);
     playAudioCue('click', audioEnabled);
@@ -368,48 +425,252 @@ export default function App() {
     };
   }, []);
 
-  // Persist domain states cleanly
-  useEffect(() => saveStored(STORAGE_KEYS.role, role), [role]);
-  useEffect(() => saveStored(STORAGE_KEYS.journals, journals), [journals]);
-  useEffect(() => saveStored(STORAGE_KEYS.invoices, invoices), [invoices]);
-  useEffect(() => saveStored(STORAGE_KEYS.cheques, cheques), [cheques]);
-  useEffect(() => saveStored(STORAGE_KEYS.assets, assets), [assets]);
-  useEffect(() => saveStored(STORAGE_KEYS.inventory, inventory), [inventory]);
-  useEffect(() => saveStored(STORAGE_KEYS.movements, movements), [movements]);
-  useEffect(() => saveStored(STORAGE_KEYS.bankTxs, bankTxs), [bankTxs]);
-  useEffect(() => saveStored(STORAGE_KEYS.currencies, currencies), [currencies]);
-  useEffect(() => saveStored(STORAGE_KEYS.parties, parties), [parties]);
-  useEffect(() => saveStored(STORAGE_KEYS.operators, operators), [operators]);
-  useEffect(() => saveStored(STORAGE_KEYS.snapshots, snapshots), [snapshots]);
-  useEffect(() => saveStored(STORAGE_KEYS.aiModels, aiModels), [aiModels]);
-  useEffect(() => saveStored(STORAGE_KEYS.voucherTemplates, voucherTemplates), [voucherTemplates]);
-  useEffect(() => saveStored(STORAGE_KEYS.pettyCash, pettyCash), [pettyCash]);
-  useEffect(() => saveStored(STORAGE_KEYS.recurringVouchers, recurringVouchers), [recurringVouchers]);
-  useEffect(() => saveStored(STORAGE_KEYS.bankLoans, bankLoans), [bankLoans]);
-  useEffect(() => saveStored(STORAGE_KEYS.dyeLots, dyeLots), [dyeLots]);
-  useEffect(() => saveStored(STORAGE_KEYS.warehouseSlips, warehouseSlips), [warehouseSlips]);
-  useEffect(() => saveStored(STORAGE_KEYS.bomFormulas, bomFormulas), [bomFormulas]);
-  useEffect(() => saveStored(STORAGE_KEYS.installments, installments), [installments]);
-  useEffect(() => saveStored(STORAGE_KEYS.pinnedInvoices, pinnedInvoices), [pinnedInvoices]);
-  useEffect(() => saveStored(STORAGE_KEYS.offlineQueue, offlineQueue), [offlineQueue]);
-  useEffect(() => saveStored(STORAGE_KEYS.auditLogs, auditLogs), [auditLogs]);
-  useEffect(() => saveStored(STORAGE_KEYS.notifications, notifications), [notifications]);
-  useEffect(() => saveStored(STORAGE_KEYS.filterPresets, savedFilterPresets), [savedFilterPresets]);
-  useEffect(() => saveStored(STORAGE_KEYS.company, company), [company]);
-  useEffect(() => saveStored(STORAGE_KEYS.invoiceSettings, invoiceSettings), [invoiceSettings]);
-  useEffect(() => saveStored(STORAGE_KEYS.userPrefs, userPrefs), [userPrefs]);
+  // IndexedDB cache-wipe recovery on mount (before enabling write-through mirroring)
+  useEffect(() => {
+    let active = true;
+    recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS))
+      .then(({ recoveredKeys, recoveredValues }) => {
+        if (!active) return;
+        if (recoveredKeys.length > 0) {
+          if (recoveredValues[STORAGE_KEYS.journals]) setJournals(recoveredValues[STORAGE_KEYS.journals] as JournalEntry[]);
+          if (recoveredValues[STORAGE_KEYS.invoices]) setInvoices(recoveredValues[STORAGE_KEYS.invoices] as InvoiceRecord[]);
+          if (recoveredValues[STORAGE_KEYS.cheques]) setCheques(recoveredValues[STORAGE_KEYS.cheques] as ChequeItem[]);
+          if (recoveredValues[STORAGE_KEYS.assets]) setAssets(recoveredValues[STORAGE_KEYS.assets] as FixedAsset[]);
+          if (recoveredValues[STORAGE_KEYS.inventory]) setInventory(recoveredValues[STORAGE_KEYS.inventory] as InventoryItem[]);
+          if (recoveredValues[STORAGE_KEYS.movements]) setMovements(recoveredValues[STORAGE_KEYS.movements] as WarehouseMovement[]);
+          if (recoveredValues[STORAGE_KEYS.fifoLayers]) setFifoLayers(recoveredValues[STORAGE_KEYS.fifoLayers] as FifoCostLayer[]);
+          if (recoveredValues[STORAGE_KEYS.bankTxs]) setBankTxs(recoveredValues[STORAGE_KEYS.bankTxs] as BankTransaction[]);
+          if (recoveredValues[STORAGE_KEYS.currencies]) setCurrencies(recoveredValues[STORAGE_KEYS.currencies] as CurrencyRate[]);
+          if (recoveredValues[STORAGE_KEYS.parties]) setParties(recoveredValues[STORAGE_KEYS.parties] as PartyRecord[]);
+          if (recoveredValues[STORAGE_KEYS.accounts]) setAccounts(recoveredValues[STORAGE_KEYS.accounts] as AccountNode[]);
+          if (recoveredValues[STORAGE_KEYS.employees]) setEmployees(recoveredValues[STORAGE_KEYS.employees] as EmployeeRecord[]);
+          if (recoveredValues[STORAGE_KEYS.importDossiers]) setImportDossiers(recoveredValues[STORAGE_KEYS.importDossiers] as ImportDossier[]);
+          if (recoveredValues[STORAGE_KEYS.operators]) setOperators(recoveredValues[STORAGE_KEYS.operators] as RbacOperatorRecord[]);
+          if (recoveredValues[STORAGE_KEYS.snapshots]) setSnapshots(recoveredValues[STORAGE_KEYS.snapshots] as LocalSnapshotRecord[]);
+          if (recoveredValues[STORAGE_KEYS.company]) setCompany(recoveredValues[STORAGE_KEYS.company] as CompanySettings);
+          if (recoveredValues[STORAGE_KEYS.invoiceSettings]) setInvoiceSettings(recoveredValues[STORAGE_KEYS.invoiceSettings] as InvoicePrintSettings);
+          if (recoveredValues[STORAGE_KEYS.userPrefs]) setUserPrefs(recoveredValues[STORAGE_KEYS.userPrefs] as UserPreferences);
+          if (recoveredValues[STORAGE_KEYS.role]) setRole(recoveredValues[STORAGE_KEYS.role] as UserRole);
+          showToast(
+            `${toPersianDigits(recoveredKeys.length)} کلید اطلاعاتی پس از پاک شدن کش مرورگر، به‌صورت خودکار از مخزن پایدار IndexedDB بازیابی شد.`
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setIdbReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [showToast]);
 
-  // P2P Mesh BroadcastChannel multi-tab sync + auto backup on close
+  const persistDomainKey = useCallback(
+    <T,>(key: string, value: T) => {
+      saveStored(key, value);
+      if (idbReady) {
+        void mirrorToIndexedDb(key, value);
+      }
+    },
+    [idbReady]
+  );
+
+  // Persist domain states cleanly to localStorage + IndexedDB vault
+  useEffect(() => persistDomainKey(STORAGE_KEYS.role, role), [role, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.journals, journals), [journals, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.invoices, invoices), [invoices, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.cheques, cheques), [cheques, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.assets, assets), [assets, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.inventory, inventory), [inventory, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.movements, movements), [movements, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.fifoLayers, fifoLayers), [fifoLayers, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.bankTxs, bankTxs), [bankTxs, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.currencies, currencies), [currencies, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.parties, parties), [parties, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.accounts, accounts), [accounts, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.employees, employees), [employees, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.importDossiers, importDossiers), [importDossiers, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.operators, operators), [operators, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.snapshots, snapshots), [snapshots, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.aiModels, aiModels), [aiModels, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.voucherTemplates, voucherTemplates), [voucherTemplates, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.pettyCash, pettyCash), [pettyCash, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.recurringVouchers, recurringVouchers), [recurringVouchers, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.bankLoans, bankLoans), [bankLoans, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.dyeLots, dyeLots), [dyeLots, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.warehouseSlips, warehouseSlips), [warehouseSlips, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.bomFormulas, bomFormulas), [bomFormulas, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.installments, installments), [installments, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.pinnedInvoices, pinnedInvoices), [pinnedInvoices, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.offlineQueue, offlineQueue), [offlineQueue, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.auditLogs, auditLogs), [auditLogs, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.notifications, notifications), [notifications, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.filterPresets, savedFilterPresets), [savedFilterPresets, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.company, company), [company, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.invoiceSettings, invoiceSettings), [invoiceSettings, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.userPrefs, userPrefs), [userPrefs, persistDomainKey]);
+
+  // Debounced rolling IndexedDB snapshots on ledger / invoice mutations
+  useEffect(() => {
+    if (!idbReady) return;
+    const t = window.setTimeout(() => {
+      const snapObj = createFullBackupSnapshot();
+      void saveAutoSnapshotToIdb({
+        id: `auto-${Date.now()}`,
+        label: `اسنپ‌شات خودکار (${toPersianDigits(journals.length)} سند، ${toPersianDigits(invoices.length)} فاکتور)`,
+        createdAt: new Date().toISOString(),
+        payloadJson: JSON.stringify(snapObj),
+      });
+    }, 2500);
+    return () => window.clearTimeout(t);
+  }, [idbReady, journals.length, invoices.length]);
+
+  const applyIncomingMeshPacket = useCallback(
+    (pkt: MeshDeltaPacket) => {
+      if (!pkt || pkt.fromDeviceId === localTabIdRef.current) return;
+      if (pkt.type === 'PING') {
+        showToast(`پالس همگام‌سازی P2P از «${pkt.fromName || 'تب دیگر'}» دریافت شد.`);
+      } else if (pkt.type === 'HEALTH_PING') {
+        broadcastMeshPacket({
+          type: 'HEALTH_ACK',
+          fromDeviceId: localTabIdRef.current,
+          fromName: userPrefs.deviceName || userPrefs.displayName,
+          sentAt: new Date().toISOString(),
+        });
+      } else if (pkt.type === 'HEALTH_ACK') {
+        showToast(`ایستگاه همتا «${pkt.fromName}» آنلاین و آماده همگام‌سازی است.`);
+      } else if (pkt.type === 'REVOKE_PEER' && pkt.targetDeviceId) {
+        void revokePairedPeerInIdb(pkt.targetDeviceId, false);
+        showToast('دسترسی دستگاه همتا لغو و همگام شد.');
+      } else if (pkt.type === 'STATE_DELTA' && pkt.storageKey && pkt.payload !== undefined) {
+        const policy = userPrefs.p2pConflictPolicy ?? 'lww';
+        if (policy === 'manual') {
+          setOfflineQueue((prev) => [
+            {
+              id: `oq-conf-${Date.now()}`,
+              module: pkt.storageKey === STORAGE_KEYS.invoices ? 'invoices' : 'journals',
+              title: `تغییر همزمان از ${pkt.fromName}`,
+              timestamp: getTodayShamsi(),
+              status: 'conflict',
+              retryCount: 0,
+              payloadSummary: `تغییر دلتای P2P روی کلید ${pkt.storageKey}`,
+              localVersion: 'نسخه محلی فعلی',
+              serverVersion: `داده ارسالی ${pkt.fromName}`,
+            },
+            ...prev,
+          ]);
+          showToast(`تداخل همگام‌سازی P2P از «${pkt.fromName}» برای بررسی دستی ثبت شد.`);
+          return;
+        }
+        if (pkt.storageKey === STORAGE_KEYS.journals) setJournals(pkt.payload as JournalEntry[]);
+        else if (pkt.storageKey === STORAGE_KEYS.invoices) setInvoices(pkt.payload as InvoiceRecord[]);
+        else if (pkt.storageKey === STORAGE_KEYS.cheques) setCheques(pkt.payload as ChequeItem[]);
+        else if (pkt.storageKey === STORAGE_KEYS.inventory) setInventory(pkt.payload as InventoryItem[]);
+        else if (pkt.storageKey === STORAGE_KEYS.fifoLayers) setFifoLayers(pkt.payload as FifoCostLayer[]);
+        showToast(`دلتای جدید P2P از «${pkt.fromName}» همگام‌سازی شد.`);
+      }
+    },
+    [showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy]
+  );
+
+  // P2P Mesh BroadcastChannel multi-tab delta sync + conflict tracking
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
-    const ch = new BroadcastChannel('billion_hesab_mesh');
-    ch.onmessage = (ev) => {
-      if (ev.data?.type === 'PING') {
-        showToast(`پالس همگام‌سازی P2P از «${ev.data.from || 'تب دیگر'}» دریافت شد.`);
-      }
+    const ch = new BroadcastChannel(MESH_CHANNEL_NAME);
+    ch.onmessage = (ev: MessageEvent<MeshDeltaPacket>) => {
+      applyIncomingMeshPacket(ev.data);
     };
     return () => ch.close();
-  }, [showToast]);
+  }, [applyIncomingMeshPacket]);
+
+  // Authenticated Express LAN/Network Mesh Relay delta polling & Ack tracking
+  const runMeshRelaySyncRound = useCallback(async () => {
+    if (!userPrefs.meshRelayEnabled || !isOnline || !idbReady) return;
+    if (relaySyncingRef.current) return;
+    relaySyncingRef.current = true;
+    try {
+      const deviceName = userPrefs.deviceName || userPrefs.displayName || 'ایستگاه حسابداری';
+      await registerMeshRelayDevice({
+        relayBaseUrl: userPrefs.meshRelayUrl,
+        deviceName,
+      });
+      const identity = await ensureLocalMeshIdentity();
+      const peers = await loadPairedPeersFromIdb();
+      const activePeerIds = new Set(peers.filter((p) => p.status === 'paired').map((p) => p.deviceId));
+
+      const inbox = await pollMeshRelayInbox({
+        relayBaseUrl: userPrefs.meshRelayUrl,
+        deviceId: identity.deviceId,
+      });
+
+      const ackIds: string[] = [];
+      for (const env of inbox) {
+        if (env.fromDeviceId === identity.deviceId) {
+          ackIds.push(env.messageId);
+          continue;
+        }
+        // Reject un-paired or revoked devices if peers list is populated
+        if (peers.length > 0 && !activePeerIds.has(env.fromDeviceId)) {
+          ackIds.push(env.messageId);
+          continue;
+        }
+        applyIncomingMeshPacket({
+          type: env.type,
+          fromDeviceId: env.fromDeviceId,
+          fromName: env.fromName,
+          storageKey: env.storageKey,
+          payload: env.payload,
+          targetDeviceId: env.targetDeviceId,
+          sentAt: env.sentAt,
+        });
+        ackIds.push(env.messageId);
+      }
+
+      if (ackIds.length > 0) {
+        await ackMeshRelayMessages({
+          relayBaseUrl: userPrefs.meshRelayUrl,
+          deviceId: identity.deviceId,
+          messageIds: ackIds,
+        });
+      }
+
+      const acks = await fetchMeshRelayAcks({
+        relayBaseUrl: userPrefs.meshRelayUrl,
+        deviceId: identity.deviceId,
+        consume: true,
+      });
+      if (acks.length > 0) {
+        setOfflineQueue((prev) =>
+          prev.map((q) => (q.status === 'pending' ? { ...q, status: 'synced' } : q))
+        );
+      }
+      relayFailCountRef.current = 0;
+    } catch {
+      relayFailCountRef.current = Math.min(6, relayFailCountRef.current + 1);
+    } finally {
+      relaySyncingRef.current = false;
+    }
+  }, [
+    userPrefs.meshRelayEnabled,
+    userPrefs.meshRelayUrl,
+    userPrefs.deviceName,
+    userPrefs.displayName,
+    isOnline,
+    idbReady,
+    applyIncomingMeshPacket,
+  ]);
+
+  useEffect(() => {
+    if (!userPrefs.meshRelayEnabled || !isOnline || !idbReady) return;
+    void runMeshRelaySyncRound();
+    const tick = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (relayFailCountRef.current > 0 && Math.random() > 1 / Math.pow(2, relayFailCountRef.current)) {
+        return;
+      }
+      void runMeshRelaySyncRound();
+    }, 30_000);
+    return () => window.clearInterval(tick);
+  }, [userPrefs.meshRelayEnabled, isOnline, idbReady, runMeshRelaySyncRound]);
 
   useEffect(() => {
     if (userPrefs.autoBackupOnClose === false) return;
@@ -434,6 +695,7 @@ export default function App() {
           setInvoiceComposerSignal((v) => v + 1);
           break;
         case 'new_journal':
+          setEditingJournal(null);
           setJournalPrefill(null);
           setNewJournalModalOpen(true);
           break;
@@ -622,6 +884,7 @@ export default function App() {
         setOnboardingOpen(false);
         setMobileQuickEntryOpen(false);
         setNewJournalModalOpen(false);
+        setEditingJournal(null);
         setActionPaletteOpen(false);
         setOfflineGuideOpen(false);
         setOfflineQueueOpen(false);
@@ -734,6 +997,9 @@ export default function App() {
       ...prev,
       permissions: { ...RBAC_ROLE_PRESETS[nextRole] },
     }));
+    if (!isTabAllowedForRole(activeTab, nextRole, Boolean(userPrefs.showAllModules))) {
+      setActiveTab('overview');
+    }
     playAudioCue('click', audioEnabled);
     showToast(`نقش فعال به «${USER_ROLE_LABELS[nextRole]}» تغییر یافت.`);
   };
@@ -746,9 +1012,161 @@ export default function App() {
       email: op.email,
       permissions: { ...op.permissions },
     }));
+    if (!isTabAllowedForRole(activeTab, op.role, Boolean(userPrefs.showAllModules))) {
+      setActiveTab('overview');
+    }
     appendAudit('تغییر اپراتور فعال', 'تنظیمات RBAC', `نشست به ${op.fullName} منتقل شد.`);
     playAudioCue('success', audioEnabled);
     showToast(`اپراتور فعال به «${op.fullName}» تغییر یافت.`);
+  };
+
+  const recordOfflineMutationAndBroadcast = (
+    module: OfflineQueueItem['module'],
+    title: string,
+    payloadSummary: string,
+    storageKey?: string,
+    payload?: unknown
+  ) => {
+    const item: OfflineQueueItem = {
+      id: `oq-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      module,
+      title,
+      timestamp: getTodayShamsi(),
+      status: isOnline ? 'synced' : 'pending',
+      retryCount: 0,
+      payloadSummary,
+    };
+    setOfflineQueue((prev) => [item, ...prev].slice(0, 60));
+    if (storageKey) {
+      const fromName = userPrefs.deviceName || userPrefs.displayName;
+      broadcastMeshPacket({
+        type: 'STATE_DELTA',
+        fromDeviceId: localTabIdRef.current,
+        fromName,
+        storageKey,
+        payload,
+        sentAt: new Date().toISOString(),
+      });
+      if (userPrefs.meshRelayEnabled && isOnline) {
+        void (async () => {
+          try {
+            const [identity, peers] = await Promise.all([
+              ensureLocalMeshIdentity(),
+              loadPairedPeersFromIdb(),
+            ]);
+            const activePeers = peers.filter((p) => p.status === 'paired');
+            const relayBridge = activePeers.length >= 2 ? activePeers[0].deviceId : undefined;
+            await Promise.all(
+              activePeers.map((peer) =>
+                pushMeshRelayPacket({
+                  relayBaseUrl: userPrefs.meshRelayUrl,
+                  fromDeviceId: identity.deviceId,
+                  fromName,
+                  targetDeviceId: peer.deviceId,
+                  bearerToken: peer.outboundToken,
+                  relayViaDeviceId: relayBridge && relayBridge !== peer.deviceId ? relayBridge : undefined,
+                  type: 'STATE_DELTA',
+                  storageKey,
+                  payload,
+                })
+              )
+            );
+          } catch {
+            // relay best-effort
+          }
+        })();
+      }
+    }
+  };
+
+  const handleUpdateJournal = (updated: JournalEntry) => {
+    const undoSnap: UndoPayload = { label: `ویرایش سند ${updated.docNumber}`, journals, invoices, cheques };
+    const nextJ = journals.map((j) => (j.id === updated.id ? updated : j));
+    setJournals(nextJ);
+    setEditingJournal(null);
+    appendAudit('ویرایش سند حسابداری', 'اسناد', `${updated.docNumber}: ${updated.description}`);
+    recordOfflineMutationAndBroadcast(
+      'journals',
+      `ویرایش سند ${updated.docNumber}`,
+      updated.description,
+      STORAGE_KEYS.journals,
+      nextJ
+    );
+    playAudioCue('success', audioEnabled);
+    showToast(`سند ${updated.docNumber} با موفقیت ویرایش و به‌روزرسانی شد.`, undoSnap);
+  };
+
+  const handleReverseJournal = (original: JournalEntry) => {
+    if (!userPrefs.permissions.canCreateVoucher) {
+      showToast('شما مجوز صدور سند برگشتی (معکوس) ندارید.');
+      return;
+    }
+    const undoSnap: UndoPayload = { label: `صدور سند برگشتی عطف ${original.docNumber}`, journals, invoices, cheques };
+    const docNum = `DOC-1404-${String(530 + journals.length)}`;
+    const reversed = buildReversalJournalEntry({ original, docNumber: docNum });
+    const nextJ = [reversed, ...journals];
+    setJournals(nextJ);
+    appendAudit(
+      'صدور سند معکوس / برگشتی',
+      'اسناد',
+      `${reversed.docNumber} عطف به ${original.docNumber}`
+    );
+    recordOfflineMutationAndBroadcast(
+      'journals',
+      `سند برگشتی ${reversed.docNumber}`,
+      reversed.description,
+      STORAGE_KEYS.journals,
+      nextJ
+    );
+    playAudioCue('success', audioEnabled);
+    showToast(`سند معکوس ${reversed.docNumber} عطف به ${original.docNumber} صادر شد.`, undoSnap);
+  };
+
+  const issueInvoiceWithAccounting = (inv: InvoiceRecord, customToast?: string) => {
+    const nextInvoices = [inv, ...invoices];
+    const fifoRes = applyInvoiceInventoryAndFifo({
+      invoice: inv,
+      inventory,
+      fifoLayers,
+    });
+    const docNum = `DOC-1404-${String(530 + journals.length)}`;
+    const autoJournal = buildInvoiceAutoJournal({
+      invoice: inv,
+      docNumber: docNum,
+      totalCogsIrr: fifoRes.totalCogsIrr,
+    });
+    setInvoices(nextInvoices);
+    setInventory(fifoRes.nextInventory);
+    setFifoLayers(fifoRes.nextFifoLayers);
+    if (fifoRes.newMovements.length > 0) {
+      setMovements((prev) => [...fifoRes.newMovements, ...prev]);
+    }
+    if (autoJournal) {
+      setJournals((prev) => [autoJournal, ...prev]);
+    }
+    setInvoiceSettings((prev) => ({
+      ...prev,
+      nextInvoiceSeq: prev.nextInvoiceSeq + 1,
+    }));
+    appendAudit(
+      'صدور فاکتور و ثبت FIFO/سند خودکار',
+      'فاکتورها',
+      `فاکتور ${inv.invoiceNumber} (${inv.partyName})${autoJournal ? ` · سند ${autoJournal.docNumber}` : ''}`
+    );
+    recordOfflineMutationAndBroadcast(
+      'invoices',
+      `صدور فاکتور ${inv.invoiceNumber}`,
+      `${inv.partyName} — ${inv.amount.toLocaleString('en-US')} ریال`,
+      STORAGE_KEYS.invoices,
+      nextInvoices
+    );
+    playAudioCue('success', audioEnabled);
+    showToast(
+      customToast ||
+        (autoJournal
+          ? `فاکتور ${inv.invoiceNumber} صادر، موجودی FIFO کسر و سند ${autoJournal.docNumber} صادر شد.`
+          : `فاکتور ${inv.invoiceNumber} با موفقیت صادر شد.`)
+    );
   };
 
   const handleImportBackup = (jsonText: string) => {
@@ -824,11 +1242,13 @@ export default function App() {
 
   const handleResetDemo = () => {
     resetAllDemoData();
+    void clearIndexedDbVault();
     setJournals(INITIAL_JOURNAL_ENTRIES);
     setInvoices(INITIAL_INVOICES);
     setCheques(INITIAL_CHEQUES);
     setAssets(INITIAL_ASSETS);
     setInventory(INITIAL_INVENTORY);
+    setFifoLayers(seedInitialFifoLayers(INITIAL_INVENTORY));
     setMovements(INITIAL_MOVEMENTS);
     setBankTxs(INITIAL_BANK_TXS);
     setCurrencies(DEFAULT_CURRENCY_RATES);
@@ -848,6 +1268,7 @@ export default function App() {
     setAccounts(INITIAL_ACCOUNTS);
     setEmployees(INITIAL_EMPLOYEES);
     setImportDossiers(INITIAL_IMPORT_DOSSIERS);
+    setOfflineQueue(INITIAL_OFFLINE_QUEUE);
     setCompany(DEFAULT_COMPANY_SETTINGS);
     setInvoiceSettings(DEFAULT_INVOICE_SETTINGS);
     setUserPrefs(DEFAULT_USER_PREFERENCES);
@@ -856,7 +1277,7 @@ export default function App() {
     setNotifications(INITIAL_NOTIFICATIONS);
     setThemeMode('light');
     playAudioCue('success', audioEnabled);
-    showToast('تمام داده‌های برنامه به حالت استاندارد بازنشانی شد.');
+    showToast('تمام داده‌های برنامه و حافظه IndexedDB به حالت استاندارد بازنشانی شد.');
   };
 
   const handleFinalizeAllDrafts = (): number => {
@@ -944,6 +1365,14 @@ export default function App() {
           }
           topBarPrefs={userPrefs.topBarPrefs}
           compactHeaderNav={compactHeaderNav}
+          showAllModules={Boolean(userPrefs.showAllModules)}
+          onToggleShowAllModules={() => {
+            const nextShowAll = !Boolean(userPrefs.showAllModules);
+            setUserPrefs((prev) => ({ ...prev, showAllModules: nextShowAll }));
+            if (!nextShowAll && !isTabAllowedForRole(activeTab, role, false)) {
+              setActiveTab('overview');
+            }
+          }}
           pendingOfflineCount={
             offlineQueue.filter((q) => q.status === 'pending' || q.status === 'conflict').length
           }
@@ -988,9 +1417,14 @@ export default function App() {
             currencyUnit={userPrefs.currencyUnit}
             journals={journals}
             invoices={invoices}
+            cheques={cheques}
+            bankTxs={bankTxs}
+            inventory={inventory}
+            assets={assets}
             onNavigateTab={handleSelectTab}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
             onOpenNewJournal={() => {
+              setEditingJournal(null);
               setJournalPrefill(null);
               setNewJournalModalOpen(true);
             }}
@@ -1023,9 +1457,16 @@ export default function App() {
               showToast('سند حسابداری با موفقیت قطعی شد.', undoSnap);
             }}
             onOpenNewJournal={(tpl) => {
+              setEditingJournal(null);
               setJournalPrefill(tpl ?? null);
               setNewJournalModalOpen(true);
             }}
+            onEditJournal={(entry) => {
+              setJournalPrefill(null);
+              setEditingJournal(entry);
+              setNewJournalModalOpen(true);
+            }}
+            onReverseJournal={handleReverseJournal}
             onPrintJournal={(entry) => setPrintTarget({ journal: entry })}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
           />
@@ -1038,6 +1479,7 @@ export default function App() {
             parties={parties}
             costCenters={costCenters}
             currencies={currencies}
+            company={company}
             currencyUnit={userPrefs.currencyUnit}
             invoiceSettings={invoiceSettings}
             onChangeUnitDisplayMode={(unitDisplayMode) =>
@@ -1054,18 +1496,19 @@ export default function App() {
             }}
             openComposerSignal={invoiceComposerSignal}
             composerSignalType={invoiceComposerTypeSignal}
-            onAddInvoice={(inv) => {
-              setInvoices((prev) => [inv, ...prev]);
-              setInvoiceSettings((prev) => ({
-                ...prev,
-                nextInvoiceSeq: prev.nextInvoiceSeq + 1,
-              }));
-              appendAudit('صدور فاکتور جدید', 'فاکتورها', `فاکتور ${inv.invoiceNumber} برای ${inv.partyName} صادر شد.`);
-              playAudioCue('success', audioEnabled);
-              showToast(`فاکتور ${inv.invoiceNumber} با موفقیت صادر شد.`);
-            }}
+            onNotify={showToast}
+            onAddInvoice={(inv) => issueInvoiceWithAccounting(inv)}
             onUpdateInvoiceStatus={(id, status) => {
-              const undoSnap: UndoPayload = { label: `تغییر وضعیت فاکتور به ${status}`, journals, invoices, cheques };
+              const target = invoices.find((inv) => inv.id === id);
+              const undoSnap: UndoPayload = {
+                label: `تغییر وضعیت فاکتور به ${status}`,
+                journals,
+                invoices,
+                cheques,
+                inventory,
+                movements,
+                fifoLayers,
+              };
               setInvoices((prev) =>
                 prev.map((inv) =>
                   inv.id === id
@@ -1078,6 +1521,25 @@ export default function App() {
                     : inv
                 )
               );
+              if (target) {
+                const docNum = `DOC-1404-${String(530 + journals.length)}`;
+                if (status === 'تسویه شده' && target.creditAmount > 0) {
+                  const stl = buildInvoiceSettlementJournal({
+                    invoice: target,
+                    cashIrr: 0,
+                    bankIrr: target.creditAmount,
+                    chequeIrr: 0,
+                    docNumber: docNum,
+                  });
+                  if (stl) setJournals((prev) => [stl, ...prev]);
+                } else if (status === 'ابطال‌شده' && target.status !== 'ابطال‌شده') {
+                  const rev = buildInvoiceVoidReversalJournal({
+                    invoice: target,
+                    docNumber: docNum,
+                  });
+                  if (rev) setJournals((prev) => [rev, ...prev]);
+                }
+              }
               appendAudit('تغییر وضعیت فاکتور', 'فاکتورها', `وضعیت فاکتور ${id} به ${status} تغییر یافت.`);
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
@@ -1101,15 +1563,14 @@ export default function App() {
               showToast(`وضعیت ${toPersianDigits(ids.length)} فاکتور به «${status}» تغییر یافت.`, undoSnap);
             }}
             onMixedSettleInvoice={(id, cashIrr, bankIrr, chequeIrr) => {
+              const target = invoices.find((inv) => inv.id === id);
               const undoSnap: UndoPayload = { label: 'تسویه ترکیبی فاکتور', journals, invoices, cheques };
               const totalPaidNow = cashIrr + bankIrr + chequeIrr;
-              let settledNum = '';
-              let settledParty = '';
+              const settledNum = target?.invoiceNumber || '';
+              const settledParty = target?.partyName || '';
               setInvoices((prev) =>
                 prev.map((inv) => {
                   if (inv.id !== id) return inv;
-                  settledNum = inv.invoiceNumber;
-                  settledParty = inv.partyName;
                   const newPaid = Math.min(inv.amount, inv.paidAmount + totalPaidNow);
                   const newCredit = Math.max(0, inv.amount - newPaid);
                   return {
@@ -1120,6 +1581,16 @@ export default function App() {
                   };
                 })
               );
+              if (target && totalPaidNow > 0) {
+                const stl = buildInvoiceSettlementJournal({
+                  invoice: target,
+                  cashIrr,
+                  bankIrr,
+                  chequeIrr,
+                  docNumber: `DOC-1404-${String(530 + journals.length)}`,
+                });
+                if (stl) setJournals((prev) => [stl, ...prev]);
+              }
               if (chequeIrr > 0) {
                 setCheques((prev) => [
                   {
@@ -1137,7 +1608,7 @@ export default function App() {
               }
               appendAudit('تسویه ترکیبی (F9)', 'فاکتورها', `${settledNum} به مبلغ ${totalPaidNow} ریال`);
               playAudioCue('success', audioEnabled);
-              showToast(`تسویه ترکیبی برای ${settledNum || 'فاکتور'} ثبت شد.`, undoSnap);
+              showToast(`تسویه ترکیبی و سند خزانه برای ${settledNum || 'فاکتور'} ثبت شد.`, undoSnap);
             }}
             onConvertProformaToSale={(inv) => {
               const nextNum = generateNextInvoiceNumber(
@@ -1153,14 +1624,10 @@ export default function App() {
                 status: 'تایید شده',
                 notes: `تبدیل‌شده از پیش‌فاکتور ${inv.invoiceNumber}`,
               };
-              setInvoices((prev) => [converted, ...prev]);
-              setInvoiceSettings((prev) => ({
-                ...prev,
-                nextInvoiceSeq: prev.nextInvoiceSeq + 1,
-              }));
-              appendAudit('تبدیل پیش‌فاکتور به فروش', 'فاکتورها', `${inv.invoiceNumber} ← ${nextNum}`);
-              playAudioCue('success', audioEnabled);
-              showToast(`پیش‌فاکتور ${inv.invoiceNumber} به فاکتور رسمی ${nextNum} تبدیل شد.`);
+              issueInvoiceWithAccounting(
+                converted,
+                `پیش‌فاکتور ${inv.invoiceNumber} به فاکتور رسمی ${nextNum} تبدیل و سند FIFO صادر شد.`
+              );
             }}
             onCreateCorrectiveInvoice={(inv) => {
               const nextNum = generateNextInvoiceNumber(
@@ -1201,61 +1668,69 @@ export default function App() {
             movements={movements}
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
-            onAddMovement={({ itemId, type, qty, cartons, bobbins, targetWarehouse, unitCost, referenceDoc }) => {
+            onAddMovement={({ itemId, type, qty, cartons, bobbins, targetWarehouse, unitCost, referenceDoc, source }) => {
               const target = inventory.find((i) => i.id === itemId);
               if (!target) return;
-              const nextQty =
-                type === 'ورود'
-                  ? target.qtyOnHand + qty
-                  : type === 'خروج'
-                  ? Math.max(0, target.qtyOnHand - qty)
-                  : target.qtyOnHand;
-              setInventory((prev) =>
-                prev.map((i) =>
-                  i.id === itemId
-                    ? {
-                        ...i,
-                        qtyOnHand: nextQty,
-                        warehouse: type === 'انتقال' && targetWarehouse ? targetWarehouse : i.warehouse,
-                        cartonCount:
-                          cartons !== undefined
-                            ? type === 'ورود'
-                              ? i.cartonCount + cartons
-                              : type === 'خروج'
-                              ? Math.max(0, i.cartonCount - cartons)
-                              : i.cartonCount
-                            : i.cartonCount,
-                        bobbinCount:
-                          bobbins !== undefined
-                            ? type === 'ورود'
-                              ? (i.bobbinCount ?? 0) + bobbins
-                              : type === 'خروج'
-                              ? Math.max(0, (i.bobbinCount ?? 0) - bobbins)
-                              : i.bobbinCount
-                            : i.bobbinCount,
-                        fifoUnitCost: type === 'ورود' ? unitCost : i.fifoUnitCost,
-                        totalValue: nextQty * (type === 'ورود' ? unitCost : i.fifoUnitCost),
-                      }
-                    : i
-                )
-              );
-              setMovements((prev) => [
-                {
-                  id: `m-${Date.now()}`,
-                  date: getTodayShamsi(),
-                  type,
-                  sku: target.sku,
-                  itemName: target.name,
+              const undoSnap: UndoPayload = {
+                label: source === 'stocktake' ? `ثبت مغایرت انبارگردانی ${target.name}` : `ثبت ${type} انبار`,
+                journals,
+                invoices,
+                cheques,
+                inventory,
+                movements,
+                fifoLayers,
+              };
+              const fifoRes = applyManualInventoryMovementAndFifo({
+                item: target,
+                type,
+                qty,
+                cartons,
+                bobbins,
+                targetWarehouse,
+                unitCost,
+                referenceDoc,
+                fifoLayers,
+              });
+              const nextInv = inventory.map((i) => (i.id === itemId ? fifoRes.updatedItem : i));
+              setInventory(nextInv);
+              setFifoLayers(fifoRes.nextFifoLayers);
+              setMovements((prev) => [fifoRes.movement, ...prev]);
+
+              let varJournal: JournalEntry | null = null;
+              if (source === 'stocktake' && fifoRes.totalValueDeltaIrr > 0) {
+                const docNum = `DOC-1404-${String(530 + journals.length)}`;
+                varJournal = buildInventoryVarianceJournal({
+                  item: target,
+                  direction: type === 'ورود' ? 'surplus' : 'shortage',
                   qty,
-                  unitCost,
+                  totalValueIrr: fifoRes.totalValueDeltaIrr,
+                  docNumber: docNum,
                   referenceDoc,
-                  warehouse: type === 'انتقال' && targetWarehouse ? `${target.warehouse} ← ${targetWarehouse}` : target.warehouse,
-                },
-                ...prev,
-              ]);
-              appendAudit(`ثبت ${type} انبار`, 'انبار FIFO', `${toPersianDigits(qty)} ${target.unit} از ${target.name}`);
+                });
+                if (varJournal) {
+                  setJournals((prev) => [varJournal!, ...prev]);
+                }
+              }
+
+              appendAudit(
+                source === 'stocktake' ? 'تعدیل انبارگردانی فیزیکی FIFO' : `ثبت ${type} انبار`,
+                'انبار FIFO',
+                `${toPersianDigits(qty)} ${target.unit} از ${target.name}${varJournal ? ` · سند ${varJournal.docNumber}` : ''}`
+              );
+              recordOfflineMutationAndBroadcast(
+                'inventory',
+                source === 'stocktake' ? `انبارگردانی ${target.name}` : `${type} انبار ${target.name}`,
+                `${toPersianDigits(qty)} ${target.unit}`,
+                STORAGE_KEYS.inventory,
+                nextInv
+              );
               playAudioCue('success', audioEnabled);
-              showToast(`سند ${type} انبار در کاردکس FIFO ثبت شد.`);
+              showToast(
+                varJournal
+                  ? `مغایرت انبارگردانی در لایه‌های FIFO اعمال و سند ${varJournal.docNumber} صادر شد.`
+                  : `سند ${type} انبار در کاردکس FIFO ثبت شد.`,
+                undoSnap
+              );
             }}
             onUpsertItem={(item) => {
               setInventory((prev) => {
@@ -1298,16 +1773,26 @@ export default function App() {
             key={activeTab}
             initialSubTab={activeTab === 'currencies' ? 'currencies' : 'cheques'}
             cheques={cheques}
+            invoices={invoices}
             bankTxs={bankTxs}
             assets={assets}
             currencies={currencies}
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
             onUpdateChequeStatus={(id, status) => {
+              const target = cheques.find((c) => c.id === id);
               const undoSnap: UndoPayload = { label: `تغییر وضعیت چک به ${status}`, journals, invoices, cheques };
               setCheques((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
+              if (target && target.status !== status) {
+                const chkJournal = buildChequeLifecycleJournal({
+                  cheque: target,
+                  nextStatus: status,
+                  docNumber: `DOC-1404-${String(530 + journals.length)}`,
+                });
+                if (chkJournal) setJournals((prev) => [chkJournal, ...prev]);
+              }
               playAudioCue('click', audioEnabled);
-              showToast(`وضعیت چک به «${status}» تغییر یافت.`, undoSnap);
+              showToast(`وضعیت چک به «${status}» تغییر یافت و سند خزانه ثبت شد.`, undoSnap);
             }}
             onAddCheque={(chk) => {
               setCheques((prev) => [chk, ...prev]);
@@ -1350,18 +1835,26 @@ export default function App() {
               showToast(`انتقال وجه ثبت و سند خزانه ${docNum} صادر شد.`);
             }}
             onRunMonthlyDepreciation={() => {
+              const { journal, monthlyByAssetId } = buildDepreciationJournal({
+                assets,
+                docNumber: `DOC-1404-${String(530 + journals.length)}`,
+              });
               setAssets((prev) =>
                 prev.map((a) => {
-                  const monthly = Math.round(a.cost / (a.usefulLifeYears * 12));
-                  return {
-                    ...a,
-                    accumulatedDepreciation: Math.min(a.cost, a.accumulatedDepreciation + monthly),
-                  };
+                  const inc = monthlyByAssetId[a.id] ?? 0;
+                  return inc > 0
+                    ? { ...a, accumulatedDepreciation: Math.min(a.cost, a.accumulatedDepreciation + inc) }
+                    : a;
                 })
               );
-              appendAudit('محاسبه استهلاک ماهانه', 'دارایی‌های ثابت', 'استهلاک ماه جاری تمام دارایی‌ها محاسبه شد.');
+              if (journal) setJournals((prev) => [journal, ...prev]);
+              appendAudit('محاسبه استهلاک ماهانه', 'دارایی‌های ثابت', journal ? `سند استهلاک ${journal.docNumber} ثبت شد.` : 'دارایی قابل استهلاک باقی نمانده است.');
               playAudioCue('success', audioEnabled);
-              showToast('استهلاک ماه جاری دارایی‌های ثابت محاسبه و ثبت شد.');
+              showToast(
+                journal
+                  ? `استهلاک ماه جاری محاسبه و سند ${journal.docNumber} در دفتر کل ثبت شد.`
+                  : 'دارایی فعال قابل استهلاک یافت نشد.'
+              );
             }}
             onUpdateCurrencyRate={(code: ForeignCurrencyCode, newRate: number) => {
               setCurrencies((prev) =>
@@ -1406,6 +1899,7 @@ export default function App() {
             invoices={invoices}
             inventory={inventory}
             cheques={cheques}
+            assets={assets}
             parties={parties}
             accounts={accounts}
             employees={employees}
@@ -1439,6 +1933,20 @@ export default function App() {
               playAudioCue('success', audioEnabled);
               showToast(`پرسنل جدید «${emp.fullName}» ثبت شد.`);
             }}
+            onPostPayrollRun={() => {
+              const payJournal = buildPayrollRunJournal({
+                employees,
+                docNumber: `DOC-1404-${String(530 + journals.length)}`,
+              });
+              if (!payJournal) {
+                showToast('پرسنل فعالی برای صدور سند حقوق یافت نشد.');
+                return;
+              }
+              setJournals((prev) => [payJournal, ...prev]);
+              appendAudit('صدور سند حقوق و دستمزد', 'حقوق و دستمزد', `${payJournal.docNumber} — ${payJournal.debit.toLocaleString('en-US')} ریال`);
+              playAudioCue('success', audioEnabled);
+              showToast(`سند حقوق و بیمه ${payJournal.docNumber} در دفتر روزنامه ثبت شد.`);
+            }}
             costCenters={costCenters}
             importDossiers={importDossiers}
             onAddImportDossier={(dossier) => {
@@ -1462,6 +1970,7 @@ export default function App() {
             mode={activeTab}
             currencyUnit={userPrefs.currencyUnit}
             company={company}
+            journals={journals}
             invoiceSettings={invoiceSettings}
             onUpdateInvoiceSettings={setInvoiceSettings}
             pettyCash={pettyCash}
@@ -1541,6 +2050,7 @@ export default function App() {
               showToast(`قرارداد تسهیلات ${loan.bankName} ثبت شد.`);
             }}
             onPayLoanInstallment={(id) => {
+              const targetLoan = bankLoans.find((l) => l.id === id);
               setBankLoans((prev) =>
                 prev.map((l) =>
                   l.id === id
@@ -1548,30 +2058,36 @@ export default function App() {
                     : l
                 )
               );
+              if (targetLoan && targetLoan.paidInstallments < targetLoan.totalInstallments) {
+                const loanJournal = buildLoanInstallmentJournal({
+                  loan: targetLoan,
+                  docNumber: `DOC-1404-${String(530 + journals.length)}`,
+                });
+                setJournals((prev) => [loanJournal, ...prev]);
+              }
               playAudioCue('success', audioEnabled);
-              showToast('قسط تسهیلات بانکی پرداخت و ثبت شد.');
+              showToast('قسط تسهیلات بانکی پرداخت و سند اصل و سود آن ثبت شد.');
             }}
             onCloseFiscalYear={(nextYear) => {
               handleCreateSnapshot(`قبل از بستن سال مالی ${company.fiscalYear}`);
+              const closing = computeFiscalYearClosing({
+                journals,
+                company,
+                nextFiscalYear: nextYear,
+                closingDocNumber: `CLOSE-${company.fiscalYear}-9999`,
+                openingDocNumber: `OPEN-${nextYear}-0001`,
+              });
               setCompany((prev) => ({ ...prev, fiscalYear: nextYear }));
-              setJournals((prev) => [
-                {
-                  id: `j-close-${Date.now()}`,
-                  docNumber: `DOC-${nextYear}-0001`,
-                  date: getTodayShamsi(),
-                  description: `سند اختتامیه ${company.fiscalYear} و افتتاحیه سال مالی ${nextYear}`,
-                  accountCode: '50101',
-                  accountName: 'سود و زیان انباشته',
-                  voucherType: 'عمومی',
-                  costCenter: 'ستاد مرکزی',
-                  debit: 100_000_000,
-                  credit: 100_000_000,
-                  status: 'قطعی',
-                },
-                ...prev,
-              ]);
+              setJournals((prev) => [closing.openingNextYearVoucher, closing.closingTempVoucher, ...prev]);
+              appendAudit(
+                'بستن حساب‌های موقت و افتتاح سال جدید',
+                'عملیات پایان سال',
+                `انتقال از ${company.fiscalYear} به ${nextYear} (${toPersianDigits(closing.summary.tempAccountsClosed)} حساب موقت بسته شد)`
+              );
               playAudioCue('success', audioEnabled);
-              showToast(`سال مالی به ${toPersianDigits(nextYear)} منتقل و سند افتتاحیه صادر شد.`);
+              showToast(
+                `حساب‌های موقت سال ${toPersianDigits(company.fiscalYear)} بسته شد و سند افتتاحیه سال ${toPersianDigits(nextYear)} صادر گردید.`
+              );
             }}
             dyeLots={dyeLots}
             onAddDyeLot={(lot) => {
@@ -1639,6 +2155,7 @@ export default function App() {
           setInvoiceComposerSignal((v) => v + 1);
         }}
         onOpenNewJournal={() => {
+          setEditingJournal(null);
           setJournalPrefill(null);
           setNewJournalModalOpen(true);
         }}
@@ -1690,14 +2207,22 @@ export default function App() {
         onNavigateTab={handleSelectTab}
         onFinalizeAllDrafts={handleFinalizeAllDrafts}
         onCreateInvoiceFromAi={(inv) => {
-          setInvoices((prev) => [inv, ...prev]);
-          appendAudit('صدور فاکتور با دستیار هوشمند', 'دستیار هوشمند', `${inv.invoiceNumber} - ${inv.partyName}`);
-          playAudioCue('success', audioEnabled);
-          showToast(`فاکتور ${inv.invoiceNumber} از طریق دستیار هوشمند ثبت شد.`);
+          issueInvoiceWithAccounting(
+            inv,
+            `فاکتور ${inv.invoiceNumber} از طریق دستیار هوشمند ثبت و سند FIFO صادر شد.`
+          );
         }}
         onCreateJournalFromAi={(entry) => {
-          setJournals((prev) => [entry, ...prev]);
+          const nextJ = [entry, ...journals];
+          setJournals(nextJ);
           appendAudit('ثبت سند با دستیار هوشمند', 'دستیار هوشمند', `${entry.docNumber} - ${entry.description}`);
+          recordOfflineMutationAndBroadcast(
+            'journals',
+            `ثبت سند ${entry.docNumber}`,
+            entry.description,
+            STORAGE_KEYS.journals,
+            nextJ
+          );
           playAudioCue('success', audioEnabled);
           showToast(`سند ${entry.docNumber} توسط دستیار هوشمند ثبت شد.`);
         }}
@@ -1728,15 +2253,29 @@ export default function App() {
       <NewJournalModal
         open={newJournalModalOpen}
         prefill={journalPrefill}
+        editJournal={editingJournal}
         existingJournals={journals}
+        accounts={accounts}
         nextSeq={journals.length + 1}
-        onClose={() => setNewJournalModalOpen(false)}
+        onClose={() => {
+          setNewJournalModalOpen(false);
+          setEditingJournal(null);
+        }}
         onCreate={(entry) => {
-          setJournals((prev) => [entry, ...prev]);
+          const nextJ = [entry, ...journals];
+          setJournals(nextJ);
           appendAudit('ثبت سند جدید', 'اسناد', `${entry.docNumber}: ${entry.description}`);
+          recordOfflineMutationAndBroadcast(
+            'journals',
+            `ثبت سند ${entry.docNumber}`,
+            entry.description,
+            STORAGE_KEYS.journals,
+            nextJ
+          );
           playAudioCue('success', audioEnabled);
           showToast(`سند ${entry.docNumber} ثبت شد.`);
         }}
+        onUpdate={handleUpdateJournal}
       />
 
       <BankReconcileModal
@@ -1848,6 +2387,13 @@ export default function App() {
       <MobileQuickEntryModal
         open={mobileQuickEntryOpen}
         currencyUnit={userPrefs.currencyUnit}
+        inventory={inventory}
+        onQuickCreateInvoice={(inv) =>
+          issueInvoiceWithAccounting(
+            inv,
+            `فروش سریع ${inv.invoiceNumber} ثبت، موجودی FIFO کسر و سند صادر شد.`
+          )
+        }
         onQuickCreateJournal={(entry) => {
           setJournals((prev) => [entry, ...prev]);
           playAudioCue('success', audioEnabled);
@@ -1904,6 +2450,7 @@ export default function App() {
         }}
         compactHeaderNav={compactHeaderNav}
         onToggleCompactHeaderNav={() => setCompactHeaderNav((v) => !v)}
+        onSyncRelayNow={runMeshRelaySyncRound}
         onClose={() => setSettingsModalOpen(false)}
         onNotify={showToast}
       />

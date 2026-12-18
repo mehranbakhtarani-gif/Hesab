@@ -640,6 +640,61 @@ export interface PartyFollowupNote {
 
 export type ColumnPreferenceMap = Record<string, Record<string, boolean>>;
 
+export interface FifoCostLayer {
+  id: string;
+  sku: string;
+  productName: string;
+  warehouse: string;
+  date: string;
+  lotNumber: string;
+  initialQty: number;
+  remainingQty: number;
+  unitCost: number;
+  sourceDoc: string;
+}
+
+export interface PairedPeerRecord {
+  deviceId: string;
+  deviceName: string;
+  publicKeyB64: string;
+  fingerprint: string;
+  outboundToken: string;
+  inboundToken: string;
+  pairedAt: string;
+  status: 'paired' | 'pending_reciprocal' | 'revoked';
+  lastHealthCheckAt?: string;
+  revocationPendingSync?: boolean;
+}
+
+export interface PairingChallenge {
+  version: 1;
+  kind: 'challenge';
+  challengeId: string;
+  issuerDeviceId: string;
+  issuerDeviceName: string;
+  issuerPublicKeyB64: string;
+  issuerFingerprint: string;
+  algorithm: 'Ed25519' | 'ECDSA-P256';
+  nonceB64: string;
+  issuedAt: string;
+  expiresAt: string;
+  signatureB64: string;
+}
+
+export interface PairingResponderOffer {
+  version: 1;
+  kind: 'offer';
+  challengeId: string;
+  responderDeviceId: string;
+  responderDeviceName: string;
+  responderPublicKeyB64: string;
+  responderFingerprint: string;
+  algorithm: 'Ed25519' | 'ECDSA-P256';
+  tokenForIssuer: string;
+  issuedAt: string;
+  signatureB64: string;
+}
+
 export interface UserPreferences {
   displayName: string;
   email: string;
@@ -666,6 +721,9 @@ export interface UserPreferences {
   offlineVaultPasswordHint?: string;
   deviceName?: string;
   p2pConflictPolicy?: ConflictPolicy;
+  meshRelayEnabled?: boolean;
+  meshRelayUrl?: string;
+  showAllModules?: boolean;
   aiVoiceOutput?: boolean;
   aiEnsembleEnabled?: boolean;
   selectedLocalModelId?: string;
