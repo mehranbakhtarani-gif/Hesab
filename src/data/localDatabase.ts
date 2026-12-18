@@ -222,6 +222,35 @@ export async function markLocalChangeConflict(id: string, conflict: unknown): Pr
   await getDatabase().outbox.update(id, { status: 'conflict', conflict });
 }
 
+/**
+ * Acknowledge only the exact outbox revisions included in a successful request.
+ * If a row was edited while the request was in flight, keep the newer revision
+ * pending and advance its expected server version for the next retry.
+ */
+export async function acknowledgeLocalChanges(
+  sentRows: Array<Pick<LocalOutboxRow, 'id' | 'localRevision' | 'recordKey'>>,
+  remoteVersions: Record<string, number>,
+): Promise<void> {
+  if (!sentRows.length) return;
+  const db = getDatabase();
+  const syncedAt = new Date().toISOString();
+  await db.transaction('rw', db.outbox, async () => {
+    for (const sent of sentRows) {
+      const current = await db.outbox.get(sent.id);
+      if (!current || current.status !== 'pending') continue;
+      if (current.localRevision === sent.localRevision) {
+        await db.outbox.update(sent.id, { status: 'synced', syncedAt });
+      } else {
+        const acknowledgedVersion = remoteVersions[sent.recordKey];
+        await db.outbox.update(sent.id, {
+          ...(Number.isFinite(acknowledgedVersion) ? { expectedVersion: acknowledgedVersion } : {}),
+        });
+      }
+    }
+  });
+}
+
+
 /** Convert a pending journal row to the existing shared API change contract. */
 export function toSharedChange(row: LocalOutboxRow): SharedChange {
   return {
