@@ -106,7 +106,6 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   pinnedIds,
   onTogglePin,
   onAddInvoice,
-  onUpdateInvoiceStatus,
   onBulkUpdateStatus,
   onMixedSettleInvoice,
   onConvertProformaToSale,
