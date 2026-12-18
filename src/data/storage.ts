@@ -3,6 +3,7 @@ import {
   AuditLogEntry,
   BankLoanRecord,
   BankTransaction,
+  BomFormulaRecord,
   ChequeItem,
   CompanySettings,
   CostCenterRecord,
@@ -292,6 +293,8 @@ export interface FullBackupSnapshot {
   employees?: EmployeeRecord[];
   costCenters?: CostCenterRecord[];
   importDossiers?: ImportDossier[];
+  bomFormulas?: BomFormulaRecord[];
+  pinnedInvoices?: string[];
   subcontractJobs?: SubcontractJob[];
   pairedPeers?: PairedPeerRecord[];
   operators: RbacOperatorRecord[];
@@ -347,6 +350,8 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     pettyCash: loadStored(STORAGE_KEYS.pettyCash, INITIAL_PETTY_CASH),
     recurringVouchers: loadStored(STORAGE_KEYS.recurringVouchers, INITIAL_RECURRING_VOUCHERS),
     installments: loadStored(STORAGE_KEYS.installments, INITIAL_INSTALLMENT_PLANS),
+    bomFormulas: loadStored<BomFormulaRecord[]>(STORAGE_KEYS.bomFormulas, []),
+    pinnedInvoices: loadStored<string[]>(STORAGE_KEYS.pinnedInvoices, []),
     offlineQueue: loadStored<OfflineQueueItem[]>(STORAGE_KEYS.offlineQueue, []),
     lockedFiscalYears: loadStored<string[]>('hesab_locked_fiscal_years', []),
   };
