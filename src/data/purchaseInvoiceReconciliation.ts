@@ -40,6 +40,9 @@ export function validatePurchaseInvoiceMatch(input: {
   if (invoice.status === 'ابطال‌شده') {
     return { ok: false, message: 'فاکتور ابطال‌شده قابل اتصال نیست.' };
   }
+  if (invoice.stockPosted) {
+    return { ok: false, message: 'فاکتور قبلاً در انبار ثبت شده؛ اتصال سفارش باید پیش از ثبت موجودی انجام شود.' };
+  }
   if (invoice.purchaseOrderId && invoice.purchaseOrderId !== order.id) {
     return { ok: false, message: 'این فاکتور قبلاً به سفارش دیگری متصل شده است.' };
   }
@@ -217,4 +220,39 @@ export function getPurchaseInvoiceReceiptValue(
     totalValue += lineValue;
   }
   return totalValue;
+}
+
+
+export type PurchaseInvoiceValueMatchResult =
+  | { ok: true; invoiceNetValue: number; receivedValue: number }
+  | { ok: false; message: string };
+
+/** Prevents posting a linked supplier invoice whose net value differs from the actual received FIFO value. */
+export function validatePurchaseInvoiceValueMatch(input: {
+  order: PurchaseOrderRecord;
+  invoice: InvoiceRecord;
+  existingInvoices: InvoiceRecord[];
+}): PurchaseInvoiceValueMatchResult {
+  const { order, invoice, existingInvoices } = input;
+  if (invoice.purchaseOrderId !== order.id || invoice.invoiceType !== 'purchase') {
+    return { ok: false, message: 'فاکتور خرید به سفارش موردنظر متصل نیست.' };
+  }
+  let receivedValue: number;
+  try {
+    receivedValue = getPurchaseInvoiceReceiptValue(order, invoice, existingInvoices);
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : 'محاسبه ارزش رسیدهای سفارش ناموفق بود.' };
+  }
+  const invoiceNetValue = invoice.amount - (invoice.vatAmount ?? 0);
+  if (!Number.isSafeInteger(invoiceNetValue) || invoiceNetValue < 0 ||
+      !Number.isSafeInteger(receivedValue) || receivedValue < 0) {
+    return { ok: false, message: 'ارزش خالص فاکتور یا ارزش رسیدهای FIFO معتبر نیست.' };
+  }
+  if (Math.abs(invoiceNetValue - receivedValue) > 1) {
+    return {
+      ok: false,
+      message: `ارزش خالص فاکتور (${invoiceNetValue}) با ارزش FIFO کالای دریافت‌شده (${receivedValue}) برابر نیست؛ ثبت حسابداری متوقف شد.`,
+    };
+  }
+  return { ok: true, invoiceNetValue, receivedValue };
 }
