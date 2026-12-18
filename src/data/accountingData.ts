@@ -1059,7 +1059,7 @@ export function getUnmappedTrialBalanceLines(
   const unmapped: UnmappedTrialBalanceLine[] = [];
   for (const journal of journals) {
     if (!includeDrafts && journal.status !== 'قطعی') continue;
-    if (!isDateInShamsiRange(journal.date, dateFrom, dateTo)) continue;
+    if (!isDateInShamsiRange(journal.date, undefined, dateTo)) continue;
     const lines = journal.lineItems?.length ? journal.lineItems : [{
       accountCode: journal.accountCode,
       accountName: journal.accountName,
