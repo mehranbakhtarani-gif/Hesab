@@ -1,0 +1,514 @@
+import Dexie, { type Table } from 'dexie';
+import {
+  isSharedDeviceId,
+  isSharedRecordKey,
+  type SharedChange,
+  type SharedDeviceId,
+  type SharedRecordKey,
+} from './sharedSync';
+
+/**
+ * Durable local-first persistence primitives.
+ *
+ * The existing localStorage state remains the app's read source during this
+ * migration. These tables provide an IndexedDB journal/outbox foundation;
+ * callers must explicitly enqueue business mutations (never startup defaults).
+ */
+export interface LocalRecordRow {
+  key: SharedRecordKey;
+  data: unknown;
+  updatedAt: string;
+  revision: number;
+  remoteVersion?: number;
+  deleted?: boolean;
+}
+
+export interface LocalOutboxRow {
+  id: string;
+  deviceId: SharedDeviceId;
+  localRevision: number;
+  recordKey: SharedRecordKey;
+  expectedVersion: number;
+  data: unknown;
+  deleted: boolean;
+  status: 'pending' | 'synced' | 'conflict';
+  createdAt: string;
+  syncedAt?: string;
+  conflict?: unknown;
+}
+
+interface LocalMetaRow {
+  key: string;
+  value: unknown;
+}
+
+class HesabLocalDatabase extends Dexie {
+  records!: Table<LocalRecordRow, string>;
+  outbox!: Table<LocalOutboxRow, string>;
+  meta!: Table<LocalMetaRow, string>;
+
+  constructor() {
+    super('hesab-local-first-v1');
+    this.version(1).stores({
+      records: '&key, updatedAt, revision',
+      outbox: '&id, deviceId, localRevision, recordKey, status, createdAt, [status+localRevision]',
+      meta: '&key',
+    });
+  }
+}
+
+let database: HesabLocalDatabase | null = null;
+
+function getDatabase(): HesabLocalDatabase {
+  if (typeof window === 'undefined' || typeof indexedDB === 'undefined') {
+    throw new Error('ذخیره‌سازی پایدار مرورگر در این محیط در دسترس نیست.');
+  }
+  database ??= new HesabLocalDatabase();
+  return database;
+}
+
+function getActiveDeviceId(): SharedDeviceId {
+  if (typeof window === 'undefined') throw new Error('شناسه دستگاه در دسترس نیست.');
+  const deviceId = window.localStorage.getItem('hesab_shared_device_v1') ?? '';
+  if (!isSharedDeviceId(deviceId)) {
+    throw new Error('ابتدا یکی از سه دستگاه مجاز را انتخاب کنید.');
+  }
+  return deviceId;
+}
+
+/** Persist a local business record atomically with an optional sync outbox item. */
+export async function persistLocalRecord(
+  recordKey: SharedRecordKey,
+  data: unknown,
+  options: { expectedVersion?: number; enqueueForSync?: boolean; deleted?: boolean; allowConflictQueue?: boolean } = {},
+): Promise<{ revision: number; outboxId?: string }> {
+  if (!isSharedRecordKey(recordKey)) throw new Error('کلید داده برای ذخیره‌سازی مشترک مجاز نیست.');
+  const db = getDatabase();
+  const now = new Date().toISOString();
+  const enqueueForSync = options.enqueueForSync === true;
+  const deviceId = enqueueForSync ? getActiveDeviceId() : null;
+  const outboxId = enqueueForSync
+    ? (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '')
+    : undefined;
+  if (enqueueForSync && !outboxId) throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
+
+  return db.transaction('rw', db.records, db.outbox, db.meta, async () => {
+    const existing = await db.records.get(recordKey);
+    const currentRevision = await db.meta.get('localRevision');
+    const revision = Number(currentRevision?.value ?? 0) + 1;
+    await db.meta.put({ key: 'localRevision', value: revision });
+    await db.records.put({
+      key: recordKey, data, updatedAt: now, revision,
+      ...(existing?.remoteVersion !== undefined ? { remoteVersion: existing.remoteVersion } : {}),
+      deleted: options.deleted === true,
+    });
+
+    let queuedId: string | undefined;
+    const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
+    const pending = enqueueForSync
+      ? await db.outbox.where({ recordKey, status: 'pending' }).first()
+      : undefined;
+    const openConflicts = enqueueForSync
+      ? (await db.meta.toArray()).filter((row) => {
+          if (!row.key.startsWith('syncConflict:') || !row.value || typeof row.value !== 'object') return false;
+          const conflict = row.value as LocalSyncConflict;
+          return conflict.recordKey === recordKey && conflict.status === 'open';
+        })
+      : [];
+    if (openConflicts.length && !options.allowConflictQueue) {
+      // Keep the latest local edit inside the conflict instead of publishing it
+      // before the user explicitly chooses which version should win.
+      for (const conflictRow of openConflicts) {
+        const conflict = conflictRow.value as LocalSyncConflict;
+        await db.meta.put({
+          key: conflictRow.key,
+          value: { ...conflict, localData: data, localDeleted: options.deleted === true },
+        });
+      }
+    }
+    if (enqueueForSync && syncReady && deviceId && outboxId &&
+        (!openConflicts.length || options.allowConflictQueue)) {
+      // Coalesce edits to one pending row per record. The original expected
+      // server version is retained until the server acknowledges the change.
+      const id = pending?.id ?? outboxId;
+      const expectedVersion = Math.max(0, Number(
+        options.expectedVersion ?? pending?.expectedVersion ?? existing?.remoteVersion ?? 0,
+      ));
+      const row: LocalOutboxRow = {
+        id, deviceId, localRevision: revision, recordKey, expectedVersion,
+        data, deleted: options.deleted === true, status: 'pending',
+        createdAt: pending?.createdAt ?? now,
+      };
+      if (pending) await db.outbox.put(row);
+      else await db.outbox.add(row);
+      queuedId = id;
+    }
+    return { revision, ...(queuedId ? { outboxId: queuedId } : {}) };
+  });
+}
+
+
+/** Persist several related shared records and their outbox rows in one IndexedDB transaction. */
+export async function persistLocalRecords(
+  records: Array<{
+    recordKey: SharedRecordKey;
+    data: unknown;
+    options?: { expectedVersion?: number; enqueueForSync?: boolean; deleted?: boolean; allowConflictQueue?: boolean };
+  }>,
+): Promise<Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }>> {
+  if (!records.length) return [];
+  const keys = records.map((record) => record.recordKey);
+  if (new Set(keys).size !== keys.length) throw new Error('هر کلید مشترک باید فقط یک‌بار در بسته ذخیره‌سازی باشد.');
+  if (records.some((record) => !isSharedRecordKey(record.recordKey))) {
+    throw new Error('کلید داده برای ذخیره‌سازی مشترک مجاز نیست.');
+  }
+  const db = getDatabase();
+  const now = new Date().toISOString();
+  const enqueueRecords = records.filter((record) => record.options?.enqueueForSync === true);
+  const deviceId = enqueueRecords.length ? getActiveDeviceId() : null;
+  const outboxIds = new Map<SharedRecordKey, string>();
+  for (const record of enqueueRecords) {
+    const id = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '';
+    if (!id) throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
+    outboxIds.set(record.recordKey, id);
+  }
+
+  return db.transaction('rw', db.records, db.outbox, db.meta, async () => {
+    const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
+    const results: Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }> = [];
+    let revision = Number((await db.meta.get('localRevision'))?.value ?? 0);
+    for (const record of records) {
+      const { recordKey, data } = record;
+      const options = record.options ?? {};
+      const existing = await db.records.get(recordKey);
+      revision += 1;
+      await db.records.put({
+        key: recordKey, data, updatedAt: now, revision,
+        ...(existing?.remoteVersion !== undefined ? { remoteVersion: existing.remoteVersion } : {}),
+        deleted: options.deleted === true,
+      });
+      const enqueue = options.enqueueForSync === true;
+      const pending = enqueue ? await db.outbox.where({ recordKey, status: 'pending' }).first() : undefined;
+      const openConflicts = enqueue
+        ? (await db.meta.toArray()).filter((row) => {
+            if (!row.key.startsWith('syncConflict:') || !row.value || typeof row.value !== 'object') return false;
+            const conflict = row.value as LocalSyncConflict;
+            return conflict.recordKey === recordKey && conflict.status === 'open';
+          })
+        : [];
+      if (openConflicts.length && !options.allowConflictQueue) {
+        for (const conflictRow of openConflicts) {
+          const conflict = conflictRow.value as LocalSyncConflict;
+          await db.meta.put({
+            key: conflictRow.key,
+            value: { ...conflict, localData: data, localDeleted: options.deleted === true },
+          });
+        }
+      }
+      let queuedId: string | undefined;
+      const proposedId = outboxIds.get(recordKey);
+      if (enqueue && syncReady && deviceId && proposedId &&
+          (!openConflicts.length || options.allowConflictQueue)) {
+        queuedId = pending?.id ?? proposedId;
+        const row: LocalOutboxRow = {
+          id: queuedId, deviceId, localRevision: revision, recordKey,
+          expectedVersion: Math.max(0, Number(options.expectedVersion ?? pending?.expectedVersion ?? existing?.remoteVersion ?? 0)),
+          data, deleted: options.deleted === true, status: 'pending',
+          createdAt: pending?.createdAt ?? now,
+        };
+        if (pending) await db.outbox.put(row);
+        else await db.outbox.add(row);
+      }
+      results.push({ recordKey, revision, ...(queuedId ? { outboxId: queuedId } : {}) });
+    }
+    await db.meta.put({ key: 'localRevision', value: revision });
+    return results;
+  });
+}
+
+
+function stableLocalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableLocalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stableLocalJson(item)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'undefined';
+}
+
+/** Recover a localStorage write if the browser closed before its IndexedDB mirror committed. */
+export async function reconcileLegacyLocalRecord(recordKey: SharedRecordKey, data: unknown): Promise<boolean> {
+  const existing = await getDatabase().records.get(recordKey);
+  if (!existing || existing.deleted || stableLocalJson(existing.data) === stableLocalJson(data)) return false;
+  await persistLocalRecord(recordKey, data, {
+    expectedVersion: existing.remoteVersion ?? 0,
+    enqueueForSync: true,
+  });
+  return true;
+}
+
+/** Read the durable local copy; localStorage remains the UI read path for now. */
+export async function readLocalRecord<T = unknown>(recordKey: SharedRecordKey): Promise<T | undefined> {
+  const row = await getDatabase().records.get(recordKey);
+  return row?.data as T | undefined;
+}
+
+/** Seed a legacy localStorage value once without replacing a newer IndexedDB copy. */
+export async function seedLocalRecordIfMissing(recordKey: SharedRecordKey, data: unknown): Promise<boolean> {
+  const db = getDatabase();
+  return db.transaction('rw', db.records, db.meta, async () => {
+    const existing = await db.records.get(recordKey);
+    if (existing) return false;
+    const currentRevision = await db.meta.get('localRevision');
+    const revision = Number(currentRevision?.value ?? 0) + 1;
+    await db.meta.put({ key: 'localRevision', value: revision });
+    await db.records.add({
+      key: recordKey,
+      data,
+      updatedAt: new Date().toISOString(),
+      revision,
+    });
+    return true;
+  });
+}
+
+export async function listPendingLocalChanges(limit = 100): Promise<LocalOutboxRow[]> {
+  const safeLimit = Math.max(1, Math.min(500, Math.floor(limit)));
+  return getDatabase().outbox
+    .where('status')
+    .equals('pending')
+    .sortBy('localRevision')
+    .then((rows) => rows.slice(0, safeLimit));
+}
+
+/** Mark only acknowledged IDs; unacknowledged items remain pending for retry. */
+export async function markLocalChangesSynced(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const db = getDatabase();
+  const syncedAt = new Date().toISOString();
+  await db.transaction('rw', db.outbox, async () => {
+    for (const id of ids) {
+      const row = await db.outbox.get(id);
+      if (row && row.status === 'pending') {
+        await db.outbox.update(id, { status: 'synced', syncedAt });
+      }
+    }
+  });
+}
+
+export async function markLocalChangeConflict(id: string, conflict: unknown): Promise<void> {
+  await getDatabase().outbox.update(id, { status: 'conflict', conflict });
+}
+
+/** True only when the stored queue row is still the exact revision sent. */
+export function isSameOutboxRevision(sentRevision: number, currentRevision: number): boolean {
+  return sentRevision === currentRevision;
+}
+
+/**
+ * Acknowledge only the exact outbox revisions included in a successful request.
+ * If a row was edited while the request was in flight, keep the newer revision
+ * pending and advance its expected server version for the next retry.
+ */
+export async function acknowledgeLocalChanges(
+  sentRows: Array<Pick<LocalOutboxRow, 'id' | 'localRevision' | 'recordKey'>>,
+  remoteVersions: Record<string, number>,
+): Promise<void> {
+  if (!sentRows.length) return;
+  const db = getDatabase();
+  const syncedAt = new Date().toISOString();
+  await db.transaction('rw', db.outbox, async () => {
+    for (const sent of sentRows) {
+      const current = await db.outbox.get(sent.id);
+      if (!current || current.status !== 'pending') continue;
+      if (isSameOutboxRevision(sent.localRevision, current.localRevision)) {
+        await db.outbox.update(sent.id, { status: 'synced', syncedAt });
+      } else {
+        const acknowledgedVersion = remoteVersions[sent.recordKey];
+        await db.outbox.update(sent.id, {
+          ...(Number.isFinite(acknowledgedVersion) ? { expectedVersion: acknowledgedVersion } : {}),
+        });
+      }
+    }
+  });
+}
+
+
+/** Convert a pending journal row to the existing shared API change contract. */
+export function toSharedChange(row: LocalOutboxRow): SharedChange {
+  return {
+    record_key: row.recordKey,
+    expected_version: row.expectedVersion,
+    data: row.data,
+    ...(row.deleted ? { deleted: true } : {}),
+  };
+}
+
+
+export async function listLocalRecords(): Promise<LocalRecordRow[]> {
+  return getDatabase().records.toArray();
+}
+
+export async function writeRemoteLocalRecord(
+  recordKey: SharedRecordKey,
+  data: unknown,
+  remoteVersion: number,
+): Promise<void> {
+  const db = getDatabase();
+  await db.transaction('rw', db.records, db.outbox, db.meta, async () => {
+    const current = await db.records.get(recordKey);
+    const pending = await db.outbox.where({ recordKey, status: 'pending' }).first();
+    if (current || pending) throw new Error(`رکورد ${recordKey} از قبل محلی است یا تغییر ارسال‌نشده دارد.`);
+    const currentRevision = await db.meta.get('localRevision');
+    const revision = Number(currentRevision?.value ?? 0) + 1;
+    await db.meta.put({ key: 'localRevision', value: revision });
+    await db.records.put({
+      key: recordKey, data, remoteVersion, revision, deleted: false,
+      updatedAt: new Date().toISOString(),
+    });
+  });
+}
+
+export async function updateLocalRemoteVersion(recordKey: SharedRecordKey, remoteVersion: number): Promise<void> {
+  await getDatabase().records.update(recordKey, { remoteVersion });
+}
+
+export async function getLocalRemoteVersion(recordKey: SharedRecordKey): Promise<number> {
+  const row = await getDatabase().records.get(recordKey);
+  return Math.max(0, Number(row?.remoteVersion ?? 0));
+}
+
+export async function getLocalSyncCursor(): Promise<number> {
+  const row = await getDatabase().meta.get('syncCursor');
+  return Math.max(0, Number(row?.value ?? 0));
+}
+
+export async function setLocalSyncCursor(cursor: number): Promise<void> {
+  await getDatabase().meta.put({ key: 'syncCursor', value: Math.max(0, Math.floor(cursor)) });
+}
+
+export async function isLocalSyncBootstrapped(): Promise<boolean> {
+  const row = await getDatabase().meta.get('syncBootstrapped');
+  return row?.value === true;
+}
+
+export async function markLocalSyncBootstrapped(): Promise<void> {
+  await getDatabase().meta.put({ key: 'syncBootstrapped', value: true });
+}
+
+export interface LocalSyncConflict {
+  id: string;
+  recordKey: SharedRecordKey;
+  localData: unknown;
+  localDeleted?: boolean;
+  remoteData: unknown;
+  remoteVersion: number;
+  remoteDeleted: boolean;
+  remoteDevice: SharedDeviceId | 'unknown';
+  createdAt: string;
+  status: 'open' | 'resolved';
+}
+
+export async function saveLocalSyncConflict(conflict: LocalSyncConflict): Promise<void> {
+  const db = getDatabase();
+  await db.transaction('rw', db.meta, async () => {
+    await db.meta.put({ key: `syncConflict:${conflict.id}`, value: conflict });
+    const rows = (await db.meta.toArray())
+      .filter((row) => row.key.startsWith('syncConflict:'))
+      .sort((left, right) => {
+        const a = (left.value as LocalSyncConflict).createdAt ?? '';
+        const b = (right.value as LocalSyncConflict).createdAt ?? '';
+        return b.localeCompare(a);
+      });
+    for (const oldRow of rows.slice(10)) await db.meta.delete(oldRow.key);
+  });
+}
+
+export async function listLocalSyncConflicts(): Promise<LocalSyncConflict[]> {
+  const rows = await getDatabase().meta.toArray();
+  return rows.map((row) => row.value).filter((value): value is LocalSyncConflict =>
+    Boolean(value) && typeof value === 'object' &&
+    (value as LocalSyncConflict).status === 'open' &&
+    typeof (value as LocalSyncConflict).id === 'string',
+  );
+}
+
+export async function writeRemoteTombstone(recordKey: SharedRecordKey, remoteVersion: number): Promise<void> {
+  const db = getDatabase();
+  await db.transaction('rw', db.records, db.outbox, db.meta, async () => {
+    const current = await db.records.get(recordKey);
+    const pending = await db.outbox.where({ recordKey, status: 'pending' }).first();
+    if (current || pending) throw new Error(`رکورد ${recordKey} از قبل محلی است یا تغییر ارسال‌نشده دارد.`);
+    const currentRevision = await db.meta.get('localRevision');
+    const revision = Number(currentRevision?.value ?? 0) + 1;
+    await db.meta.put({ key: 'localRevision', value: revision });
+    await db.records.put({
+      key: recordKey, data: null, remoteVersion, revision, deleted: true,
+      updatedAt: new Date().toISOString(),
+    });
+  });
+}
+
+
+/** Explicitly queue a reconciled local-only record during first sync bootstrap. */
+export async function enqueueLocalRecordForSync(
+  recordKey: SharedRecordKey,
+  data: unknown,
+  expectedVersion = 0,
+  deleted = false,
+): Promise<void> {
+  const db = getDatabase();
+  const deviceId = getActiveDeviceId();
+  if (typeof crypto === 'undefined' || !('randomUUID' in crypto)) {
+    throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
+  }
+  const id = crypto.randomUUID();
+  await db.transaction('rw', db.records, db.outbox, async () => {
+    const current = await db.records.get(recordKey);
+    const pending = await db.outbox.where({ recordKey, status: 'pending' }).first();
+    const row: LocalOutboxRow = {
+      id: pending?.id ?? id,
+      deviceId,
+      localRevision: current?.revision ?? 0,
+      recordKey,
+      expectedVersion: Math.max(0, Number(pending?.expectedVersion ?? expectedVersion)),
+      data,
+      deleted,
+      status: 'pending',
+      createdAt: pending?.createdAt ?? new Date().toISOString(),
+    };
+    if (pending) await db.outbox.put(row);
+    else await db.outbox.add(row);
+  });
+}
+
+
+export async function replaceLocalRecordWithRemote(
+  recordKey: SharedRecordKey,
+  data: unknown,
+  remoteVersion: number,
+  deleted: boolean,
+): Promise<void> {
+  const db = getDatabase();
+  await db.transaction('rw', db.records, db.outbox, db.meta, async () => {
+    const currentRevision = await db.meta.get('localRevision');
+    const revision = Number(currentRevision?.value ?? 0) + 1;
+    await db.meta.put({ key: 'localRevision', value: revision });
+    await db.records.put({
+      key: recordKey,
+      data: deleted ? null : data,
+      remoteVersion,
+      revision,
+      deleted,
+      updatedAt: new Date().toISOString(),
+    });
+    const queued = await db.outbox.where('recordKey').equals(recordKey).toArray();
+    const syncedAt = new Date().toISOString();
+    for (const row of queued) {
+      if (row.status !== 'synced') {
+        await db.outbox.update(row.id, { status: 'synced', syncedAt });
+      }
+    }
+  });
+}

@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  getSharedDeviceLabel,
+  isSharedDeviceId,
+  isSharedRecordKey,
+  normalizeRemoteDeviceId,
+  SHARED_DEVICE_OPTIONS,
+  SHARED_RECORD_KEYS,
+} from './sharedSync';
+
+test('shared workspace exposes exactly the three approved devices', () => {
+  assert.deepEqual(SHARED_DEVICE_OPTIONS.map((device) => device.id), [
+    'mehran_mobile',
+    'ehsan_mobile',
+    'shop_laptop',
+  ]);
+  assert.equal(isSharedDeviceId('mehran_mobile'), true);
+  assert.equal(isSharedDeviceId('ehsan_mobile'), true);
+  assert.equal(isSharedDeviceId('shop_laptop'), true);
+  assert.equal(isSharedDeviceId('fourth_device'), false);
+  assert.equal(getSharedDeviceLabel('mehran_mobile'), 'موبایل مهران');
+  assert.equal(getSharedDeviceLabel('ehsan_mobile'), 'موبایل احسان');
+  assert.equal(getSharedDeviceLabel('shop_laptop'), 'لپ‌تاپ مغازه');
+});
+
+test('shared data allowlist includes business records but excludes device-local settings and secrets', () => {
+  assert.equal(isSharedRecordKey('journals'), true);
+  assert.equal(isSharedRecordKey('invoices'), true);
+  assert.equal(isSharedRecordKey('accounts'), true);
+  assert.equal(isSharedRecordKey('inventory'), true);
+  assert.equal(isSharedRecordKey('purchaseOrders'), true);
+  assert.equal(isSharedRecordKey('themeMode'), false);
+  assert.equal(isSharedRecordKey('role'), false);
+  assert.equal(isSharedRecordKey('userPrefs'), false);
+  assert.equal(isSharedRecordKey('aiModels'), false);
+  assert.equal(isSharedRecordKey('offlineQueue'), false);
+  assert.equal(SHARED_RECORD_KEYS.length, 29);
+});
+
+test('unknown remote device metadata is never attributed to an approved device', () => {
+  assert.equal(normalizeRemoteDeviceId('mehran_mobile'), 'mehran_mobile');
+  assert.equal(normalizeRemoteDeviceId('unregistered_device'), 'unknown');
+  assert.equal(normalizeRemoteDeviceId(null), 'unknown');
+  assert.equal(normalizeRemoteDeviceId(undefined), 'unknown');
+});
