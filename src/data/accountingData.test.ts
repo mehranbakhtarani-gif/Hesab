@@ -169,7 +169,7 @@ test('FIFO issue consumes oldest layers first and returns exact cost breakdown',
   const result = consumeFifoStock(item, 7);
   assert.equal(result.ok, true);
   if (!result.ok) return;
-  assert.equal(result.totalCost, 850);
+  assert.equal(result.totalCost, 800);
   assert.deepEqual(result.consumed.map((entry) => entry.quantity), [5, 2]);
   assert.equal(result.item.qtyOnHand, 2);
   assert.equal(result.item.totalValue, 300);
@@ -294,7 +294,7 @@ test('invoice FIFO plan consumes actual layers and reports exact COGS before com
   const result = buildInvoiceFifoPostingPlan([item], invoice);
   assert.equal(result.ok, true);
   if (!result.ok) return;
-  assert.equal(result.inventoryCost, 850);
+  assert.equal(result.inventoryCost, 800);
   assert.equal(result.inventory[0].qtyOnHand, 2);
   assert.deepEqual(result.movements.map((movement) => movement.qty), [5, 2]);
   assert.deepEqual(result.movements.map((movement) => movement.unitCost), [100, 150]);
