@@ -39,3 +39,11 @@ test('remote tombstones are not treated as an empty live value', () => {
   );
   assert.equal(result[0].kind, 'preserve_local_conflict');
 });
+
+test('a remote tombstone remains explicit even when local data is null', () => {
+  const result = planSnapshotReconciliation(
+    [local('invoices', null)],
+    [remote('invoices', null, '2026-12-18T10:00:00.000Z')],
+  );
+  assert.equal(result[0].kind, 'preserve_local_conflict');
+});
