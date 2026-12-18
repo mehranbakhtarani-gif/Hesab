@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   buildMessengerShareUrls,
   buildTrialBalanceRows,
+  getUnmappedTrialBalanceLines,
   calculateInvoiceTotals,
   computeAgingBreakdown,
   filterAndSortInvoices,
@@ -659,4 +660,21 @@ test('sale posting may consume its own reservation but preserves stock reserved 
     items: [{ id: 'unreserved-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 1, unit: 'عدد', unitPrice: 100, discountPct: 0, vatPct: 0, lineTotal: 100 }],
   });
   assert.match(validateSaleInvoiceAvailability([item], [own, other], unreservedSale) ?? '', /رزروهای دیگر/);
+});
+
+
+test('trial balance diagnostics retain unknown journal lines instead of silently omitting them', () => {
+  const journals: JournalEntry[] = [{
+    id: 'unknown', docNumber: 'U-100', date: '1404/05/10', description: 'حساب خارج از کدینگ',
+    accountCode: '99999', accountName: 'حساب نامشخص', debit: 125, credit: 25, status: 'قطعی',
+  }];
+  const unmapped = getUnmappedTrialBalanceLines([], journals, false, '1404/01/01', '1404/12/29', []);
+  assert.equal(unmapped.length, 1);
+  assert.equal(unmapped[0].accountCode, '99999');
+  assert.equal(unmapped[0].debit, 125);
+  assert.equal(unmapped[0].credit, 25);
+  assert.equal(getUnmappedTrialBalanceLines([], journals, false, '1404/06/01', '1404/12/29', []).length, 0);
+  assert.equal(getUnmappedTrialBalanceLines([], journals, false, undefined, undefined, [
+    { code: '99', title: 'حساب والد', level: 'kol', group: 'دارایی', normalSide: 'بد' },
+  ]).length, 0);
 });
