@@ -12,6 +12,8 @@ import {
   numberToPersianWords,
 } from './accountingData';
 import { buildSelectedColumnsCsvData } from './exportUtils';
+import { consumeFifoStock, getFifoLayers, receiveFifoStock } from './fifoInventory';
+import { InventoryItem } from '../types';
 
 test('fuzzy Persian search normalizes Arabic characters, ZWNJ, and Persian digits', () => {
   assert.equal(matchesSearchQuery('مجتمع صنعتی کاوه ۴۱۲', 'کاوه 412'), true);
@@ -100,4 +102,110 @@ test('computeAgingBreakdown and CSV export builder return consistent rows', () =
   const csv = buildSelectedColumnsCsvData(['شماره', 'توضیح'], [['1', '=SUM(A1)']]);
   assert.equal(csv.rowCount, 1);
   assert.ok(csv.csvText.includes("'=SUM(A1)"));
+});
+
+
+const fifoFixture = (overrides: Partial<InventoryItem> = {}): InventoryItem => ({
+  id: 'item-1',
+  sku: 'SKU-1',
+  name: 'کالای آزمایشی',
+  category: 'مواد اولیه',
+  warehouse: 'انبار مرکزی',
+  qtyOnHand: 10,
+  unit: 'عدد',
+  reorderPoint: 2,
+  fifoUnitCost: 100,
+  totalValue: 1000,
+  lastBatchDate: '1405/01/01',
+  lotNumber: 'LOT-A',
+  cartonCount: 0,
+  ...overrides,
+});
+
+test('FIFO lazily converts legacy stock into an opening cost layer', () => {
+  const layers = getFifoLayers(fifoFixture());
+  assert.equal(layers.length, 1);
+  assert.equal(layers[0].qtyRemaining, 10);
+  assert.equal(layers[0].unitCost, 100);
+  assert.equal(layers[0].referenceDoc, 'موجودی افتتاحیه');
+});
+
+test('FIFO receipts add separate dated layers and recalculate inventory value', () => {
+  const first = receiveFifoStock(fifoFixture({ qtyOnHand: 0, totalValue: 0 }), {
+    layerId: 'purchase-1',
+    lotNumber: 'LOT-1',
+    receivedDate: '1405/02/01',
+    referenceDoc: 'PUR-1',
+    quantity: 5,
+    unitCost: 120,
+  });
+  assert.equal(first.ok, true);
+  if (!first.ok) return;
+  const second = receiveFifoStock(first.item, {
+    layerId: 'purchase-2',
+    lotNumber: 'LOT-2',
+    receivedDate: '1405/03/01',
+    referenceDoc: 'PUR-2',
+    quantity: 4,
+    unitCost: 150,
+  });
+  assert.equal(second.ok, true);
+  if (!second.ok) return;
+  assert.equal(second.item.qtyOnHand, 9);
+  assert.equal(second.item.totalValue, 1200);
+  assert.equal(second.item.fifoUnitCost, 120);
+});
+
+test('FIFO issue consumes oldest layers first and returns exact cost breakdown', () => {
+  const item = fifoFixture({
+    qtyOnHand: 9,
+    fifoUnitCost: 120,
+    totalValue: 1200,
+    fifoLayers: [
+      { id: 'l1', lotNumber: 'A', receivedDate: '1405/01/01', referenceDoc: 'R1', qtyReceived: 5, qtyRemaining: 5, unitCost: 100 },
+      { id: 'l2', lotNumber: 'B', receivedDate: '1405/02/01', referenceDoc: 'R2', qtyReceived: 4, qtyRemaining: 4, unitCost: 150 },
+    ],
+  });
+  const result = consumeFifoStock(item, 7);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.totalCost, 850);
+  assert.deepEqual(result.consumed.map((entry) => entry.quantity), [5, 2]);
+  assert.equal(result.item.qtyOnHand, 2);
+  assert.equal(result.item.totalValue, 300);
+  assert.equal(result.item.fifoUnitCost, 150);
+});
+
+test('FIFO issue can be constrained to an exact lot and rejects insufficient stock atomically', () => {
+  const item = fifoFixture({
+    qtyOnHand: 9,
+    fifoLayers: [
+      { id: 'l1', lotNumber: 'A', receivedDate: '1405/01/01', referenceDoc: 'R1', qtyReceived: 5, qtyRemaining: 5, unitCost: 100 },
+      { id: 'l2', lotNumber: 'B', receivedDate: '1405/02/01', referenceDoc: 'R2', qtyReceived: 4, qtyRemaining: 4, unitCost: 150 },
+    ],
+  });
+  const byLot = consumeFifoStock(item, 3, 'B');
+  assert.equal(byLot.ok, true);
+  if (byLot.ok) {
+    assert.equal(byLot.totalCost, 450);
+    assert.equal(byLot.item.qtyOnHand, 6);
+  }
+  const rejected = consumeFifoStock(item, 6, 'B');
+  assert.equal(rejected.ok, false);
+  assert.equal(item.qtyOnHand, 9);
+});
+
+test('FIFO rejects duplicate layer identifiers and invalid quantities', () => {
+  const item = fifoFixture({
+    fifoLayers: [
+      { id: 'existing', lotNumber: 'A', receivedDate: '1405/01/01', referenceDoc: 'R1', qtyReceived: 2, qtyRemaining: 2, unitCost: 100 },
+    ],
+    qtyOnHand: 2,
+  });
+  const duplicate = receiveFifoStock(item, {
+    layerId: 'existing', lotNumber: 'B', receivedDate: '1405/02/01',
+    referenceDoc: 'R2', quantity: 1, unitCost: 120,
+  });
+  assert.equal(duplicate.ok, false);
+  assert.equal(consumeFifoStock(item, 0).ok, false);
 });
