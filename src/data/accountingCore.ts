@@ -556,11 +556,15 @@ export function buildInvoiceVoidReversalJournal(params: {
   const amount = Math.max(0, invoice.amount);
   if (amount <= 0) return null;
 
-  const isPurchaseSide = invoice.invoiceType === 'purchase';
+  const isPurchase = invoice.invoiceType === 'purchase';
+  const isPurchaseReturn = invoice.invoiceType === 'purchase_return';
+  const isSaleReturn = invoice.invoiceType === 'sale_return';
   const desc = `سند معکوس ابطال فاکتور ${invoice.invoiceNumber} — ${invoice.partyName}`;
   const paid = Math.min(amount, Math.max(0, invoice.paidAmount));
   const unpaid = amount - paid;
-  const lines = isPurchaseSide
+  const net = Math.max(0, amount - Math.max(0, invoice.vatAmount));
+  const vat = Math.max(0, invoice.vatAmount);
+  const lines = isPurchase
     ? [
         ...(unpaid > 0 ? [{
           accountCode: '30101',
@@ -578,51 +582,113 @@ export function buildInvoiceVoidReversalJournal(params: {
           debit: paid,
           credit: 0,
         }] : []),
-        ...(amount - Math.max(0, invoice.vatAmount) > 0 ? [{
+        ...(net > 0 ? [{
           accountCode: '10501',
           accountName: 'موجودی کالا (FIFO)',
           description: desc,
           debit: 0,
-          credit: amount - Math.max(0, invoice.vatAmount),
+          credit: net,
         }] : []),
-        ...(invoice.vatAmount > 0 ? [{
+        ...(vat > 0 ? [{
           accountCode: '10405',
           accountName: 'مالیات ارزش افزوده خرید (اعتبار مالیاتی)',
           description: desc,
           debit: 0,
-          credit: invoice.vatAmount,
+          credit: vat,
         }] : []),
       ]
-    : [
-        {
-          accountCode: '60101',
-          accountName: 'درآمد فروش کالا و خدمات',
-          description: desc,
-          partyName: invoice.partyName,
-          debit: Math.max(0, invoice.amount - invoice.vatAmount),
-          credit: 0,
-        },
-        ...(invoice.vatAmount > 0
-          ? [
-              {
-                accountCode: '30401',
-                accountName: 'مالیات بر ارزش افزوده فروش',
-                description: desc,
-                debit: invoice.vatAmount,
-                credit: 0,
-              },
-            ]
-          : []),
-        {
-          accountCode: '10401',
-          accountName: 'حساب‌های دریافتنی تجاری',
-          description: desc,
-          partyName: invoice.partyName,
-          debit: 0,
-          credit: amount,
-        },
-      ];
-
+    : isPurchaseReturn
+      ? [
+          ...(net > 0 ? [{
+            accountCode: '10501',
+            accountName: 'موجودی کالا (FIFO)',
+            description: desc,
+            debit: net,
+            credit: 0,
+          }] : []),
+          ...(vat > 0 ? [{
+            accountCode: '10405',
+            accountName: 'مالیات ارزش افزوده خرید (اعتبار مالیاتی)',
+            description: desc,
+            debit: vat,
+            credit: 0,
+          }] : []),
+          ...(unpaid > 0 ? [{
+            accountCode: '30101',
+            accountName: 'حساب‌های پرداختنی تجاری',
+            description: desc,
+            partyName: invoice.partyName,
+            debit: 0,
+            credit: unpaid,
+          }] : []),
+          ...(paid > 0 ? [{
+            accountCode: '10201',
+            accountName: 'بانک‌ها و خزانه',
+            description: desc,
+            partyName: invoice.partyName,
+            debit: 0,
+            credit: paid,
+          }] : []),
+        ]
+      : isSaleReturn
+        ? [
+            {
+              accountCode: '10401',
+              accountName: 'حساب‌های دریافتنی تجاری',
+              description: desc,
+              partyName: invoice.partyName,
+              debit: amount,
+              credit: 0,
+            },
+            ...(net > 0 ? [{
+              accountCode: '60102',
+              accountName: 'برگشت از فروش و تخفیفات',
+              description: desc,
+              partyName: invoice.partyName,
+              debit: 0,
+              credit: net,
+            }] : []),
+            ...(vat > 0 ? [{
+              accountCode: '30401',
+              accountName: 'مالیات بر ارزش افزوده فروش',
+              description: desc,
+              debit: 0,
+              credit: vat,
+            }] : []),
+          ]
+        : [
+            ...(net > 0 ? [{
+              accountCode: '60101',
+              accountName: 'درآمد فروش کالا و خدمات',
+              description: desc,
+              partyName: invoice.partyName,
+              debit: net,
+              credit: 0,
+            }] : []),
+            ...(vat > 0 ? [{
+              accountCode: '30401',
+              accountName: 'مالیات بر ارزش افزوده فروش',
+              description: desc,
+              debit: vat,
+              credit: 0,
+            }] : []),
+            ...(paid > 0 ? [{
+              accountCode: '10201',
+              accountName: 'بانک‌ها و خزانه',
+              description: desc,
+              partyName: invoice.partyName,
+              debit: 0,
+              credit: paid,
+            }] : []),
+            ...(unpaid > 0 ? [{
+              accountCode: '10401',
+              accountName: 'حساب‌های دریافتنی تجاری',
+              description: desc,
+              partyName: invoice.partyName,
+              debit: 0,
+              credit: unpaid,
+            }] : []),
+          ];
   const { lines: balanced, total } = normalizeBalancedLines(lines);
   return {
     id: `j-void-${invoice.id}-${Date.now()}`,
