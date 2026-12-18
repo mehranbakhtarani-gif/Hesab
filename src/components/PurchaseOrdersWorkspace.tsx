@@ -71,7 +71,8 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
   };
 
   const receive = async () => {
-    if (!selectedOrder || !receiptItemId || !receiptReference.trim()) {
+    const effectiveItemId = receiptItemId || receivableLines[0]?.inventoryItemId || '';
+    if (!selectedOrder || !effectiveItemId || !receiptReference.trim()) {
       setError('سفارش، قلم کالا و شماره رسید را مشخص کنید.'); return;
     }
     const qty = Number(receiptQty);
@@ -83,7 +84,7 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
     setError('');
     try {
       await onReceive({
-        orderId: selectedOrder.id, inventoryItemId: receiptItemId,
+        orderId: selectedOrder.id, inventoryItemId: effectiveItemId,
         quantity: qty, unitCost: cost,
         receivedDate: receiptDate.trim(), referenceDoc: receiptReference.trim(),
       });
