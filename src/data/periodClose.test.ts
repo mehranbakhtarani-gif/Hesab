@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { isFiscalYearLocked, normalizeFiscalYear } from './periodClose';
+
+test('normalizes Persian and Arabic-Indic fiscal-year digits to canonical ASCII', () => {
+  assert.equal(normalizeFiscalYear('۱۴۰۴/۰۹/۲۸'), '1404');
+  assert.equal(normalizeFiscalYear('١٤٠٤/٠٩/٢٨'), '1404');
+  assert.equal(normalizeFiscalYear('1404-09-28'), '1404');
+});
+
+test('matches locked years regardless of stored or document digit system', () => {
+  assert.equal(isFiscalYearLocked(['۱۴۰۴'], '1404/09/28'), true);
+  assert.equal(isFiscalYearLocked(['1404'], '۱۴۰۴/۰۹/۲۸'), true);
+  assert.equal(isFiscalYearLocked(['١٤٠٤'], '۱۴۰۴/۰۹/۲۸'), true);
+  assert.equal(isFiscalYearLocked(['1403'], '۱۴۰۴/۰۹/۲۸'), false);
+});
+
+test('does not treat an empty or malformed date as a locked fiscal year', () => {
+  assert.equal(isFiscalYearLocked(['1404'], ''), false);
+  assert.equal(isFiscalYearLocked(['1404'], 'not-a-date'), false);
+});
