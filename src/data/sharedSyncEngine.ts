@@ -53,6 +53,14 @@ async function saveConflict(
   localDeleted = false,
 ): Promise<void> {
   const id = `${recordKey}:${remote?.version ?? 0}:${Date.now()}`;
+  const pendingForRecord = (await listPendingLocalChanges(100))
+    .filter((row) => row.recordKey === recordKey);
+  for (const row of pendingForRecord) {
+    await markLocalChangeConflict(row.id, {
+      reason: 'remote_version_changed',
+      remoteVersion: remote?.version ?? 0,
+    });
+  }
   await saveLocalSyncConflict({
     id,
     recordKey,
@@ -235,6 +243,7 @@ export async function resolveSharedSyncConflict(
       expectedVersion: conflict.remoteVersion,
       enqueueForSync: true,
       deleted: Boolean(conflict.localDeleted),
+      allowConflictQueue: true,
     });
   } else {
     await applyResolvedSharedRecord(
