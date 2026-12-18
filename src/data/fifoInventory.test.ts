@@ -26,7 +26,6 @@ const purchase: InvoiceRecord = {
 function makePurchaseWithPostedStock() {
   const posted = buildInvoiceFifoPostingPlan([openingItem], purchase);
   assert.equal(posted.ok, true);
-  if (!posted.ok) throw new Error(posted.message);
   return {
     inventory: posted.inventory,
     source: { ...purchase, stockPosted: true, fifoConsumptions: posted.consumptions },
