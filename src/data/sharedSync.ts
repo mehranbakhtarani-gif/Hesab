@@ -51,6 +51,7 @@ export interface SharedChange {
 
 const SESSION_KEY = 'hesab_shared_session_v1';
 const DEVICE_KEY = 'hesab_shared_device_v1';
+const ACTIVATED_DEVICE_KEY = 'hesab_local_activated_device_v1';
 
 export function isSharedDeviceId(value: string): value is SharedDeviceId {
   return SHARED_DEVICE_OPTIONS.some((device) => device.id === value);
@@ -72,6 +73,17 @@ export function getSavedSharedDevice(): SharedDeviceId | null {
 
 export function saveSharedDevice(deviceId: SharedDeviceId): void {
   if (typeof window !== 'undefined') window.localStorage.setItem(DEVICE_KEY, deviceId);
+}
+
+export function isDeviceActivatedLocally(deviceId: SharedDeviceId): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.localStorage.getItem(ACTIVATED_DEVICE_KEY) === deviceId;
+}
+
+export function markDeviceActivatedLocally(deviceId: SharedDeviceId): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(ACTIVATED_DEVICE_KEY, deviceId);
+  saveSharedDevice(deviceId);
 }
 
 export function getSavedSharedSession(): SharedSession | null {
@@ -143,16 +155,27 @@ export async function initializeSharedWorkspace(
 }
 
 export async function loginSharedDevice(deviceId: SharedDeviceId, password: string): Promise<SharedSession> {
-  const result = await sharedRequest<{
+  const requestSession = async (action: 'login' | 'setup') => sharedRequest<{
     success: boolean; session_token: string; expires_at: string; device_id: SharedDeviceId; device_label: string;
-  }>('login', { device_id: deviceId, password });
+  }>(action, { device_id: deviceId, password });
+
+  let result: Awaited<ReturnType<typeof requestSession>>;
+  try {
+    result = await requestSession('login');
+  } catch (error) {
+    const status = (error as Error & { status?: number }).status;
+    const code = (error as Error & { code?: string }).code;
+    if (status !== 428 || code !== 'SETUP_REQUIRED') throw error;
+    result = await requestSession('setup');
+  }
+
   const session: SharedSession = {
     token: result.session_token,
     expiresAt: result.expires_at,
     deviceId: result.device_id,
     deviceLabel: result.device_label,
   };
-  saveSharedDevice(deviceId);
+  markDeviceActivatedLocally(deviceId);
   saveSharedSession(session);
   return session;
 }
