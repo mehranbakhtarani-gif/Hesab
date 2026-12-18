@@ -421,7 +421,7 @@ export default function App() {
       }
       return;
     }
-    requestSessionLock();
+    setSessionLocked(true);
   }
 
   // Sync themeMode with <html class="dark" / "aura"> and primary accent CSS var
@@ -816,10 +816,10 @@ export default function App() {
   // Idle auto-lock timer
   useEffect(() => {
     if (!userPrefs.idleLockMinutes) return;
-    let timer = window.setTimeout(() => setSessionLocked(true), userPrefs.idleLockMinutes * 60_000);
+    let timer = window.setTimeout(() => requestSessionLock(false), userPrefs.idleLockMinutes * 60_000);
     const bump = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => setSessionLocked(true), userPrefs.idleLockMinutes * 60_000);
+      timer = window.setTimeout(() => requestSessionLock(false), userPrefs.idleLockMinutes * 60_000);
     };
     window.addEventListener('mousemove', bump);
     window.addEventListener('keydown', bump);
@@ -1163,7 +1163,7 @@ export default function App() {
           onOpenMobileQuickEntry={() => setMobileQuickEntryOpen(true)}
           onOpenCashShift={() => setCashShiftCloseOpen(true)}
           onOpenPeriodClose={() => setPeriodCloseOpen(true)}
-          onLockSession={() => setSessionLocked(true)}
+          onLockSession={() => requestSessionLock()}
         />
       ) : (
         <div className="sticky top-2 z-40 mx-auto my-2 px-4 py-1.5 rounded-full bg-slate-900/90 dark:bg-slate-100/90 text-white dark:text-slate-900 shadow-xl backdrop-blur-md flex items-center gap-3 text-[11.5px] font-semibold no-print">
