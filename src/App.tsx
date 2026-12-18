@@ -1092,6 +1092,10 @@ export default function App() {
               }
               const shouldPostStock = status === 'تایید شده' && !targetInvoice.stockPosted &&
                 ['sale', 'purchase', 'sale_return', 'purchase_return', 'waste'].includes(targetInvoice.invoiceType);
+              if (shouldPostStock && journals.some((entry) => entry.id === `j-inv-${targetInvoice.id}`)) {
+                showToast('برای این فاکتور سندی با همین شناسه وجود دارد؛ ابتدا مغایرت سند و کاردکس را بررسی کنید.');
+                return;
+              }
               const stockPlan = shouldPostStock ? postInvoiceStock(targetInvoice) : null;
               if (stockPlan && !stockPlan.ok) {
                 showToast(stockPlan.message ?? 'برنامه ثبت FIFO معتبر نیست؛ هیچ تغییری اعمال نشد.');
