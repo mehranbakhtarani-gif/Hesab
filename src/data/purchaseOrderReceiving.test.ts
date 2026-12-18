@@ -74,3 +74,26 @@ test('receipt plan never partially mutates input records on failure', () => {
   assert.equal(result.ok, false);
   assert.equal(JSON.stringify({ order, inventory }), before);
 });
+
+test('multi-line purchase order receipt updates only the selected inventory line', () => {
+  const secondItem = { ...item, id: 'item-2', sku: 'SKU-2', name: 'ماده دوم', qtyOnHand: 7, totalValue: 1400 } as InventoryItem;
+  const draft = buildPurchaseOrder([item, secondItem], [
+    { inventoryItemId: 'item-1', quantity: 5, estimatedUnitCost: 500 },
+    { inventoryItemId: 'item-2', quantity: 8, estimatedUnitCost: 250 },
+  ], {
+    id: 'po-multi', orderNumber: 'PO-MULTI', supplierName: 'تأمین‌کننده الف',
+    createdAt: '2026-12-18T10:00:00Z',
+  });
+  const ordered = markPurchaseOrderOrdered(approvePurchaseOrder(draft, '2026-12-18T11:00:00Z'), '2026-12-18T12:00:00Z');
+  const result = buildPurchaseOrderFifoReceiptPlan({
+    order: ordered, inventory: [item, secondItem], receiptId: 'rcpt-second',
+    inventoryItemId: 'item-2', quantity: 3, unitCost: 300,
+    receivedDate: '2026/09/27', referenceDoc: 'GRN-SECOND',
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.order.lines.find((line) => line.inventoryItemId === 'item-1')?.receivedQuantity, 0);
+  assert.equal(result.order.lines.find((line) => line.inventoryItemId === 'item-2')?.receivedQuantity, 3);
+  assert.equal(result.inventory.find((candidate) => candidate.id === 'item-1')?.qtyOnHand, item.qtyOnHand);
+  assert.equal(result.inventory.find((candidate) => candidate.id === 'item-2')?.qtyOnHand, 10);
+});
