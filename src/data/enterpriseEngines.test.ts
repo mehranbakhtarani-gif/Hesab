@@ -67,3 +67,18 @@ test('cash flow applies selected date boundaries and normalizes Persian digits',
   assert.equal(result.operatingCashOut, 0);
   assert.equal(result.netCashChange, 200);
 });
+
+test('cash flow excludes internal transfers between cash and bank accounts', () => {
+  const result = computeCashFlowStatement([
+    entry({
+      id: 'internal-transfer',
+      lineItems: [
+        { accountCode: '10201', accountName: 'بانک', description: 'برداشت از بانک', debit: 0, credit: 700 },
+        { accountCode: '10101', accountName: 'صندوق', description: 'واریز به صندوق', debit: 700, credit: 0 },
+      ],
+    }),
+  ], []);
+  assert.equal(result.operatingCashIn, 0);
+  assert.equal(result.operatingCashOut, 0);
+  assert.equal(result.netCashChange, 0);
+});
