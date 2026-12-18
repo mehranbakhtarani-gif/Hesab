@@ -398,18 +398,26 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               onClick={() =>
                 downloadCsvFile(
                   'billion-hesab-fifo-inventory.csv',
-                  ['کد کالا', 'نام کالا', 'دسته‌بندی', 'انبار', 'لات', 'موجودی', 'واحد', 'بهای FIFO', 'ارزش کل'],
-                  filteredItems.map((i) => [
-                    i.sku,
-                    i.name,
-                    i.category,
-                    i.warehouse,
-                    i.lotNumber,
-                    i.qtyOnHand,
-                    i.unit,
-                    i.fifoUnitCost,
-                    i.totalValue,
-                  ])
+                  ['کد کالا', 'نام کالا', 'دسته‌بندی', 'انبار', 'لات', 'موجودی فیزیکی', 'رزروشده', 'موجودی آزاد', 'کسری رزرو', 'واحد', 'بهای FIFO', 'ارزش کل'],
+                  filteredItems.map((i) => {
+                    const availability = availabilityByItem[i.id] ?? {
+                      onHand: i.qtyOnHand, reserved: 0, available: i.qtyOnHand, overReserved: 0,
+                    };
+                    return [
+                      i.sku,
+                      i.name,
+                      i.category,
+                      i.warehouse,
+                      i.lotNumber,
+                      availability.onHand,
+                      availability.reserved,
+                      availability.available,
+                      availability.overReserved,
+                      i.unit,
+                      i.fifoUnitCost,
+                      i.totalValue,
+                    ];
+                  })
                 )
               }
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium cursor-pointer"
