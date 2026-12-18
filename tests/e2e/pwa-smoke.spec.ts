@@ -102,7 +102,7 @@ test('purchase-order workspace validates a draft without creating orders or FIFO
   await enterOfflineDashboard(page);
   await page.getByRole('button', { name: 'انبار و کالا', exact: true }).click();
 
-  const purchaseOrders = page.getByRole('heading', { name: 'سفارش‌های خرید' }).locator('xpath=..');
+  const purchaseOrders = page.getByRole('heading', { name: 'سفارش‌های خرید' }).locator('xpath=../..');
   await expect(purchaseOrders).toBeVisible();
   await expect(purchaseOrders.getByText('ثبت سفارش، تأیید، سفارش‌گذاری و دریافت کالا با ثبت لایه FIFO؛ سفارش به‌تنهایی بدهی ایجاد نمی‌کند.')).toBeVisible();
 
