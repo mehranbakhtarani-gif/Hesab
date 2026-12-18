@@ -41,11 +41,11 @@ test('inventory, treasury, and financial reports open without runtime errors or 
 
   const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
   await sidebar.hover();
-  await page.getByRole('button', { name: /دارایی، حقوق و گزارش‌ها/ }).click();
-  await page.getByRole('button', { name: 'خزانه و چک‌ها', exact: true }).click();
+  await sidebar.getByRole('button', { name: /دارایی، حقوق و گزارش‌ها/ }).click();
+  await sidebar.getByRole('button', { name: 'خزانه و چک‌ها', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'خزانه‌داری، چک‌های صیادی، ارز و دفتر اموال ثابت' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'گزارش‌های مالی', exact: true }).click();
+  await sidebar.getByRole('button', { name: 'گزارش‌های مالی', exact: true }).first().click();
   await expect(page.getByRole('heading', { name: /مرکز جامع گزارش‌های مالی/ })).toBeVisible();
 
   expect(pageErrors).toEqual([]);
