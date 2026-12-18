@@ -31,10 +31,10 @@ test('journal collection mutations require every permission involved in a batch'
     accountCode: '101', accountName: 'Cash', debit: 10, credit: 10, status: 'پیش‌نویس',
   };
   const posted = { ...draft, status: 'قطعی' as const };
-  assert.equal(getJournalMutationPermissions([], [draft]), ['canCreateVoucher']);
-  assert.equal(getJournalMutationPermissions([draft], [posted]), ['canFinalizeVoucher']);
-  assert.equal(getJournalMutationPermissions([posted], [{ ...posted, description: 'edited' }]), ['canFinalizeVoucher']);
-  assert.equal(getJournalMutationPermissions([posted], []), ['canDeleteRecords']);
+  assert.deepEqual(getJournalMutationPermissions([], [draft]), ['canCreateVoucher']);
+  assert.deepEqual(getJournalMutationPermissions([draft], [posted]), ['canFinalizeVoucher']);
+  assert.deepEqual(getJournalMutationPermissions([posted], [{ ...posted, description: 'edited' }]), ['canFinalizeVoucher']);
+  assert.deepEqual(getJournalMutationPermissions([posted], []), ['canDeleteRecords']);
   assert.deepEqual(getJournalMutationPermissions([posted], [posted]), []);
   assert.deepEqual(getJournalMutationPermissions([posted], [{ ...posted, description: 'changed' }, draft]), ['canFinalizeVoucher', 'canCreateVoucher']);
 });
@@ -42,9 +42,9 @@ test('journal collection mutations require every permission involved in a batch'
 test('invoice collection mutations distinguish issue/edit from delete', () => {
   const invoice = INITIAL_INVOICES[0];
   assert.ok(invoice);
-  assert.equal(getInvoiceMutationPermissions([], [invoice]), ['canIssueInvoice']);
-  assert.equal(getInvoiceMutationPermissions([invoice], [{ ...invoice, partyName: invoice.partyName + 'X' }]), ['canIssueInvoice']);
-  assert.equal(getInvoiceMutationPermissions([invoice], []), ['canDeleteRecords']);
+  assert.deepEqual(getInvoiceMutationPermissions([], [invoice]), ['canIssueInvoice']);
+  assert.deepEqual(getInvoiceMutationPermissions([invoice], [{ ...invoice, partyName: invoice.partyName + 'X' }]), ['canIssueInvoice']);
+  assert.deepEqual(getInvoiceMutationPermissions([invoice], []), ['canDeleteRecords']);
   assert.deepEqual(getInvoiceMutationPermissions([invoice], [invoice]), []);
   assert.deepEqual(getInvoiceMutationPermissions([invoice], [{ ...invoice, partyName: 'updated' }, ...INITIAL_INVOICES.slice(1)]), ['canIssueInvoice']);
 });
