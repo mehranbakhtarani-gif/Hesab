@@ -32,6 +32,8 @@
   "exclude": [
     "dist",
     "**/*.test.ts",
+    "tests/e2e/**",
+    "playwright.config.ts",
     "supabase/functions/**"
   ]
 }
