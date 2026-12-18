@@ -605,6 +605,21 @@ export default function App() {
     []
   );
 
+  // Resolve manifest shortcuts into existing application actions, then remove the one-shot query.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const shortcut = params.get('shortcut');
+    if (!shortcut) return;
+    handleRunShortcutAction(shortcut);
+    params.delete('shortcut');
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      '',
+      `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
+    );
+  }, [handleRunShortcutAction]);
+
   // Global keyboard shortcuts (Ctrl/Cmd+K, Ctrl/Cmd+J, Alt+P, Alt+G, Alt+F, F1-F10, Escape)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
