@@ -353,7 +353,7 @@ test('aging breakdown uses only the actual outstanding balance and excludes zero
 });
 
 test('invoice maturity separates posted receivables and payables by outstanding balance', () => {
-  const base = INITIAL_INVOICES[0];
+  const base = { ...INITIAL_INVOICES[0], dueDate: '' };
   const invoices: InvoiceRecord[] = [
     { ...base, id: 'sale-open', invoiceType: 'sale', amount: 1_000, paidAmount: 600, creditAmount: 400, daysOverdue: 45, status: 'ارسال شده' },
     { ...base, id: 'purchase-open', invoiceType: 'purchase', amount: 2_000, paidAmount: 500, creditAmount: 1_500, daysOverdue: 95, status: 'تایید شده' },
