@@ -39,7 +39,7 @@ import {
   TimeMachineModal,
 } from './components/UtilityModals';
 import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/parityEngines';
-import { buildInvoiceFifoPostingPlan } from './data/fifoInventory';
+import { buildInvoiceFifoPostingPlan, planFifoWarehouseTransfer } from './data/fifoInventory';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import {
   DEFAULT_COMPANY_SETTINGS,
@@ -1396,6 +1396,55 @@ export default function App() {
               appendAudit(`ثبت ${type} انبار`, 'انبار FIFO', `${toPersianDigits(qty)} ${target.unit} از ${target.name}`);
               playAudioCue('success', audioEnabled);
               showToast(`سند ${type} انبار در کاردکس FIFO ثبت شد.`);
+            }}
+            onTransferFifo={({ itemId, targetWarehouse, qty, cartons, bobbins, referenceDoc }) => {
+              if (!userPrefs.permissions.canEditInventory) {
+                showToast('مجوز انتقال موجودی انبار برای این کاربر فعال نیست.');
+                return;
+              }
+              const source = inventory.find((item) => item.id === itemId);
+              if (!source) return;
+              const existingDestination = inventory.find((item) => item.sku === source.sku && item.warehouse === targetWarehouse);
+              const destination: InventoryItem = existingDestination ?? {
+                ...source,
+                id: `inv-transfer-${source.sku}-${Date.now()}`,
+                warehouse: targetWarehouse,
+                qtyOnHand: 0,
+                totalValue: 0,
+                fifoUnitCost: 0,
+                fifoLayers: [],
+                cartonCount: 0,
+                bobbinCount: 0,
+              };
+              const plan = planFifoWarehouseTransfer({
+                source, destination, quantity: qty, date: getTodayShamsi(), referenceDoc,
+              });
+              if (!plan.ok) {
+                showToast(plan.message);
+                return;
+              }
+              const sourceCartons = cartons;
+              const sourceBobbins = bobbins;
+              const nextSource = {
+                ...plan.sourceItem,
+                cartonCount: Math.max(0, source.cartonCount - sourceCartons),
+                bobbinCount: Math.max(0, (source.bobbinCount ?? 0) - sourceBobbins),
+              };
+              const nextDestination = {
+                ...plan.destinationItem,
+                cartonCount: destination.cartonCount + sourceCartons,
+                bobbinCount: (destination.bobbinCount ?? 0) + sourceBobbins,
+              };
+              setInventory((prev) => {
+                const hasDestination = prev.some((item) => item.id === destination.id);
+                return prev
+                  .map((item) => item.id === source.id ? nextSource : item.id === destination.id ? nextDestination : item)
+                  .concat(hasDestination ? [] : [nextDestination]);
+              });
+              setMovements((prev) => [...plan.movements, ...prev]);
+              appendAudit('انتقال بین انبارها با حفظ FIFO', 'انبار FIFO', `${source.sku} | ${source.warehouse} ← ${targetWarehouse} | مقدار: ${toPersianDigits(qty)} | بهای منتقل‌شده: ${formatMoney(plan.totalCost, userPrefs.currencyUnit)}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`انتقال ${source.name} با حفظ لایه‌های FIFO از «${source.warehouse}» به «${targetWarehouse}» ثبت شد.`);
             }}
             onUpsertItem={(item) => {
               setInventory((prev) => {
