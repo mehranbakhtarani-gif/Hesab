@@ -1310,7 +1310,7 @@ export default function App() {
               const currentCheque = cheques.find((c) => c.id === id);
               const undoSnap: UndoPayload = { label: `تغییر وضعیت چک به ${status}`, journals, invoices, cheques };
               setCheques((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
-              appendAudit('تغییر وضعیت چک', 'خزانه و چک‌ها', `${currentCheque?.chequeNumber ?? id}: ${currentCheque?.status ?? 'نامشخص'} ← ${status}`);
+              appendAudit('تغییر وضعیت چک', 'خزانه و چک‌ها', `${currentCheque?.chequeNumber ?? id}: ${currentCheque?.status ?? 'نامشخص'} ← ${status} | بانک صادرکننده: ${currentCheque?.bank ?? 'نامشخص'} | حساب وصول/پرداخت: ${currentCheque?.settlementAccount ?? 'تعیین‌نشده'}`);
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت چک به «${status}» تغییر یافت.`, undoSnap);
             }}
