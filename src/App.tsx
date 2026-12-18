@@ -162,8 +162,8 @@ export default function App() {
     if (storedMode === 'light' || storedMode === 'dark' || storedMode === 'aura') {
       return storedMode;
     }
-    const legacyDark = loadStored<boolean>(STORAGE_KEYS.theme, false);
-    return legacyDark ? 'dark' : 'light';
+    const legacyDark = loadStored<boolean | null>(STORAGE_KEYS.theme, null);
+    return legacyDark === false ? 'light' : 'dark';
   });
   const [role, setRole] = useState<UserRole>(() =>
     loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant')
