@@ -156,6 +156,7 @@ export interface InvoiceRecord {
   brokerName?: string;
   brokerCommissionPct?: number;
   isReserved?: boolean;
+  stockPosted?: boolean;
   invoiceType: InvoiceType;
   partyName: string;
   partyCode?: string;
