@@ -94,6 +94,41 @@ export const RBAC_PERMISSION_LABELS: Record<keyof RbacPermissions, string> = {
   canDeleteRecords: 'حذف و ابطال اسناد حساس',
 };
 
+
+/** Return the minimum permission required for a journal collection mutation. */
+export function getJournalMutationPermission(
+  before: JournalEntry[],
+  after: JournalEntry[],
+): keyof RbacPermissions | null {
+  const beforeById = new Map(before.map((row) => [row.id, row]));
+  const afterById = new Map(after.map((row) => [row.id, row]));
+  if (before.some((row) => !afterById.has(row.id))) return 'canDeleteRecords';
+  for (const row of after) {
+    const previous = beforeById.get(row.id);
+    if (!previous) return 'canCreateVoucher';
+    if (JSON.stringify(previous) !== JSON.stringify(row)) {
+      if (previous.status !== 'قطعی' && row.status === 'قطعی') return 'canFinalizeVoucher';
+      return previous.status === 'قطعی' ? 'canFinalizeVoucher' : 'canCreateVoucher';
+    }
+  }
+  return null;
+}
+
+/** Invoice creation/editing and deletion have separate authorization requirements. */
+export function getInvoiceMutationPermission(
+  before: InvoiceRecord[],
+  after: InvoiceRecord[],
+): keyof RbacPermissions | null {
+  const beforeIds = new Set(before.map((row) => row.id));
+  const afterIds = new Set(after.map((row) => row.id));
+  if (before.some((row) => !afterIds.has(row.id))) return 'canDeleteRecords';
+  if (after.some((row) => {
+    const previous = before.find((item) => item.id === row.id);
+    return !previous || JSON.stringify(previous) !== JSON.stringify(row);
+  })) return 'canIssueInvoice';
+  return null;
+}
+
 export const INVOICE_TYPE_LABELS: Record<InvoiceType, string> = {
   sale: 'فاکتور فروش رسمی',
   purchase: 'فاکتور خرید / واردات',
