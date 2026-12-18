@@ -11,6 +11,7 @@ interface HeaderBarProps {
   role: UserRole;
   permissions: RbacPermissions;
   onChangeRole: (role: UserRole) => void;
+  allowRoleSwitch?: boolean;
   operatorName: string;
   operatorPhotoUrl?: string;
   fiscalYear: string;
@@ -66,6 +67,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   role,
   permissions,
   onChangeRole,
+  allowRoleSwitch = true,
   operatorName,
   operatorPhotoUrl,
   fiscalYear,
@@ -781,7 +783,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </div>
 
         {/* Role selector is manager-only; other roles retain only the emergency lock action. */}
-      {permissions.canManageSettings ? (
+      {permissions.canManageSettings && allowRoleSwitch ? (
         <div className="relative" ref={roleRef}>
           <button
             type="button"
