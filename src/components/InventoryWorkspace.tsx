@@ -28,6 +28,14 @@ interface InventoryWorkspaceProps {
     unitCost: number;
     referenceDoc: string;
   }) => void;
+  onTransferFifo: (payload: {
+    itemId: string;
+    targetWarehouse: string;
+    qty: number;
+    cartons: number;
+    bobbins: number;
+    referenceDoc: string;
+  }) => void;
   onUpsertItem: (item: InventoryItem) => void;
   onBulkImportItems: (items: InventoryItem[]) => void;
   onBulkAdjustPrices: (pctDelta: number, category: string) => void;
@@ -39,6 +47,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   currencyUnit,
   permissions,
   onAddMovement,
+  onTransferFifo,
   onUpsertItem,
   onBulkImportItems,
   onBulkAdjustPrices,
@@ -231,7 +240,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
     const qty = Number(moveQty);
     const cost = Number(moveCost);
     const item = items.find((i) => i.id === selectedItemId);
-    if (!item || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(cost) || cost <= 0) {
+    if (!item || !Number.isFinite(qty) || qty <= 0 || (moveType !== 'انتقال' && (!Number.isFinite(cost) || cost <= 0))) {
       setFormErr('کالا، تعداد مثبت و بهای تمام‌شده معتبر را وارد کنید.');
       return;
     }
@@ -239,16 +248,32 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       setFormErr('موجودی انبار برای خروج این مقدار کافی نیست.');
       return;
     }
-    onAddMovement({
-      itemId: item.id,
-      type: moveType,
-      qty,
-      cartons: Number(moveCartons) || 0,
-      bobbins: Number(moveBobbins) || 0,
-      targetWarehouse: moveType === 'انتقال' ? targetWarehouse : undefined,
-      unitCost: cost,
-      referenceDoc: moveRef.trim() || `WH-${getTodayShamsi()}`,
-    });
+    if (moveType === 'انتقال') {
+      if (!targetWarehouse.trim() || targetWarehouse.trim() === item.warehouse) {
+        setFormErr('انبار مقصد باید با انبار مبدأ متفاوت باشد.');
+        return;
+      }
+      const cartons = Number(moveCartons) || 0;
+      const bobbins = Number(moveBobbins) || 0;
+      if (cartons < 0 || bobbins < 0 || cartons > item.cartonCount || bobbins > (item.bobbinCount ?? 0)) {
+        setFormErr('تعداد کارتن یا بوبین انتقالی از موجودی مبدأ بیشتر است.');
+        return;
+      }
+      onTransferFifo({
+        itemId: item.id, targetWarehouse: targetWarehouse.trim(), qty, cartons, bobbins,
+        referenceDoc: moveRef.trim() || `WH-${getTodayShamsi()}`,
+      });
+    } else {
+      onAddMovement({
+        itemId: item.id,
+        type: moveType,
+        qty,
+        cartons: Number(moveCartons) || 0,
+        bobbins: Number(moveBobbins) || 0,
+        unitCost: cost,
+        referenceDoc: moveRef.trim() || `WH-${getTodayShamsi()}`,
+      });
+    }
     setModalOpen(false);
     setFormErr('');
     setMoveRef('');
