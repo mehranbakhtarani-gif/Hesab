@@ -119,6 +119,35 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
     [assets, assetCategoryFilter]
   );
 
+  const batchChequeAnalysis = useMemo(() => {
+    const parsed = parseBatchChequesText(batchText);
+    const seen = new Set<string>();
+    const existing = new Set(cheques.flatMap((ch) => [ch.chequeNumber.trim(), (ch.sayadiId ?? '').trim()].filter(Boolean)));
+    const ready: Omit<ChequeItem, 'id'>[] = [];
+    let duplicateCount = 0;
+    let invalidDateCount = 0;
+    for (const cheque of parsed) {
+      const key = cheque.sayadiId?.trim() || cheque.chequeNumber.trim();
+      if (existing.has(cheque.chequeNumber.trim()) || (cheque.sayadiId && existing.has(cheque.sayadiId.trim())) || seen.has(key)) {
+        duplicateCount += 1;
+        continue;
+      }
+      if (!/^\\d{4}\\/\\d{2}\\/\\d{2}$/.test(cheque.dueDate)) {
+        invalidDateCount += 1;
+        continue;
+      }
+      seen.add(key);
+      ready.push(cheque);
+    }
+    return {
+      ready,
+      parsedCount: parsed.length,
+      duplicateCount,
+      invalidDateCount,
+      totalAmount: ready.reduce((sum, cheque) => sum + cheque.amount, 0),
+    };
+  }, [batchText, cheques]);
+
   const selectedFxRate = currencies.find((c) => c.code === fxCode)?.rateToIrr ?? 685_000;
   const convertedIrr = (Number(fxAmount) || 0) * selectedFxRate;
 
@@ -703,21 +732,41 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setBatchChequeOpen(false)}>
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
             <h2 className="font-title text-[15px] font-bold">ورود دسته‌ای چک‌های صیادی (Batch Cheque Wizard)</h2>
-            <p className="text-[11px] text-light-on-surface-variant">هر سطر: سریال، شناسه صیاد، طرف‌حساب، بانک، سررسید، مبلغ ریال، نوع (دریافتنی/پرداختنی)</p>
-            <textarea rows={5} dir="ltr" value={batchText} onChange={(e) => setBatchText(e.target.value)} className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]" />
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setBatchChequeOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
-              <button
-                type="button"
-                onClick={() => {
-                  const parsed = parseBatchChequesText(batchText).map((c, idx) => ({ ...c, id: `chk-b-${Date.now()}-${idx}` }));
-                  if (parsed.length > 0) onBatchAddCheques(parsed);
-                  setBatchChequeOpen(false);
-                }}
-                className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
-              >
-                ثبت {toPersianDigits(parseBatchChequesText(batchText).length)} چک در خزانه
-              </button>
+            <p className="text-[11px] text-light-on-surface-variant">هر سطر: سریال، شناسه صیاد، طرف‌حساب، بانک، سررسید، مبلغ ریال، نوع (دریافتنی/پرداختنی). جداکننده ستون‌ها می‌تواند ویرگول، تب یا | باشد.</p>
+            <textarea rows={6} dir="ltr" value={batchText} onChange={(e) => setBatchText(e.target.value)} className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]" />
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="rounded-xl p-2.5 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-[10px] text-light-on-surface-variant">قابل ثبت</div><div className="text-base font-bold tabular-nums">{toPersianDigits(batchChequeAnalysis.ready.length)}</div></div>
+              <div className="rounded-xl p-2.5 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-[10px] text-light-on-surface-variant">تکراری</div><div className="text-base font-bold tabular-nums">{toPersianDigits(batchChequeAnalysis.duplicateCount)}</div></div>
+              <div className="rounded-xl p-2.5 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-[10px] text-light-on-surface-variant">تاریخ نامعتبر</div><div className="text-base font-bold tabular-nums">{toPersianDigits(batchChequeAnalysis.invalidDateCount)}</div></div>
+              <div className="rounded-xl p-2.5 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-[10px] text-light-on-surface-variant">جمع مبلغ قابل ثبت</div><div className="text-sm font-bold tabular-nums sensitive-money">{formatMoney(batchChequeAnalysis.totalAmount, currencyUnit)}</div></div>
+            </div>
+            <div className="max-h-40 overflow-y-auto rounded-xl border border-light-outline-variant">
+              {batchChequeAnalysis.ready.length === 0 ? (
+                <div className="p-4 text-center text-light-on-surface-variant">سطر معتبر و غیرتکراری برای ثبت پیدا نشد.</div>
+              ) : (
+                <table className="w-full text-right text-[11px]">
+                  <thead className="sticky top-0 bg-light-surface-container-low dark:bg-dark-surface-container"><tr><th className="p-2">سریال</th><th className="p-2">طرف‌حساب</th><th className="p-2">سررسید</th><th className="p-2">مبلغ</th></tr></thead>
+                  <tbody>{batchChequeAnalysis.ready.map((ch, idx) => <tr key={`${ch.chequeNumber}-${idx}`} className="border-t border-light-outline-variant"><td className="p-2 font-mono">{ch.chequeNumber}</td><td className="p-2">{ch.party}</td><td className="p-2 font-mono">{toPersianDigits(ch.dueDate)}</td><td className="p-2 font-bold sensitive-money">{formatMoney(ch.amount, currencyUnit)}</td></tr>)}</tbody>
+                </table>
+              )}
+            </div>
+            <div className="flex justify-between items-center gap-2 pt-1">
+              <span className="text-[10px] text-light-on-surface-variant">از {toPersianDigits(batchChequeAnalysis.parsedCount)} ردیف شناسایی‌شده، موارد تکراری و دارای تاریخ نامعتبر ثبت نمی‌شوند.</span>
+              <div className="flex shrink-0 gap-2">
+                <button type="button" onClick={() => setBatchChequeOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
+                <button
+                  type="button"
+                  disabled={!permissions.canManageTreasury || batchChequeAnalysis.ready.length === 0}
+                  onClick={() => {
+                    const parsed = batchChequeAnalysis.ready.map((cheque, idx) => ({ ...cheque, id: `chk-b-${Date.now()}-${idx}` }));
+                    onBatchAddCheques(parsed);
+                    setBatchChequeOpen(false);
+                  }}
+                  className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  ثبت {toPersianDigits(batchChequeAnalysis.ready.length)} چک در خزانه
+                </button>
+              </div>
             </div>
           </div>
         </div>
