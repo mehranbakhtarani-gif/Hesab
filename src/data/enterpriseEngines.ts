@@ -885,6 +885,98 @@ export function computeCashFlowStatement(
   };
 }
 
+export interface MonthlyProfitLossRow {
+  month: string;
+  revenue: number;
+  cogs: number;
+  expense: number;
+  netProfit: number;
+}
+
+const SHAMSI_MONTH_NAMES = [
+  'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
+  'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند',
+];
+
+export function computeMonthlyProfitLoss(
+  journals: JournalEntry[],
+  accounts: AccountNode[],
+  dateFrom?: string,
+  dateTo?: string,
+  yearOffset = 0,
+): MonthlyProfitLossRow[] {
+  const normalizeDate = (value: string) => normalizeDigitsToAscii(value).trim();
+  const from = dateFrom ? normalizeDate(dateFrom) : '';
+  const to = dateTo ? normalizeDate(dateTo) : '';
+  const fromParts = from ? from.split('/') : [];
+  const toParts = to ? to.split('/') : [];
+  const firstYear = Number(fromParts[0] || toParts[0] || getTodayShamsi().split('/')[0]) + yearOffset;
+  const lastYear = Number(toParts[0] || fromParts[0] || firstYear) + yearOffset;
+  const firstMonth = Math.max(1, Number(fromParts[1] || 1));
+  const lastMonth = Math.min(12, Number(toParts[1] || 12));
+  const rows = new Map<string, MonthlyProfitLossRow>();
+
+  for (let year = firstYear; year <= lastYear; year += 1) {
+    for (let month = 1; month <= 12; month += 1) {
+      if (year === firstYear && month < firstMonth) continue;
+      if (year === lastYear && month > lastMonth) continue;
+      rows.set(`${year}/${String(month).padStart(2, '0')}`, {
+        month: `${SHAMSI_MONTH_NAMES[month - 1]} ${toPersianDigits(year)}`,
+        revenue: 0,
+        cogs: 0,
+        expense: 0,
+        netProfit: 0,
+      });
+    }
+  }
+
+  const sortedAccounts = [...accounts].sort((a, b) => b.code.length - a.code.length);
+  for (const journal of journals) {
+    if (journal.status !== 'قطعی') continue;
+    const date = normalizeDate(journal.date);
+    const dateForRange = date;
+    const shiftedDate = yearOffset
+      ? date.replace(/^(\\d{4})/, (year) => String(Number(year) + yearOffset))
+      : date;
+    if (from && shiftedDate < from) continue;
+    if (to && shiftedDate > to) continue;
+    const parts = date.split('/');
+    const monthKey = `${Number(parts[0]) + yearOffset}/${String(Number(parts[1])).padStart(2, '0')}`;
+    const row = rows.get(monthKey);
+    if (!row) continue;
+    const lines = journal.lineItems?.length ? journal.lineItems : [{
+      accountCode: journal.accountCode,
+      accountName: journal.accountName,
+      debit: journal.debit,
+      credit: journal.credit,
+    }];
+    for (const line of lines) {
+      const account = sortedAccounts.find((candidate) =>
+        line.accountCode === candidate.code || line.accountCode.startsWith(candidate.code)
+      );
+      if (!account) continue;
+      const debit = Number(line.debit) || 0;
+      const credit = Number(line.credit) || 0;
+      if (account.group === 'درآمد') row.revenue += credit - debit;
+      if (account.group === 'هزینه') {
+        if (line.accountCode.startsWith('701') || (line.accountName ?? account.title).includes('بهای تمام‌شده')) {
+          row.cogs += debit - credit;
+        } else {
+          row.expense += debit - credit;
+        }
+      }
+    }
+  }
+
+  return Array.from(rows.values()).map((row) => ({
+    ...row,
+    revenue: Number((row.revenue / 1_000_000).toFixed(2)),
+    cogs: Number((row.cogs / 1_000_000).toFixed(2)),
+    expense: Number((row.expense / 1_000_000).toFixed(2)),
+    netProfit: Number(((row.revenue - row.cogs - row.expense) / 1_000_000).toFixed(2)),
+  }));
+}
+
 export interface AbcProductRow {
   sku: string;
   productName: string;
