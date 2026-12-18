@@ -175,6 +175,8 @@ export interface InvoiceRecord {
   invoiceType: InvoiceType;
   /** Original invoice ID required for FIFO-linked returns. */
   sourceInvoiceId?: string;
+  /** Purchase order matched to this canonical supplier invoice; does not create a second payable. */
+  purchaseOrderId?: string;
   partyName: string;
   partyCode?: string;
   partyPhone?: string;
