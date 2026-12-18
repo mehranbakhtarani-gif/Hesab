@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeCashFlowStatement } from './enterpriseEngines';
-import type { JournalEntry } from '../types';
+import { computeCashFlowStatement, computeMonthlyProfitLoss } from './enterpriseEngines';
+import type { AccountNode, JournalEntry } from '../types';
 
 const entry = (overrides: Partial<JournalEntry>): JournalEntry => ({
   id: 'j-1',
@@ -81,4 +81,49 @@ test('cash flow excludes internal transfers between cash and bank accounts', () 
   assert.equal(result.operatingCashIn, 0);
   assert.equal(result.operatingCashOut, 0);
   assert.equal(result.netCashChange, 0);
+});
+
+test('profit and loss derives monthly revenue, cost and expenses from posted journal lines', () => {
+  const accounts: AccountNode[] = [
+    { code: '60101', title: 'درآمد فروش', level: 'moein', group: 'درآمد', normalSide: 'بس' },
+    { code: '70101', title: 'بهای تمام‌شده', level: 'moein', group: 'هزینه', normalSide: 'بد' },
+    { code: '70201', title: 'هزینه عملیاتی', level: 'moein', group: 'هزینه', normalSide: 'بد' },
+  ];
+  const journals = [
+    entry({
+      id: 'pl-current',
+      date: '۱۴۰۴/۰۱/۱۵',
+      lineItems: [
+        { accountCode: '60101', accountName: 'درآمد فروش', description: 'فروش', debit: 0, credit: 100_000_000 },
+        { accountCode: '70101', accountName: 'بهای تمام‌شده', description: 'بهای کالا', debit: 30_000_000, credit: 0 },
+        { accountCode: '70201', accountName: 'هزینه عملیاتی', description: 'هزینه', debit: 10_000_000, credit: 0 },
+      ],
+    }),
+    entry({
+      id: 'pl-draft',
+      date: '۱۴۰۴/۰۱/۱۶',
+      status: 'پیش‌نویس',
+      lineItems: [
+        { accountCode: '60101', accountName: 'درآمد فروش', description: 'پیش‌نویس', debit: 0, credit: 999_000_000 },
+      ],
+    }),
+    entry({
+      id: 'pl-prior-year',
+      date: '۱۴۰۳/۰۱/۱۵',
+      lineItems: [
+        { accountCode: '60101', accountName: 'درآمد فروش', description: 'فروش سال قبل', debit: 0, credit: 50_000_000 },
+      ],
+    }),
+  ];
+
+  const current = computeMonthlyProfitLoss(journals, accounts, '۱۴۰۴/۰۱/۰۱', '۱۴۰۴/۰۱/۳۰');
+  assert.equal(current.length, 1);
+  assert.equal(current[0].revenue, 100);
+  assert.equal(current[0].cogs, 30);
+  assert.equal(current[0].expense, 10);
+  assert.equal(current[0].netProfit, 60);
+
+  const prior = computeMonthlyProfitLoss(journals, accounts, '۱۴۰۴/۰۱/۰۱', '۱۴۰۴/۰۱/۳۰', -1);
+  assert.equal(prior.length, 1);
+  assert.equal(prior[0].revenue, 50);
 });
