@@ -86,3 +86,10 @@ This file is a plan and audit record, not evidence that the above acceptance gat
 - Stock remained at the post-GRN quantity/value after invoice posting; no second FIFO layer or inventory increase was observed.
 - Full Program Reset removed the temporary invoice, PO, GRN, journal, and FIFO layer and restored the pre-test stock quantity/value.
 - No password was entered and no shared/cloud sync was connected.
+
+
+## Cash-shift close UI smoke test — 2026-12-18
+
+- The Treasury page shows the `بستن شیفت و گزارش Z صندوق` action for users with voucher-creation permission.
+- The modal renders cash denomination counts, loose cash, expected/counted POS totals, variance summary, notes, Print Z, and Confirm/Close controls.
+- The modal opened and closed without saving; no journal entry or cash-shift report was created during this UI-only check.
