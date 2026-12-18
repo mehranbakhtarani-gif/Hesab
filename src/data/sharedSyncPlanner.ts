@@ -15,7 +15,7 @@ function canonical(value: unknown): string {
       .map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`);
     return `{${entries.join(',')}}`;
   }
-  return JSON.stringify(value);
+  return JSON.stringify(value) ?? 'undefined';
 }
 
 /**
@@ -31,7 +31,7 @@ export function planSnapshotReconciliation(
   return remoteRecords.map((remote) => {
     const local = localByKey.get(remote.record_key);
     if (!local) return { kind: 'apply_remote', remote };
-    if (canonical(local.data) === canonical(remote.deleted_at ? null : remote.record_data)) {
+    if (!remote.deleted_at && canonical(local.data) === canonical(remote.record_data)) {
       return { kind: 'already_in_sync', remote };
     }
     return { kind: 'preserve_local_conflict', local, remote };
