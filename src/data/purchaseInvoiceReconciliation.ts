@@ -139,3 +139,31 @@ export function linkPurchaseInvoiceToOrder(input: {
   if (!validation.ok) throw new Error(validation.message);
   return { ...input.invoice, purchaseOrderId: input.order.id };
 }
+
+/** Computes the inventory carrying value represented by this invoice's received PO quantities. */
+export function getPurchaseInvoiceReceiptValue(
+  order: PurchaseOrderRecord,
+  invoice: InvoiceRecord,
+): number {
+  if (invoice.purchaseOrderId !== order.id || invoice.invoiceType !== 'purchase') {
+    throw new Error('فاکتور خرید به سفارش موردنظر متصل نیست.');
+  }
+  let value = 0;
+  for (const item of invoice.items) {
+    const matches = order.lines.filter((line) =>
+      line.sku === item.sku && line.warehouse === invoice.warehouse
+    );
+    if (matches.length !== 1) throw new Error('ردیف فاکتور با قلم سفارش به‌طور یکتا تطبیق ندارد.');
+    const line = matches[0];
+    if (line.receivedQuantity <= 0 || !Number.isSafeInteger(line.receivedValue) || line.receivedValue < 0) {
+      throw new Error('برای قلم فاکتور، بهای دریافت‌شده معتبر نیست.');
+    }
+    const unitCost = line.receivedValue / line.receivedQuantity;
+    const lineValue = Math.round(item.quantity * unitCost);
+    if (!Number.isSafeInteger(lineValue) || !Number.isSafeInteger(value + lineValue)) {
+      throw new Error('ارزش موجودی فاکتور از محدوده عددی مجاز بیشتر است.');
+    }
+    value += lineValue;
+  }
+  return value;
+}
