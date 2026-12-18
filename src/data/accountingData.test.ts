@@ -298,6 +298,10 @@ test('invoice FIFO plan consumes actual layers and reports exact COGS before com
   assert.equal(result.inventory[0].qtyOnHand, 2);
   assert.deepEqual(result.movements.map((movement) => movement.qty), [5, 2]);
   assert.deepEqual(result.movements.map((movement) => movement.unitCost), [100, 150]);
+  assert.deepEqual(result.consumptions.map((entry) => ({ layerId: entry.layerId, quantity: entry.quantity, totalCost: entry.totalCost })), [
+    { layerId: 'layer-1', quantity: 5, totalCost: 500 },
+    { layerId: 'layer-2', quantity: 2, totalCost: 300 },
+  ]);
   assert.equal(item.qtyOnHand, 9); // planning is side-effect free
 });
 
