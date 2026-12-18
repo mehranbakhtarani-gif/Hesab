@@ -160,7 +160,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const printSheetRef = useRef<HTMLDivElement>(null);
 
   const filteredTrialRows = useMemo(() => {
-    return buildTrialBalanceRows(INITIAL_TRIAL_BALANCE, journals, includeDrafts, dateFrom, dateTo)
+    return buildTrialBalanceRows(INITIAL_TRIAL_BALANCE, journals, includeDrafts, dateFrom, dateTo, accounts)
       .filter((row) => {
         if (groupFilter !== 'همه' && row.group !== groupFilter) return false;
         if (search.trim() && !matchesSearchQuery(`${row.code} ${row.title} ${row.group}`, search)) return false;
