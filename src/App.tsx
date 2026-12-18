@@ -1866,6 +1866,7 @@ export default function App() {
             accounts={accounts}
             employees={employees}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
+            onOpenPeriodClose={() => setPeriodCloseOpen(true)}
             onNotify={showToast}
           />
         )}
