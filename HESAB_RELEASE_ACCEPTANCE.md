@@ -273,3 +273,10 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [x] Monitor interval is configurable and timer is stopped cleanly when the HTTPS server closes.
 - [x] Unit tests cover complete reciprocal state, partial/missing endpoints and reload of persisted state.
 - [ ] Verify continuous polling across a real Node host restart with three reachable devices and distinct operator credentials.
+
+
+## 2026-12-18 — always-on Linux host packaging
+- [x] Add a systemd unit with a dedicated unprivileged service account, restart-on-failure, network-online ordering and persistent protected state directory.
+- [x] Document secret-file permissions, TLS key access, relay operator configuration, service install/start/status and journal inspection.
+- [ ] Verify the unit on a real Linux host, including boot restart, network loss/recovery and spool persistence.
+- [ ] Native Android/iOS foreground companion and OS lifecycle tests remain open.
