@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AiAssistantModal } from './components/AiAssistantModal';
 import { CashShiftCloseModal } from './components/CashShiftCloseModal';
+import { PeriodCloseModal } from './components/PeriodCloseModal';
 import { AssetsWorkspace } from './components/AssetsWorkspace';
 import { BackgroundScene } from './components/BackgroundScene';
 import { ExtraModulesWorkspace } from './components/ExtraModulesWorkspace';
@@ -255,6 +256,7 @@ export default function App() {
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   const [reconcileOpen, setReconcileOpen] = useState(false);
   const [cashShiftCloseOpen, setCashShiftCloseOpen] = useState(false);
+  const [periodCloseOpen, setPeriodCloseOpen] = useState(false);
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const [timeMachineOpen, setTimeMachineOpen] = useState(false);
   const [systemHealthOpen, setSystemHealthOpen] = useState(false);
@@ -985,6 +987,7 @@ export default function App() {
           onOpenOnboarding={() => setOnboardingOpen(true)}
           onOpenMobileQuickEntry={() => setMobileQuickEntryOpen(true)}
           onOpenCashShift={() => setCashShiftCloseOpen(true)}
+          onOpenPeriodClose={() => setPeriodCloseOpen(true)}
           onLockSession={() => setSessionLocked(true)}
         />
       ) : (
@@ -1928,6 +1931,17 @@ export default function App() {
           showToast(`سند ${entry.docNumber} توسط دستیار هوشمند ثبت شد.`);
         }}
         onNotify={showToast}
+      />
+
+      <PeriodCloseModal
+        open={periodCloseOpen}
+        onClose={() => setPeriodCloseOpen(false)}
+        fiscalYear={company.fiscalYear}
+        currencyUnit={userPrefs.currencyUnit}
+        journals={journals}
+        invoices={invoices}
+        inventory={inventory}
+        cheques={cheques}
       />
 
       <CashShiftCloseModal
