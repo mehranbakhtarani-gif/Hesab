@@ -1174,6 +1174,7 @@ export default function App() {
     resetAllDemoData();
     setJournals(INITIAL_JOURNAL_ENTRIES);
     setInvoices(INITIAL_INVOICES);
+    setPurchaseOrders([]);
     setCheques(INITIAL_CHEQUES);
     setAssets(INITIAL_ASSETS);
     setInventory(INITIAL_INVENTORY);
