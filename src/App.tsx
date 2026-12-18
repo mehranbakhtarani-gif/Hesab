@@ -661,7 +661,7 @@ function HesabApp() {
   }, [showToast]);
 
   const isFiscalYearLocked = useCallback((date: string) => {
-    const normalized = normalizeDigitsToAscii(date ?? '').replace(/-/g, '/');
+    const normalized = (date ?? '').replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 1632)).replace(/-/g, '/');
     return lockedFiscalYears.includes(normalized.slice(0, 4));
   }, [lockedFiscalYears]);
 
