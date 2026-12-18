@@ -5,6 +5,7 @@ import { PeriodCloseModal } from './components/PeriodCloseModal';
 import { AssetsWorkspace } from './components/AssetsWorkspace';
 import { BackgroundScene } from './components/BackgroundScene';
 import { SyncConflictPanel } from './components/SyncConflictPanel';
+import { SharedSyncConnect } from './components/SharedSyncConnect';
 import { LoginScreen } from './components/LoginScreen';
 import { ExtraModulesWorkspace } from './components/ExtraModulesWorkspace';
 import {
@@ -46,7 +47,7 @@ import { hasRbacPermission, RbacPermissionKey } from './data/authorization';
 import { getRoleNavigationItems } from './data/enterpriseEngines';
 import { buildFundTransferLines } from './data/journalPosting';
 import { hashSessionPin, isHashedSessionPin } from './data/sessionPin';
-import { getSavedSharedDevice, isDeviceActivatedLocally, SharedDeviceId } from './data/sharedSync';
+import { getSavedSharedDevice, getSavedSharedSession, isDeviceActivatedLocally, SharedDeviceId } from './data/sharedSync';
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
 import { parseBackupRootSafely } from './data/backupValidation';
@@ -170,6 +171,7 @@ export default function App() {
       // The legacy localStorage copy remains authoritative if IndexedDB is unavailable.
     });
   }, []);
+  const [hasSharedSession, setHasSharedSession] = useState(() => Boolean(getSavedSharedSession()));
   const [activeDevice, setActiveDevice] = useState<SharedDeviceId | null>(() => {
     const savedDevice = getSavedSharedDevice();
     return savedDevice && isDeviceActivatedLocally(savedDevice) ? savedDevice : null;
@@ -370,7 +372,7 @@ export default function App() {
   // A valid online session triggers snapshot-first synchronization. Offline-only
   // sessions keep using local storage and do not attempt remote access.
   useEffect(() => {
-    if (!activeDevice || !isOnline) return;
+    if (!activeDevice || !isOnline || !hasSharedSession) return;
     let cancelled = false;
     let syncing = false;
     const sync = async () => {
@@ -379,6 +381,10 @@ export default function App() {
       try {
         const result = await runSharedSyncCycle();
         if (cancelled) return;
+        if (result.status === 'no_session') {
+          setHasSharedSession(false);
+          return;
+        }
         setSharedSyncConflicts(await listLocalSyncConflicts());
         if (result.appliedRemote > 0) {
           // App state is initialized from localStorage; reload once so newly
@@ -401,7 +407,7 @@ export default function App() {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [activeDevice, isOnline, showToast]);
+  }, [activeDevice, isOnline, hasSharedSession, showToast]);
 
 
   useEffect(() => saveStored('hesab_locked_fiscal_years', lockedFiscalYears), [lockedFiscalYears]);
@@ -1251,8 +1257,8 @@ export default function App() {
     return (
       <LoginScreen
         isOnline={isOnline}
-        onLoginSuccess={setActiveDevice}
-        onContinueOffline={setActiveDevice}
+        onLoginSuccess={(deviceId) => { setActiveDevice(deviceId); setHasSharedSession(true); }}
+        onContinueOffline={(deviceId) => { setActiveDevice(deviceId); setHasSharedSession(false); }}
       />
     );
   }
@@ -1268,6 +1274,13 @@ export default function App() {
     >
       <BackgroundScene />
       <SyncConflictPanel conflicts={sharedSyncConflicts} onResolve={handleResolveSharedConflict} />
+      {activeDevice && !hasSharedSession && (
+        <SharedSyncConnect
+          deviceId={activeDevice}
+          isOnline={isOnline}
+          onConnected={() => setHasSharedSession(true)}
+        />
+      )}
 
       {!zenTableMode ? (
         <HeaderBar
