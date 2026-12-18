@@ -249,3 +249,10 @@ The complete automated/manual acceptance list is tracked in `HESAB_RELEASE_ACCEP
 - CI tests cover success, duplicate confirmation, missing target, invalid origin binding and restart-safe retry.
 - The Node host must remain running; this is not a native phone companion and does not remove carrier/CGNAT reachability constraints.
 - Real two-host TLS/restart and three-device carrier acceptance remain open.
+
+
+## 2026-12-18 — background reciprocal pairing monitor
+- The Node service now polls each configured remote operator endpoint every 60 seconds by default, independently of whether the PWA is open.
+- It checks whether every remote peer registry contains this device, persists the complete/partial result atomically, and serves the latest cached status through the authenticated reciprocal-status endpoint.
+- Poll interval is configurable through `MESH_RECIPROCAL_POLL_INTERVAL_MS`; monitor starts only when a durable peer registry and remote operator endpoints are configured.
+- Automated tests cover complete status, partial status and state reload. Real three-node continuous-polling acceptance remains open.
