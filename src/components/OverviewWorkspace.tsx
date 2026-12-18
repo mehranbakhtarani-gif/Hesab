@@ -4,7 +4,6 @@ import {
   formatMoney,
   computeJournalOverviewMetrics,
   LEDGER_STATUS_CARDS,
-  REPORTS_12MONTH_ANALYTICS,
   ROLE_OVERVIEW_FOCUS,
   toPersianDigits,
 } from '../data/accountingData';
@@ -94,7 +93,6 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     (card) => ledgerFilter === 'all' || card.status === ledgerFilter
   );
   const draftJournalsCount = journalMetrics.draftCount;
-  const sixMonthData = REPORTS_12MONTH_ANALYTICS.slice(0, 6);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
@@ -628,49 +626,14 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             </div>
           </article>
 
-          {/* Card 5: Journal & Ledger Debit/Credit Chart */}
+          {/* Monthly history is intentionally not charted until dated source data is wired. */}
           <article className="bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
-            <header className="flex items-center justify-between gap-2">
-              <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
-                گردش اسناد و دفاتر
-              </h2>
-              <div className="flex items-center gap-2 text-[11px]">
-                <span className="inline-flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-sm bg-light-tertiary dark:bg-dark-tertiary inline-block" />
-                  بدهکار
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-sm bg-warning inline-block" />
-                  بستانکار
-                </span>
-              </div>
-            </header>
-
-            <div className="grid grid-cols-6 gap-1.5 items-end h-24 pt-1 flex-1">
-              {sixMonthData.map((pt) => {
-                const debPct = Math.round((pt.debit / 260) * 100);
-                const credPct = Math.round((pt.credit / 260) * 100);
-                return (
-                  <div key={pt.month} className="flex flex-col items-center justify-end gap-1 h-full">
-                    <div className="flex items-end gap-0.5 flex-1 w-full justify-center min-h-0">
-                      <span
-                        className="w-2 rounded-t-sm bg-light-tertiary dark:bg-dark-tertiary"
-                        style={{ height: `${debPct}%` }}
-                        title={`بدهکار: ${toPersianDigits(pt.debit)}M`}
-                      />
-                      <span
-                        className="w-2 rounded-t-sm bg-warning"
-                        style={{ height: `${credPct}%` }}
-                        title={`بستانکار: ${toPersianDigits(pt.credit)}M`}
-                      />
-                    </div>
-                    <span className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
-                      {pt.month}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+            <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
+              گردش ماهانه اسناد
+            </h2>
+            <p className="text-[12px] leading-relaxed text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              نمودار ماهانه پس از اتصال گزارش به گردش اسناد قطعی بر اساس تاریخ شمسی نمایش داده می‌شود. داده نمونه در گزارش مالی استفاده نمی‌شود.
+            </p>
           </article>
         </div>
       </section>
