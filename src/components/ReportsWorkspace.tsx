@@ -162,14 +162,18 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const [pdfBusy, setPdfBusy] = useState(false);
   const printSheetRef = useRef<HTMLDivElement>(null);
 
-  const filteredTrialRows = useMemo(() => {
-    return buildTrialBalanceRows(INITIAL_TRIAL_BALANCE, journals, includeDrafts, dateFrom, dateTo, accounts)
-      .filter((row) => {
-        if (groupFilter !== 'همه' && row.group !== groupFilter) return false;
-        if (search.trim() && !matchesSearchQuery(`${row.code} ${row.title} ${row.group}`, search)) return false;
-        return true;
-      });
-  }, [journals, includeDrafts, dateFrom, dateTo, groupFilter, search, accounts]);
+  const trialBalanceRows = useMemo(
+    () => buildTrialBalanceRows(INITIAL_TRIAL_BALANCE, journals, includeDrafts, dateFrom, dateTo, accounts),
+    [journals, includeDrafts, dateFrom, dateTo, accounts]
+  );
+  const filteredTrialRows = useMemo(
+    () => trialBalanceRows.filter((row) => {
+      if (groupFilter !== 'همه' && row.group !== groupFilter) return false;
+      if (search.trim() && !matchesSearchQuery(`${row.code} ${row.title} ${row.group}`, search)) return false;
+      return true;
+    }),
+    [trialBalanceRows, groupFilter, search]
+  );
 
   const unbalancedJournalDocuments = useMemo(
     () => getUnbalancedJournalDocuments(journals, includeDrafts, dateFrom, dateTo),
@@ -209,13 +213,13 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     }),
     { revenue: 0, cogs: 0, expense: 0, netProfit: 0 }
   );
-  const currentAssets = filteredTrialRows
+  const currentAssets = trialBalanceRows
     .filter((row) => row.group === 'دارایی' && /^(101|102|104|105)/.test(row.code))
     .reduce((sum, row) => sum + row.closingDebit, 0);
-  const currentLiabilities = filteredTrialRows
+  const currentLiabilities = trialBalanceRows
     .filter((row) => row.group === 'بدهی' && /^(301|302|303|304)/.test(row.code))
     .reduce((sum, row) => sum + row.closingCredit, 0);
-  const quickAssets = filteredTrialRows
+  const quickAssets = trialBalanceRows
     .filter((row) => row.group === 'دارایی' && /^(101|102|104)/.test(row.code))
     .reduce((sum, row) => sum + row.closingDebit, 0);
   const cashflow = useMemo(() => computeCashFlowStatement(journals, invoices, undefined, dateFrom, dateTo), [journals, invoices, dateFrom, dateTo]);
@@ -228,9 +232,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   );
 
   const accountLedgerOpening = useMemo(
-    () => buildTrialBalanceRows(INITIAL_TRIAL_BALANCE, journals, includeDrafts, dateFrom, dateTo, accounts)
-      .find((row) => row.code === ledgerAccountCode),
-    [journals, includeDrafts, dateFrom, dateTo, accounts, ledgerAccountCode]
+    () => trialBalanceRows.find((row) => row.code === ledgerAccountCode),
+    [trialBalanceRows, ledgerAccountCode]
   );
   const accountLedgerDebitTotal = accountLedgerRows.reduce((sum, row) => sum + row.debit, 0);
   const accountLedgerCreditTotal = accountLedgerRows.reduce((sum, row) => sum + row.credit, 0);
