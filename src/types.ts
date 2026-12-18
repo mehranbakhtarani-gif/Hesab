@@ -134,6 +134,8 @@ export interface InvoiceItem {
   sku: string;
   productName: string;
   lotNumber?: string;
+  /** Original invoice line for a purchase/sale return row. */
+  sourceLineId?: string;
   cartonCount?: number;
   bobbinCount?: number;
   quantity: number;
@@ -142,6 +144,17 @@ export interface InvoiceItem {
   discountPct: number;
   vatPct: number;
   lineTotal: number;
+}
+
+export interface InvoiceFifoConsumptionRecord {
+  invoiceLineId: string;
+  inventoryItemId: string;
+  sku: string;
+  layerId: string;
+  lotNumber: string;
+  quantity: number;
+  unitCost: number;
+  totalCost: number;
 }
 
 export interface InvoiceRecord {
@@ -157,6 +170,13 @@ export interface InvoiceRecord {
   brokerName?: string;
   brokerCommissionPct?: number;
   isReserved?: boolean;
+  stockPosted?: boolean;
+  /** Exact FIFO source layers consumed when this invoice was posted. */
+  fifoConsumptions?: InvoiceFifoConsumptionRecord[];
+  /** Original invoice ID required for FIFO-linked returns. */
+  sourceInvoiceId?: string;
+  /** Matched purchase order; canonical payable remains the invoice ledger entry. */
+  purchaseOrderId?: string;
   invoiceType: InvoiceType;
   partyName: string;
   partyCode?: string;
@@ -321,6 +341,16 @@ export interface TrialBalanceRow {
   closingCredit: number;
 }
 
+export interface InventoryCostLayer {
+  id: string;
+  lotNumber: string;
+  receivedDate: string;
+  referenceDoc: string;
+  qtyReceived: number;
+  qtyRemaining: number;
+  unitCost: number;
+}
+
 export interface InventoryItem {
   id: string;
   sku: string;
@@ -337,6 +367,8 @@ export interface InventoryItem {
   unit: string;
   reorderPoint: number;
   fifoUnitCost: number;
+  /** Remaining FIFO cost layers; legacy stock is initialized as one opening layer. */
+  fifoLayers?: InventoryCostLayer[];
   purchasePrice?: number;
   salePriceWholesale?: number;
   salePricePartner?: number;
