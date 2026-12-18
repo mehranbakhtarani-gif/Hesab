@@ -82,13 +82,20 @@ export function validatePurchaseInvoiceMatch(input: {
     if (!Number.isSafeInteger(received) || received < 0) {
       return { ok: false, message: 'مقدار دریافت‌شده سفارش معتبر نیست.' };
     }
-    const alreadyInvoiced = linked.reduce((sum, prior) => {
-      const priorQty = prior.items
-        .filter((item) => item.sku === line.sku && prior.warehouse === line.warehouse)
-        .reduce((qty, item) => qty + item.quantity, 0);
-      return sum + priorQty;
-    }, 0);
-    if (!Number.isSafeInteger(alreadyInvoiced) || alreadyInvoiced > received) {
+    let alreadyInvoiced = 0;
+    for (const prior of linked) {
+      if (prior.warehouse !== line.warehouse) continue;
+      for (const priorItem of prior.items.filter((item) => item.sku === line.sku)) {
+        if (!Number.isSafeInteger(priorItem.quantity) || priorItem.quantity <= 0) {
+          return { ok: false, message: 'مقدار یکی از فاکتورهای قبلی معتبر نیست.' };
+        }
+        alreadyInvoiced += priorItem.quantity;
+        if (!Number.isSafeInteger(alreadyInvoiced)) {
+          return { ok: false, message: 'جمع مقدار فاکتورهای قبلی از محدوده عددی مجاز بیشتر است.' };
+        }
+      }
+    }
+    if (alreadyInvoiced < 0 || alreadyInvoiced > received) {
       return { ok: false, message: 'فاکتورهای قبلی بیش از مقدار دریافتی این سفارش را پوشش داده‌اند.' };
     }
     invoicedQuantities[line.inventoryItemId] = alreadyInvoiced;
@@ -161,6 +168,9 @@ export function getPurchaseInvoiceReceiptValue(
   let totalValue = 0;
   const requestedByLine = new Map<string, number>();
   for (const item of invoice.items) {
+    if (!Number.isSafeInteger(item.quantity) || item.quantity <= 0) {
+      throw new Error('مقدار اقلام فاکتور باید عدد صحیح مثبت باشد.');
+    }
     const matches = order.lines.filter((line) =>
       line.sku === item.sku && line.warehouse === invoice.warehouse
     );
