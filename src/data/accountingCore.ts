@@ -508,23 +508,40 @@ export function buildInvoiceVoidReversalJournal(params: {
 
   const isPurchaseSide = invoice.invoiceType === 'purchase';
   const desc = `سند معکوس ابطال فاکتور ${invoice.invoiceNumber} — ${invoice.partyName}`;
+  const paid = Math.min(amount, Math.max(0, invoice.paidAmount));
+  const unpaid = amount - paid;
   const lines = isPurchaseSide
     ? [
-        {
+        ...(unpaid > 0 ? [{
           accountCode: '30101',
           accountName: 'حساب‌های پرداختنی تجاری',
           description: desc,
           partyName: invoice.partyName,
-          debit: amount,
+          debit: unpaid,
           credit: 0,
-        },
-        {
+        }] : []),
+        ...(paid > 0 ? [{
+          accountCode: '10201',
+          accountName: 'بانک‌ها و خزانه',
+          description: desc,
+          partyName: invoice.partyName,
+          debit: paid,
+          credit: 0,
+        }] : []),
+        ...(amount - Math.max(0, invoice.vatAmount) > 0 ? [{
           accountCode: '10501',
           accountName: 'موجودی کالا (FIFO)',
           description: desc,
           debit: 0,
-          credit: amount,
-        },
+          credit: amount - Math.max(0, invoice.vatAmount),
+        }] : []),
+        ...(invoice.vatAmount > 0 ? [{
+          accountCode: '10405',
+          accountName: 'مالیات ارزش افزوده خرید (اعتبار مالیاتی)',
+          description: desc,
+          debit: 0,
+          credit: invoice.vatAmount,
+        }] : []),
       ]
     : [
         {
