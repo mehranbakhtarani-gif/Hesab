@@ -462,14 +462,26 @@ export function buildInvoiceAutoJournal(params: {
       });
     }
   } else if (invoice.invoiceType === 'purchase_return') {
-    rawLines.push({
-      accountCode: '30101',
-      accountName: 'حساب‌های پرداختنی تجاری',
-      description: `کاهش بدهی تامین‌کننده بابت برگشت از خرید ${descPrefix}`,
-      partyName: invoice.partyName,
-      debit: invoice.amount,
-      credit: 0,
-    });
+    if (unpaid > 0) {
+      rawLines.push({
+        accountCode: '30101',
+        accountName: 'حساب‌های پرداختنی تجاری',
+        description: `کاهش بدهی تامین‌کننده بابت برگشت از خرید ${descPrefix}`,
+        partyName: invoice.partyName,
+        debit: unpaid,
+        credit: 0,
+      });
+    }
+    if (paid > 0) {
+      rawLines.push({
+        accountCode: '10201',
+        accountName: 'بانک‌ها و خزانه',
+        description: `دریافت وجه استرداد خرید ${descPrefix}`,
+        partyName: invoice.partyName,
+        debit: paid,
+        credit: 0,
+      });
+    }
     rawLines.push({
       accountCode: '10501',
       accountName: 'موجودی کالا (FIFO)',
