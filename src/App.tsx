@@ -1479,6 +1479,10 @@ function HesabApp() {
   };
 
   const issueInvoiceWithAccounting = (inv: InvoiceRecord, customToast?: string): boolean => {
+    if (isFiscalYearLocked(inv.date)) {
+      showToast('تاریخ فاکتور در دوره مالی قفل‌شده قرار دارد؛ ثبت متوقف شد.');
+      return false;
+    }
     if (inv.stockPosted) {
       showToast('این فاکتور قبلاً در موجودی ثبت شده و برای جلوگیری از ثبت تکراری، دوباره پردازش نمی‌شود.');
       return false;
