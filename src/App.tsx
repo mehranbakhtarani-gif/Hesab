@@ -412,6 +412,18 @@ export default function App() {
     return false;
   }
 
+  function requestSessionLock(promptForPinSetup = true): void {
+    if (!userPrefs.sessionPin.trim()) {
+      if (promptForPinSetup) {
+        showToast('برای قفل‌کردن امن نشست، ابتدا PIN را در تنظیمات کاربر تعریف کنید.');
+        setSettingsInitialTab('profile');
+        setSettingsModalOpen(true);
+      }
+      return;
+    }
+    requestSessionLock();
+  }
+
   // Sync themeMode with <html class="dark" / "aura"> and primary accent CSS var
   useEffect(() => {
     const isDarkVisual = themeMode === 'dark' || themeMode === 'aura';
@@ -598,7 +610,7 @@ export default function App() {
           setUserPrefs((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }));
           break;
         case 'lock_session':
-          setSessionLocked(true);
+          requestSessionLock();
           break;
       }
     },
@@ -686,7 +698,7 @@ export default function App() {
       }
       if (e.altKey && lower === 'l') {
         e.preventDefault();
-        setSessionLocked(true);
+        requestSessionLock();
         return;
       }
       if (e.altKey && lower === 'b' && !newJournalModalOpen) {
