@@ -72,6 +72,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [priceListOpen, setPriceListOpen] = useState(false);
   const [priceDeltaPct, setPriceDeltaPct] = useState('10');
   const [priceCat, setPriceCat] = useState('همه');
+  const [reorderOpen, setReorderOpen] = useState(false);
 
   // Stocktake & Barcode & 4-Section Kardex Modals
   const [stocktakeOpen, setStocktakeOpen] = useState(false);
@@ -135,7 +136,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   }, [items, categoryFilter, warehouseFilter, onlyLowStock, search, sortBy]);
 
   const totalInventoryValue = filteredItems.reduce((s, i) => s + i.totalValue, 0);
-  const lowStockCount = items.filter((i) => i.qtyOnHand <= i.reorderPoint).length;
+  const lowStockItems = useMemo(() => items.filter((i) => i.qtyOnHand <= i.reorderPoint).sort((a, b) => (a.qtyOnHand - a.reorderPoint) - (b.qtyOnHand - b.reorderPoint)), [items]);
+  const lowStockCount = lowStockItems.length;
   const hasFilters =
     Boolean(search.trim()) ||
     categoryFilter !== 'همه' ||
@@ -253,6 +255,13 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium cursor-pointer"
             >
               لیست قیمت ۴سطحی
+            </button>
+            <button
+              type="button"
+              onClick={() => setReorderOpen(true)}
+              className="px-3 py-1.5 rounded-lg bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-[12px] font-semibold cursor-pointer"
+            >
+              سفارش‌گذاری هوشمند ({toPersianDigits(lowStockCount)})
             </button>
             <button
               type="button"
@@ -816,9 +825,12 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       {priceListOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setPriceListOpen(false)}>
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 max-h-[88vh] overflow-y-auto text-[12px]">
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-              <h2 className="font-title text-[15px] font-bold">کاتالوگ قیمت ۴ سطحی و تعدیل گروهی درصدی</h2>
-              <button type="button" onClick={() => setPriceListOpen(false)} className="p-1 cursor-pointer"><span className="material-symbols-outlined">close</span></button>
+            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2 gap-2">
+              <h2 className="font-title text-[15px] font-bold">Price List Builder · کاتالوگ قیمت ۴ سطحی</h2>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => downloadCsvFile('hesab-price-list.csv', [['SKU','کالا','دسته‌بندی','عمده','همکار','خرده','VIP'], ...items.map(i => [i.sku,i.name,i.category,i.salePriceWholesale,i.salePricePartner,i.salePriceRetail,i.salePriceVip])])} className="px-3 py-1.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer">خروجی Excel / CSV</button>
+                <button type="button" onClick={() => setPriceListOpen(false)} className="p-1 cursor-pointer"><span className="material-symbols-outlined">close</span></button>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container">
               <span>تغییر گروهی قیمت‌های فروش:</span>
@@ -962,6 +974,36 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
               <span>۴. وضعیت کنترل نقطه سفارش: حداقل {toPersianDigits(kardexTarget.reorderPoint)} / سقف {toPersianDigits(kardexTarget.maxStockLevel ?? 2000)}</span>
               <span className="font-bold">{kardexTarget.qtyOnHand <= kardexTarget.reorderPoint ? 'نیازمند سفارش تامین' : 'نرمال'}</span>
+            </div>
+          </div>
+        </div>
+      )}
+      {reorderOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Smart Reorder Dashboard" onClick={() => setReorderOpen(false)}>
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 max-h-[88vh] overflow-y-auto text-[12px]">
+            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+              <div>
+                <h2 className="font-title text-[15px] font-bold">Smart Reorder Dashboard · سفارش‌گذاری هوشمند</h2>
+                <p className="text-[11px] text-light-on-surface-variant">پیشنهاد مقدار سفارش بر اساس نقطه سفارش و سقف موجودی تعریف‌شده برای هر کالا</p>
+              </div>
+              <button type="button" onClick={() => setReorderOpen(false)} className="p-1 cursor-pointer"><span className="material-symbols-outlined">close</span></button>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-xl p-3 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-light-on-surface-variant">کالاهای نیازمند سفارش</div><div className="text-lg font-bold tabular-nums">{toPersianDigits(lowStockItems.length)}</div></div>
+              <div className="rounded-xl p-3 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-light-on-surface-variant">تعداد کل پیشنهادی</div><div className="text-lg font-bold tabular-nums">{toPersianDigits(lowStockItems.reduce((s,i)=>s+Math.max(0,(i.maxStockLevel ?? i.reorderPoint * 2)-i.qtyOnHand),0))}</div></div>
+              <div className="rounded-xl p-3 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-light-on-surface-variant">ارزش برآوردی سفارش</div><div className="text-sm font-bold tabular-nums sensitive-money">{formatMoney(lowStockItems.reduce((s,i)=>s+Math.max(0,(i.maxStockLevel ?? i.reorderPoint * 2)-i.qtyOnHand)*i.purchasePrice,0),currencyUnit)}</div></div>
+            </div>
+            <div className="overflow-x-auto rounded-xl border border-light-outline-variant">
+              <table className="w-full text-right text-[11px]">
+                <thead className="bg-light-surface-container-low dark:bg-dark-surface-container"><tr><th className="p-2">کالا</th><th className="p-2">موجودی</th><th className="p-2">نقطه سفارش</th><th className="p-2">مقدار پیشنهادی</th><th className="p-2">ارزش خرید</th></tr></thead>
+                <tbody>
+                  {lowStockItems.length === 0 ? <tr><td colSpan={5} className="p-5 text-center text-light-on-surface-variant">در حال حاضر کالایی زیر نقطه سفارش نیست.</td></tr> : lowStockItems.map(i => { const qty=Math.max(0,(i.maxStockLevel ?? i.reorderPoint * 2)-i.qtyOnHand); return <tr key={i.id} className="border-t border-light-outline-variant"><td className="p-2"><div className="font-semibold">{i.name}</div><div className="text-[10px] text-light-on-surface-variant">{i.sku} · {i.warehouse}</div></td><td className="p-2 tabular-nums">{toPersianDigits(i.qtyOnHand)}</td><td className="p-2 tabular-nums">{toPersianDigits(i.reorderPoint)}</td><td className="p-2 tabular-nums font-bold">{toPersianDigits(qty)} {i.unit}</td><td className="p-2 tabular-nums sensitive-money">{formatMoney(qty*i.purchasePrice,currencyUnit)}</td></tr>; })}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => downloadCsvFile('hesab-smart-reorder.csv', [['SKU','کالا','موجودی','نقطه سفارش','مقدار پیشنهادی','ارزش خرید'], ...lowStockItems.map(i=>[i.sku,i.name,i.qtyOnHand,i.reorderPoint,Math.max(0,(i.maxStockLevel ?? i.reorderPoint*2)-i.qtyOnHand),Math.max(0,(i.maxStockLevel ?? i.reorderPoint*2)-i.qtyOnHand)*i.purchasePrice])])} className="px-3 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer">خروجی پیشنهاد سفارش</button>
+              <button type="button" onClick={() => setReorderOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant cursor-pointer">بستن</button>
             </div>
           </div>
         </div>
