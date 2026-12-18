@@ -187,13 +187,15 @@ Deno.serve(async (req: Request) => {
       const expectedBootstrapToken = Deno.env.get("HESAB_BOOTSTRAP_TOKEN") ?? "";
       if (!expectedBootstrapToken ||
           !bootstrapToken ||
-          !safeEqualHex(sha256(bootstrapToken), sha256(expectedBootstrapToken))) {
+          !safeEqualHex(sha256(bootstrapToken), sha256(expectedBootstrapToken)) ||
+          !safeEqualHex(sha256(bootstrapToken), String(config.data.bootstrap_token_hash ?? ""))) {
         return json(req, { error: "مجوز راه‌اندازی اولیه معتبر نیست." }, 403);
       }
       // The database atomically permits the first successful setup only once.
       const salt = randomBytes(16).toString("hex");
       const passwordHash = scryptSync(password, salt, 64).toString("hex");
       const initialized = await admin.rpc("hesab_initialize_shared_password_once", {
+        p_bootstrap_token_hash: sha256(bootstrapToken),
         p_salt: salt,
         p_password_hash: passwordHash,
       });
