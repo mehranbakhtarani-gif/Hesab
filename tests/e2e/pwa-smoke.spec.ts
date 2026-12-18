@@ -164,6 +164,8 @@ test('purchase order receipt updates stock and FIFO atomically without creating 
 
   const baseline = await page.evaluate(() => ({
     inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
+    fifoLayers: JSON.parse(localStorage.getItem('billion_hesab_fifo_layers_v2') || '[]'),
+    movements: JSON.parse(localStorage.getItem('billion_hesab_movements_v2') || '[]'),
     journals: localStorage.getItem('billion_hesab_journals_v2'),
     invoices: localStorage.getItem('billion_hesab_invoices_v2'),
   }));
@@ -212,8 +214,10 @@ test('purchase order receipt updates stock and FIFO atomically without creating 
   const savedItem = persisted.inventory.find((item: { id: string }) => item.id === targetItem.id);
   expect(savedItem.qtyOnHand).toBe(targetItem.qtyOnHand + 2);
   expect(savedItem.totalValue).toBe(targetItem.totalValue + 1300);
-  expect(persisted.fifoLayers).toHaveLength(1);
-  expect(persisted.fifoLayers[0]).toMatchObject({
+  expect(persisted.fifoLayers).toHaveLength(baseline.fifoLayers.length + 1);
+  expect(persisted.fifoLayers).toEqual(expect.arrayContaining(baseline.fifoLayers));
+  const receivedLayer = persisted.fifoLayers.find((layer: { sourceDoc: string }) => layer.sourceDoc === 'GRN-E2E-001');
+  expect(receivedLayer).toMatchObject({
     sku: targetItem.sku, initialQty: 2, remainingQty: 2, unitCost: 650, sourceDoc: 'GRN-E2E-001',
   });
   expect(persisted.movements.some((movement: { referenceDoc: string; qty: number; type: string }) =>
