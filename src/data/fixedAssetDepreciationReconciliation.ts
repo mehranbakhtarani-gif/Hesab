@@ -5,6 +5,7 @@ export interface FixedAssetDepreciationReconciliation {
   ledgerAccumulated: number;
   difference: number;
   depreciationJournalCount: number;
+  postedLedgerLineCount: number;
   duplicatePeriods: string[];
   unsupportedLines: number;
 }
@@ -44,17 +45,21 @@ export function reconcileFixedAssetDepreciation(
   let ledgerAccumulated = 0;
   let unsupportedLines = 0;
   let depreciationJournalCount = 0;
+  let postedLedgerLineCount = 0;
   const periodCounts = new Map<string, number>();
 
   for (const journal of journals) {
     if (journal.status !== 'قطعی') continue;
     const lines = journalLines(journal);
     const isDepreciation = journal.voucherType === 'استهلاک' || journal.description.includes('استهلاک');
-    if (!isDepreciation) continue;
-    depreciationJournalCount += 1;
-    const period = normalizedPeriod(journal.date);
-    if (period) periodCounts.set(period, (periodCounts.get(period) ?? 0) + 1);
+    if (isDepreciation) {
+      depreciationJournalCount += 1;
+      const period = normalizedPeriod(journal.date);
+      if (period) periodCounts.set(period, (periodCounts.get(period) ?? 0) + 1);
+    }
 
+    // The GL balance must include every posted movement on the control account:
+    // opening entries, depreciation, disposals, and any approved corrections.
     for (const line of lines) {
       if (asciiDigits(line.accountCode.trim()) !== code) continue;
       const debit = Number(line.debit);
@@ -64,6 +69,7 @@ export function reconcileFixedAssetDepreciation(
         continue;
       }
       ledgerAccumulated += credit - debit;
+      postedLedgerLineCount += 1;
     }
   }
 
@@ -84,6 +90,7 @@ export function reconcileFixedAssetDepreciation(
     ledgerAccumulated,
     difference: ledgerAccumulated - subledgerAccumulated,
     depreciationJournalCount,
+    postedLedgerLineCount,
     duplicatePeriods,
     unsupportedLines,
   };
