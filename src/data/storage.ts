@@ -1,6 +1,8 @@
 import {
   AccountNode,
   AuditLogEntry,
+  BankLoanRecord,
+  BomFormulaRecord,
   BankTransaction,
   ChequeItem,
   CompanySettings,
@@ -15,12 +17,20 @@ import {
   InvoiceRecord,
   JournalEntry,
   NotificationItem,
+  OfflineQueueItem,
   PairedPeerRecord,
   PartyRecord,
+  PettyCashFund,
+  RbacOperatorRecord,
+  RecurringVoucherRule,
   SavedInvoiceFilterPreset,
   UserPreferences,
   UserRole,
   WarehouseMovement,
+  WarehouseSlipRecord,
+  VoucherTemplateRecord,
+  DyeLotRecord,
+  InstallmentPlanRecord,
 } from '../types';
 import {
   DEFAULT_COMPANY_SETTINGS,
@@ -49,6 +59,20 @@ import {
 } from './localDatabase';
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 import type { PurchaseOrderRecord } from './purchaseOrders';
+import {
+  INITIAL_ACCOUNTS,
+  INITIAL_BANK_LOANS,
+  INITIAL_COST_CENTERS,
+  INITIAL_DYE_LOTS,
+  INITIAL_EMPLOYEES,
+  INITIAL_IMPORT_DOSSIERS,
+  INITIAL_INSTALLMENT_PLANS,
+  INITIAL_OPERATORS,
+  INITIAL_PETTY_CASH,
+  INITIAL_RECURRING_VOUCHERS,
+  INITIAL_VOUCHER_TEMPLATES,
+  INITIAL_WAREHOUSE_SLIPS,
+} from './enterpriseEngines';
 
 export const STORAGE_KEYS = {
   journals: 'billion_hesab_journals_v2',
@@ -268,16 +292,31 @@ export interface FullBackupSnapshot {
   costCenters?: CostCenterRecord[];
   importDossiers?: ImportDossier[];
   pairedPeers?: PairedPeerRecord[];
+  operators: RbacOperatorRecord[];
+  bankLoans: BankLoanRecord[];
+  dyeLots: DyeLotRecord[];
+  warehouseSlips: WarehouseSlipRecord[];
+  voucherTemplates: VoucherTemplateRecord[];
+  pettyCash: PettyCashFund[];
+  recurringVouchers: RecurringVoucherRule[];
+  installments: InstallmentPlanRecord[];
+  offlineQueue: OfflineQueueItem[];
+  lockedFiscalYears: string[];
 }
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {
   return {
-    version: 3,
+    version: 5,
     exportedAt: new Date().toISOString(),
     role: loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant'),
     company: loadStored(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS),
     invoiceSettings: loadStored(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS),
-    userPrefs: loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES),
+    userPrefs: {
+      ...loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES),
+      // Device credentials must never leave the device in an exported backup.
+      sessionPin: '',
+      offlineVaultPasswordHint: '',
+    },
     currencies: loadStored(STORAGE_KEYS.currencies, DEFAULT_CURRENCY_RATES),
     journals: loadStored(STORAGE_KEYS.journals, INITIAL_JOURNAL_ENTRIES),
     invoices: loadStored(STORAGE_KEYS.invoices, INITIAL_INVOICES),
@@ -297,6 +336,16 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     costCenters: loadStored<CostCenterRecord[]>(STORAGE_KEYS.costCenters, []),
     importDossiers: loadStored<ImportDossier[]>(STORAGE_KEYS.importDossiers, []),
     pairedPeers: loadStored<PairedPeerRecord[]>(STORAGE_KEYS.pairedPeers, []),
+    operators: loadStored(STORAGE_KEYS.operators, INITIAL_OPERATORS),
+    bankLoans: loadStored(STORAGE_KEYS.bankLoans, INITIAL_BANK_LOANS),
+    dyeLots: loadStored(STORAGE_KEYS.dyeLots, INITIAL_DYE_LOTS),
+    warehouseSlips: loadStored(STORAGE_KEYS.warehouseSlips, INITIAL_WAREHOUSE_SLIPS),
+    voucherTemplates: loadStored(STORAGE_KEYS.voucherTemplates, INITIAL_VOUCHER_TEMPLATES),
+    pettyCash: loadStored(STORAGE_KEYS.pettyCash, INITIAL_PETTY_CASH),
+    recurringVouchers: loadStored(STORAGE_KEYS.recurringVouchers, INITIAL_RECURRING_VOUCHERS),
+    installments: loadStored(STORAGE_KEYS.installments, INITIAL_INSTALLMENT_PLANS),
+    offlineQueue: loadStored<OfflineQueueItem[]>(STORAGE_KEYS.offlineQueue, []),
+    lockedFiscalYears: loadStored<string[]>('hesab_locked_fiscal_years', []),
   };
 }
 
