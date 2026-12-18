@@ -100,3 +100,35 @@ test('matched invoice FIFO value is based on actual received weighted cost', () 
   const linked = linkPurchaseInvoiceToOrder({ order, invoice: invoice(), existingInvoices: [], supplierParty: supplier });
   assert.equal(getPurchaseInvoiceReceiptValue(order, linked), 2600);
 });
+
+test('successive invoices consume actual receipt layers in FIFO order', () => {
+  const base = makeOrder();
+  const order: PurchaseOrderRecord = {
+    ...base,
+    lines: base.lines.map((line) => ({ ...line, receivedQuantity: 6, receivedValue: 4200 })),
+    receipts: [
+      { id: 'r1', inventoryItemId: 'item-1', quantity: 2, unitCost: 500, receivedDate: '2026/09/01', referenceDoc: 'GRN-1' },
+      { id: 'r2', inventoryItemId: 'item-1', quantity: 2, unitCost: 700, receivedDate: '2026/09/02', referenceDoc: 'GRN-2' },
+      { id: 'r3', inventoryItemId: 'item-1', quantity: 2, unitCost: 900, receivedDate: '2026/09/03', referenceDoc: 'GRN-3' },
+    ],
+  };
+  const prior = invoice({
+    id: 'inv-prior', invoiceNumber: 'SUP-000', purchaseOrderId: order.id,
+    items: [{ ...invoice().items[0], quantity: 2 }],
+  });
+  const current = invoice({
+    id: 'inv-current', invoiceNumber: 'SUP-002', purchaseOrderId: order.id,
+    items: [{ ...invoice().items[0], quantity: 1 }],
+  });
+  assert.equal(getPurchaseInvoiceReceiptValue(order, current, [prior]), 700);
+});
+
+test('invoice FIFO allocation rejects insufficient receipt layer records', () => {
+  const base = makeOrder();
+  const order: PurchaseOrderRecord = {
+    ...base,
+    receipts: [{ id: 'r1', inventoryItemId: 'item-1', quantity: 2, unitCost: 500, receivedDate: '2026/09/01', referenceDoc: 'GRN-1' }],
+  };
+  const linked = invoice({ purchaseOrderId: order.id, items: [{ ...invoice().items[0], quantity: 4 }] });
+  assert.throws(() => getPurchaseInvoiceReceiptValue(order, linked), /رسیدهای ثبت‌شده/);
+});
