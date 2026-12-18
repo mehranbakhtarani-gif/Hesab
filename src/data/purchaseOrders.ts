@@ -39,7 +39,7 @@ export interface PurchaseOrderRecord {
 export function buildPurchaseOrder(
   inventory: InventoryItem[],
   lines: Array<{ inventoryItemId: string; quantity: number; estimatedUnitCost: number }>,
-  input: { id: string; orderNumber: string; supplierName: string; createdAt: string; notes?: string },
+  input: { id: string; orderNumber: string; supplierName: string; supplierPartyId?: string; createdAt: string; notes?: string },
 ): PurchaseOrderRecord {
   if (!input.id.trim() || !input.orderNumber.trim() || !input.supplierName.trim()) {
     throw new Error('شناسه، شماره سفارش و تأمین‌کننده الزامی است.');
@@ -74,6 +74,7 @@ export function buildPurchaseOrder(
     id: input.id.trim(),
     orderNumber: input.orderNumber.trim(),
     supplierName: input.supplierName.trim(),
+    ...(input.supplierPartyId?.trim() ? { supplierPartyId: input.supplierPartyId.trim() } : {}),
     createdAt: input.createdAt,
     status: 'پیش‌نویس',
     notes: input.notes?.trim() ?? '',
