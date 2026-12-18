@@ -309,6 +309,8 @@ export const INITIAL_ACCOUNTS: AccountNode[] = [
   { code: '10101', title: 'صندوق مرکزی', level: 'moein', parentCode: '101', group: 'دارایی', normalSide: 'بد' },
   { code: '102', title: 'بانک‌ها و سپرده‌ها', level: 'kol', parentCode: '1', group: 'دارایی', normalSide: 'بد' },
   { code: '10201', title: 'بانک ملت — جاری ۲۴۸۹', level: 'moein', parentCode: '102', group: 'دارایی', normalSide: 'بد' },
+  { code: '103', title: 'اسناد دریافتنی', level: 'kol', parentCode: '1', group: 'دارایی', normalSide: 'بد', requiresParty: true },
+  { code: '10301', title: 'چک‌های دریافتنی', level: 'moein', parentCode: '103', group: 'دارایی', normalSide: 'بد', requiresParty: true },
   { code: '104', title: 'دریافتنی‌های تجاری', level: 'kol', parentCode: '1', group: 'دارایی', normalSide: 'بد', requiresParty: true },
   { code: '10401', title: 'حساب‌های دریافتنی تجاری', level: 'moein', parentCode: '104', group: 'دارایی', normalSide: 'بد', requiresParty: true },
   { code: '105', title: 'موجودی کالا و مواد', level: 'kol', parentCode: '1', group: 'دارایی', normalSide: 'بد' },
