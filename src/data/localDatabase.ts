@@ -268,7 +268,7 @@ export async function listLocalSyncConflicts(): Promise<LocalSyncConflict[]> {
 
 export async function writeRemoteTombstone(recordKey: SharedRecordKey, remoteVersion: number): Promise<void> {
   const db = getDatabase();
-  await db.transaction('rw', db.records, db.meta, async () => {
+  await db.transaction('rw', db.records, db.outbox, db.meta, async () => {
     const current = await db.records.get(recordKey);
     const pending = await db.outbox.where({ recordKey, status: 'pending' }).first();
     if (current || pending) throw new Error(`رکورد ${recordKey} از قبل محلی است یا تغییر ارسال‌نشده دارد.`);
