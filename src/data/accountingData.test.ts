@@ -11,6 +11,7 @@ import {
   calculateInvoiceTotals,
   computeAgingBreakdown,
   computeInvoiceMaturitySummary,
+  getInvoiceDaysOverdue,
   computeJournalOverviewMetrics,
   filterAndSortInvoices,
   generateNextInvoiceNumber,
@@ -28,6 +29,18 @@ import { AccountNode, InventoryItem, InvoiceRecord, JournalEntry } from '../type
 import { calculateBalanceSheetEquation } from './periodClose';
 import { hasRbacPermission } from './authorization';
 
+
+test('invoice maturity derives age from Jalali due date and ignores stale stored age', () => {
+  const base = INITIAL_INVOICES.find((invoice) => invoice.invoiceType === 'sale' && invoice.status !== 'پیش‌نویس');
+  assert.ok(base);
+  const overdue = { ...base, id: 'jalali-overdue', dueDate: '۱۴۰۴/۱۰/۰۱', daysOverdue: 999, creditAmount: 1250, status: 'تایید شده' as const };
+  const future = { ...base, id: 'jalali-future', dueDate: '۱۴۰۴/۱۰/۲۰', daysOverdue: 999, creditAmount: 750, status: 'تایید شده' as const };
+  assert.equal(getInvoiceDaysOverdue(overdue, '۱۴۰۴/۱۰/۱۱'), 10);
+  assert.equal(getInvoiceDaysOverdue(future, '۱۴۰۴/۱۰/۱۱'), 0);
+  const summary = computeInvoiceMaturitySummary([overdue, future], '۱۴۰۴/۱۰/۱۱');
+  assert.equal(summary.receivableAmount, 2000);
+  assert.equal(summary.receivablesByAge.find((bucket) => bucket.key === '0_30')?.amount, 2000);
+});
 
 test('default RBAC role presets follow least-privilege expectations', () => {
   assert.equal(RBAC_ROLE_PRESETS.chief_accountant.canCreateVoucher, true);
