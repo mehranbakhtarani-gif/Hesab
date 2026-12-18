@@ -214,7 +214,7 @@ Deno.serve(async (req: Request) => {
   if (action === "snapshot") {
     const records = await admin.from("hesab_records")
       .select("record_key,record_data,version,updated_by_device,updated_at,deleted_at")
-      .is("deleted_at", null);
+      ;
     if (records.error) return json(req, { error: "دریافت اطلاعات مشترک انجام نشد." }, 500);
     const events = await admin.from("hesab_change_events").select("event_id").order("event_id", { ascending: false }).limit(1);
     return json(req, { success: true, records: records.data ?? [], latest_event_id: events.data?.[0]?.event_id ?? 0 });
@@ -236,7 +236,7 @@ Deno.serve(async (req: Request) => {
     if (oldest > 0 && cursor < oldest - 1) {
       const snapshot = await admin.from("hesab_records")
         .select("record_key,record_data,version,updated_by_device,updated_at,deleted_at")
-        .is("deleted_at", null);
+        ;
       if (snapshot.error) return json(req, { error: "بازیابی تصویر جدید اطلاعات مشترک انجام نشد." }, 500);
       await admin.from("hesab_sync_cursors").upsert({
         device_id: session.deviceId,
