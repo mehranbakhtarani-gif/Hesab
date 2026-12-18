@@ -1859,9 +1859,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
             </label>
             {mixedChequeAmount > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl border border-light-outline-variant p-3">
-                <label className="flex flex-col gap-1"><span className="font-semibold">شماره چک صیادی</span><input value={mixChequeNumber} onChange={(e) => setMixChequeNumber(e.target.value)} required className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" /></label>
+                <label className="flex flex-col gap-1"><span className="font-semibold">شماره چک</span><input value={mixChequeNumber} onChange={(e) => setMixChequeNumber(e.target.value)} required className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" /></label>
                 <label className="flex flex-col gap-1"><span className="font-semibold">بانک صادرکننده</span><input value={mixChequeBank} onChange={(e) => setMixChequeBank(e.target.value)} required className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" /></label>
-                <label className="flex flex-col gap-1 sm:col-span-2"><span className="font-semibold">تاریخ سررسید (شمسی: ۱۴۰۵/۰۹/۲۸)</span><input value={mixChequeDueDate} onChange={(e) => setMixChequeDueDate(e.target.value)} placeholder="۱۴۰۵/۰۹/۲۸" required pattern="[0-9۰-۹]{4}/[0-9۰-۹]{2}/[0-9۰-۹]{2}" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" /></label>
+                <label className="flex flex-col gap-1 sm:col-span-2"><span className="font-semibold">تاریخ سررسید (شمسی: ۱۴۰۵/۰۹/۲۸)</span><input value={mixChequeDueDate} onChange={(e) => setMixChequeDueDate(e.target.value)} placeholder="۱۴۰۵/۰۹/۲۸" required pattern="[0-9۰-۹٠-٩]{4}/[0-9۰-۹٠-٩]{2}/[0-9۰-۹٠-٩]{2}" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" /></label>
               </div>
             )}
             <div className="flex justify-end gap-2 pt-2">
