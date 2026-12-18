@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   formatCompactRial,
   formatMoney,
+  computeJournalOverviewMetrics,
   LEDGER_STATUS_CARDS,
   REPORTS_12MONTH_ANALYTICS,
   ROLE_OVERVIEW_FOCUS,
@@ -20,45 +21,6 @@ interface OverviewWorkspaceProps {
   onOpenNewJournal: () => void;
   onOpenReconcile: () => void;
 }
-
-const CASHFLOW_MODES = [
-  {
-    id: 'inflow',
-    label: 'ورودی نقدی',
-    valueIrr: 42_800_000,
-    display: '+42.8M',
-    delta: 'رشد +۱۴٪ نسبت به هفته قبل',
-    tone: 'text-on-success-container dark:text-emerald-300',
-    path: 'M2 20L11 15L20 17L30 8L41 5',
-    area: 'M2 20L11 15L20 17L30 8L41 5V22H2V20Z',
-    cx: 41,
-    cy: 5,
-  },
-  {
-    id: 'outflow',
-    label: 'خروجی نقدی',
-    valueIrr: 18_400_000,
-    display: '18.4M',
-    delta: 'کاهش -۶٪ پرداخت‌های جاری',
-    tone: 'text-light-primary dark:text-dark-primary',
-    path: 'M2 8L12 12L21 10L31 16L41 18',
-    area: 'M2 8L12 12L21 10L31 16L41 18V22H2V8Z',
-    cx: 41,
-    cy: 18,
-  },
-  {
-    id: 'net',
-    label: 'خالص نقدینگی',
-    valueIrr: 24_400_000,
-    display: '+24.4M',
-    delta: 'تراز نقدی مثبت و پایدار',
-    tone: 'text-light-tertiary dark:text-dark-tertiary',
-    path: 'M2 18L12 13L22 15L32 7L41 6',
-    area: 'M2 18L12 13L22 15L32 7L41 6V22H2V18Z',
-    cx: 41,
-    cy: 6,
-  },
-];
 
 const LIQUIDITY_7DAYS = [
   { day: 'شنبه', short: 'ش', val: '۹.۲M', h: 'h-4', tone: 'bg-light-tertiary/75 dark:bg-dark-tertiary/75' },
@@ -132,11 +94,17 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   const [activeHotspotId, setActiveHotspotId] = useState<string | null>(null);
 
   const roleFocus = ROLE_OVERVIEW_FOCUS[role];
+  const journalMetrics = computeJournalOverviewMetrics(journals);
+  const CASHFLOW_MODES = [
+    { id: 'debit', label: 'گردش بدهکار', valueIrr: journalMetrics.debitTurnover, delta: 'جمع اسناد قطعی', tone: 'text-on-success-container dark:text-emerald-300', path: 'M2 20L11 15L20 17L30 8L41 5', area: 'M2 20L11 15L20 17L30 8L41 5V22H2V20Z', cx: 41, cy: 5 },
+    { id: 'credit', label: 'گردش بستانکار', valueIrr: journalMetrics.creditTurnover, delta: 'جمع اسناد قطعی', tone: 'text-light-primary dark:text-dark-primary', path: 'M2 8L12 12L21 10L31 16L41 18', area: 'M2 8L12 12L21 10L31 16L41 18V22H2V8Z', cx: 41, cy: 18 },
+    { id: 'net', label: 'اختلاف گردش', valueIrr: Math.abs(journalMetrics.imbalance), delta: journalMetrics.imbalance === 0 ? 'بدون اختلاف کل گردش' : journalMetrics.imbalance > 0 ? 'مانده بدهکار کل گردش' : 'مانده بستانکار کل گردش', tone: 'text-light-tertiary dark:text-dark-tertiary', path: 'M2 18L12 13L22 15L32 7L41 6', area: 'M2 18L12 13L22 15L32 7L41 6V22H2V18Z', cx: 41, cy: 6 },
+  ];
   const activeCashflow = CASHFLOW_MODES.find((c) => c.id === cashflowId) ?? CASHFLOW_MODES[2];
   const filteredLedgers = LEDGER_STATUS_CARDS.filter(
     (card) => ledgerFilter === 'all' || card.status === ledgerFilter
   );
-  const draftJournalsCount = journals.filter((j) => j.status === 'پیش‌نویس').length;
+  const draftJournalsCount = journalMetrics.draftCount;
   const activeLiquidityDay = LIQUIDITY_7DAYS[selectedDayIdx];
   const sixMonthData = REPORTS_12MONTH_ANALYTICS.slice(0, 6);
 
@@ -218,7 +186,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               </span>
               <div className="flex items-baseline gap-1.5">
                 <span className="font-headline text-[24px] font-bold text-light-primary dark:text-dark-primary tabular-nums">
-                  {toPersianDigits(522 + journals.length)}
+                  {toPersianDigits(journalMetrics.postedCount)}
                 </span>
                 <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   سند ({toPersianDigits(draftJournalsCount)} پیش‌نویس)
@@ -228,11 +196,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
 
             <div className="flex flex-col gap-0.5">
               <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                نرخ تطبیق بانکی
+                اختلاف گردش کل
               </span>
               <div className="flex items-baseline gap-1.5">
                 <span className="font-headline text-[24px] font-bold text-on-success-container dark:text-emerald-300 tabular-nums">
-                  ۷۲٪
+                  {toPersianDigits(Math.abs(journalMetrics.imbalance))}
                 </span>
                 <button
                   type="button"
@@ -267,7 +235,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   </span>
                   <div className="flex items-center justify-between gap-1 w-full">
                     <span className={`text-[12px] font-bold tabular-nums sensitive-money ${mode.tone}`} dir="ltr">
-                      {currencyUnit === 'IRT' ? formatCompactRial(mode.valueIrr, 'IRT') : mode.display}
+                      {formatCompactRial(mode.valueIrr, currencyUnit)}
                     </span>
                     <svg className={`w-10 h-5 shrink-0 ${mode.tone}`} viewBox="0 0 44 24" fill="none" aria-hidden="true">
                       <path d={mode.area} fill="currentColor" fillOpacity="0.16" />
@@ -517,7 +485,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                 تطبیق حساب‌های بانکی
               </span>
               <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                ۷۲٪ تطبیق · ۳ حساب فعال
+                نرخ تطبیق بانکی در داده‌های فعلی موجود نیست
               </span>
             </div>
           </button>
