@@ -687,14 +687,23 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       return;
     }
     if (newType === 'sale_return' && sourceInvoice) {
+      const mappedSourceIds = populated.map((line) => {
+        const matchedItem = inventory.find((item) =>
+          (line.sku && item.sku === line.sku) || item.name.trim() === line.productName.trim());
+        const sku = line.sku || matchedItem?.sku;
+        return sourceInvoice.items.find((sourceLine) => sourceLine.sku === sku)?.id;
+      });
+      const duplicateSourceLine = mappedSourceIds.some((id, index) => !!id && mappedSourceIds.indexOf(id) !== index);
       const unmatched = populated.find((line) => {
         const matchedItem = inventory.find((item) =>
           (line.sku && item.sku === line.sku) || item.name.trim() === line.productName.trim());
         const sku = line.sku || matchedItem?.sku;
         return !sku || sourceInvoice.items.filter((sourceLine) => sourceLine.sku === sku).length !== 1;
       });
-      if (unmatched) {
-        setFormError(`ردیف کالا «${unmatched.productName}» باید دقیقاً با یک ردیف یکتای فاکتور فروش مبدأ تطبیق داشته باشد.`);
+      if (unmatched || duplicateSourceLine) {
+        setFormError(unmatched
+          ? `ردیف کالا «${unmatched.productName}» باید دقیقاً با یک ردیف یکتای فاکتور فروش مبدأ تطبیق داشته باشد.`
+          : 'یک ردیف فاکتور فروش مبدأ را نمی‌توان دوبار در یک سند مرجوعی انتخاب کرد.');
         return;
       }
     }
