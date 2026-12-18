@@ -22,7 +22,6 @@ import {
   LocalAiModelConfig,
   OfflineQueueItem,
   PettyCashFund,
-  PurchaseOrderRecord,
   RbacOperatorRecord,
   RecurringVoucherRule,
   ThemeMode,
@@ -49,6 +48,7 @@ import {
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
 import { persistLocalRecord, reconcileLegacyLocalRecord, replaceLocalRecordWithRemote, seedLocalRecordIfMissing, writeRemoteLocalRecord, writeRemoteTombstone } from './localDatabase';
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
+import type { PurchaseOrderRecord } from './purchaseOrders';
 
 export const STORAGE_KEYS = {
   journals: 'billion_hesab_journals_v2',
