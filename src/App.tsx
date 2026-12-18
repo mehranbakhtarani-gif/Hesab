@@ -1385,6 +1385,7 @@ export default function App() {
             currencyUnit={userPrefs.currencyUnit}
             journals={journals}
             invoices={invoices}
+            accounts={accounts}
             onNavigateTab={handleSelectTab}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
             onOpenNewJournal={() => {
