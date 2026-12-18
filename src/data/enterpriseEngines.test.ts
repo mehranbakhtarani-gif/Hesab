@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeCashFlowStatement, computeMonthlyProfitLoss } from './enterpriseEngines';
+import { computeCashFlowStatement, computeMonthlyProfitLoss, getRoleNavigationItems } from './enterpriseEngines';
 import type { AccountNode, JournalEntry } from '../types';
 
 const entry = (overrides: Partial<JournalEntry>): JournalEntry => ({
@@ -14,6 +14,19 @@ const entry = (overrides: Partial<JournalEntry>): JournalEntry => ({
   credit: 0,
   status: 'قطعی',
   ...overrides,
+});
+
+test('role navigation limits warehouse and auditor modules', () => {
+  const warehouse = getRoleNavigationItems('warehouse');
+  assert.deepEqual(warehouse.primary.map((item) => item.id), ['overview', 'invoices', 'inventory', 'parties', 'reports']);
+  assert.deepEqual(warehouse.secondary.map((item) => item.id), []);
+  const auditor = getRoleNavigationItems('auditor');
+  assert.ok(auditor.primary.some((item) => item.id === 'ledger'));
+  assert.ok(auditor.secondary.some((item) => item.id === 'audit'));
+  assert.ok(!auditor.secondary.some((item) => item.id === 'settings' || item.id === 'studio'));
+  const cfo = getRoleNavigationItems('cfo');
+  assert.ok(cfo.primary.some((item) => item.id === 'assets'));
+  assert.ok(cfo.secondary.some((item) => item.id === 'settings'));
 });
 
 test('cash flow uses posted cash/bank journal lines and excludes drafts', () => {
