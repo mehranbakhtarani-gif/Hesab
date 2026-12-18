@@ -906,12 +906,14 @@ export function computeMonthlyProfitLoss(
   yearOffset = 0,
 ): MonthlyProfitLossRow[] {
   const normalizeDate = (value: string) => normalizeDigitsToAscii(value).trim();
-  const from = dateFrom ? normalizeDate(dateFrom) : '';
-  const to = dateTo ? normalizeDate(dateTo) : '';
+  const shiftYear = (value: string) => value.replace(/^(\\d{4})/, (year) => String(Number(year) + yearOffset));
+  const from = dateFrom ? shiftYear(normalizeDate(dateFrom)) : '';
+  const to = dateTo ? shiftYear(normalizeDate(dateTo)) : '';
   const fromParts = from ? from.split('/') : [];
   const toParts = to ? to.split('/') : [];
-  const firstYear = Number(fromParts[0] || toParts[0] || getTodayShamsi().split('/')[0]) + yearOffset;
-  const lastYear = Number(toParts[0] || fromParts[0] || firstYear) + yearOffset;
+  const fallbackYear = normalizeDate(getTodayShamsi()).split('/')[0];
+  const firstYear = Number(fromParts[0] || toParts[0] || fallbackYear);
+  const lastYear = Number(toParts[0] || fromParts[0] || firstYear);
   const firstMonth = Math.max(1, Number(fromParts[1] || 1));
   const lastMonth = Math.min(12, Number(toParts[1] || 12));
   const rows = new Map<string, MonthlyProfitLossRow>();
@@ -934,10 +936,7 @@ export function computeMonthlyProfitLoss(
   for (const journal of journals) {
     if (journal.status !== 'قطعی') continue;
     const date = normalizeDate(journal.date);
-    const dateForRange = date;
-    const shiftedDate = yearOffset
-      ? date.replace(/^(\\d{4})/, (year) => String(Number(year) + yearOffset))
-      : date;
+    const shiftedDate = yearOffset ? shiftYear(date) : date;
     if (from && shiftedDate < from) continue;
     if (to && shiftedDate > to) continue;
     const parts = date.split('/');
