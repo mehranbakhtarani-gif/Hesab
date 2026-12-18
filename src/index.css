@@ -574,6 +574,13 @@ td, th {
   }
 }
 
+/* Full-screen print preview is itself the dialog; do not constrain its toolbar as a modal panel. */
+.print-only-container > :first-child {
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+}
+
 /* Mobile primary navigation: compact, scrollable and safe-area aware. */
 .hesab-mobile-nav {
   bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
