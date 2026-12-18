@@ -828,9 +828,33 @@ export default function App() {
 
   const handleImportBackup = (jsonText: string) => {
     try {
-      const snap = JSON.parse(jsonText) as Partial<FullBackupSnapshot> & {
-        parties?: PartyRecord[];
-      };
+      const parsed: unknown = JSON.parse(jsonText);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('ساختار ریشه فایل پشتیبان نامعتبر است.');
+      }
+      const raw = parsed as Record<string, unknown>;
+      if (raw.version !== undefined && raw.version !== 1 && raw.version !== 2) {
+        throw new Error('نسخه فایل پشتیبان پشتیبانی نمی‌شود.');
+      }
+      const collectionKeys = [
+        'journals', 'invoices', 'cheques', 'assets', 'inventory', 'movements',
+        'bankTxs', 'currencies', 'parties', 'costCenters', 'filterPresets',
+        'auditLogs', 'notifications',
+      ];
+      for (const key of collectionKeys) {
+        if (raw[key] !== undefined && (!Array.isArray(raw[key]) || (raw[key] as unknown[]).some((row) => !row || typeof row !== 'object' || Array.isArray(row)))) {
+          throw new Error(`ساختار مجموعه «${key}» در فایل پشتیبان نامعتبر است؛ هیچ داده‌ای بازیابی نشد.`);
+        }
+      }
+      for (const key of ['company', 'invoiceSettings', 'userPrefs']) {
+        if (raw[key] !== undefined && (!raw[key] || typeof raw[key] !== 'object' || Array.isArray(raw[key]))) {
+          throw new Error(`ساختار تنظیمات «${key}» در فایل پشتیبان نامعتبر است؛ هیچ داده‌ای بازیابی نشد.`);
+        }
+      }
+      const snap = raw as Partial<FullBackupSnapshot> & { parties?: PartyRecord[] };
+      if (!collectionKeys.some((key) => Array.isArray(raw[key]))) {
+        throw new Error('فایل پشتیبان هیچ مجموعه داده قابل بازیابی ندارد.');
+      }
       if (snap.journals) setJournals(snap.journals);
       if (snap.invoices) setInvoices(snap.invoices);
       if (snap.cheques) setCheques(snap.cheques);
