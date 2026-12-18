@@ -1250,14 +1250,23 @@ export default function App() {
               const paymentId = Date.now();
               const undoSnap: UndoPayload = { label: 'تسویه ترکیبی فاکتور', journals, invoices, cheques };
               const partyName = targetInvoice.partyName;
+              const resolvePaymentAccount = (code: string) => accounts.find((account) => account.code === code && account.level === 'moein');
+              const cashAccount = cashIrr > 0 ? resolvePaymentAccount('10101') : undefined;
+              const bankAccount = bankIrr > 0 ? resolvePaymentAccount('10201') : undefined;
+              const chequeAccount = chequeIrr > 0 ? resolvePaymentAccount('10301') : undefined;
+              const receivableAccount = resolvePaymentAccount('10401');
+              if ((cashIrr > 0 && !cashAccount) || (bankIrr > 0 && !bankAccount) || (chequeIrr > 0 && !chequeAccount) || !receivableAccount) {
+                showToast('حساب معین صندوق، بانک، چک دریافتنی یا دریافتنی تجاری در کدینگ فعال پیدا نشد؛ تسویه ثبت نشد.');
+                return;
+              }
               const lines: NonNullable<JournalEntry['lineItems']> = [];
               const addPaymentLine = (accountCode: string, accountName: string, description: string, debit: number, credit: number) => {
                 lines.push({ accountCode, accountName, description, partyName, debit, credit });
               };
-              if (cashIrr > 0) addPaymentLine('10101', 'صندوق مرکزی', `دریافت نقدی فاکتور ${targetInvoice.invoiceNumber}`, cashIrr, 0);
-              if (bankIrr > 0) addPaymentLine('10201', 'بانک ملت — جاری ۲۴۸۹', `واریز بانک/POS فاکتور ${targetInvoice.invoiceNumber}`, bankIrr, 0);
-              if (chequeIrr > 0) addPaymentLine('10301', 'چک‌های دریافتنی', `دریافت چک ${chequeDetails!.chequeNumber.trim()} بابت فاکتور ${targetInvoice.invoiceNumber}`, chequeIrr, 0);
-              addPaymentLine('10401', 'حساب‌های دریافتنی تجاری', `تسویه مطالبات فاکتور ${targetInvoice.invoiceNumber}`, 0, totalPaidNow);
+              if (cashIrr > 0) addPaymentLine(cashAccount!.code, cashAccount!.title, `دریافت نقدی فاکتور ${targetInvoice.invoiceNumber}`, cashIrr, 0);
+              if (bankIrr > 0) addPaymentLine(bankAccount!.code, bankAccount!.title, `واریز بانک/POS فاکتور ${targetInvoice.invoiceNumber}`, bankIrr, 0);
+              if (chequeIrr > 0) addPaymentLine(chequeAccount!.code, chequeAccount!.title, `دریافت چک ${chequeDetails!.chequeNumber.trim()} بابت فاکتور ${targetInvoice.invoiceNumber}`, chequeIrr, 0);
+              addPaymentLine(receivableAccount!.code, receivableAccount!.title, `تسویه مطالبات فاکتور ${targetInvoice.invoiceNumber}`, 0, totalPaidNow);
               const debit = lines.reduce((sum, line) => sum + line.debit, 0);
               const credit = lines.reduce((sum, line) => sum + line.credit, 0);
               if (Math.abs(debit - credit) > 1) {
