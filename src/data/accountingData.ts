@@ -1298,6 +1298,41 @@ export function getAgingBucketKey(daysOverdue: number): Exclude<AgingBucketKey, 
   return 'over_90';
 }
 
+export interface InvoiceMaturitySummary {
+  receivableAmount: number;
+  payableAmount: number;
+  receivableCount: number;
+  payableCount: number;
+  receivablesByAge: AgingBucketSummary[];
+  payablesByAge: AgingBucketSummary[];
+}
+
+/**
+ * Separates open customer receivables from supplier payables.
+ * Uses the canonical outstanding creditAmount and the invoice's stored daysOverdue;
+ * return documents are intentionally excluded until linked-return netting is modeled.
+ */
+export function computeInvoiceMaturitySummary(invoices: InvoiceRecord[]): InvoiceMaturitySummary {
+  const eligible = invoices.filter((invoice) =>
+    invoice.status !== 'پیش‌نویس' &&
+    invoice.status !== 'ابطال‌شده' &&
+    Number.isFinite(invoice.creditAmount) &&
+    invoice.creditAmount > 0 &&
+    Number.isFinite(invoice.daysOverdue) &&
+    invoice.daysOverdue >= 0
+  );
+  const receivables = eligible.filter((invoice) => invoice.invoiceType === 'sale');
+  const payables = eligible.filter((invoice) => invoice.invoiceType === 'purchase');
+  return {
+    receivableAmount: receivables.reduce((sum, invoice) => sum + invoice.creditAmount, 0),
+    payableAmount: payables.reduce((sum, invoice) => sum + invoice.creditAmount, 0),
+    receivableCount: receivables.length,
+    payableCount: payables.length,
+    receivablesByAge: computeAgingBreakdown(receivables),
+    payablesByAge: computeAgingBreakdown(payables),
+  };
+}
+
 export function computeAgingBreakdown(invoices: InvoiceRecord[]): AgingBucketSummary[] {
   const buckets: { key: Exclude<AgingBucketKey, 'all'>; label: string; min: number; max: number }[] = [
     { key: '0_30', label: 'جاری (۰ تا ۳۰ روز)', min: 0, max: 30 },
