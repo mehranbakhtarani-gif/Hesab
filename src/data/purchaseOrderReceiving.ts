@@ -1,15 +1,7 @@
 import type { InventoryItem, WarehouseMovement } from '../types';
 import { receiveFifoStock } from './fifoInventory';
-import { recordPurchaseOrderReceipt, type PurchaseOrderRecord } from './purchaseOrders';
+import { recordPurchaseOrderReceipt, type PurchaseOrderReceiptRecord, type PurchaseOrderRecord } from './purchaseOrders';
 
-export interface PurchaseOrderReceiptRecord {
-  id: string;
-  inventoryItemId: string;
-  quantity: number;
-  unitCost: number;
-  receivedDate: string;
-  referenceDoc: string;
-}
 
 export interface PurchaseOrderFifoReceiptPlan {
   ok: true;
@@ -49,7 +41,7 @@ export function buildPurchaseOrderFifoReceiptPlan(input: {
       !Number.isSafeInteger(quantity * unitCost)) {
     return { ok: false, message: 'مقدار یا بهای واقعی رسید معتبر نیست یا از محدوده عددی مجاز بیشتر است.' };
   }
-  const receipts = (order as PurchaseOrderRecord & { receipts?: PurchaseOrderReceiptRecord[] }).receipts ?? [];
+  const receipts = order.receipts ?? [];
   if (receipts.some((receipt) => receipt.id === receiptId)) {
     return { ok: false, message: 'شناسه این رسید قبلاً در سفارش ثبت شده است.' };
   }
