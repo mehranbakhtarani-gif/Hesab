@@ -166,12 +166,12 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       aria-label="پیش‌نمایش چاپ و خروجی PDF"
     >
       {/* Top Toolbar (Hidden when printing) */}
-      <div className="sticky top-0 z-30 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-b border-light-outline-variant dark:border-dark-outline-variant px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 no-print">
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-light-primary dark:text-dark-primary">
+      <div className="sticky top-0 z-30 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-b border-light-outline-variant dark:border-dark-outline-variant px-3 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 no-print">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="material-symbols-outlined shrink-0 text-light-primary dark:text-dark-primary">
             print
           </span>
-          <h2 className="font-title text-[14px] font-bold">
+          <h2 className="min-w-0 break-words font-title text-[12px] sm:text-[14px] font-bold">
             پیش‌نمایش چاپ رسمی و خروجی PDF ({invoice ? invoice.invoiceNumber : journal?.docNumber})
           </h2>
         </div>
