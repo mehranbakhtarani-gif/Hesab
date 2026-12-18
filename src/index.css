@@ -557,3 +557,26 @@ td, th {
   }
 }
 
+/* Mobile primary navigation: compact, scrollable and safe-area aware. */
+.hesab-mobile-nav {
+  bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  min-height: 52px;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.12);
+}
+.hesab-mobile-nav::-webkit-scrollbar {
+  display: none;
+}
+.hesab-mobile-nav > button,
+.hesab-mobile-nav > div > button {
+  min-height: 40px;
+  flex: 0 0 auto;
+}
+@media (max-width: 767px) {
+  body {
+    padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
