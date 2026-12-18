@@ -1051,8 +1051,11 @@ export function getUnmappedTrialBalanceLines(
   dateTo?: string,
   accounts: AccountNode[] = [],
 ): UnmappedTrialBalanceLine[] {
-  const knownCodes = new Set([...openingRows.map((row) => row.code), ...accounts.map((account) => account.code)]);
-  const sortedAccounts = [...accounts].sort((a, b) => b.code.length - a.code.length);
+  const knownCodes = new Set([
+    ...openingRows.map((row) => row.code),
+    ...accounts.filter((account) => account.level === 'moein').map((account) => account.code),
+  ]);
+  const sortedAccounts = accounts.filter((account) => account.level === 'kol').sort((a, b) => b.code.length - a.code.length);
   const unmapped: UnmappedTrialBalanceLine[] = [];
   for (const journal of journals) {
     if (!includeDrafts && journal.status !== 'قطعی') continue;
@@ -1110,7 +1113,7 @@ export function buildTrialBalanceRows(
     }
   }
 
-  const sortedAccounts = [...accounts].sort((a, b) => b.code.length - a.code.length);
+  const sortedAccounts = accounts.filter((account) => account.level === 'kol').sort((a, b) => b.code.length - a.code.length);
   for (const journal of journals) {
     if (!includeDrafts && journal.status !== 'قطعی') continue;
     if (!isDateInShamsiRange(journal.date, dateFrom, dateTo)) continue;
