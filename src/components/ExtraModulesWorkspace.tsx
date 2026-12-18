@@ -91,7 +91,84 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
   const [corpTab, setCorpTab] = useState<'payroll' | 'cost_centers'>('payroll');
   const [empName, setEmpName] = useState('');
   const [empSalary, setEmpSalary] = useState('240000000');
+  const [employeeImportOpen, setEmployeeImportOpen] = useState(false);
+  const [employeeImportRows, setEmployeeImportRows] = useState<Record<string, unknown>[]>([]);
+  const [employeeImportHeaders, setEmployeeImportHeaders] = useState<string[]>([]);
+  const [employeeImportMap, setEmployeeImportMap] = useState<Record<string, string>>({});
+  const [employeeImportFile, setEmployeeImportFile] = useState('');
+  const [employeeImportError, setEmployeeImportError] = useState('');
 
+
+
+
+  const employeeImportFields=[
+    {key:'code',label:'کد پرسنلی',aliases:['personnel code','personnelcode','کد پرسنلی','کد کارمند','کد']},
+    {key:'name',label:'نام و نام خانوادگی',aliases:['name','full name','fullname','نام','نام و نام خانوادگی','نام پرسنل']},
+    {key:'nationalId',label:'کد ملی',aliases:['national id','nationalid','کد ملی','شماره ملی']},
+    {key:'department',label:'واحد سازمانی',aliases:['department','واحد','واحد سازمانی','دپارتمان']},
+    {key:'role',label:'عنوان شغلی',aliases:['role','role title','title','عنوان شغلی','سمت']},
+    {key:'salary',label:'حقوق پایه ماهانه',aliases:['salary','base salary','حقوق پایه','حقوق پایه ماهانه','حقوق']},
+    {key:'housing',label:'حق مسکن',aliases:['housing','housing allowance','حق مسکن']},
+    {key:'grocery',label:'بن خواربار',aliases:['grocery','grocery bonus','بن','بن خواربار']},
+    {key:'children',label:'تعداد فرزند',aliases:['children','children count','تعداد فرزند','فرزند']},
+    {key:'active',label:'وضعیت فعالیت',aliases:['active','status','وضعیت','فعال']},
+  ];
+  const normalizeEmployeeHeader=(v:string)=>v.toLowerCase().replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').replace(/[\u200c\s_\-]/g,'').trim();
+  const employeeImportNumber=(v:unknown)=>{
+    const raw=String(v??'').replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/[,،٬\s]/g,'').replace(/ریال|تومان/g,'').trim();
+    const n=Number(raw);return Number.isFinite(n)?n:0;
+  };
+  const employeeImportCandidates=useMemo(()=>employeeImportRows.map((row,index)=>{
+    const cell=(key:string)=>String(row[employeeImportMap[key]??'']??'').trim();
+    const code=cell('code')||`IMP-E-${index+1}`;
+    const rawActive=cell('active').toLowerCase();
+    const active=rawActive?!(rawActive.includes('غیرفعال')||rawActive.includes('inactive')||rawActive==='0'||rawActive==='false'||rawActive.includes('مسدود')):true;
+    return {
+      id:`employee-import-${index}`,personnelCode:code,fullName:cell('name'),nationalId:cell('nationalId'),
+      department:cell('department')||'عمومی',roleTitle:cell('role')||'کارمند',
+      baseMonthlySalaryIrr:employeeImportNumber(row[employeeImportMap.salary??'']),
+      housingAllowanceIrr:employeeImportNumber(row[employeeImportMap.housing??'']),
+      groceryBonusIrr:employeeImportNumber(row[employeeImportMap.grocery??'']),
+      childrenCount:Math.max(0,Math.floor(employeeImportNumber(row[employeeImportMap.children??'']))),active,
+    } as EmployeeRecord;
+  }),[employeeImportRows,employeeImportMap]);
+  const employeeImportDuplicateCount=useMemo(()=>{
+    const codes=new Set(employees.map(e=>e.personnelCode.trim().toLowerCase()));
+    const ids=new Set(employees.filter(e=>e.nationalId).map(e=>e.nationalId.trim()));
+    const seenCodes=new Set<string>(),seenIds=new Set<string>();
+    return employeeImportCandidates.filter(e=>{
+      const code=e.personnelCode.trim().toLowerCase(),nid=e.nationalId.trim();
+      const duplicate=!e.fullName||e.baseMonthlySalaryIrr<=0||codes.has(code)||seenCodes.has(code)||!!(nid&&(ids.has(nid)||seenIds.has(nid)));
+      seenCodes.add(code);if(nid)seenIds.add(nid);return duplicate;
+    }).length;
+  },[employeeImportCandidates,employees]);
+  const readEmployeeImportFile=async(file?:File)=>{
+    if(!file)return;
+    try{
+      setEmployeeImportError('');
+      const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});
+      const sheet=wb.Sheets[wb.SheetNames[0]];
+      if(!sheet)throw new Error('برگه‌ای در فایل وجود ندارد.');
+      const rows=XLSX.utils.sheet_to_json<Record<string,unknown>>(sheet,{defval:''});
+      if(!rows.length)throw new Error('فایل ردیف داده ندارد.');
+      const headers=Object.keys(rows[0]),map:Record<string,string>={};
+      employeeImportFields.forEach(field=>{const match=headers.find(h=>field.aliases.some(a=>normalizeEmployeeHeader(a)===normalizeEmployeeHeader(h)));if(match)map[field.key]=match;});
+      if(!map.name||!map.salary)throw new Error('ستون نام پرسنل و حقوق پایه باید مشخص باشند.');
+      setEmployeeImportRows(rows);setEmployeeImportHeaders(headers);setEmployeeImportMap(map);setEmployeeImportFile(file.name);
+    }catch(error){setEmployeeImportError(error instanceof Error?error.message:'خواندن فایل ناموفق بود.');setEmployeeImportRows([]);setEmployeeImportHeaders([]);setEmployeeImportFile('');}
+  };
+  const commitEmployeeImport=()=>{
+    const codes=new Set(employees.map(e=>e.personnelCode.trim().toLowerCase()));
+    const ids=new Set(employees.filter(e=>e.nationalId).map(e=>e.nationalId.trim()));
+    const seenCodes=new Set<string>(),seenIds=new Set<string>();
+    const valid=employeeImportCandidates.filter(e=>{
+      const code=e.personnelCode.trim().toLowerCase(),nid=e.nationalId.trim();
+      if(!e.fullName||e.baseMonthlySalaryIrr<=0||codes.has(code)||seenCodes.has(code)||!!(nid&&(ids.has(nid)||seenIds.has(nid))))return false;
+      seenCodes.add(code);if(nid)seenIds.add(nid);return true;
+    }).map((e,index)=>({...e,id:`employee-import-${Date.now()}-${index}`}));
+    valid.forEach(onAddEmployee);
+    setEmployeeImportOpen(false);setEmployeeImportRows([]);setEmployeeImportHeaders([]);setEmployeeImportMap({});setEmployeeImportFile('');
+  };
 
   const accountImportFields = [
     { key: 'code', label: 'کد حساب', aliases: ['code', 'account code', 'کد', 'کد حساب', 'شماره حساب'] },
@@ -345,6 +422,21 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
           </div>
         )}
         <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-4 glass-bento overflow-x-auto">
+          {employeeImportOpen && (
+            <div className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={()=>setEmployeeImportOpen(false)}>
+              <div onClick={e=>e.stopPropagation()} className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+                <div className="flex items-center justify-between"><h2 className="font-title text-[15px] font-bold">ورود گروهی اطلاعات پرسنل</h2><button type="button" onClick={()=>setEmployeeImportOpen(false)}>بستن</button></div>
+                <p className="text-light-on-surface-variant">نام و حقوق پایه الزامی‌اند. کد خالی خودکار ساخته می‌شود؛ کد پرسنلی یا کد ملی تکراری ثبت نمی‌شود.</p>
+                <label className="rounded-xl border border-dashed border-light-outline-variant p-3 flex flex-col gap-1"><span>انتخاب فایل Excel / CSV</span><input type="file" accept=".xlsx,.xls,.csv" onChange={e=>readEmployeeImportFile(e.target.files?.[0])}/>{employeeImportFile&&<span>{employeeImportFile} · {toPersianDigits(employeeImportRows.length)} ردیف</span>}{employeeImportError&&<span className="text-rose-600">{employeeImportError}</span>}</label>
+                {employeeImportHeaders.length>0&&<>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-3">{employeeImportFields.map(field=><label key={field.key} className="flex flex-col gap-1 text-[10px]"><span>{field.label}</span><select value={employeeImportMap[field.key]??''} onChange={e=>setEmployeeImportMap(prev=>({...prev,[field.key]:e.target.value}))} className="min-w-0 px-2 py-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low"><option value="">— انتخاب نشده —</option>{employeeImportHeaders.map(h=><option key={h} value={h}>{h}</option>)}</select></label>)}</div>
+                  <div className="flex gap-4"><span className="text-emerald-700">قابل ثبت: {toPersianDigits(employeeImportCandidates.length-employeeImportDuplicateCount)}</span><span className="text-amber-700">تکراری / ناقص: {toPersianDigits(employeeImportDuplicateCount)}</span></div>
+                  <div className="max-h-32 overflow-auto rounded-lg border border-light-outline-variant">{employeeImportCandidates.slice(0,8).map((e,i)=><div key={i} className="px-2.5 py-1.5 border-b border-light-outline-variant">{e.personnelCode} · {e.fullName} · {toPersianDigits(e.baseMonthlySalaryIrr)}</div>)}</div>
+                </>}
+                <div className="flex justify-end gap-2"><button type="button" onClick={()=>setEmployeeImportOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container">انصراف</button><button type="button" disabled={!employeeImportRows.length||employeeImportCandidates.length===employeeImportDuplicateCount} onClick={commitEmployeeImport} className="px-4 py-1.5 rounded-lg bg-light-primary text-white disabled:opacity-40">ثبت {toPersianDigits(employeeImportCandidates.length-employeeImportDuplicateCount)} پرسنل</button></div>
+              </div>
+            </div>
+          )}
           <table className="w-full text-right border-collapse text-[12px]">
             <thead>
               <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
@@ -624,6 +716,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
       {corpTab === 'payroll' ? (
         <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3 overflow-x-auto">
           <div className="flex flex-wrap items-center gap-2 text-[12px]">
+            <button type="button" onClick={()=>setEmployeeImportOpen(true)} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-semibold">ورود گروهی پرسنل از Excel</button>
             <input
               type="text"
               value={empName}
