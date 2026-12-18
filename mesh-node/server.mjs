@@ -221,7 +221,7 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
     if (typeof relayOperatorId === 'string' && isAuthorizedPeer(relayOperatorId,authorization,relayOperatorTokens)) {
       let relayData;
       try { relayData = JSON.parse(rawBody); } catch { return reply(400,{error:'json'}); }
-      if (!relayData || relayData.to !== relayOperatorId || !isValidDeviceId(relayData.id) ||
+      if (!relayData || relayOperatorId === MESH_DEVICE_ID || relayData.to !== relayOperatorId || !isValidDeviceId(relayData.id) ||
           typeof relayData.ciphertext !== 'string' || !relayData.ciphertext || relayData.ciphertext.length > 60000 ||
           req.headers['x-mesh-origin-verified'] !== '1') return reply(400,{error:'relay_attestation'});
       let relay;
@@ -317,11 +317,18 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
         ...(relayForward ? {relayForward} : {}),
       });
       const file = join(dir,data.id + '.json');
-      if (!existsSync(file)) {
-        const usage = getSpoolUsage(dir);
-        if (usage.messages >= maxMessagesPerDevice || usage.bytes + Buffer.byteLength(record) > maxBytesPerDevice) {
-          return reply(507,{error:'spool_full'});
+      if (existsSync(file)) {
+        let existing;
+        try { existing = JSON.parse(readFileSync(file,'utf8')); } catch { return reply(500,{error:'spool_corrupt'}); }
+        if (existing.to !== data.to || existing.id !== data.id ||
+            existing.senderDeviceId !== req.headers['x-mesh-device'] || existing.ciphertext !== data.ciphertext) {
+          return reply(409,{error:'message_id_conflict'});
         }
+        return reply(200,{queued:true,duplicate:true});
+      }
+      const usage = getSpoolUsage(dir);
+      if (usage.messages >= maxMessagesPerDevice || usage.bytes + Buffer.byteLength(record) > maxBytesPerDevice) {
+        return reply(507,{error:'spool_full'});
       }
       const stored = atomicStoreMessage(dir,data.id + '.json',record);
       if (stored === 'conflict') return reply(409,{error:'message_id_conflict'});
