@@ -1156,7 +1156,7 @@ export function getUnbalancedJournalDocuments(
     for (const line of lines) {
       const debit = Number(line.debit);
       const credit = Number(line.credit);
-      if (!Number.isFinite(debit) || !Number.isFinite(credit) || debit < 0 || credit < 0) {
+      if (!Number.isFinite(debit) || !Number.isFinite(credit) || debit < 0 || credit < 0 || (debit > 0 && credit > 0)) {
         current.invalidAmountCount += 1;
         continue;
       }
