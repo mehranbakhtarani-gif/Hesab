@@ -172,17 +172,18 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
     valid.forEach(onAddCostCenter);
     setCostCenterImportOpen(false);setCostCenterImportRows([]);setCostCenterImportHeaders([]);setCostCenterImportMap({});setCostCenterImportFile('');
   };
+  const normalizeEmployeeDigits=(v:unknown)=>String(v??'').replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).trim();
   const employeeImportNumber=(v:unknown)=>{
-    const raw=String(v??'').replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/[,،٬\s]/g,'').replace(/ریال|تومان/g,'').trim();
+    const raw=normalizeEmployeeDigits(v).replace(/[,،٬\s]/g,'').replace(/ریال|تومان/g,'').trim();
     const n=Number(raw);return Number.isFinite(n)?n:0;
   };
   const employeeImportCandidates=useMemo(()=>employeeImportRows.map((row,index)=>{
     const cell=(key:string)=>String(row[employeeImportMap[key]??'']??'').trim();
-    const code=cell('code')||`IMP-E-${index+1}`;
+    const code=normalizeEmployeeDigits(cell('code'))||`IMP-E-${index+1}`;
     const rawActive=cell('active').toLowerCase();
     const active=rawActive?!(rawActive.includes('غیرفعال')||rawActive.includes('inactive')||rawActive==='0'||rawActive==='false'||rawActive.includes('مسدود')):true;
     return {
-      id:`employee-import-${index}`,personnelCode:code,fullName:cell('name'),nationalId:cell('nationalId'),
+      id:`employee-import-${index}`,personnelCode:code,fullName:cell('name'),nationalId:normalizeEmployeeDigits(cell('nationalId')),
       department:cell('department')||'عمومی',roleTitle:cell('role')||'کارمند',
       baseMonthlySalaryIrr:employeeImportNumber(row[employeeImportMap.salary??'']),
       housingAllowanceIrr:employeeImportNumber(row[employeeImportMap.housing??'']),
@@ -191,11 +192,11 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
     } as EmployeeRecord;
   }),[employeeImportRows,employeeImportMap]);
   const employeeImportDuplicateCount=useMemo(()=>{
-    const codes=new Set(employees.map(e=>e.personnelCode.trim().toLowerCase()));
-    const ids=new Set(employees.filter(e=>e.nationalId).map(e=>e.nationalId.trim()));
+    const codes=new Set(employees.map(e=>normalizeEmployeeDigits(e.personnelCode).toLowerCase()));
+    const ids=new Set(employees.filter(e=>e.nationalId).map(e=>normalizeEmployeeDigits(e.nationalId)));
     const seenCodes=new Set<string>(),seenIds=new Set<string>();
     return employeeImportCandidates.filter(e=>{
-      const code=e.personnelCode.trim().toLowerCase(),nid=e.nationalId.trim();
+      const code=normalizeEmployeeDigits(e.personnelCode).toLowerCase(),nid=normalizeEmployeeDigits(e.nationalId);
       const duplicate=!e.fullName||e.baseMonthlySalaryIrr<=0||codes.has(code)||seenCodes.has(code)||!!(nid&&(ids.has(nid)||seenIds.has(nid)));
       seenCodes.add(code);if(nid)seenIds.add(nid);return duplicate;
     }).length;
