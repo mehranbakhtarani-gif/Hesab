@@ -1310,7 +1310,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         try {
                           const parsed = JSON.parse(reader.result);
                           if (isEncryptedBackupEnvelope(parsed)) {
-                            if (restorePassphrase.trim().length >= 6) {
+                            if (restorePassphrase.trim().length >= 4) {
                               const plain = await decryptBackupPayload(parsed, restorePassphrase);
                               onImportBackup(plain);
                               setPendingEncryptedRaw(null);
