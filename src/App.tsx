@@ -50,6 +50,7 @@ import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSync
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
 import { hasClosedPeriodMutation as detectClosedPeriodMutation } from './data/closedPeriodMutation';
+import { getBulkInvoiceVoidBlockReason, getSingleInvoiceVoidBlockReason } from './data/invoiceVoidGuards';
 import { approvePurchaseOrder, buildPurchaseOrder, cancelPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './data/purchaseOrders';
 import { buildPurchaseOrderFifoReceiptPlan } from './data/purchaseOrderReceiving';
 import {
@@ -2297,11 +2298,12 @@ function HesabApp() {
             onUpdateInvoiceStatus={async (id, status) => {
               const target = invoices.find((inv) => inv.id === id);
               if (status === 'ابطال‌شده' && target) {
-                if (target.stockPosted) {
+                const voidBlockReason = getSingleInvoiceVoidBlockReason(target, isFiscalYearLocked, getTodayShamsi());
+                if (voidBlockReason === 'stock-posted') {
                   showToast('ابطال مستقیم این فاکتور مجاز نیست؛ ثبت انبار/FIFO قبلاً انجام شده است. برای برگشت کالا از سند مرجوعی یا اصلاحی استفاده کنید.');
                   return;
                 }
-                if (isFiscalYearLocked(target.date) || isFiscalYearLocked(getTodayShamsi())) {
+                if (voidBlockReason === 'locked-period') {
                   showToast('ابطال فاکتور به دلیل قفل بودن دوره مالی متوقف شد.');
                   return;
                 }
@@ -2409,13 +2411,12 @@ function HesabApp() {
               const idSet = new Set(ids);
               const targets = invoices.filter((inv) => idSet.has(inv.id));
               if (status === 'ابطال‌شده') {
-                const blockedStock = targets.some((inv) => inv.status !== 'ابطال‌شده' && inv.stockPosted);
-                const blockedPeriod = targets.some((inv) => inv.status !== 'ابطال‌شده' && isFiscalYearLocked(inv.date));
-                if (blockedStock) {
+                const voidBlockReason = getBulkInvoiceVoidBlockReason(targets, isFiscalYearLocked, getTodayShamsi());
+                if (voidBlockReason === 'stock-posted') {
                   showToast('ابطال گروهی متوقف شد: حداقل یک فاکتور قبلاً در انبار/FIFO ثبت شده است؛ برای آن از سند مرجوعی یا اصلاحی استفاده کنید.');
                   return;
                 }
-                if (blockedPeriod || isFiscalYearLocked(getTodayShamsi())) {
+                if (voidBlockReason === 'locked-period') {
                   showToast('ابطال گروهی به دلیل قفل بودن دوره مالی متوقف شد.');
                   return;
                 }
