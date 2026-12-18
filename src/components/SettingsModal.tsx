@@ -1480,9 +1480,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="font-bold">همگام‌سازی شبکه مش ۳-دستگاهی (P2P Mesh)</div>
+                  <div className="font-bold">آماده‌سازی شبکه همگام‌سازی دستگاه‌ها (P2P)</div>
                   <div className="text-[11px] text-light-on-surface-variant">
-                    ارسال و دریافت همزمان تغییرات میان تب‌های باز و ایستگاه‌های کاری محلی
+                    تنظیم نام ایستگاه و سیاست تعارض؛ انتقال داده بین دستگاه‌ها هنوز فعال نشده است
                   </div>
                 </div>
                 <button
@@ -1493,12 +1493,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       ch.postMessage({ type: 'PING', from: userPrefs.deviceName || 'ایستگاه حسابداری' });
                       ch.close();
                     }
-                    onNotify('پالس همگام‌سازی P2P در شبکه تب‌های محلی ارسال شد.');
+                    onNotify('پالس آزمایشی فقط میان تب‌های باز همین مرورگر ارسال شد؛ داده‌ای بین دستگاه‌ها منتقل نشد.');
                   }}
                   className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer"
                 >
-                  ارسال پالس همگام‌سازی بین تب‌ها
+                  ارسال پالس آزمایشی بین تب‌ها
                 </button>
+              </div>
+              <div className="rounded-lg border border-amber-300/70 bg-amber-50/70 dark:bg-amber-950/20 px-3 py-2 text-[10.5px] leading-5 text-amber-900 dark:text-amber-200">
+                وضعیت فعلی: فقط پیام آزمایشی BroadcastChannel بین تب‌های همین مرورگر کار می‌کند. سرویس signaling، اتصال PeerJS و انتقال واقعی اطلاعات بین دستگاه‌ها هنوز راه‌اندازی نشده است.
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <label className="flex flex-col gap-1">
@@ -1511,7 +1514,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="font-semibold">سیاست حل تعارض همگام‌سازی (Conflict Policy)</span>
+                  <span className="font-semibold">سیاست پیشنهادی حل تعارض (پس از فعال‌سازی انتقال)</span>
                   <select
                     value={userPrefs.p2pConflictPolicy ?? 'lww'}
                     onChange={(e) =>
