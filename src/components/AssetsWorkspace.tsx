@@ -162,13 +162,28 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
     {key:'sayad',label:'شناسه صیاد',aliases:['شناسه صیاد','sayadi id']},
     {key:'party',label:'طرف‌حساب',aliases:['طرف حساب','طرف‌حساب','party']},
     {key:'bank',label:'بانک',aliases:['بانک','bank']},
+    {key:'issueDate',label:'تاریخ صدور',aliases:['تاریخ صدور','issue date','issuedate']},
     {key:'date',label:'سررسید',aliases:['سررسید','تاریخ سررسید','due date']},
     {key:'amount',label:'مبلغ ریال',aliases:['مبلغ','مبلغ ریال','amount']},
     {key:'type',label:'نوع',aliases:['نوع','type']},
-    {key:'account',label:'حساب وصول / پرداخت',aliases:['حساب وصول','حساب پرداخت','settlement account']}
+    {key:'account',label:'حساب وصول / پرداخت',aliases:['حساب وصول','حساب پرداخت','settlement account']},
+    {key:'branch',label:'شعبه',aliases:['شعبه','نام شعبه','branch']},
+    {key:'reason',label:'بابت',aliases:['بابت','شرح','reason','description']}
   ];
-  const norm=(s:string)=>s.toLowerCase().replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').replace(/[\s_\u200c-]/g,'');
+  const norm=(s:string)=>s.toLowerCase().replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').replace(/[\\s_\u200c-]/g,'');
   const digits=(s:string)=>s.replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632));
+  const normalizeDate=(value:string)=>{
+    const date=digits(value.trim()).replace(/[.-]/g,'/');
+    const match=date.match(/^(\\d{4})\\/(\\d{1,2})\\/(\\d{1,2})$/);
+    if(!match)return null;
+    const year=Number(match[1]),month=Number(match[2]),day=Number(match[3]);
+    if(year<1300||year>1500||month<1||month>12||day<1)return null;
+    const residue=((year%33)+33)%33;
+    const leap=[1,5,9,13,17,22,26,30].includes(residue);
+    const maxDay=month<=6?31:month<=11?30:leap?30:29;
+    if(day>maxDay)return null;
+    return `${year}/${String(month).padStart(2,'0')}/${String(day).padStart(2,'0')}`;
+  };
   const readExcel=async(file?:File)=>{
     if(!file)return;
     setExcelError('');setExcelRows([]);setExcelHeaders([]);setExcelMap({});
@@ -184,18 +199,22 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
     }catch(e){setExcelError(e instanceof Error?e.message:'خطا در خواندن فایل');}
   };
   const excelAnalysis=useMemo(()=>{
-    const numbers=new Set(cheques.map(c=>digits(c.chequeNumber.trim())));
-    const ids=new Set(cheques.map(c=>digits((c.sayadiId??'').trim())).filter(Boolean));
+    const identifiers=new Set(cheques.flatMap(c=>[digits(c.chequeNumber.trim()),digits((c.sayadiId??'').trim())]).filter(Boolean));
     const ready:ChequeItem[]=[];let skipped=0;
     excelRows.forEach((row,i)=>{
       const cell=(k:string)=>digits(String(row[excelMap[k]??'']??'').trim());
-      const number=cell('number'),sayad=cell('sayad'),party=cell('party'),bank=cell('bank'),date=cell('date').replace(/-/g,'/');
-      const amount=Number(cell('amount').replace(/[,،٬\s]/g,''));
-      const rawType=cell('type');
-      const type=rawType==='دریافتنی'||rawType.toLowerCase()==='receivable'?'دریافتنی':rawType==='پرداختنی'||rawType.toLowerCase()==='payable'?'پرداختنی':null;
-      if(!number||!party||!bank||!type||!/^\d{4}\/\d{2}\/\d{2}$/.test(date)||!Number.isSafeInteger(amount)||amount<=0||numbers.has(number)||(sayad&&ids.has(sayad))){skipped++;return;}
-      numbers.add(number);if(sayad)ids.add(sayad);
-      ready.push({id:`excel-chk-${i}`,chequeNumber:number,sayadiId:sayad||undefined,party,bank,dueDate:date,amount,type,status:'در جریان',settlementAccount:cell('account')||undefined});
+      const number=cell('number'),sayad=cell('sayad'),party=String(row[excelMap.party??'']??'').trim(),bank=String(row[excelMap.bank??'']??'').trim();
+      const date=normalizeDate(cell('date'));
+      const issueDateRaw=cell('issueDate');
+      const issueDate=issueDateRaw?normalizeDate(issueDateRaw):undefined;
+      const amount=Number(cell('amount').replace(/[,،٬\\s]/g,''));
+      const rawType=cell('type').replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').trim().toLowerCase();
+      const type=rawType==='دریافتنی'||rawType==='receivable'?'دریافتنی':rawType==='پرداختنی'||rawType==='payable'?'پرداختنی':null;
+      const duplicate=identifiers.has(number)||(sayad&&identifiers.has(sayad))||(sayad&&sayad===number);
+      const invalidSayad=Boolean(sayad&&!/^\\d{16}$/.test(sayad));
+      if(!number||!party||!bank||!type||!date||(issueDateRaw&&!issueDate)||!Number.isSafeInteger(amount)||amount<=0||duplicate||invalidSayad){skipped++;return;}
+      identifiers.add(number);if(sayad)identifiers.add(sayad);
+      ready.push({id:`excel-chk-${i}`,chequeNumber:number,sayadiId:sayad||undefined,party,bank,dueDate:date,issueDate,amount,type,status:'در جریان',settlementAccount:String(row[excelMap.account??'']??'').trim()||undefined,branchName:String(row[excelMap.branch??'']??'').trim()||undefined,reason:String(row[excelMap.reason??'']??'').trim()||undefined});
     });
     return {ready,skipped};
   },[excelRows,excelMap,cheques]);
