@@ -1063,6 +1063,7 @@ export default function App() {
 
       if (snap.journals) setJournals(snap.journals);
       if (snap.invoices) setInvoices(snap.invoices);
+      if (snap.purchaseOrders) setPurchaseOrders(snap.purchaseOrders);
       if (snap.cheques) setCheques(snap.cheques);
       if (snap.assets) setAssets(snap.assets);
       if (snap.inventory) setInventory(snap.inventory);
