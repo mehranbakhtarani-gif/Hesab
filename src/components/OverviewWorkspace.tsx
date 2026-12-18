@@ -369,25 +369,6 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             <div className="absolute inset-0 bg-gradient-to-b from-light-surface/20 via-transparent to-light-surface/30 dark:from-dark-surface/35 dark:via-transparent dark:to-dark-surface/45 warehouse-bg-scrim" />
           </div>
 
-          {/* Top-Right Callout */}
-          <button
-            type="button"
-            onClick={() => onNavigateTab('ledger')}
-            className="hidden md:flex items-center gap-2.5 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant rounded-xl px-3 py-2 glass-bento-callout absolute top-2.5 end-2.5 z-10 cursor-pointer hover:border-light-primary"
-          >
-            <span className="material-symbols-outlined text-[18px] text-light-primary dark:text-dark-primary" aria-hidden="true">
-              receipt_long
-            </span>
-            <div className="flex flex-col text-right">
-              <span className="text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface">
-                اسناد حسابداری در جریان
-              </span>
-              <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                {toPersianDigits(draftJournalsCount)} سند پیش‌نویس · آماده تایید
-              </span>
-            </div>
-          </button>
-
           {/* Center Primary Callout */}
           <button
             type="button"
@@ -493,16 +474,9 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
               <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
                 ماتریس کدینگ حساب‌ها
               </h2>
-              <div className="flex items-center gap-2 text-[11px]">
-                <span className="inline-flex items-center gap-1">
-                  <span className="w-2 h-0.5 bg-warning inline-block" />
-                  فعال
-                </span>
-                <span className="inline-flex items-center gap-1 text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  <span className="w-2 h-0.5 bg-light-surface-container-highest dark:bg-dark-surface-container-highest inline-block" />
-                  بسته
-                </span>
-              </div>
+              <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                سرفصل‌های واقعی
+              </span>
             </header>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
