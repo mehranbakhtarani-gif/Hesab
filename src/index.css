@@ -543,7 +543,15 @@ td, th {
 
   [role="dialog"],
   [aria-modal="true"] {
-    width: calc(100vw - 1rem);
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+  }
+
+  [role="dialog"] > :first-child,
+  [aria-modal="true"] > :first-child {
+    width: min(100%, 72rem);
     max-width: calc(100vw - 1rem);
     max-height: calc(100dvh - 1rem);
     overflow-y: auto;
