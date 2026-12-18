@@ -1978,7 +1978,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 <label className="flex flex-col gap-1 sm:col-span-3">
                   <span className="font-semibold">{newType === 'sale_return' ? 'فاکتور فروش مبدأ (الزامی)' : 'فاکتور خرید مبدأ (الزامی)'}</span>
                   <select
-                    aria-label={newType === 'sale_return' ? 'فاکتور فروش مبدأ' : 'فاکتور خرید مبدأ'}
+                    aria-label={newType === 'sale_return' ? 'فاکتور فروش مبدأ' : 'فاکتور خرید مبدأ (الزامی)'}
                     value={newSourceInvoiceId}
                     onChange={(e) => {
                       const source = invoices.find((item) => item.id === e.target.value);
