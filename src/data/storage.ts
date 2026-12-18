@@ -2,7 +2,6 @@ import {
   AccountNode,
   AuditLogEntry,
   BankLoanRecord,
-  BomFormulaRecord,
   BankTransaction,
   ChequeItem,
   CompanySettings,
@@ -60,12 +59,8 @@ import {
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 import type { PurchaseOrderRecord } from './purchaseOrders';
 import {
-  INITIAL_ACCOUNTS,
   INITIAL_BANK_LOANS,
-  INITIAL_COST_CENTERS,
   INITIAL_DYE_LOTS,
-  INITIAL_EMPLOYEES,
-  INITIAL_IMPORT_DOSSIERS,
   INITIAL_INSTALLMENT_PLANS,
   INITIAL_OPERATORS,
   INITIAL_PETTY_CASH,
