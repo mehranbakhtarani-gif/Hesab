@@ -15,13 +15,40 @@ import {
 import { buildSelectedColumnsCsvData } from './exportUtils';
 import { buildInvoiceFifoPostingPlan, consumeFifoStock, getFifoLayers, planFifoWarehouseTransfer, receiveFifoStock } from './fifoInventory';
 import { buildInventoryAvailability, validateSaleInvoiceAvailability } from './inventoryAvailability';
-import { InventoryItem, InvoiceRecord } from '../types';
+import { AccountNode, InventoryItem, InvoiceRecord, JournalEntry } from '../types';
+import { calculateBalanceSheetEquation } from './periodClose';
 
 test('fuzzy Persian search normalizes Arabic characters, ZWNJ, and Persian digits', () => {
   assert.equal(matchesSearchQuery('مجتمع صنعتی کاوه ۴۱۲', 'کاوه 412'), true);
   assert.equal(matchesSearchQuery('پیش‌فاکتور فروش نخ', 'پيش فاكتور'), true);
   assert.equal(matchesSearchQuery('شركت نساجي زرين‌بافت', 'شرکت زرین بافت'), true);
   assert.equal(matchesSearchQuery('انبار مرکزی FIFO', 'گمرک شهید رجایی'), false);
+});
+
+test('balance sheet equation includes posted balances and current-year result, excluding drafts', () => {
+  const accounts: AccountNode[] = [
+    { code: '1', title: 'دارایی', level: 'group', group: 'دارایی', normalSide: 'بد' },
+    { code: '2', title: 'بدهی', level: 'group', group: 'بدهی', normalSide: 'بس' },
+    { code: '3', title: 'سرمایه', level: 'group', group: 'سرمایه', normalSide: 'بس' },
+    { code: '4', title: 'درآمد', level: 'group', group: 'درآمد', normalSide: 'بس' },
+    { code: '5', title: 'هزینه', level: 'group', group: 'هزینه', normalSide: 'بد' },
+  ];
+  const journals: JournalEntry[] = [
+    { id: 'a', docNumber: '1', date: '1405/01/01', description: 'دارایی', accountCode: '101', accountName: 'نقد', debit: 100, credit: 0, status: 'قطعی' },
+    { id: 'l', docNumber: '1', date: '1405/01/01', description: 'بدهی', accountCode: '201', accountName: 'بدهی', debit: 0, credit: 30, status: 'قطعی' },
+    { id: 'e', docNumber: '1', date: '1405/01/01', description: 'سرمایه', accountCode: '301', accountName: 'سرمایه', debit: 0, credit: 50, status: 'قطعی' },
+    { id: 'r', docNumber: '1', date: '1405/01/01', description: 'درآمد', accountCode: '401', accountName: 'درآمد', debit: 0, credit: 40, status: 'قطعی' },
+    { id: 'x', docNumber: '1', date: '1405/01/01', description: 'هزینه', accountCode: '501', accountName: 'هزینه', debit: 20, credit: 0, status: 'قطعی' },
+    { id: 'draft', docNumber: '2', date: '1405/01/02', description: 'پیش‌نویس', accountCode: '101', accountName: 'نقد', debit: 999, credit: 0, status: 'پیش‌نویس' },
+  ];
+  const result = calculateBalanceSheetEquation(accounts, journals);
+  assert.equal(result.assets, 100);
+  assert.equal(result.liabilities, 30);
+  assert.equal(result.equity, 50);
+  assert.equal(result.currentYearResult, 20);
+  assert.equal(result.liabilitiesAndEquity, 100);
+  assert.equal(result.difference, 0);
+  assert.equal(result.classifiedLines, 5);
 });
 
 test('Shamsi date normalization compares Persian and Arabic numerals consistently', () => {
