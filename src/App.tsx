@@ -53,6 +53,7 @@ import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localData
 import { parseBackupRootSafely } from './data/backupValidation';
 import { buildInvoiceFifoPostingPlan, consumeFifoStock, planFifoWarehouseTransfer, receiveFifoStock } from './data/fifoInventory';
 import { buildInventoryAvailability, validateSaleInvoiceAvailability } from './data/inventoryAvailability';
+import type { PurchaseOrderRecord } from './data/purchaseOrders';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import {
   DEFAULT_COMPANY_SETTINGS,
@@ -135,7 +136,6 @@ import {
   OfflineQueueItem,
   PartyRecord,
   PettyCashFund,
-  PurchaseOrderRecord,
   RbacOperatorRecord,
   RecurringVoucherRule,
   SavedInvoiceFilterPreset,
