@@ -115,6 +115,30 @@ test('FIFO receipt valuation rejects non-positive or fractional invoice quantiti
   }
 });
 
+test('receipt value rejects malformed prior quantities and invoice quantity overflow', () => {
+  const order = makeOrder();
+  const linked = invoice({ purchaseOrderId: order.id });
+  for (const quantity of [-1, 0, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    const malformedPrior = {
+      ...invoice({ id: 'inv-prior', invoiceNumber: 'SUP-000', purchaseOrderId: order.id }),
+      items: [{ ...invoice().items[0], quantity }],
+    };
+    assert.throws(
+      () => getPurchaseInvoiceReceiptValue(order, linked, [malformedPrior]),
+      /مقدار یکی از فاکتورهای قبلی معتبر نیست/
+    );
+  }
+  const tooLarge = invoice({
+    items: [
+      { ...invoice().items[0], id: 'line-a', quantity: Number.MAX_SAFE_INTEGER },
+      { ...invoice().items[0], id: 'line-b', quantity: 1 },
+    ],
+  });
+  assert.equal(validatePurchaseInvoiceMatch({
+    order, invoice: tooLarge, existingInvoices: [], supplierParty: supplier,
+  }).ok, false);
+});
+
 test('draft or cancelled purchase orders cannot be invoiced', () => {
   const order = makeOrder();
   assert.equal(validatePurchaseInvoiceMatch({
