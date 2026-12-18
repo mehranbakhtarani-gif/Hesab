@@ -59,6 +59,8 @@ test('receipt plan rejects over-receipt, unknown item, invalid date and numeric 
   assert.equal(plan({ quantity: 11 }).ok, false);
   assert.equal(plan({ inventoryItemId: 'missing' }).ok, false);
   assert.equal(plan({ receivedDate: 'not-a-date' }).ok, false);
+  assert.equal(plan({ receivedDate: '2026/02/30' }).ok, false);
+  assert.equal(plan({ receivedDate: '2024/02/29' }).ok, true);
   assert.equal(plan({ quantity: 2, unitCost: Number.MAX_SAFE_INTEGER }).ok, false);
 });
 
