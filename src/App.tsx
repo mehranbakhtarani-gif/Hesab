@@ -1148,7 +1148,7 @@ export default function App() {
                 const line = (accountCode: string, accountName: string, description: string, debit: number, credit: number) => ({
                   accountCode, accountName, description, partyName, debit, credit,
                 });
-                let lines: JournalEntry['lineItems'] = [];
+                const lines: NonNullable<JournalEntry['lineItems']> = [];
                 if (targetInvoice.invoiceType === 'sale') {
                   lines = [
                     line('10401', 'حساب‌های دریافتنی تجاری', `بدهکار بابت فاکتور ${targetInvoice.invoiceNumber}`, targetInvoice.amount, 0),
