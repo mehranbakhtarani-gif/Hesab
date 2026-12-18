@@ -214,10 +214,10 @@ export function saveStored<T>(key: string, value: T): void {
   let saved = false;
   try { window.localStorage.setItem(key, serialized); saved = true; } catch { /* local copy is authoritative for the UI */ }
   const recordKey = SHARED_STORAGE_KEY_MAP[key];
-  // A missing key is first-run initialization, not a user mutation. Do not
-  // turn seeded/default UI state into a shared business change. Once a key
-  // exists, later value changes are eligible for the local-first outbox.
-  if (saved && previous !== null && recordKey && previous !== serialized) {
+  // Persist every changed canonical key locally. The IndexedDB layer only
+  // enqueues it after sync bootstrap, so first-run defaults stay local while
+  // a genuinely new business record created later is not silently skipped.
+  if (saved && recordKey && previous !== serialized) {
     void persistLocalRecord(recordKey, storedValue, { enqueueForSync: true }).catch(() => undefined);
   }
 }
@@ -233,8 +233,9 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
     previous.set(key, window.localStorage.getItem(key));
     serialized.set(key, JSON.stringify(stored) ?? 'null');
     const recordKey = SHARED_STORAGE_KEY_MAP[key];
-    // First insertion of a seeded/default key is initialization, not a business mutation.
-    if (recordKey && previous.get(key) !== null && previous.get(key) !== serialized.get(key)) shared.push({ recordKey, data: stored, options: { enqueueForSync: true } });
+    // The local database suppresses outbox writes until bootstrap is complete.
+    // Include first inserts so newly created business records are not missed.
+    if (recordKey && previous.get(key) !== serialized.get(key)) shared.push({ recordKey, data: stored, options: { enqueueForSync: true } });
   }
   const written: string[] = [];
   try {
