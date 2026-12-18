@@ -39,7 +39,7 @@ export interface SharedRecord<T = unknown> {
   record_key: SharedRecordKey;
   record_data: T;
   version: number;
-  updated_by_device: SharedDeviceId;
+  updated_by_device: SharedDeviceId | 'unknown';
   updated_at: string;
   deleted_at: string | null;
 }
