@@ -784,10 +784,10 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               setAddChequeOpen(false);
             }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]"
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-3 sm:p-5 flex flex-col gap-3 text-[12px]"
           >
             <h2 className="font-title text-[15px] font-bold">ثبت چک صیادی جدید</h2>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input type="text" required value={chkNum} onChange={(e) => setChkNum(e.target.value)} placeholder="سریال چک (مثلاً CHK-4491)" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="text" value={chkSayadi} onChange={(e) => setChkSayadi(e.target.value)} placeholder="شناسه ۱۶ رقمی صیاد" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="text" required value={chkParty} onChange={(e) => setChkParty(e.target.value)} placeholder="نام صادرکننده / ذینفع" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
@@ -817,7 +817,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           <input type="file" accept=".xlsx,.xls,.csv" onChange={e=>readExcel(e.target.files?.[0])}/>
           {excelError&&<p className="text-rose-600">{excelError}</p>}
           {excelHeaders.length>0&&<>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">{fields.map(f=><label key={f.key} className="flex flex-col gap-1">{f.label}<select className="rounded-lg border border-light-outline-variant p-2 bg-light-surface-container-lowest dark:bg-dark-surface-container" value={excelMap[f.key]??''} onChange={e=>setExcelMap(m=>({...m,[f.key]:e.target.value}))}><option value="">انتخاب نشده</option>{excelHeaders.map(h=><option key={h}>{h}</option>)}</select></label>)}</div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">{fields.map(f=><label key={f.key} className="flex flex-col gap-1">{f.label}<select className="rounded-lg border border-light-outline-variant p-2 bg-light-surface-container-lowest dark:bg-dark-surface-container" value={excelMap[f.key]??''} onChange={e=>setExcelMap(m=>({...m,[f.key]:e.target.value}))}><option value="">انتخاب نشده</option>{excelHeaders.map(h=><option key={h}>{h}</option>)}</select></label>)}</div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <div className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container p-2">قابل ثبت: <b>{toPersianDigits(excelAnalysis.ready.length)}</b></div>
               <div className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container p-2">تکراری: <b>{toPersianDigits(excelAnalysis.duplicateCount)}</b></div>
@@ -902,7 +902,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
       {/* Bank SMS Parser Modal */}
       {smsOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setSmsOpen(false)}>
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-3 sm:p-5 flex flex-col gap-3 text-[12px]">
             <h2 className="font-title text-[15px] font-bold">تجزیه هوشمند پیامک واریز و برداشت بانکی (SMS Parser)</h2>
             <textarea rows={3} value={smsInput} onChange={(e) => setSmsInput(e.target.value)} className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
             {(() => {
