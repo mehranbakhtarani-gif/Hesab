@@ -6,7 +6,7 @@ import {
   buildTrialBalanceRows,
   getUnmappedTrialBalanceLines,
   getUnbalancedJournalDocuments,
-  isDateInShamsiRange,
+  buildAccountLedgerRows,
   matchesSearchQuery,
   REPORTS_12MONTH_ANALYTICS,
   toPersianDigits,
@@ -196,31 +196,10 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const abcRows = useMemo(() => computeAbcProductAnalysis(invoices, inventory), [invoices, inventory]);
   const seasonal169Rows = useMemo(() => computeSeasonal169Report(invoices, parties), [invoices, parties]);
 
-  const accountLedgerRows = useMemo(() => {
-    return journals.flatMap((journal) => {
-      if (!includeDrafts && journal.status !== 'قطعی') return [];
-      if (!isDateInShamsiRange(journal.date, dateFrom, dateTo)) return [];
-      const lines = journal.lineItems?.length
-        ? journal.lineItems
-        : [{
-            accountCode: journal.accountCode,
-            accountName: journal.accountName,
-            description: journal.description,
-            debit: journal.debit,
-            credit: journal.credit,
-          }];
-      return lines
-        .filter((line) => line.accountCode === ledgerAccountCode || line.accountCode.startsWith(ledgerAccountCode))
-        .map((line, index) => ({
-          id: `${journal.id}-${line.accountCode}-${index}`,
-          docNumber: journal.docNumber,
-          date: journal.date,
-          description: line.description || line.accountName || journal.description,
-          debit: Number(line.debit) || 0,
-          credit: Number(line.credit) || 0,
-        }));
-    });
-  }, [journals, ledgerAccountCode, includeDrafts, dateFrom, dateTo]);
+  const accountLedgerRows = useMemo(
+    () => buildAccountLedgerRows(journals, ledgerAccountCode, includeDrafts, dateFrom, dateTo),
+    [journals, ledgerAccountCode, includeDrafts, dateFrom, dateTo]
+  );
 
   const visibleColumns = columns.filter((c) => {
     if (!c.visible) return false;
