@@ -62,3 +62,28 @@ test('the production build exposes the PWA manifest', async ({ page }) => {
   expect(body.name).toContain('بیلیون');
   expect(body.start_url).toBeTruthy();
 });
+
+test('purchase-return composer requires a registered source purchase invoice', async ({ page }) => {
+  test.setTimeout(90_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  await enterOfflineDashboard(page);
+  await page.getByRole('button', { name: 'فاکتورها و فروش', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'صدور فاکتور جدید' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'صدور فاکتور جدید' }).click();
+  const dialog = page.getByRole('dialog', { name: 'صدور فاکتور جدید' });
+  await expect(dialog).toBeVisible();
+
+  const documentType = dialog.getByLabel('نوع سند');
+  await documentType.selectOption('purchase_return');
+  const sourceInvoice = dialog.getByLabel('فاکتور خرید مبدأ (الزامی)');
+  await expect(sourceInvoice).toBeVisible();
+  await expect(sourceInvoice).toHaveAttribute('required', '');
+
+  // This is a read-only UI validation: do not submit or persist a test invoice.
+  await expect(dialog.getByText('فاکتور خرید مبدأ (الزامی)')).toBeVisible();
+  await dialog.getByRole('button', { name: /بستن|انصراف/ }).first().click().catch(() => undefined);
+  expect(pageErrors).toEqual([]);
+});
