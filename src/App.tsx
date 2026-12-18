@@ -1475,7 +1475,7 @@ function HesabApp() {
     showToast(`سند معکوس ${reversed.docNumber} عطف به ${original.docNumber} صادر شد.`, undoSnap);
   };
 
-  const issueInvoiceWithAccounting = (inv: InvoiceRecord, customToast?: string): boolean => {
+  const issueInvoiceWithAccounting = async (inv: InvoiceRecord, customToast?: string): Promise<boolean> => {
     if (isFiscalYearLocked(inv.date)) {
       showToast('تاریخ فاکتور در دوره مالی قفل‌شده قرار دارد؛ ثبت متوقف شد.');
       return false;
@@ -1538,19 +1538,41 @@ function HesabApp() {
     });
     const nextMovements = fifoRes.newMovements.length > 0 ? [...fifoRes.newMovements, ...movements] : movements;
     const nextJournals = autoJournal ? [autoJournal, ...journals] : journals;
+    const nextInvoiceSettings = {
+      ...invoiceSettings,
+      nextInvoiceSeq: invoiceSettings.nextInvoiceSeq + 1,
+    };
+
+    // Validate every protected accounting slice before committing the linked invoice.
+    if (hasClosedPeriodMutation(STORAGE_KEYS.invoices, nextInvoices) ||
+        (autoJournal && hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals))) {
+      showToast('این دوره مالی بسته است؛ ثبت فاکتور و سند متصل متوقف شد.');
+      return false;
+    }
+
+    // Persist the canonical invoice, journal and all affected stock slices as one batch.
+    try {
+      await saveStoredBatch({
+        [STORAGE_KEYS.invoices]: nextInvoices,
+        [STORAGE_KEYS.inventory]: fifoRes.nextInventory,
+        [STORAGE_KEYS.fifoLayers]: fifoRes.nextFifoLayers,
+        [STORAGE_KEYS.movements]: nextMovements,
+        [STORAGE_KEYS.journals]: nextJournals,
+        [STORAGE_KEYS.invoiceSettings]: nextInvoiceSettings,
+      });
+    } catch (error) {
+      showToast(error instanceof Error
+        ? `ذخیره کامل فاکتور ناموفق بود؛ تغییرات اعمال نشد: ${error.message}`
+        : 'ذخیره کامل فاکتور ناموفق بود؛ تغییرات اعمال نشد.');
+      return false;
+    }
+
     setInvoices(nextInvoices);
     setInventory(fifoRes.nextInventory);
     setFifoLayers(fifoRes.nextFifoLayers);
-    if (fifoRes.newMovements.length > 0) {
-      setMovements(nextMovements);
-    }
-    if (autoJournal) {
-      setJournals(nextJournals);
-    }
-    setInvoiceSettings((prev) => ({
-      ...prev,
-      nextInvoiceSeq: prev.nextInvoiceSeq + 1,
-    }));
+    if (fifoRes.newMovements.length > 0) setMovements(nextMovements);
+    if (autoJournal) setJournals(nextJournals);
+    setInvoiceSettings(nextInvoiceSettings);
     appendAudit(
       'صدور فاکتور و ثبت FIFO/سند خودکار',
       'فاکتورها',
