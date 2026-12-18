@@ -86,8 +86,8 @@ export async function encryptBackupPayload(
   passphrase: string
 ): Promise<EncryptedBackupEnvelope> {
   const cleanPass = passphrase.trim();
-  if (cleanPass.length < 4) {
-    throw new Error('رمز عبور پشتیبان‌گیری باید حداقل ۴ کاراکتر باشد.');
+  if (cleanPass.length < 6 || cleanPass.length > 128) {
+    throw new Error('رمز عبور پشتیبان‌گیری باید بین ۶ تا ۱۲۸ نویسه باشد.');
   }
   const encoder = new TextEncoder();
   const data = encoder.encode(plainJson);
