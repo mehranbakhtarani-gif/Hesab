@@ -1628,10 +1628,28 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                         const product = inventory.find((candidate) => candidate.id === line.inventoryItemId);
                         setNewWarehouse(line.warehouse);
                         if (product) setNewProductName(product.name);
-                        setNewQty(String(line.receivedQuantity - alreadyInvoiced));
-                        setNewUnitPrice(String(line.receivedQuantity > 0
-                          ? Math.round(line.receivedValue / line.receivedQuantity)
-                          : line.estimatedUnitCost));
+                        const unbilledQuantity = line.receivedQuantity - alreadyInvoiced;
+                        const receiptLayers = (order.receipts ?? []).filter((receipt) => receipt.inventoryItemId === line.inventoryItemId);
+                        if (receiptLayers.length) {
+                          let skip = alreadyInvoiced;
+                          const nextLayer = receiptLayers.find((receipt) => {
+                            const skipped = Math.min(skip, receipt.quantity);
+                            skip -= skipped;
+                            return receipt.quantity - skipped > 0;
+                          });
+                          if (nextLayer) {
+                            const skippedBeforeLayer = Math.max(0, alreadyInvoiced - receiptLayers
+                              .slice(0, receiptLayers.indexOf(nextLayer))
+                              .reduce((sum, receipt) => sum + receipt.quantity, 0));
+                            setNewQty(String(Math.min(unbilledQuantity, nextLayer.quantity - skippedBeforeLayer)));
+                            setNewUnitPrice(String(nextLayer.unitCost));
+                          }
+                        } else {
+                          setNewQty(String(unbilledQuantity));
+                          setNewUnitPrice(String(line.receivedQuantity > 0
+                            ? Math.round(line.receivedValue / line.receivedQuantity)
+                            : line.estimatedUnitCost));
+                        }
                       } else {
                         setFormError('برای این سفارش مقدار دریافت‌شده فاکتور‌نشده وجود ندارد.');
                       }
