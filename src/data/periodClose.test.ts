@@ -15,6 +15,14 @@ test('matches locked years regardless of stored or document digit system', () =>
   assert.equal(isFiscalYearLocked(['1403'], '۱۴۰۴/۰۹/۲۸'), false);
 });
 
+test('rejects malformed fiscal dates instead of matching only their first four digits', () => {
+  assert.equal(normalizeFiscalYear('1404garbage'), '');
+  assert.equal(normalizeFiscalYear('1404/99/28'), '');
+  assert.equal(normalizeFiscalYear('1404/09/99'), '');
+  assert.equal(isFiscalYearLocked(['1404'], '1404garbage'), false);
+  assert.equal(isFiscalYearLocked(['1404'], '1404/99/28'), false);
+});
+
 test('does not treat an empty or malformed date as a locked fiscal year', () => {
   assert.equal(isFiscalYearLocked(['1404'], ''), false);
   assert.equal(isFiscalYearLocked(['1404'], 'not-a-date'), false);
