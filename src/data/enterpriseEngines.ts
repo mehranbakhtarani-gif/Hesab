@@ -936,11 +936,10 @@ export function computeMonthlyProfitLoss(
   for (const journal of journals) {
     if (journal.status !== 'قطعی') continue;
     const date = normalizeDate(journal.date);
-    const shiftedDate = yearOffset ? shiftYear(date) : date;
-    if (from && shiftedDate < from) continue;
-    if (to && shiftedDate > to) continue;
+    if (from && date < from) continue;
+    if (to && date > to) continue;
     const parts = date.split('/');
-    const monthKey = `${Number(parts[0]) + yearOffset}/${String(Number(parts[1])).padStart(2, '0')}`;
+    const monthKey = `${Number(parts[0])}/${String(Number(parts[1])).padStart(2, '0')}`;
     const row = rows.get(monthKey);
     if (!row) continue;
     const lines = journal.lineItems?.length ? journal.lineItems : [{
