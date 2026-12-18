@@ -5,6 +5,7 @@ import {
   INITIAL_TRIAL_BALANCE,
   buildTrialBalanceRows,
   getUnmappedTrialBalanceLines,
+  getUnbalancedJournalDocuments,
   matchesSearchQuery,
   REPORTS_12MONTH_ANALYTICS,
   toPersianDigits,
@@ -168,6 +169,11 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         return true;
       });
   }, [journals, includeDrafts, dateFrom, dateTo, groupFilter, search, accounts]);
+
+  const unbalancedJournalDocuments = useMemo(
+    () => getUnbalancedJournalDocuments(journals, includeDrafts, dateFrom, dateTo),
+    [journals, includeDrafts, dateFrom, dateTo]
+  );
 
   const unmappedTrialLines = useMemo(
     () => getUnmappedTrialBalanceLines(INITIAL_TRIAL_BALANCE, journals, includeDrafts, dateFrom, dateTo, accounts),
@@ -444,6 +450,26 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 ))}
               </div>
             </div>
+            {unbalancedJournalDocuments.length > 0 && (
+              <div role="alert" className="rounded-xl border border-rose-500/50 bg-rose-500/10 p-3 text-[12px] space-y-1">
+                <div className="font-bold text-rose-800 dark:text-rose-300">
+                  هشدار توازن اسناد: {toPersianDigits(unbalancedJournalDocuments.length)} سند دارای اختلاف بدهکار و بستانکار یا مبلغ نامعتبر است.
+                </div>
+                <div>
+                  جمع اختلاف خالص اسناد: {formatMoney(unbalancedJournalDocuments.reduce((sum, document) => sum + document.difference, 0), currencyUnit, false)}
+                </div>
+                <div className="max-h-28 overflow-y-auto">
+                  {unbalancedJournalDocuments.slice(0, 8).map((document, index) => (
+                    <div key={`${document.date}-${document.docNumber}-${index}`} className="font-mono">
+                      {document.docNumber} · {document.date} · بدهکار: {formatMoney(document.debitTotal, currencyUnit, false)} · بستانکار: {formatMoney(document.creditTotal, currencyUnit, false)}
+                      {document.invalidAmountCount > 0 ? ` · مبالغ نامعتبر: ${toPersianDigits(document.invalidAmountCount)}` : ''}
+                    </div>
+                  ))}
+                  {unbalancedJournalDocuments.length > 8 && <div>و {toPersianDigits(unbalancedJournalDocuments.length - 8)} سند دیگر…</div>}
+                </div>
+                <div>تا اصلاح اسناد نامتوازن، گزارش تراز آزمایشی قابل اتکا نیست.</div>
+              </div>
+            )}
             {unmappedTrialLines.length > 0 && (
               <div role="alert" className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-[12px] space-y-1">
                 <div className="font-bold text-amber-800 dark:text-amber-300">
