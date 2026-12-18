@@ -71,7 +71,7 @@ async function deriveAesKey(password: string, salt: Uint8Array): Promise<CryptoK
     {
       name: 'PBKDF2',
       salt: salt as BufferSource,
-      iterations: 60000,
+      iterations: 120000,
       hash: 'SHA-256',
     },
     baseKey,
@@ -92,37 +92,23 @@ export async function encryptBackupPayload(
   const encoder = new TextEncoder();
   const data = encoder.encode(plainJson);
 
-  if (globalThis.crypto?.subtle && typeof globalThis.crypto.getRandomValues === 'function') {
-    const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
-    const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
-    const key = await deriveAesKey(cleanPass, salt);
-    const cipherBuf = await globalThis.crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv: iv as BufferSource },
-      key,
-      data as BufferSource
-    );
-    return {
-      format: 'BILLION_HESAB_ENC_V1',
-      alg: 'AES-GCM-PBKDF2',
-      salt: bytesToBase64(salt),
-      iv: bytesToBase64(iv),
-      ciphertext: bytesToBase64(new Uint8Array(cipherBuf)),
-      createdAt: new Date().toISOString(),
-    };
+  if (!globalThis.crypto?.subtle || typeof globalThis.crypto.getRandomValues !== 'function') {
+    throw new Error('رمزنگاری امن AES-GCM در این مرورگر در دسترس نیست؛ از نسخه HTTPS استفاده کنید.');
   }
-
-  // Fallback for non-secure HTTP contexts lacking crypto.subtle
-  const keyBytes = encoder.encode(cleanPass);
-  const xorBytes = new Uint8Array(data.length);
-  for (let i = 0; i < data.length; i++) {
-    xorBytes[i] = data[i] ^ keyBytes[i % keyBytes.length];
-  }
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveAesKey(cleanPass, salt);
+  const cipherBuf = await globalThis.crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: iv as BufferSource },
+    key,
+    data as BufferSource
+  );
   return {
     format: 'BILLION_HESAB_ENC_V1',
-    alg: 'XOR-UTF8-B64',
-    salt: bytesToBase64(encoder.encode('bhesab')),
-    iv: bytesToBase64(encoder.encode('fallback')),
-    ciphertext: bytesToBase64(xorBytes),
+    alg: 'AES-GCM-PBKDF2',
+    salt: bytesToBase64(salt),
+    iv: bytesToBase64(iv),
+    ciphertext: bytesToBase64(new Uint8Array(cipherBuf)),
     createdAt: new Date().toISOString(),
   };
 }
