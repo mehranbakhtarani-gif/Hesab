@@ -510,6 +510,11 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       setFormError('نام طرف‌حساب و شرح کالا الزامی است.');
       return;
     }
+    const selectedProduct = inventory.find((item) => item.name.trim().toLowerCase() === newProductName.trim().toLowerCase() && item.warehouse === newWarehouse);
+    if (!selectedProduct) {
+      setFormError('کالای انتخاب‌شده با نام و انبار مشخص‌شده در فهرست کالاها پیدا نشد. ابتدا کالا را از فهرست یا بارکد انتخاب کنید.');
+      return;
+    }
     const qty = Number(newQty);
     const price = Number(newUnitPrice);
     if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) {
@@ -557,9 +562,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       items: [
         {
           id: `it-${Date.now()}`,
-          sku: `SKU-${Math.floor(1000 + Math.random() * 8999)}`,
-          productName: newProductName.trim(),
-          lotNumber: 'LOT-1404',
+          sku: selectedProduct.sku,
+          productName: selectedProduct.name,
+          lotNumber: selectedProduct.lotNumber,
           cartonCount: Math.max(1, Number(newCartons) || Math.round(qty / 20)),
           bobbinCount: Math.max(0, Number(newBobbins) || 0),
           quantity: qty,
