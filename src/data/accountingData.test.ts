@@ -677,4 +677,19 @@ test('trial balance diagnostics retain unknown journal lines instead of silently
   assert.equal(getUnmappedTrialBalanceLines([], journals, false, undefined, undefined, [
     { code: '99', title: 'حساب والد', level: 'kol', group: 'دارایی', normalSide: 'بد' },
   ]).length, 0);
+
+  const groupPrefixUnknown: JournalEntry[] = [{
+    id: 'group-prefix', docNumber: 'U-101', date: '1404/05/10', description: 'کد نامعتبر زیر گروه',
+    accountCode: '19999', accountName: 'حساب ناموجود', debit: 50, credit: 0, status: 'قطعی',
+  }];
+  const groupAccount: AccountNode = {
+    code: '1', title: 'دارایی', level: 'group', group: 'دارایی', normalSide: 'بد',
+  };
+  assert.equal(getUnmappedTrialBalanceLines([], groupPrefixUnknown, false, undefined, undefined, [groupAccount]).length, 1);
+
+  const postedToGroup: JournalEntry[] = [{
+    id: 'group-posting', docNumber: 'U-102', date: '1404/05/10', description: 'ثبت مستقیم روی گروه',
+    accountCode: '1', accountName: 'دارایی', debit: 50, credit: 0, status: 'قطعی',
+  }];
+  assert.equal(getUnmappedTrialBalanceLines([], postedToGroup, false, undefined, undefined, [groupAccount]).length, 1);
 });
