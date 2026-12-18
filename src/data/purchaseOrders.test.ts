@@ -57,3 +57,22 @@ test('cannot over-receive, receive before ordering, or cancel after receipt', ()
 test('unreceived draft can be cancelled without accounting effects', () => {
   assert.equal(cancelPurchaseOrder(makeOrder()).status, 'لغوشده');
 });
+
+test('purchase order aggregate total cannot overflow safe integer range', () => {
+  const second = { ...inventory[0], id: 'item-2', sku: 'SKU-2', name: 'ماده دوم' };
+  assert.throws(() => buildPurchaseOrder([inventory[0], second], [
+    { inventoryItemId: inventory[0].id, quantity: Number.MAX_SAFE_INTEGER, estimatedUnitCost: 1 },
+    { inventoryItemId: second.id, quantity: 1, estimatedUnitCost: 1 },
+  ], {
+    id: 'po-overflow', orderNumber: 'PO-OVERFLOW', supplierName: 'تأمین‌کننده الف',
+    createdAt: '2026-12-18T10:00:00Z',
+  }), /جمع کل سفارش/);
+});
+
+test('purchase order expected delivery date rejects impossible month and day values', () => {
+  const draft = buildPurchaseOrder(inventory, [{ inventoryItemId: inventory[0].id, quantity: 1, estimatedUnitCost: 1 }], {
+    id: 'po-date', orderNumber: 'PO-DATE', supplierName: 'تأمین‌کننده الف', createdAt: '2026-12-18T10:00:00Z',
+  });
+  const approved = approvePurchaseOrder(draft, '2026-12-18T11:00:00Z');
+  assert.throws(() => markPurchaseOrderOrdered(approved, '2026-12-18T12:00:00Z', '1405/13/45'), /تاریخ تحویل/);
+});
