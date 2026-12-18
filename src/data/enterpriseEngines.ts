@@ -313,6 +313,8 @@ export const INITIAL_ACCOUNTS: AccountNode[] = [
   { code: '10401', title: 'حساب‌های دریافتنی تجاری', level: 'moein', parentCode: '104', group: 'دارایی', normalSide: 'بد', requiresParty: true },
   { code: '105', title: 'موجودی کالا و مواد', level: 'kol', parentCode: '1', group: 'دارایی', normalSide: 'بد' },
   { code: '10501', title: 'موجودی کالا (انبار مرکزی FIFO)', level: 'moein', parentCode: '105', group: 'دارایی', normalSide: 'بد' },
+  { code: '106', title: 'مالیات و عوارض ارزش افزوده خرید', level: 'kol', parentCode: '1', group: 'دارایی', normalSide: 'بد' },
+  { code: '10601', title: 'اعتبار مالیاتی ارزش افزوده خرید', level: 'moein', parentCode: '106', group: 'دارایی', normalSide: 'بد' },
   { code: '2', title: 'دارایی‌های غیرجاری', level: 'group', group: 'دارایی', normalSide: 'بد' },
   { code: '201', title: 'دارایی‌های ثابت مشهود', level: 'kol', parentCode: '2', group: 'دارایی', normalSide: 'بد' },
   { code: '20101', title: 'ماشین‌آلات، سوله و ناوگان', level: 'moein', parentCode: '201', group: 'دارایی', normalSide: 'بد' },
