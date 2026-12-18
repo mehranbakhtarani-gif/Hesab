@@ -48,6 +48,7 @@ import {
   DEFAULT_INVOICE_SETTINGS,
   DEFAULT_USER_PREFERENCES,
   generateNextInvoiceNumber,
+  formatMoney,
   getTodayShamsi,
   INITIAL_ASSETS,
   INITIAL_AUDIT_LOGS,
