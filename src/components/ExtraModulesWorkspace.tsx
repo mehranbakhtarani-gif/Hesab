@@ -219,11 +219,11 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
     }catch(error){setEmployeeImportError(error instanceof Error?error.message:'خواندن فایل ناموفق بود.');setEmployeeImportRows([]);setEmployeeImportHeaders([]);setEmployeeImportFile('');}
   };
   const commitEmployeeImport=()=>{
-    const codes=new Set(employees.map(e=>e.personnelCode.trim().toLowerCase()));
-    const ids=new Set(employees.filter(e=>e.nationalId).map(e=>e.nationalId.trim()));
+    const codes=new Set(employees.map(e=>normalizeEmployeeDigits(e.personnelCode).toLowerCase()));
+    const ids=new Set(employees.filter(e=>e.nationalId).map(e=>normalizeEmployeeDigits(e.nationalId)));
     const seenCodes=new Set<string>(),seenIds=new Set<string>();
     const valid=employeeImportCandidates.filter(e=>{
-      const code=e.personnelCode.trim().toLowerCase(),nid=e.nationalId.trim();
+      const code=normalizeEmployeeDigits(e.personnelCode).toLowerCase(),nid=normalizeEmployeeDigits(e.nationalId);
       if(!e.fullName||e.baseMonthlySalaryIrr<=0||codes.has(code)||seenCodes.has(code)||!!(nid&&(ids.has(nid)||seenIds.has(nid))))return false;
       seenCodes.add(code);if(nid)seenIds.add(nid);return true;
     }).map((e,index)=>({...e,id:`employee-import-${Date.now()}-${index}`}));
