@@ -10,6 +10,7 @@ import {
 import {
   isLocalSyncBootstrapped,
   listLocalRecords,
+  listLocalSyncConflicts,
   listPendingLocalChanges,
   markLocalChangeConflict,
   markLocalChangesSynced,
@@ -21,8 +22,9 @@ import {
   writeRemoteTombstone,
   enqueueLocalRecordForSync,
   toSharedChange,
+  type LocalSyncConflict,
 } from './localDatabase';
-import { applyRemoteSharedRecord, migrateLegacyStorageToIndexedDB } from './storage';
+import { applyRemoteSharedRecord, applyResolvedSharedRecord, migrateLegacyStorageToIndexedDB } from './storage';
 import { areSharedValuesEqual, planSnapshotReconciliation } from './sharedSyncPlanner';
 
 export interface SharedSyncResult {
@@ -47,12 +49,14 @@ async function saveConflict(
   recordKey: SharedRecordKey,
   localData: unknown,
   remote: SharedRecord | null,
+  localDeleted = false,
 ): Promise<void> {
   const id = `${recordKey}:${remote?.version ?? 0}:${Date.now()}`;
   await saveLocalSyncConflict({
     id,
     recordKey,
     localData,
+    localDeleted,
     remoteData: remote?.record_data ?? null,
     remoteVersion: remote?.version ?? 0,
     remoteDeleted: Boolean(remote?.deleted_at),
@@ -85,7 +89,7 @@ async function pushPending(): Promise<{ pushed: number; conflicts: number }> {
     const affected = conflictKey ? pending.filter((row) => row.recordKey === conflictKey) : pending.slice(0, 1);
     for (const row of affected) {
       await markLocalChangeConflict(row.id, failure.details ?? { message: failure.message });
-      await saveConflict(row.recordKey, row.data, remote);
+      await saveConflict(row.recordKey, row.data, remote, row.deleted);
     }
     return { pushed: 0, conflicts: affected.length };
   }
@@ -117,7 +121,7 @@ export async function runSharedSyncCycle(): Promise<SharedSyncResult> {
         await applyRemoteSharedRecord(decision.remote);
         appliedRemote += 1;
       } else {
-        await saveConflict(decision.local.key, decision.local.data, decision.remote);
+        await saveConflict(decision.local.key, decision.local.data, decision.remote, decision.local.deleted);
         conflicts += 1;
       }
     }
@@ -196,7 +200,7 @@ export async function runSharedSyncCycle(): Promise<SharedSyncResult> {
               await markLocalChangesSynced(matchingPending.map((row) => row.id));
             }
           } else {
-            await saveConflict(remote.record_key, local.data, remote);
+            await saveConflict(remote.record_key, local.data, remote, local.deleted);
             conflicts += 1;
           }
         }
@@ -216,4 +220,33 @@ export async function runSharedSyncCycle(): Promise<SharedSyncResult> {
     conflicts: conflicts + pushed.conflicts,
     cursor,
   };
+}
+
+
+export async function resolveSharedSyncConflict(
+  conflictId: string,
+  choice: 'local' | 'remote',
+): Promise<void> {
+  const conflict = (await listLocalSyncConflicts()).find((item) => item.id === conflictId);
+  if (!conflict) throw new Error('تعارض موردنظر دیگر وجود ندارد.');
+  if (choice === 'local') {
+    await persistLocalRecord(conflict.recordKey, conflict.localData, {
+      expectedVersion: conflict.remoteVersion,
+      enqueueForSync: true,
+      deleted: Boolean(conflict.localDeleted),
+    });
+  } else {
+    await applyResolvedSharedRecord(
+      conflict.recordKey,
+      conflict.remoteData,
+      conflict.remoteVersion,
+      conflict.remoteDeleted,
+    );
+  }
+  const resolved: LocalSyncConflict = { ...conflict, status: 'resolved' };
+  const existing = await listLocalSyncConflicts();
+  if (existing.some((item) => item.id === conflictId)) {
+    const { saveLocalSyncConflict } = await import('./localDatabase');
+    await saveLocalSyncConflict(resolved);
+  }
 }
