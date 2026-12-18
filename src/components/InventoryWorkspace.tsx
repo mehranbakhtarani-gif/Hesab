@@ -251,8 +251,9 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       setFormErr('کالا، تعداد مثبت و بهای تمام‌شده معتبر را وارد کنید.');
       return;
     }
-    if (moveType === 'خروج' && qty > item.qtyOnHand) {
-      setFormErr('موجودی انبار برای خروج این مقدار کافی نیست.');
+    const availableQty = availabilityByItem[item.id]?.available ?? item.qtyOnHand;
+    if (moveType === 'خروج' && qty > availableQty) {
+      setFormErr(`موجودی قابل فروش پس از کسر رزروها کافی نیست؛ قابل فروش: ${toPersianDigits(availableQty)} ${item.unit}.`);
       return;
     }
     if (moveType === 'انتقال') {
