@@ -90,5 +90,8 @@ test('VAT readiness, financial heatmap, and offline queue conflict resolution wo
   assert.ok(cells.some((c) => c.txCount > 0));
 
   const resolved = resolveOfflineConflict(INITIAL_OFFLINE_QUEUE, 'oq-3', 'keep_local');
-  assert.equal(resolved.find((i) => i.id === 'oq-3')?.status, 'synced');
+  const resolvedConflict = resolved.find((i) => i.id === 'oq-3');
+  assert.equal(resolvedConflict?.status, 'pending');
+  assert.equal(resolvedConflict?.resolution, 'keep_local');
+  assert.match(resolvedConflict?.payloadSummary ?? '', /منتظر ارسال/);
 });
