@@ -94,6 +94,7 @@ export function applyInvoiceInventoryAndFifo(params: {
     }
     const priorReturns = existingInvoices.filter((entry) =>
       entry.invoiceType === 'sale_return' && entry.sourceInvoiceId === sourceInvoice.id && entry.stockPosted);
+    const returnSourceLineIds = new Set<string>();
     for (const line of invoice.items) {
       const sourceLine = sourceInvoice.items.find((candidate) => candidate.id === line.sourceLineId);
       if (!sourceLine || sourceLine.sku !== line.sku ||
@@ -101,6 +102,11 @@ export function applyInvoiceInventoryAndFifo(params: {
         return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
           error: 'هر ردیف مرجوعی باید به ردیف کالای مشخصی از فاکتور فروش مبدأ متصل باشد.' };
       }
+      if (returnSourceLineIds.has(sourceLine.id)) {
+        return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
+          error: 'هر ردیف فاکتور مبدأ فقط یک‌بار در هر سند مرجوعی قابل انتخاب است.' };
+      }
+      returnSourceLineIds.add(sourceLine.id);
       const alreadyReturned = priorReturns.reduce((sum, prior) => sum + prior.items
         .filter((returned) => returned.sourceLineId === sourceLine.id)
         .reduce((qty, returned) => qty + returned.quantity, 0), 0);
