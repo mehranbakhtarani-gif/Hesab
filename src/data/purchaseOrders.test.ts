@@ -49,6 +49,7 @@ test('cannot over-receive, receive before ordering, or cancel after receipt', ()
   assert.throws(() => recordPurchaseOrderReceipt(draft, 'item-1', 1, 100));
   const ordered = markPurchaseOrderOrdered(approvePurchaseOrder(draft, '2026-12-18T11:00:00Z'), '2026-12-18T12:00:00Z');
   assert.throws(() => recordPurchaseOrderReceipt(ordered, 'item-1', 11, 100));
+  assert.throws(() => recordPurchaseOrderReceipt(ordered, 'item-1', 10, Number.MAX_SAFE_INTEGER));
   const partial = recordPurchaseOrderReceipt(ordered, 'item-1', 1, 100);
   assert.throws(() => cancelPurchaseOrder(partial));
 });
