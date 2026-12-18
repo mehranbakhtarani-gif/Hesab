@@ -78,6 +78,16 @@ test('journal balance diagnostic aggregates all lines per document and excludes 
   assert.equal(getUnbalancedJournalDocuments(journals, true).length, 2);
 });
 
+test('trial balance diagnostics include unbalanced documents before the selected period', () => {
+  const journals: JournalEntry[] = [{
+    id: 'prior-unbalanced', docNumber: 'PRIOR-UNBAL', date: '1405/01/15', description: 'سند نامتوازن قبل از بازه',
+    accountCode: '101', accountName: 'نقد', debit: 100, credit: 0, status: 'قطعی',
+  }];
+  const result = getUnbalancedJournalDocuments(journals, false, '1405/02/01', '1405/02/28');
+  assert.equal(result.length, 1);
+  assert.equal(result[0].docNumber, 'PRIOR-UNBAL');
+});
+
 test('journal balance diagnostic flags negative, non-finite, and dual-sided line amounts', () => {
   const journals: JournalEntry[] = [
     {
@@ -776,7 +786,7 @@ test('trial balance diagnostics retain unknown journal lines instead of silently
   assert.equal(unmapped[0].accountCode, '99999');
   assert.equal(unmapped[0].debit, 125);
   assert.equal(unmapped[0].credit, 25);
-  assert.equal(getUnmappedTrialBalanceLines([], journals, false, '1404/06/01', '1404/12/29', []).length, 0);
+  assert.equal(getUnmappedTrialBalanceLines([], journals, false, '1404/06/01', '1404/12/29', []).length, 1); // pre-period balances also feed the opening balance
   assert.equal(getUnmappedTrialBalanceLines([], journals, false, undefined, undefined, [
     { code: '99', title: 'حساب والد', level: 'kol', group: 'دارایی', normalSide: 'بد' },
   ]).length, 0);
