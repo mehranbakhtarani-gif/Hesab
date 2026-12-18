@@ -686,6 +686,18 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       setFormError(`مقدار و قیمت واحد در ردیف «${invalidLine.productName}» باید بزرگ‌تر از صفر باشند.`);
       return;
     }
+    if (newType === 'sale_return' && sourceInvoice) {
+      const unmatched = populated.find((line) => {
+        const matchedItem = inventory.find((item) =>
+          (line.sku && item.sku === line.sku) || item.name.trim() === line.productName.trim());
+        const sku = line.sku || matchedItem?.sku;
+        return !sku || sourceInvoice.items.filter((sourceLine) => sourceLine.sku === sku).length !== 1;
+      });
+      if (unmatched) {
+        setFormError(`ردیف کالا «${unmatched.productName}» باید دقیقاً با یک ردیف یکتای فاکتور فروش مبدأ تطبیق داشته باشد.`);
+        return;
+      }
+    }
 
     const prefix =
       newType === 'proforma'
@@ -708,9 +720,6 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       const sourceMatches = newType === 'sale_return'
         ? sourceInvoice?.items.filter((sourceLine) => sourceLine.sku === resolvedSku) ?? []
         : [];
-      if (newType === 'sale_return' && sourceMatches.length !== 1) {
-        throw new Error(`ردیف کالا «${line.productName}» باید دقیقاً با یک ردیف یکتای فاکتور فروش مبدأ تطبیق داشته باشد.`);
-      }
       return {
         id: `it-${Date.now()}-${idx}`,
         ...(newType === 'sale_return' ? { sourceLineId: sourceMatches[0].id } : {}),
