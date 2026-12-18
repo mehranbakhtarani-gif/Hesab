@@ -148,6 +148,7 @@ export interface InvoiceItem {
 
 export interface InvoiceFifoConsumptionRecord {
   invoiceLineId: string;
+  sourceInvoiceLineId?: string;
   inventoryItemId: string;
   sku: string;
   layerId: string;
