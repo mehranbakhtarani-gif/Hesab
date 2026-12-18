@@ -141,7 +141,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
     const seenCodes=new Set<string>(),seenNames=new Set<string>();
     return costCenterImportCandidates.filter(center=>{
       const code=center.code.trim().toLowerCase(),name=center.name.trim().toLowerCase();
-      const invalid=!name||center.monthlyBudgetIrr<=0||center.actualExpenseIrr<0||codes.has(code)||seenCodes.has(code)||names.has(name)||seenNames.has(name);
+      const invalid=!name||center.monthlyBudgetIrr<0||center.actualExpenseIrr<0||codes.has(code)||seenCodes.has(code)||names.has(name)||seenNames.has(name);
       seenCodes.add(code);seenNames.add(name);return invalid;
     }).length;
   },[costCenterImportCandidates,costCenters]);
@@ -156,7 +156,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
       if(!rows.length)throw new Error('فایل ردیف داده ندارد.');
       const headers=Object.keys(rows[0]),map:Record<string,string>={};
       costCenterImportFields.forEach(field=>{const match=headers.find(h=>field.aliases.some(a=>normalizeEmployeeHeader(a)===normalizeEmployeeHeader(h)));if(match)map[field.key]=match;});
-      if(!map.name||!map.budget)throw new Error('ستون نام مرکز هزینه و بودجه ماهانه باید مشخص باشند.');
+      if(!map.name)throw new Error('ستون نام مرکز هزینه باید مشخص باشد.');
       setCostCenterImportRows(rows);setCostCenterImportHeaders(headers);setCostCenterImportMap(map);setCostCenterImportFile(file.name);
     }catch(error){setCostCenterImportError(error instanceof Error?error.message:'خواندن فایل ناموفق بود.');setCostCenterImportRows([]);setCostCenterImportHeaders([]);setCostCenterImportFile('');}
   };
@@ -166,7 +166,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
     const seenCodes=new Set<string>(),seenNames=new Set<string>();
     const valid=costCenterImportCandidates.filter(center=>{
       const code=center.code.trim().toLowerCase(),name=center.name.trim().toLowerCase();
-      if(!name||center.monthlyBudgetIrr<=0||center.actualExpenseIrr<0||codes.has(code)||seenCodes.has(code)||names.has(name)||seenNames.has(name))return false;
+      if(!name||center.monthlyBudgetIrr<0||center.actualExpenseIrr<0||codes.has(code)||seenCodes.has(code)||names.has(name)||seenNames.has(name))return false;
       seenCodes.add(code);seenNames.add(name);return true;
     }).map((center,index)=>({...center,id:`cost-center-import-${Date.now()}-${index}`}));
     valid.forEach(onAddCostCenter);
@@ -868,7 +868,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
           <div className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={()=>setCostCenterImportOpen(false)}>
             <div onClick={e=>e.stopPropagation()} className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
               <div className="flex items-center justify-between"><h2 className="font-title text-[15px] font-bold">ورود گروهی مراکز هزینه و بودجه</h2><button type="button" onClick={()=>setCostCenterImportOpen(false)}>بستن</button></div>
-              <p className="text-light-on-surface-variant">نام و بودجه ماهانه الزامی‌اند. کد خالی خودکار ساخته می‌شود؛ کد یا نام تکراری و هزینه واقعی منفی ثبت نمی‌شود.</p>
+              <p className="text-light-on-surface-variant">نام مرکز هزینه الزامی است؛ بودجه و هزینه واقعی اختیاری‌اند و در صورت ورود نباید منفی باشند. کد خالی خودکار ساخته می‌شود و کد یا نام تکراری ثبت نمی‌شود.</p>
               <label className="rounded-xl border border-dashed border-light-outline-variant p-3 flex flex-col gap-1"><span>انتخاب فایل Excel / CSV</span><input type="file" accept=".xlsx,.xls,.csv" onChange={e=>readCostCenterImportFile(e.target.files?.[0])}/>{costCenterImportFile&&<span>{costCenterImportFile} · {toPersianDigits(costCenterImportRows.length)} ردیف</span>}{costCenterImportError&&<span className="text-rose-600">{costCenterImportError}</span>}</label>
               {costCenterImportHeaders.length>0&&<>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-3">{costCenterImportFields.map(field=><label key={field.key} className="flex flex-col gap-1 text-[10px]"><span>{field.label}</span><select value={costCenterImportMap[field.key]??''} onChange={e=>setCostCenterImportMap(prev=>({...prev,[field.key]:e.target.value}))} className="min-w-0 px-2 py-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low"><option value="">— انتخاب نشده —</option>{costCenterImportHeaders.map(h=><option key={h} value={h}>{h}</option>)}</select></label>)}</div>
