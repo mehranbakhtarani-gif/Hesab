@@ -492,14 +492,15 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
         setComposerOpen(true);
       } else if (e.key === 'F9' && permissions.canIssueInvoice) {
         const candidate =
-          filteredInvoices.find((i) => selectedIds.includes(i.id) && i.status !== 'تسویه شده') ??
-          filteredInvoices.find((i) => i.status !== 'تسویه شده');
+          filteredInvoices.find((i) => selectedIds.includes(i.id) && i.invoiceType === 'sale' && !['تسویه شده', 'پیش‌نویس', 'ابطال‌شده'].includes(i.status)) ??
+          filteredInvoices.find((i) => i.invoiceType === 'sale' && !['تسویه شده', 'پیش‌نویس', 'ابطال‌شده'].includes(i.status));
         if (candidate) {
           e.preventDefault();
           e.stopPropagation();
           setMixedSettleTarget(candidate);
           setMixCash(String(candidate.creditAmount));
           setMixBank('0');
+          setMixBankAccountCode('');
           setMixCheque('0');
           setMixChequeNumber('');
           setMixChequeBank('');
@@ -1163,7 +1164,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                             تبدیل به فروش
                           </button>
                         )}
-                        {inv.status !== 'تسویه شده' && permissions.canIssueInvoice && (
+                        {inv.invoiceType === 'sale' && !['تسویه شده', 'پیش‌نویس', 'ابطال‌شده'].includes(inv.status) && permissions.canIssueInvoice && (
                           <button
                             type="button"
                             onClick={() => {
@@ -1322,10 +1323,19 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   صدور صورتحساب اصلاحی سامانه مودیان
                 </button>
               )}
-              {inspectedInvoice.status !== 'تسویه شده' && permissions.canIssueInvoice && (
+              {inspectedInvoice.invoiceType === 'sale' && !['تسویه شده', 'پیش‌نویس', 'ابطال‌شده'].includes(inspectedInvoice.status) && permissions.canIssueInvoice && (
                 <button
                   type="button"
-                  onClick={() => onUpdateInvoiceStatus(inspectedInvoice.id, 'تسویه شده')}
+                  onClick={() => {
+                    setMixedSettleTarget(inspectedInvoice);
+                    setMixCash(String(inspectedInvoice.creditAmount));
+                    setMixBank('0');
+                    setMixBankAccountCode('');
+                    setMixCheque('0');
+                    setMixChequeNumber('');
+                    setMixChequeBank('');
+                    setMixChequeDueDate('');
+                  }}
                   className="col-span-2 py-1.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] font-semibold cursor-pointer"
                 >
                   تسویه یکجا نقدی
