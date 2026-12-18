@@ -63,7 +63,7 @@ export default defineConfig(() => ({
       },
       workbox: {
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\\/api\\//],
+        navigateFallbackDenylist: [/^\/api\//],
         ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^v$/, /^_recover$/],
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,webp,svg,json,woff,woff2}'],
