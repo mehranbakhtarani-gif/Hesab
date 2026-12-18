@@ -1298,6 +1298,48 @@ export function getAgingBucketKey(daysOverdue: number): Exclude<AgingBucketKey, 
   return 'over_90';
 }
 
+/**
+ * Convert a validated Jalali date to a UTC day number using the runtime's
+ * Persian-calendar implementation. Returns null for malformed/nonexistent dates.
+ */
+function jalaliDateToUtcDay(dateText: string): number | null {
+  const normalized = normalizeDigitsToAscii(dateText).trim();
+  const match = /^(\\d{4})[/-](\\d{1,2})[/-](\\d{1,2})$/.exec(normalized);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US-u-ca-persian', {
+      year: 'numeric', month: 'numeric', day: 'numeric', timeZone: 'UTC',
+    });
+    const start = Date.UTC(year + 621, 2, 15);
+    for (let offset = 0; offset < 370; offset += 1) {
+      const timestamp = start + offset * 86_400_000;
+      const parts = formatter.formatToParts(new Date(timestamp));
+      const value = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+      if (value('year') === year && value('month') === month && value('day') === day) {
+        return Math.floor(timestamp / 86_400_000);
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/** Derive overdue days from Jalali due date; invalid dates fall back to stored legacy age. */
+export function getInvoiceDaysOverdue(invoice: InvoiceRecord, asOfDate = getTodayShamsi()): number {
+  const dueDay = jalaliDateToUtcDay(invoice.dueDate);
+  const asOfDay = jalaliDateToUtcDay(asOfDate);
+  if (dueDay === null || asOfDay === null) {
+    return Number.isFinite(invoice.daysOverdue) ? Math.max(0, invoice.daysOverdue) : 0;
+  }
+  return Math.max(0, asOfDay - dueDay);
+}
+
 export interface InvoiceMaturitySummary {
   receivableAmount: number;
   payableAmount: number;
@@ -1312,16 +1354,16 @@ export interface InvoiceMaturitySummary {
  * Uses the canonical outstanding creditAmount and the invoice's stored daysOverdue;
  * return documents are intentionally excluded until linked-return netting is modeled.
  */
-export function computeInvoiceMaturitySummary(invoices: InvoiceRecord[]): InvoiceMaturitySummary {
+export function computeInvoiceMaturitySummary(invoices: InvoiceRecord[], asOfDate = getTodayShamsi()): InvoiceMaturitySummary {
   const eligible = invoices.filter((invoice) =>
     invoice.status !== 'پیش‌نویس' &&
     invoice.status !== 'ابطال‌شده' &&
     invoice.status !== 'تسویه شده' &&
     Number.isFinite(invoice.creditAmount) &&
     invoice.creditAmount > 0 &&
-    Number.isFinite(invoice.daysOverdue) &&
-    invoice.daysOverdue >= 0
-  );
+    Number.isFinite(invoice.creditAmount) &&
+    invoice.creditAmount > 0
+  ).map((invoice) => ({ ...invoice, daysOverdue: getInvoiceDaysOverdue(invoice, asOfDate) }));
   const receivables = eligible.filter((invoice) => invoice.invoiceType === 'sale');
   const payables = eligible.filter((invoice) => invoice.invoiceType === 'purchase');
   return {
