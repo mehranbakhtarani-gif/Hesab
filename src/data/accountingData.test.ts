@@ -10,6 +10,7 @@ import {
   getUnbalancedJournalDocuments,
   calculateInvoiceTotals,
   computeAgingBreakdown,
+  computeInvoiceMaturitySummary,
   computeJournalOverviewMetrics,
   filterAndSortInvoices,
   generateNextInvoiceNumber,
@@ -336,6 +337,25 @@ test('aging breakdown uses only the actual outstanding balance and excludes zero
   assert.ok(overdue);
   assert.equal(overdue.amount, 400);
   assert.equal(overdue.count, 1);
+});
+
+test('invoice maturity separates posted receivables and payables by outstanding balance', () => {
+  const base = INITIAL_INVOICES[0];
+  const invoices: InvoiceRecord[] = [
+    { ...base, id: 'sale-open', invoiceType: 'sale', amount: 1_000, paidAmount: 600, creditAmount: 400, daysOverdue: 45, status: 'ارسال شده' },
+    { ...base, id: 'purchase-open', invoiceType: 'purchase', amount: 2_000, paidAmount: 500, creditAmount: 1_500, daysOverdue: 95, status: 'تایید شده' },
+    { ...base, id: 'draft-sale', invoiceType: 'sale', creditAmount: 900, daysOverdue: 10, status: 'پیش‌نویس' },
+    { ...base, id: 'void-purchase', invoiceType: 'purchase', creditAmount: 800, daysOverdue: 65, status: 'ابطال‌شده' },
+    { ...base, id: 'sale-return', invoiceType: 'sale_return', creditAmount: 700, daysOverdue: 20, status: 'تایید شده' },
+    { ...base, id: 'proforma', invoiceType: 'proforma', creditAmount: 600, daysOverdue: 20, status: 'تایید شده' },
+  ];
+  const result = computeInvoiceMaturitySummary(invoices);
+  assert.equal(result.receivableAmount, 400);
+  assert.equal(result.payableAmount, 1_500);
+  assert.equal(result.receivableCount, 1);
+  assert.equal(result.payableCount, 1);
+  assert.equal(result.receivablesByAge.find((bucket) => bucket.key === '31_60')?.amount, 400);
+  assert.equal(result.payablesByAge.find((bucket) => bucket.key === 'over_90')?.amount, 1_500);
 });
 
 test('calculateInvoiceTotals VAT override applies consistently to every line', () => {
