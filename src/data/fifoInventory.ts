@@ -195,6 +195,9 @@ export const buildInvoiceFifoPostingPlan = (
     if (!source || source.invoiceType !== expectedType || !source.stockPosted) {
       return { ok: false, message: 'فاکتور مبدأ معتبر و ثبت‌شده برای برگشت انتخاب نشده است.' };
     }
+    if (source.warehouse !== invoice.warehouse) {
+      return { ok: false, message: 'انبار فاکتور برگشت باید با انبار فاکتور مبدأ یکسان باشد.' };
+    }
     const priorReturns = sourceInvoices.filter((entry) =>
       entry.invoiceType === invoice.invoiceType && entry.sourceInvoiceId === source.id && entry.stockPosted
     );
