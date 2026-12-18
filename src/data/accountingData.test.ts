@@ -305,6 +305,71 @@ test('invoice FIFO plan consumes actual layers and reports exact COGS before com
   assert.equal(item.qtyOnHand, 9); // planning is side-effect free
 });
 
+test('sale return restores exact source FIFO layers and enforces cumulative partial-return limit', () => {
+  const source = fifoInvoiceFixture('sale', {
+    id: 'sale-source',
+    stockPosted: true,
+    items: [{ id: 'sale-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 7, unit: 'عدد', unitPrice: 250, discountPct: 0, vatPct: 10, lineTotal: 1925 }],
+    fifoConsumptions: [
+      { invoiceLineId: 'sale-line', inventoryItemId: 'item-1', sku: 'SKU-1', layerId: 'layer-1', lotNumber: 'A', quantity: 5, unitCost: 100, totalCost: 500 },
+      { invoiceLineId: 'sale-line', inventoryItemId: 'item-1', sku: 'SKU-1', layerId: 'layer-2', lotNumber: 'B', quantity: 2, unitCost: 150, totalCost: 300 },
+    ],
+  });
+  const firstReturn = fifoInvoiceFixture('sale_return', {
+    id: 'sale-return-1', sourceInvoiceId: source.id,
+    items: [{ id: 'return-line-1', sourceLineId: 'sale-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 3, unit: 'عدد', unitPrice: 250, discountPct: 0, vatPct: 10, lineTotal: 825 }],
+  });
+  const baseItem = fifoFixture({
+    id: 'item-1', qtyOnHand: 2,
+    fifoLayers: [
+      { id: 'layer-1', lotNumber: 'A', receivedDate: '1405/01/01', referenceDoc: 'R1', qtyReceived: 5, qtyRemaining: 0, unitCost: 100 },
+      { id: 'layer-2', lotNumber: 'B', receivedDate: '1405/02/01', referenceDoc: 'R2', qtyReceived: 4, qtyRemaining: 2, unitCost: 150 },
+    ],
+  });
+  const first = buildInvoiceFifoPostingPlan([baseItem], firstReturn, [source]);
+  assert.equal(first.ok, true);
+  if (!first.ok) return;
+  assert.equal(first.inventoryCost, 350);
+  assert.deepEqual(first.consumptions.map((part) => [part.layerId, part.quantity]), [['layer-1', 3]]);
+  assert.equal(first.inventory[0].qtyOnHand, 5);
+
+  const secondReturn = fifoInvoiceFixture('sale_return', {
+    id: 'sale-return-2', sourceInvoiceId: source.id,
+    items: [{ id: 'return-line-2', sourceLineId: 'sale-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 5, unit: 'عدد', unitPrice: 250, discountPct: 0, vatPct: 10, lineTotal: 1375 }],
+  });
+  const second = buildInvoiceFifoPostingPlan(first.inventory, secondReturn, [source, { ...firstReturn, stockPosted: true, fifoConsumptions: first.consumptions }]);
+  assert.equal(second.ok, false, '3 returned previously + 5 now exceeds source quantity 7');
+
+  const validSecond = fifoInvoiceFixture('sale_return', {
+    id: 'sale-return-3', sourceInvoiceId: source.id,
+    items: [{ id: 'return-line-3', sourceLineId: 'sale-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 4, unit: 'عدد', unitPrice: 250, discountPct: 0, vatPct: 10, lineTotal: 1100 }],
+  });
+  const valid = buildInvoiceFifoPostingPlan(first.inventory, validSecond, [source, { ...firstReturn, stockPosted: true, fifoConsumptions: first.consumptions }]);
+  assert.equal(valid.ok, true);
+  if (valid.ok) assert.deepEqual(valid.consumptions.map((part) => [part.layerId, part.quantity]), [['layer-1', 2], ['layer-2', 2]]);
+});
+
+test('purchase return consumes only the remaining quantity of its exact source receipt layer', () => {
+  const source = fifoInvoiceFixture('purchase', {
+    id: 'purchase-source', stockPosted: true,
+    items: [{ id: 'purchase-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 3, unit: 'عدد', unitPrice: 100, discountPct: 0, vatPct: 10, lineTotal: 330 }],
+  });
+  const item = fifoFixture({
+    id: 'item-1', qtyOnHand: 2,
+    fifoLayers: [{ id: 'fifo-purchase-source-purchase-line', lotNumber: 'LOT-PUR-1', receivedDate: '1405/02/01', referenceDoc: 'PUR-1405-001', qtyReceived: 3, qtyRemaining: 2, unitCost: 90 }],
+  });
+  const invoice = fifoInvoiceFixture('purchase_return', {
+    id: 'purchase-return-1', sourceInvoiceId: source.id,
+    items: [{ id: 'purchase-return-line', sourceLineId: 'purchase-line', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 1, unit: 'عدد', unitPrice: 100, discountPct: 0, vatPct: 10, lineTotal: 110 }],
+  });
+  const result = buildInvoiceFifoPostingPlan([item], invoice, [source]);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.inventoryCost, 90);
+  assert.equal(result.inventory[0].qtyOnHand, 1);
+  assert.equal(result.movements[0].type, 'خروج');
+});
+
 test('invoice FIFO plan refuses returns without source-layer linkage and leaves stock unchanged', () => {
   const item = fifoFixture();
   const result = buildInvoiceFifoPostingPlan([item], fifoInvoiceFixture('purchase_return'));
