@@ -303,3 +303,141 @@ test('purchase order receipt is blocked in a locked fiscal year without changing
   expect(after.invoices).toBe(baseline.invoices);
   expect(pageErrors).toEqual([]);
 });
+
+
+test('PO-linked supplier invoice posts one payable and ledger entry without receiving stock twice', async ({ page }) => {
+  test.setTimeout(120_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    localStorage.setItem('billion_hesab_purchase_orders_v1', JSON.stringify([]));
+    localStorage.setItem('billion_hesab_fifo_layers_v2', JSON.stringify([]));
+  });
+  await enterOfflineDashboard(page);
+  await page.getByRole('button', { name: 'انبار و کالا', exact: true }).click();
+
+  const inventoryWorkspace = page.locator('section').filter({
+    has: page.getByRole('heading', { name: 'سفارش‌های خرید' }),
+  }).first();
+  const initial = await page.evaluate(() => ({
+    inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
+    fifoLayers: JSON.parse(localStorage.getItem('billion_hesab_fifo_layers_v2') || '[]'),
+    movements: JSON.parse(localStorage.getItem('billion_hesab_movements_v2') || '[]'),
+  }));
+  const targetItem = initial.inventory[0];
+  expect(targetItem).toBeTruthy();
+
+  await inventoryWorkspace.locator('input[placeholder="شماره سفارش (اختیاری)"]').fill('PO-E2E-INVOICE-001');
+  const orderSelects = inventoryWorkspace.locator('select');
+  await orderSelects.nth(0).selectOption('p-3');
+  await orderSelects.nth(1).selectOption(targetItem.id);
+  const orderNumbers = inventoryWorkspace.locator('input[type="number"]');
+  await orderNumbers.nth(0).fill('3');
+  await orderNumbers.nth(1).fill('500');
+  await inventoryWorkspace.getByRole('button', { name: 'ایجاد پیش‌نویس سفارش' }).click();
+
+  const orderCard = inventoryWorkspace.locator('article').filter({ hasText: 'PO-E2E-INVOICE-001' });
+  await orderCard.getByRole('button', { name: 'تأیید سفارش' }).click();
+  await orderCard.locator('input[type="date"]').fill('2026-12-20');
+  await orderCard.getByRole('button', { name: 'ثبت سفارش نزد فروشنده' }).click();
+
+  const receiveButton = inventoryWorkspace.getByRole('button', { name: 'ثبت دریافت و ورود FIFO' });
+  const receivePanel = receiveButton.locator('xpath=..');
+  await receivePanel.locator('input[type="number"]').nth(0).fill('2');
+  await receivePanel.locator('input[type="number"]').nth(1).fill('650');
+  await receivePanel.locator('input[type="date"]').fill('2026-12-19');
+  await receivePanel.locator('input[type="text"], input:not([type])').fill('GRN-E2E-INVOICE-001');
+  await receiveButton.click();
+  await expect(page.getByText(/رسید GRN-E2E-INVOICE-001 ثبت شد/)).toBeVisible();
+
+  const afterReceipt = await page.evaluate(() => ({
+    orders: JSON.parse(localStorage.getItem('billion_hesab_purchase_orders_v1') || '[]'),
+    inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
+    fifoLayers: JSON.parse(localStorage.getItem('billion_hesab_fifo_layers_v2') || '[]'),
+    movements: JSON.parse(localStorage.getItem('billion_hesab_movements_v2') || '[]'),
+    journals: JSON.parse(localStorage.getItem('billion_hesab_journals_v2') || '[]'),
+    invoices: JSON.parse(localStorage.getItem('billion_hesab_invoices_v2') || '[]'),
+  }));
+  const order = afterReceipt.orders.find((candidate: { orderNumber: string }) =>
+    candidate.orderNumber === 'PO-E2E-INVOICE-001');
+  expect(order).toBeTruthy();
+  const receipt = order.receipts[0];
+  const receiptLayerId = `po-receipt-${order.id}-${receipt.id}`;
+  const receivedLayer = afterReceipt.fifoLayers.find((layer: { id: string }) => layer.id === receiptLayerId);
+  expect(receivedLayer).toBeTruthy();
+  const inventoryAfterReceipt = afterReceipt.inventory.find((item: { id: string }) => item.id === targetItem.id);
+  const journalsBeforeInvoice = afterReceipt.journals.length;
+  const invoicesBefore = afterReceipt.invoices.length;
+
+  await page.getByRole('button', { name: 'فاکتورها و فروش', exact: true }).click();
+  await page.getByRole('button', { name: 'صدور فاکتور جدید' }).click();
+  const dialog = page.getByRole('dialog', { name: 'صدور فاکتور جدید' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('نوع سند').selectOption('purchase');
+  await dialog.getByLabel('سفارش خرید مرتبط (اختیاری)').selectOption(order.id);
+  await dialog.getByPlaceholder('مثلاً: نساجی کویر یزد').fill('تامین‌کننده آسیا تجارت');
+
+  const productLine = dialog.getByPlaceholder('شرح کالا / خدمات (تایپ یا انتخاب از لیست انبار)...');
+  await productLine.fill(targetItem.name);
+  const quantityInput = dialog.locator('label').filter({ hasText: 'مقدار (' }).locator('input[type="number"]');
+  await quantityInput.fill('2');
+  const unitPriceInput = dialog.locator('label').filter({ hasText: 'فی واحد (ریال)' }).locator('input[type="number"]');
+  await unitPriceInput.fill('650');
+  const vatInput = dialog.locator('label').filter({ hasText: 'مالیات (٪)' }).locator('input[type="number"]');
+  await vatInput.fill('0');
+  await dialog.getByRole('button', { name: 'ثبت و صدور فاکتور' }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+
+  const posted = await page.evaluate(() => ({
+    invoices: JSON.parse(localStorage.getItem('billion_hesab_invoices_v2') || '[]'),
+    journals: JSON.parse(localStorage.getItem('billion_hesab_journals_v2') || '[]'),
+    inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
+    fifoLayers: JSON.parse(localStorage.getItem('billion_hesab_fifo_layers_v2') || '[]'),
+    movements: JSON.parse(localStorage.getItem('billion_hesab_movements_v2') || '[]'),
+  }));
+  const invoice = posted.invoices.find((candidate: { purchaseOrderId?: string; invoiceType: string }) =>
+    candidate.invoiceType === 'purchase' && candidate.purchaseOrderId === order.id);
+  expect(invoice).toBeTruthy();
+  expect(invoice).toMatchObject({
+    partyName: 'تامین‌کننده آسیا تجارت',
+    partyCode: 'S-2015',
+    purchaseOrderId: order.id,
+    stockPosted: true,
+    amount: 1300,
+    vatAmount: 0,
+    creditAmount: 1300,
+  });
+  expect(invoice.fifoConsumptions).toEqual([
+    expect.objectContaining({
+      layerId: receiptLayerId,
+      inventoryItemId: targetItem.id,
+      sku: targetItem.sku,
+      quantity: 2,
+      unitCost: 650,
+      totalCost: 1300,
+    }),
+  ]);
+
+  const savedInventory = posted.inventory.find((item: { id: string }) => item.id === targetItem.id);
+  expect(savedInventory).toEqual(inventoryAfterReceipt);
+  expect(posted.fifoLayers).toEqual(afterReceipt.fifoLayers);
+  expect(posted.movements).toEqual(afterReceipt.movements);
+
+  const newInvoiceJournals = posted.journals.slice(journalsBeforeInvoice).filter(
+    (journal: { reference?: string }) => journal.reference === invoice.invoiceNumber,
+  );
+  expect(newInvoiceJournals).toHaveLength(1);
+  const journal = newInvoiceJournals[0];
+  const apLines = journal.lineItems.filter((line: { accountCode: string }) => line.accountCode === '30101');
+  const inventoryLines = journal.lineItems.filter((line: { accountCode: string }) => line.accountCode === '10501');
+  expect(apLines).toHaveLength(1);
+  expect(apLines[0]).toMatchObject({ debit: 0, credit: 1300, partyName: 'تامین‌کننده آسیا تجارت' });
+  expect(inventoryLines).toHaveLength(1);
+  expect(inventoryLines[0]).toMatchObject({ debit: 1300, credit: 0 });
+  expect(journal.debit).toBe(1300);
+  expect(journal.credit).toBe(1300);
+  expect(posted.invoices).toHaveLength(invoicesBefore + 1);
+  expect(posted.journals.filter((entry: { reference?: string }) => entry.reference === invoice.invoiceNumber)).toHaveLength(1);
+  expect(pageErrors).toEqual([]);
+});
