@@ -187,6 +187,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [lastSignal, setLastSignal] = useState(openComposerSignal);
   const [barcodeInput, setBarcodeInput] = useState('');
   const [newType, setNewType] = useState<InvoiceType>('sale');
+  const [newSourceInvoiceId, setNewSourceInvoiceId] = useState('');
   if (openComposerSignal !== lastSignal) {
     setLastSignal(openComposerSignal);
     if (openComposerSignal > 0) {
@@ -730,6 +731,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       partyNationalId: matchedParty?.nationalId || matchedParty?.economicCode,
       warehouse: newWarehouse,
       ...(newType === 'purchase' && newPurchaseOrderId ? { purchaseOrderId: newPurchaseOrderId } : {}),
+      ...(newType === 'purchase_return' && newSourceInvoiceId ? { sourceInvoiceId: newSourceInvoiceId } : {}),
       date: newDate.trim() || getTodayShamsi(),
       dueDate: newDueDate.trim() || '۱۴۰۴/۱۰/۲۸',
       subtotal: composerTotals.subtotal,
@@ -755,6 +757,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     if (!(await onAddInvoice(created))) return;
     setFormError('');
     setNewPurchaseOrderId('');
+    setNewSourceInvoiceId('');
     setNewPartyName('');
     setNewPartyPhone('');
     setNewPartyEmail('');
@@ -1914,6 +1917,37 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   ))}
                 </select>
               </label>
+
+              {newType === 'purchase_return' && (
+                <label className="flex flex-col gap-1 sm:col-span-3">
+                  <span className="font-semibold">فاکتور خرید مبدأ (الزامی)</span>
+                  <select
+                    value={newSourceInvoiceId}
+                    onChange={(e) => {
+                      const source = invoices.find((item) => item.id === e.target.value);
+                      setNewSourceInvoiceId(e.target.value);
+                      if (source) {
+                        setNewPartyName(source.partyName);
+                        setNewPartyPhone(source.partyPhone ?? '');
+                        setNewPartyEmail(source.partyEmail ?? '');
+                        setNewWarehouse(source.warehouse);
+                      }
+                    }}
+                    required
+                    className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                  >
+                    <option value="">انتخاب فاکتور خرید ثبت‌شده</option>
+                    {invoices.filter((item) => item.invoiceType === 'purchase' && item.stockPosted).map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.invoiceNumber} — {item.partyName} — {item.date}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    مقدار مرجوعی فقط از موجودی باقی‌ماندهٔ لایه‌های FIFO همین فاکتور قابل ثبت است.
+                  </span>
+                </label>
+              )}
 
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">سطح قیمت فروش</span>
