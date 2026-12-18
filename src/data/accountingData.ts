@@ -95,38 +95,40 @@ export const RBAC_PERMISSION_LABELS: Record<keyof RbacPermissions, string> = {
 };
 
 
-/** Return the minimum permission required for a journal collection mutation. */
-export function getJournalMutationPermission(
+/** Return every permission required for a journal collection mutation. */
+export function getJournalMutationPermissions(
   before: JournalEntry[],
   after: JournalEntry[],
-): keyof RbacPermissions | null {
+): (keyof RbacPermissions)[] {
+  const required = new Set<keyof RbacPermissions>();
   const beforeById = new Map(before.map((row) => [row.id, row]));
   const afterById = new Map(after.map((row) => [row.id, row]));
-  if (before.some((row) => !afterById.has(row.id))) return 'canDeleteRecords';
+  if (before.some((row) => !afterById.has(row.id))) required.add('canDeleteRecords');
   for (const row of after) {
     const previous = beforeById.get(row.id);
-    if (!previous) return 'canCreateVoucher';
-    if (JSON.stringify(previous) !== JSON.stringify(row)) {
-      if (previous.status !== 'قطعی' && row.status === 'قطعی') return 'canFinalizeVoucher';
-      return previous.status === 'قطعی' ? 'canFinalizeVoucher' : 'canCreateVoucher';
+    if (!previous) required.add('canCreateVoucher');
+    else if (JSON.stringify(previous) !== JSON.stringify(row)) {
+      if (previous.status !== 'قطعی' && row.status === 'قطعی') required.add('canFinalizeVoucher');
+      else required.add(previous.status === 'قطعی' ? 'canFinalizeVoucher' : 'canCreateVoucher');
     }
   }
-  return null;
+  return [...required];
 }
 
 /** Invoice creation/editing and deletion have separate authorization requirements. */
-export function getInvoiceMutationPermission(
+export function getInvoiceMutationPermissions(
   before: InvoiceRecord[],
   after: InvoiceRecord[],
-): keyof RbacPermissions | null {
-  const beforeIds = new Set(before.map((row) => row.id));
+): (keyof RbacPermissions)[] {
+  const required = new Set<keyof RbacPermissions>();
+  const beforeById = new Map(before.map((row) => [row.id, row]));
   const afterIds = new Set(after.map((row) => row.id));
-  if (before.some((row) => !afterIds.has(row.id))) return 'canDeleteRecords';
-  if (after.some((row) => {
-    const previous = before.find((item) => item.id === row.id);
-    return !previous || JSON.stringify(previous) !== JSON.stringify(row);
-  })) return 'canIssueInvoice';
-  return null;
+  if (before.some((row) => !afterIds.has(row.id))) required.add('canDeleteRecords');
+  for (const row of after) {
+    const previous = beforeById.get(row.id);
+    if (!previous || JSON.stringify(previous) !== JSON.stringify(row)) required.add('canIssueInvoice');
+  }
+  return [...required];
 }
 
 export const INVOICE_TYPE_LABELS: Record<InvoiceType, string> = {
