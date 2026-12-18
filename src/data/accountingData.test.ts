@@ -12,8 +12,8 @@ import {
   numberToPersianWords,
 } from './accountingData';
 import { buildSelectedColumnsCsvData } from './exportUtils';
-import { consumeFifoStock, getFifoLayers, receiveFifoStock } from './fifoInventory';
-import { InventoryItem } from '../types';
+import { buildInvoiceFifoPostingPlan, consumeFifoStock, getFifoLayers, receiveFifoStock } from './fifoInventory';
+import { InventoryItem, InvoiceRecord } from '../types';
 
 test('fuzzy Persian search normalizes Arabic characters, ZWNJ, and Persian digits', () => {
   assert.equal(matchesSearchQuery('مجتمع صنعتی کاوه ۴۱۲', 'کاوه 412'), true);
@@ -210,4 +210,100 @@ test('FIFO rejects duplicate layer identifiers and invalid quantities', () => {
   });
   assert.equal(duplicate.ok, false);
   assert.equal(consumeFifoStock(item, 0).ok, false);
+});
+
+
+const fifoInvoiceFixture = (
+  invoiceType: InvoiceRecord['invoiceType'],
+  overrides: Partial<InvoiceRecord> = {}
+): InvoiceRecord => ({
+  id: 'invoice-1',
+  invoiceNumber: 'PUR-1405-001',
+  invoiceType,
+  partyName: 'طرف حساب آزمایشی',
+  warehouse: 'انبار مرکزی',
+  date: '1405/02/01',
+  dueDate: '1405/03/01',
+  subtotal: 200,
+  discountAmount: 20,
+  vatAmount: 18,
+  amount: 198,
+  paidAmount: 0,
+  creditAmount: 198,
+  currencyCode: 'IRR',
+  exchangeRate: 1,
+  daysOverdue: 0,
+  status: 'در انتظار تایید',
+  paymentTerms: 'نقدی',
+  items: [{
+    id: 'line-1',
+    sku: 'SKU-1',
+    productName: 'کالای آزمایشی',
+    lotNumber: 'LOT-PUR-1',
+    quantity: 2,
+    unit: 'عدد',
+    unitPrice: 100,
+    discountPct: 10,
+    vatPct: 10,
+    lineTotal: 198,
+  }],
+  ...overrides,
+});
+
+test('invoice FIFO plan receives purchase layers at net line cost excluding VAT', () => {
+  const result = buildInvoiceFifoPostingPlan(
+    [fifoFixture({ qtyOnHand: 0, totalValue: 0 })],
+    fifoInvoiceFixture('purchase')
+  );
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.inventory[0].qtyOnHand, 2);
+  assert.equal(result.inventory[0].totalValue, 180);
+  assert.equal(result.inventory[0].fifoLayers?.[0].unitCost, 90);
+  assert.equal(result.inventoryValueAdded, 180);
+  assert.equal(result.movements[0].type, 'ورود');
+});
+
+test('invoice-level discount is allocated after line discount without double-counting', () => {
+  const invoice = fifoInvoiceFixture('purchase', {
+    subtotal: 200,
+    discountAmount: 29, // 20 line discount + 9 invoice-level discount
+    vatAmount: 17.1,
+    amount: 188.1,
+  });
+  const result = buildInvoiceFifoPostingPlan([fifoFixture({ qtyOnHand: 0, totalValue: 0 })], invoice);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.ok(Math.abs(result.inventoryValueAdded - 171) < 1e-8);
+  assert.ok(Math.abs(result.inventory[0].fifoUnitCost - 85.5) < 1e-8);
+});
+
+test('invoice FIFO plan consumes actual layers and reports exact COGS before commit', () => {
+  const item = fifoFixture({
+    qtyOnHand: 9,
+    fifoUnitCost: 100,
+    totalValue: 1100,
+    fifoLayers: [
+      { id: 'layer-1', lotNumber: 'A', receivedDate: '1405/01/01', referenceDoc: 'R1', qtyReceived: 5, qtyRemaining: 5, unitCost: 100 },
+      { id: 'layer-2', lotNumber: 'B', receivedDate: '1405/02/01', referenceDoc: 'R2', qtyReceived: 4, qtyRemaining: 4, unitCost: 150 },
+    ],
+  });
+  const invoice = fifoInvoiceFixture('sale', {
+    items: [{ id: 'line-1', sku: 'SKU-1', productName: 'کالای آزمایشی', quantity: 7, unit: 'عدد', unitPrice: 250, discountPct: 0, vatPct: 10, lineTotal: 1925 }],
+  });
+  const result = buildInvoiceFifoPostingPlan([item], invoice);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.inventoryCost, 850);
+  assert.equal(result.inventory[0].qtyOnHand, 2);
+  assert.deepEqual(result.movements.map((movement) => movement.qty), [5, 2]);
+  assert.deepEqual(result.movements.map((movement) => movement.unitCost), [100, 150]);
+  assert.equal(item.qtyOnHand, 9); // planning is side-effect free
+});
+
+test('invoice FIFO plan refuses returns without source-layer linkage and leaves stock unchanged', () => {
+  const item = fifoFixture();
+  const result = buildInvoiceFifoPostingPlan([item], fifoInvoiceFixture('purchase_return'));
+  assert.equal(result.ok, false);
+  assert.equal(item.qtyOnHand, 10);
 });
