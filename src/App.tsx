@@ -1432,6 +1432,12 @@ export default function App() {
               playAudioCue('success', audioEnabled);
               showToast(`حساب «${node.title}» به کدینگ اضافه شد.`);
             }}
+            onImportJournals={(entries) => {
+              setJournals((prev) => [...entries, ...prev]);
+              appendAudit('ورود گروهی اسناد حسابداری', 'دفتر روزنامه', `${toPersianDigits(entries.length)} سند پیش‌نویس وارد شد.`);
+              playAudioCue('success', audioEnabled);
+              showToast(`${toPersianDigits(entries.length)} سند تراز به‌صورت پیش‌نویس وارد شد.`);
+            }}
             journals={journals}
             invoices={invoices}
             inventory={inventory}
