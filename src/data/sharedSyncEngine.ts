@@ -19,7 +19,7 @@ import {
   getLocalSyncCursor,
   updateLocalRemoteVersion,
   writeRemoteTombstone,
-  persistLocalRecord,
+  enqueueLocalRecordForSync,
   toSharedChange,
 } from './localDatabase';
 import { applyRemoteSharedRecord, migrateLegacyStorageToIndexedDB } from './storage';
@@ -126,7 +126,7 @@ export async function runSharedSyncCycle(): Promise<SharedSyncResult> {
     // Differing keys are held as explicit conflicts and are never overwritten.
     for (const row of localRows) {
       if (!remoteKeys.has(row.key) && !row.deleted) {
-        await persistLocalRecord(row.key, row.data, { enqueueForSync: true, expectedVersion: 0 });
+        await enqueueLocalRecordForSync(row.key, row.data, 0, false);
       }
     }
     cursor = snapshot.latestEventId;
