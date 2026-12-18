@@ -52,6 +52,20 @@ test('balance sheet equation includes posted balances and current-year result, e
   assert.equal(result.unclassifiedLines, 0);
 });
 
+test('balance sheet equation treats contra-asset credit balances as reductions of assets', () => {
+  const accounts: AccountNode[] = [
+    { code: '10', title: 'دارایی', level: 'group', group: 'دارایی', normalSide: 'بد' },
+    { code: '101', title: 'نقد', level: 'moein', parentCode: '10', group: 'دارایی', normalSide: 'بد' },
+    { code: '102', title: 'استهلاک انباشته', level: 'moein', parentCode: '10', group: 'دارایی', normalSide: 'بس' },
+  ];
+  const journals: JournalEntry[] = [
+    { id: 'cash', docNumber: 'C-1', date: '1405/01/01', description: 'نقد', accountCode: '101', accountName: 'نقد', debit: 100, credit: 0, status: 'قطعی' },
+    { id: 'contra', docNumber: 'C-1', date: '1405/01/01', description: 'استهلاک انباشته', accountCode: '102', accountName: 'استهلاک انباشته', debit: 0, credit: 10, status: 'قطعی' },
+  ];
+  const result = calculateBalanceSheetEquation(accounts, journals);
+  assert.equal(result.assets, 90);
+});
+
 test('balance sheet equation reports journal lines without a chart-of-accounts match', () => {
   const result = calculateBalanceSheetEquation([], [{
     id: 'unmapped', docNumber: 'U-1', date: '1405/01/01', description: 'حساب نامشخص',
