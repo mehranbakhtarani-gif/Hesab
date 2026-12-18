@@ -3,6 +3,7 @@ import {
   computeAgingBreakdown,
   formatMoney,
   INITIAL_TRIAL_BALANCE,
+  buildTrialBalanceRows,
   matchesSearchQuery,
   REPORTS_12MONTH_ANALYTICS,
   toPersianDigits,
@@ -159,23 +160,13 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const printSheetRef = useRef<HTMLDivElement>(null);
 
   const filteredTrialRows = useMemo(() => {
-    return INITIAL_TRIAL_BALANCE.filter((row) => {
-      if (groupFilter !== 'همه' && row.group !== groupFilter) return false;
-      if (search.trim() && !matchesSearchQuery(`${row.code} ${row.title} ${row.group}`, search)) {
-        return false;
-      }
-      return true;
-    }).map((row) => {
-      const factor = includeDrafts ? 1 : 0.94;
-      return {
-        ...row,
-        turnoverDebit: Math.round(row.turnoverDebit * factor),
-        turnoverCredit: Math.round(row.turnoverCredit * factor),
-        closingDebit: Math.round(row.closingDebit * factor),
-        closingCredit: Math.round(row.closingCredit * factor),
-      };
-    });
-  }, [groupFilter, search, includeDrafts]);
+    return buildTrialBalanceRows(INITIAL_TRIAL_BALANCE, journals, includeDrafts, dateFrom, dateTo)
+      .filter((row) => {
+        if (groupFilter !== 'همه' && row.group !== groupFilter) return false;
+        if (search.trim() && !matchesSearchQuery(`${row.code} ${row.title} ${row.group}`, search)) return false;
+        return true;
+      });
+  }, [journals, includeDrafts, dateFrom, dateTo, groupFilter, search]);
 
   const moroorRows = useMemo(
     () => computeAccountReview(accounts, filteredTrialRows, moroorLevel, moroorParent),
