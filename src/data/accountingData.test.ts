@@ -13,6 +13,7 @@ import {
   filterAndSortInvoices,
   generateNextInvoiceNumber,
   INITIAL_INVOICES,
+  RBAC_ROLE_PRESETS,
   matchesSearchQuery,
   normalizeIranianPhoneForWhatsApp,
   normalizeDigitsToAscii,
@@ -23,7 +24,37 @@ import { buildInvoiceFifoPostingPlan, consumeFifoStock, getFifoLayers, planFifoW
 import { buildInventoryAvailability, validateSaleInvoiceAvailability } from './inventoryAvailability';
 import { AccountNode, InventoryItem, InvoiceRecord, JournalEntry } from '../types';
 import { calculateBalanceSheetEquation } from './periodClose';
+import { hasRbacPermission } from './authorization';
 
+
+test('default RBAC role presets follow least-privilege expectations', () => {
+  assert.equal(RBAC_ROLE_PRESETS.chief_accountant.canCreateVoucher, true);
+  assert.equal(RBAC_ROLE_PRESETS.chief_accountant.canFinalizeVoucher, true);
+  assert.equal(RBAC_ROLE_PRESETS.chief_accountant.canDeleteRecords, false);
+
+  assert.equal(RBAC_ROLE_PRESETS.cfo.canDeleteRecords, true);
+  assert.equal(RBAC_ROLE_PRESETS.cfo.canManageSettings, true);
+
+  assert.equal(RBAC_ROLE_PRESETS.warehouse.canIssueInvoice, true);
+  assert.equal(RBAC_ROLE_PRESETS.warehouse.canEditInventory, true);
+  assert.equal(RBAC_ROLE_PRESETS.warehouse.canCreateVoucher, false);
+  assert.equal(RBAC_ROLE_PRESETS.warehouse.canFinalizeVoucher, false);
+  assert.equal(RBAC_ROLE_PRESETS.warehouse.canManageTreasury, false);
+  assert.equal(RBAC_ROLE_PRESETS.warehouse.canManageSettings, false);
+  assert.equal(RBAC_ROLE_PRESETS.warehouse.canDeleteRecords, false);
+
+  for (const permission of Object.values(RBAC_ROLE_PRESETS.auditor)) {
+    assert.equal(permission, false, 'auditor must be read-only by default');
+  }
+});
+
+test('RBAC permission checks fail closed for absent or incomplete grants', () => {
+  assert.equal(hasRbacPermission(undefined, 'canCreateVoucher'), false);
+  assert.equal(hasRbacPermission(null, 'canManageSettings'), false);
+  assert.equal(hasRbacPermission({}, 'canIssueInvoice'), false);
+  assert.equal(hasRbacPermission({ canEditInventory: true }, 'canEditInventory'), true);
+  assert.equal(hasRbacPermission({ canEditInventory: true }, 'canManageTreasury'), false);
+});
 
 test('journal collection mutations require every permission involved in a batch', () => {
   const draft: JournalEntry = {

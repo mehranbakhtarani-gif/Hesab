@@ -225,6 +225,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           })}
 
           {/* Secondary Modules Dropdown */}
+          {visibleSecondaryItems.length > 0 && (
           <div className="relative" ref={moreRef}>
             <button
               type="button"
@@ -288,6 +289,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               </div>
             )}
           </div>
+          )}
         </div>
       </nav>
 
@@ -327,6 +329,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         })}
 
         {/* Secondary Modules Dropdown for Mobile */}
+        {visibleSecondaryItems.length > 0 && (
         <div className="relative shrink-0" ref={moreRef}>
           <button
             type="button"
@@ -393,6 +396,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </div>
           )}
         </div>
+        )}
       </nav>
 
       {/* Left Utility Actions */}
@@ -776,7 +780,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           )}
         </div>
 
-        {/* Role & Operator Selector */}
+        {/* Role selector is manager-only; other roles retain only the emergency lock action. */}
+      {permissions.canManageSettings ? (
         <div className="relative" ref={roleRef}>
           <button
             type="button"
@@ -789,26 +794,19 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             className="inline-flex items-center gap-1.5 px-2.5 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-[11.5px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
           >
             {operatorPhotoUrl ? (
-              <img
-                src={operatorPhotoUrl}
-                alt={operatorName}
-                className="w-5 h-5 rounded-full object-cover"
-              />
+              <img src={operatorPhotoUrl} alt={operatorName} className="w-5 h-5 rounded-full object-cover" />
             ) : (
               <span className="w-2 h-2 rounded-full bg-success live-dot-success" aria-hidden="true" />
             )}
             <span className="hidden md:inline max-w-[110px] truncate">{USER_ROLE_LABELS[role]}</span>
-            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-              expand_more
-            </span>
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">expand_more</span>
           </button>
-
           {roleOpen && (
             <div className="absolute end-0 mt-2 w-60 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-1.5 z-50 flex flex-col gap-1">
               <div className="px-2.5 py-1 text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
                 اپراتور: <strong className="text-light-on-surface dark:text-dark-on-surface">{operatorName}</strong>
               </div>
-              {permissions.canManageSettings && (Object.keys(USER_ROLE_LABELS) as UserRole[]).map((rk) => (
+              {(Object.keys(USER_ROLE_LABELS) as UserRole[]).map((rk) => (
                 <button
                   key={rk}
                   type="button"
@@ -823,11 +821,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   }`}
                 >
                   <span>{USER_ROLE_LABELS[rk]}</span>
-                  {role === rk && (
-                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                      check
-                    </span>
-                  )}
+                  {role === rk && <span className="material-symbols-outlined text-[15px]" aria-hidden="true">check</span>}
                 </button>
               ))}
               <button
@@ -838,14 +832,23 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 }}
                 className="mt-1 border-t border-light-outline-variant dark:border-dark-outline-variant text-right px-2.5 py-1.5 rounded-lg text-[12px] text-warning flex items-center gap-1.5 hover:bg-warning-container/40 cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                  lock
-                </span>
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">lock</span>
                 <span>قفل فوری جلسه</span>
               </button>
             </div>
           )}
         </div>
+      ) : (
+        <button
+          type="button"
+          onClick={onLockSession}
+          aria-label="قفل فوری جلسه"
+          title="قفل فوری جلسه"
+          className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-warning hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
+        >
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">lock</span>
+        </button>
+      )}
 
         {permissions.canManageSettings && (
           <button

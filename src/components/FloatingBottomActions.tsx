@@ -5,6 +5,9 @@ interface FloatingBottomActionsProps {
   onOpenNewInvoice: () => void;
   onOpenNewJournal: () => void;
   onOpenParties: () => void;
+  canCreateInvoice?: boolean;
+  canCreateJournal?: boolean;
+  canCreateParty?: boolean;
 }
 
 export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
@@ -12,6 +15,9 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
   onOpenNewInvoice,
   onOpenNewJournal,
   onOpenParties,
+  canCreateInvoice = true,
+  canCreateJournal = true,
+  canCreateParty = true,
 }) => {
   const [radialOpen, setRadialOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -30,10 +36,10 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
     <>
       {/* Bottom-Left: Radial Quick-Add Floating Menu */}
       <div className="fixed bottom-20 start-5 z-[80] no-print" ref={containerRef}>
-        {radialOpen && (
+        {(canCreateInvoice || canCreateJournal || canCreateParty) && radialOpen && (
           <div className="absolute bottom-16 start-0 flex flex-col items-start gap-2.5 animate-in fade-in zoom-in-95 duration-200">
             {/* Action 1: New Invoice */}
-            <button
+            {canCreateInvoice && <button
               type="button"
               onClick={() => {
                 setRadialOpen(false);
@@ -46,10 +52,10 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
                 <span className="material-symbols-outlined text-[18px]">point_of_sale</span>
               </span>
               <span className="whitespace-nowrap">فاکتور فروش جدید</span>
-            </button>
+            </button>}
 
             {/* Action 2: New Journal Entry */}
-            <button
+            {canCreateJournal && <button
               type="button"
               onClick={() => {
                 setRadialOpen(false);
@@ -62,10 +68,10 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
                 <span className="material-symbols-outlined text-[18px]">receipt_long</span>
               </span>
               <span className="whitespace-nowrap">ثبت سند حسابداری</span>
-            </button>
+            </button>}
 
             {/* Action 3: New Party */}
-            <button
+            {canCreateParty && <button
               type="button"
               onClick={() => {
                 setRadialOpen(false);
@@ -78,11 +84,11 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
                 <span className="material-symbols-outlined text-[18px]">person_add</span>
               </span>
               <span className="whitespace-nowrap">طرف‌حساب جدید</span>
-            </button>
+            </button>}
           </div>
         )}
 
-        <button
+        {(canCreateInvoice || canCreateJournal || canCreateParty) && <button
           type="button"
           onClick={() => setRadialOpen((v) => !v)}
           aria-label="ثبت سند یا فاکتور جدید"
@@ -94,7 +100,7 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
           <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
             add
           </span>
-        </button>
+        </button>}
       </div>
 
       {/* Bottom-Right: Mascot AI Assistant Button ("دکمه عروسکی ماسکت") */}
