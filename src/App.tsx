@@ -1158,6 +1158,7 @@ export default function App() {
             onNavigateTab={handleSelectTab}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
             onOpenNewJournal={() => {
+              if (!requirePermission('canCreateVoucher', 'ایجاد سند از داشبورد')) return;
               setJournalPrefill(null);
               setNewJournalModalOpen(true);
             }}
@@ -2143,6 +2144,7 @@ export default function App() {
         nextSeq={journals.length + 1}
         onClose={() => setNewJournalModalOpen(false)}
         onCreate={(entry) => {
+          if (!requirePermission('canCreateVoucher', 'ثبت سند حسابداری')) return;
           setJournals((prev) => [entry, ...prev]);
           appendAudit('ثبت سند جدید', 'اسناد', `${entry.docNumber}: ${entry.description}`);
           playAudioCue('success', audioEnabled);
@@ -2155,6 +2157,7 @@ export default function App() {
         transactions={bankTxs}
         currencyUnit={userPrefs.currencyUnit}
         onReconcile={(id) => {
+          if (!requirePermission('canManageTreasury', 'تطبیق تراکنش بانکی')) return;
           setBankTxs((prev) =>
             prev.map((bt) =>
               bt.id === id ? { ...bt, reconciled: true, matchedDocNumber: 'DOC-1404-0529' } : bt
@@ -2164,6 +2167,7 @@ export default function App() {
           showToast('تراکنش بانکی با دفتر کل تطبیق داده شد.');
         }}
         onAddBankTx={(tx) => {
+          if (!requirePermission('canManageTreasury', 'ثبت تراکنش بانکی')) return;
           setBankTxs((prev) => [tx, ...prev]);
           playAudioCue('success', audioEnabled);
           showToast('تراکنش بانکی دستی به جدول تطبیق اضافه شد.');
@@ -2181,8 +2185,12 @@ export default function App() {
         currentJournalsCount={journals.length}
         currentInvoicesCount={invoices.length}
         onCreateSnapshot={handleCreateSnapshot}
-        onRestoreSnapshot={handleRestoreSnapshot}
-        onDeleteSnapshot={handleDeleteSnapshot}
+        onRestoreSnapshot={(snap) => {
+          if (requirePermission('canManageSettings', 'بازیابی نسخه در ماشین زمان')) handleRestoreSnapshot(snap);
+        }}
+        onDeleteSnapshot={(id) => {
+          if (requirePermission('canDeleteRecords', 'حذف نسخه در ماشین زمان')) handleDeleteSnapshot(id);
+        }}
         onClose={() => setTimeMachineOpen(false)}
       />
 
@@ -2266,11 +2274,13 @@ export default function App() {
         open={mobileQuickEntryOpen}
         currencyUnit={userPrefs.currencyUnit}
         onQuickCreateJournal={(entry) => {
+          if (!requirePermission('canCreateVoucher', 'ثبت سند سریع')) return;
           setJournals((prev) => [entry, ...prev]);
           playAudioCue('success', audioEnabled);
           showToast(`سند سریع ${entry.docNumber} ثبت شد.`);
         }}
         onQuickCreateCheque={(chk) => {
+          if (!requirePermission('canManageTreasury', 'ثبت چک سریع')) return;
           setCheques((prev) => [chk, ...prev]);
           playAudioCue('success', audioEnabled);
           showToast(`چک ${chk.chequeNumber} ثبت شد.`);
