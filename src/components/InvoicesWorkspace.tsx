@@ -1581,7 +1581,11 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 <span className="font-semibold">نوع سند</span>
                 <select
                   value={newType}
-                  onChange={(e) => setNewType(e.target.value as InvoiceType)}
+                  onChange={(e) => {
+                    const nextType = e.target.value as InvoiceType;
+                    setNewType(nextType);
+                    if (nextType !== 'purchase') setNewPurchaseOrderId('');
+                  }}
                   className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
                 >
                   {(Object.keys(INVOICE_TYPE_LABELS) as InvoiceType[]).map((k) => (
