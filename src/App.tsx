@@ -1524,7 +1524,7 @@ function HesabApp() {
 
     // A linked PO receipt has already increased stock and FIFO. Do not receive it twice
     // when the supplier invoice is posted; the invoice creates the canonical payable/journal.
-    let fifoRes;
+    let fifoRes: ReturnType<typeof applyInvoiceInventoryAndFifo>;
     if (invoiceToPost.invoiceType === 'purchase_return') {
       const sourceInvoice = invoices.find((candidate) => candidate.id === invoiceToPost.sourceInvoiceId);
       if (!sourceInvoice || sourceInvoice.invoiceType !== 'purchase' || !sourceInvoice.stockPosted ||
