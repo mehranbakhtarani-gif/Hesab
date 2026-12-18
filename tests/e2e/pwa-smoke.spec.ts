@@ -5,6 +5,7 @@ async function enterOfflineDashboard(page: import('@playwright/test').Page) {
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'سنجاق کردن نوار کناری' }).click();
 }
 
 test('offline entry and a true offline reload render the accounting dashboard', async ({ page }) => {
