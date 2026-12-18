@@ -316,6 +316,16 @@ export interface TrialBalanceRow {
   closingCredit: number;
 }
 
+export interface InventoryCostLayer {
+  id: string;
+  lotNumber: string;
+  receivedDate: string;
+  referenceDoc: string;
+  qtyReceived: number;
+  qtyRemaining: number;
+  unitCost: number;
+}
+
 export interface InventoryItem {
   id: string;
   sku: string;
@@ -332,6 +342,8 @@ export interface InventoryItem {
   unit: string;
   reorderPoint: number;
   fifoUnitCost: number;
+  /** Remaining FIFO cost layers; legacy stock is initialized as one opening layer. */
+  fifoLayers?: InventoryCostLayer[];
   purchasePrice?: number;
   salePriceWholesale?: number;
   salePricePartner?: number;
