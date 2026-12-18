@@ -1423,3 +1423,47 @@ export function getTodayShamsi(): string {
     return '۱۴۰۴/۰۹/۲۸';
   }
 }
+
+
+export interface JournalOverviewMetrics {
+  postedCount: number;
+  draftCount: number;
+  debitTurnover: number;
+  creditTurnover: number;
+  imbalance: number;
+}
+
+/** Calculate dashboard journal metrics from canonical Hesab journal records only. */
+export function computeJournalOverviewMetrics(journals: JournalEntry[]): JournalOverviewMetrics {
+  let postedCount = 0;
+  let draftCount = 0;
+  let debitTurnover = 0;
+  let creditTurnover = 0;
+
+  for (const journal of journals) {
+    if (journal.status === 'پیش‌نویس') {
+      draftCount += 1;
+      continue;
+    }
+    if (journal.status !== 'قطعی') continue;
+    postedCount += 1;
+
+    const lines = journal.lineItems?.length
+      ? journal.lineItems
+      : [{ debit: journal.debit, credit: journal.credit }];
+    for (const line of lines) {
+      const debit = Number(line.debit);
+      const credit = Number(line.credit);
+      if (Number.isFinite(debit) && debit > 0) debitTurnover += debit;
+      if (Number.isFinite(credit) && credit > 0) creditTurnover += credit;
+    }
+  }
+
+  return {
+    postedCount,
+    draftCount,
+    debitTurnover,
+    creditTurnover,
+    imbalance: debitTurnover - creditTurnover,
+  };
+}
