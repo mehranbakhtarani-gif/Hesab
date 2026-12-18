@@ -906,7 +906,7 @@ export function computeMonthlyProfitLoss(
   yearOffset = 0,
 ): MonthlyProfitLossRow[] {
   const normalizeDate = (value: string) => normalizeDigitsToAscii(value).trim();
-  const shiftYear = (value: string) => value.replace(/^(\\d{4})/, (year) => String(Number(year) + yearOffset));
+  const shiftYear = (value: string) => value.replace(/^(\d{4})/, (year) => String(Number(year) + yearOffset));
   const from = dateFrom ? shiftYear(normalizeDate(dateFrom)) : '';
   const to = dateTo ? shiftYear(normalizeDate(dateTo)) : '';
   const fromParts = from ? from.split('/') : [];
