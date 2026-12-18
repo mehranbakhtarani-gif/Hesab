@@ -1,4 +1,5 @@
 name: Hesab integration checks
+# Updated for the latest-main integration candidate and App-level offline/shared wiring.
 
 on:
   push:
