@@ -373,6 +373,7 @@ export default function App() {
     return lockedFiscalYears.includes(year);
   };
   const lockCurrentFiscalYear = () => {
+    if (!requirePermission('canManageSettings', 'قفل دوره مالی')) return;
     const year = normalizeDigitsToAscii(company.fiscalYear);
     if (lockedFiscalYears.includes(year)) return;
     setLockedFiscalYears((prev) => [...prev, year]);
