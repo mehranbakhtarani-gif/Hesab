@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AiAssistantModal } from './components/AiAssistantModal';
 import { LoginScreen } from './components/LoginScreen';
 import { CashShiftCloseModal } from './components/CashShiftCloseModal';
+import { PeriodCloseModal } from './components/PeriodCloseModal';
 import { SyncConflictPanel } from './components/SyncConflictPanel';
 import { AssetsWorkspace } from './components/AssetsWorkspace';
 import { BackgroundScene } from './components/BackgroundScene';
@@ -360,6 +361,7 @@ function HesabApp() {
   const [company, setCompany] = useState<CompanySettings>(() =>
     loadStored(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS)
   );
+  const [lockedFiscalYears, setLockedFiscalYears] = useState<string[]>(() => loadStored(STORAGE_KEYS.lockedFiscalYears, []));
   const [invoiceSettings, setInvoiceSettings] = useState<InvoicePrintSettings>(() =>
     loadStored(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS)
   );
@@ -522,6 +524,7 @@ function HesabApp() {
   const [idbReady, setIdbReady] = useState(false);
   const [sharedSyncConflicts, setSharedSyncConflicts] = useState<LocalSyncConflict[]>([]);
   const [cashShiftCloseOpen, setCashShiftCloseOpen] = useState(false);
+  const [periodCloseOpen, setPeriodCloseOpen] = useState(false);
   const undoTimerRef = useRef<number | null>(null);
   const localTabIdRef = useRef(`tab-${Math.random().toString(36).slice(2, 10)}`);
   const relaySyncingRef = useRef(false);
@@ -640,6 +643,7 @@ function HesabApp() {
           if (recoveredValues[STORAGE_KEYS.operators]) setOperators(recoveredValues[STORAGE_KEYS.operators] as RbacOperatorRecord[]);
           if (recoveredValues[STORAGE_KEYS.snapshots]) setSnapshots(recoveredValues[STORAGE_KEYS.snapshots] as LocalSnapshotRecord[]);
           if (recoveredValues[STORAGE_KEYS.company]) setCompany(recoveredValues[STORAGE_KEYS.company] as CompanySettings);
+          if (recoveredValues[STORAGE_KEYS.lockedFiscalYears]) setLockedFiscalYears(recoveredValues[STORAGE_KEYS.lockedFiscalYears] as string[]);
           if (recoveredValues[STORAGE_KEYS.invoiceSettings]) setInvoiceSettings(recoveredValues[STORAGE_KEYS.invoiceSettings] as InvoicePrintSettings);
           if (recoveredValues[STORAGE_KEYS.userPrefs]) setUserPrefs(recoveredValues[STORAGE_KEYS.userPrefs] as UserPreferences);
           if (recoveredValues[STORAGE_KEYS.role]) setRole(recoveredValues[STORAGE_KEYS.role] as UserRole);
@@ -658,12 +662,32 @@ function HesabApp() {
 
   const persistDomainKey = useCallback(
     <T,>(key: string, value: T) => {
+      if (key === STORAGE_KEYS.journals || key === STORAGE_KEYS.invoices) {
+        const previous = loadStored<Array<{ id: string; date?: string }>>(key, []);
+        const next = Array.isArray(value) ? value as Array<{ id: string; date?: string }> : [];
+        const previousById = new Map(previous.map((row) => [row.id, JSON.stringify(row)]));
+        const nextById = new Map(next.map((row) => [row.id, JSON.stringify(row)]));
+        const changed = next.filter((row) => previousById.get(row.id) !== JSON.stringify(row));
+        const removed = previous.filter((row) => !nextById.has(row.id));
+        const priorChanged = changed.map((row) => previous.find((item) => item.id === row.id)).filter(Boolean) as Array<{ id: string; date?: string }>;
+        const affected = [...changed, ...priorChanged, ...removed];
+        const touchesLockedYear = affected.some((row) => {
+          const normalized = normalizeDigitsToAscii(row.date ?? '').replace(/-/g, '/');
+          return lockedFiscalYears.includes(normalized.slice(0, 4));
+        });
+        if (touchesLockedYear) {
+          showToast('این دوره مالی بسته است؛ تغییر، حذف یا ثبت سند در سال قفل‌شده مجاز نیست.');
+          if (key === STORAGE_KEYS.journals) setJournals(previous as JournalEntry[]);
+          else setInvoices(previous as InvoiceRecord[]);
+          return;
+        }
+      }
       saveStored(key, value);
       if (idbReady) {
         void mirrorToIndexedDb(key, value);
       }
     },
-    [idbReady]
+    [idbReady, lockedFiscalYears, showToast]
   );
 
   // Shared sync starts only after the legacy IndexedDB vault has recovered.
@@ -738,6 +762,7 @@ function HesabApp() {
   useEffect(() => persistDomainKey(STORAGE_KEYS.notifications, notifications), [notifications, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.filterPresets, savedFilterPresets), [savedFilterPresets, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.company, company), [company, persistDomainKey]);
+  useEffect(() => persistDomainKey(STORAGE_KEYS.lockedFiscalYears, lockedFiscalYears), [lockedFiscalYears, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.invoiceSettings, invoiceSettings), [invoiceSettings, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.userPrefs, userPrefs), [userPrefs, persistDomainKey]);
 
@@ -1581,6 +1606,7 @@ function HesabApp() {
       if (snap.auditLogs) setAuditLogs(snap.auditLogs);
       if (snap.notifications) setNotifications(snap.notifications);
       if (snap.company) setCompany(snap.company);
+      if (snap.lockedFiscalYears) setLockedFiscalYears(snap.lockedFiscalYears);
       if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
       if (snap.userPrefs) setUserPrefs(snap.userPrefs);
       if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
@@ -1646,6 +1672,7 @@ function HesabApp() {
     setAssets(INITIAL_ASSETS);
     setInventory(INITIAL_INVENTORY);
     setPurchaseOrders([]);
+    setLockedFiscalYears([]);
     setFifoLayers(seedInitialFifoLayers(INITIAL_INVENTORY));
     setMovements(INITIAL_MOVEMENTS);
     setBankTxs(INITIAL_BANK_TXS);
