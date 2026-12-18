@@ -438,5 +438,32 @@ test('PO-linked supplier invoice posts one payable and ledger entry without rece
   expect(journal.credit).toBe(1300);
   expect(posted.invoices).toHaveLength(invoicesBefore + 1);
   expect(posted.journals.filter((entry: { reference?: string }) => entry.reference === invoice.invoiceNumber)).toHaveLength(1);
+
+  // The received quantity is fully invoiced. A second invoice against the same
+  // PO must fail before changing any canonical record or creating another payable.
+  await page.getByRole('button', { name: 'صدور فاکتور جدید' }).click();
+  const secondDialog = page.getByRole('dialog', { name: 'صدور فاکتور جدید' });
+  await secondDialog.getByLabel('نوع سند').selectOption('purchase');
+  await secondDialog.getByLabel('سفارش خرید مرتبط (اختیاری)').selectOption(order.id);
+  await secondDialog.getByPlaceholder('مثلاً: نساجی کویر یزد').fill('تامین‌کننده آسیا تجارت');
+  await secondDialog.getByPlaceholder('شرح کالا / خدمات (تایپ یا انتخاب از لیست انبار)...').fill(targetItem.name);
+  await secondDialog.locator('label').filter({ hasText: 'مقدار (' }).locator('input[type="number"]').fill('1');
+  await secondDialog.locator('label').filter({ hasText: 'فی واحد (ریال)' }).locator('input[type="number"]').fill('650');
+  await secondDialog.locator('label').filter({ hasText: 'مالیات (٪)' }).locator('input[type="number"]').fill('0');
+  await secondDialog.getByRole('button', { name: 'ثبت و صدور فاکتور' }).click();
+  await expect(page.getByText(/از دریافت تأییدشده بیشتر است/)).toBeVisible();
+
+  const afterRejectedInvoice = await page.evaluate(() => ({
+    invoices: JSON.parse(localStorage.getItem('billion_hesab_invoices_v2') || '[]'),
+    journals: JSON.parse(localStorage.getItem('billion_hesab_journals_v2') || '[]'),
+    inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
+    fifoLayers: JSON.parse(localStorage.getItem('billion_hesab_fifo_layers_v2') || '[]'),
+    movements: JSON.parse(localStorage.getItem('billion_hesab_movements_v2') || '[]'),
+  }));
+  expect(afterRejectedInvoice.invoices).toHaveLength(posted.invoices.length);
+  expect(afterRejectedInvoice.journals).toHaveLength(posted.journals.length);
+  expect(afterRejectedInvoice.inventory).toEqual(posted.inventory);
+  expect(afterRejectedInvoice.fifoLayers).toEqual(posted.fifoLayers);
+  expect(afterRejectedInvoice.movements).toEqual(posted.movements);
   expect(pageErrors).toEqual([]);
 });
