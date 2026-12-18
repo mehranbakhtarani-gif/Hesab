@@ -70,9 +70,13 @@ test('three-device A-B-C relay and C-B-A acknowledgement survive worker restart 
   assert.equal(readSpoolMessages(mailbox('device-C')).length,1);
   assert.equal(readSpoolMessages(mailbox('device-B')).length,0);
 
-  // Simulate process restart and duplicate target confirmation: delivery remains idempotent.
+  // Simulate process restart and duplicate target confirmation: pre-store the identical immutable ID at C.
+  const duplicateCipher=JSON.stringify(envelope('device-A','device-B','device-C'));
+  atomicStoreMessage(mailbox('device-C'),'sync-dup.json',JSON.stringify({
+    to:'device-C',id:'sync-dup',senderDeviceId:'device-B',ciphertext:duplicateCipher,
+  }));
   const duplicateBody=JSON.stringify({
-    to:'device-B',id:'sync-dup',ciphertext:JSON.stringify(envelope('device-A','device-B','device-C')),
+    to:'device-B',id:'sync-dup',ciphertext:duplicateCipher,
   });
   atomicStoreMessage(mailbox('device-B'),'sync-dup.json',JSON.stringify({
     to:'device-B',id:'sync-dup',senderDeviceId:'device-A',
