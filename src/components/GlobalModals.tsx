@@ -555,9 +555,9 @@ export const BankReconcileModal: React.FC<{
             }}
             className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant flex flex-wrap gap-2 text-[11px]"
           >
-            <input type="text" value={txBank} onChange={(e) => setTxBank(e.target.value)} placeholder="نام بانک" className="w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
-            <input type="text" value={txDesc} onChange={(e) => setTxDesc(e.target.value)} placeholder="شرح گردش بانکی..." className="flex-1 min-w-[140px] px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
-            <input type="number" value={txAmount} onChange={(e) => setTxAmount(e.target.value)} className="w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
+            <input type="text" value={txBank} onChange={(e) => setTxBank(e.target.value)} placeholder="نام بانک" className="w-full sm:w-28 min-w-0 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
+            <input type="text" value={txDesc} onChange={(e) => setTxDesc(e.target.value)} placeholder="شرح گردش بانکی..." className="flex-1 min-w-0 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
+            <input type="number" value={txAmount} onChange={(e) => setTxAmount(e.target.value)} className="w-full sm:w-28 min-w-0 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
             <select value={txType} onChange={(e) => setTxType(e.target.value as 'واریز' | 'برداشت')} className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant">
               <option value="واریز">واریز</option>
               <option value="برداشت">برداشت</option>
