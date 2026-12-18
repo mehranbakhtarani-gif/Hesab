@@ -432,6 +432,7 @@ textarea::placeholder {
 }
 
 label {
+  min-width: 0;
   line-height: 1.5;
 }
 
