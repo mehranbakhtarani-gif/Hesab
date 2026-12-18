@@ -660,34 +660,37 @@ function HesabApp() {
     };
   }, [showToast]);
 
+  const isFiscalYearLocked = useCallback((date: string) => {
+    const normalized = normalizeDigitsToAscii(date ?? '').replace(/-/g, '/');
+    return lockedFiscalYears.includes(normalized.slice(0, 4));
+  }, [lockedFiscalYears]);
+
+  const hasClosedPeriodMutation = useCallback((key: string, value: unknown) => {
+    if (key !== STORAGE_KEYS.journals && key !== STORAGE_KEYS.invoices) return false;
+    const previous = loadStored<Array<{ id: string; date?: string }>>(key, []);
+    const next = Array.isArray(value) ? value as Array<{ id: string; date?: string }> : [];
+    const previousById = new Map(previous.map((row) => [row.id, JSON.stringify(row)]));
+    const nextById = new Map(next.map((row) => [row.id, JSON.stringify(row)]));
+    const changed = next.filter((row) => previousById.get(row.id) !== JSON.stringify(row));
+    const removed = previous.filter((row) => !nextById.has(row.id));
+    const priorChanged = changed.map((row) => previous.find((item) => item.id === row.id)).filter(Boolean) as Array<{ id: string; date?: string }>;
+    return [...changed, ...priorChanged, ...removed].some((row) => isFiscalYearLocked(row.date ?? ''));
+  }, [isFiscalYearLocked]);
+
   const persistDomainKey = useCallback(
     <T,>(key: string, value: T) => {
-      if (key === STORAGE_KEYS.journals || key === STORAGE_KEYS.invoices) {
-        const previous = loadStored<Array<{ id: string; date?: string }>>(key, []);
-        const next = Array.isArray(value) ? value as Array<{ id: string; date?: string }> : [];
-        const previousById = new Map(previous.map((row) => [row.id, JSON.stringify(row)]));
-        const nextById = new Map(next.map((row) => [row.id, JSON.stringify(row)]));
-        const changed = next.filter((row) => previousById.get(row.id) !== JSON.stringify(row));
-        const removed = previous.filter((row) => !nextById.has(row.id));
-        const priorChanged = changed.map((row) => previous.find((item) => item.id === row.id)).filter(Boolean) as Array<{ id: string; date?: string }>;
-        const affected = [...changed, ...priorChanged, ...removed];
-        const touchesLockedYear = affected.some((row) => {
-          const normalized = normalizeDigitsToAscii(row.date ?? '').replace(/-/g, '/');
-          return lockedFiscalYears.includes(normalized.slice(0, 4));
-        });
-        if (touchesLockedYear) {
-          showToast('این دوره مالی بسته است؛ تغییر، حذف یا ثبت سند در سال قفل‌شده مجاز نیست.');
-          if (key === STORAGE_KEYS.journals) setJournals(previous as JournalEntry[]);
-          else setInvoices(previous as InvoiceRecord[]);
-          return;
-        }
+      if (hasClosedPeriodMutation(key, value)) {
+        showToast('این دوره مالی بسته است؛ تغییر، حذف یا ثبت سند در سال قفل‌شده مجاز نیست.');
+        if (key === STORAGE_KEYS.journals) setJournals(loadStored(STORAGE_KEYS.journals, []));
+        else if (key === STORAGE_KEYS.invoices) setInvoices(loadStored(STORAGE_KEYS.invoices, []));
+        return;
       }
       saveStored(key, value);
       if (idbReady) {
         void mirrorToIndexedDb(key, value);
       }
     },
-    [idbReady, lockedFiscalYears, showToast]
+    [idbReady, hasClosedPeriodMutation, showToast]
   );
 
   // Shared sync starts only after the legacy IndexedDB vault has recovered.
@@ -1331,6 +1334,10 @@ function HesabApp() {
     storageKey?: string,
     payload?: unknown
   ) => {
+    if (storageKey && hasClosedPeriodMutation(storageKey, payload)) {
+      showToast('این دوره مالی بسته است؛ تغییرات سند یا فاکتور در سال قفل‌شده منتشر نمی‌شود.');
+      return;
+    }
     const item: OfflineQueueItem = {
       id: `oq-${Date.now()}-${Math.floor(Math.random() * 999)}`,
       module,
