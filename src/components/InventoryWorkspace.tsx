@@ -830,7 +830,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-2 gap-2">
               <h2 className="font-title text-[15px] font-bold">Price List Builder · کاتالوگ قیمت ۴ سطحی</h2>
               <div className="flex items-center gap-2">
-                <button type="button" onClick={() => downloadCsvFile('hesab-price-list.csv', [['SKU','کالا','دسته‌بندی','عمده','همکار','خرده','VIP'], ...items.map(i => [i.sku,i.name,i.category,i.salePriceWholesale,i.salePricePartner,i.salePriceRetail,i.salePriceVip])])} className="px-3 py-1.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer">خروجی Excel / CSV</button>
+                <button type="button" onClick={() => downloadCsvFile('hesab-price-list.csv', ['SKU','کالا','دسته‌بندی','عمده','همکار','خرده','VIP'], items.map(i => [i.sku,i.name,i.category,i.salePriceWholesale,i.salePricePartner,i.salePriceRetail,i.salePriceVip]))} className="px-3 py-1.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer">خروجی Excel / CSV</button>
                 <button type="button" onClick={() => setPriceListOpen(false)} className="p-1 cursor-pointer"><span className="material-symbols-outlined">close</span></button>
               </div>
             </div>
@@ -1010,7 +1010,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               </table>
             </div>
             <div className="flex flex-wrap justify-end gap-2">
-              <button type="button" onClick={() => downloadCsvFile('hesab-smart-reorder.csv', [['SKU','کالا','موجودی','نقطه سفارش','مقدار پیشنهادی','ارزش خرید'], ...lowStockItems.map(i=>[i.sku,i.name,i.qtyOnHand,i.reorderPoint,getSuggestedReorderQty(i),Math.max(0,(i.maxStockLevel ?? i.reorderPoint*2)-i.qtyOnHand)*i.purchasePrice])])} className="px-3 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer">خروجی پیشنهاد سفارش</button>
+              <button type="button" onClick={() => downloadCsvFile('hesab-smart-reorder.csv', ['SKU','کالا','موجودی','نقطه سفارش','مقدار پیشنهادی','ارزش خرید'], lowStockItems.map(i=>[i.sku,i.name,i.qtyOnHand,i.reorderPoint,getSuggestedReorderQty(i),getSuggestedReorderQty(i)*i.purchasePrice]))} className="px-3 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer">خروجی پیشنهاد سفارش</button>
               <button type="button" onClick={() => setReorderOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant cursor-pointer">بستن</button>
             </div>
           </div>
