@@ -1,6 +1,6 @@
 import type { InventoryItem, WarehouseMovement } from '../types';
 import { receiveFifoStock } from './fifoInventory';
-import { recordPurchaseOrderReceipt, type PurchaseOrderReceiptRecord, type PurchaseOrderRecord } from './purchaseOrders';
+import { isValidPurchaseOrderDate, recordPurchaseOrderReceipt, type PurchaseOrderReceiptRecord, type PurchaseOrderRecord } from './purchaseOrders';
 
 
 export interface PurchaseOrderFifoReceiptPlan {
