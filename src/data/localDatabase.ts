@@ -80,7 +80,7 @@ function getActiveDeviceId(): SharedDeviceId {
 export async function persistLocalRecord(
   recordKey: SharedRecordKey,
   data: unknown,
-  options: { expectedVersion?: number; enqueueForSync?: boolean; deleted?: boolean } = {},
+  options: { expectedVersion?: number; enqueueForSync?: boolean; deleted?: boolean; allowConflictQueue?: boolean } = {},
 ): Promise<{ revision: number; outboxId?: string }> {
   if (!isSharedRecordKey(recordKey)) throw new Error('کلید داده برای ذخیره‌سازی مشترک مجاز نیست.');
   const db = getDatabase();
@@ -105,10 +105,31 @@ export async function persistLocalRecord(
 
     let queuedId: string | undefined;
     const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
-    if (enqueueForSync && syncReady && deviceId && outboxId) {
+    const pending = enqueueForSync
+      ? await db.outbox.where({ recordKey, status: 'pending' }).first()
+      : undefined;
+    const openConflicts = enqueueForSync
+      ? (await db.meta.toArray()).filter((row) => {
+          if (!row.key.startsWith('syncConflict:') || !row.value || typeof row.value !== 'object') return false;
+          const conflict = row.value as LocalSyncConflict;
+          return conflict.recordKey === recordKey && conflict.status === 'open';
+        })
+      : [];
+    if (openConflicts.length && !options.allowConflictQueue) {
+      // Keep the latest local edit inside the conflict instead of publishing it
+      // before the user explicitly chooses which version should win.
+      for (const conflictRow of openConflicts) {
+        const conflict = conflictRow.value as LocalSyncConflict;
+        await db.meta.put({
+          key: conflictRow.key,
+          value: { ...conflict, localData: data, localDeleted: options.deleted === true },
+        });
+      }
+    }
+    if (enqueueForSync && syncReady && deviceId && outboxId &&
+        (!openConflicts.length || options.allowConflictQueue)) {
       // Coalesce edits to one pending row per record. The original expected
       // server version is retained until the server acknowledges the change.
-      const pending = await db.outbox.where({ recordKey, status: 'pending' }).first();
       const id = pending?.id ?? outboxId;
       const expectedVersion = Math.max(0, Number(
         options.expectedVersion ?? pending?.expectedVersion ?? existing?.remoteVersion ?? 0,
