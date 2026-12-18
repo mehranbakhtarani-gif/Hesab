@@ -242,7 +242,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           </div>
 
           {/* 3 Interactive Cashflow Mini-Sparklines */}
-          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
             {CASHFLOW_MODES.map((mode) => {
               const selected = cashflowId === mode.id;
               return (
