@@ -13,6 +13,8 @@ import {
   toPersianDigits,
 } from '../data/accountingData';
 import { downloadCsvFile } from '../data/exportUtils';
+import { linkPurchaseInvoiceToOrder } from '../data/purchaseInvoiceReconciliation';
+import type { PurchaseOrderRecord } from '../data/purchaseOrders';
 import { MOADIAN_PATTERN_LABELS, PRICE_TIER_LABELS } from '../data/enterpriseEngines';
 import { loadStored, saveStored, STORAGE_KEYS } from '../data/storage';
 import { isEditableTarget, useHardwareBarcodeScanner } from '../hooks/useAccountingShortcuts';
@@ -43,6 +45,7 @@ import {
 
 interface InvoicesWorkspaceProps {
   invoices: InvoiceRecord[];
+  purchaseOrders: PurchaseOrderRecord[];
   inventory: InventoryItem[];
   accounts: AccountNode[];
   parties: PartyRecord[];
@@ -92,6 +95,7 @@ const INVOICE_STATUS_OPTIONS: ('همه' | InvoiceStatus)[] = [
 
 export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   invoices,
+  purchaseOrders,
   inventory,
   accounts,
   parties,
@@ -180,6 +184,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [lastSignal, setLastSignal] = useState(openComposerSignal);
   const [barcodeInput, setBarcodeInput] = useState('');
   const [newType, setNewType] = useState<InvoiceType>('sale');
+  const [newPurchaseOrderId, setNewPurchaseOrderId] = useState('');
   const [newSourceInvoiceId, setNewSourceInvoiceId] = useState('');
   const [newSourceLineId, setNewSourceLineId] = useState('');
   if (openComposerSignal !== lastSignal) {
@@ -598,7 +603,34 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       ],
     };
 
-    onAddInvoice(created);
+    let invoiceToSave = created;
+    if (newType === 'purchase' && newPurchaseOrderId) {
+      const order = purchaseOrders.find((candidate) => candidate.id === newPurchaseOrderId);
+      const supplierParty = order?.supplierPartyId
+        ? parties.find((party) => party.id === order.supplierPartyId)
+        : undefined;
+      if (!order || !supplierParty) {
+        setFormError('سفارش یا طرف‌حساب تأمین‌کننده برای تطبیق پیدا نشد.');
+        return;
+      }
+      invoiceToSave = {
+        ...created,
+        partyCode: supplierParty.code,
+      };
+      try {
+        invoiceToSave = linkPurchaseInvoiceToOrder({
+          order,
+          invoice: invoiceToSave,
+          existingInvoices: invoices,
+          supplierParty,
+        });
+      } catch (error) {
+        setFormError(error instanceof Error ? error.message : 'تطبیق فاکتور با سفارش خرید ناموفق بود.');
+        return;
+      }
+    }
+
+    onAddInvoice(invoiceToSave);
     setComposerOpen(false);
     setFormError('');
     setNewPartyName('');
@@ -1559,6 +1591,61 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   ))}
                 </select>
               </label>
+
+              {newType === 'purchase' && (
+                <label className="flex flex-col gap-1 sm:col-span-3">
+                  <span className="font-semibold">اتصال به سفارش خرید (اختیاری)</span>
+                  <select
+                    value={newPurchaseOrderId}
+                    onChange={(e) => {
+                      const order = purchaseOrders.find((candidate) => candidate.id === e.target.value);
+                      setNewPurchaseOrderId(e.target.value);
+                      if (!order) return;
+                      const party = parties.find((candidate) => candidate.id === order.supplierPartyId);
+                      const line = order.lines.find((candidate) => {
+                        const alreadyInvoiced = invoices
+                          .filter((entry) => entry.purchaseOrderId === order.id && entry.invoiceType === 'purchase' && entry.status !== 'ابطال‌شده' && entry.warehouse === candidate.warehouse)
+                          .flatMap((entry) => entry.items.filter((item) => item.sku === candidate.sku))
+                          .reduce((sum, item) => sum + item.quantity, 0);
+                        return candidate.receivedQuantity > alreadyInvoiced;
+                      });
+                      if (party) {
+                        setNewPartyName(party.name);
+                        setNewPartyPhone(party.phone);
+                        setNewPartyEmail(party.email);
+                      }
+                      if (line) {
+                        const alreadyInvoiced = invoices
+                          .filter((entry) => entry.purchaseOrderId === order.id && entry.invoiceType === 'purchase' && entry.status !== 'ابطال‌شده' && entry.warehouse === line.warehouse)
+                          .flatMap((entry) => entry.items.filter((item) => item.sku === line.sku))
+                          .reduce((sum, item) => sum + item.quantity, 0);
+                        const product = inventory.find((candidate) => candidate.id === line.inventoryItemId);
+                        setNewWarehouse(line.warehouse);
+                        if (product) setNewProductName(product.name);
+                        setNewQty(String(line.receivedQuantity - alreadyInvoiced));
+                        setNewUnitPrice(String(line.receivedQuantity > 0
+                          ? Math.round(line.receivedValue / line.receivedQuantity)
+                          : line.estimatedUnitCost));
+                      } else {
+                        setFormError('برای این سفارش مقدار دریافت‌شده فاکتور‌نشده وجود ندارد.');
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                  >
+                    <option value="">بدون اتصال به سفارش</option>
+                    {purchaseOrders.filter((order) =>
+                      order.status !== 'پیش‌نویس' && order.status !== 'لغوشده' &&
+                      order.lines.some((line) => line.receivedQuantity > 0) &&
+                      (!order.supplierPartyId || parties.some((party) => party.id === order.supplierPartyId))
+                    ).map((order) => (
+                      <option key={order.id} value={order.id}>
+                        {order.orderNumber} — {order.supplierName} — دریافت {toPersianDigits(order.lines.reduce((sum, line) => sum + line.receivedQuantity, 0))}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-[10px] text-light-on-surface-variant">فقط مقدار دریافت‌شده و فاکتور‌نشده قابل تطبیق است؛ بدهی از خود فاکتور خرید ایجاد می‌شود.</span>
+                </label>
+              )}
 
               {(newType === 'sale_return' || newType === 'purchase_return') && (
                 <label className="flex flex-col gap-1 sm:col-span-3">
