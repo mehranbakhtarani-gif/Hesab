@@ -12,6 +12,7 @@ import { createPersistentPairingChallengeGuard } from './spool-store.mjs';
 import { readPairingChallenge, removePairingChallenge, savePairingChallenge } from './pairing-challenge-store.mjs';
 import { prunePairingRecoveryReceipts, recoverPairingToken, savePairingRecoveryReceipt } from './pairing-recovery-store.mjs';
 import { parseRemoteAdminEndpoints, propagatePeerRevocation } from './remote-revocation.mjs';
+import { inspectReciprocalPairing } from './pairing-status.mjs';
 
 const {
   MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DEVICE_ID,
@@ -83,6 +84,24 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
   const url = new URL(req.url,'https://localhost');
   const authorization = req.headers.authorization || '';
   let rawBody;
+  if (req.method === 'GET' && ['/pairing/status','/pairing/reciprocal-status'].includes(url.pathname)) {
+    if (!timingSafeEqual(digest(authorization),expected)) return reply(401,{error:'operator_auth_required'});
+    if (!registryPath) return reply(503,{error:'durable_peer_registry_required'});
+    try {
+      const registry = readPeerRegistry(registryPath);
+      if (url.pathname === '/pairing/status') {
+        return reply(200,{deviceId:MESH_DEVICE_ID,peerDeviceIds:Object.keys(registry.peers).sort()});
+      }
+      const result = await inspectReciprocalPairing({
+        localDeviceId:MESH_DEVICE_ID,
+        localPeerIds:Object.keys(registry.peers),
+        endpoints:remoteAdminEndpoints,
+      });
+      return reply(200,{complete:result.complete,peers:result.peers});
+    } catch (error) {
+      return reply(500,{error:error instanceof Error ? error.message : 'pairing_status_failed'});
+    }
+  }
   if (req.method === 'POST' && ['/pairing/challenge','/pairing/accept','/pairing/revoke','/pairing/recover'].includes(url.pathname)) {
     if (!timingSafeEqual(digest(authorization),expected)) return reply(401,{error:'operator_auth_required'});
     try { rawBody = await readBody(req,16_384); }
