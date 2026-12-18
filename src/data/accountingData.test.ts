@@ -104,6 +104,32 @@ test('calculateInvoiceTotals calculates discount, VAT 10%, and FX conversion cle
   assert.ok(res.foreignAmount && Math.abs(res.foreignAmount - 144.53) < 0.05);
 });
 
+test('calculateInvoiceTotals applies mixed VAT rates per line after proportional invoice discount', () => {
+  const result = calculateInvoiceTotals({
+    items: [
+      { quantity: 1, unitPrice: 1_000, discountPct: 0, vatPct: 10 },
+      { quantity: 1, unitPrice: 1_000, discountPct: 0, vatPct: 0 },
+    ],
+    invoiceDiscountPct: 10,
+  });
+  assert.equal(result.subtotal, 2_000);
+  assert.equal(result.discountAmount, 200);
+  assert.equal(result.vatAmount, 90);
+  assert.equal(result.grandTotal, 1_890);
+});
+
+test('calculateInvoiceTotals VAT override applies consistently to every line', () => {
+  const result = calculateInvoiceTotals({
+    items: [
+      { quantity: 1, unitPrice: 1_000, discountPct: 0, vatPct: 0 },
+      { quantity: 1, unitPrice: 1_000, discountPct: 0, vatPct: 20 },
+    ],
+    vatRateOverridePct: 10,
+  });
+  assert.equal(result.vatAmount, 200);
+  assert.equal(result.grandTotal, 2_200);
+});
+
 test('generateNextInvoiceNumber pads sequential invoice codes', () => {
   assert.equal(generateNextInvoiceNumber('INV-1404-', 418), 'INV-1404-0418');
   assert.equal(generateNextInvoiceNumber('F-', 5), 'F-0005');
