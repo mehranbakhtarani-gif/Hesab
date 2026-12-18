@@ -13,6 +13,7 @@ import { readPairingChallenge, removePairingChallenge, savePairingChallenge } fr
 import { prunePairingRecoveryReceipts, recoverPairingToken, savePairingRecoveryReceipt } from './pairing-recovery-store.mjs';
 import { parseRemoteAdminEndpoints, propagatePeerRevocation } from './remote-revocation.mjs';
 import { inspectReciprocalPairing } from './pairing-status.mjs';
+import { createRelayWorker } from './relay-worker.mjs';
 
 const {
   MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DEVICE_ID,
@@ -21,6 +22,7 @@ const {
   MESH_MAX_MESSAGES_PER_DEVICE = '1000',
   MESH_MAX_BYTES_PER_DEVICE = '20971520',
   MESH_MAX_ENQUEUES_PER_MINUTE = '120', MESH_SPOOL_RETENTION_DAYS = '0',
+  MESH_RELAY_OPERATOR_TOKENS = '{}', MESH_RELAY_FORWARD_TARGETS = '{}', MESH_RELAY_POLL_INTERVAL_MS = '5000',
 } = process.env;
 if (!MESH_TLS_KEY || !MESH_TLS_CERT || !MESH_TOKEN || MESH_TOKEN.length < 32 || !MESH_ORIGIN || !isValidDeviceId(MESH_DEVICE_ID)) {
   throw new Error('Set TLS key/cert, MESH_ORIGIN, a valid MESH_DEVICE_ID and a random MESH_TOKEN of at least 32 characters');
@@ -44,6 +46,8 @@ const acceptNonce = createPersistentReplayGuard(join(MESH_DIR,'.replay'));
 const pairingChallengeDirectory = join(MESH_DIR,'.pairing-challenges');
 const pairingRecoveryDirectory = join(MESH_DIR,'.pairing-receipts');
 const remoteAdminEndpoints = parseRemoteAdminEndpoints(process.env.MESH_REMOTE_ADMIN_ENDPOINTS || '{}');
+const relayOperatorTokens = parsePeerTokens(MESH_RELAY_OPERATOR_TOKENS);
+const relayForwardTargets = parseRemoteAdminEndpoints(MESH_RELAY_FORWARD_TARGETS);
 prunePairingRecoveryReceipts(pairingRecoveryDirectory);
 const consumePairingChallenge = createPersistentPairingChallengeGuard(join(MESH_DIR,'.pairing-consumed'));
 const registryPath = MESH_PEER_REGISTRY_FILE || null;
@@ -78,7 +82,7 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
   };
   if (req.headers.origin && req.headers.origin !== MESH_ORIGIN) return reply(403,{error:'origin'});
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, {'Access-Control-Allow-Origin':MESH_ORIGIN,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,X-Mesh-Device,X-Mesh-Timestamp,X-Mesh-Nonce,X-Mesh-Signature,X-Mesh-Approved-Fingerprint','Vary':'Origin'});
+    res.writeHead(204, {'Access-Control-Allow-Origin':MESH_ORIGIN,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,X-Mesh-Device,X-Mesh-Timestamp,X-Mesh-Nonce,X-Mesh-Signature,X-Mesh-Approved-Fingerprint,X-Mesh-Relay-Operator,X-Mesh-Origin-Device,X-Mesh-Origin-Timestamp,X-Mesh-Origin-Nonce,X-Mesh-Origin-Signature,X-Mesh-Origin-Verified','Vary':'Origin'});
     return res.end();
   }
   const url = new URL(req.url,'https://localhost');
@@ -213,6 +217,37 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
     const timestamp = req.headers['x-mesh-timestamp'];
     const nonce = req.headers['x-mesh-nonce'];
     const signature = req.headers['x-mesh-signature'];
+    const relayOperatorId = req.headers['x-mesh-relay-operator'];
+    if (typeof relayOperatorId === 'string' && isAuthorizedPeer(relayOperatorId,authorization,relayOperatorTokens)) {
+      let relayData;
+      try { relayData = JSON.parse(rawBody); } catch { return reply(400,{error:'json'}); }
+      if (!relayData || relayData.to !== relayOperatorId || !isValidDeviceId(relayData.id) ||
+          typeof relayData.ciphertext !== 'string' || !relayData.ciphertext || relayData.ciphertext.length > 60000 ||
+          req.headers['x-mesh-origin-verified'] !== '1') return reply(400,{error:'relay_attestation'});
+      let relay;
+      try { relay = JSON.parse(relayData.ciphertext); } catch { return reply(400,{error:'relay_envelope'}); }
+      const originDeviceId = req.headers['x-mesh-origin-device'];
+      if (!relay || relay.format !== 'hesab-mesh-relay-v1' ||
+          !isValidDeviceId(originDeviceId) || originDeviceId === relayOperatorId ||
+          relay.originDeviceId !== originDeviceId || relay.viaDeviceId !== relayOperatorId ||
+          relay.targetDeviceId !== MESH_DEVICE_ID || relay.hopCount !== 1 || relay.maxHops !== 2 ||
+          !relay.payload || !['hesab-sync-encrypted','hesab-sync-ack-encrypted'].includes(relay.payload.format)) {
+        return reply(400,{error:'relay_route'});
+      }
+      const dir = join(MESH_DIR,MESH_DEVICE_ID);
+      mkdirSync(dir,{recursive:true,mode:0o700});
+      const record = JSON.stringify({to:MESH_DEVICE_ID,id:relayData.id,senderDeviceId:relayOperatorId,ciphertext:relayData.ciphertext});
+      const file = join(dir,relayData.id + '.json');
+      if (!existsSync(file)) {
+        const usage = getSpoolUsage(dir);
+        if (usage.messages >= maxMessagesPerDevice || usage.bytes + Buffer.byteLength(record) > maxBytesPerDevice) {
+          return reply(507,{error:'spool_full'});
+        }
+      }
+      const stored = atomicStoreMessage(dir,relayData.id + '.json',record);
+      if (stored === 'conflict') return reply(409,{error:'message_id_conflict'});
+      return reply(200,{relayed:true,duplicate:stored === 'duplicate'});
+    }
     const signed = verifyPeerSignature({deviceId,method:req.method,path:url.pathname,timestamp,nonce,body:rawBody,signature},peerPublicKeys);
     const tokenValid = isAuthorizedPeer(deviceId,authorization,peerTokens);
     if (!signed || !tokenValid) return reply(401,{error:'unauthorized_peer'});
@@ -265,7 +300,22 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
         return reply(200,{ok:true});
       }
       if (typeof data.ciphertext !== 'string' || !data.ciphertext || data.ciphertext.length > 60000) return reply(400,{error:'ciphertext'});
-      const record = JSON.stringify({to:data.to,id:data.id,senderDeviceId:req.headers['x-mesh-device'],ciphertext:data.ciphertext});
+      let relayForward;
+      try {
+        const relay = JSON.parse(data.ciphertext);
+        if (relay?.format === 'hesab-mesh-relay-v1' &&
+            relay.originDeviceId === req.headers['x-mesh-device'] &&
+            relay.viaDeviceId === MESH_DEVICE_ID && isValidDeviceId(relay.targetDeviceId) &&
+            relay.targetDeviceId !== MESH_DEVICE_ID && relay.targetDeviceId !== relay.originDeviceId &&
+            relay.hopCount === 1 && relay.maxHops === 2 &&
+            relay.payload && ['hesab-sync-encrypted','hesab-sync-ack-encrypted'].includes(relay.payload.format)) {
+          relayForward = {body:rawBody,timestamp:String(timestamp),nonce,signature};
+        }
+      } catch {}
+      const record = JSON.stringify({
+        to:data.to,id:data.id,senderDeviceId:req.headers['x-mesh-device'],ciphertext:data.ciphertext,
+        ...(relayForward ? {relayForward} : {}),
+      });
       const file = join(dir,data.id + '.json');
       if (!existsSync(file)) {
         const usage = getSpoolUsage(dir);
@@ -282,4 +332,20 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
     return reply(500,{error:'storage failure'});
   }
 });
-server.listen(Number(PORT),'0.0.0.0',() => console.log('Mesh node HTTPS listening on',PORT));
+const relayWorker = createRelayWorker({
+  directory:join(MESH_DIR,MESH_DEVICE_ID),
+  stateDirectory:join(MESH_DIR,'.relay-retry'),
+  localDeviceId:MESH_DEVICE_ID,
+  targets:relayForwardTargets,
+},{
+  intervalMs:positiveInteger(MESH_RELAY_POLL_INTERVAL_MS,5_000,60_000),
+  onError:error=>console.error('Mesh relay worker failed:',error instanceof Error ? error.message : error),
+});
+server.listen(Number(PORT),'0.0.0.0',() => {
+  console.log('Mesh node HTTPS listening on',PORT);
+  if (Object.keys(relayForwardTargets).length) {
+    relayWorker.start();
+    console.log('Autonomous mesh relay worker enabled for',Object.keys(relayForwardTargets).length,'target(s)');
+  }
+});
+server.on('close',()=>relayWorker.stop());
