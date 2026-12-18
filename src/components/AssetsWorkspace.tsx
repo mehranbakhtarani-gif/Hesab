@@ -82,6 +82,8 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   const [chkType, setChkType] = useState<'دریافتنی' | 'پرداختنی'>('دریافتنی');
 
   const [batchChequeOpen, setBatchChequeOpen] = useState(false);
+  const [batchStatusOpen, setBatchStatusOpen] = useState(false);
+  const [batchTargetStatus, setBatchTargetStatus] = useState<ChequeItem['status']>('پاس شده');
   const [batchText, setBatchText] = useState(
     'CHK-99101,1404882910044112,شرکت نگین بافت,بانک تجارت,1404/10/20,75000000,دریافتنی'
   );
@@ -220,6 +222,14 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                   className="px-3 py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[11.5px] font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   + ثبت چک صیادی
+                </button>
+                <button
+                  type="button"
+                  disabled={!permissions.canManageTreasury || filteredCheques.length === 0}
+                  onClick={() => setBatchStatusOpen(true)}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-[11.5px] font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  عملیات گروهی وضعیت چک‌ها
                 </button>
                 <button
                   type="button"
@@ -767,6 +777,30 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                   ثبت {toPersianDigits(batchChequeAnalysis.ready.length)} چک در خزانه
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Batch Cheque Status Wizard */}
+      {batchStatusOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="عملیات گروهی چک‌ها" onClick={() => setBatchStatusOpen(false)}>
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+              <div><h2 className="font-title text-[15px] font-bold">دستیار عملیات گروهی چک‌ها</h2><p className="text-[11px] text-light-on-surface-variant">عملیات روی چک‌های فهرست‌شده با فیلترهای فعلی انجام می‌شود.</p></div>
+              <button type="button" onClick={() => setBatchStatusOpen(false)} className="p-1 rounded-lg hover:bg-light-surface-container cursor-pointer"><span className="material-symbols-outlined">close</span></button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-[10px] text-light-on-surface-variant">تعداد چک‌های مشمول</div><div className="text-lg font-bold tabular-nums">{toPersianDigits(filteredCheques.length)}</div></div>
+              <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-[10px] text-light-on-surface-variant">جمع مبلغ</div><div className="text-sm font-bold tabular-nums sensitive-money">{formatMoney(filteredCheques.reduce((sum, ch) => sum + ch.amount, 0), currencyUnit)}</div></div>
+            </div>
+            <label className="flex flex-col gap-1.5"><span className="font-semibold">وضعیت مقصد</span><select value={batchTargetStatus} onChange={(e) => setBatchTargetStatus(e.target.value as ChequeItem['status'])} className="px-3 py-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"><option value="پاس شده">پاس شده</option><option value="خرج شده">خرج شده</option><option value="برگشتی">برگشتی</option><option value="در جریان">در جریان</option><option value="سررسید نزدیک">سررسید نزدیک</option></select></label>
+            <div className="max-h-40 overflow-y-auto rounded-xl border border-light-outline-variant">
+              {filteredCheques.map(ch => <div key={ch.id} className="flex justify-between gap-2 p-2 border-b border-light-outline-variant last:border-0"><span className="truncate">{ch.chequeNumber} · {ch.party}</span><span className="shrink-0 font-semibold">{ch.status} ← {batchTargetStatus}</span></div>)}
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setBatchStatusOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
+              <button type="button" disabled={!permissions.canManageTreasury || filteredCheques.length === 0 || filteredCheques.every(ch => ch.status === batchTargetStatus)} onClick={() => { const changed = filteredCheques.filter(ch => ch.status !== batchTargetStatus); changed.forEach(ch => onUpdateChequeStatus(ch.id, batchTargetStatus)); setBatchStatusOpen(false); }} className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold disabled:opacity-40 cursor-pointer">تأیید و اجرای عملیات گروهی ({toPersianDigits(filteredCheques.filter(ch => ch.status !== batchTargetStatus).length)})</button>
             </div>
           </div>
         </div>
