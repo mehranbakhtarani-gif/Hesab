@@ -392,6 +392,18 @@ export const buildInvoiceFifoPostingPlan = (
       if (!received.ok) return received;
       working.set(item.id, received.item);
       inventoryValueAdded += received.totalCost;
+      // Preserve the exact source FIFO layer on the canonical purchase invoice.
+      // Supplier returns can then reverse this receipt without guessing a cost layer.
+      consumptions.push({
+        invoiceLineId: line.id,
+        inventoryItemId: item.id,
+        sku: line.sku,
+        layerId: `fifo-${invoice.id}-${line.id}`,
+        lotNumber: line.lotNumber?.trim() || `LOT-${invoice.invoiceNumber}-${line.id}`,
+        quantity: line.quantity,
+        unitCost,
+        totalCost: received.totalCost,
+      });
       movements.push({
         id: `m-inv-${invoice.id}-${line.id}`,
         date,
