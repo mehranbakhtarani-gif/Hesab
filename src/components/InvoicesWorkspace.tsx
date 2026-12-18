@@ -662,6 +662,11 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   }, [composerOpen, permissions.canIssueInvoice, filteredInvoices, selectedIds, focusedRowIdx]);
 
   const submitInvoiceRecord = async (asReserve: boolean, keepOpen = false) => {
+    if (newType === 'purchase_return' &&
+        !invoices.some((item) => item.id === newSourceInvoiceId && item.invoiceType === 'purchase' && item.stockPosted)) {
+      setFormError('برای مرجوعی خرید، انتخاب یک فاکتور خرید ثبت‌شده الزامی است.');
+      return;
+    }
     if (!newPartyName.trim()) {
       setFormError('نام طرف‌حساب الزامی است.');
       return;
@@ -1907,7 +1912,11 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 <span className="font-semibold">نوع سند</span>
                 <select
                   value={newType}
-                  onChange={(e) => setNewType(e.target.value as InvoiceType)}
+                  onChange={(e) => {
+                    const nextType = e.target.value as InvoiceType;
+                    setNewType(nextType);
+                    if (nextType !== 'purchase_return') setNewSourceInvoiceId('');
+                  }}
                   className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
                 >
                   {(Object.keys(INVOICE_TYPE_LABELS) as InvoiceType[]).map((k) => (
