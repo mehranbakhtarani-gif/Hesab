@@ -1133,13 +1133,13 @@ export interface UnbalancedJournalDocument {
 export function getUnbalancedJournalDocuments(
   journals: JournalEntry[],
   includeDrafts: boolean,
-  dateFrom?: string,
+  _dateFrom?: string,
   dateTo?: string,
 ): UnbalancedJournalDocument[] {
   const documents = new Map<string, UnbalancedJournalDocument>();
   for (const journal of journals) {
     if (!includeDrafts && journal.status !== 'قطعی') continue;
-    if (!isDateInShamsiRange(journal.date, dateFrom, dateTo)) continue;
+    if (!isDateInShamsiRange(journal.date, undefined, dateTo)) continue;
     const key = `${journal.date}|${journal.docNumber}|${journal.status}`;
     const current = documents.get(key) ?? {
       docNumber: journal.docNumber,
