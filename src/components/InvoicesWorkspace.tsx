@@ -143,7 +143,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [mixChequeDueDate, setMixChequeDueDate] = useState('');
   const mixedSettlementTotal = Math.max(0, Number(mixCash) || 0) + Math.max(0, Number(mixBank) || 0) + Math.max(0, Number(mixCheque) || 0);
   const mixedChequeAmount = Math.max(0, Number(mixCheque) || 0);
-  const mixedChequeDetailsValid = mixedChequeAmount === 0 || (!!mixChequeNumber.trim() && !!mixChequeBank.trim() && /^\\d{4}\\/\\d{2}\\/\\d{2}$/.test(mixChequeDueDate.trim()));
+  const mixedChequeDetailsValid = mixedChequeAmount === 0 || (!!mixChequeNumber.trim() && !!mixChequeBank.trim() && /^\d{4}\/\d{2}\/\d{2}$/.test(mixChequeDueDate.trim()));
   const mixedSettlementValid = !!mixedSettleTarget && mixedSettlementTotal > 0 && mixedSettlementTotal <= mixedSettleTarget.creditAmount && mixedChequeDetailsValid;
   const [consolidatedOpen, setConsolidatedOpen] = useState(false);
   const [consolidatedParty, setConsolidatedParty] = useState(parties[0]?.name ?? '');
@@ -1160,6 +1160,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                               setMixCash(String(inv.creditAmount));
                               setMixBank('0');
                               setMixCheque('0');
+                              setMixChequeNumber('');
+                              setMixChequeBank('');
+                              setMixChequeDueDate('');
                             }}
                             title="تسویه ترکیبی نقد، بانک/POS و چک (F9)"
                             className="px-2 py-1 rounded-lg bg-light-primary/10 text-light-primary dark:text-dark-primary text-[11px] font-semibold hover:bg-light-primary hover:text-white cursor-pointer"
