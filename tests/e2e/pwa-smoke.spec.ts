@@ -498,7 +498,7 @@ test('sales invoice issues FIFO stock once and posts balanced revenue, receivabl
     .sort((a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date))[0];
   expect(sourceLayer).toBeTruthy();
 
-  await page.getByRole('button', { name: 'فاکتورها و فروش', exact: true }).click();
+  await page.getByRole('button', { name: 'فاکتورها و فروش', exact: true }).first().click();
   await page.getByRole('button', { name: 'صدور فاکتور جدید' }).click();
   const dialog = page.getByRole('dialog', { name: 'صدور فاکتور جدید' });
   await expect(dialog).toBeVisible();
