@@ -292,7 +292,7 @@ export interface LocalSyncConflict {
   remoteData: unknown;
   remoteVersion: number;
   remoteDeleted: boolean;
-  remoteDevice: SharedDeviceId;
+  remoteDevice: SharedDeviceId | 'unknown';
   createdAt: string;
   status: 'open' | 'resolved';
 }
