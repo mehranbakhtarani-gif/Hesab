@@ -46,7 +46,7 @@ import {
   INITIAL_NOTIFICATIONS,
 } from './accountingData';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
-import { persistLocalRecord } from './localDatabase';
+import { persistLocalRecord, seedLocalRecordIfMissing } from './localDatabase';
 
 export const STORAGE_KEYS = {
   journals: 'billion_hesab_journals_v2',
@@ -151,6 +151,31 @@ export function saveStored<T>(key: string, value: T): void {
     // Mirror only; do not enqueue defaults or claim cross-device synchronization.
     void persistLocalRecord(sharedKey, value).catch(() => undefined);
   }
+}
+
+/**
+ * One-time, non-destructive migration of existing localStorage records.
+ * Only keys already present are copied; missing keys/defaults are never seeded.
+ * Existing IndexedDB rows always win, so this cannot overwrite newer local data.
+ */
+export async function migrateLegacyStorageToIndexedDB(): Promise<{ copied: number; skipped: number }> {
+  if (typeof window === 'undefined') return { copied: 0, skipped: 0 };
+  let copied = 0;
+  let skipped = 0;
+  for (const [legacyKey, sharedKey] of Object.entries(SHARED_STORAGE_KEY_MAP)) {
+    const raw = window.localStorage.getItem(legacyKey);
+    if (raw === null) continue;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      const inserted = await seedLocalRecordIfMissing(sharedKey, parsed);
+      if (inserted) copied += 1;
+      else skipped += 1;
+    } catch {
+      // Preserve malformed legacy values untouched; report them as skipped.
+      skipped += 1;
+    }
+  }
+  return { copied, skipped };
 }
 
 export interface FullBackupSnapshot {
