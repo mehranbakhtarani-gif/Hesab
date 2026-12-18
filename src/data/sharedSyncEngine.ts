@@ -4,7 +4,6 @@ import {
   fetchSharedSnapshot,
   getSavedSharedSession,
   pullSharedChanges,
-  type SharedDeviceId,
   type SharedRecord,
   type SharedRecordKey,
 } from './sharedSync';
