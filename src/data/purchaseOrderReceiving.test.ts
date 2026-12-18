@@ -156,3 +156,65 @@ test('successive partial receipts complete one purchase-order line without dupli
   assert.notEqual(first.movement.id, second.movement.id);
   assert.equal(second.movement.qty, 6);
 });
+
+test('receipt preserves opening and unrelated FIFO provenance while adding one PO receipt layer', () => {
+  const openingInventoryItem = {
+    ...item,
+    fifoLayers: [{
+      id: 'opening-item-1',
+      lotNumber: 'OPEN-1',
+      receivedDate: '2026/09/01',
+      referenceDoc: 'موجودی افتتاحیه',
+      qtyReceived: 2,
+      qtyRemaining: 2,
+      unitCost: 400,
+    }],
+  } as InventoryItem;
+  const unrelatedSharedLayer = {
+    id: 'other-po-layer',
+    sku: 'OTHER-SKU',
+    productName: 'کالای دیگر',
+    warehouse: 'انبار مرکزی',
+    date: '2026/09/02',
+    lotNumber: 'OTHER-LOT',
+    initialQty: 3,
+    remainingQty: 3,
+    unitCost: 250,
+    sourceDoc: 'GRN-OTHER',
+  };
+  const draft = buildPurchaseOrder([openingInventoryItem], [
+    { inventoryItemId: 'item-1', quantity: 10, estimatedUnitCost: 500 },
+  ], {
+    id: 'po-provenance', orderNumber: 'PO-PROVENANCE', supplierName: 'تأمین‌کننده الف',
+    createdAt: '2026-12-18T10:00:00Z',
+  });
+  const ordered = markPurchaseOrderOrdered(approvePurchaseOrder(draft, '2026-12-18T11:00:00Z'), '2026-12-18T12:00:00Z');
+  const result = buildPurchaseOrderFifoReceiptPlan({
+    order: ordered,
+    inventory: [openingInventoryItem],
+    fifoLayers: [unrelatedSharedLayer],
+    receiptId: 'receipt-provenance',
+    inventoryItemId: 'item-1',
+    quantity: 4,
+    unitCost: 650,
+    receivedDate: '2026/09/27',
+    referenceDoc: 'GRN-PROVENANCE',
+    isFiscalYearLocked: () => false,
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+
+  const postedItem = result.inventory[0];
+  assert.deepEqual(postedItem.fifoLayers?.map((layer) => layer.id), [
+    'opening-item-1',
+    'po-receipt-po-provenance-receipt-provenance',
+  ]);
+  assert.equal(postedItem.qtyOnHand, 6);
+  assert.equal(postedItem.totalValue, 3400);
+  assert.deepEqual(result.fifoLayers.map((layer) => layer.id), [
+    'other-po-layer',
+    'po-receipt-po-provenance-receipt-provenance',
+  ]);
+  assert.equal(result.order.receipts?.[0]?.referenceDoc, 'GRN-PROVENANCE');
+  assert.equal(result.movement.referenceDoc, 'GRN-PROVENANCE');
+});

@@ -102,6 +102,7 @@ test('batch storage rolls back localStorage when atomic IndexedDB persistence is
       [STORAGE_KEYS.fifoLayers]: [{ id: 'new-layer' }],
       [STORAGE_KEYS.movements]: [{ id: 'new-movement' }],
       [STORAGE_KEYS.invoiceSettings]: { nextInvoiceSeq: 8 },
+      [STORAGE_KEYS.cheques]: [{ id: 'new-cheque' }],
     }), /ذخیره‌سازی پایدار مرورگر/);
     assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.invoices) ?? 'null'), [{ id: 'old-invoice' }]);
     assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.journals) ?? 'null'), [{ id: 'old-journal' }]);
@@ -109,6 +110,7 @@ test('batch storage rolls back localStorage when atomic IndexedDB persistence is
     assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.fifoLayers) ?? 'null'), [{ id: 'old-layer' }]);
     assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.movements) ?? 'null'), [{ id: 'old-movement' }]);
     assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.invoiceSettings) ?? 'null'), { nextInvoiceSeq: 7 });
+    assert.equal(values.has(STORAGE_KEYS.cheques), false, 'newly introduced keys must be removed after rollback');
   } finally {
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
     else Reflect.deleteProperty(globalThis, 'window');

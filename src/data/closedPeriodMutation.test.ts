@@ -33,3 +33,13 @@ test('allows unchanged locked-year documents and changes in open years', () => {
     false,
   );
 });
+
+
+test('uses cheque dueDate when checking locked fiscal periods', () => {
+  const previous: Array<{ id: string; dueDate: string; amount: number }> = [];
+  const next = [{ id: 'cheque-1', dueDate: '1404/06/15', amount: 250000 }];
+  assert.equal(
+    hasClosedPeriodMutation(previous, next, locked, (row) => (row as { dueDate: string }).dueDate),
+    true,
+  );
+});
