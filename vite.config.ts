@@ -40,6 +40,26 @@ export default defineConfig(() => ({
           { src: '/pwa-maskable-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
           { src: '/pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
+        shortcuts: [
+          {
+            name: 'فاکتور فروش جدید',
+            short_name: 'فروش',
+            url: '/?shortcut=new_sale',
+            icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+          },
+          {
+            name: 'ثبت سند حسابداری',
+            short_name: 'سند جدید',
+            url: '/?shortcut=new_journal',
+            icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+          },
+          {
+            name: 'مدیریت انبار',
+            short_name: 'انبار',
+            url: '/?shortcut=nav_inventory',
+            icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+          },
+        ],
       },
       workbox: {
         navigateFallback: '/index.html',
