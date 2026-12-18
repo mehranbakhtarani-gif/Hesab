@@ -342,6 +342,7 @@ export default function App() {
   };
   const isCurrentFiscalYearLocked = () => lockedFiscalYears.includes(normalizeDigitsToAscii(company.fiscalYear));
   const setCheques: typeof setChequesRaw = (action) => {
+    if (!requirePermission('canManageTreasury', 'تغییر یا ثبت چک')) return;
     if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ تغییر وضعیت چک‌ها مجاز نیست.'); return; }
     setChequesRaw(typeof action === 'function' ? action(cheques) : action);
   };
@@ -350,14 +351,17 @@ export default function App() {
     setAssetsRaw(typeof action === 'function' ? action(assets) : action);
   };
   const setInventory: typeof setInventoryRaw = (action) => {
+    if (!requirePermission('canEditInventory', 'ثبت گردش یا اصلاح موجودی انبار')) return;
     if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ ثبت گردش یا اصلاح موجودی انبار مجاز نیست.'); return; }
     setInventoryRaw(typeof action === 'function' ? action(inventory) : action);
   };
   const setMovements: typeof setMovementsRaw = (action) => {
+    if (!requirePermission('canEditInventory', 'ثبت گردش انبار')) return;
     if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ ثبت گردش انبار مجاز نیست.'); return; }
     setMovementsRaw(typeof action === 'function' ? action(movements) : action);
   };
   const setBankTxs: typeof setBankTxsRaw = (action) => {
+    if (!requirePermission('canManageTreasury', 'ثبت یا تطبیق تراکنش بانکی')) return;
     if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ تغییر تطبیق بانکی مجاز نیست.'); return; }
     setBankTxsRaw(typeof action === 'function' ? action(bankTxs) : action);
   };
