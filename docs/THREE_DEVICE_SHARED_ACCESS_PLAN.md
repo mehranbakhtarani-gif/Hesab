@@ -73,3 +73,18 @@
 - هیچ پروژه/پایگاه داده ابری بدون انتخاب و اجازه صریح مالک ایجاد یا تغییر داده نشود.
 - هیچ داده فعلی پاک یا به‌صورت خودکار به سرور منتقل نشود تا فرایند مهاجرت و تطبیق تأیید شود.
 - `main` تغییر نکند؛ کار توسعه در `integration/main-compatible` انجام شود.
+
+
+## Offline-first and Iran-network compatibility (supersedes server-required startup)
+
+The application must remain usable without any external network. The browser/PWA local database is the primary runtime store; Supabase is an optional synchronization endpoint, not a startup dependency and not the source required to render the application.
+
+- First use may continue in local-only mode without authentication or internet. Each selected device stores its own local data and device selection. The UI must clearly state that local-only data is not yet shared with the other devices.
+- A successful online login activates the selected one of the three fixed device slots and enables optional synchronization. The first online login establishes the shared password once; subsequent devices use the same password.
+- If the Supabase endpoint is blocked, unavailable, or international internet is disconnected, the app continues using local storage and its installed PWA cache. No write operation should wait for Supabase.
+- Sync is opportunistic: retry only when a configured endpoint is reachable. Keep pending local changes until the server confirms receipt. Never show a change as synced merely because the device is online.
+- The API base URL must be configurable at build time (VITE_SHARED_API_URL) so a domestic Iranian host or a server on the shop's local network can implement the same API contract. VITE_SHARED_PUBLISHABLE_KEY is optional/configurable for compatible deployments.
+- GitHub Pages and Supabase are not assumed reachable during an international connectivity outage. For reliable first-time installation and sync inside Iran, a domestic PWA host and/or a local shop-LAN sync server is a separate deployment task.
+- Local-only mode is not a replica of the shared workspace: each device sees its own previously stored data until sync is implemented and connectivity is available. Conflict resolution must preserve both versions and require an explicit choice; do not overwrite silently.
+- The three fixed device choices remain exactly `mehran_mobile`, `ehsan_mobile`, and `shop_laptop`; no fourth slot, invitations, or user creation flow is allowed.
+
