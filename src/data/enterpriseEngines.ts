@@ -826,13 +826,21 @@ export interface CashFlowSection {
 export function computeCashFlowStatement(
   journals: JournalEntry[],
   _invoices: InvoiceRecord[],
-  openingCashBalanceIrr?: number
+  openingCashBalanceIrr?: number,
+  dateFrom?: string,
+  dateTo?: string
 ): CashFlowSection {
   let operatingCashIn = 0;
   let operatingCashOut = 0;
 
+  const fromNorm = dateFrom ? normalizeDigitsToAscii(dateFrom).trim() : '';
+  const toNorm = dateTo ? normalizeDigitsToAscii(dateTo).trim() : '';
+
   for (const journal of journals) {
     if (journal.status !== 'قطعی') continue;
+    const journalDate = normalizeDigitsToAscii(journal.date).trim();
+    if (fromNorm && journalDate < fromNorm) continue;
+    if (toNorm && journalDate > toNorm) continue;
     const lines = journal.lineItems?.length
       ? journal.lineItems
       : [{
