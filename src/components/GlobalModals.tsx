@@ -6,7 +6,7 @@ import {
   toPersianDigits,
 } from '../data/accountingData';
 import { downloadCsvFile } from '../data/exportUtils';
-import { detectDuplicateJournal } from '../data/enterpriseEngines';
+import { detectDuplicateJournal, parseBankSmsText } from '../data/enterpriseEngines';
 import {
   AuditLogEntry,
   BankTransaction,
@@ -195,6 +195,60 @@ export const AccountDrawer: React.FC<{
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
+        {onAddBankTx && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!parsedBankSms || parsedBankSms.amountIrr <= 0) return;
+              onAddBankTx({
+                id: `btx-sms-${Date.now()}`,
+                date: parsedBankSms.date,
+                bankName: parsedBankSms.bankName,
+                description: parsedBankSms.description,
+                amount: parsedBankSms.amountIrr,
+                type: parsedBankSms.kind,
+                reconciled: false,
+              });
+              setBankSmsText('');
+            }}
+            className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-2"
+            aria-label="تبدیل هوشمند پیامک بانکی به سند خزانه‌داری"
+          >
+            <div className="font-title text-[12px] font-bold">تبدیل هوشمند پیامک بانکی به سند خزانه‌داری</div>
+            <textarea
+              value={bankSmsText}
+              onChange={(e) => setBankSmsText(e.target.value)}
+              rows={3}
+              placeholder="متن کامل پیامک واریز یا برداشت بانکی را اینجا جای‌گذاری کنید..."
+              className="w-full rounded-lg border border-light-outline-variant bg-white dark:bg-dark-surface-container-low px-3 py-2 text-[12px] outline-none focus:ring-2 focus:ring-primary/30"
+              aria-label="متن پیامک بانکی"
+            />
+            {bankSmsText.trim() && (
+              <div className="rounded-lg border border-light-outline-variant bg-white/70 dark:bg-dark-surface-container-low p-2 text-[11px]">
+                {parsedBankSms ? (
+                  <div className="flex flex-wrap gap-x-4 gap-y-1">
+                    <span>{parsedBankSms.bankName}</span>
+                    <span>{parsedBankSms.kind}</span>
+                    <span className="font-semibold tabular-nums">{formatMoney(parsedBankSms.amountIrr, currencyUnit)}</span>
+                    <span>{toPersianDigits(parsedBankSms.date)}</span>
+                    <span>پیگیری: {toPersianDigits(parsedBankSms.refCode)}</span>
+                  </div>
+                ) : (
+                  <span className="text-amber-700 dark:text-amber-300">اطلاعات قابل استخراج از پیامک پیدا نشد.</span>
+                )}
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={!parsedBankSms || parsedBankSms.amountIrr <= 0}
+                className="px-3 py-2 rounded-lg bg-primary text-white text-[11px] font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                ثبت تراکنش استخراج‌شده
+              </button>
+            </div>
+          </form>
+        )}
         <div className="space-y-2 text-[12px]">
           {related.length === 0 ? (
             <p className="text-light-on-surface-variant">گردشی در این سرفصل یافت نشد.</p>
@@ -460,6 +514,8 @@ export const BankReconcileModal: React.FC<{
   const [txDesc, setTxDesc] = useState('');
   const [txAmount, setTxAmount] = useState('25000000');
   const [txType, setTxType] = useState<'واریز' | 'برداشت'>('واریز');
+  const [bankSmsText, setBankSmsText] = useState('');
+  const parsedBankSms = useMemo(() => (bankSmsText.trim() ? parseBankSmsText(bankSmsText) : null), [bankSmsText]);
 
   if (!open) return null;
   return (
