@@ -41,6 +41,7 @@ interface HeaderBarProps {
   onOpenOnboarding: () => void;
   onOpenMobileQuickEntry: () => void;
   onOpenCashShift?: () => void;
+  onOpenPeriodClose?: () => void;
   onLockSession: () => void;
 }
 
@@ -94,6 +95,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onOpenOnboarding,
   onOpenMobileQuickEntry,
   onOpenCashShift,
+  onOpenPeriodClose,
   onLockSession,
 }) => {
   const [notifOpen, setNotifOpen] = useState(false);
@@ -610,6 +612,19 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 </button>
               )}
               <div className="border-t border-light-outline-variant my-0.5" />
+              {onOpenPeriodClose && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsOpen(false);
+                    onOpenPeriodClose();
+                  }}
+                  className="text-right px-2.5 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center gap-2 cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px] text-emerald-600">fact_check</span>
+                  <span>چک‌لیست بستن ماه و پایان دوره</span>
+                </button>
+              )}
               {onOpenCashShift && (
                 <button
                   type="button"
