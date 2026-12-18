@@ -48,7 +48,7 @@ import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSync
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
 import { approvePurchaseOrder, buildPurchaseOrder, cancelPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './data/purchaseOrders';
 import { buildPurchaseOrderFifoReceiptPlan } from './data/purchaseOrderReceiving';
-import { getPurchaseInvoiceReceiptValue, linkPurchaseInvoiceToOrder, validatePurchaseInvoiceValueMatch } from './data/purchaseInvoiceReconciliation';
+import { linkPurchaseInvoiceToOrder, validatePurchaseInvoiceValueMatch } from './data/purchaseInvoiceReconciliation';
 import {
   applyInvoiceInventoryAndFifo,
   applyManualInventoryMovementAndFifo,
