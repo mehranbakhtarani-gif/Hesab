@@ -93,3 +93,28 @@ test('purchase-return composer requires a registered source purchase invoice', a
   await dialog.getByRole('button', { name: /بستن|انصراف/ }).first().click().catch(() => undefined);
   expect(pageErrors).toEqual([]);
 });
+
+test('purchase-order workspace validates a draft without creating orders or FIFO receipts', async ({ page }) => {
+  test.setTimeout(90_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  await enterOfflineDashboard(page);
+  await page.getByRole('button', { name: 'انبار و کالا', exact: true }).click();
+
+  const purchaseOrders = page.getByRole('heading', { name: 'سفارش‌های خرید' }).locator('xpath=..');
+  await expect(purchaseOrders).toBeVisible();
+  await expect(purchaseOrders.getByText('ثبت سفارش، تأیید، سفارش‌گذاری و دریافت کالا با ثبت لایه FIFO؛ سفارش به‌تنهایی بدهی ایجاد نمی‌کند.')).toBeVisible();
+
+  // Force the supplier selector to its empty option. The validation path must stop
+  // before onCreate, so this test never creates a purchase order or inventory layer.
+  const supplierSelect = purchaseOrders.locator('select').first();
+  await expect(supplierSelect).toBeVisible();
+  await supplierSelect.selectOption('');
+  await purchaseOrders.getByRole('button', { name: 'ایجاد پیش‌نویس سفارش' }).click();
+  await expect(purchaseOrders.getByRole('alert')).toHaveText('تأمین‌کننده و حداقل یک قلم کالا را انتخاب کنید.');
+
+  await expect(purchaseOrders.getByText('هنوز سفارش خریدی ثبت نشده است.')).toBeVisible();
+  await expect(purchaseOrders.getByRole('button', { name: 'ثبت دریافت و ورود FIFO' })).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
+});
