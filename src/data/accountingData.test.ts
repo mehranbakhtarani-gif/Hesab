@@ -36,7 +36,7 @@ test('journal collection mutations require every permission involved in a batch'
   assert.deepEqual(getJournalMutationPermissions([posted], [{ ...posted, description: 'edited' }]), ['canFinalizeVoucher']);
   assert.deepEqual(getJournalMutationPermissions([posted], []), ['canDeleteRecords']);
   assert.deepEqual(getJournalMutationPermissions([posted], [posted]), []);
-  assert.deepEqual(getJournalMutationPermissions([posted], [{ ...posted, description: 'changed' }, draft]), ['canFinalizeVoucher', 'canCreateVoucher']);
+  assert.deepEqual(getJournalMutationPermissions([posted], [{ ...posted, description: 'changed' }, { ...draft, id: 'draft-2' }]), ['canFinalizeVoucher', 'canCreateVoucher']);
 });
 
 test('invoice collection mutations distinguish issue/edit from delete', () => {
