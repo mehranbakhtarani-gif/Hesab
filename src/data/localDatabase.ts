@@ -222,6 +222,11 @@ export async function markLocalChangeConflict(id: string, conflict: unknown): Pr
   await getDatabase().outbox.update(id, { status: 'conflict', conflict });
 }
 
+/** True only when the stored queue row is still the exact revision sent. */
+export function isSameOutboxRevision(sentRevision: number, currentRevision: number): boolean {
+  return sentRevision === currentRevision;
+}
+
 /**
  * Acknowledge only the exact outbox revisions included in a successful request.
  * If a row was edited while the request was in flight, keep the newer revision
@@ -238,7 +243,7 @@ export async function acknowledgeLocalChanges(
     for (const sent of sentRows) {
       const current = await db.outbox.get(sent.id);
       if (!current || current.status !== 'pending') continue;
-      if (current.localRevision === sent.localRevision) {
+      if (isSameOutboxRevision(sent.localRevision, current.localRevision)) {
         await db.outbox.update(sent.id, { status: 'synced', syncedAt });
       } else {
         const acknowledgedVersion = remoteVersions[sent.recordKey];
