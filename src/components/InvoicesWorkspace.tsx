@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as XLSX from 'xlsx';
 import {
   calculateInvoiceTotals,
   computeAgingBreakdown,
@@ -26,6 +27,7 @@ import {
   InventoryItem,
   InvoicePrintSettings,
   InvoiceRecord,
+  InvoiceItem,
   InvoiceSortField,
   InvoiceStatus,
   InvoiceType,
@@ -194,6 +196,100 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [newVatPct, setNewVatPct] = useState(String(invoiceSettings.defaultVatRate));
   const [newPaymentTerms, setNewPaymentTerms] = useState(invoiceSettings.defaultPaymentTerms);
   const [formError, setFormError] = useState('');
+  const [invoiceImportOpen, setInvoiceImportOpen] = useState(false);
+  const [invoiceImportRows, setInvoiceImportRows] = useState<Record<string, unknown>[]>([]);
+  const [invoiceImportHeaders, setInvoiceImportHeaders] = useState<string[]>([]);
+  const [invoiceImportMap, setInvoiceImportMap] = useState<Record<string, string>>({});
+  const [invoiceImportFile, setInvoiceImportFile] = useState('');
+  const [invoiceImportError, setInvoiceImportError] = useState('');
+
+
+
+  const invoiceImportFields = [
+    {key:'invoiceNumber',label:'شماره فاکتور',aliases:['invoice number','invoicenumber','شماره فاکتور','شماره سند','شماره']},
+    {key:'date',label:'تاریخ',aliases:['date','تاریخ','تاریخ فاکتور']},
+    {key:'dueDate',label:'سررسید',aliases:['due date','duedate','سررسید','تاریخ سررسید']},
+    {key:'type',label:'نوع فاکتور',aliases:['type','invoice type','نوع','نوع فاکتور']},
+    {key:'party',label:'کد / نام طرف‌حساب',aliases:['party','party name','customer','vendor','طرف حساب','طرف‌حساب','نام مشتری','نام تامین کننده','نام تأمین‌کننده','کد طرف حساب']},
+    {key:'sku',label:'کد کالا',aliases:['sku','کد کالا','کد محصول','بارکد']},
+    {key:'product',label:'شرح کالا',aliases:['product','product name','item','شرح کالا','نام کالا','شرح']},
+    {key:'qty',label:'مقدار',aliases:['qty','quantity','مقدار','تعداد','وزن']},
+    {key:'unit',label:'واحد',aliases:['unit','واحد']},
+    {key:'price',label:'قیمت واحد',aliases:['unit price','price','قیمت','قیمت واحد','نرخ']},
+    {key:'discount',label:'تخفیف درصدی',aliases:['discount','discount pct','تخفیف','درصد تخفیف']},
+    {key:'vat',label:'مالیات درصدی',aliases:['vat','vat pct','tax','مالیات','درصد مالیات','ارزش افزوده']},
+    {key:'notes',label:'توضیحات',aliases:['notes','description','یادداشت','توضیحات']},
+  ];
+  const normalizeInvoiceImportHeader = (v:string) => v.toLowerCase().replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').replace(/[\u200c\s_\-]/g,'').trim();
+  const parseInvoiceImportNumber = (v:unknown) => {
+    const raw=String(v??'').replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/[,،]/g,'').trim();
+    const n=Number(raw); return Number.isFinite(n)?n:NaN;
+  };
+  const invoiceImportGroups = useMemo(() => {
+    const groups=new Map<string,{invoiceNumber:string;date:string;dueDate:string;type:InvoiceType;party:PartyRecord|null;notes:string;items:InvoiceItem[];invalid:boolean}>();
+    invoiceImportRows.forEach((row,index)=>{
+      const cell=(key:string)=>String(row[invoiceImportMap[key]??'']??'').trim();
+      const invoiceNumber=cell('invoiceNumber');
+      const partyText=cell('party');
+      const party=parties.find(p=>p.code.trim()===partyText || p.name.trim().toLowerCase()===partyText.toLowerCase())??null;
+      const sku=cell('sku');
+      const productText=cell('product');
+      const item=inventory.find(p=>(sku && p.sku.trim().toLowerCase()===sku.toLowerCase()) || (productText && p.name.trim().toLowerCase()===productText.toLowerCase()))??null;
+      const qty=parseInvoiceImportNumber(row[invoiceImportMap.qty??'']);
+      const price=parseInvoiceImportNumber(row[invoiceImportMap.price??'']);
+      const discount=parseInvoiceImportNumber(row[invoiceImportMap.discount??'']||0);
+      const vat=parseInvoiceImportNumber(row[invoiceImportMap.vat??'']||0);
+      const rawType=cell('type').toLowerCase();
+      const type:InvoiceType=rawType.includes('خرید')||rawType.includes('purchase')?'purchase':rawType.includes('پیش')||rawType.includes('proforma')?'proforma':rawType.includes('برگشت فروش')||rawType.includes('sale_return')?'sale_return':rawType.includes('برگشت خرید')||rawType.includes('purchase_return')?'purchase_return':'sale';
+      const valid=!!invoiceNumber && !!cell('date') && !!party && !!item && Number.isFinite(qty) && qty>0 && Number.isFinite(price) && price>0 && Number.isFinite(discount) && discount>=0 && discount<=100 && Number.isFinite(vat) && vat>=0 && vat<=100;
+      const itemSubtotal=Number.isFinite(qty)&&Number.isFinite(price)?qty*price:0;
+      const itemDiscount=itemSubtotal*(Number.isFinite(discount)?discount:0)/100;
+      const taxable=itemSubtotal-itemDiscount;
+      const lineTotal=Math.round(taxable*(1+(Number.isFinite(vat)?vat:0)/100));
+      const invoiceItem:InvoiceItem={id:`import-line-${index}`,sku:item?.sku??sku,productName:item?.name??productText,lotNumber:item?.lotNumber,quantity:qty,unit:cell('unit')||item?.unit||'عدد',unitPrice:price,discountPct:discount,vatPct:vat,lineTotal};
+      const current=groups.get(invoiceNumber);
+      if(current){current.items.push(invoiceItem);current.invalid ||= !valid || current.party?.id!==party?.id || current.type!==type || current.date!==cell('date');}
+      else groups.set(invoiceNumber,{invoiceNumber,date:cell('date'),dueDate:cell('dueDate')||cell('date'),type,party,notes:cell('notes'),items:[invoiceItem],invalid:!valid});
+    });
+    const validInvoices:InvoiceRecord[]=[];
+    let invalidCount=0,duplicateCount=0;
+    groups.forEach(group=>{
+      const duplicate=invoices.some(inv=>inv.invoiceNumber.trim().toLowerCase()===group.invoiceNumber.trim().toLowerCase());
+      if(group.invalid || !group.party || !group.items.length || duplicate){invalidCount++;if(duplicate)duplicateCount++;return;}
+      const subtotal=group.items.reduce((s,i)=>s+i.quantity*i.unitPrice,0);
+      const discountAmount=group.items.reduce((s,i)=>s+i.quantity*i.unitPrice*i.discountPct/100,0);
+      const vatAmount=group.items.reduce((s,i)=>s+(i.quantity*i.unitPrice-i.quantity*i.unitPrice*i.discountPct/100)*i.vatPct/100,0);
+      const amount=group.items.reduce((s,i)=>s+i.lineTotal,0);
+      validInvoices.push({
+        id:`import-invoice-${group.invoiceNumber}`,invoiceNumber:group.invoiceNumber,invoiceType:group.type,
+        partyName:group.party.name,partyCode:group.party.code,partyPhone:group.party.phone,partyEmail:group.party.email,partyNationalId:group.party.nationalId,
+        warehouse:group.items[0]?.sku?inventory.find(i=>i.sku===group.items[0].sku)?.warehouse??'انبار مرکزی FIFO':'انبار مرکزی FIFO',
+        date:group.date,dueDate:group.dueDate,subtotal,discountAmount,vatAmount,amount,paidAmount:0,creditAmount:amount,
+        currencyCode:'IRR',exchangeRate:1,daysOverdue:0,status:'پیش‌نویس',paymentTerms:'نقدی',notes:group.notes,items:group.items,
+      });
+    });
+    return {validInvoices,invalidCount,duplicateCount,total:groups.size};
+  },[invoiceImportRows,invoiceImportMap,parties,inventory,invoices]);
+  const readInvoiceImportFile=async(file?:File)=>{
+    if(!file)return;
+    try{
+      setInvoiceImportError('');
+      const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});
+      const sheet=wb.Sheets[wb.SheetNames[0]];
+      if(!sheet)throw new Error('برگه‌ای در فایل وجود ندارد.');
+      const rows=XLSX.utils.sheet_to_json<Record<string,unknown>>(sheet,{defval:''});
+      if(!rows.length)throw new Error('فایل ردیف داده ندارد.');
+      const headers=Object.keys(rows[0]),map:Record<string,string>={};
+      invoiceImportFields.forEach(field=>{const match=headers.find(h=>field.aliases.some(a=>normalizeInvoiceImportHeader(a)===normalizeInvoiceImportHeader(h)));if(match)map[field.key]=match;});
+      for(const key of ['invoiceNumber','date','party','sku','qty','price'])if(!map[key])throw new Error('ستون‌های شماره فاکتور، تاریخ، طرف‌حساب، کد کالا، مقدار و قیمت واحد الزامی‌اند.');
+      setInvoiceImportRows(rows);setInvoiceImportHeaders(headers);setInvoiceImportMap(map);setInvoiceImportFile(file.name);
+    }catch(error){setInvoiceImportError(error instanceof Error?error.message:'خواندن فایل ناموفق بود.');setInvoiceImportRows([]);setInvoiceImportHeaders([]);setInvoiceImportFile('');}
+  };
+  const commitInvoiceImport=()=>{
+    if(!invoiceImportGroups.validInvoices.length)return;
+    invoiceImportGroups.validInvoices.forEach(onAddInvoice);
+    setInvoiceImportOpen(false);setInvoiceImportRows([]);setInvoiceImportHeaders([]);setInvoiceImportMap({});setInvoiceImportFile('');
+  };
 
   const agingBreakdown = useMemo(() => computeAgingBreakdown(invoices), [invoices]);
 
@@ -519,6 +615,9 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               <option value="2_units">حالت ۲ واحدی (وزن + کارتن)</option>
               <option value="3_units">حالت ۳ واحدی (وزن + کارتن + بوبین)</option>
             </select>
+            <button type="button" onClick={()=>setInvoiceImportOpen(true)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium hover:border-light-primary cursor-pointer">
+              <span className="material-symbols-outlined text-[15px]">upload_file</span> ورود گروهی فاکتورها
+            </button>
             <button
               type="button"
               onClick={() => setConsolidatedOpen(true)}
@@ -1209,6 +1308,22 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
           </aside>
         )}
       </div>
+
+      {invoiceImportOpen && (
+        <div className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={()=>setInvoiceImportOpen(false)}>
+          <div onClick={e=>e.stopPropagation()} className="w-full max-w-4xl max-h-[88vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+            <div className="flex items-center justify-between"><h2 className="font-title text-[15px] font-bold">ورود گروهی فاکتورها از Excel / CSV</h2><button type="button" onClick={()=>setInvoiceImportOpen(false)}>بستن</button></div>
+            <p className="text-light-on-surface-variant">هر شماره فاکتور یک سند با چند ردیف کالا می‌سازد. طرف‌حساب و کالا باید در اطلاعات Hesab موجود باشند؛ فاکتورهای واردشده به‌صورت پیش‌نویس ثبت می‌شوند.</p>
+            <label className="rounded-xl border border-dashed border-light-outline-variant p-3 flex flex-col gap-1"><span className="font-semibold">انتخاب فایل Excel / CSV</span><input type="file" accept=".xlsx,.xls,.csv" onChange={e=>readInvoiceImportFile(e.target.files?.[0])}/>{invoiceImportFile&&<span>{invoiceImportFile} · {toPersianDigits(invoiceImportRows.length)} ردیف</span>}{invoiceImportError&&<span className="text-rose-600">{invoiceImportError}</span>}</label>
+            {invoiceImportHeaders.length>0&&<>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-3">{invoiceImportFields.map(field=><label key={field.key} className="flex flex-col gap-1 text-[10px]"><span>{field.label}</span><select value={invoiceImportMap[field.key]??''} onChange={e=>setInvoiceImportMap(prev=>({...prev,[field.key]:e.target.value}))} className="min-w-0 px-2 py-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low"><option value="">— انتخاب نشده —</option>{invoiceImportHeaders.map(h=><option key={h} value={h}>{h}</option>)}</select></label>)}</div>
+              <div className="flex flex-wrap gap-4"><span className="text-emerald-700">فاکتور قابل ثبت: {toPersianDigits(invoiceImportGroups.validInvoices.length)}</span><span className="text-rose-700">نامعتبر / ناقص: {toPersianDigits(invoiceImportGroups.invalidCount)}</span><span className="text-amber-700">شماره تکراری: {toPersianDigits(invoiceImportGroups.duplicateCount)}</span></div>
+              <div className="max-h-36 overflow-auto rounded-lg border border-light-outline-variant">{invoiceImportGroups.validInvoices.slice(0,7).map(inv=><div key={inv.id} className="px-2.5 py-1.5 border-b border-light-outline-variant flex justify-between gap-2"><span>{inv.invoiceNumber} · {inv.partyName} · {toPersianDigits(inv.items.length)} ردیف</span><span>{formatMoney(inv.amount,'IRR')}</span></div>)}</div>
+            </>}
+            <div className="flex justify-end gap-2"><button type="button" onClick={()=>setInvoiceImportOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container">انصراف</button><button type="button" disabled={!invoiceImportGroups.validInvoices.length} onClick={commitInvoiceImport} className="px-4 py-1.5 rounded-lg bg-light-primary text-white disabled:opacity-40">ثبت {toPersianDigits(invoiceImportGroups.validInvoices.length)} فاکتور پیش‌نویس</button></div>
+          </div>
+        </div>
+      )}
 
       {/* New Invoice Composer Modal */}
       {composerOpen && (
