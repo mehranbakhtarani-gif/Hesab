@@ -1,5 +1,5 @@
 name: Hesab integration checks
-# Updated for the latest-main integration candidate and App-level offline/shared wiring.
+# Validate the candidate both on direct pushes and on PRs targeting main.
 
 on:
   push:
@@ -9,8 +9,10 @@ on:
       - integration/final-main-merge-v2
   pull_request:
     branches:
+      - main
       - integration/main-compatible
       - integration/final-main-merge
+      - integration/final-main-merge-v2
   workflow_dispatch:
 
 permissions:

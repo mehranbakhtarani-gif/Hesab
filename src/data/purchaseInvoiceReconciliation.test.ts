@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { InvoiceRecord, InventoryItem, PartyRecord } from '../types';
 import { approvePurchaseOrder, buildPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './purchaseOrders';
-import { getPurchaseInvoiceReceiptValue, linkPurchaseInvoiceToOrder, validatePurchaseInvoiceMatch } from './purchaseInvoiceReconciliation';
+import { buildInvoiceAutoJournal } from './accountingCore';
+import { getPurchaseInvoiceReceiptValue, linkPurchaseInvoiceToOrder, validatePurchaseInvoiceMatch, validatePurchaseInvoiceValueMatch } from './purchaseInvoiceReconciliation';
 
 const inventory = [{
   id: 'item-1', sku: 'SKU-1', name: 'ماده اولیه', warehouse: 'انبار مرکزی',
@@ -147,5 +148,28 @@ test('linked supplier invoice posting requires net invoice value to match actual
   const rejected = validatePurchaseInvoiceValueMatch({ order, invoice: mismatch, existingInvoices: [] });
   assert.equal(rejected.ok, false);
   if (!rejected.ok) assert.match(rejected.message, /ارزش خالص فاکتور/);
+});
+
+test('linked purchase invoice posts the matched FIFO receipt value once to inventory and supplier payable', () => {
+  const order = makeOrder();
+  const linked = linkPurchaseInvoiceToOrder({
+    order,
+    invoice: invoice({ amount: 2600, subtotal: 2600, vatAmount: 0 }),
+    existingInvoices: [],
+    supplierParty: supplier,
+  });
+  const match = validatePurchaseInvoiceValueMatch({ order, invoice: linked, existingInvoices: [] });
+  assert.equal(match.ok, true);
+  if (!match.ok) return;
+
+  const journal = buildInvoiceAutoJournal({ invoice: linked, docNumber: 'J-PO-001', totalCogsIrr: 0 });
+  assert.ok(journal);
+  const inventoryDebit = journal.lineItems?.filter(line => line.accountCode === '10501')
+    .reduce((sum, line) => sum + line.debit, 0) ?? 0;
+  const supplierCredit = journal.lineItems?.filter(line => line.accountCode === '30101')
+    .reduce((sum, line) => sum + line.credit, 0) ?? 0;
+  assert.equal(inventoryDebit, 2600);
+  assert.equal(supplierCredit, 2600);
+  assert.equal(journal.lineItems?.filter(line => line.accountCode === '10501').length, 1);
 });
 
