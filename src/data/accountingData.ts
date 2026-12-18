@@ -1082,20 +1082,8 @@ export function buildTrialBalanceRows(
         const parent = sortedAccounts.find((account) => line.accountCode.startsWith(account.code));
         if (parent) row = rows.get(parent.code);
       }
-      if (!row) {
-        row = {
-          code: line.accountCode,
-          title: line.accountName || line.accountCode,
-          group: 'دارایی',
-          openingDebit: 0,
-          openingCredit: 0,
-          turnoverDebit: 0,
-          turnoverCredit: 0,
-          closingDebit: 0,
-          closingCredit: 0,
-        };
-        rows.set(line.accountCode, row);
-      }
+      // Never guess an unknown account's normal balance group.
+      if (!row) continue;
       row.turnoverDebit += Number(line.debit) || 0;
       row.turnoverCredit += Number(line.credit) || 0;
     }
