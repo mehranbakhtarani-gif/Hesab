@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { ViewportPopover } from './ViewportPopover';
 import { formatMoney, getTodayShamsi, toPersianDigits } from '../data/accountingData';
 import type { PartySummary } from '../data/enterpriseEngines';
 import {
@@ -64,7 +65,7 @@ export const ReceivablesFollowupDrawer: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg h-full bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 border-s border-light-outline-variant shadow-2xl p-5 flex flex-col gap-3 overflow-y-auto text-[12px]"
+        className="w-full max-w-lg h-full bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 border-s border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2.5">
@@ -133,7 +134,7 @@ export const ReceivablesFollowupDrawer: React.FC<{
 
                   {isExpanded && (
                     <div className="pt-2 border-t border-light-outline-variant/60 space-y-2">
-                      <div className="flex gap-1.5">
+                      <div className="flex flex-wrap gap-1.5">
                         <select
                           value={channel}
                           onChange={(e) => setChannel(e.target.value as PartyFollowupNote['channel'])}
@@ -149,7 +150,7 @@ export const ReceivablesFollowupDrawer: React.FC<{
                           value={noteText}
                           onChange={(e) => setNoteText(e.target.value)}
                           placeholder="نتیجه مذاکره (مثلاً قول واریز تا شنبه)..."
-                          className="flex-1 px-2.5 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
+                          className="flex-1 min-w-[160px] px-2.5 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]"
                         />
                         <button
                           type="button"
@@ -206,7 +207,7 @@ export const BrokerCommissionSettlementPanel: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-5 flex flex-col gap-3 max-h-[88vh] overflow-y-auto text-[12px]"
+        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
@@ -226,7 +227,8 @@ export const BrokerCommissionSettlementPanel: React.FC<{
             هیچ طرف‌حسابی با نقش «بازاریاب / واسطه» تعریف نشده است.
           </div>
         ) : (
-          <table className="w-full text-right border-collapse">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[540px] text-right border-collapse">
             <thead>
               <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                 <th className="py-2 px-2">نام بازاریاب</th>
@@ -267,6 +269,7 @@ export const BrokerCommissionSettlementPanel: React.FC<{
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>
@@ -338,11 +341,11 @@ export const FinancialHeatmapCalendar: React.FC<{
 
   return (
     <div className="p-3.5 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2 text-[11.5px]">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
         <span className="font-bold">نقشه حرارتی تراکم اسناد و فاکتورهای ماه جاری (آذر ۱۴۰۴)</span>
         <span className="text-[10.5px] text-light-on-surface-variant">شدت رنگ متناسب با حجم ریالی روزانه</span>
       </div>
-      <div className="grid grid-cols-6 sm:grid-cols-10 md:grid-cols-15 gap-1.5">
+      <div className="grid grid-cols-5 sm:grid-cols-10 xl:grid-cols-[repeat(15,minmax(0,1fr))] gap-1.5">
         {cells.map((c) => (
           <div
             key={c.dayOfMonth}
@@ -364,22 +367,30 @@ export const FinancialRatioBadge: React.FC<{
   formulaHint: string;
 }> = ({ label, valueText, formulaHint }) => {
   const [open, setOpen] = useState(false);
+  const badgeRef = useRef<HTMLDivElement>(null);
   return (
-    <div className="relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px]">
+    <div ref={badgeRef} className="relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px]">
       <span className="text-light-on-surface-variant">{label}:</span>
       <strong className="font-mono">{valueText}</strong>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label={`توضیح ${label}`}
+        aria-expanded={open}
         className="w-4 h-4 rounded-full bg-light-tertiary/15 text-light-tertiary dark:text-dark-tertiary font-bold text-[10px] flex items-center justify-center cursor-pointer"
       >
         ؟
       </button>
       {open && (
-        <div className="absolute top-full start-0 mt-1.5 w-60 p-2.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl z-40 text-[11px] leading-5">
+        <ViewportPopover
+          preferredAlign="start"
+          closeOutsideRef={badgeRef}
+          onClose={() => setOpen(false)}
+          ariaLabel={`توضیح ${label}`}
+          className="top-full start-0 w-60 max-w-[calc(100vw-1.5rem)] p-2.5 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl z-50 text-[11px] leading-5"
+        >
           {formulaHint}
-        </div>
+        </ViewportPopover>
       )}
     </div>
   );

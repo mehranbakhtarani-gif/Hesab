@@ -148,6 +148,85 @@ export async function persistLocalRecord(
 }
 
 
+/** Persist several related shared records and their outbox rows in one IndexedDB transaction. */
+export async function persistLocalRecords(
+  records: Array<{
+    recordKey: SharedRecordKey;
+    data: unknown;
+    options?: { expectedVersion?: number; enqueueForSync?: boolean; deleted?: boolean; allowConflictQueue?: boolean };
+  }>,
+): Promise<Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }>> {
+  if (!records.length) return [];
+  const keys = records.map((record) => record.recordKey);
+  if (new Set(keys).size !== keys.length) throw new Error('هر کلید مشترک باید فقط یک‌بار در بسته ذخیره‌سازی باشد.');
+  if (records.some((record) => !isSharedRecordKey(record.recordKey))) {
+    throw new Error('کلید داده برای ذخیره‌سازی مشترک مجاز نیست.');
+  }
+  const db = getDatabase();
+  const now = new Date().toISOString();
+  const enqueueRecords = records.filter((record) => record.options?.enqueueForSync === true);
+  const deviceId = enqueueRecords.length ? getActiveDeviceId() : null;
+  const outboxIds = new Map<SharedRecordKey, string>();
+  for (const record of enqueueRecords) {
+    const id = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '';
+    if (!id) throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
+    outboxIds.set(record.recordKey, id);
+  }
+
+  return db.transaction('rw', db.records, db.outbox, db.meta, async () => {
+    const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
+    const results: Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }> = [];
+    let revision = Number((await db.meta.get('localRevision'))?.value ?? 0);
+    for (const record of records) {
+      const { recordKey, data } = record;
+      const options = record.options ?? {};
+      const existing = await db.records.get(recordKey);
+      revision += 1;
+      await db.records.put({
+        key: recordKey, data, updatedAt: now, revision,
+        ...(existing?.remoteVersion !== undefined ? { remoteVersion: existing.remoteVersion } : {}),
+        deleted: options.deleted === true,
+      });
+      const enqueue = options.enqueueForSync === true;
+      const pending = enqueue ? await db.outbox.where({ recordKey, status: 'pending' }).first() : undefined;
+      const openConflicts = enqueue
+        ? (await db.meta.toArray()).filter((row) => {
+            if (!row.key.startsWith('syncConflict:') || !row.value || typeof row.value !== 'object') return false;
+            const conflict = row.value as LocalSyncConflict;
+            return conflict.recordKey === recordKey && conflict.status === 'open';
+          })
+        : [];
+      if (openConflicts.length && !options.allowConflictQueue) {
+        for (const conflictRow of openConflicts) {
+          const conflict = conflictRow.value as LocalSyncConflict;
+          await db.meta.put({
+            key: conflictRow.key,
+            value: { ...conflict, localData: data, localDeleted: options.deleted === true },
+          });
+        }
+      }
+      let queuedId: string | undefined;
+      const proposedId = outboxIds.get(recordKey);
+      if (enqueue && syncReady && deviceId && proposedId &&
+          (!openConflicts.length || options.allowConflictQueue)) {
+        queuedId = pending?.id ?? proposedId;
+        const row: LocalOutboxRow = {
+          id: queuedId, deviceId, localRevision: revision, recordKey,
+          expectedVersion: Math.max(0, Number(options.expectedVersion ?? pending?.expectedVersion ?? existing?.remoteVersion ?? 0)),
+          data, deleted: options.deleted === true, status: 'pending',
+          createdAt: pending?.createdAt ?? now,
+        };
+        if (pending) await db.outbox.put(row);
+        else await db.outbox.add(row);
+      }
+      results.push({ recordKey, revision, ...(queuedId ? { outboxId: queuedId } : {}) });
+    }
+    await db.meta.put({ key: 'localRevision', value: revision });
+    return results;
+  });
+}
+
+
 function stableLocalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableLocalJson).join(',')}]`;
   if (value && typeof value === 'object') {

@@ -166,12 +166,12 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       aria-label="پیش‌نمایش چاپ و خروجی PDF"
     >
       {/* Top Toolbar (Hidden when printing) */}
-      <div className="sticky top-0 z-30 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-b border-light-outline-variant dark:border-dark-outline-variant px-3 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 no-print">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="material-symbols-outlined shrink-0 text-light-primary dark:text-dark-primary">
+      <div className="sticky top-0 z-30 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-b border-light-outline-variant dark:border-dark-outline-variant px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 no-print">
+        <div className="flex items-center gap-2">
+          <span className="material-symbols-outlined text-light-primary dark:text-dark-primary">
             print
           </span>
-          <h2 className="min-w-0 break-words font-title text-[12px] sm:text-[14px] font-bold">
+          <h2 className="font-title text-[14px] font-bold">
             پیش‌نمایش چاپ رسمی و خروجی PDF ({invoice ? invoice.invoiceNumber : journal?.docNumber})
           </h2>
         </div>
@@ -241,8 +241,8 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       </div>
 
       {/* Controls Strip: Watermark + Stamp + Signature */}
-      <div className="bg-light-surface-container-low dark:bg-dark-surface-container border-b border-light-outline-variant dark:border-dark-outline-variant px-4 py-2 flex flex-wrap items-center justify-center gap-3 text-[11px] no-print">
-        <div className="flex items-center gap-1.5">
+      <div className="bg-light-surface-container-low dark:bg-dark-surface-container border-b border-light-outline-variant dark:border-dark-outline-variant px-3 sm:px-4 py-2 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 text-[11px] no-print">
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
           <span className="font-semibold">واترمارک:</span>
           {WATERMARK_PRESETS.map((wm) => (
             <button
@@ -279,7 +279,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-2">
           <label className="inline-flex items-center gap-1 cursor-pointer">
             <input
               type="checkbox"
@@ -310,11 +310,11 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       </div>
 
       {/* Printable Sheet Stage */}
-      <div className="flex-1 p-4 sm:p-8 flex justify-center items-start">
+      <div className="flex-1 p-3 sm:p-8 flex justify-center items-start overflow-x-auto">
         <div
           ref={sheetRef}
           style={{ fontFamily: fontFamilyStyle, fontSize: fontSizeStyle }}
-          className={`print-sheet relative w-full ${sheetWidthClass} bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 p-6 sm:p-8 overflow-hidden`}
+          className={`print-sheet relative w-full ${sheetWidthClass} bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 p-4 sm:p-8 overflow-hidden`}
           dir="rtl"
         >
           {/* Watermark overlay */}
@@ -323,7 +323,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               className="pointer-events-none select-none absolute inset-0 flex items-center justify-center z-10"
               style={{ opacity: watermarkOpacity / 100 }}
             >
-              <span className="text-[52px] sm:text-[68px] font-black text-slate-800 -rotate-24 tracking-wider border-4 border-slate-800 px-6 py-2 rounded-2xl">
+              <span className="text-[36px] sm:text-[68px] font-black text-slate-800 -rotate-24 tracking-wider border-4 border-slate-800 px-5 sm:px-6 py-2 rounded-2xl text-center">
                 {watermarkText}
               </span>
             </div>
@@ -347,7 +347,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                 </p>
               </div>
             </div>
-            <div className="text-left text-[11px] space-y-0.5">
+            <div className="text-end text-[11px] space-y-0.5">
               <div className="font-bold text-[13px]">
                 {invoice ? invoiceSettings.customTitle || INVOICE_TYPE_LABELS[invoice.invoiceType] : 'سند حسابداری روزنامه'}
               </div>
@@ -394,7 +394,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                   </thead>
                   <tbody>
                     {invoice.items.map((item, idx) => (
-                      <tr key={item.id} className="border-b border-slate-200">
+                      <tr key={item.id} className="border-b border-slate-200 break-inside-avoid">
                         {visibleColumns.map((col) => (
                           <td key={col.key} className="p-2 border-e border-slate-200 last:border-e-0 tabular-nums">
                             {renderCell(col.key, idx)}
@@ -403,11 +403,31 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                       </tr>
                     ))}
                   </tbody>
+                  {invoice.items.length > 1 && (
+                    <tfoot>
+                      <tr className="bg-slate-100/90 border-t border-slate-300 font-bold text-[11px]">
+                        <td colSpan={visibleColumns.length} className="p-2">
+                          خلاصه {toPersianDigits(invoice.items.length)} ردیف کالا · جمع کل مقدار:{' '}
+                          <span className="tabular-nums">
+                            {toPersianDigits(
+                              invoice.items.reduce((s, it) => s + it.quantity, 0).toLocaleString('en-US')
+                            )}
+                          </span>{' '}
+                          · جمع کارتن/عدل:{' '}
+                          <span className="tabular-nums">
+                            {toPersianDigits(
+                              invoice.items.reduce((s, it) => s + (it.cartonCount ?? 0), 0)
+                            )}
+                          </span>
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
                 </table>
               </div>
 
               {/* Totals & Amount in Words & QR */}
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 mb-4 items-start">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 mb-4 items-start break-inside-avoid">
                 <div className="sm:col-span-7 border border-slate-300 rounded-lg p-3 text-[11.5px] space-y-1.5 bg-slate-50/60">
                   {invoiceSettings.showAmountInWords && (
                     <div>
@@ -457,7 +477,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               </div>
 
               {/* Tax QR & Signatures */}
-              <div className="flex flex-wrap items-end justify-between gap-4 pt-3 border-t border-slate-200">
+              <div className="flex flex-wrap items-end justify-between gap-4 pt-3 border-t border-slate-200 break-inside-avoid">
                 {invoiceSettings.showTaxQrBox && (
                   <div className="flex items-center gap-2 border border-slate-300 rounded-lg p-2 bg-slate-50">
                     {/* Deterministic Moadian Tax QR SVG */}
@@ -479,7 +499,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                 )}
 
                 {invoiceSettings.showSignatures && (
-                  <div className="flex items-center gap-6 text-[11px]">
+                  <div className="flex flex-wrap items-center justify-center sm:justify-end gap-4 sm:gap-6 text-[11px]">
                     <div className="text-center">
                       <div className="font-bold mb-1">مهر و امضای فروشنده</div>
                       <div className="h-14 flex items-center justify-center gap-2">
@@ -516,40 +536,55 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                   {journal.status}
                 </div>
               </div>
-              <table className="w-full text-right border-collapse border border-slate-300">
-                <thead>
-                  <tr className="bg-slate-100 border-b border-slate-300">
-                    <th className="p-2 border-e border-slate-300">کد حساب</th>
-                    <th className="p-2 border-e border-slate-300">نام حساب</th>
-                    <th className="p-2 border-e border-slate-300">شرح آرتیکل</th>
-                    <th className="p-2 border-e border-slate-300 text-end">بدهکار</th>
-                    <th className="p-2 text-end">بستانکار</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(journal.lineItems ?? [
-                    {
-                      accountCode: journal.accountCode,
-                      accountName: journal.accountName,
-                      description: journal.description,
-                      debit: journal.debit,
-                      credit: journal.credit,
-                    },
-                  ]).map((line, i) => (
-                    <tr key={i} className="border-b border-slate-200">
-                      <td className="p-2 border-e border-slate-200 font-mono">{line.accountCode}</td>
-                      <td className="p-2 border-e border-slate-200">{line.accountName}</td>
-                      <td className="p-2 border-e border-slate-200">{line.description}</td>
-                      <td className="p-2 border-e border-slate-200 text-end tabular-nums">
-                        {line.debit > 0 ? formatMoney(line.debit, currencyUnit, false) : '—'}
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[520px] text-right border-collapse border border-slate-300">
+                  <thead>
+                    <tr className="bg-slate-100 border-b border-slate-300">
+                      <th className="p-2 border-e border-slate-300">کد حساب</th>
+                      <th className="p-2 border-e border-slate-300">نام حساب</th>
+                      <th className="p-2 border-e border-slate-300">شرح آرتیکل</th>
+                      <th className="p-2 border-e border-slate-300 text-end">بدهکار</th>
+                      <th className="p-2 text-end">بستانکار</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(journal.lineItems ?? [
+                      {
+                        accountCode: journal.accountCode,
+                        accountName: journal.accountName,
+                        description: journal.description,
+                        debit: journal.debit,
+                        credit: journal.credit,
+                      },
+                    ]).map((line, i) => (
+                      <tr key={i} className="border-b border-slate-200 break-inside-avoid">
+                        <td className="p-2 border-e border-slate-200 font-mono">{line.accountCode}</td>
+                        <td className="p-2 border-e border-slate-200">{line.accountName}</td>
+                        <td className="p-2 border-e border-slate-200">{line.description}</td>
+                        <td className="p-2 border-e border-slate-200 text-end tabular-nums">
+                          {line.debit > 0 ? formatMoney(line.debit, currencyUnit, false) : '—'}
+                        </td>
+                        <td className="p-2 text-end tabular-nums">
+                          {line.credit > 0 ? formatMoney(line.credit, currencyUnit, false) : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-slate-100 border-t-2 border-slate-400 font-extrabold">
+                      <td colSpan={3} className="p-2 border-e border-slate-300">
+                        جمع کل سند متوازن ({toPersianDigits((journal.lineItems?.length ?? 1))} آرتیکل)
+                      </td>
+                      <td className="p-2 border-e border-slate-300 text-end tabular-nums">
+                        {formatMoney(journal.debit, currencyUnit, false)}
                       </td>
                       <td className="p-2 text-end tabular-nums">
-                        {line.credit > 0 ? formatMoney(line.credit, currencyUnit, false) : '—'}
+                        {formatMoney(journal.credit, currencyUnit, false)}
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </tfoot>
+                </table>
+              </div>
             </div>
           ) : null}
         </div>

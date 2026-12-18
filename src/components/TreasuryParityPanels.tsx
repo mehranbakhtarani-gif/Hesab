@@ -1,73 +1,203 @@
 import React, { useMemo, useState } from 'react';
-import { formatMoney, toPersianDigits } from '../data/accountingData';
+import { formatCompactRial, formatMoney, toPersianDigits } from '../data/accountingData';
 import {
-  buildChequeCashflowCalendar,
   buildChequeMaturityTimeline,
+  buildMonthlyJalaliCalendarGrid,
   computeSayadiChequeLayout,
+  findDefaultActiveShamsiMonth,
   SayadiPrintCalibration,
+  shiftShamsiYearMonth,
 } from '../data/parityEngines';
 import { loadStored, saveStored, STORAGE_KEYS } from '../data/storage';
-import { ChequeItem, CurrencyUnit } from '../types';
+import { ChequeItem, CurrencyUnit, InvoiceRecord } from '../types';
+
+const PERSIAN_WEEKDAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنج‌شنبه', 'جمعه'];
 
 /* ============================================================================
- * 1. CHEQUE CASHFLOW CALENDAR
+ * 1. INTERACTIVE MONTHLY JALALI CHEQUE & DUE-DATE CASHFLOW CALENDAR
  * ============================================================================ */
 export const ChequeCashflowCalendar: React.FC<{
   cheques: ChequeItem[];
+  invoices?: InvoiceRecord[];
   currencyUnit: CurrencyUnit;
   onCalibratePrint: (cheque: ChequeItem) => void;
-}> = ({ cheques, currencyUnit, onCalibratePrint }) => {
-  const groups = useMemo(() => buildChequeCashflowCalendar(cheques), [cheques]);
+  onUpdateStatus?: (id: string, status: ChequeItem['status']) => void;
+  canManageTreasury?: boolean;
+}> = ({
+  cheques,
+  invoices = [],
+  currencyUnit,
+  onCalibratePrint,
+  onUpdateStatus,
+  canManageTreasury = false,
+}) => {
+  const [activeYm, setActiveYm] = useState<string>(() =>
+    findDefaultActiveShamsiMonth(cheques, invoices)
+  );
+  const [selectedDay, setSelectedDay] = useState<number | null>(null);
 
-  if (groups.length === 0) {
-    return (
-      <div className="p-6 text-center rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/60 text-light-on-surface-variant text-[12px]">
-        چکی برای نمایش در تقویم سررسید یافت نشد.
-      </div>
-    );
-  }
+  const grid = useMemo(
+    () => buildMonthlyJalaliCalendarGrid(activeYm, cheques, invoices),
+    [activeYm, cheques, invoices]
+  );
+
+  const activeCell =
+    grid.cells.find((c) => c.day === selectedDay) ??
+    grid.cells.find((c) => c.cheques.length > 0 || c.dueInvoices.length > 0) ??
+    grid.cells[0];
+
+  const leadingBlanks = new Array<null>(grid.startWeekdayOffset).fill(null);
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 text-[12px]">
-      {groups.map((g) => {
-        const net = g.inflowIrr - g.outflowIrr;
-        return (
-          <div
-            key={g.date}
-            className="p-3 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/75 border border-light-outline-variant flex flex-col gap-2"
+    <div className="flex flex-col gap-3 text-[12px]">
+      {/* Month Controls & Summary Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveYm((prev) => shiftShamsiYearMonth(prev, -1));
+              setSelectedDay(null);
+            }}
+            className="px-2.5 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold hover:border-light-primary cursor-pointer"
           >
-            <div className="flex items-center justify-between border-b border-light-outline-variant/60 pb-1.5">
-              <span className="font-bold font-mono">{g.date}</span>
+            ماه قبل
+          </button>
+          <span className="font-title font-bold text-[14px] px-2">{grid.monthTitle}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveYm((prev) => shiftShamsiYearMonth(prev, 1));
+              setSelectedDay(null);
+            }}
+            className="px-2.5 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold hover:border-light-primary cursor-pointer"
+          >
+            ماه بعد
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 text-[11px] tabular-nums sensitive-money">
+          <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold">
+            ورودی ماه: +{formatMoney(grid.totalInflowIrr, currencyUnit)}
+          </span>
+          <span className="px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-700 dark:text-rose-300 font-bold">
+            خروجی ماه: -{formatMoney(grid.totalOutflowIrr, currencyUnit)}
+          </span>
+          <span
+            className={`px-2.5 py-1 rounded-lg font-bold ${
+              grid.netIrr >= 0
+                ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                : 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
+            }`}
+          >
+            تراز ماه: {grid.netIrr >= 0 ? '+' : ''}
+            {formatMoney(grid.netIrr, currencyUnit)}
+          </span>
+        </div>
+      </div>
+
+      {/* 7-Column Jalali Calendar Grid */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start">
+        <div className="xl:col-span-8 overflow-x-auto">
+          <div className="min-w-[540px] grid grid-cols-7 gap-1.5">
+            {PERSIAN_WEEKDAYS.map((wd) => (
+              <div
+                key={wd}
+                className="text-center py-1 text-[10.5px] font-bold text-light-on-surface-variant dark:text-dark-on-surface-variant bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 rounded-lg"
+              >
+                {wd}
+              </div>
+            ))}
+            {leadingBlanks.map((_, i) => (
+              <div key={`blank-${i}`} className="min-h-[68px] rounded-xl bg-transparent" />
+            ))}
+            {grid.cells.map((cell) => {
+              const totalCount = cell.cheques.length + cell.dueInvoices.length;
+              const isSelected = activeCell?.day === cell.day;
+              const hasBounceOrNear = cell.cheques.some(
+                (c) => c.status === 'برگشتی' || c.status === 'سررسید نزدیک'
+              );
+              return (
+                <button
+                  key={cell.day}
+                  type="button"
+                  onClick={() => setSelectedDay(cell.day)}
+                  className={`min-h-[68px] p-1.5 rounded-xl border text-right flex flex-col justify-between transition-all cursor-pointer ${
+                    isSelected
+                      ? 'ring-2 ring-light-primary border-light-primary bg-light-primary/10 dark:bg-dark-primary-container/25'
+                      : hasBounceOrNear
+                      ? 'border-amber-500/50 bg-amber-500/10 dark:bg-amber-950/30'
+                      : totalCount > 0
+                      ? 'border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low hover:border-light-primary'
+                      : 'border-light-outline-variant/45 dark:border-dark-outline-variant/40 bg-light-surface-container-low/35 dark:bg-dark-surface-container-low/35 opacity-75 hover:opacity-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between w-full">
+                    <span className="font-bold text-[11px] tabular-nums">
+                      {toPersianDigits(cell.day)}
+                    </span>
+                    {totalCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-light-primary/15 text-light-primary dark:text-dark-primary text-[9.5px] font-bold">
+                        {toPersianDigits(totalCount)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-0.5 text-[9.5px] font-mono tabular-nums sensitive-money">
+                    {cell.inflowIrr > 0 && (
+                      <div className="text-emerald-700 dark:text-emerald-300 truncate" dir="ltr">
+                        +{formatCompactRial(cell.inflowIrr, currencyUnit)}
+                      </div>
+                    )}
+                    {cell.outflowIrr > 0 && (
+                      <div className="text-rose-700 dark:text-rose-300 truncate" dir="ltr">
+                        -{formatCompactRial(cell.outflowIrr, currencyUnit)}
+                      </div>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Selected Day Details Panel */}
+        <div className="xl:col-span-4 p-3 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/75 border border-light-outline-variant flex flex-col gap-2">
+          <div className="flex items-center justify-between border-b border-light-outline-variant/60 pb-1.5">
+            <span className="font-bold font-mono">سررسیدهای {activeCell?.dateStr ?? ''}</span>
+            {activeCell && (
               <span
                 className={`text-[11px] font-bold tabular-nums sensitive-money ${
-                  net >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'
+                  activeCell.netIrr >= 0
+                    ? 'text-emerald-700 dark:text-emerald-300'
+                    : 'text-rose-700 dark:text-rose-300'
                 }`}
               >
-                تراز روز: {net >= 0 ? '+' : ''}
-                {formatMoney(net, currencyUnit)}
+                تراز روز: {activeCell.netIrr >= 0 ? '+' : ''}
+                {formatMoney(activeCell.netIrr, currencyUnit)}
               </span>
+            )}
+          </div>
+
+          {!activeCell || (activeCell.cheques.length === 0 && activeCell.dueInvoices.length === 0) ? (
+            <div className="py-6 text-center text-light-on-surface-variant text-[11.5px]">
+              در این تاریخ چک یا فاکتور سررسیدداری ثبت نشده است.
             </div>
-            <div className="flex items-center justify-between gap-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container px-2.5 py-2">
-              <span className="text-[10.5px] text-light-on-surface-variant">خالص تجمعی چک‌های باز تا این تاریخ</span>
-              <span className={`text-[11px] font-bold tabular-nums sensitive-money ${g.cumulativeNetIrr >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>
-                {g.cumulativeNetIrr >= 0 ? '+' : ''}{formatMoney(g.cumulativeNetIrr, currencyUnit)}
-              </span>
-            </div>
-            <div className="space-y-1.5">
-              {g.cheques.map((ch) => (
+          ) : (
+            <div className="space-y-2 max-h-80 overflow-y-auto">
+              {activeCell.cheques.map((ch) => (
                 <div
                   key={ch.id}
-                  className="p-2 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 flex items-center justify-between gap-2"
+                  className="p-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/70 flex flex-col gap-1.5"
                 >
-                  <div>
-                    <div className="font-semibold">{ch.party}</div>
-                    <div className="text-[10.5px] text-light-on-surface-variant">
-                      {ch.bank} · {ch.chequeNumber} · {ch.status}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate">{ch.party}</div>
+                      <div className="text-[10.5px] text-light-on-surface-variant">
+                        چک {ch.chequeNumber} · {ch.bank} · {ch.status}
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex flex-col items-end gap-1">
                     <span
-                      className={`font-bold tabular-nums text-[11px] sensitive-money ${
+                      className={`font-bold tabular-nums text-[11px] sensitive-money shrink-0 ${
                         ch.type === 'دریافتنی'
                           ? 'text-emerald-700 dark:text-emerald-300'
                           : 'text-rose-700 dark:text-rose-300'
@@ -76,20 +206,64 @@ export const ChequeCashflowCalendar: React.FC<{
                       {ch.type === 'دریافتنی' ? '+' : '-'}
                       {formatMoney(ch.amount, currencyUnit, false)}
                     </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1 border-t border-light-outline-variant/40">
                     <button
                       type="button"
                       onClick={() => onCalibratePrint(ch)}
-                      className="text-[10px] text-light-tertiary hover:underline cursor-pointer"
+                      className="px-2 py-0.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[10px] font-semibold cursor-pointer"
                     >
                       چاپ صیادی
                     </button>
+                    {canManageTreasury && onUpdateStatus && ch.status !== 'پاس شده' && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateStatus(ch.id, 'پاس شده')}
+                        className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-semibold cursor-pointer"
+                      >
+                        ثبت پاس
+                      </button>
+                    )}
+                    {canManageTreasury && onUpdateStatus && ch.status !== 'برگشتی' && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateStatus(ch.id, 'برگشتی')}
+                        className="px-2 py-0.5 rounded bg-rose-600/15 text-rose-700 dark:text-rose-300 text-[10px] font-semibold cursor-pointer"
+                      >
+                        برگشت
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
+
+              {activeCell.dueInvoices.map((inv) => (
+                <div
+                  key={inv.id}
+                  className="p-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/70 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold truncate">{inv.partyName}</div>
+                    <div className="text-[10.5px] text-light-on-surface-variant">
+                      سررسید فاکتور {inv.invoiceNumber} · {inv.status}
+                    </div>
+                  </div>
+                  <span
+                    className={`font-bold tabular-nums text-[11px] sensitive-money shrink-0 ${
+                      inv.invoiceType === 'purchase' || inv.invoiceType === 'sale_return'
+                        ? 'text-rose-700 dark:text-rose-300'
+                        : 'text-emerald-700 dark:text-emerald-300'
+                    }`}
+                  >
+                    {inv.invoiceType === 'purchase' || inv.invoiceType === 'sale_return' ? '-' : '+'}
+                    {formatMoney(inv.creditAmount, currencyUnit, false)}
+                  </span>
+                </div>
+              ))}
             </div>
-          </div>
-        );
-      })}
+          )}
+        </div>
+      </div>
     </div>
   );
 };
@@ -130,9 +304,9 @@ export const ChequeMaturityTimeline: React.FC<{
                   key={ch.id}
                   className="p-2 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 space-y-1"
                 >
-                  <div className="flex justify-between">
-                    <span className="font-semibold truncate max-w-[140px]">{ch.party}</span>
-                    <span className="font-mono text-[10.5px]">{ch.dueDate}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold min-w-0 flex-1 truncate">{ch.party}</span>
+                    <span className="font-mono text-[10.5px] shrink-0">{ch.dueDate}</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="font-bold tabular-nums text-[11px] sensitive-money">
@@ -202,22 +376,22 @@ export const CalibratedChequePrintModal: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-5 flex flex-col gap-3 max-h-[92vh] overflow-y-auto text-[12px]"
+        className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2 no-print">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant pb-2 no-print">
+          <div className="min-w-0">
             <h2 className="font-title text-[15px] font-bold">چاپ کالیبره چک صیادی ({cheque.bank})</h2>
             <p className="text-[11px] text-light-on-surface-variant">
               تنظیم دقیق حاشیه افقی و عمودی بر حسب میلی‌متر متناسب با چاپگر لیزری یا سوزنی
             </p>
           </div>
-          <button type="button" onClick={onClose} className="cursor-pointer">
+          <button type="button" onClick={onClose} className="cursor-pointer shrink-0">
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 no-print">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 no-print">
           <label className="flex flex-col gap-1">
             <span className="font-semibold text-[11px]">آفست افقی X (mm)</span>
             <input
@@ -299,7 +473,7 @@ export const CalibratedChequePrintModal: React.FC<{
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-light-outline-variant no-print">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant no-print">
           <button
             type="button"
             onClick={() => updateCal({ offsetXMm: 0, offsetYMm: 0 })}

@@ -1,0 +1,220 @@
+import type { InvoiceRecord, PartyRecord } from '../types';
+import type { PurchaseOrderRecord } from './purchaseOrders';
+
+export interface PurchaseInvoiceMatchSummary {
+  ok: true;
+  orderId: string;
+  invoicedQuantities: Record<string, number>;
+  remainingReceivedQuantities: Record<string, number>;
+  linkedInvoiceIds: string[];
+}
+
+export type PurchaseInvoiceMatchResult =
+  | PurchaseInvoiceMatchSummary
+  | { ok: false; message: string };
+
+const normalizeName = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('fa-IR');
+
+/**
+ * Validates a supplier invoice against actual receipts on one purchase order.
+ * It only validates linkage; the canonical InvoiceRecord remains the sole
+ * payable/accounting document. Draft and voided invoices are not counted as
+ * posted liabilities, but active non-voided linked invoices reserve quantities.
+ */
+export function validatePurchaseInvoiceMatch(input: {
+  order: PurchaseOrderRecord;
+  invoice: InvoiceRecord;
+  existingInvoices: InvoiceRecord[];
+  supplierParty?: PartyRecord;
+}): PurchaseInvoiceMatchResult {
+  const { order, invoice, existingInvoices, supplierParty } = input;
+  if (order.status === 'پیش‌نویس' || order.status === 'لغوشده') {
+    return { ok: false, message: 'فقط سفارش تأییدشده و سفارش‌گذاری‌شده یا دارای دریافت قابل تطبیق است.' };
+  }
+  if (invoice.invoiceType !== 'purchase') {
+    return { ok: false, message: 'فقط فاکتور خرید تأمین‌کننده به سفارش خرید متصل می‌شود.' };
+  }
+  if (!invoice.id.trim() || !invoice.invoiceNumber.trim() || !invoice.items.length) {
+    return { ok: false, message: 'فاکتور باید شناسه، شماره و حداقل یک قلم معتبر داشته باشد.' };
+  }
+  if (invoice.status === 'ابطال‌شده') {
+    return { ok: false, message: 'فاکتور ابطال‌شده قابل اتصال نیست.' };
+  }
+  if (invoice.purchaseOrderId && invoice.purchaseOrderId !== order.id) {
+    return { ok: false, message: 'این فاکتور قبلاً به سفارش دیگری متصل شده است.' };
+  }
+  if (existingInvoices.some((candidate) =>
+    candidate.id !== invoice.id &&
+    candidate.invoiceNumber.trim() === invoice.invoiceNumber.trim() &&
+    candidate.invoiceType === 'purchase' &&
+    candidate.status !== 'ابطال‌شده'
+  )) {
+    return { ok: false, message: 'شماره این فاکتور خرید قبلاً ثبت شده است.' };
+  }
+  if (supplierParty) {
+    if (order.supplierPartyId && order.supplierPartyId !== supplierParty.id) {
+      return { ok: false, message: 'شناسه تأمین‌کننده با سفارش خرید مطابقت ندارد.' };
+    }
+    if (invoice.partyCode && invoice.partyCode !== supplierParty.code) {
+      return { ok: false, message: 'کد تأمین‌کننده فاکتور با طرف حساب انتخاب‌شده مطابقت ندارد.' };
+    }
+    if (normalizeName(invoice.partyName) !== normalizeName(supplierParty.name) ||
+        normalizeName(order.supplierName) !== normalizeName(supplierParty.name)) {
+      return { ok: false, message: 'نام تأمین‌کننده فاکتور، سفارش و طرف حساب یکسان نیست.' };
+    }
+  } else if (normalizeName(invoice.partyName) !== normalizeName(order.supplierName)) {
+    return { ok: false, message: 'نام تأمین‌کننده فاکتور با سفارش خرید مطابقت ندارد.' };
+  }
+
+  const linked = existingInvoices.filter((candidate) =>
+    candidate.id !== invoice.id &&
+    candidate.purchaseOrderId === order.id &&
+    candidate.invoiceType === 'purchase' &&
+    candidate.status !== 'ابطال‌شده'
+  );
+  const invoicedQuantities: Record<string, number> = {};
+  const remainingReceivedQuantities: Record<string, number> = {};
+  for (const line of order.lines) {
+    const received = line.receivedQuantity;
+    if (!Number.isSafeInteger(received) || received < 0) {
+      return { ok: false, message: 'مقدار دریافت‌شده سفارش معتبر نیست.' };
+    }
+    const alreadyInvoiced = linked.reduce((sum, prior) => {
+      const priorQty = prior.items
+        .filter((item) => item.sku === line.sku && prior.warehouse === line.warehouse)
+        .reduce((qty, item) => qty + item.quantity, 0);
+      return sum + priorQty;
+    }, 0);
+    if (!Number.isSafeInteger(alreadyInvoiced) || alreadyInvoiced > received) {
+      return { ok: false, message: 'فاکتورهای قبلی بیش از مقدار دریافتی این سفارش را پوشش داده‌اند.' };
+    }
+    invoicedQuantities[line.inventoryItemId] = alreadyInvoiced;
+    remainingReceivedQuantities[line.inventoryItemId] = received - alreadyInvoiced;
+  }
+
+  const candidateByItem = new Map<string, number>();
+  for (const item of invoice.items) {
+    if (!Number.isSafeInteger(item.quantity) || item.quantity <= 0) {
+      return { ok: false, message: 'مقدار اقلام فاکتور باید عدد صحیح مثبت باشد.' };
+    }
+    const matchingLines = order.lines.filter((line) =>
+      line.sku === item.sku && invoice.warehouse === line.warehouse
+    );
+    if (matchingLines.length !== 1) {
+      return { ok: false, message: matchingLines.length
+        ? 'به‌دلیل تکرار کد کالا در چند انبار، تطبیق فاکتور مبهم است.'
+        : `کالای با کد ${item.sku} در سفارش این انبار وجود ندارد.` };
+    }
+    const line = matchingLines[0];
+    candidateByItem.set(line.inventoryItemId, (candidateByItem.get(line.inventoryItemId) ?? 0) + item.quantity);
+  }
+
+  for (const [itemId, quantity] of candidateByItem) {
+    const line = order.lines.find((candidate) => candidate.inventoryItemId === itemId)!;
+    const available = remainingReceivedQuantities[itemId];
+    if (quantity > available) {
+      return { ok: false, message: `مقدار فاکتور برای ${line.productName} از دریافت تأییدشده بیشتر است.` };
+    }
+    invoicedQuantities[itemId] += quantity;
+    remainingReceivedQuantities[itemId] -= quantity;
+  }
+
+  return {
+    ok: true,
+    orderId: order.id,
+    invoicedQuantities,
+    remainingReceivedQuantities,
+    linkedInvoiceIds: [...linked.map((candidate) => candidate.id), invoice.id],
+  };
+}
+
+/** Returns a copy of the canonical supplier invoice with a validated PO link. */
+export function linkPurchaseInvoiceToOrder(input: {
+  order: PurchaseOrderRecord;
+  invoice: InvoiceRecord;
+  existingInvoices: InvoiceRecord[];
+  supplierParty?: PartyRecord;
+}): InvoiceRecord {
+  const validation = validatePurchaseInvoiceMatch(input);
+  if (!validation.ok) throw new Error(validation.message);
+  return { ...input.invoice, purchaseOrderId: input.order.id };
+}
+
+/** Computes the inventory carrying value represented by this invoice's received PO quantities. */
+export function getPurchaseInvoiceReceiptValue(
+  order: PurchaseOrderRecord,
+  invoice: InvoiceRecord,
+  existingInvoices: InvoiceRecord[] = [],
+): number {
+  if (invoice.purchaseOrderId !== order.id || invoice.invoiceType !== 'purchase') {
+    throw new Error('فاکتور خرید به سفارش موردنظر متصل نیست.');
+  }
+  const prior = existingInvoices.filter((candidate) =>
+    candidate.id !== invoice.id &&
+    candidate.purchaseOrderId === order.id &&
+    candidate.invoiceType === 'purchase' &&
+    candidate.status !== 'ابطال‌شده'
+  );
+  let totalValue = 0;
+  const requestedByLine = new Map<string, number>();
+  for (const item of invoice.items) {
+    const matches = order.lines.filter((line) =>
+      line.sku === item.sku && line.warehouse === invoice.warehouse
+    );
+    if (matches.length !== 1) throw new Error('ردیف فاکتور با قلم سفارش به‌طور یکتا تطبیق ندارد.');
+    const line = matches[0];
+    requestedByLine.set(line.inventoryItemId, (requestedByLine.get(line.inventoryItemId) ?? 0) + item.quantity);
+  }
+
+  for (const [inventoryItemId, requestedQty] of requestedByLine) {
+    const line = order.lines.find((candidate) => candidate.inventoryItemId === inventoryItemId)!;
+    const priorQty = prior.reduce((sum, candidate) => sum + candidate.items
+      .filter((item) => item.sku === line.sku && candidate.warehouse === line.warehouse)
+      .reduce((qty, item) => qty + item.quantity, 0), 0);
+    if (!Number.isSafeInteger(priorQty) || priorQty < 0 || priorQty + requestedQty > line.receivedQuantity) {
+      throw new Error('مقدار تخصیص‌یافته فاکتور از دریافت واقعی سفارش بیشتر است.');
+    }
+
+    const receipts = (order.receipts ?? [])
+      .filter((receipt) => receipt.inventoryItemId === inventoryItemId)
+      .slice();
+    if (!receipts.length) {
+      if (line.receivedQuantity <= 0 || !Number.isSafeInteger(line.receivedValue) || line.receivedValue < 0) {
+        throw new Error('برای قلم فاکتور، بهای دریافت‌شده معتبر نیست.');
+      }
+      const value = Math.round(requestedQty * line.receivedValue / line.receivedQuantity);
+      if (!Number.isSafeInteger(value) || !Number.isSafeInteger(totalValue + value)) {
+        throw new Error('ارزش موجودی فاکتور از محدوده عددی مجاز بیشتر است.');
+      }
+      totalValue += value;
+      continue;
+    }
+
+    let skip = priorQty;
+    let remaining = requestedQty;
+    let lineValue = 0;
+    for (const receipt of receipts) {
+      if (!Number.isSafeInteger(receipt.quantity) || receipt.quantity <= 0 ||
+          !Number.isSafeInteger(receipt.unitCost) || receipt.unitCost < 0) {
+        throw new Error('اطلاعات لایه دریافت سفارش معتبر نیست.');
+      }
+      const skipped = Math.min(skip, receipt.quantity);
+      skip -= skipped;
+      const available = receipt.quantity - skipped;
+      const allocated = Math.min(remaining, available);
+      const value = allocated * receipt.unitCost;
+      if (!Number.isSafeInteger(value) || !Number.isSafeInteger(lineValue + value)) {
+        throw new Error('ارزش موجودی فاکتور از محدوده عددی مجاز بیشتر است.');
+      }
+      lineValue += value;
+      remaining -= allocated;
+      if (remaining === 0) break;
+    }
+    if (remaining > 0) throw new Error('رسیدهای ثبت‌شده برای پوشش مقدار فاکتور کافی نیستند.');
+    if (!Number.isSafeInteger(totalValue + lineValue)) {
+      throw new Error('ارزش کل فاکتور از محدوده عددی مجاز بیشتر است.');
+    }
+    totalValue += lineValue;
+  }
+  return totalValue;
+}

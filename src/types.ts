@@ -58,6 +58,7 @@ export interface RbacOperatorRecord {
   role: UserRole;
   active: boolean;
   permissions: RbacPermissions;
+  pinHash?: string;
 }
 
 export interface LedgerStatus {
@@ -172,9 +173,11 @@ export interface InvoiceRecord {
   stockPosted?: boolean;
   /** Exact FIFO source layers consumed when this invoice was posted. */
   fifoConsumptions?: InvoiceFifoConsumptionRecord[];
-  invoiceType: InvoiceType;
   /** Original invoice ID required for FIFO-linked returns. */
   sourceInvoiceId?: string;
+  /** Matched purchase order; canonical payable remains the invoice ledger entry. */
+  purchaseOrderId?: string;
+  invoiceType: InvoiceType;
   partyName: string;
   partyCode?: string;
   partyPhone?: string;
@@ -252,8 +255,6 @@ export interface EmployeeRecord {
   housingAllowanceIrr: number;
   groceryBonusIrr: number;
   childrenCount: number;
-  /** Monthly overtime hours imported from payroll spreadsheets. */
-  overtimeHours?: number;
   active: boolean;
 }
 
@@ -278,6 +279,12 @@ export interface ImportDossier {
   customsDutyIrr: number;
   etaDate: string;
   status: 'در مسیر دریایی' | 'در گمرک' | 'ترخیص شده';
+  clearedDate?: string;
+  clearedSku?: string;
+  clearedQty?: number;
+  exchangeRateIrr?: number;
+  freightIrr?: number;
+  landedCostIrr?: number;
 }
 
 export interface SubcontractJob {
@@ -290,6 +297,7 @@ export interface SubcontractJob {
   wagePerKgIrr: number;
   dueDate: string;
   status: 'در حال تولید' | 'تکمیل‌شده';
+  journalDocNumber?: string;
 }
 
 export interface ChequeItem {
@@ -298,11 +306,11 @@ export interface ChequeItem {
   sayadiId?: string;
   party: string;
   bank: string;
-  settlementAccount?: string;
   branchName?: string;
   issueDate?: string;
   dueDate: string;
   reason?: string;
+  notes?: string;
   amount: number;
   type: 'دریافتنی' | 'پرداختنی';
   status: 'سررسید نزدیک' | 'در جریان' | 'پاس شده' | 'خرج شده' | 'برگشتی';
@@ -599,6 +607,8 @@ export interface DyeLotRecord {
   weightKg: number;
   cartonCount: number;
   qualityStatus: 'تایید QC' | 'در انتظار تست شید' | 'نیازمند تکرار رنگ';
+  reworkCostIrr?: number;
+  wasteJournalDocNumber?: string;
 }
 
 export interface WarehouseSlipRecord {
@@ -611,6 +621,10 @@ export interface WarehouseSlipRecord {
   totalWeightKg: number;
   driverName: string;
   status: 'صادر شده' | 'تحویل مشتری';
+  linkedSku?: string;
+  linkedQty?: number;
+  unitCostIrr?: number;
+  fifoDeducted?: boolean;
 }
 
 export interface BomFormulaRecord {
@@ -660,8 +674,6 @@ export interface OfflineQueueItem {
   payloadSummary: string;
   localVersion?: string;
   serverVersion?: string;
-  resolution?: 'keep_local' | 'keep_server';
-  lastCheckedAt?: string;
 }
 
 export interface PartyFollowupNote {
@@ -674,6 +686,61 @@ export interface PartyFollowupNote {
 }
 
 export type ColumnPreferenceMap = Record<string, Record<string, boolean>>;
+
+export interface FifoCostLayer {
+  id: string;
+  sku: string;
+  productName: string;
+  warehouse: string;
+  date: string;
+  lotNumber: string;
+  initialQty: number;
+  remainingQty: number;
+  unitCost: number;
+  sourceDoc: string;
+}
+
+export interface PairedPeerRecord {
+  deviceId: string;
+  deviceName: string;
+  publicKeyB64: string;
+  fingerprint: string;
+  outboundToken: string;
+  inboundToken: string;
+  pairedAt: string;
+  status: 'paired' | 'pending_reciprocal' | 'revoked';
+  lastHealthCheckAt?: string;
+  revocationPendingSync?: boolean;
+}
+
+export interface PairingChallenge {
+  version: 1;
+  kind: 'challenge';
+  challengeId: string;
+  issuerDeviceId: string;
+  issuerDeviceName: string;
+  issuerPublicKeyB64: string;
+  issuerFingerprint: string;
+  algorithm: 'Ed25519' | 'ECDSA-P256';
+  nonceB64: string;
+  issuedAt: string;
+  expiresAt: string;
+  signatureB64: string;
+}
+
+export interface PairingResponderOffer {
+  version: 1;
+  kind: 'offer';
+  challengeId: string;
+  responderDeviceId: string;
+  responderDeviceName: string;
+  responderPublicKeyB64: string;
+  responderFingerprint: string;
+  algorithm: 'Ed25519' | 'ECDSA-P256';
+  tokenForIssuer: string;
+  issuedAt: string;
+  signatureB64: string;
+}
 
 export interface UserPreferences {
   displayName: string;
@@ -701,6 +768,9 @@ export interface UserPreferences {
   offlineVaultPasswordHint?: string;
   deviceName?: string;
   p2pConflictPolicy?: ConflictPolicy;
+  meshRelayEnabled?: boolean;
+  meshRelayUrl?: string;
+  showAllModules?: boolean;
   aiVoiceOutput?: boolean;
   aiEnsembleEnabled?: boolean;
   selectedLocalModelId?: string;

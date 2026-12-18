@@ -93,10 +93,10 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-5 flex flex-col gap-4 max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-4 max-h-[92dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-3">
+        <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-3">
           <div>
             <h2 className="font-title text-[16px] font-bold text-light-on-surface dark:text-dark-on-surface">
               ارسال فاکتور به مشتری و اشتراک‌گذاری
@@ -119,7 +119,7 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
 
         {/* Shareable Link Copy */}
         <div className="rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/60 border border-light-outline-variant dark:border-dark-outline-variant p-3 flex flex-col gap-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
             <span className="text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface">
               لینک اختصاصی مشاهده فاکتور (Shareable Link)
             </span>
@@ -129,14 +129,14 @@ export const SendToCustomerModal: React.FC<SendToCustomerModalProps> = ({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
             <input
               type="text"
               readOnly
               dir="ltr"
               value={shareLink}
               aria-label="لینک اشتراک‌گذاری فاکتور"
-              className="flex-1 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant font-mono text-[11px]"
+              className="w-full sm:flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant font-mono text-[11px]"
             />
             <button
               type="button"

@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { AutoSnapshotsPanel } from './UtilityModals';
 import {
   CURRENCY_META,
   RBAC_PERMISSION_LABELS,
@@ -6,14 +7,30 @@ import {
   toPersianDigits,
   USER_ROLE_LABELS,
 } from '../data/accountingData';
+import { hashOperatorPin } from '../data/accountingCore';
 import { playAudioCue, UI_ACCENT_PRESETS } from '../data/enterpriseEngines';
+import {
+  acceptPairingResponderOffer,
+  broadcastMeshPacket,
+  checkMeshRelayHealth,
+  createPairingInvitationChallenge,
+  ensureLocalMeshIdentity,
+  loadPairedPeersFromIdb,
+  LocalMeshIdentitySummary,
+  MeshRelayHealthStatus,
+  registerMeshRelayDevice,
+  respondToPairingChallenge,
+  revokeMeshRelayPeer,
+  revokePairedPeerInIdb,
+  rotateLocalMeshIdentity,
+  savePairedPeerToIdb,
+} from '../data/indexedDbVault';
 import {
   decryptBackupPayload,
   encryptBackupPayload,
   isEncryptedBackupEnvelope,
 } from '../data/parityEngines';
 import { createFullBackupSnapshot } from '../data/storage';
-import { hashSessionPin, verifySessionPin } from '../data/sessionPin';
 import {
   CompanySettings,
   ConflictPolicy,
@@ -26,6 +43,7 @@ import {
   InvoiceTemplateStyle,
   InvoiceUnitMode,
   LocalSnapshotRecord,
+  PairedPeerRecord,
   RbacOperatorRecord,
   RbacPermissions,
   RenderQualityMode,
@@ -49,7 +67,7 @@ interface SettingsModalProps {
   onAddOperator: (op: RbacOperatorRecord) => void;
   onSwitchOperator: (op: RbacOperatorRecord) => void;
   onToggleOperatorActive: (id: string) => void;
-  allowRoleManagement?: boolean;
+  onUpdateOperatorPin?: (id: string, pinHash: string) => void;
   userPrefs: UserPreferences;
   onUpdateUserPrefs: (next: UserPreferences) => void;
   company: CompanySettings;
@@ -67,6 +85,7 @@ interface SettingsModalProps {
   onInstallPwa?: () => void;
   compactHeaderNav?: boolean;
   onToggleCompactHeaderNav?: () => void;
+  onSyncRelayNow?: () => Promise<void> | void;
   onClose: () => void;
   onNotify: (msg: string) => void;
 }
@@ -113,7 +132,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onAddOperator,
   onSwitchOperator,
   onToggleOperatorActive,
-  allowRoleManagement = true,
+  onUpdateOperatorPin,
   userPrefs,
   onUpdateUserPrefs,
   company,
@@ -131,6 +150,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onInstallPwa,
   compactHeaderNav = false,
   onToggleCompactHeaderNav,
+  onSyncRelayNow,
   onClose,
   onNotify,
 }) => {
@@ -142,11 +162,50 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [newOpName, setNewOpName] = useState('');
   const [newOpEmail, setNewOpEmail] = useState('');
   const [newOpRole, setNewOpRole] = useState<UserRole>('auditor');
+  const [pinEditOpId, setPinEditOpId] = useState<string | null>(null);
+  const [opPinDraft, setOpPinDraft] = useState('');
   const [snapshotLabel, setSnapshotLabel] = useState('');
   const [backupPassphrase, setBackupPassphrase] = useState('');
   const [restorePassphrase, setRestorePassphrase] = useState('');
   const [pendingEncryptedRaw, setPendingEncryptedRaw] = useState<string | null>(null);
   const [backupNotice, setBackupNotice] = useState('');
+  const [restoreScope, setRestoreScope] = useState({
+    journals: true,
+    invoices: true,
+    inventory: true,
+    cheques: true,
+    parties: true,
+    settings: true,
+  });
+
+  // Reciprocal 3-Device P2P Pairing & LAN Relay state
+  const [meshIdentity, setMeshIdentity] = useState<LocalMeshIdentitySummary | null>(null);
+  const [pairedPeers, setPairedPeers] = useState<PairedPeerRecord[]>([]);
+  const [generatedChallengeJson, setGeneratedChallengeJson] = useState('');
+  const [generatedOfferJson, setGeneratedOfferJson] = useState('');
+  const [incomingHandshakeJson, setIncomingHandshakeJson] = useState('');
+  const [meshPairingMsg, setMeshPairingMsg] = useState('');
+  const [relayStatusMsg, setRelayStatusMsg] = useState('');
+  const [relayHealth, setRelayHealth] = useState<MeshRelayHealthStatus | null>(null);
+  const [relayBusy, setRelayBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open || activeTab !== 'p2p') return;
+    let cancelled = false;
+    void (async () => {
+      const [id, peers] = await Promise.all([
+        ensureLocalMeshIdentity(),
+        loadPairedPeersFromIdb(),
+      ]);
+      if (!cancelled) {
+        setMeshIdentity(id);
+        setPairedPeers(peers);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, activeTab]);
 
   if (!open) return null;
 
@@ -291,10 +350,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-3 sm:p-5 flex flex-col gap-3 sm:gap-4 max-h-[92vh] overflow-y-auto"
+        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-4 max-h-[92dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-3">
+        <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-3">
           <div>
             <h2 className="font-title text-[16px] font-bold">
               تنظیمات جامع بیلیون حساب (ظاهر، اپراتورهای RBAC، فاکتور، اسنپ‌شات و پشتیبان)
@@ -350,7 +409,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Settings Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-light-outline-variant dark:border-dark-outline-variant pb-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto md:flex-wrap border-b border-light-outline-variant dark:border-dark-outline-variant pb-2 no-scrollbar">
           {[
             { id: 'profile' as const, label: 'کاربر، تم/اورا، صدا و RBAC', icon: 'person' },
             { id: 'company' as const, label: 'مشخصات شرکت و مودیان', icon: 'business' },
@@ -362,7 +421,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === tab.id
                   ? 'bg-light-primary dark:bg-dark-primary-container text-white'
                   : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant'
@@ -390,7 +449,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {userPrefs.displayName.slice(0, 1)}
                 </div>
               )}
-              <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="w-full sm:w-auto sm:flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input
                   type="text"
                   value={userPrefs.displayName}
@@ -430,7 +489,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             {/* Theme Mode, Accent Color, Audio Feedback */}
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">پوسته سه حالته نمایش</span>
                 <select
@@ -552,7 +611,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     بازنشانی ۴ رنگ پیش‌فرض
                   </button>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                   {(
                     [
                       { key: 'primaryHex', label: 'رنگ اصلی (Primary)' },
@@ -563,10 +622,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ).map((c) => (
                     <label
                       key={c.key}
-                      className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white/80 dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer"
+                      className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white/80 dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer min-w-0"
                     >
-                      <span className="text-[11px] font-semibold">{c.label}</span>
-                      <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-semibold truncate">{c.label}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <span className="font-mono text-[10px] text-light-on-surface-variant" dir="ltr">
                           {customColors[c.key]}
                         </span>
@@ -725,21 +784,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
                   <button
                     type="button"
-                    onClick={async () => {
-                      if (userPrefs.sessionPin && !(await verifySessionPin(currentPinInput, userPrefs.sessionPin))) {
+                    onClick={() => {
+                      if (userPrefs.sessionPin && currentPinInput !== userPrefs.sessionPin) {
                         setPinMsg('رمز PIN فعلی اشتباه است.');
                         return;
                       }
-                      try {
-                        const cleanPin = newPinInput.trim();
-                        const storedPin = cleanPin ? await hashSessionPin(cleanPin) : '';
-                        onUpdateUserPrefs({ ...userPrefs, sessionPin: storedPin });
-                        setCurrentPinInput('');
-                        setNewPinInput('');
-                        setPinMsg(cleanPin ? 'PIN به‌صورت هش‌شده و نمک‌دار ذخیره شد.' : 'رمز PIN حذف شد.');
-                      } catch (error) {
-                        setPinMsg(error instanceof Error ? error.message : 'ذخیره PIN ناموفق بود.');
-                      }
+                      onUpdateUserPrefs({ ...userPrefs, sessionPin: newPinInput.trim() });
+                      setCurrentPinInput('');
+                      setNewPinInput('');
+                      setPinMsg(newPinInput.trim() ? 'رمز PIN جدید ذخیره شد.' : 'رمز PIN حذف شد.');
                     }}
                     className="px-3 py-1 rounded bg-light-primary text-white font-semibold cursor-pointer"
                   >
@@ -774,12 +827,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onUpdateUserPrefs({ ...userPrefs, offlineVaultPasswordHint: e.target.value })
                 }
                 placeholder="یادآور رمز گاوصندوق آفلاین..."
-                className="w-60 px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11.5px]"
+                className="w-full sm:w-60 px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11.5px]"
               />
             </div>
 
-            {allowRoleManagement && (
-            <>
             {/* Multi-Operator RBAC Management */}
             <div className="rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant p-4 space-y-3.5 bg-light-surface-container-lowest/50 dark:bg-dark-surface-container-low/50">
               <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2 border-b border-light-outline-variant dark:border-dark-outline-variant">
@@ -823,11 +874,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     placeholder="جستجوی اپراتور..."
                     value={settingsSearch}
                     onChange={(e) => setSettingsSearch(e.target.value)}
-                    className="px-2.5 py-1 rounded-xl bg-white dark:bg-dark-surface-container border border-light-outline-variant text-[11px] w-48"
+                    className="px-2.5 py-1 rounded-xl bg-white dark:bg-dark-surface-container border border-light-outline-variant text-[11px] w-full sm:w-48"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                   {operators.map((op) => (
                     <div
                       key={op.id}
@@ -845,9 +896,64 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </span>
                       </div>
                       <div className="text-[10.5px] text-light-on-surface-variant font-mono">{op.email}</div>
-                      <div className="text-[11px] font-semibold text-light-tertiary dark:text-dark-tertiary">
-                        نقش: {USER_ROLE_LABELS[op.role]}
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-light-tertiary dark:text-dark-tertiary">
+                        <span>نقش: {USER_ROLE_LABELS[op.role]}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold ${
+                            op.pinHash
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface-variant'
+                          }`}
+                        >
+                          {op.pinHash ? 'دارای رمز PIN' : 'بدون رمز'}
+                        </span>
                       </div>
+                      {onUpdateOperatorPin && pinEditOpId === op.id && (
+                        <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant">
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            dir="ltr"
+                            maxLength={8}
+                            value={opPinDraft}
+                            onChange={(e) => setOpPinDraft(e.target.value)}
+                            placeholder="PIN (۴ تا ۸ رقم)"
+                            className="flex-1 min-w-[90px] px-2 py-1 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-mono"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const cleaned = opPinDraft.trim();
+                              if (cleaned.length < 4) {
+                                onNotify('رمز PIN اپراتور باید حداقل ۴ رقم باشد.');
+                                return;
+                              }
+                              const hashed = await hashOperatorPin(cleaned);
+                              onUpdateOperatorPin(op.id, hashed);
+                              setOpPinDraft('');
+                              setPinEditOpId(null);
+                              onNotify(`رمز PIN اختصاصی برای ${op.fullName} با موفقیت ذخیره شد.`);
+                            }}
+                            className="px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[10.5px] font-bold cursor-pointer"
+                          >
+                            ذخیره
+                          </button>
+                          {op.pinHash && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateOperatorPin(op.id, '');
+                                setOpPinDraft('');
+                                setPinEditOpId(null);
+                                onNotify(`رمز PIN اختصاصی ${op.fullName} حذف شد.`);
+                              }}
+                              className="px-2 py-1 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                            >
+                              حذف
+                            </button>
+                          )}
+                        </div>
+                      )}
                       <div className="flex gap-1.5 pt-1">
                         <button
                           type="button"
@@ -855,14 +961,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             onSwitchOperator(op);
                             onNotify(`ورود به عنوان اپراتور فعال: ${op.fullName}`);
                           }}
-                          className="flex-1 py-1.5 rounded-lg bg-light-primary text-white text-[11px] font-semibold cursor-pointer shadow-sm hover:opacity-95"
+                          className="flex-1 py-1.5 rounded-lg bg-light-primary text-white text-[11px] font-semibold cursor-pointer shadow-sm hover:opacity-95 min-h-[32px]"
                         >
                           تغییر اپراتور
                         </button>
+                        {onUpdateOperatorPin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPinEditOpId((prev) => (prev === op.id ? null : op.id));
+                              setOpPinDraft('');
+                            }}
+                            title="تنظیم یا تغییر رمز PIN اختصاصی"
+                            className="px-2.5 py-1.5 rounded-lg border border-light-outline-variant text-[11px] font-semibold cursor-pointer hover:bg-light-surface-container min-h-[32px]"
+                          >
+                            PIN
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onToggleOperatorActive(op.id)}
-                          className="px-2.5 py-1.5 rounded-lg border border-light-outline-variant text-[11px] font-semibold cursor-pointer hover:bg-light-surface-container"
+                          className="px-2.5 py-1.5 rounded-lg border border-light-outline-variant text-[11px] font-semibold cursor-pointer hover:bg-light-surface-container min-h-[32px]"
                         >
                           {op.active ? 'تعلیق' : 'فعال‌سازی'}
                         </button>
@@ -991,11 +1110,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <span className="text-[11.5px] font-medium">{RBAC_PERMISSION_LABELS[permKey]}</span>
                     </label>
                   ))}
+                  <label className="sm:col-span-2 flex items-center gap-2.5 p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(userPrefs.showAllModules)}
+                      onChange={(e) =>
+                        onUpdateUserPrefs({
+                          ...userPrefs,
+                          showAllModules: e.target.checked,
+                        })
+                      }
+                      className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span className="text-[11.5px] font-semibold">
+                      نمایش همه ۱۶ ماژول در نوار بالایی (لغو فیلتر نقش فعال)
+                    </span>
+                  </label>
                 </div>
               </div>
             </div>
-            </>
-            )}
           </div>
         )}
 
@@ -1040,7 +1173,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* TAB 3: Enhanced Invoice Designer (Fonts, Sizes, Section Ordering, Logo, Units, Columns) */}
         {activeTab === 'invoice' && (
           <div className="flex flex-col gap-4 text-[12px]">
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">سبک قالب فاکتور</span>
                 <select value={invoiceSettings.template} onChange={(e) => onUpdateInvoiceSettings({ ...invoiceSettings, template: e.target.value as InvoiceTemplateStyle })} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
@@ -1076,7 +1209,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </label>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">نمایش واحد کالا</span>
                 <select value={invoiceSettings.unitDisplayMode} onChange={(e) => onUpdateInvoiceSettings({ ...invoiceSettings, unitDisplayMode: e.target.value as InvoiceUnitMode })} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
@@ -1103,7 +1236,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </label>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">مالیات پیش‌فرض (٪)</span>
                 <input type="number" min={0} max={30} value={invoiceSettings.defaultVatRate} onChange={(e) => onUpdateInvoiceSettings({ ...invoiceSettings, defaultVatRate: Number(e.target.value) || 0 })} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
@@ -1198,13 +1331,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     ذخیره و بازگردانی سریع وضعیت فعلی اسناد و فاکتورها در حافظه مرورگر
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                   <input
                     type="text"
                     value={snapshotLabel}
                     onChange={(e) => setSnapshotLabel(e.target.value)}
                     placeholder="برچسب اسنپ‌شات (مثلاً پایان آذر)"
-                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
+                    className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
                   />
                   <button
                     type="button"
@@ -1212,7 +1345,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onCreateSnapshot(snapshotLabel.trim() || `اسنپ‌شات ${toPersianDigits(snapshots.length + 1)}`);
                       setSnapshotLabel('');
                     }}
-                    className="px-3 py-1 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer"
+                    className="px-3 py-1 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer shrink-0"
                   >
                     + ثبت اسنپ‌شات
                   </button>
@@ -1221,7 +1354,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {snapshots.length > 0 && (
                 <div className="space-y-1.5 pt-1">
                   {snapshots.map((sn) => (
-                    <div key={sn.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white/80 dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]">
+                    <div key={sn.id} className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-white/80 dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]">
                       <div>
                         <span className="font-bold">{sn.label}</span> · {sn.createdAt} ({toPersianDigits(sn.journalCount)} سند، {toPersianDigits(sn.invoiceCount)} فاکتور)
                       </div>
@@ -1238,6 +1371,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               )}
             </div>
+
+            <AutoSnapshotsPanel onRestoreJson={onImportBackup} onNotify={onNotify} />
 
             <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -1280,8 +1415,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   dir="ltr"
                   value={backupPassphrase}
                   onChange={(e) => setBackupPassphrase(e.target.value)}
-                  placeholder="رمز عبور رمزگذاری (حداقل ۶ نویسه)"
-                  className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px]"
+                  placeholder="رمز عبور رمزگذاری (حداقل ۴ کاراکتر)"
+                  className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px]"
                 />
                 <button
                   type="button"
@@ -1313,20 +1448,49 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       const reader = new FileReader();
                       reader.onload = async () => {
                         if (typeof reader.result !== 'string') return;
+                        const filterSnapshotJson = (rawText: string) => {
+                          try {
+                            const obj = JSON.parse(rawText) as Record<string, unknown>;
+                            if (!obj || typeof obj !== 'object') return rawText;
+                            const allSelected = Object.values(restoreScope).every(Boolean);
+                            if (allSelected) return rawText;
+                            const cloned = { ...obj };
+                            if (!restoreScope.journals) delete cloned.journals;
+                            if (!restoreScope.invoices) delete cloned.invoices;
+                            if (!restoreScope.inventory) {
+                              delete cloned.inventory;
+                              delete cloned.movements;
+                              delete cloned.fifoLayers;
+                            }
+                            if (!restoreScope.cheques) {
+                              delete cloned.cheques;
+                              delete cloned.bankTxs;
+                            }
+                            if (!restoreScope.parties) delete cloned.parties;
+                            if (!restoreScope.settings) {
+                              delete cloned.company;
+                              delete cloned.invoiceSettings;
+                              delete cloned.userPrefs;
+                            }
+                            return JSON.stringify(cloned);
+                          } catch {
+                            return rawText;
+                          }
+                        };
                         try {
                           const parsed = JSON.parse(reader.result);
                           if (isEncryptedBackupEnvelope(parsed)) {
                             if (restorePassphrase.trim().length >= 4) {
                               const plain = await decryptBackupPayload(parsed, restorePassphrase);
-                              onImportBackup(plain);
+                              onImportBackup(filterSnapshotJson(plain));
                               setPendingEncryptedRaw(null);
-                              setBackupNotice('فایل رمزگذاری‌شده رمزگشایی و بازیابی شد.');
+                              setBackupNotice('فایل رمزگذاری‌شده رمزگشایی و بخش‌های انتخابی بازیابی شدند.');
                             } else {
                               setPendingEncryptedRaw(reader.result);
                               setBackupNotice('فایل رمزگذاری‌شده شناسایی شد؛ لطفاً رمز عبور فایل را وارد و تایید کنید.');
                             }
                           } else {
-                            onImportBackup(reader.result);
+                            onImportBackup(filterSnapshotJson(reader.result));
                             setPendingEncryptedRaw(null);
                           }
                         } catch (err) {
@@ -1340,6 +1504,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
                 </label>
               </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1 text-[11px]">
+                <span className="font-semibold text-light-on-surface-variant">بازیابی انتخابی بخش‌ها:</span>
+                {([
+                  { key: 'journals', label: 'اسناد' },
+                  { key: 'invoices', label: 'فاکتورها' },
+                  { key: 'inventory', label: 'انبار و FIFO' },
+                  { key: 'cheques', label: 'چک و بانک' },
+                  { key: 'parties', label: 'طرف‌حساب‌ها' },
+                  { key: 'settings', label: 'تنظیمات' },
+                ] as const).map((m) => (
+                  <label key={m.key} className="inline-flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={restoreScope[m.key]}
+                      onChange={(e) =>
+                        setRestoreScope((prev) => ({ ...prev, [m.key]: e.target.checked }))
+                      }
+                    />
+                    <span>{m.label}</span>
+                  </label>
+                ))}
+              </div>
               {pendingEncryptedRaw && (
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-light-outline-variant">
                   <input
@@ -1348,7 +1534,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     value={restorePassphrase}
                     onChange={(e) => setRestorePassphrase(e.target.value)}
                     placeholder="رمز عبور فایل رمزگذاری‌شده..."
-                    className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                    className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
                   />
                   <button
                     type="button"
@@ -1483,31 +1669,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2.5">
+            <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="font-bold">آماده‌سازی شبکه همگام‌سازی دستگاه‌ها (P2P)</div>
+                  <div className="font-bold">همگام‌سازی شبکه مش ۳-دستگاهی (P2P Mesh + WebCrypto)</div>
                   <div className="text-[11px] text-light-on-surface-variant">
-                    تنظیم نام ایستگاه و سیاست تعارض؛ انتقال داده بین دستگاه‌ها هنوز فعال نشده است
+                    جفت‌سازی متقابل با کلید غیرقابل‌استخراج ({meshIdentity?.algorithm ?? 'Ed25519'})، چالش تک‌مصرف ۱۵ دقیقه‌ای و همگام‌سازی بی‌درنگ
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
-                    if (typeof BroadcastChannel !== 'undefined') {
-                      const ch = new BroadcastChannel('billion_hesab_mesh');
-                      ch.postMessage({ type: 'PING', from: userPrefs.deviceName || 'ایستگاه حسابداری' });
-                      ch.close();
-                    }
-                    onNotify('پالس آزمایشی فقط میان تب‌های باز همین مرورگر ارسال شد؛ داده‌ای بین دستگاه‌ها منتقل نشد.');
+                    broadcastMeshPacket({
+                      type: 'PING',
+                      fromDeviceId: meshIdentity?.deviceId,
+                      fromName: userPrefs.deviceName || 'ایستگاه حسابداری',
+                      sentAt: new Date().toISOString(),
+                    });
+                    onNotify('پالس همگام‌سازی P2P در شبکه تب‌های محلی ارسال شد.');
                   }}
                   className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer"
                 >
-                  ارسال پالس آزمایشی بین تب‌ها
+                  ارسال پالس همگام‌سازی بین تب‌ها
                 </button>
-              </div>
-              <div className="rounded-lg border border-amber-300/70 bg-amber-50/70 dark:bg-amber-950/20 px-3 py-2 text-[10.5px] leading-5 text-amber-900 dark:text-amber-200">
-                وضعیت فعلی: فقط پیام آزمایشی BroadcastChannel بین تب‌های همین مرورگر کار می‌کند. سرویس signaling، اتصال PeerJS و انتقال واقعی اطلاعات بین دستگاه‌ها هنوز راه‌اندازی نشده است.
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <label className="flex flex-col gap-1">
@@ -1520,7 +1704,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="font-semibold">سیاست پیشنهادی حل تعارض (پس از فعال‌سازی انتقال)</span>
+                  <span className="font-semibold">سیاست حل تعارض همگام‌سازی (Conflict Policy)</span>
                   <select
                     value={userPrefs.p2pConflictPolicy ?? 'lww'}
                     onChange={(e) =>
@@ -1534,10 +1718,327 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </select>
                 </label>
               </div>
+
+              {/* Express LAN / Network Mesh Relay Controls */}
+              <div className="p-3 rounded-xl bg-white/85 dark:bg-dark-surface-container-low border border-light-outline-variant space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 cursor-pointer font-bold">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(userPrefs.meshRelayEnabled)}
+                      onChange={(e) =>
+                        onUpdateUserPrefs({ ...userPrefs, meshRelayEnabled: e.target.checked })
+                      }
+                    />
+                    <span>فعال‌سازی رله شبکه محلی و بین‌دستگاهی (Express Mesh Relay)</span>
+                  </label>
+                  {relayHealth && (
+                    <span className="px-2 py-0.5 rounded-lg bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-bold tabular-nums">
+                      دستگاه‌های ثبت‌شده: {toPersianDigits(relayHealth.deviceCount)} · صف رله:{' '}
+                      {toPersianDigits(relayHealth.queuedMessagesCount)}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                  <label className="sm:col-span-6 flex flex-col gap-1">
+                    <span className="text-[11px] font-semibold">آدرس سرور رله شبکه (LAN / Express API)</span>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={userPrefs.meshRelayUrl ?? '/api/mesh'}
+                      onChange={(e) =>
+                        onUpdateUserPrefs({ ...userPrefs, meshRelayUrl: e.target.value })
+                      }
+                      placeholder="/api/mesh یا http://192.168.1.50:3000/api/mesh"
+                      className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]"
+                    />
+                  </label>
+                  <div className="sm:col-span-6 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      disabled={relayBusy}
+                      onClick={async () => {
+                        setRelayBusy(true);
+                        try {
+                          const reg = await registerMeshRelayDevice({
+                            relayBaseUrl: userPrefs.meshRelayUrl,
+                            deviceName: userPrefs.deviceName || userPrefs.displayName,
+                          });
+                          const health = await checkMeshRelayHealth(userPrefs.meshRelayUrl);
+                          setRelayHealth(health);
+                          const msg = `دستگاه با شناسه ${reg.deviceId.slice(0, 12)} در رله ثبت شد (${toPersianDigits(health.deviceCount)} دستگاه فعال).`;
+                          setRelayStatusMsg(msg);
+                          onNotify(msg);
+                        } catch (err) {
+                          const msg =
+                            err instanceof Error
+                              ? `خطای اتصال به رله: ${err.message}`
+                              : 'اتصال به سرور رله ناموفق بود.';
+                          setRelayStatusMsg(msg);
+                          onNotify(msg);
+                        } finally {
+                          setRelayBusy(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {relayBusy ? 'در حال بررسی...' : 'ثبت دستگاه و تست رله'}
+                    </button>
+                    {onSyncRelayNow && (
+                      <button
+                        type="button"
+                        disabled={relayBusy || !userPrefs.meshRelayEnabled}
+                        onClick={async () => {
+                          setRelayBusy(true);
+                          try {
+                            await onSyncRelayNow();
+                            const health = await checkMeshRelayHealth(userPrefs.meshRelayUrl);
+                            setRelayHealth(health);
+                            setRelayStatusMsg('همگام‌سازی دلتا و Ack با سرور رله انجام شد.');
+                          } catch (err) {
+                            setRelayStatusMsg(
+                              err instanceof Error ? err.message : 'خطا در همگام‌سازی رله'
+                            );
+                          } finally {
+                            setRelayBusy(false);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-40"
+                      >
+                        همگام‌سازی فوری با رله
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {relayStatusMsg && (
+                  <div className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                    {relayStatusMsg}
+                  </div>
+                )}
+              </div>
+
+              {/* Local Device Cryptographic Identity & Reciprocal Pairing Controls */}
+              <div className="p-3 rounded-xl bg-white/85 dark:bg-dark-surface-container-low border border-light-outline-variant space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="text-[11px] font-bold">هویت رمزنگاری این دستگاه (IndexedDB WebCrypto)</div>
+                    <div className="text-[10.5px] font-mono text-light-on-surface-variant" dir="ltr">
+                      ID: {meshIdentity?.deviceId ?? '...'} · SHA-256: {meshIdentity?.fingerprint ?? '...'}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ch = await createPairingInvitationChallenge(
+                          userPrefs.deviceName || 'ایستگاه اصلی مدیریت'
+                        );
+                        const raw = JSON.stringify(ch);
+                        setGeneratedChallengeJson(raw);
+                        setGeneratedOfferJson('');
+                        setMeshPairingMsg('کد دعوت تک‌مصرف (معتبر تا ۱۵ دقیقه) ساخته شد؛ در دستگاه دوم وارد کنید.');
+                        try {
+                          await navigator.clipboard.writeText(raw);
+                        } catch {
+                          // clipboard optional
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      + ساخت کد دعوت ۱۵ دقیقه‌ای
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const nextId = await rotateLocalMeshIdentity();
+                        setMeshIdentity(nextId);
+                        setMeshPairingMsg(`چرخش کلید انجام شد. اثر انگشت جدید: ${nextId.fingerprint}`);
+                        onNotify('کلید هویت شبکه مش با موفقیت چرخش یافت.');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-light-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer"
+                    >
+                      چرخش کلید هویت (Rotate)
+                    </button>
+                  </div>
+                </div>
+
+                {generatedChallengeJson && (
+                  <div className="space-y-1">
+                    <div className="text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">
+                      گام ۱ (کد دعوت آماده کپی — تک‌مصرف):
+                    </div>
+                    <textarea
+                      readOnly
+                      dir="ltr"
+                      rows={2}
+                      value={generatedChallengeJson}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="w-full p-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[10px]"
+                    />
+                  </div>
+                )}
+
+                {generatedOfferJson && (
+                  <div className="space-y-1">
+                    <div className="text-[10.5px] font-bold text-indigo-700 dark:text-indigo-300">
+                      گام ۲ (پاسخ امضاشده این دستگاه برای ارسال به دستگاه دعوت‌کننده):
+                    </div>
+                    <textarea
+                      readOnly
+                      dir="ltr"
+                      rows={2}
+                      value={generatedOfferJson}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="w-full p-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[10px]"
+                    />
+                  </div>
+                )}
+
+                <div className="space-y-1.5 pt-1 border-t border-light-outline-variant/60">
+                  <div className="text-[11px] font-bold">اتصال به دستگاه همتا (وارد کردن کد دعوت یا پاسخ همتا)</div>
+                  <textarea
+                    dir="ltr"
+                    rows={2}
+                    value={incomingHandshakeJson}
+                    onChange={(e) => setIncomingHandshakeJson(e.target.value)}
+                    placeholder='کد JSON دعوت (challenge) یا پاسخ همتا (offer) را اینجا جای‌گذاری کنید...'
+                    className="w-full p-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[10.5px]"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const parsed = JSON.parse(incomingHandshakeJson.trim());
+                          if (parsed.kind === 'challenge') {
+                            const { offer, peer } = await respondToPairingChallenge(
+                              incomingHandshakeJson.trim(),
+                              userPrefs.deviceName || 'ایستگاه کاری همتا'
+                            );
+                            setGeneratedOfferJson(JSON.stringify(offer));
+                            setPairedPeers(await loadPairedPeersFromIdb());
+                            setIncomingHandshakeJson('');
+                            setMeshPairingMsg(
+                              `چالش دستگاه «${peer.deviceName}» تایید شد! متن پاسخ بالا را در دستگاه اول ثبت کنید.`
+                            );
+                          } else if (parsed.kind === 'offer') {
+                            const peer = await acceptPairingResponderOffer(incomingHandshakeJson.trim());
+                            setPairedPeers(await loadPairedPeersFromIdb());
+                            setIncomingHandshakeJson('');
+                            setGeneratedChallengeJson('');
+                            setMeshPairingMsg(`جفت‌سازی متقابل با دستگاه «${peer.deviceName}» تکمیل شد.`);
+                            onNotify(`دستگاه ${peer.deviceName} به شبکه مش متصل شد.`);
+                          } else {
+                            setMeshPairingMsg('نوع بسته ناشناخته است؛ کد challenge یا offer معتبر وارد کنید.');
+                          }
+                        } catch (err) {
+                          setMeshPairingMsg(
+                            err instanceof Error ? err.message : 'خطا در بررسی کد جفت‌سازی P2P'
+                          );
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      تایید و اجرای دست‌دادن رمزنگاری (Handshake)
+                    </button>
+                    {meshPairingMsg && (
+                      <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                        {meshPairingMsg}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Paired Peers List */}
+                {pairedPeers.length > 0 && (
+                  <div className="space-y-1.5 pt-2 border-t border-light-outline-variant/60">
+                    <div className="text-[11px] font-bold">
+                      دستگاه‌های جفت‌شده ({toPersianDigits(pairedPeers.filter((p) => p.status === 'paired').length)} فعال)
+                    </div>
+                    {pairedPeers.map((peer) => (
+                      <div
+                        key={peer.deviceId}
+                        className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px]"
+                      >
+                        <div>
+                          <div className="font-bold flex items-center gap-1.5">
+                            <span>{peer.deviceName}</span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] ${
+                                peer.status === 'paired'
+                                  ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-rose-600/15 text-rose-700 dark:text-rose-300'
+                              }`}
+                            >
+                              {peer.status === 'paired'
+                                ? 'متصل'
+                                : peer.revocationPendingSync
+                                ? 'لغو در انتظار همگام‌سازی'
+                                : 'لغوشده'}
+                            </span>
+                          </div>
+                          <div className="font-mono text-[10px] text-light-on-surface-variant" dir="ltr">
+                            {peer.deviceId} · {peer.fingerprint}
+                          </div>
+                        </div>
+                        {peer.status === 'paired' && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const now = new Date().toISOString();
+                                await savePairedPeerToIdb({ ...peer, lastHealthCheckAt: now });
+                                broadcastMeshPacket({
+                                  type: 'HEALTH_PING',
+                                  fromDeviceId: meshIdentity?.deviceId,
+                                  fromName: userPrefs.deviceName || 'ایستگاه اصلی',
+                                  targetDeviceId: peer.deviceId,
+                                  sentAt: now,
+                                });
+                                setPairedPeers(await loadPairedPeersFromIdb());
+                                onNotify(`تست سلامت به ${peer.deviceName} ارسال شد.`);
+                              }}
+                              className="px-2 py-1 rounded bg-light-tertiary text-white text-[10.5px] font-semibold cursor-pointer"
+                            >
+                              تست سلامت
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await revokePairedPeerInIdb(peer.deviceId, false);
+                                broadcastMeshPacket({
+                                  type: 'REVOKE_PEER',
+                                  fromDeviceId: meshIdentity?.deviceId,
+                                  fromName: userPrefs.deviceName || 'ایستگاه اصلی',
+                                  targetDeviceId: peer.deviceId,
+                                  sentAt: new Date().toISOString(),
+                                });
+                                if (userPrefs.meshRelayEnabled && meshIdentity?.deviceId) {
+                                  void revokeMeshRelayPeer({
+                                    relayBaseUrl: userPrefs.meshRelayUrl,
+                                    deviceId: meshIdentity.deviceId,
+                                    targetDeviceId: peer.deviceId,
+                                    pairedToken: peer.outboundToken,
+                                  });
+                                }
+                                setPairedPeers(await loadPairedPeersFromIdb());
+                                onNotify(`دسترسی دستگاه ${peer.deviceName} لغو شد.`);
+                              }}
+                              className="px-2 py-1 rounded bg-rose-600/15 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                            >
+                              لغو اتصال
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant">
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"

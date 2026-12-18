@@ -21,7 +21,6 @@ import {
   getLocalSyncCursor,
   updateLocalRemoteVersion,
   writeRemoteTombstone,
-  enqueueLocalRecordForSync,
   persistLocalRecord,
   toSharedChange,
   type LocalSyncConflict,
@@ -120,7 +119,6 @@ async function runSharedSyncCycleInternal(): Promise<SharedSyncResult> {
   if (!(await isLocalSyncBootstrapped())) {
     const snapshot = await fetchSharedSnapshot(session);
     const localRows = await listLocalRecords();
-    const remoteKeys = new Set(snapshot.records.map((row) => row.record_key));
     const decisions = planSnapshotReconciliation(localRows, snapshot.records);
 
     for (const decision of decisions) {
@@ -135,13 +133,9 @@ async function runSharedSyncCycleInternal(): Promise<SharedSyncResult> {
       }
     }
 
-    // Only keys absent from the remote snapshot are eligible for initial upload.
-    // Differing keys are held as explicit conflicts and are never overwritten.
-    for (const row of localRows) {
-      if (!remoteKeys.has(row.key) && !row.deleted) {
-        await enqueueLocalRecordForSync(row.key, row.data, 0, false);
-      }
-    }
+    // Never bulk-publish pre-existing localStorage data or seeded defaults during
+    // bootstrap. The user explicitly starts with a clean shared workspace; only
+    // business mutations made after bootstrap enter the outbox.
     cursor = snapshot.latestEventId;
     await setLocalSyncCursor(cursor);
     await markLocalSyncBootstrapped();
@@ -153,7 +147,6 @@ async function runSharedSyncCycleInternal(): Promise<SharedSyncResult> {
       if (page.resetRequired) {
         // Retention-window recovery follows the same non-destructive snapshot planner.
         const localRows = await listLocalRecords();
-        const remoteKeys = new Set(page.records.map((row) => row.record_key));
         const decisions = planSnapshotReconciliation(localRows, page.records);
         for (const decision of decisions) {
           if (decision.kind === 'already_in_sync') {
@@ -166,13 +159,8 @@ async function runSharedSyncCycleInternal(): Promise<SharedSyncResult> {
             conflicts += 1;
           }
         }
-        // Local-only values remain untouched; they can be uploaded only after the
-        // server snapshot has been fully reconciled on this device.
-        for (const row of localRows) {
-          if (!remoteKeys.has(row.key) && !row.deleted) {
-            await enqueueLocalRecordForSync(row.key, row.data, 0, false);
-          }
-        }
+        // Keep local-only values untouched during snapshot recovery. Only later
+        // user mutations are eligible for the outbox; never bulk-upload defaults.
       } else {
         for (const item of page.changes) {
           const event = item as {

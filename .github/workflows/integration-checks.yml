@@ -1,13 +1,16 @@
 name: Hesab integration checks
+# Updated for the latest-main integration candidate and App-level offline/shared wiring.
 
 on:
   push:
     branches:
       - integration/main-compatible
-      - integration/preview-candidate
+      - integration/final-main-merge
+      - integration/final-main-merge-v2
   pull_request:
     branches:
       - integration/main-compatible
+      - integration/final-main-merge
   workflow_dispatch:
 
 permissions:

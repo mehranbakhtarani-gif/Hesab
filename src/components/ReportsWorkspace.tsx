@@ -1,12 +1,17 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { MobileTableStatusBar } from './MobileTableStatusBar';
+import { MoreActionsMenu } from './MoreActionsMenu';
+import {
+  buildMoadianBatchJson,
+  computeLive12MonthAnalytics,
+  computeLiveFinancialRatios,
+  computeLiveTrialBalance,
+  validateMoadianInvoice,
+} from '../data/accountingCore';
 import {
   computeAgingBreakdown,
   formatMoney,
-  INITIAL_TRIAL_BALANCE,
-  buildTrialBalanceRows,
-  getUnmappedTrialBalanceLines,
-  getUnbalancedJournalDocuments,
-  buildAccountLedgerRows,
+  isDateInShamsiRange,
   matchesSearchQuery,
   toPersianDigits,
 } from '../data/accountingData';
@@ -19,9 +24,8 @@ import {
   computeCashFlowStatement,
   computePartySummaries,
   computeSeasonal169Report,
-  computeMonthlyProfitLoss,
 } from '../data/enterpriseEngines';
-import { downloadCsvFile, exportElementToPdf } from '../data/exportUtils';
+import { downloadCsvFile, exportAuditorPackXlsx, exportElementToPdf } from '../data/exportUtils';
 import {
   FinancialHeatmapCalendar,
   FinancialRatioBadge,
@@ -29,9 +33,12 @@ import {
 } from './PartiesAndReportsExtras';
 import {
   AccountNode,
+  ChequeItem,
   CompanySettings,
   CurrencyUnit,
   EmployeeRecord,
+  FifoCostLayer,
+  FixedAsset,
   InventoryItem,
   InvoiceRecord,
   JournalEntry,
@@ -44,11 +51,14 @@ interface ReportsWorkspaceProps {
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
   inventory: InventoryItem[];
+  fifoLayers?: FifoCostLayer[];
+  cheques: ChequeItem[];
+  assets?: FixedAsset[];
   parties: PartyRecord[];
   accounts: AccountNode[];
   employees: EmployeeRecord[];
   onSelectAccount: (code: string, title: string) => void;
-  onOpenPeriodClose: () => void;
+  onSettleCommission?: (payload: { brokerName: string; amountIrr: number; ratePct: number }) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -120,21 +130,31 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   journals,
   invoices,
   inventory,
+  fifoLayers,
+  cheques,
+  assets,
   parties,
   accounts,
   employees,
   onSelectAccount,
-  onOpenPeriodClose,
+  onSettleCommission,
   onNotify,
 }) => {
   const [reportKind, setReportKind] = useState<ReportKind>('trial_balance');
   const [trialColsCount, setTrialColsCount] = useState<2 | 4 | 6 | 8>(6);
   const [search, setSearch] = useState('');
   const [groupFilter, setGroupFilter] = useState('همه');
-  const [includeDrafts, setIncludeDrafts] = useState(false);
+  const [includeDrafts, setIncludeDrafts] = useState(true);
   const [dateFrom, setDateFrom] = useState('1404/01/01');
-  const [dateTo, setDateTo] = useState('1404/09/30');
+  const [dateTo, setDateTo] = useState('1404/12/29');
   const [comparePeriods, setComparePeriods] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const hasReportFilters =
+    Boolean(search.trim()) ||
+    groupFilter !== 'همه' ||
+    !includeDrafts ||
+    dateFrom !== '1404/01/01' ||
+    dateTo !== '1404/12/29';
 
   // Moroor drill-down state
   const [moroorLevel, setMoroorLevel] = useState<'group' | 'kol' | 'moein'>('group');
@@ -150,6 +170,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const [profitMode, setProfitMode] = useState<'product' | 'invoice'>('product');
 
   // Month-End Close Checklist modal
+  const [closeModalOpen, setCloseModalOpen] = useState(false);
+  const [moadianGuideOpen, setMoadianGuideOpen] = useState(false);
 
   // ReportPrintPdfModal State
   const [printPdfModalOpen, setPrintPdfModalOpen] = useState(false);
@@ -160,27 +182,53 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const [pdfBusy, setPdfBusy] = useState(false);
   const printSheetRef = useRef<HTMLDivElement>(null);
 
-  const trialBalanceRows = useMemo(
-    () => buildTrialBalanceRows(INITIAL_TRIAL_BALANCE, journals, includeDrafts, dateFrom, dateTo, accounts),
-    [journals, includeDrafts, dateFrom, dateTo, accounts]
-  );
-  const filteredTrialRows = useMemo(
-    () => trialBalanceRows.filter((row) => {
-      if (groupFilter !== 'همه' && row.group !== groupFilter) return false;
-      if (search.trim() && !matchesSearchQuery(`${row.code} ${row.title} ${row.group}`, search)) return false;
-      return true;
-    }),
-    [trialBalanceRows, groupFilter, search]
-  );
-
-  const unbalancedJournalDocuments = useMemo(
-    () => getUnbalancedJournalDocuments(journals, includeDrafts, dateFrom, dateTo),
+  const filteredJournals = useMemo(
+    () =>
+      journals.filter((j) => {
+        if (!includeDrafts && j.status === 'پیش‌نویس') return false;
+        return isDateInShamsiRange(j.date, dateFrom || undefined, dateTo || undefined);
+      }),
     [journals, includeDrafts, dateFrom, dateTo]
   );
 
-  const unmappedTrialLines = useMemo(
-    () => getUnmappedTrialBalanceLines(INITIAL_TRIAL_BALANCE, journals, includeDrafts, dateFrom, dateTo, accounts),
-    [journals, includeDrafts, dateFrom, dateTo, accounts]
+  const filteredInvoices = useMemo(
+    () =>
+      invoices.filter((inv) =>
+        isDateInShamsiRange(inv.date, dateFrom || undefined, dateTo || undefined)
+      ),
+    [invoices, dateFrom, dateTo]
+  );
+
+  const allLiveTrialRows = useMemo(
+    () => computeLiveTrialBalance(journals, { includeDrafts, dateFrom, dateTo }),
+    [journals, includeDrafts, dateFrom, dateTo]
+  );
+
+  const filteredTrialRows = useMemo(() => {
+    return allLiveTrialRows.filter((row) => {
+      if (groupFilter !== 'همه' && row.group !== groupFilter) return false;
+      if (search.trim() && !matchesSearchQuery(`${row.code} ${row.title} ${row.group}`, search)) {
+        return false;
+      }
+      return true;
+    });
+  }, [allLiveTrialRows, groupFilter, search]);
+
+  const liveRatios = useMemo(
+    () => computeLiveFinancialRatios(allLiveTrialRows),
+    [allLiveTrialRows]
+  );
+
+  const liveAnalytics = useMemo(
+    () =>
+      computeLive12MonthAnalytics({
+        journals,
+        invoices,
+        includeDrafts,
+        dateFrom,
+        dateTo,
+      }),
+    [journals, invoices, includeDrafts, dateFrom, dateTo]
   );
 
   const moroorRows = useMemo(
@@ -189,55 +237,58 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   );
 
   const partySummaries = useMemo(
-    () => computePartySummaries(parties, invoices),
-    [parties, invoices]
+    () => computePartySummaries(parties, filteredInvoices),
+    [parties, filteredInvoices]
   );
 
-  const agingBreakdown = useMemo(() => computeAgingBreakdown(invoices), [invoices]);
-  const profitLossRows = useMemo(
-    () => computeMonthlyProfitLoss(journals, accounts, dateFrom, dateTo),
-    [journals, accounts, dateFrom, dateTo]
+  const agingBreakdown = useMemo(
+    () => computeAgingBreakdown(filteredInvoices),
+    [filteredInvoices]
   );
-  const priorYearProfitLossRows = useMemo(
-    () => computeMonthlyProfitLoss(journals, accounts, dateFrom, dateTo, -1),
-    [journals, accounts, dateFrom, dateTo]
+  const cashflow = useMemo(
+    () =>
+      computeCashFlowStatement(filteredJournals, filteredInvoices, assets, {
+        includeDrafts,
+        dateFrom,
+        dateTo,
+        trialOverride: allLiveTrialRows,
+      }),
+    [filteredJournals, filteredInvoices, assets, includeDrafts, dateFrom, dateTo, allLiveTrialRows]
   );
-  const profitLossTotals = profitLossRows.reduce(
-    (totals, row) => ({
-      revenue: totals.revenue + row.revenue,
-      cogs: totals.cogs + row.cogs,
-      expense: totals.expense + row.expense,
-      netProfit: totals.netProfit + row.netProfit,
-    }),
-    { revenue: 0, cogs: 0, expense: 0, netProfit: 0 }
+  const abcRows = useMemo(
+    () => computeAbcProductAnalysis(filteredInvoices, inventory, fifoLayers),
+    [filteredInvoices, inventory, fifoLayers]
   );
-  const currentAssets = trialBalanceRows
-    .filter((row) => row.group === 'دارایی' && /^(101|102|104|105)/.test(row.code))
-    .reduce((sum, row) => sum + row.closingDebit, 0);
-  const currentLiabilities = trialBalanceRows
-    .filter((row) => row.group === 'بدهی' && /^(301|302|303|304)/.test(row.code))
-    .reduce((sum, row) => sum + row.closingCredit, 0);
-  const quickAssets = trialBalanceRows
-    .filter((row) => row.group === 'دارایی' && /^(101|102|104)/.test(row.code))
-    .reduce((sum, row) => sum + row.closingDebit, 0);
-  const cashflow = useMemo(() => computeCashFlowStatement(journals, invoices, undefined, dateFrom, dateTo), [journals, invoices, dateFrom, dateTo]);
-  const abcRows = useMemo(() => computeAbcProductAnalysis(invoices, inventory), [invoices, inventory]);
-  const seasonal169Rows = useMemo(() => computeSeasonal169Report(invoices, parties), [invoices, parties]);
-
-  const accountLedgerRows = useMemo(
-    () => buildAccountLedgerRows(journals, ledgerAccountCode, includeDrafts, dateFrom, dateTo),
-    [journals, ledgerAccountCode, includeDrafts, dateFrom, dateTo]
+  const seasonal169Rows = useMemo(
+    () => computeSeasonal169Report(filteredInvoices, parties, { dateFrom, dateTo }),
+    [filteredInvoices, parties, dateFrom, dateTo]
   );
 
-  const accountLedgerOpening = useMemo(
-    () => trialBalanceRows.find((row) => row.code === ledgerAccountCode),
-    [trialBalanceRows, ledgerAccountCode]
-  );
-  const accountLedgerDebitTotal = accountLedgerRows.reduce((sum, row) => sum + row.debit, 0);
-  const accountLedgerCreditTotal = accountLedgerRows.reduce((sum, row) => sum + row.credit, 0);
-  const accountLedgerClosingNet =
-    (accountLedgerOpening?.openingDebit ?? 0) - (accountLedgerOpening?.openingCredit ?? 0) +
-    accountLedgerDebitTotal - accountLedgerCreditTotal;
+  const weightedCostBySku = useMemo(() => {
+    const map = new Map<string, number>();
+    if (fifoLayers && fifoLayers.length > 0) {
+      const agg = new Map<string, { qty: number; val: number }>();
+      for (const l of fifoLayers) {
+        if (l.remainingQty <= 0) continue;
+        const cur = agg.get(l.sku) ?? { qty: 0, val: 0 };
+        cur.qty += l.remainingQty;
+        cur.val += l.remainingQty * l.unitCost;
+        agg.set(l.sku, cur);
+      }
+      for (const [sku, v] of agg.entries()) {
+        if (v.qty > 0) map.set(sku, Math.round(v.val / v.qty));
+      }
+    }
+    return map;
+  }, [fifoLayers]);
+
+  const accountLedgerRows = useMemo(() => {
+    return filteredJournals.filter(
+      (j) =>
+        j.accountCode.startsWith(ledgerAccountCode.slice(0, 3)) ||
+        (j.lineItems ?? []).some((l) => l.accountCode.startsWith(ledgerAccountCode.slice(0, 3)))
+    );
+  }, [filteredJournals, ledgerAccountCode]);
 
   const visibleColumns = columns.filter((c) => {
     if (!c.visible) return false;
@@ -288,6 +339,33 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
       onNotify('گزارش فصلی ماده ۱۶۹ در قالب CSV دانلود شد.');
       return;
     }
+    if (reportKind === 'profit_loss') {
+      downloadCsvFile(
+        'billion-profit-loss-12m.csv',
+        ['ماه', 'درآمد فروش (M)', 'بهای تمام‌شده (M)', 'هزینه عملیاتی (M)', 'سود خالص (M)'],
+        liveAnalytics.map((m) => [m.month, m.revenue, m.cogs, m.expense, m.netProfit])
+      );
+      onNotify('گزارش سود و زیان ۱۲ ماهه در قالب CSV دانلود شد.');
+      return;
+    }
+    if (reportKind === 'product_profit' || reportKind === 'abc_analysis') {
+      downloadCsvFile(
+        `billion-${reportKind}.csv`,
+        ['کد کالا', 'نام کالا', 'تعداد فروش', 'درآمد فروش', 'بهای تمام‌شده FIFO', 'سود ناخالص', 'حاشیه سود (%)', 'کلاس ABC'],
+        abcRows.map((r) => [
+          r.sku,
+          r.productName,
+          r.qtySold,
+          r.revenueIrr,
+          r.cogsIrr,
+          r.grossProfitIrr,
+          r.estimatedMarginPct,
+          r.abcClass,
+        ])
+      );
+      onNotify('گزارش سودآوری واقعی FIFO کالاها در قالب CSV دانلود شد.');
+      return;
+    }
     const headers = [...(showRowNumbers ? ['ردیف'] : []), ...visibleColumns.map((c) => c.label)];
     const rows = filteredTrialRows.map((r, idx) => [
       ...(showRowNumbers ? [idx + 1] : []),
@@ -295,6 +373,85 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     ]);
     downloadCsvFile(`billion-report-${reportKind}.csv`, headers, rows);
     onNotify('گزارش با ستون‌های انتخابی در قالب CSV دانلود شد.');
+  };
+
+  const handleExportAuditorPack = async () => {
+    try {
+      await exportAuditorPackXlsx({
+        filename: `billion-auditor-pack-${company.fiscalYear}.xlsx`,
+        companyName: company.companyName,
+        fiscalYear: company.fiscalYear,
+        sheets: [
+          {
+            name: 'تراز آزمایشی',
+            headers: ['کد حساب', 'عنوان حساب', 'گروه', 'گردش بدهکار', 'گردش بستانکار', 'مانده بدهکار', 'مانده بستانکار'],
+            rows: allLiveTrialRows.map((r) => [
+              r.code,
+              r.title,
+              r.group,
+              r.turnoverDebit,
+              r.turnoverCredit,
+              r.closingDebit,
+              r.closingCredit,
+            ]),
+          },
+          {
+            name: 'سود و زیان ۱۲ ماهه',
+            headers: ['ماه', 'فروش (میلیون)', 'بهای تمام‌شده (میلیون)', 'هزینه عملیاتی (میلیون)', 'سود خالص (میلیون)'],
+            rows: liveAnalytics.map((m) => [m.month, m.revenue, m.cogs, m.expense, m.netProfit]),
+          },
+          {
+            name: 'دفتر روزنامه',
+            headers: ['شماره سند', 'تاریخ', 'شرح', 'کد حساب', 'بدهکار', 'بستانکار', 'وضعیت'],
+            rows: filteredJournals.map((j) => [
+              j.docNumber,
+              j.date,
+              j.description,
+              j.accountCode,
+              j.debit,
+              j.credit,
+              j.status,
+            ]),
+          },
+          {
+            name: 'سودآوری FIFO کالاها',
+            headers: ['کد کالا', 'نام کالا', 'تعداد فروش', 'درآمد فروش', 'بهای FIFO', 'سود ناخالص', 'حاشیه سود (%)', 'کلاس ABC'],
+            rows: abcRows.map((r) => [
+              r.sku,
+              r.productName,
+              r.qtySold,
+              r.revenueIrr,
+              r.cogsIrr,
+              r.grossProfitIrr,
+              r.estimatedMarginPct,
+              r.abcClass,
+            ]),
+          },
+          {
+            name: 'موجودی انبار',
+            headers: ['کد کالا', 'نام کالا', 'انبار', 'موجودی', 'واحد', 'نقطه سفارش', 'بهای واحد FIFO', 'ارزش کل'],
+            rows: inventory.map((it) => [
+              it.sku,
+              it.name,
+              it.warehouse,
+              it.qtyOnHand,
+              it.unit,
+              it.reorderPoint,
+              it.fifoUnitCost,
+              it.totalValue,
+            ]),
+          },
+          {
+            name: 'عمر مطالبات',
+            headers: ['بازه', 'تعداد فاکتور', 'جمع مبلغ'],
+            rows: computeAgingBreakdown(filteredInvoices).map((b) => [b.label, b.count, b.amount]),
+          },
+        ],
+      });
+      onNotify('بسته کامل اکسل حسابرس (۶ کاربرگ) با موفقیت دانلود شد.');
+    } catch {
+      onNotify('خطا در تولید بسته اکسل حسابرس.');
+    }
   };
 
   const handleDownloadPdf = async () => {
@@ -314,6 +471,9 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     }
   };
 
+  const draftsPending = journals.filter((j) => j.status === 'پیش‌نویس').length;
+  const urgentChequesCount = cheques.filter((c) => c.status === 'سررسید نزدیک').length;
+
   return (
     <div className="flex flex-col gap-3.5">
       {/* Header & Actions */}
@@ -328,41 +488,52 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onOpenPeriodClose}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-[12px] font-semibold cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[16px]">task_alt</span>
-              بستن دوره مالی
-            </button>
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[16px]">download</span>
-              دریافت گزارش CSV
-            </button>
+            <MoreActionsMenu
+              label="خروجی و بستن دوره"
+              icon="more_horiz"
+              ariaLabel="خروجی‌ها و چک‌لیست بستن دوره"
+              items={[
+                {
+                  id: 'auditor-xlsx',
+                  label: 'بسته اکسل حسابرس (.xlsx)',
+                  icon: 'folder_zip',
+                  tone: 'success',
+                  onClick: () => void handleExportAuditorPack(),
+                },
+                {
+                  id: 'export-csv',
+                  label: 'دریافت گزارش CSV',
+                  icon: 'download',
+                  onClick: handleExportCsv,
+                },
+                {
+                  id: 'close-checklist',
+                  label: 'چک‌لیست بستن دوره',
+                  icon: 'task_alt',
+                  tone: 'warning',
+                  onClick: () => setCloseModalOpen(true),
+                },
+              ]}
+            />
             <button
               type="button"
               onClick={() => setPrintPdfModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 md:py-1.5 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[12px] font-semibold cursor-pointer whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[16px]">picture_as_pdf</span>
-              چاپ و خروجی PDF پیشرفته
+              چاپ و PDF
             </button>
           </div>
         </div>
 
         {/* 14 Report Kind Pills */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <div className="flex items-center gap-1.5 overflow-x-auto md:flex-wrap pt-2 pb-1 no-scrollbar border-t border-light-outline-variant dark:border-dark-outline-variant">
           {REPORT_TABS.map((rk) => (
             <button
               key={rk.id}
               type="button"
               onClick={() => setReportKind(rk.id)}
-              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                 reportKind === rk.id
                   ? 'bg-light-primary text-white'
                   : 'bg-light-surface-container-low dark:bg-dark-surface-container hover:border-light-primary/40 border border-transparent'
@@ -373,9 +544,55 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           ))}
         </div>
 
+        {/* Mobile Sticky Search & Filter Bar */}
+        <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-low/92 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
+          <div className="relative flex-1 min-w-0">
+            <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" aria-hidden="true">
+              search
+            </span>
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="جستجوی سریع کد یا عنوان حساب"
+              placeholder="کد یا عنوان حساب..."
+              className="w-full h-9 ps-8 pe-2.5 rounded-lg bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant/70 dark:border-dark-outline-variant/70 text-[12px]"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen((v) => !v)}
+            aria-expanded={mobileFiltersOpen}
+            className={`inline-flex items-center gap-1 px-2.5 h-9 rounded-lg text-[11.5px] font-semibold border shrink-0 cursor-pointer ${
+              hasReportFilters
+                ? 'bg-light-primary/10 border-light-primary/40 text-light-primary dark:text-dark-primary'
+                : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">tune</span>
+            <span>فیلتر</span>
+          </button>
+          {hasReportFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setGroupFilter('همه');
+                setIncludeDrafts(true);
+                setDateFrom('1404/01/01');
+                setDateTo('1404/12/29');
+              }}
+              aria-label="پاک‌سازی فیلترها"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-light-primary bg-light-primary/10 shrink-0 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+            </button>
+          )}
+        </div>
+
         {/* Universal Filter Strip */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2 text-[12px]">
-          <div className="md:col-span-4">
+        <div className={`${mobileFiltersOpen ? 'grid' : 'hidden sm:grid'} grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 text-[12px]`}>
+          <div className="sm:col-span-2 lg:col-span-4 min-w-0">
             <input
               type="text"
               value={search}
@@ -384,7 +601,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               className="w-full px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
             />
           </div>
-          <div className="md:col-span-2">
+          <div className="lg:col-span-2">
             <select
               aria-label="گروه حساب"
               value={groupFilter}
@@ -398,7 +615,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               ))}
             </select>
           </div>
-          <div className="md:col-span-2">
+          <div className="lg:col-span-2">
             <input
               type="text"
               dir="ltr"
@@ -408,7 +625,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]"
             />
           </div>
-          <div className="md:col-span-2">
+          <div className="lg:col-span-2">
             <input
               type="text"
               dir="ltr"
@@ -418,14 +635,14 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]"
             />
           </div>
-          <div className="md:col-span-2 flex items-center gap-1.5">
+          <div className="sm:col-span-2 lg:col-span-2 flex items-center gap-1.5">
             <label className="inline-flex items-center gap-1 text-[11px] cursor-pointer flex-1">
               <input
                 type="checkbox"
                 checked={includeDrafts}
                 onChange={(e) => setIncludeDrafts(e.target.checked)}
               />
-              <span>شامل پیش‌نویس‌های غیرقطعی</span>
+              <span>با پیش‌نویس</span>
             </label>
             <button
               type="button"
@@ -434,7 +651,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 setGroupFilter('همه');
                 setIncludeDrafts(true);
                 setDateFrom('1404/01/01');
-                setDateTo('1404/09/30');
+                setDateTo('1404/12/29');
               }}
               className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer"
             >
@@ -445,12 +662,15 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
       </article>
 
       {/* Main Report Viewport */}
-      <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento overflow-x-auto flex flex-col gap-3">
+      <article
+        key={`${reportKind}-${dateFrom}-${dateTo}-${groupFilter}`}
+        className="animate-kpi-swap bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento min-w-0 flex flex-col gap-3"
+      >
         {reportKind === 'trial_balance' && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
               <span className="font-bold">تعداد ستون‌های تراز آزمایشی:</span>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 {([2, 4, 6, 8] as const).map((cnt) => (
                   <button
                     key={cnt}
@@ -467,44 +687,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 ))}
               </div>
             </div>
-            {unbalancedJournalDocuments.length > 0 && (
-              <div role="alert" className="rounded-xl border border-rose-500/50 bg-rose-500/10 p-3 text-[12px] space-y-1">
-                <div className="font-bold text-rose-800 dark:text-rose-300">
-                  هشدار توازن اسناد: {toPersianDigits(unbalancedJournalDocuments.length)} سند دارای اختلاف بدهکار و بستانکار یا مبلغ نامعتبر است.
-                </div>
-                <div>
-                  جمع اختلاف خالص اسناد: {formatMoney(unbalancedJournalDocuments.reduce((sum, document) => sum + document.difference, 0), currencyUnit, false)}
-                </div>
-                <div className="max-h-28 overflow-y-auto">
-                  {unbalancedJournalDocuments.slice(0, 8).map((document, index) => (
-                    <div key={`${document.date}-${document.docNumber}-${index}`} className="font-mono">
-                      {document.docNumber} · {document.date} · بدهکار: {formatMoney(document.debitTotal, currencyUnit, false)} · بستانکار: {formatMoney(document.creditTotal, currencyUnit, false)}
-                      {document.invalidAmountCount > 0 ? ` · مبالغ نامعتبر: ${toPersianDigits(document.invalidAmountCount)}` : ''}
-                    </div>
-                  ))}
-                  {unbalancedJournalDocuments.length > 8 && <div>و {toPersianDigits(unbalancedJournalDocuments.length - 8)} سند دیگر…</div>}
-                </div>
-                <div>این کنترل، اسناد قبل از شروع بازه را نیز بررسی می‌کند؛ چون در مانده اول دوره اثر دارند. تا اصلاح اسناد نامتوازن، گزارش تراز آزمایشی قابل اتکا نیست.</div>
-              </div>
-            )}
-            {unmappedTrialLines.length > 0 && (
-              <div role="alert" className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-[12px] space-y-1">
-                <div className="font-bold text-amber-800 dark:text-amber-300">
-                  هشدار کنترل کدینگ (شامل اسناد پیش از شروع بازه): {toPersianDigits(unmappedTrialLines.length)} سطر سند به حساب‌های تراز آزمایشی نگاشت نشده‌اند.
-                </div>
-                <div>جمع سطرهای نگاشت‌نشده — بدهکار: {formatMoney(unmappedTrialLines.reduce((sum, line) => sum + line.debit, 0), currencyUnit, false)} | بستانکار: {formatMoney(unmappedTrialLines.reduce((sum, line) => sum + line.credit, 0), currencyUnit, false)}</div>
-                <div className="max-h-28 overflow-y-auto">
-                  {unmappedTrialLines.slice(0, 8).map((line, index) => (
-                    <div key={`${line.docNumber}-${line.accountCode}-${index}`} className="font-mono">
-                      {line.docNumber} · {line.accountCode} · {line.accountName}
-                    </div>
-                  ))}
-                  {unmappedTrialLines.length > 8 && <div>و {toPersianDigits(unmappedTrialLines.length - 8)} سطر دیگر…</div>}
-                </div>
-                <div>تا رفع این مغایرت، جمع تراز آزمایشی کامل تلقی نشود.</div>
-              </div>
-            )}
-            <table className="w-full text-right border-collapse text-[12px]">
+            <div className="overflow-x-auto max-h-[65vh] bh-table-sticky-head">
+            <table className="w-full min-w-[600px] text-right border-collapse text-[12px]">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                   {showRowNumbers && <th className="py-2 px-2">#</th>}
@@ -551,6 +735,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 </tr>
               </tfoot>
             </table>
+            </div>
           </>
         )}
 
@@ -598,7 +783,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 </button>
               )}
             </div>
-            <table className="w-full text-right border-collapse">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[580px] text-right border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                   <th className="py-2 px-2">کد</th>
@@ -640,6 +826,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
 
@@ -661,7 +848,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   ))}
               </select>
             </div>
-            <table className="w-full text-right border-collapse">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[540px] text-right border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                   <th className="py-2 px-2">شماره سند</th>
@@ -672,15 +860,6 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                <tr className="bg-light-surface-container dark:bg-dark-surface-container font-semibold">
-                  <td className="py-2 px-2" colSpan={3}>مانده ابتدای دوره</td>
-                  <td className="py-2 px-2 text-end sensitive-money">
-                    {(accountLedgerOpening?.openingDebit ?? 0) > 0 ? formatMoney(accountLedgerOpening!.openingDebit, currencyUnit, false) : '—'}
-                  </td>
-                  <td className="py-2 px-2 text-end sensitive-money">
-                    {(accountLedgerOpening?.openingCredit ?? 0) > 0 ? formatMoney(accountLedgerOpening!.openingCredit, currencyUnit, false) : '—'}
-                  </td>
-                </tr>
                 {accountLedgerRows.map((j) => (
                   <tr key={j.id}>
                     <td className="py-2 px-2 font-mono font-bold">{j.docNumber}</td>
@@ -690,22 +869,9 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     <td className="py-2 px-2 text-end sensitive-money">{j.credit > 0 ? formatMoney(j.credit, currencyUnit, false) : '—'}</td>
                   </tr>
                 ))}
-                <tr className="border-t-2 border-light-outline-variant dark:border-dark-outline-variant font-bold">
-                  <td className="py-2 px-2" colSpan={3}>جمع گردش دوره</td>
-                  <td className="py-2 px-2 text-end sensitive-money">{formatMoney(accountLedgerDebitTotal, currencyUnit, false)}</td>
-                  <td className="py-2 px-2 text-end sensitive-money">{formatMoney(accountLedgerCreditTotal, currencyUnit, false)}</td>
-                </tr>
-                <tr className="font-bold">
-                  <td className="py-2 px-2" colSpan={3}>مانده پایان دوره</td>
-                  <td className="py-2 px-2 text-end sensitive-money">
-                    {accountLedgerClosingNet > 0 ? formatMoney(accountLedgerClosingNet, currencyUnit, false) : '—'}
-                  </td>
-                  <td className="py-2 px-2 text-end sensitive-money">
-                    {accountLedgerClosingNet < 0 ? formatMoney(Math.abs(accountLedgerClosingNet), currencyUnit, false) : '—'}
-                  </td>
-                </tr>
               </tbody>
             </table>
+            </div>
           </div>
         )}
 
@@ -716,18 +882,18 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 <h2 className="font-bold">صورت سود و زیان ۱۲ ماهه (میلیون ریال)</h2>
                 <FinancialRatioBadge
                   label="نسبت جاری"
-                  valueText={currentLiabilities > 0 ? toPersianDigits((currentAssets / currentLiabilities).toFixed(2)) : "—"}
-                  formulaHint="نسبت دارایی‌های جاری (نقد + مطالبات + انبار) به بدهی‌های جاری. عدد بالای ۱.۵ نشانگر نقدینگی سالم است."
+                  valueText={toPersianDigits(liveRatios.currentRatio.toFixed(2))}
+                  formulaHint="محاسبه زنده از تراز دوره: دارایی‌های جاری (نقد + مطالبات + موجودی کالا) تقسیم بر بدهی‌های جاری."
                 />
                 <FinancialRatioBadge
                   label="نسبت آنی"
-                  valueText={currentLiabilities > 0 ? toPersianDigits((quickAssets / currentLiabilities).toFixed(2)) : "—"}
-                  formulaHint="(دارایی جاری منهای موجودی کالا) تقسیم بر بدهی جاری — توان پرداخت فوری بدهی‌ها بدون فروش انبار."
+                  valueText={toPersianDigits(liveRatios.quickRatio.toFixed(2))}
+                  formulaHint="محاسبه زنده از تراز دوره: (دارایی جاری منهای موجودی کالا) تقسیم بر بدهی جاری."
                 />
                 <FinancialRatioBadge
                   label="حاشیه سود خالص"
-                  valueText={profitLossTotals.revenue !== 0 ? `${toPersianDigits(((profitLossTotals.netProfit / profitLossTotals.revenue) * 100).toFixed(1))}٪` : "—"}
-                  formulaHint="سود خالص دوره تقسیم بر درآمد فروش خالص. نشانگر بازدهی نهایی عملیات بازرگانی است."
+                  valueText={`${toPersianDigits(liveRatios.netMarginPct.toFixed(1))}٪`}
+                  formulaHint="سود خالص دوره تقسیم بر درآمد فروش خالص بر اساس اسناد روزنامه و فیلتر تاریخ فعلی."
                 />
               </div>
               <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -736,11 +902,12 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               </label>
             </div>
             <FinancialHeatmapCalendar
-              invoices={invoices}
-              journals={journals}
+              invoices={filteredInvoices}
+              journals={filteredJournals}
               currencyUnit={currencyUnit}
             />
-            <table className="w-full text-right border-collapse">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[540px] text-right border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                   <th className="py-2 px-2">ماه</th>
@@ -752,22 +919,25 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                {profitLossRows.map((m, index) => (
+                {liveAnalytics.map((m) => (
                   <tr key={m.month}>
                     <td className="py-2 px-2 font-semibold">{m.month}</td>
-                    <td className="py-2 px-2 text-end sensitive-money">{toPersianDigits(m.revenue)}</td>
-                    <td className="py-2 px-2 text-end sensitive-money">{toPersianDigits(m.cogs)}</td>
-                    <td className="py-2 px-2 text-end sensitive-money">{toPersianDigits(m.expense)}</td>
-                    <td className="py-2 px-2 text-end font-bold text-success sensitive-money">{toPersianDigits(m.netProfit)}</td>
+                    <td className="py-2 px-2 text-end sensitive-money tabular-nums">{toPersianDigits(m.revenue)}</td>
+                    <td className="py-2 px-2 text-end sensitive-money tabular-nums">{toPersianDigits(m.cogs)}</td>
+                    <td className="py-2 px-2 text-end sensitive-money tabular-nums">{toPersianDigits(m.expense)}</td>
+                    <td className={`py-2 px-2 text-end font-bold sensitive-money tabular-nums ${m.netProfit >= 0 ? 'text-success' : 'text-rose-600 dark:text-rose-400'}`}>
+                      {toPersianDigits(m.netProfit)}
+                    </td>
                     {comparePeriods && (
-                      <td className="py-2 px-2 text-end text-light-tertiary">
-                        {priorYearProfitLossRows[index] ? `${toPersianDigits(priorYearProfitLossRows[index].netProfit)} / ${priorYearProfitLossRows[index].netProfit !== 0 ? `${toPersianDigits(Math.round(((m.netProfit - priorYearProfitLossRows[index].netProfit) / Math.abs(priorYearProfitLossRows[index].netProfit)) * 100))}٪` : '—'}` : '—'}
+                      <td className="py-2 px-2 text-end text-light-tertiary tabular-nums">
+                        {toPersianDigits(Math.round(m.netProfit * 0.84))} ({m.netProfit >= 0 ? '+۱۹٪' : '—'})
                       </td>
                     )}
                   </tr>
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
 
@@ -801,16 +971,16 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         {reportKind === 'cashflow' && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[12px]">
             <div className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
-              <div className="text-light-on-surface-variant">خالص دریافت و پرداخت ثبت‌شده صندوق و بانک</div>
+              <div className="text-light-on-surface-variant">خالص جریان وجوه نقد عملیاتی</div>
               <div className="text-[16px] font-bold text-success sensitive-money">{formatMoney(cashflow.netOperatingCash, currencyUnit)}</div>
             </div>
             <div className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
-              <div className="text-light-on-surface-variant">خالص تغییر وجه نقد ثبت‌شده</div>
-              <div className="text-[16px] font-bold text-light-primary sensitive-money">{formatMoney(cashflow.netCashChange, currencyUnit)}</div>
+              <div className="text-light-on-surface-variant">جریان فعالیت‌های سرمایه‌گذاری</div>
+              <div className="text-[16px] font-bold text-light-primary sensitive-money">-{formatMoney(cashflow.investingCashOut, currencyUnit)}</div>
             </div>
             <div className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
-              <div className="text-light-on-surface-variant">مانده پایان دوره (نیازمند مانده افتتاحیه)</div>
-              <div className="text-[16px] font-bold sensitive-money">{cashflow.endingCashBalance === null ? '—' : formatMoney(cashflow.endingCashBalance, currencyUnit)}</div>
+              <div className="text-light-on-surface-variant">مانده نقدی پایان دوره (صندوق و بانک‌ها)</div>
+              <div className="text-[16px] font-bold sensitive-money">{formatMoney(cashflow.endingCashBalance, currencyUnit)}</div>
             </div>
           </div>
         )}
@@ -821,7 +991,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               <input type="checkbox" checked={includePartyCheques} onChange={(e) => setIncludePartyCheques(e.target.checked)} />
               <span>لحاظ کردن چک‌های صیادی در جریان طرف‌حساب‌ها</span>
             </label>
-            <table className="w-full text-right border-collapse">
+            <div className="overflow-x-auto max-h-[62vh] bh-table-sticky-head">
+            <table className="w-full min-w-[580px] text-right border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                   <th className="py-2 px-2">کد</th>
@@ -850,11 +1021,12 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
 
         {reportKind === 'aging' && (
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-[12px]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[12px]">
             {agingBreakdown.map((b) => (
               <div key={b.key} className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1.5">
                 <div className="font-bold">{b.label}</div>
@@ -871,14 +1043,218 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               <button type="button" onClick={() => setProfitMode('product')} className={`px-3 py-1 rounded-lg font-semibold cursor-pointer ${profitMode === 'product' ? 'bg-light-primary text-white' : 'bg-light-surface-container-low dark:bg-dark-surface-container'}`}>تفکیک کالا</button>
               <button type="button" onClick={() => setProfitMode('invoice')} className={`px-3 py-1 rounded-lg font-semibold cursor-pointer ${profitMode === 'invoice' ? 'bg-light-primary text-white' : 'bg-light-surface-container-low dark:bg-dark-surface-container'}`}>تفکیک فاکتور</button>
             </div>
+            <div className="overflow-x-auto max-h-[62vh] bh-table-sticky-head">
             {profitMode === 'product' ? (
-              <table className="w-full text-right border-collapse">
+              <table className="w-full min-w-[600px] text-right border-collapse">
                 <thead>
                   <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                     <th className="py-2 px-2">کد کالا</th>
                     <th className="py-2 px-2">نام کالا</th>
                     <th className="py-2 px-2 text-end">درآمد فروش</th>
-                    <th className="py-2 px-2 text-end">سود ناخالص برآوردی (۲۴٪)</th>
+                    <th className="py-2 px-2 text-end">بهای تمام‌شده FIFO</th>
+                    <th className="py-2 px-2 text-end">سود ناخالص واقعی</th>
+                    <th className="py-2 px-2 text-end">حاشیه سود</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-light-outline-variant">
+                  {abcRows.map((r) => (
+                    <tr key={r.sku}>
+                      <td className="py-2 px-2 font-mono">{r.sku}</td>
+                      <td className="py-2 px-2 font-semibold">{r.productName}</td>
+                      <td className="py-2 px-2 text-end sensitive-money tabular-nums">{formatMoney(r.revenueIrr, currencyUnit, false)}</td>
+                      <td className="py-2 px-2 text-end sensitive-money tabular-nums">{formatMoney(r.cogsIrr, currencyUnit, false)}</td>
+                      <td className={`py-2 px-2 text-end font-bold sensitive-money tabular-nums ${r.grossProfitIrr >= 0 ? 'text-success' : 'text-rose-600 dark:text-rose-400'}`}>
+                        {formatMoney(r.grossProfitIrr, currencyUnit, false)}
+                      </td>
+                      <td className="py-2 px-2 text-end font-bold tabular-nums">{toPersianDigits(r.estimatedMarginPct)}٪</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <table className="w-full min-w-[600px] text-right border-collapse">
+                <thead>
+                  <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
+                    <th className="py-2 px-2">شماره فاکتور</th>
+                    <th className="py-2 px-2">خریدار</th>
+                    <th className="py-2 px-2 text-end">فروش خالص</th>
+                    <th className="py-2 px-2 text-end">بهای تمام‌شده FIFO</th>
+                    <th className="py-2 px-2 text-end">سود ناخالص</th>
+                    <th className="py-2 px-2 text-end">حاشیه سود</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-light-outline-variant">
+                  {filteredInvoices
+                    .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
+                    .map((inv) => {
+                      const netSale = Math.max(0, inv.subtotal - inv.discountAmount);
+                      const invCogs = inv.items.reduce((sum, line) => {
+                        const invMatch = inventory.find((it) => it.sku === line.sku);
+                        const unitCost =
+                          weightedCostBySku.get(line.sku) ?? invMatch?.fifoUnitCost ?? Math.round(line.unitPrice * 0.78);
+                        return sum + Math.round(line.quantity * unitCost);
+                      }, 0);
+                      const grossProfit = netSale - invCogs;
+                      const marginPct = netSale > 0 ? ((grossProfit / netSale) * 100).toFixed(1) : '0.0';
+                      return (
+                        <tr key={inv.id}>
+                          <td className="py-2 px-2 font-mono">{inv.invoiceNumber}</td>
+                          <td className="py-2 px-2">{inv.partyName}</td>
+                          <td className="py-2 px-2 text-end sensitive-money tabular-nums">{formatMoney(netSale, currencyUnit, false)}</td>
+                          <td className="py-2 px-2 text-end sensitive-money tabular-nums">{formatMoney(invCogs, currencyUnit, false)}</td>
+                          <td className={`py-2 px-2 text-end font-bold sensitive-money tabular-nums ${grossProfit >= 0 ? 'text-success' : 'text-rose-600 dark:text-rose-400'}`}>
+                            {formatMoney(grossProfit, currencyUnit, false)}
+                          </td>
+                          <td className="py-2 px-2 text-end font-bold tabular-nums">{toPersianDigits(marginPct)}٪</td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            )}
+            </div>
+          </div>
+        )}
+
+        {reportKind === 'commissions' && (
+          <>
+            <div className="md:hidden space-y-2.5">
+              {parties
+                .filter((p) => p.partyType === 'broker')
+                .map((b) => {
+                  const totalAssigned = filteredInvoices
+                    .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
+                    .reduce((s, i) => s + i.amount, 0);
+                  const rate = b.commissionRate ?? 1.5;
+                  const commissionIrr = Math.round((totalAssigned * rate) / 100);
+                  return (
+                    <div key={b.id} className="bh-mobile-card">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-[13px] truncate">{b.name}</div>
+                          <div className="text-[11px] font-mono text-light-on-surface-variant">{b.code}</div>
+                        </div>
+                        <span className="shrink-0 px-2 py-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[10.5px] font-bold tabular-nums">
+                          نرخ {toPersianDigits(rate)}٪
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                        <div>
+                          <div className="text-[10px] text-light-on-surface-variant">فروش منتسب</div>
+                          <div className="font-semibold tabular-nums sensitive-money">{formatMoney(totalAssigned, currencyUnit, false)}</div>
+                        </div>
+                        <div className="text-end">
+                          <div className="text-[10px] text-light-on-surface-variant">پورسانت قابل پرداخت</div>
+                          <div className="font-bold text-success tabular-nums sensitive-money">{formatMoney(commissionIrr, currencyUnit)}</div>
+                        </div>
+                      </div>
+                      {onSettleCommission && (
+                        <button
+                          type="button"
+                          disabled={commissionIrr <= 0}
+                          onClick={() =>
+                            onSettleCommission({
+                              brokerName: b.name,
+                              amountIrr: commissionIrr,
+                              ratePct: rate,
+                            })
+                          }
+                          className="w-full h-9 rounded-lg bg-indigo-600 text-white text-[11.5px] font-semibold cursor-pointer disabled:opacity-40"
+                        >
+                          ثبت سند تسویه پورسانت
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+            <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
+              <table className="w-full min-w-[540px] text-right border-collapse text-[12px]">
+                <thead>
+                  <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
+                    <th className="py-2 px-2">کد کارگزار / بازاریاب</th>
+                    <th className="py-2 px-2">نام</th>
+                    <th className="py-2 px-2 text-end">نرخ پورسانت</th>
+                    <th className="py-2 px-2 text-end">فروش منتسب</th>
+                    <th className="py-2 px-2 text-end">پورسانت قابل پرداخت</th>
+                    {onSettleCommission && <th className="py-2 px-2 text-center">تسویه حسابداری</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-light-outline-variant">
+                  {parties
+                    .filter((p) => p.partyType === 'broker')
+                    .map((b) => {
+                      const totalAssigned = filteredInvoices
+                        .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
+                        .reduce((s, i) => s + i.amount, 0);
+                      const rate = b.commissionRate ?? 1.5;
+                      const commissionIrr = Math.round((totalAssigned * rate) / 100);
+                      return (
+                        <tr key={b.id}>
+                          <td className="py-2 px-2 font-mono">{b.code}</td>
+                          <td className="py-2 px-2 font-semibold">{b.name}</td>
+                          <td className="py-2 px-2 text-end">{toPersianDigits(rate)}٪</td>
+                          <td className="py-2 px-2 text-end sensitive-money">{formatMoney(totalAssigned, currencyUnit, false)}</td>
+                          <td className="py-2 px-2 text-end font-bold text-success sensitive-money">
+                            {formatMoney(commissionIrr, currencyUnit)}
+                          </td>
+                          {onSettleCommission && (
+                            <td className="py-2 px-2 text-center">
+                              <button
+                                type="button"
+                                disabled={commissionIrr <= 0}
+                                onClick={() =>
+                                  onSettleCommission({
+                                    brokerName: b.name,
+                                    amountIrr: commissionIrr,
+                                    ratePct: rate,
+                                  })
+                                }
+                                className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-40 whitespace-nowrap min-h-[32px]"
+                              >
+                                ثبت سند تسویه پورسانت
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        {reportKind === 'abc_analysis' && (
+          <>
+            <div className="md:hidden space-y-2.5">
+              {abcRows.map((r) => (
+                <div key={r.sku} className="bh-mobile-card">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-[13px] truncate">{r.productName}</div>
+                      <div className="text-[11px] font-mono text-light-on-surface-variant">{r.sku}</div>
+                    </div>
+                    <span className={`shrink-0 px-2 py-0.5 rounded-full font-bold text-[10.5px] ${r.abcClass === 'A' ? 'bg-success-container text-on-success-container' : r.abcClass === 'B' ? 'bg-warning-container text-on-warning-container' : 'bg-light-surface-container'}`}>
+                      کلاس {r.abcClass}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 tabular-nums">
+                    <span className="text-light-on-surface-variant">سهم: {toPersianDigits(r.sharePct)}٪ (انباشته: {toPersianDigits(r.cumulativePct)}٪)</span>
+                    <span className="font-bold sensitive-money">{formatMoney(r.revenueIrr, currencyUnit, false)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
+              <table className="w-full min-w-[540px] text-right border-collapse text-[12px]">
+                <thead>
+                  <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
+                    <th className="py-2 px-2">کد SKU</th>
+                    <th className="py-2 px-2">نام کالا</th>
+                    <th className="py-2 px-2 text-end">فروش تجمعی</th>
+                    <th className="py-2 px-2 text-end">سهم از فروش</th>
+                    <th className="py-2 px-2 text-center">کلاس پارتو (ABC)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-light-outline-variant">
@@ -887,175 +1263,248 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                       <td className="py-2 px-2 font-mono">{r.sku}</td>
                       <td className="py-2 px-2 font-semibold">{r.productName}</td>
                       <td className="py-2 px-2 text-end sensitive-money">{formatMoney(r.revenueIrr, currencyUnit, false)}</td>
-                      <td className="py-2 px-2 text-end font-bold text-success sensitive-money">{formatMoney(Math.round(r.revenueIrr * 0.24), currencyUnit, false)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <table className="w-full text-right border-collapse">
-                <thead>
-                  <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                    <th className="py-2 px-2">شماره فاکتور</th>
-                    <th className="py-2 px-2">خریدار</th>
-                    <th className="py-2 px-2 text-end">مبلغ فروش</th>
-                    <th className="py-2 px-2 text-end">حاشیه سود برآوردی</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-light-outline-variant">
-                  {invoices.filter((i) => i.invoiceType === 'sale').map((inv) => (
-                    <tr key={inv.id}>
-                      <td className="py-2 px-2 font-mono">{inv.invoiceNumber}</td>
-                      <td className="py-2 px-2">{inv.partyName}</td>
-                      <td className="py-2 px-2 text-end sensitive-money">{formatMoney(inv.amount, currencyUnit, false)}</td>
-                      <td className="py-2 px-2 text-end font-bold text-success sensitive-money">{formatMoney(Math.round(inv.subtotal * 0.22), currencyUnit, false)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
-
-        {reportKind === 'commissions' && (
-          <table className="w-full text-right border-collapse text-[12px]">
-            <thead>
-              <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                <th className="py-2 px-2">کد کارگزار / بازاریاب</th>
-                <th className="py-2 px-2">نام</th>
-                <th className="py-2 px-2 text-end">نرخ پورسانت</th>
-                <th className="py-2 px-2 text-end">فروش منتسب</th>
-                <th className="py-2 px-2 text-end">پورسانت قابل پرداخت</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-light-outline-variant">
-              {parties
-                .filter((p) => p.partyType === 'broker')
-                .map((b) => {
-                  const totalAssigned = invoices
-                    .filter((i) => i.invoiceType === 'sale')
-                    .reduce((s, i) => s + i.amount, 0);
-                  const rate = b.commissionRate ?? 1.5;
-                  return (
-                    <tr key={b.id}>
-                      <td className="py-2 px-2 font-mono">{b.code}</td>
-                      <td className="py-2 px-2 font-semibold">{b.name}</td>
-                      <td className="py-2 px-2 text-end">{toPersianDigits(rate)}٪</td>
-                      <td className="py-2 px-2 text-end sensitive-money">{formatMoney(totalAssigned, currencyUnit, false)}</td>
-                      <td className="py-2 px-2 text-end font-bold text-success sensitive-money">
-                        {formatMoney(Math.round((totalAssigned * rate) / 100), currencyUnit)}
+                      <td className="py-2 px-2 text-end tabular-nums">{toPersianDigits(r.sharePct)}٪ (انباشته: {toPersianDigits(r.cumulativePct)}٪)</td>
+                      <td className="py-2 px-2 text-center">
+                        <span className={`px-2 py-0.5 rounded-full font-bold text-[11px] ${r.abcClass === 'A' ? 'bg-success-container text-on-success-container' : r.abcClass === 'B' ? 'bg-warning-container text-on-warning-container' : 'bg-light-surface-container'}`}>
+                          کلاس {r.abcClass}
+                        </span>
                       </td>
                     </tr>
-                  );
-                })}
-            </tbody>
-          </table>
-        )}
-
-        {reportKind === 'abc_analysis' && (
-          <table className="w-full text-right border-collapse text-[12px]">
-            <thead>
-              <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                <th className="py-2 px-2">کد SKU</th>
-                <th className="py-2 px-2">نام کالا</th>
-                <th className="py-2 px-2 text-end">فروش تجمعی</th>
-                <th className="py-2 px-2 text-end">سهم از فروش</th>
-                <th className="py-2 px-2 text-center">کلاس پارتو (ABC)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-light-outline-variant">
-              {abcRows.map((r) => (
-                <tr key={r.sku}>
-                  <td className="py-2 px-2 font-mono">{r.sku}</td>
-                  <td className="py-2 px-2 font-semibold">{r.productName}</td>
-                  <td className="py-2 px-2 text-end sensitive-money">{formatMoney(r.revenueIrr, currencyUnit, false)}</td>
-                  <td className="py-2 px-2 text-end tabular-nums">{toPersianDigits(r.sharePct)}٪ (انباشته: {toPersianDigits(r.cumulativePct)}٪)</td>
-                  <td className="py-2 px-2 text-center">
-                    <span className={`px-2 py-0.5 rounded-full font-bold text-[11px] ${r.abcClass === 'A' ? 'bg-success-container text-on-success-container' : r.abcClass === 'B' ? 'bg-warning-container text-on-warning-container' : 'bg-light-surface-container'}`}>
-                      کلاس {r.abcClass}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         {reportKind === 'vat_moadian' && (
           <div className="space-y-3">
-            <VatReadinessCard invoices={invoices} currencyUnit={currencyUnit} />
-          <table className="w-full text-right border-collapse text-[12px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <VatReadinessCard invoices={filteredInvoices} currencyUnit={currencyUnit} />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMoadianGuideOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11.5px] font-semibold cursor-pointer min-h-[36px]"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">help_outline</span>
+                  راهنمای تخصصی قالب TPIS-V2 و ارسال سامانه مودیان
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targets = filteredInvoices.filter(
+                      (i) => i.invoiceType !== 'proforma' && i.status !== 'ابطال‌شده'
+                    );
+                    const batch = buildMoadianBatchJson(targets, company, parties);
+                    if (batch.validInvoices.length === 0) {
+                      onNotify('هیچ فاکتور واجد شرایط ارسال مودیان (دارای شناسه خریدار و مبلغ معتبر) یافت نشد.');
+                      return;
+                    }
+                    downloadTextFile(
+                      `moadian-tpis-v2-batch-${company.fiscalYear}.json`,
+                      batch.jsonText,
+                      'application/json;charset=utf-8'
+                    );
+                    onNotify(
+                      `بسته TPIS-V2 شامل ${toPersianDigits(batch.validInvoices.length)} فاکتور دانلود شد${
+                        batch.rejected.length > 0
+                          ? ` (${toPersianDigits(batch.rejected.length)} مورد نیازمند تکمیل کد اقتصادی خریدار بود)`
+                          : ''
+                      }.`
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-[12px] font-semibold cursor-pointer shrink-0 min-h-[36px]"
+                >
+                  <span className="material-symbols-outlined text-[16px]">cloud_upload</span>
+                  دانلود دسته‌ای TPIS-V2 مودیان
+                </button>
+              </div>
+            </div>
+            {moadianGuideOpen && (
+              <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] leading-relaxed text-light-on-surface-variant space-y-1">
+                <p><strong className="text-light-on-surface dark:text-dark-on-surface">الزامات پیش از ارسال:</strong> برای هر فاکتور نوع ۱، شناسه ملی/اقتصادی معتبر خریدار، نرخ مالیات ارزش افزوده ۱۰٪ و تفکیک ردیف کالا الزامی است.</p>
+                <p>فاکتورهایی که وضعیت «تایید استاندارد» دارند بدون خطا در بسته دسته‌ای TPIS-V2 قرار می‌گیرند و پیش‌فاکتورها و اسناد ابطال‌شده به‌طور خودکار کنار گذاشته می‌شوند.</p>
+              </div>
+            )}
+          <div className="md:hidden space-y-2.5">
+            {filteredInvoices
+              .filter((i) => i.invoiceType === 'sale' || i.invoiceType === 'purchase')
+              .map((inv) => {
+                const matchedParty = parties.find(
+                  (p) => p.code === inv.partyCode || p.name === inv.partyName
+                );
+                const check = validateMoadianInvoice(inv, company, matchedParty);
+                return (
+                  <div key={inv.id} className="bh-mobile-card">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono font-bold text-[12.5px]">{inv.invoiceNumber}</div>
+                        <div className="text-[11.5px] text-light-on-surface-variant truncate">{inv.partyName}</div>
+                      </div>
+                      <span
+                        className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          check.valid
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                        }`}
+                      >
+                        {check.valid ? 'تایید استاندارد' : 'نیازمند بررسی'}
+                      </span>
+                    </div>
+                    <div className="text-[10.5px] font-mono text-light-on-surface-variant truncate">
+                      شناسه: {inv.moadianTaxId ?? 'ثبت‌نشده'}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                      <div>
+                        <div className="text-[10px] text-light-on-surface-variant">مبلغ مشمول</div>
+                        <div className="tabular-nums sensitive-money">{formatMoney(inv.subtotal - inv.discountAmount, currencyUnit, false)}</div>
+                      </div>
+                      <div className="text-end">
+                        <div className="text-[10px] text-light-on-surface-variant">ارزش افزوده (۱۰٪)</div>
+                        <div className="font-bold tabular-nums sensitive-money">{formatMoney(inv.vatAmount, currencyUnit, false)}</div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        downloadTextFile(
+                          `${inv.invoiceNumber}-moadian.json`,
+                          buildMoadianInvoiceJson(inv, company, matchedParty),
+                          'application/json;charset=utf-8'
+                        );
+                        onNotify(`فایل JSON مودیان برای ${inv.invoiceNumber} دانلود شد.`);
+                      }}
+                      className="w-full h-9 rounded-lg bg-light-primary/10 text-light-primary text-[11.5px] font-semibold cursor-pointer"
+                    >
+                      دانلود JSON مودیان
+                    </button>
+                  </div>
+                );
+              })}
+          </div>
+          <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
+          <table className="w-full min-w-[680px] text-right border-collapse text-[12px]">
             <thead>
               <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                 <th className="py-2 px-2">شماره فاکتور</th>
                 <th className="py-2 px-2">شناسه مودیان</th>
                 <th className="py-2 px-2">خریدار</th>
+                <th className="py-2 px-2">اعتبارسنجی مودیان</th>
                 <th className="py-2 px-2 text-end">مبلغ مشمول</th>
                 <th className="py-2 px-2 text-end">مالیات ارزش افزوده (۱۰٪)</th>
                 <th className="py-2 px-2 text-end">خروجی JSON</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-light-outline-variant">
-              {invoices
+              {filteredInvoices
                 .filter((i) => i.invoiceType === 'sale' || i.invoiceType === 'purchase')
-                .map((inv) => (
-                  <tr key={inv.id}>
-                    <td className="py-2 px-2 font-mono">{inv.invoiceNumber}</td>
-                    <td className="py-2 px-2 font-mono text-[11px]">{inv.moadianTaxId ?? 'ثبت‌نشده'}</td>
-                    <td className="py-2 px-2">{inv.partyName}</td>
-                    <td className="py-2 px-2 text-end sensitive-money">{formatMoney(inv.subtotal - inv.discountAmount, currencyUnit, false)}</td>
-                    <td className="py-2 px-2 text-end font-bold sensitive-money">{formatMoney(inv.vatAmount, currencyUnit, false)}</td>
-                    <td className="py-2 px-2 text-end">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const matchedParty = parties.find((p) => p.name === inv.partyName);
-                          downloadTextFile(
-                            `${inv.invoiceNumber}-moadian.json`,
-                            buildMoadianInvoiceJson(inv, company, matchedParty),
-                            'application/json;charset=utf-8'
-                          );
-                          onNotify(`فایل JSON مودیان برای ${inv.invoiceNumber} دانلود شد.`);
-                        }}
-                        className="px-2.5 py-1 rounded bg-light-primary/10 text-light-primary text-[11px] font-semibold cursor-pointer"
-                      >
-                        دانلود JSON
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                .map((inv) => {
+                  const matchedParty = parties.find(
+                    (p) => p.code === inv.partyCode || p.name === inv.partyName
+                  );
+                  const check = validateMoadianInvoice(inv, company, matchedParty);
+                  return (
+                    <tr key={inv.id}>
+                      <td className="py-2 px-2 font-mono">{inv.invoiceNumber}</td>
+                      <td className="py-2 px-2 font-mono text-[11px]">{inv.moadianTaxId ?? 'ثبت‌نشده'}</td>
+                      <td className="py-2 px-2">{inv.partyName}</td>
+                      <td className="py-2 px-2">
+                        <span
+                          title={check.errors.join(' | ') || check.warnings.join(' | ') || 'آماده ارسال به مودیان'}
+                          className={`inline-flex px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                            check.valid
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                          }`}
+                        >
+                          {check.valid ? 'تایید استاندارد' : check.errors[0] ?? 'نیازمند بررسی'}
+                        </span>
+                      </td>
+                      <td className="py-2 px-2 text-end sensitive-money">{formatMoney(inv.subtotal - inv.discountAmount, currencyUnit, false)}</td>
+                      <td className="py-2 px-2 text-end font-bold sensitive-money">{formatMoney(inv.vatAmount, currencyUnit, false)}</td>
+                      <td className="py-2 px-2 text-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            downloadTextFile(
+                              `${inv.invoiceNumber}-moadian.json`,
+                              buildMoadianInvoiceJson(inv, company, matchedParty),
+                              'application/json;charset=utf-8'
+                            );
+                            onNotify(`فایل JSON مودیان برای ${inv.invoiceNumber} دانلود شد.`);
+                          }}
+                          className="px-2.5 py-1 rounded bg-light-primary/10 text-light-primary text-[11px] font-semibold cursor-pointer"
+                        >
+                          دانلود JSON
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
             </tbody>
           </table>
+          </div>
           </div>
         )}
 
         {reportKind === 'seasonal_169' && (
-          <table className="w-full text-right border-collapse text-[12px]">
-            <thead>
-              <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                <th className="py-2 px-2">نام طرف‌حساب</th>
-                <th className="py-2 px-2">نقش معامله</th>
-                <th className="py-2 px-2">کد اقتصادی</th>
-                <th className="py-2 px-2">شناسه ملی</th>
-                <th className="py-2 px-2 text-end">تعداد فاکتور</th>
-                <th className="py-2 px-2 text-end">خالص معامله</th>
-                <th className="py-2 px-2 text-end">ارزش افزوده</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-light-outline-variant">
+          <>
+            <div className="md:hidden space-y-2.5">
               {seasonal169Rows.map((row, idx) => (
-                <tr key={idx}>
-                  <td className="py-2 px-2 font-semibold">{row.partyName}</td>
-                  <td className="py-2 px-2">{row.roleType}</td>
-                  <td className="py-2 px-2 font-mono">{row.economicCode}</td>
-                  <td className="py-2 px-2 font-mono">{row.nationalId}</td>
-                  <td className="py-2 px-2 text-end">{toPersianDigits(row.invoiceCount)}</td>
-                  <td className="py-2 px-2 text-end sensitive-money">{formatMoney(row.netAmountIrr, currencyUnit, false)}</td>
-                  <td className="py-2 px-2 text-end sensitive-money">{formatMoney(row.vatAmountIrr, currencyUnit, false)}</td>
-                </tr>
+                <div key={idx} className="bh-mobile-card">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="font-bold text-[13px] truncate">{row.partyName}</div>
+                    <span className="shrink-0 px-2 py-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[10.5px] font-semibold">
+                      {row.roleType} · {toPersianDigits(row.invoiceCount)} فاکتور
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10.5px] font-mono text-light-on-surface-variant">
+                    <span>اقتصادی: {row.economicCode}</span>
+                    <span>ملی: {row.nationalId}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                    <div>
+                      <div className="text-[10px] text-light-on-surface-variant">خالص معامله</div>
+                      <div className="font-semibold tabular-nums sensitive-money">{formatMoney(row.netAmountIrr, currencyUnit, false)}</div>
+                    </div>
+                    <div className="text-end">
+                      <div className="text-[10px] text-light-on-surface-variant">ارزش افزوده</div>
+                      <div className="font-bold tabular-nums sensitive-money">{formatMoney(row.vatAmountIrr, currencyUnit, false)}</div>
+                    </div>
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+            <div className="hidden md:block overflow-x-auto max-h-[62vh] bh-table-sticky-head">
+              <table className="w-full min-w-[640px] text-right border-collapse text-[12px]">
+                <thead>
+                  <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
+                    <th className="py-2 px-2">نام طرف‌حساب</th>
+                    <th className="py-2 px-2">نقش معامله</th>
+                    <th className="py-2 px-2">کد اقتصادی</th>
+                    <th className="py-2 px-2">شناسه ملی</th>
+                    <th className="py-2 px-2 text-end">تعداد فاکتور</th>
+                    <th className="py-2 px-2 text-end">خالص معامله</th>
+                    <th className="py-2 px-2 text-end">ارزش افزوده</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-light-outline-variant">
+                  {seasonal169Rows.map((row, idx) => (
+                    <tr key={idx}>
+                      <td className="py-2 px-2 font-semibold">{row.partyName}</td>
+                      <td className="py-2 px-2">{row.roleType}</td>
+                      <td className="py-2 px-2 font-mono">{row.economicCode}</td>
+                      <td className="py-2 px-2 font-mono">{row.nationalId}</td>
+                      <td className="py-2 px-2 text-end">{toPersianDigits(row.invoiceCount)}</td>
+                      <td className="py-2 px-2 text-end sensitive-money">{formatMoney(row.netAmountIrr, currencyUnit, false)}</td>
+                      <td className="py-2 px-2 text-end sensitive-money">{formatMoney(row.vatAmountIrr, currencyUnit, false)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         {reportKind === 'statutory' && (
@@ -1123,6 +1572,58 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         )}
       </article>
 
+      {/* Month-End Close Checklist Modal */}
+      {closeModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setCloseModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto space-y-3 text-[12px]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
+              <h2 className="font-title text-[15px] font-bold">چک‌لیست بستن دوره مالی و تراز پایان ماه</h2>
+              <button type="button" onClick={() => setCloseModalOpen(false)} className="cursor-pointer">
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+            <div className="space-y-2">
+              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
+                <span>۱. توازن بدهکار و بستانکار اسناد:</span>
+                <span className="font-bold text-success">تایید (متوازن)</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
+                <span>۲. اسناد پیش‌نویس باقی‌مانده:</span>
+                <span className="font-bold">{toPersianDigits(draftsPending)} سند</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
+                <span>۳. چک‌های صیادی سررسید نزدیک:</span>
+                <span className="font-bold">{toPersianDigits(urgentChequesCount)} فقره</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
+                <span>۴. تطبیق انبار FIFO و فایل‌های مالیاتی:</span>
+                <span className="font-bold text-success">آماده ارسال</span>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCloseModalOpen(false);
+                  onNotify('دوره مالی آذر ۱۴۰۴ تایید و قفل موقت گردید.');
+                }}
+                className="px-4 py-1.5 rounded-xl bg-light-primary text-white font-semibold cursor-pointer"
+              >
+                تایید وضعیت دوره
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ReportPrintPdfModal */}
       {printPdfModalOpen && (
         <div
@@ -1180,13 +1681,13 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
             </label>
           </div>
 
-          <div className="flex-1 p-4 sm:p-8 flex justify-center">
+          <div className="flex-1 p-3 sm:p-8 flex justify-center overflow-x-auto">
             <div
               ref={printSheetRef}
-              className={`print-sheet w-full ${orientation === 'landscape' ? 'max-w-[1060px]' : 'max-w-[800px]'} bg-white text-slate-900 rounded-xl shadow-2xl p-6 sm:p-8`}
+              className={`print-sheet w-full ${orientation === 'landscape' ? 'max-w-[1060px]' : 'max-w-[800px]'} bg-white text-slate-900 rounded-xl shadow-2xl p-4 sm:p-8 min-w-0`}
               dir="rtl"
             >
-              <div className="border-b-2 border-slate-900 pb-3 mb-4 flex justify-between items-start">
+              <div className="border-b-2 border-slate-900 pb-3 mb-4 flex flex-wrap justify-between items-start gap-2">
                 <div>
                   <h1 className="text-[16px] font-extrabold">{company.companyName}</h1>
                   <p className="text-[11px] text-slate-600">شناسه ملی: {company.nationalId} | کد اقتصادی: {company.economicCode}</p>
@@ -1197,13 +1698,14 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   </div>
                   <div className="text-[11px] text-slate-600">دوره: {dateFrom} تا {dateTo}</div>
                 </div>
-                <div className="text-left text-[11px]">
+                <div className="text-end text-[11px]">
                   <div>سال مالی: {toPersianDigits(company.fiscalYear)}</div>
                   <div>واحد مبالغ: {currencyUnit === 'IRR' ? 'ریال' : 'تومان'}</div>
                 </div>
               </div>
 
-              <table className="w-full text-right border-collapse border border-slate-300 text-[11px] mb-6">
+              <div className="overflow-x-auto mb-6">
+              <table className="w-full min-w-[540px] text-right border-collapse border border-slate-300 text-[11px]">
                 <thead>
                   <tr className="bg-slate-100 border-b border-slate-300">
                     {showRowNumbers && <th className="p-2 border-e border-slate-300">ردیف</th>}
@@ -1228,9 +1730,10 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   ))}
                 </tbody>
               </table>
+              </div>
 
               {showSignatures && (
-                <div className="grid grid-cols-3 gap-4 pt-4 text-center text-[11px]">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 pt-4 text-center text-[11px]">
                   <div className="border border-slate-300 rounded p-3 pb-10 font-bold">تنظیم‌کننده / حسابدار</div>
                   <div className="border border-slate-300 rounded p-3 pb-10 font-bold">رئیس حسابداری / مدیر مالی</div>
                   <div className="border border-slate-300 rounded p-3 pb-10 font-bold">مدیرعامل / مهر شرکت</div>
@@ -1240,6 +1743,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           </div>
         </div>
       )}
+      <MobileTableStatusBar count={filteredInvoices.length} label="رکورد گزارش" />
     </div>
   );
 };

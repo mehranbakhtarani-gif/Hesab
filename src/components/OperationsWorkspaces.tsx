@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
+import { computeFiscalYearClosing } from '../data/accountingCore';
 import {
   formatMoney,
   getTodayShamsi,
+  numberToPersianWords,
   toPersianDigits,
 } from '../data/accountingData';
 import {
@@ -11,10 +13,12 @@ import {
   CurrencyUnit,
   DyeLotRecord,
   InstallmentPlanRecord,
+  InventoryItem,
   InvoiceAccentColor,
   InvoiceFontFamily,
   InvoicePaperSize,
   InvoicePrintSettings,
+  JournalEntry,
   PettyCashFund,
   RecurringVoucherRule,
   WarehouseSlipRecord,
@@ -24,6 +28,7 @@ interface OperationsWorkspacesProps {
   mode: 'finance-ops' | 'warehouse-crm' | 'studio';
   currencyUnit: CurrencyUnit;
   company: CompanySettings;
+  journals?: JournalEntry[];
   invoiceSettings: InvoicePrintSettings;
   onUpdateInvoiceSettings: (next: InvoicePrintSettings) => void;
   pettyCash: PettyCashFund[];
@@ -40,11 +45,18 @@ interface OperationsWorkspacesProps {
   dyeLots: DyeLotRecord[];
   onAddDyeLot: (lot: DyeLotRecord) => void;
   onCycleDyeLotStatus: (id: string, status: DyeLotRecord['qualityStatus']) => void;
+  onPostDyeLotRework?: (id: string, reworkCostIrr: number) => void;
   warehouseSlips: WarehouseSlipRecord[];
   onAddWarehouseSlip: (slip: WarehouseSlipRecord) => void;
   onToggleSlipStatus: (id: string) => void;
   bomFormulas: BomFormulaRecord[];
   onAddBomFormula: (bom: BomFormulaRecord) => void;
+  inventory?: InventoryItem[];
+  onExecuteBomProduction?: (payload: {
+    formula: BomFormulaRecord;
+    batches: number;
+    targetWarehouse: string;
+  }) => void;
   installments: InstallmentPlanRecord[];
   onAddInstallmentPlan: (plan: InstallmentPlanRecord) => void;
   onCollectInstallment: (id: string) => void;
@@ -64,6 +76,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   mode,
   currencyUnit,
   company,
+  journals = [],
   invoiceSettings,
   onUpdateInvoiceSettings,
   pettyCash,
@@ -80,11 +93,14 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   dyeLots,
   onAddDyeLot,
   onCycleDyeLotStatus,
+  onPostDyeLotRework,
   warehouseSlips,
   onAddWarehouseSlip,
   onToggleSlipStatus,
   bomFormulas,
   onAddBomFormula,
+  inventory = [],
+  onExecuteBomProduction,
   installments,
   onAddInstallmentPlan,
   onCollectInstallment,
@@ -113,16 +129,20 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
 
   // Warehouse-CRM states
   const [whTab, setWhTab] = useState<'lots' | 'slips' | 'bom' | 'installments'>('lots');
+  const [bomRunBatches, setBomRunBatches] = useState<Record<string, string>>({});
+  const [bomRunWarehouse, setBomRunWarehouse] = useState('انبار مرکزی تهران');
   const [lotCode, setLotCode] = useState('');
   const [lotShade, setLotShade] = useState('');
   const [lotHex, setLotHex] = useState('#0F766E');
   const [lotProduct, setLotProduct] = useState('نخ پلی‌استر DTY 150/48');
   const [lotWeight, setLotWeight] = useState('450');
+  const [dyeReworkCostMap, setDyeReworkCostMap] = useState<Record<string, string>>({});
 
   const [slipParty, setSlipParty] = useState('');
   const [slipType, setSlipType] = useState<WarehouseSlipRecord['slipType']>('حواله خروج');
   const [slipWeight, setSlipWeight] = useState('250');
   const [slipDriver, setSlipDriver] = useState('');
+  const [slipSku, setSlipSku] = useState('');
 
   const [bomName, setBomName] = useState('');
   const [bomBatchKg, setBomBatchKg] = useState('100');
@@ -134,6 +154,8 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   const [instTotal, setInstTotal] = useState('360000000');
   const [instDown, setInstDown] = useState('120000000');
   const [instMonths, setInstMonths] = useState('6');
+  const [printSlip, setPrintSlip] = useState<WarehouseSlipRecord | null>(null);
+  const [printInstallment, setPrintInstallment] = useState<InstallmentPlanRecord | null>(null);
 
   if (mode === 'finance-ops') {
     return (
@@ -197,7 +219,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                       <div className="h-2 rounded-full bg-light-surface-container dark:bg-dark-surface-container-low overflow-hidden">
                         <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${pct}%` }} />
                       </div>
-                      <div className="flex justify-between text-[11px] tabular-nums sensitive-money">
+                      <div className="flex flex-wrap justify-between gap-1 text-[11px] tabular-nums sensitive-money">
                         <span>مانده: <strong>{formatMoney(pc.balanceIrr, currencyUnit)}</strong></span>
                         <span>سقف: {formatMoney(pc.ceilingIrr, currencyUnit)}</span>
                       </div>
@@ -207,7 +229,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               </div>
 
               <div className="p-3 rounded-xl bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 border border-light-outline-variant flex flex-wrap items-end gap-2">
-                <label className="flex flex-col gap-1 flex-1 min-w-0">
+                <label className="flex flex-col gap-1 flex-1 min-w-[160px]">
                   <span className="font-semibold">انتخاب تنخواه</span>
                   <select
                     value={pcActionId || pettyCash[0]?.id || ''}
@@ -219,7 +241,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                     ))}
                   </select>
                 </label>
-                <label className="flex flex-col gap-1 w-36">
+                <label className="flex flex-col gap-1 w-full sm:w-36">
                   <span className="font-semibold">مبلغ (ریال)</span>
                   <input
                     type="number"
@@ -228,7 +250,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                     className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
                   />
                 </label>
-                <label className="flex flex-col gap-1 flex-1 min-w-0">
+                <label className="flex flex-col gap-1 flex-1 min-w-[160px]">
                   <span className="font-semibold">بابت</span>
                   <input
                     type="text"
@@ -245,7 +267,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                     if (!id || !amt || amt <= 0) return;
                     onReplenishOrSpendPettyCash(id, -amt, pcActionNote);
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold cursor-pointer"
+                  className="flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold cursor-pointer"
                 >
                   ثبت هزینه (- سند)
                 </button>
@@ -257,7 +279,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                     if (!id || !amt || amt <= 0) return;
                     onReplenishOrSpendPettyCash(id, amt, `شارژ مجدد: ${pcActionNote}`);
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
+                  className="flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
                 >
                   شارژ تنخواه (+ سند)
                 </button>
@@ -463,7 +485,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               <input type="text" value={loanBank} onChange={(e) => setLoanBank(e.target.value)} placeholder="نام بانک و شعبه..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <input type="text" value={loanContract} onChange={(e) => setLoanContract(e.target.value)} placeholder="شماره قرارداد..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="number" value={loanPrincipal} onChange={(e) => setLoanPrincipal(e.target.value)} placeholder="اصل وام (ریال)" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input type="number" value={loanRate} onChange={(e) => setLoanRate(e.target.value)} placeholder="نرخ سود ٪" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
                 <input type="number" value={loanCount} onChange={(e) => setLoanCount(e.target.value)} placeholder="تعداد اقساط" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               </div>
@@ -476,11 +498,48 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
 
         {finTab === 'fiscal' && (
           <div className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-5 rounded-2xl space-y-3 text-[12px]">
-            <div className="font-title text-[15px] font-bold">بستن حساب‌های موقت و انتقال به سال مالی جدید</div>
+            <div className="font-title text-[15px] font-bold">بستن حساب‌های موقت و انتقال واقعی به سال مالی جدید</div>
             <p className="text-light-on-surface-variant">
-              سال مالی فعال فعلی: <strong>{toPersianDigits(company.fiscalYear)}</strong>. با اجرای عملیات زیر، سند اختتامیه سود و زیان به سود انباشته منتقل شده و سند افتتاحیه ترازنامه در سال مالی جدید ثبت می‌شود.
+              سال مالی فعال فعلی: <strong>{toPersianDigits(company.fiscalYear)}</strong>. پیش از انتقال سال مالی، یک اسنپ‌شات خودکار ذخیره شده و تمام حساب‌های موقت درآمد (۶*) و هزینه (۷*) به حساب ۵۰۱۰۲ (سود و زیان انباشته) بسته شده و سند افتتاحیه ترازنامه (۱* تا ۵*) در سال جدید صادر می‌شود.
             </p>
-            <div className="flex flex-wrap items-center gap-3">
+            {(() => {
+              const preview = computeFiscalYearClosing({
+                journals,
+                company,
+                nextFiscalYear: nextFiscalYear.trim() || '۱۴۰۵',
+                closingDocNumber: 'PREVIEW-CLOSE',
+                openingDocNumber: 'PREVIEW-OPEN',
+              });
+              return (
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                  <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                    <div className="text-[11px] text-light-on-surface-variant">جمع درآمدهای بستنی (۶*)</div>
+                    <div className="font-bold text-emerald-700 dark:text-emerald-300 mt-0.5 sensitive-money">
+                      {formatMoney(preview.summary.totalRevenueIrr, currencyUnit)}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                    <div className="text-[11px] text-light-on-surface-variant">جمع بهای تمام‌شده و هزینه (۷*)</div>
+                    <div className="font-bold text-rose-700 dark:text-rose-300 mt-0.5 sensitive-money">
+                      {formatMoney(preview.summary.totalExpenseIrr, currencyUnit)}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                    <div className="text-[11px] text-light-on-surface-variant">سود/زیان انتقالی به ۵۰۱۰۲</div>
+                    <div className="font-bold text-indigo-700 dark:text-indigo-300 mt-0.5 sensitive-money">
+                      {formatMoney(preview.summary.netIncomeIrr, currencyUnit)}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                    <div className="text-[11px] text-light-on-surface-variant">تعداد آرتیکل بستن و افتتاحیه</div>
+                    <div className="font-bold mt-0.5">
+                      {toPersianDigits(preview.summary.tempAccountsClosed)} موقت · {toPersianDigits(preview.summary.permanentAccountsCarried)} دائمی
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <label className="flex items-center gap-2">
                 <span className="font-semibold">سال مالی مقصد:</span>
                 <input
@@ -495,7 +554,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 onClick={() => onCloseFiscalYear(nextFiscalYear.trim() || '۱۴۰۵')}
                 className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-semibold cursor-pointer"
               >
-                صدور سند اختتامیه و افتتاحیه سال مالی جدید
+                صدور سند بستن موقت، اختتامیه و افتتاحیه سال جدید
               </button>
             </div>
           </div>
@@ -558,15 +617,49 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                       </div>
                     </div>
                   </div>
-                  <select
-                    value={dl.qualityStatus}
-                    onChange={(e) => onCycleDyeLotStatus(dl.id, e.target.value as DyeLotRecord['qualityStatus'])}
-                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px] font-semibold"
-                  >
-                    <option value="تایید QC">تایید QC</option>
-                    <option value="در انتظار تست شید">در انتظار تست شید</option>
-                    <option value="نیازمند تکرار رنگ">نیازمند تکرار رنگ</option>
-                  </select>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={dl.qualityStatus}
+                      onChange={(e) => onCycleDyeLotStatus(dl.id, e.target.value as DyeLotRecord['qualityStatus'])}
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px] font-semibold"
+                    >
+                      <option value="تایید QC">تایید QC</option>
+                      <option value="در انتظار تست شید">در انتظار تست شید</option>
+                      <option value="نیازمند تکرار رنگ">نیازمند تکرار رنگ</option>
+                    </select>
+                    {dl.qualityStatus === 'نیازمند تکرار رنگ' && onPostDyeLotRework && (
+                      dl.wasteJournalDocNumber ? (
+                        <span className="px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-mono font-semibold">
+                          سند {dl.wasteJournalDocNumber}
+                        </span>
+                      ) : (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            value={dyeReworkCostMap[dl.id] ?? String(dl.weightKg * 35_000)}
+                            onChange={(e) =>
+                              setDyeReworkCostMap((prev) => ({ ...prev, [dl.id]: e.target.value }))
+                            }
+                            placeholder="هزینه تکرار (ریال)"
+                            className="w-28 px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[11px]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const cost = Math.max(
+                                1,
+                                Number(dyeReworkCostMap[dl.id] ?? dl.weightKg * 35_000) || 0
+                              );
+                              onPostDyeLotRework(dl.id, cost);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10.5px] font-semibold cursor-pointer whitespace-nowrap"
+                          >
+                            سند ضایعات رنگ
+                          </button>
+                        </div>
+                      )
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -619,17 +712,32 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                     </div>
                     <div className="text-[11px] text-light-on-surface-variant">
                       {sl.date} · {sl.warehouse} · {toPersianDigits(sl.totalWeightKg)} کیلوگرم · راننده: {sl.driverName}
+                      {sl.linkedSku && (
+                        <span className="ms-1.5 font-mono text-emerald-700 dark:text-emerald-300">
+                          · FIFO: {sl.linkedSku}
+                        </span>
+                      )}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onToggleSlipStatus(sl.id)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
-                      sl.status === 'تحویل مشتری' ? 'bg-success-container text-on-success-container' : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                    }`}
-                  >
-                    {sl.status}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPrintSlip(sl)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px] font-semibold cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[14px]" aria-hidden="true">print</span>
+                      چاپ حواله
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleSlipStatus(sl.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                        sl.status === 'تحویل مشتری' ? 'bg-success-container text-on-success-container' : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                      }`}
+                    >
+                      {sl.status}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -637,19 +745,25 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!slipParty.trim()) return;
+                const matchedItem = inventory?.find((it) => it.sku === slipSku);
+                const weightVal = Math.max(1, Number(slipWeight) || 100);
                 onAddWarehouseSlip({
                   id: `slp-${Date.now()}`,
                   slipNumber: `SLP-1404-${301 + warehouseSlips.length}`,
                   date: getTodayShamsi(),
                   slipType,
                   partyName: slipParty.trim(),
-                  warehouse: 'انبار مرکزی FIFO',
-                  totalWeightKg: Math.max(1, Number(slipWeight) || 100),
+                  warehouse: matchedItem?.warehouse ?? 'انبار مرکزی FIFO',
+                  totalWeightKg: weightVal,
                   driverName: slipDriver.trim() || 'پیک حمل بار شرکت',
                   status: 'صادر شده',
+                  linkedSku: matchedItem?.sku,
+                  linkedQty: matchedItem ? weightVal : undefined,
+                  unitCostIrr: matchedItem?.fifoUnitCost,
                 });
                 setSlipParty('');
                 setSlipDriver('');
+                setSlipSku('');
               }}
               className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
@@ -659,12 +773,30 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 <option value="برگه تحویل امانی">برگه تحویل امانی</option>
                 <option value="برگه مرجوعی">برگه مرجوعی</option>
               </select>
+              {inventory && inventory.length > 0 && (
+                <select
+                  value={slipSku}
+                  onChange={(e) => setSlipSku(e.target.value)}
+                  className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px]"
+                >
+                  <option value="">اتصال به کالای FIFO (اختیاری)</option>
+                  {inventory.map((it) => (
+                    <option key={it.id} value={it.sku}>
+                      {it.sku} — {it.name} ({toPersianDigits(it.qtyOnHand)} {it.unit})
+                    </option>
+                  ))}
+                </select>
+              )}
               <input type="text" value={slipParty} onChange={(e) => setSlipParty(e.target.value)} placeholder="نام طرف‌حساب..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <input type="number" value={slipWeight} onChange={(e) => setSlipWeight(e.target.value)} placeholder="وزن کل (کیلوگرم)" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="text" value={slipDriver} onChange={(e) => setSlipDriver(e.target.value)} placeholder="نام راننده و پلاک..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <button type="submit" className="py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
-                صدور حواله انبار
+                {slipSku ? 'صدور حواله و به‌روزرسانی FIFO' : 'صدور حواله انبار'}
               </button>
+              <div className="hidden sm:block text-[10.5px] text-light-on-surface-variant text-center">
+                <kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Tab</kbd> فیلد بعدی ·{' '}
+                <kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Enter</kbd> ثبت
+              </div>
             </form>
           </div>
         )}
@@ -673,27 +805,89 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[12px]">
             <div className="lg:col-span-2 bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl space-y-2.5">
               <div className="font-title text-[14px] font-bold">فرمول‌های ساخت و نرخ ضایعات تولید (BOM)</div>
-              {bomFormulas.map((bm) => (
-                <div key={bm.id} className="p-3.5 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant space-y-1.5">
-                  <div className="flex justify-between font-bold">
-                    <span>
-                      <span className="font-mono me-1.5">{bm.outputSku}</span>
-                      {bm.outputName}
-                    </span>
-                    <span className="text-rose-600">نرخ ضایعات: {toPersianDigits(bm.wastePct)}٪</span>
-                  </div>
-                  <div className="text-[11px] text-light-on-surface-variant">
-                    بچ استاندارد: {toPersianDigits(bm.batchSizeKg)} کیلوگرم | راندمان خالص: {toPersianDigits((bm.batchSizeKg * (1 - bm.wastePct / 100)).toFixed(1))} کیلوگرم
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {bm.components.map((c, idx) => (
-                      <span key={idx} className="px-2 py-0.5 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[10.5px]">
-                        {c.name}: {toPersianDigits(c.qtyPerBatch)} kg
+              {bomFormulas.map((bm) => {
+                const batchesVal = Math.max(1, Number(bomRunBatches[bm.id] ?? '1') || 1);
+                const netYieldKg = Number(
+                  (batchesVal * bm.batchSizeKg * (1 - bm.wastePct / 100)).toFixed(1)
+                );
+                const estRawCost = bm.components.reduce((sum, comp) => {
+                  const invMatch = inventory.find((it) => it.sku === comp.sku);
+                  const unitCost = invMatch?.fifoUnitCost ?? 850_000;
+                  return sum + comp.qtyPerBatch * batchesVal * unitCost;
+                }, 0);
+                return (
+                  <div key={bm.id} className="p-3.5 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 border border-light-outline-variant dark:border-dark-outline-variant space-y-2">
+                    <div className="flex flex-wrap justify-between gap-2 font-bold">
+                      <span>
+                        <span className="font-mono me-1.5">{bm.outputSku}</span>
+                        {bm.outputName}
                       </span>
-                    ))}
+                      <span className="text-rose-600 dark:text-rose-400">نرخ ضایعات: {toPersianDigits(bm.wastePct)}٪</span>
+                    </div>
+                    <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      بچ استاندارد: {toPersianDigits(bm.batchSizeKg)} کیلوگرم | خروجی خالص برای {toPersianDigits(batchesVal)} بچ: <strong>{toPersianDigits(netYieldKg)} کیلوگرم</strong> | برآورد مصرف مواد FIFO: <strong className="sensitive-money">{formatMoney(estRawCost, currencyUnit)}</strong>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {bm.components.map((c, idx) => {
+                        const invMatch = inventory.find((it) => it.sku === c.sku);
+                        const needed = c.qtyPerBatch * batchesVal;
+                        const enough = !invMatch || invMatch.qtyOnHand >= needed;
+                        return (
+                          <span
+                            key={idx}
+                            className={`px-2 py-0.5 rounded border text-[10.5px] ${
+                              enough
+                                ? 'bg-white dark:bg-dark-surface-container-low border-light-outline-variant dark:border-dark-outline-variant'
+                                : 'bg-rose-500/10 border-rose-400/50 text-rose-700 dark:text-rose-300'
+                            }`}
+                          >
+                            {c.name}: {toPersianDigits(needed)} kg
+                            {invMatch ? ` (موجودی: ${toPersianDigits(invMatch.qtyOnHand)})` : ''}
+                          </span>
+                        );
+                      })}
+                    </div>
+                    {onExecuteBomProduction && (
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                        <label className="inline-flex items-center gap-1.5 text-[11px]">
+                          <span>تعداد بچ:</span>
+                          <input
+                            type="number"
+                            min={1}
+                            dir="ltr"
+                            value={bomRunBatches[bm.id] ?? '1'}
+                            onChange={(e) =>
+                              setBomRunBatches((prev) => ({ ...prev, [bm.id]: e.target.value }))
+                            }
+                            className="w-16 px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant font-mono"
+                          />
+                        </label>
+                        <input
+                          type="text"
+                          value={bomRunWarehouse}
+                          onChange={(e) => setBomRunWarehouse(e.target.value)}
+                          placeholder="انبار محصول نهایی"
+                          className="flex-1 min-w-[140px] px-2.5 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-[11px]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onExecuteBomProduction({
+                              formula: bm,
+                              batches: batchesVal,
+                              targetWarehouse: bomRunWarehouse,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">factory</span>
+                          اجرای دستور تولید و صدور سند
+                        </button>
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
             <form
               onSubmit={(e) => {
@@ -713,7 +907,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
             >
               <div className="font-title text-[14px] font-bold">+ تعریف فرمول تولید جدید</div>
               <input type="text" value={bomName} onChange={(e) => setBomName(e.target.value)} placeholder="نام محصول خروجی..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input type="number" value={bomBatchKg} onChange={(e) => setBomBatchKg(e.target.value)} placeholder="وزن بچ (kg)" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
                 <input type="number" step="0.1" value={bomWastePct} onChange={(e) => setBomWastePct(e.target.value)} placeholder="درصد ضایعات" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               </div>
@@ -740,14 +934,24 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                       کل قرارداد: {formatMoney(ins.totalAmountIrr, currencyUnit)} · پیش‌پرداخت: {formatMoney(ins.downPaymentIrr, currencyUnit)} · اقساط وصولی: {toPersianDigits(ins.paidCount)}/{toPersianDigits(ins.installmentsCount)}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    disabled={ins.paidCount >= ins.installmentsCount}
-                    onClick={() => onCollectInstallment(ins.id)}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-40 cursor-pointer"
-                  >
-                    ثبت وصول قسط ({formatMoney(ins.monthlyAmountIrr, currencyUnit)})
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPrintInstallment(ins)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px] font-semibold cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[14px]" aria-hidden="true">print</span>
+                      چاپ قرارداد
+                    </button>
+                    <button
+                      type="button"
+                      disabled={ins.paidCount >= ins.installmentsCount}
+                      onClick={() => onCollectInstallment(ins.id)}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-40 cursor-pointer"
+                    >
+                      ثبت وصول قسط ({formatMoney(ins.monthlyAmountIrr, currencyUnit)})
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -781,7 +985,139 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               <button type="submit" className="py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
                 ثبت قرارداد اقساط
               </button>
+              <div className="hidden sm:block text-[10.5px] text-light-on-surface-variant text-center">
+                <kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Tab</kbd> فیلد بعدی ·{' '}
+                <kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Enter</kbd> ثبت
+              </div>
             </form>
+          </div>
+        )}
+
+        {/* Printable Warehouse Slip Modal */}
+        {printSlip && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setPrintSlip(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xl rounded-2xl bg-white text-slate-900 border border-slate-300 p-6 shadow-2xl space-y-4 print-sheet text-[12px]"
+            >
+              <div className="flex items-start justify-between border-b-2 border-slate-900 pb-3">
+                <div>
+                  <h2 className="font-bold text-[16px]">{company.companyName}</h2>
+                  <p className="text-[11px] text-slate-600">فرم رسمی {printSlip.slipType}</p>
+                </div>
+                <div className="text-end font-mono text-[11px]">
+                  <div>شماره حواله: <strong>{printSlip.slipNumber}</strong></div>
+                  <div>تاریخ: {printSlip.date}</div>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div>تحویل‌گیرنده / طرف‌حساب: <strong>{printSlip.partyName}</strong></div>
+                <div>انبار مبدا: <strong>{printSlip.warehouse}</strong></div>
+                <div>راننده / حامل: <strong>{printSlip.driverName}</strong></div>
+                <div>وزن کل: <strong className="tabular-nums">{toPersianDigits(printSlip.totalWeightKg)} کیلوگرم</strong></div>
+                {printSlip.linkedSku && (
+                  <div className="col-span-2">کد کالای متصل (FIFO): <strong className="font-mono">{printSlip.linkedSku}</strong></div>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-4 pt-8 text-center text-[11px] font-semibold">
+                <div className="border-t border-slate-400 pt-2">امضای انباردار</div>
+                <div className="border-t border-slate-400 pt-2">امضای راننده / حامل</div>
+                <div className="border-t border-slate-400 pt-2">امضای تحویل‌گیرنده</div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2 no-print">
+                <button type="button" onClick={() => setPrintSlip(null)} className="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 cursor-pointer">بستن</button>
+                <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer">
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">print</span>
+                  چاپ حواله
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Printable Installment Contract Modal */}
+        {printInstallment && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setPrintInstallment(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-white text-slate-900 border border-slate-300 p-6 shadow-2xl space-y-4 print-sheet text-[12px]"
+            >
+              <div className="flex items-start justify-between border-b-2 border-slate-900 pb-3">
+                <div>
+                  <h2 className="font-bold text-[16px]">قرارداد رسمی فروش اقساطی</h2>
+                  <p className="text-[11px] text-slate-600">فروشنده: {company.companyName}</p>
+                </div>
+                <div className="text-end font-mono text-[11px]">
+                  <div>شماره قرارداد: <strong>{printInstallment.contractNumber}</strong></div>
+                  <div>تاریخ سررسید بعدی: {printInstallment.nextDueDate}</div>
+                </div>
+              </div>
+              <div className="space-y-1.5 leading-relaxed">
+                <p>
+                  خریدار محترم <strong>{printInstallment.customerName}</strong> متعهد به پرداخت مبلغ کل{' '}
+                  <strong className="tabular-nums">{formatMoney(printInstallment.totalAmountIrr, currencyUnit)}</strong>{' '}
+                  ({numberToPersianWords(printInstallment.totalAmountIrr, currencyUnit)}) بابت خرید اقساطی می‌باشد.
+                </p>
+                <div className="grid grid-cols-3 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
+                  <div>
+                    <div className="text-[10.5px] text-slate-500">پیش‌پرداخت</div>
+                    <div className="font-bold tabular-nums">{formatMoney(printInstallment.downPaymentIrr, currencyUnit)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10.5px] text-slate-500">تعداد اقساط</div>
+                    <div className="font-bold tabular-nums">{toPersianDigits(printInstallment.installmentsCount)} قسط</div>
+                  </div>
+                  <div>
+                    <div className="text-[10.5px] text-slate-500">مبلغ هر قسط</div>
+                    <div className="font-bold tabular-nums">{formatMoney(printInstallment.monthlyAmountIrr, currencyUnit)}</div>
+                  </div>
+                </div>
+              </div>
+              <table className="w-full text-right border-collapse border border-slate-300 text-[11px]">
+                <thead className="bg-slate-100">
+                  <tr>
+                    <th className="p-2 border border-slate-300">ردیف قسط</th>
+                    <th className="p-2 border border-slate-300">مبلغ قسط</th>
+                    <th className="p-2 border border-slate-300 text-center">وضعیت</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from({ length: printInstallment.installmentsCount }).map((_, idx) => {
+                    const paid = idx < printInstallment.paidCount;
+                    return (
+                      <tr key={idx}>
+                        <td className="p-1.5 border border-slate-300">قسط {toPersianDigits(idx + 1)}</td>
+                        <td className="p-1.5 border border-slate-300 tabular-nums">{formatMoney(printInstallment.monthlyAmountIrr, currencyUnit)}</td>
+                        <td className="p-1.5 border border-slate-300 text-center font-semibold">
+                          {paid ? 'وصول‌شده' : 'در انتظار سررسید'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <div className="grid grid-cols-2 gap-8 pt-8 text-center text-[11px] font-semibold">
+                <div className="border-t border-slate-400 pt-2">مهر و امضای فروشنده ({company.companyName})</div>
+                <div className="border-t border-slate-400 pt-2">امضای خریدار ({printInstallment.customerName})</div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2 no-print">
+                <button type="button" onClick={() => setPrintInstallment(null)} className="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-800 cursor-pointer">بستن</button>
+                <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer">
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">print</span>
+                  چاپ قرارداد
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </section>
@@ -875,7 +1211,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
             />
           </label>
-          <div className="flex items-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2 pt-1">
             <label className="px-3 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer">
               آپلود لوگو (PNG / SVG)
               <input
@@ -907,34 +1243,34 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
         </div>
 
         {/* Live Studio Preview Sheet */}
-        <div className="glass-bento p-5 rounded-2xl bg-white text-slate-900 border border-slate-300 shadow-lg space-y-3">
+        <div className="glass-bento p-4 sm:p-5 rounded-2xl bg-white text-slate-900 border border-slate-300 shadow-lg space-y-3 min-w-0">
           <div
-            className="p-3 rounded-xl text-white flex items-center justify-between gap-2"
+            className="p-3 rounded-xl text-white flex flex-wrap items-center justify-between gap-2"
             style={{ backgroundColor: accentHex }}
           >
             {invoiceSettings.logoDataUrl ? (
               <img src={invoiceSettings.logoDataUrl} alt="لوگو" className="h-10 object-contain rounded bg-white/90 p-1" />
             ) : (
-              <div className="w-10 h-10 rounded bg-white/20 flex items-center justify-center font-bold">BH</div>
+              <div className="w-10 h-10 rounded bg-white/20 flex items-center justify-center font-bold shrink-0">BH</div>
             )}
-            <div className="text-center flex-1">
+            <div className="text-center flex-1 min-w-[140px]">
               <div className="font-bold text-[15px]">{invoiceSettings.customTitle}</div>
               <div className="text-[11px] opacity-90">{company.companyName}</div>
             </div>
-            <div className="text-[10.5px] font-mono text-left">
+            <div className="text-[10.5px] font-mono text-end">
               <div>شناسه ملی: {company.nationalId}</div>
               <div>کاغذ: {invoiceSettings.paperSize}</div>
             </div>
           </div>
-          <div className="text-[11px] text-slate-600 flex justify-between border-b border-slate-200 pb-2">
+          <div className="text-[11px] text-slate-600 flex flex-wrap justify-between gap-1 border-b border-slate-200 pb-2">
             <span>نشانی: {invoiceSettings.sellerAddress}</span>
             <span>تلفن: {invoiceSettings.sellerPhone}</span>
           </div>
           <div className="rounded-lg border border-slate-200 p-2 text-[11px]">
             <div className="font-bold mb-1">نمونه سطر اقلام:</div>
-            <div className="flex justify-between">
+            <div className="flex flex-wrap justify-between gap-1">
               <span>نخ پلی‌استر DTY 150/48 · ۱۰ کارتن</span>
-              <span className="font-mono">۲۴۰,۰۰۰,۰۰۰ ریال</span>
+              <span className="font-mono font-semibold">۲۴۰,۰۰۰,۰۰۰ ریال</span>
             </div>
           </div>
           <div className="text-[10.5px] text-slate-500 border-t border-slate-200 pt-2">

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFullBackupSnapshot, STORAGE_KEYS } from './storage';
+import { createFullBackupSnapshot, saveStoredBatch, SHARED_STORAGE_KEY_MAP, STORAGE_KEYS } from './storage';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
 
-test('version 4 backup includes enterprise collections and excludes device PIN credentials', () => {
+test('version 5 backup includes purchase orders and enterprise collections, excluding device PIN credentials', () => {
   const values = new Map<string, string>([
     [STORAGE_KEYS.userPrefs, JSON.stringify({ sessionPin: 'pbkdf2-sha256$120000$salt$digest' })],
     [STORAGE_KEYS.operators, JSON.stringify([{ id: 'op-1', fullName: 'اپراتور آزمون' }])],
@@ -11,6 +11,7 @@ test('version 4 backup includes enterprise collections and excludes device PIN c
     [STORAGE_KEYS.employees, JSON.stringify([{ id: 'emp-1', fullName: 'کارمند آزمون' }])],
     [STORAGE_KEYS.importDossiers, JSON.stringify([{ id: 'imp-1', cotageNumber: 'COT-1' }])],
     [STORAGE_KEYS.bankLoans, JSON.stringify([{ id: 'loan-1' }])],
+    [STORAGE_KEYS.purchaseOrders, JSON.stringify([{ id: 'po-1', orderNumber: 'PO-001' }])],
     [STORAGE_KEYS.dyeLots, JSON.stringify([{ id: 'dye-1' }])],
     [STORAGE_KEYS.offlineQueue, JSON.stringify([{ id: 'queue-1', status: 'pending' }])],
     ['hesab_locked_fiscal_years', JSON.stringify(['1404'])],
@@ -28,13 +29,14 @@ test('version 4 backup includes enterprise collections and excludes device PIN c
   });
   try {
     const snapshot = createFullBackupSnapshot();
-    assert.equal(snapshot.version, 4);
+    assert.equal(snapshot.version, 5);
     assert.equal(snapshot.userPrefs.sessionPin, '');
     assert.equal(snapshot.operators[0]?.id, 'op-1');
     assert.equal(snapshot.accounts[0]?.code, '101');
     assert.equal(snapshot.employees[0]?.id, 'emp-1');
     assert.equal(snapshot.importDossiers[0]?.id, 'imp-1');
     assert.equal(snapshot.bankLoans[0]?.id, 'loan-1');
+    assert.equal(snapshot.purchaseOrders[0]?.id, 'po-1');
     assert.equal(snapshot.dyeLots[0]?.id, 'dye-1');
     assert.equal(snapshot.offlineQueue[0]?.id, 'queue-1');
     assert.deepEqual(snapshot.lockedFiscalYears, ['1404']);
@@ -59,5 +61,47 @@ test('first-run backup retains seeded accounts, employees, and import dossiers',
   } finally {
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
     else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
+
+test('purchase orders are stored under the local-first shared record allowlist', () => {
+  assert.equal(STORAGE_KEYS.purchaseOrders, 'billion_hesab_purchase_orders_v1');
+  assert.equal(SHARED_STORAGE_KEY_MAP[STORAGE_KEYS.purchaseOrders], 'purchaseOrders');
+});
+
+
+test('batch storage rolls back localStorage when atomic IndexedDB persistence is unavailable', async () => {
+  const values = new Map<string, string>([
+    [STORAGE_KEYS.purchaseOrders, JSON.stringify([{ id: 'old-po' }])],
+    [STORAGE_KEYS.inventory, JSON.stringify([{ id: 'old-item' }])],
+    [STORAGE_KEYS.movements, JSON.stringify([])],
+  ]);
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      localStorage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+        removeItem: (key: string) => values.delete(key),
+      },
+    },
+  });
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined });
+  try {
+    await assert.rejects(() => saveStoredBatch({
+      [STORAGE_KEYS.purchaseOrders]: [{ id: 'new-po' }],
+      [STORAGE_KEYS.inventory]: [{ id: 'new-item' }],
+      [STORAGE_KEYS.movements]: [{ id: 'new-movement' }],
+    }), /ذخیره‌سازی پایدار مرورگر/);
+    assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.purchaseOrders) ?? 'null'), [{ id: 'old-po' }]);
+    assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.inventory) ?? 'null'), [{ id: 'old-item' }]);
+    assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.movements) ?? 'null'), []);
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (previousIndexedDb) Object.defineProperty(globalThis, 'indexedDB', previousIndexedDb);
+    else Reflect.deleteProperty(globalThis, 'indexedDB');
   }
 });

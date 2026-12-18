@@ -6,6 +6,7 @@ import {
   STATIC_ACTION_PALETTE_ENTRIES,
 } from '../data/parityEngines';
 import { CurrencyUnit, OfflineQueueItem } from '../types';
+import { ViewportPopover } from './ViewportPopover';
 
 /* ============================================================================
  * 1. ACCOUNTING ACTION PALETTE MODAL (Alt+P / Ctrl+Shift+K)
@@ -36,7 +37,7 @@ export const AccountingActionPaletteModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-start justify-center pt-[10vh] p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-[70] flex items-start justify-center pt-[8dvh] sm:pt-[10vh] p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="پالت دستورات حسابداری"
@@ -98,15 +99,15 @@ export const AccountingActionPaletteModal: React.FC<{
                     onExecuteAction(item);
                     onClose();
                   }}
-                  className={`w-full text-right px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                  className={`w-full text-right px-3 py-2.5 rounded-xl flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 cursor-pointer transition-colors ${
                     selected
                       ? 'bg-light-primary/12 dark:bg-dark-primary-container/25 border border-light-primary/30'
                       : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container border border-transparent'
                   }`}
                 >
-                  <div className="flex flex-col gap-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant font-semibold">
+                  <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant font-semibold shrink-0">
                         {item.category}
                       </span>
                       <span className="font-bold text-[12.5px]">{item.title}</span>
@@ -193,23 +194,23 @@ export const OfflineSmartGuideDrawer: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md h-full bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 border-s border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-5 flex flex-col gap-4 overflow-y-auto text-[12px]"
+        className="w-[calc(100vw-1.5rem)] sm:w-full max-w-md h-full bg-light-surface-container-lowest/95 dark:bg-dark-surface-container-low/95 border-s border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-4 overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
-          <div>
+        <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-3">
+          <div className="min-w-0">
             <h2 className="font-title text-[15px] font-bold">راهنمای هوشمند حالت آفلاین و امنیت</h2>
             <p className="text-[11px] text-light-on-surface-variant">
               معماری ۴ لایه پایداری داده بیلیون حساب (Alt+G)
             </p>
           </div>
-          <button type="button" onClick={onClose} className="cursor-pointer">
+          <button type="button" onClick={onClose} className="cursor-pointer shrink-0">
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
 
         <div
-          className={`p-3 rounded-xl border flex items-center justify-between ${
+          className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
             isOnline
               ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-200'
               : 'bg-amber-500/15 border-amber-500/30 text-amber-800 dark:text-amber-200'
@@ -230,14 +231,14 @@ export const OfflineSmartGuideDrawer: React.FC<{
               key={layer.title}
               className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1"
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 font-bold">
-                  <span className="material-symbols-outlined text-[17px] text-light-tertiary dark:text-dark-tertiary">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5 font-bold min-w-0">
+                  <span className="material-symbols-outlined text-[17px] text-light-tertiary dark:text-dark-tertiary shrink-0">
                     {layer.icon}
                   </span>
                   <span>{layer.title}</span>
                 </div>
-                <span className="px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container-high text-[10px] font-semibold">
+                <span className="px-1.5 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container-high text-[10px] font-semibold shrink-0">
                   {layer.status}
                 </span>
               </div>
@@ -292,12 +293,11 @@ export const OfflineSmartGuideDrawer: React.FC<{
 export const OfflineQueueMonitorDrawer: React.FC<{
   open: boolean;
   items: OfflineQueueItem[];
-  isOnline: boolean;
   onRetryAll: () => void;
   onClearSynced: () => void;
   onResolveConflict: (item: OfflineQueueItem) => void;
   onClose: () => void;
-}> = ({ open, items, isOnline, onRetryAll, onClearSynced, onResolveConflict, onClose }) => {
+}> = ({ open, items, onRetryAll, onClearSynced, onResolveConflict, onClose }) => {
   if (!open) return null;
 
   const conflictCount = items.filter((i) => i.status === 'conflict').length;
@@ -312,17 +312,14 @@ export const OfflineQueueMonitorDrawer: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-5 flex flex-col gap-3 max-h-[88vh] overflow-y-auto text-[12px]"
+        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
           <div>
             <h2 className="font-title text-[15px] font-bold">مانیتور صف همگام‌سازی آفلاین و تداخل نسخه‌ها</h2>
             <p className="text-[11px] text-light-on-surface-variant">
-              {toPersianDigits(pendingCount)} مورد در انتظار ارسال یا اعمال · {toPersianDigits(conflictCount)} مورد دارای تداخل نسخه
-            </p>
-            <p className={`text-[10px] font-semibold mt-1 ${isOnline ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}`}>
-              {isOnline ? 'اتصال اینترنت برقرار است؛ انتقال همتا هنوز پیکربندی نشده' : 'دستگاه آفلاین است؛ عملیات در صف محلی می‌ماند'}
+              {toPersianDigits(pendingCount)} مورد در انتظار ارسال · {toPersianDigits(conflictCount)} مورد دارای تداخل نسخه
             </p>
           </div>
           <button type="button" onClick={onClose} className="cursor-pointer">
@@ -337,7 +334,7 @@ export const OfflineQueueMonitorDrawer: React.FC<{
             className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold cursor-pointer inline-flex items-center gap-1"
           >
             <span className="material-symbols-outlined text-[15px]">sync</span>
-            <span>بررسی اتصال و صف</span>
+            <span>ارسال مجدد موارد در انتظار</span>
           </button>
           <button
             type="button"
@@ -373,8 +370,8 @@ export const OfflineQueueMonitorDrawer: React.FC<{
                       {item.status === 'conflict'
                         ? 'تداخل نسخه'
                         : item.status === 'pending'
-                          ? 'در انتظار ارسال / اعمال'
-                          : 'تأییدشده توسط همگام‌سازی'}
+                          ? 'در صف ارسال'
+                          : 'همگام‌شده'}
                     </span>
                     <span className="font-bold">{item.title}</span>
                   </div>
@@ -415,7 +412,7 @@ export const SyncConflictResolutionModal: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-5 flex flex-col gap-3 text-[12px]"
+        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
@@ -424,11 +421,28 @@ export const SyncConflictResolutionModal: React.FC<{
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
-        <p className="font-semibold">{item.title}</p>
+        <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold text-[12.5px]">{item.title}</span>
+            <span className="px-2 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container-high font-mono text-[10px]">
+              {item.module}
+            </span>
+          </div>
+          <div className="text-[11px] text-light-on-surface-variant">
+            زمان ثبت در صف: <span className="font-mono">{item.timestamp}</span> · خلاصه داده: {item.payloadSummary}
+          </div>
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/30 space-y-2">
-            <div className="font-bold text-indigo-800 dark:text-indigo-300">نسخه دستگاه فعلی (Local)</div>
-            <p className="text-[11px]">{item.localVersion || item.payloadSummary}</p>
+          <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex flex-col justify-between gap-2.5">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-bold text-indigo-800 dark:text-indigo-300">نسخه دستگاه فعلی (Local)</span>
+                <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-indigo-500/20 font-semibold">پیشنهادی</span>
+              </div>
+              <div className="p-2 rounded-lg bg-white/80 dark:bg-slate-900/50 border border-indigo-500/20 text-[11px] leading-relaxed font-mono break-words">
+                {item.localVersion || item.payloadSummary}
+              </div>
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -440,9 +454,16 @@ export const SyncConflictResolutionModal: React.FC<{
               تایید و حفظ نسخه محلی
             </button>
           </div>
-          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2">
-            <div className="font-bold text-amber-800 dark:text-amber-300">نسخه همکار / سرور (Remote)</div>
-            <p className="text-[11px]">{item.serverVersion || 'نسخه دریافت‌شده از گره همتا'}</p>
+          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col justify-between gap-2.5">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-bold text-amber-800 dark:text-amber-300">نسخه همکار / شبکه (Remote)</span>
+                <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-amber-500/20 font-semibold">همتا</span>
+              </div>
+              <div className="p-2 rounded-lg bg-white/80 dark:bg-slate-900/50 border border-amber-500/20 text-[11px] leading-relaxed font-mono break-words">
+                {item.serverVersion || 'نسخه دریافت‌شده از گره همتا'}
+              </div>
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -455,6 +476,9 @@ export const SyncConflictResolutionModal: React.FC<{
             </button>
           </div>
         </div>
+        <p className="text-[10.5px] text-light-on-surface-variant text-center">
+          پس از انتخاب نسخه نهایی، رخداد رفع تداخل به‌صورت خودکار در گزارش ممیزی (Audit Log) ثبت می‌شود.
+        </p>
       </div>
     </div>
   );
@@ -499,7 +523,12 @@ export const TableColumnCustomizer: React.FC<{
         <span>ستون‌ها</span>
       </button>
       {open && (
-        <div className="absolute end-0 mt-1.5 w-52 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl p-2 z-50 text-[11.5px] space-y-1">
+        <ViewportPopover
+          preferredAlign="end"
+          onClose={() => setOpen(false)}
+          ariaLabel="شخصی‌سازی ستون‌ها"
+          className="top-full end-0 w-52 max-w-[calc(100vw-1.5rem)] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-xl p-2 z-50 text-[11.5px] space-y-1"
+        >
           <div className="flex items-center justify-between border-b border-light-outline-variant pb-1 mb-1">
             <span className="font-bold">شخصی‌سازی ستون‌ها</span>
             <button
@@ -523,7 +552,7 @@ export const TableColumnCustomizer: React.FC<{
               </label>
             );
           })}
-        </div>
+        </ViewportPopover>
       )}
     </div>
   );
@@ -545,7 +574,7 @@ export const LiveTableTotalsBar: React.FC<{
           </span>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
         {metrics.map((m) => (
           <div key={m.label} className="flex items-center gap-1">
             <span className="text-light-on-surface-variant">{m.label}:</span>

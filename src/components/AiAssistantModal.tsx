@@ -1,9 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { computeLiveTrialBalance } from '../data/accountingCore';
 import {
   formatCompactRial,
   formatMoney,
   getTodayShamsi,
-  INITIAL_TRIAL_BALANCE,
   toPersianDigits,
 } from '../data/accountingData';
 import {
@@ -166,14 +166,18 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   );
 
   const simulatorResult = useMemo(() => {
-    const baseCash = INITIAL_TRIAL_BALANCE[1].closingDebit + INITIAL_TRIAL_BALANCE[0].closingDebit;
+    const liveTrial = computeLiveTrialBalance(journals, { includeDrafts: false });
+    const baseCash =
+      (liveTrial.find((r) => r.code === '10101')?.closingDebit ?? 0) +
+      (liveTrial.find((r) => r.code === '10201')?.closingDebit ?? 0);
     const openAr = invoices
       .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
       .reduce((s, i) => s + i.creditAmount, 0);
     const fxExposure = invoices
       .filter((i) => i.currencyCode !== 'IRR')
       .reduce((s, i) => s + i.amount, 0);
-    const monthlyBaseSales = 480_000_000;
+    const monthlyBaseSales =
+      liveTrial.find((r) => r.code === '60101')?.closingCredit || 480_000_000;
     const salesEffect = Math.round((monthlyBaseSales * salesDeltaPct) / 100);
     const fxEffect = Math.round((fxExposure * fxShockPct) / 100);
     const delayPenalty = Math.round((openAr * arDelayDays) / 90);
@@ -192,7 +196,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
       delayPenalty,
       riskLevel,
     };
-  }, [invoices, fxShockPct, salesDeltaPct, arDelayDays]);
+  }, [journals, invoices, fxShockPct, salesDeltaPct, arDelayDays]);
 
   const activeModels = models.filter((m) => m.enabled);
   const selectedModel = models.find((m) => m.id === selectedModelId) ?? activeModels[0] ?? models[0];
@@ -613,20 +617,20 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-5 flex flex-col gap-3.5 max-h-[92vh] overflow-y-auto"
+        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3.5 max-h-[92dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-3">
-          <div className="flex items-center gap-2.5">
-            <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-cyan-600 text-white flex items-center justify-center shadow">
+        <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-3">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-cyan-600 text-white flex items-center justify-center shadow shrink-0">
               <span className="material-symbols-outlined text-[22px]">auto_awesome</span>
             </span>
-            <div>
-              <h2 className="font-title text-[16px] font-bold">
+            <div className="min-w-0">
+              <h2 className="font-title text-[15px] sm:text-[16px] font-bold">
                 دستیار هوش مصنوعی بیلیون حساب (AI Copilot + Voice + OCR)
               </h2>
-              <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <p className="text-[11px] sm:text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 تحلیل لحظه‌ای دفاتر، ثبت صوتی سند و فاکتور، اسکن تصویری فیش با Gemini و شبیه‌ساز ریسک نقدینگی
               </p>
             </div>
@@ -635,7 +639,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="بستن دستیار هوشمند"
-            className="w-8 h-8 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container flex items-center justify-center cursor-pointer"
+            className="w-8 h-8 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container flex items-center justify-center cursor-pointer shrink-0"
           >
             <span className="material-symbols-outlined text-[18px]">close</span>
           </button>
@@ -643,7 +647,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
 
         {/* 6 AI Tabs + Engine / Voice Controls */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="w-full md:w-auto flex items-center gap-1.5 overflow-x-auto md:flex-wrap pb-1 no-scrollbar">
             {[
               { id: 'chat' as const, label: 'دستیار گفتگو (Copilot)', icon: 'smart_toy' },
               { id: 'models' as const, label: `مدل‌های بومی (${toPersianDigits(models.length)})`, icon: 'model_training' },
@@ -656,7 +660,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                 key={tb.id}
                 type="button"
                 onClick={() => setActiveTab(tb.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11.5px] font-semibold cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11.5px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
                   activeTab === tb.id
                     ? 'bg-gradient-to-l from-indigo-600 to-cyan-600 text-white shadow-sm'
                     : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant'
@@ -757,8 +761,8 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   key={msg.id}
                   className={`flex flex-col gap-1.5 p-3 rounded-xl ${
                     msg.role === 'user'
-                      ? 'bg-indigo-600/10 dark:bg-indigo-950/50 border border-indigo-500/25 ms-6'
-                      : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant me-6'
+                      ? 'bg-indigo-600/10 dark:bg-indigo-950/50 border border-indigo-500/25 ms-3 sm:ms-6'
+                      : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant me-3 sm:me-6'
                   }`}
                 >
                   <div className="flex items-center justify-between text-[10.5px] text-light-on-surface-variant">
@@ -805,7 +809,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   </button>
                 </div>
                 {debtorReminders.map((txt, idx) => (
-                  <div key={idx} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white/80 dark:bg-dark-surface-container text-[11px]">
+                  <div key={idx} className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-2 rounded-lg bg-white/80 dark:bg-dark-surface-container text-[11px]">
                     <span>{txt}</span>
                     <button
                       type="button"
@@ -827,19 +831,19 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                 e.preventDefault();
                 handleSendChat();
               }}
-              className="flex gap-2"
+              className="flex flex-wrap sm:flex-nowrap gap-2"
             >
               <input
                 type="text"
                 value={promptInput}
                 onChange={(e) => setPromptInput(e.target.value)}
                 placeholder="سوال مالی، مالیاتی، انبار یا درخواست چک‌آپ خود را بنویسید..."
-                className="flex-1 px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
               />
               <button
                 type="submit"
                 disabled={loadingChat}
-                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold disabled:opacity-50 cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold disabled:opacity-50 cursor-pointer shrink-0"
               >
                 ارسال
               </button>
@@ -867,7 +871,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               </label>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
               {models.map((m) => {
                 const isSelected = m.id === selectedModelId;
                 return (
@@ -930,7 +934,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
             {/* Catalog for installing extra models */}
             <div className="p-3 rounded-xl bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 border border-light-outline-variant space-y-2">
               <div className="font-bold">کاتالوگ افزودن مدل‌های تخصصی جدید (Local SLM Catalog)</div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
                 {CATALOG_AI_MODELS.filter((cm) => !models.some((m) => m.id === cm.id)).map((cm) => (
                   <div
                     key={cm.id}
@@ -1076,7 +1080,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                   key={ex}
                   type="button"
                   onClick={() => setVoiceText(ex)}
-                  className="px-2.5 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant hover:border-indigo-500 text-[11px] cursor-pointer"
+                  className="px-2.5 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant hover:border-indigo-500 text-[11px] text-right cursor-pointer"
                 >
                   نمونه: {ex}
                 </button>
