@@ -1801,6 +1801,10 @@ export default function App() {
               if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ ایجاد سفارش خرید مجاز نیست.'); return; }
               const supplier = parties.find((party) => party.id === input.supplierPartyId);
               if (!supplier) { showToast('تأمین‌کننده انتخاب‌شده پیدا نشد.'); return; }
+              if (purchaseOrders.some((order) => order.orderNumber.trim().toLocaleLowerCase() === input.orderNumber.trim().toLocaleLowerCase())) {
+                showToast('شماره سفارش خرید تکراری است.');
+                return;
+              }
               try {
                 const order = buildPurchaseOrder(inventory, input.lines, {
                   id: `po-${Date.now()}`,
@@ -1850,7 +1854,7 @@ export default function App() {
               if (isCurrentFiscalYearLocked()) throw new Error('دوره مالی قفل‌شده است؛ ثبت دریافت سفارش خرید مجاز نیست.');
               const order = purchaseOrders.find((candidate) => candidate.id === input.orderId);
               if (!order) throw new Error('سفارش خرید پیدا نشد.');
-              const receiptId = `po-receipt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+              const receiptId = `po-receipt-${Date.now()}-${typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : 'local'}`;
               const plan = buildPurchaseOrderFifoReceiptPlan({
                 order,
                 inventory,
