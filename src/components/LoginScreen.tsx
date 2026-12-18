@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
 import { ArrowLeft, BookOpenCheck, Check, CloudOff, Eye, EyeOff, Laptop, LockKeyhole, Smartphone, Wifi, WifiOff } from 'lucide-react';
 import {
   getSavedSharedDevice,
@@ -23,7 +24,7 @@ export function LoginScreen({ isOnline, onLoginSuccess, onContinueOffline }: Log
   const [error, setError] = useState('');
   const canOpenOffline = useMemo(() => isDeviceActivatedLocally(deviceId), [deviceId]);
 
-  const handleLogin = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!password.trim() || busy) return;
     setBusy(true);
