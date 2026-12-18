@@ -13,6 +13,7 @@ import {
   isEncryptedBackupEnvelope,
 } from '../data/parityEngines';
 import { createFullBackupSnapshot } from '../data/storage';
+import { hashSessionPin, verifySessionPin } from '../data/sessionPin';
 import {
   CompanySettings,
   ConflictPolicy,
@@ -722,15 +723,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
                   <button
                     type="button"
-                    onClick={() => {
-                      if (userPrefs.sessionPin && currentPinInput !== userPrefs.sessionPin) {
+                    onClick={async () => {
+                      if (userPrefs.sessionPin && !(await verifySessionPin(currentPinInput, userPrefs.sessionPin))) {
                         setPinMsg('رمز PIN فعلی اشتباه است.');
                         return;
                       }
-                      onUpdateUserPrefs({ ...userPrefs, sessionPin: newPinInput.trim() });
-                      setCurrentPinInput('');
-                      setNewPinInput('');
-                      setPinMsg(newPinInput.trim() ? 'رمز PIN جدید ذخیره شد.' : 'رمز PIN حذف شد.');
+                      try {
+                        const cleanPin = newPinInput.trim();
+                        const storedPin = cleanPin ? await hashSessionPin(cleanPin) : '';
+                        onUpdateUserPrefs({ ...userPrefs, sessionPin: storedPin });
+                        setCurrentPinInput('');
+                        setNewPinInput('');
+                        setPinMsg(cleanPin ? 'PIN به‌صورت هش‌شده و نمک‌دار ذخیره شد.' : 'رمز PIN حذف شد.');
+                      } catch (error) {
+                        setPinMsg(error instanceof Error ? error.message : 'ذخیره PIN ناموفق بود.');
+                      }
                     }}
                     className="px-3 py-1 rounded bg-light-primary text-white font-semibold cursor-pointer"
                   >
