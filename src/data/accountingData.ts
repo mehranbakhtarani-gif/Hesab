@@ -1116,11 +1116,18 @@ export function computeAgingBreakdown(invoices: InvoiceRecord[]): AgingBucketSum
     { key: '61_90', label: '۶۱ تا ۹۰ روز', min: 61, max: 90 },
     { key: 'over_90', label: 'بیش از ۹۰ روز (مشکوک‌الوصول)', min: 91, max: Number.POSITIVE_INFINITY },
   ];
-  const open = invoices.filter((inv) => inv.status !== 'تسویه شده' && inv.status !== 'ابطال‌شده');
-  const totalOpen = open.reduce((s, inv) => s + (inv.creditAmount || inv.amount), 0) || 1;
-  return buckets.map((b) => {
-    const matched = open.filter((inv) => inv.daysOverdue >= b.min && inv.daysOverdue <= b.max);
-    const amount = matched.reduce((s, inv) => s + (inv.creditAmount || inv.amount), 0);
+  const open = invoices.filter((inv) =>
+    inv.status !== 'تسویه شده' &&
+    inv.status !== 'ابطال‌شده' &&
+    Number.isFinite(inv.creditAmount) &&
+    inv.creditAmount > 0
+  );
+  const totalOpen = open.reduce((sum, invoice) => sum + invoice.creditAmount, 0) || 1;
+  return buckets.map((bucket) => {
+    const matched = open.filter((invoice) =>
+      invoice.daysOverdue >= bucket.min && invoice.daysOverdue <= bucket.max
+    );
+    const amount = matched.reduce((sum, invoice) => sum + invoice.creditAmount, 0);
     return {
       key: b.key,
       label: b.label,
