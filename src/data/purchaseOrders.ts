@@ -124,8 +124,12 @@ export function recordPurchaseOrderReceipt(
   if (index < 0) throw new Error('قلم کالا در سفارش یافت نشد.');
   const target = order.lines[index];
   if (target.receivedQuantity + quantity > target.quantity) throw new Error('مقدار دریافتی از مانده سفارش بیشتر است.');
+  const receiptValue = quantity * actualUnitCost;
+  if (!Number.isSafeInteger(receiptValue) || !Number.isSafeInteger(target.receivedValue + receiptValue)) {
+    throw new Error('ارزش دریافت از محدوده عددی مجاز بیشتر است.');
+  }
   const lines = order.lines.map((line, lineIndex) => lineIndex === index
-    ? { ...line, receivedQuantity: line.receivedQuantity + quantity, receivedValue: line.receivedValue + quantity * actualUnitCost }
+    ? { ...line, receivedQuantity: line.receivedQuantity + quantity, receivedValue: line.receivedValue + receiptValue }
     : line);
   const complete = lines.every((line) => line.receivedQuantity === line.quantity);
   return { ...order, lines, status: complete ? 'دریافت کامل' : 'دریافت ناقص' };
