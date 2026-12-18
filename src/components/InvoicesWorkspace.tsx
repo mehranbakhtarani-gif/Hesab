@@ -1565,7 +1565,15 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   <span className="font-semibold">فاکتور مبدأ برگشت</span>
                   <select
                     value={newSourceInvoiceId}
-                    onChange={(e) => { setNewSourceInvoiceId(e.target.value); setNewSourceLineId(''); }}
+                    onChange={(e) => {
+                      const selectedSource = invoices.find((entry) => entry.id === e.target.value);
+                      setNewSourceInvoiceId(e.target.value);
+                      setNewSourceLineId('');
+                      if (selectedSource) {
+                        setNewWarehouse(selectedSource.warehouse);
+                        setNewPartyName(selectedSource.partyName);
+                      }
+                    }}
                     className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
                   >
                     <option value="">انتخاب فاکتور ثبت‌شده</option>
