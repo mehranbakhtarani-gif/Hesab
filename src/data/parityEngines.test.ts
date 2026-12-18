@@ -20,6 +20,7 @@ import {
 } from './parityEngines';
 import { INITIAL_CHEQUES, INITIAL_INVOICES, INITIAL_JOURNAL_ENTRIES } from './accountingData';
 import { computePartySummaries, INITIAL_PARTIES } from './enterpriseEngines';
+import { hasRbacPermission } from './authorization';
 
 test('Encrypted backup round-trip succeeds with right passphrase and rejects wrong passphrase', async () => {
   const sample = JSON.stringify({ company: 'اطلس‌ریس', total: 85_000_000 });
@@ -94,4 +95,21 @@ test('VAT readiness, financial heatmap, and offline queue conflict resolution wo
   assert.equal(resolvedConflict?.status, 'pending');
   assert.equal(resolvedConflict?.resolution, 'keep_local');
   assert.match(resolvedConflict?.payloadSummary ?? '', /منتظر ارسال/);
+});
+
+
+test('RBAC permission checks fail closed and respect explicit grants', () => {
+  const permissions = {
+    canCreateVoucher: true,
+    canFinalizeVoucher: false,
+    canIssueInvoice: true,
+    canEditInventory: false,
+    canManageTreasury: false,
+    canManageCurrencies: false,
+    canManageSettings: false,
+    canDeleteRecords: false,
+  };
+  assert.equal(hasRbacPermission(permissions, 'canCreateVoucher'), true);
+  assert.equal(hasRbacPermission(permissions, 'canFinalizeVoucher'), false);
+  assert.equal(hasRbacPermission(undefined, 'canManageSettings'), false);
 });
