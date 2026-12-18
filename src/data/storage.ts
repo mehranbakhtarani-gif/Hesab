@@ -38,6 +38,17 @@ import {
   INITIAL_MOVEMENTS,
   INITIAL_NOTIFICATIONS,
 } from './accountingData';
+import {
+  persistLocalRecord,
+  persistLocalRecords,
+  reconcileLegacyLocalRecord,
+  replaceLocalRecordWithRemote,
+  seedLocalRecordIfMissing,
+  writeRemoteLocalRecord,
+  writeRemoteTombstone,
+} from './localDatabase';
+import type { SharedRecord, SharedRecordKey } from './sharedSync';
+import type { PurchaseOrderRecord } from './purchaseOrders';
 
 export const STORAGE_KEYS = {
   journals: 'billion_hesab_journals_v2',
@@ -46,6 +57,7 @@ export const STORAGE_KEYS = {
   assets: 'billion_hesab_assets_v2',
   inventory: 'billion_hesab_inventory_v2',
   movements: 'billion_hesab_movements_v2',
+  purchaseOrders: 'billion_hesab_purchase_orders_v1',
   fifoLayers: 'billion_hesab_fifo_layers_v2',
   bankTxs: 'billion_hesab_bank_txs_v2',
   auditLogs: 'billion_hesab_audit_logs_v2',
@@ -82,6 +94,71 @@ export const STORAGE_KEYS = {
   themeMode: 'billion_hesab_theme_mode_v2',
 } as const;
 
+
+/** Only canonical business records are shared; device preferences and credentials remain local. */
+export const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, SharedRecordKey>> = {
+  [STORAGE_KEYS.journals]: 'journals',
+  [STORAGE_KEYS.invoices]: 'invoices',
+  [STORAGE_KEYS.cheques]: 'cheques',
+  [STORAGE_KEYS.assets]: 'assets',
+  [STORAGE_KEYS.inventory]: 'inventory',
+  [STORAGE_KEYS.movements]: 'movements',
+  [STORAGE_KEYS.bankTxs]: 'bankTxs',
+  [STORAGE_KEYS.auditLogs]: 'auditLogs',
+  [STORAGE_KEYS.notifications]: 'notifications',
+  [STORAGE_KEYS.company]: 'company',
+  [STORAGE_KEYS.invoiceSettings]: 'invoiceSettings',
+  [STORAGE_KEYS.currencies]: 'currencies',
+  [STORAGE_KEYS.filterPresets]: 'filterPresets',
+  [STORAGE_KEYS.parties]: 'parties',
+  [STORAGE_KEYS.costCenters]: 'costCenters',
+  [STORAGE_KEYS.accounts]: 'accounts',
+  [STORAGE_KEYS.employees]: 'employees',
+  [STORAGE_KEYS.importDossiers]: 'importDossiers',
+  [STORAGE_KEYS.voucherTemplates]: 'voucherTemplates',
+  [STORAGE_KEYS.pettyCash]: 'pettyCash',
+  [STORAGE_KEYS.recurringVouchers]: 'recurringVouchers',
+  [STORAGE_KEYS.bankLoans]: 'bankLoans',
+  [STORAGE_KEYS.dyeLots]: 'dyeLots',
+  [STORAGE_KEYS.warehouseSlips]: 'warehouseSlips',
+  [STORAGE_KEYS.bomFormulas]: 'bomFormulas',
+  [STORAGE_KEYS.installments]: 'installments',
+  [STORAGE_KEYS.pinnedInvoices]: 'pinnedInvoices',
+  [STORAGE_KEYS.purchaseOrders]: 'purchaseOrders',
+  'hesab_locked_fiscal_years': 'lockedFiscalYears',
+};
+
+export async function applyRemoteSharedRecord(record: SharedRecord): Promise<void> {
+  const storageKey = Object.entries(SHARED_STORAGE_KEY_MAP).find(([, key]) => key === record.record_key)?.[0];
+  if (!storageKey) throw new Error(`کلید ذخیره‌سازی ${record.record_key} شناخته‌شده نیست.`);
+  if (record.deleted_at) {
+    await writeRemoteTombstone(record.record_key, record.version);
+    if (typeof window !== 'undefined') {
+      const fallback = record.record_key === 'company' ? DEFAULT_COMPANY_SETTINGS
+        : record.record_key === 'invoiceSettings' ? DEFAULT_INVOICE_SETTINGS : [];
+      window.localStorage.setItem(storageKey, JSON.stringify(fallback));
+    }
+    return;
+  }
+  await writeRemoteLocalRecord(record.record_key, record.record_data, record.version);
+  if (typeof window !== 'undefined') window.localStorage.setItem(storageKey, JSON.stringify(record.record_data));
+}
+
+export async function applyResolvedSharedRecord(
+  recordKey: SharedRecordKey, data: unknown, version: number, deleted: boolean,
+): Promise<void> {
+  const storageKey = Object.entries(SHARED_STORAGE_KEY_MAP).find(([, key]) => key === recordKey)?.[0];
+  if (!storageKey) throw new Error(`کلید ذخیره‌سازی ${recordKey} شناخته‌شده نیست.`);
+  await replaceLocalRecordWithRemote(recordKey, data, version, deleted);
+  if (typeof window !== 'undefined') {
+    const fallback = recordKey === 'company' ? DEFAULT_COMPANY_SETTINGS
+      : recordKey === 'invoiceSettings' ? DEFAULT_INVOICE_SETTINGS : [];
+    window.localStorage.setItem(storageKey, JSON.stringify(deleted ? fallback : data));
+  }
+}
+
+export const MAX_BACKUP_SNAPSHOTS = 10;
+
 export function loadStored<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
   try {
@@ -102,11 +179,63 @@ export function loadStored<T>(key: string, fallback: T): T {
 
 export function saveStored<T>(key: string, value: T): void {
   if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // ignore storage quota errors; IndexedDB mirror handles durable persistence
+  const storedValue = key === STORAGE_KEYS.snapshots && Array.isArray(value)
+    ? value.slice(0, MAX_BACKUP_SNAPSHOTS) : value;
+  const serialized = JSON.stringify(storedValue);
+  const previous = window.localStorage.getItem(key);
+  let saved = false;
+  try { window.localStorage.setItem(key, serialized); saved = true; } catch { /* local copy is authoritative for the UI */ }
+  const recordKey = SHARED_STORAGE_KEY_MAP[key];
+  if (saved && recordKey && previous !== serialized) {
+    void persistLocalRecord(recordKey, storedValue, { enqueueForSync: true }).catch(() => undefined);
   }
+}
+
+/** Atomically mirror a group of related UI writes to IndexedDB/outbox. */
+export async function saveStoredBatch(values: Record<string, unknown>): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const previous = new Map<string, string | null>();
+  const serialized = new Map<string, string>();
+  const shared: Array<{ recordKey: SharedRecordKey; data: unknown; options: { enqueueForSync: true } }> = [];
+  for (const [key, value] of Object.entries(values)) {
+    const stored = key === STORAGE_KEYS.snapshots && Array.isArray(value) ? value.slice(0, MAX_BACKUP_SNAPSHOTS) : value;
+    previous.set(key, window.localStorage.getItem(key));
+    serialized.set(key, JSON.stringify(stored) ?? 'null');
+    const recordKey = SHARED_STORAGE_KEY_MAP[key];
+    if (recordKey && previous.get(key) !== serialized.get(key)) shared.push({ recordKey, data: stored, options: { enqueueForSync: true } });
+  }
+  const written: string[] = [];
+  try {
+    for (const [key, value] of serialized) { window.localStorage.setItem(key, value); written.push(key); }
+    if (shared.length) await persistLocalRecords(shared);
+  } catch (error) {
+    for (const key of written.reverse()) {
+      try {
+        if (window.localStorage.getItem(key) !== serialized.get(key)) continue;
+        const old = previous.get(key);
+        if (old === null || old === undefined) window.localStorage.removeItem(key);
+        else window.localStorage.setItem(key, old);
+      } catch { /* preserve original failure */ }
+    }
+    throw error;
+  }
+}
+
+/** Non-destructive one-time copy of existing localStorage records into IndexedDB. */
+export async function migrateLegacyStorageToIndexedDB(): Promise<{ copied: number; skipped: number }> {
+  if (typeof window === 'undefined') return { copied: 0, skipped: 0 };
+  let copied = 0, skipped = 0;
+  for (const [legacyKey, recordKey] of Object.entries(SHARED_STORAGE_KEY_MAP)) {
+    const raw = window.localStorage.getItem(legacyKey);
+    if (raw === null) continue;
+    try {
+      const value: unknown = JSON.parse(raw);
+      if (await seedLocalRecordIfMissing(recordKey, value)) copied += 1;
+      else if (await reconcileLegacyLocalRecord(recordKey, value)) copied += 1;
+      else skipped += 1;
+    } catch { skipped += 1; }
+  }
+  return { copied, skipped };
 }
 
 export interface FullBackupSnapshot {
@@ -119,6 +248,7 @@ export interface FullBackupSnapshot {
   currencies: CurrencyRate[];
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
+  purchaseOrders: PurchaseOrderRecord[];
   cheques: ChequeItem[];
   assets: FixedAsset[];
   inventory: InventoryItem[];
@@ -147,6 +277,7 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     currencies: loadStored(STORAGE_KEYS.currencies, DEFAULT_CURRENCY_RATES),
     journals: loadStored(STORAGE_KEYS.journals, INITIAL_JOURNAL_ENTRIES),
     invoices: loadStored(STORAGE_KEYS.invoices, INITIAL_INVOICES),
+    purchaseOrders: loadStored(STORAGE_KEYS.purchaseOrders, []),
     cheques: loadStored(STORAGE_KEYS.cheques, INITIAL_CHEQUES),
     assets: loadStored(STORAGE_KEYS.assets, INITIAL_ASSETS),
     inventory: loadStored(STORAGE_KEYS.inventory, INITIAL_INVENTORY),
