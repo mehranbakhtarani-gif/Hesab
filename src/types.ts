@@ -234,6 +234,8 @@ export interface EmployeeRecord {
   housingAllowanceIrr: number;
   groceryBonusIrr: number;
   childrenCount: number;
+  /** Monthly overtime hours imported from payroll spreadsheets. */
+  overtimeHours?: number;
   active: boolean;
 }
 
