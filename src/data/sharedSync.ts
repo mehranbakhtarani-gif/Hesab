@@ -17,7 +17,7 @@ export type SharedRecordKey =
   | 'currencies' | 'filterPresets' | 'parties' | 'costCenters' | 'accounts'
   | 'employees' | 'importDossiers' | 'voucherTemplates' | 'pettyCash'
   | 'recurringVouchers' | 'bankLoans' | 'dyeLots' | 'warehouseSlips'
-  | 'bomFormulas' | 'installments' | 'pinnedInvoices' | 'lockedFiscalYears';
+  | 'bomFormulas' | 'installments' | 'pinnedInvoices' | 'lockedFiscalYears' | 'purchaseOrders';
 
 export const SHARED_RECORD_KEYS: readonly SharedRecordKey[] = [
   'journals', 'invoices', 'cheques', 'assets', 'inventory', 'movements',
@@ -25,7 +25,7 @@ export const SHARED_RECORD_KEYS: readonly SharedRecordKey[] = [
   'currencies', 'filterPresets', 'parties', 'costCenters', 'accounts',
   'employees', 'importDossiers', 'voucherTemplates', 'pettyCash',
   'recurringVouchers', 'bankLoans', 'dyeLots', 'warehouseSlips',
-  'bomFormulas', 'installments', 'pinnedInvoices', 'lockedFiscalYears',
+  'bomFormulas', 'installments', 'pinnedInvoices', 'lockedFiscalYears', 'purchaseOrders',
 ];
 
 export interface SharedSession {
