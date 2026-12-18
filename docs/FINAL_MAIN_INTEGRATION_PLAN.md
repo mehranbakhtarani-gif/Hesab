@@ -38,3 +38,14 @@ Preview branch: `pwa/preview` at `9e02066b97f0a8fa26727761d60e393d2e377060`.
 - Preview still does not contain the latest validated integration changes.
 
 This file is a plan and audit record, not evidence that the above acceptance gates have passed.
+
+
+## Latest-main integration pass — 2026-12-18
+
+- A clean candidate branch was created from the latest main commit `3d0bc7c22c230fad3f9749fef6dae9d076e26b1b`; the previous draft branch was not rebased or force-pushed.
+- The isolated Billion capability modules, local-first database, purchase-order domain modules, and shared API modules were transplanted onto that base while preserving the latest main UI/workspace files.
+- Main's newer `subcontractJobs` storage key was retained and added to backup serialization.
+- The app now has an offline-first login gate. A valid shared session starts sync only after IndexedDB vault recovery; remote changes are persisted locally before the app reloads to hydrate React state.
+- A shared conflict panel is mounted in the app and offers explicit local/remote resolution.
+- Three-device acceptance is deferred by request. No claim of multi-device sync acceptance is made.
+- Current validation candidate: `572d695d456a94cc2492fe09a38e423beb22a924`. CI must pass TypeScript, all data tests, and production build before this branch is eligible for review or preview publication.
