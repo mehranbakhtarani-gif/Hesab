@@ -1055,7 +1055,7 @@ export function getUnmappedTrialBalanceLines(
     ...openingRows.map((row) => row.code),
     ...accounts.filter((account) => account.level !== 'group').map((account) => account.code),
   ]);
-  const sortedAccounts = accounts.filter((account) => account.level === 'kol').sort((a, b) => b.code.length - a.code.length);
+  const sortedAccounts = accounts.filter((account) => account.level !== 'group').sort((a, b) => b.code.length - a.code.length);
   const unmapped: UnmappedTrialBalanceLine[] = [];
   for (const journal of journals) {
     if (!includeDrafts && journal.status !== 'قطعی') continue;
