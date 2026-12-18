@@ -12,7 +12,7 @@ import {
   numberToPersianWords,
 } from './accountingData';
 import { buildSelectedColumnsCsvData } from './exportUtils';
-import { buildInvoiceFifoPostingPlan, consumeFifoStock, getFifoLayers, receiveFifoStock } from './fifoInventory';
+import { buildInvoiceFifoPostingPlan, consumeFifoStock, getFifoLayers, planFifoWarehouseTransfer, receiveFifoStock } from './fifoInventory';
 import { InventoryItem, InvoiceRecord } from '../types';
 
 test('fuzzy Persian search normalizes Arabic characters, ZWNJ, and Persian digits', () => {
@@ -392,4 +392,42 @@ test('FIFO return rejects a source invoice from a different warehouse', () => {
   );
   assert.equal(result.ok, false);
   if (!result.ok) assert.match(result.message, /انبار/);
+});
+
+
+test('FIFO warehouse transfer preserves source layer costs and lot provenance', () => {
+  const source = fifoFixture({
+    id: 'warehouse-a-item', warehouse: 'انبار A', qtyOnHand: 8, totalValue: 1000,
+    fifoLayers: [
+      { id: 'src-layer-1', lotNumber: 'LOT-A', receivedDate: '1405/01/01', referenceDoc: 'PUR-A', qtyReceived: 5, qtyRemaining: 5, unitCost: 100 },
+      { id: 'src-layer-2', lotNumber: 'LOT-B', receivedDate: '1405/02/01', referenceDoc: 'PUR-B', qtyReceived: 3, qtyRemaining: 3, unitCost: 150 },
+    ],
+  });
+  const destination = fifoFixture({
+    id: 'warehouse-b-item', warehouse: 'انبار B', qtyOnHand: 2, totalValue: 200,
+    fifoLayers: [{ id: 'dst-layer-1', lotNumber: 'LOT-C', receivedDate: '1405/01/15', referenceDoc: 'PUR-C', qtyReceived: 2, qtyRemaining: 2, unitCost: 100 }],
+  });
+  const transfer = planFifoWarehouseTransfer({
+    source, destination, quantity: 6, date: '1405/03/01', referenceDoc: 'TR-001',
+  });
+  assert.equal(transfer.ok, true);
+  if (!transfer.ok) return;
+  assert.equal(transfer.totalCost, 650);
+  assert.equal(transfer.sourceItem.qtyOnHand, 2);
+  assert.equal(transfer.destinationItem.qtyOnHand, 8);
+  assert.deepEqual(transfer.layerTrace.map((layer) => [layer.sourceLayerId, layer.quantity, layer.unitCost]), [
+    ['src-layer-1', 5, 100], ['src-layer-2', 1, 150],
+  ]);
+  assert.equal(transfer.destinationItem.fifoLayers?.find((layer) => layer.id === transfer.layerTrace[0].destinationLayerId)?.lotNumber, 'LOT-A');
+  assert.equal(transfer.movements.length, 2);
+  assert.equal(source.qtyOnHand, 8);
+});
+
+test('FIFO warehouse transfer rejects same warehouse and insufficient stock atomically', () => {
+  const source = fifoFixture({ id: 'source', warehouse: 'انبار A' });
+  const destination = fifoFixture({ id: 'destination', warehouse: 'انبار B', qtyOnHand: 0, fifoLayers: [] });
+  assert.equal(planFifoWarehouseTransfer({ source, destination: { ...destination, warehouse: 'انبار A' }, quantity: 1, date: '1405/01/01', referenceDoc: 'TR-002' }).ok, false);
+  assert.equal(planFifoWarehouseTransfer({ source, destination, quantity: 11, date: '1405/01/01', referenceDoc: 'TR-003' }).ok, false);
+  assert.equal(source.qtyOnHand, 10);
+  assert.equal(destination.qtyOnHand, 0);
 });
