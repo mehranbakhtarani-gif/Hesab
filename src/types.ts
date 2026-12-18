@@ -660,6 +660,8 @@ export interface OfflineQueueItem {
   payloadSummary: string;
   localVersion?: string;
   serverVersion?: string;
+  resolution?: 'keep_local' | 'keep_server';
+  lastCheckedAt?: string;
 }
 
 export interface PartyFollowupNote {
