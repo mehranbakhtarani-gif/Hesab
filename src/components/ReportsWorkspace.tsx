@@ -190,11 +190,27 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const seasonal169Rows = useMemo(() => computeSeasonal169Report(invoices, parties), [invoices, parties]);
 
   const accountLedgerRows = useMemo(() => {
-    return journals.filter(
-      (j) =>
-        j.accountCode.startsWith(ledgerAccountCode.slice(0, 3)) ||
-        (j.lineItems ?? []).some((l) => l.accountCode.startsWith(ledgerAccountCode.slice(0, 3)))
-    );
+    return journals.flatMap((journal) => {
+      const lines = journal.lineItems?.length
+        ? journal.lineItems
+        : [{
+            accountCode: journal.accountCode,
+            accountName: journal.accountName,
+            description: journal.description,
+            debit: journal.debit,
+            credit: journal.credit,
+          }];
+      return lines
+        .filter((line) => line.accountCode === ledgerAccountCode || line.accountCode.startsWith(ledgerAccountCode))
+        .map((line, index) => ({
+          id: `${journal.id}-${line.accountCode}-${index}`,
+          docNumber: journal.docNumber,
+          date: journal.date,
+          description: line.description || line.accountName || journal.description,
+          debit: Number(line.debit) || 0,
+          credit: Number(line.credit) || 0,
+        }));
+    });
   }, [journals, ledgerAccountCode]);
 
   const visibleColumns = columns.filter((c) => {
