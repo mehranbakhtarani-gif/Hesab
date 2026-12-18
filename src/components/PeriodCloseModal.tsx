@@ -38,8 +38,15 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
 
   const availability = useMemo(() => buildInventoryAvailability(inventory, invoices), [inventory, invoices]);
   const checkpoints = useMemo(() => {
+    const fiscalYearPrefix = `${normalizeDigitsToAscii(fiscalYear)}/`;
+    const periodJournals = journals.filter((row) =>
+      !row.date || normalizeDigitsToAscii(row.date).startsWith(fiscalYearPrefix)
+    );
+    const periodInvoices = invoices.filter((invoice) =>
+      !invoice.date || normalizeDigitsToAscii(invoice.date).startsWith(fiscalYearPrefix)
+    );
     const byDoc = new Map<string, { debit: number; credit: number; rows: number }>();
-    for (const row of journals) {
+    for (const row of periodJournals) {
       const key = row.docNumber || row.id;
       const item = byDoc.get(key) ?? { debit: 0, credit: 0, rows: 0 };
       if (row.lineItems?.length) {
@@ -58,7 +65,7 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
     const unbalanced = [...byDoc.values()].filter((v) =>
       v.rows < 2 || v.debit <= 0 || Math.abs(v.debit - v.credit) > 0.0001
     ).length;
-    const drafts = journals.filter((j) => j.status === 'پیش‌نویس').length;
+    const drafts = periodJournals.filter((j) => j.status === 'پیش‌نویس').length;
     const today = getTodayShamsi();
     const dueCheques = cheques.filter((c) => {
       if (c.status === 'پاس شده' || c.status === 'خرج شده') return false;
@@ -68,11 +75,11 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
     }).length;
     const negativeStock = inventory.filter((item) => item.qtyOnHand < 0).length;
     const overReserved = Object.values(availability).filter((item) => item.overReserved > 0).length;
-    const pendingInvoices = invoices.filter((inv) =>
+    const pendingInvoices = periodInvoices.filter((inv) =>
       inv.invoiceType === 'sale' && inv.status !== 'ابطال‌شده' &&
       (inv.status === 'پیش‌نویس' || inv.status === 'در انتظار تایید' || inv.status === 'نیازمند اقدام')
     ).length;
-    const overdueBalances = invoices.filter((inv) =>
+    const overdueBalances = periodInvoices.filter((inv) =>
       (inv.invoiceType === 'sale' || inv.invoiceType === 'purchase') &&
       inv.status !== 'ابطال‌شده' && inv.creditAmount > 0 && inv.daysOverdue > 0
     ).length;
@@ -85,7 +92,7 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
       { id: 'pending-sales', title: 'تعیین تکلیف فاکتورهای فروش باز', description: 'فاکتورهای پیش‌نویس، در انتظار تأیید و نیازمند اقدام باید بررسی شوند.', count: pendingInvoices, action: 'بررسی فاکتورها' },
       { id: 'overdue-balances', title: 'بررسی مطالبات و بدهی‌های سررسید گذشته', description: 'فاکتورهای فروش و خرید با مانده باز و تاریخ سررسید گذشته باید پیگیری شوند.', count: overdueBalances, action: 'بررسی مانده‌های باز و گزارش سنی' },
     ];
-  }, [journals, invoices, inventory, cheques, availability]);
+  }, [journals, invoices, inventory, cheques, availability, fiscalYear]);
 
   const completedAuto = checkpoints.filter((c) => c.count === 0).length;
   const completedManual = MANUAL_STEPS.filter((s) => Boolean(manualChecked[s.id])).length;
