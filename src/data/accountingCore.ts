@@ -66,12 +66,13 @@ export function applyInvoiceInventoryAndFifo(params: {
   fifoLayers: FifoCostLayer[];
   sourceInvoice?: InvoiceRecord;
   sourceFifoDocuments?: string[];
+  sourceFifoLayerIds?: string[];
 }): FifoInvoiceResult {
-  const { invoice, inventory, fifoLayers, sourceInvoice, sourceFifoDocuments = [] } = params;
+  const { invoice, inventory, fifoLayers, sourceInvoice, sourceFifoDocuments = [], sourceFifoLayerIds = [] } = params;
   if (invoice.invoiceType === 'purchase_return' &&
       (!invoice.sourceInvoiceId || !sourceInvoice || sourceInvoice.id !== invoice.sourceInvoiceId ||
        sourceInvoice.invoiceType !== 'purchase' || !sourceInvoice.stockPosted ||
-       sourceFifoDocuments.length === 0)) {
+       (sourceFifoDocuments.length === 0 && sourceFifoLayerIds.length === 0))) {
     return {
       nextInventory: inventory,
       nextFifoLayers: fifoLayers,
@@ -124,7 +125,7 @@ export function applyInvoiceInventoryAndFifo(params: {
           l.sku === targetSku &&
           l.remainingQty > 0 &&
           (invoice.invoiceType !== 'purchase_return' ||
-            (sourceFifoDocuments.includes(l.sourceDoc) &&
+            ((sourceFifoDocuments.includes(l.sourceDoc) || sourceFifoLayerIds.includes(l.id)) &&
              (!invItem || l.warehouse === invItem.warehouse)))
         )
         .sort((a, b) =>
