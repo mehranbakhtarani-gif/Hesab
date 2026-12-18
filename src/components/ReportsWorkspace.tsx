@@ -33,7 +33,6 @@ import {
 } from './PartiesAndReportsExtras';
 import {
   AccountNode,
-  ChequeItem,
   CompanySettings,
   CurrencyUnit,
   EmployeeRecord,
@@ -52,7 +51,6 @@ interface ReportsWorkspaceProps {
   invoices: InvoiceRecord[];
   inventory: InventoryItem[];
   fifoLayers?: FifoCostLayer[];
-  cheques: ChequeItem[];
   assets?: FixedAsset[];
   parties: PartyRecord[];
   accounts: AccountNode[];
@@ -132,7 +130,6 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   invoices,
   inventory,
   fifoLayers,
-  cheques,
   assets,
   parties,
   accounts,
