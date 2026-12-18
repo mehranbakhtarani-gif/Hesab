@@ -153,9 +153,10 @@ test('trial balance includes user-created accounts and rolls unknown detail code
 });
 
 test('aging breakdown uses only the actual outstanding balance and excludes zero-balance invoices', () => {
-  const invoices = [
-    { ...makeInvoice({ id: 'open', amount: 1_000, paidAmount: 600, creditAmount: 400, daysOverdue: 45 }) },
-    { ...makeInvoice({ id: 'paid', amount: 2_000, paidAmount: 2_000, creditAmount: 0, daysOverdue: 45 }) },
+  const base = INITIAL_INVOICES[0];
+  const invoices: InvoiceRecord[] = [
+    { ...base, id: 'open', amount: 1_000, paidAmount: 600, creditAmount: 400, daysOverdue: 45 },
+    { ...base, id: 'paid', amount: 2_000, paidAmount: 2_000, creditAmount: 0, daysOverdue: 45 },
   ];
   const buckets = computeAgingBreakdown(invoices);
   const overdue = buckets.find((bucket) => bucket.key === '31_60');
