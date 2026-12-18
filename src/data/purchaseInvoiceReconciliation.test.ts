@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { InvoiceRecord, InventoryItem, PartyRecord } from '../types';
 import { approvePurchaseOrder, buildPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './purchaseOrders';
-import { linkPurchaseInvoiceToOrder, validatePurchaseInvoiceMatch } from './purchaseInvoiceReconciliation';
+import { getPurchaseInvoiceReceiptValue, linkPurchaseInvoiceToOrder, validatePurchaseInvoiceMatch } from './purchaseInvoiceReconciliation';
 
 const inventory = [{
   id: 'item-1', sku: 'SKU-1', name: 'ماده اولیه', warehouse: 'انبار مرکزی',
@@ -93,4 +93,10 @@ test('draft or cancelled purchase orders cannot be invoiced', () => {
   assert.equal(validatePurchaseInvoiceMatch({
     order: { ...order, status: 'لغوشده' }, invoice: invoice(), existingInvoices: [], supplierParty: supplier,
   }).ok, false);
+});
+
+test('matched invoice FIFO value is based on actual received weighted cost', () => {
+  const order = makeOrder();
+  const linked = linkPurchaseInvoiceToOrder({ order, invoice: invoice(), existingInvoices: [], supplierParty: supplier });
+  assert.equal(getPurchaseInvoiceReceiptValue(order, linked), 2600);
 });
