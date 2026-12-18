@@ -81,6 +81,7 @@ export const STORAGE_KEYS = {
   bomFormulas: 'billion_hesab_bom_v2',
   installments: 'billion_hesab_installments_v2',
   pinnedInvoices: 'billion_hesab_pinned_inv_v2',
+  purchaseOrders: 'billion_hesab_purchase_orders_v1',
   columnPrefs: 'billion_hesab_column_prefs_v2',
   offlineQueue: 'billion_hesab_offline_queue_v2',
   followupNotes: 'billion_hesab_followup_notes_v2',
@@ -136,6 +137,7 @@ export const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, SharedRecordKey>> =
   [STORAGE_KEYS.bomFormulas]: 'bomFormulas',
   [STORAGE_KEYS.installments]: 'installments',
   [STORAGE_KEYS.pinnedInvoices]: 'pinnedInvoices',
+  [STORAGE_KEYS.purchaseOrders]: 'purchaseOrders',
   'hesab_locked_fiscal_years': 'lockedFiscalYears',
 };
 
