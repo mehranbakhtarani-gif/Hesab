@@ -1862,7 +1862,6 @@ export default function App() {
             journals={journals}
             invoices={invoices}
             inventory={inventory}
-            cheques={cheques}
             parties={parties}
             accounts={accounts}
             employees={employees}
