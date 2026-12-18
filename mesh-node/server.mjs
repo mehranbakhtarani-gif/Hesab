@@ -11,6 +11,7 @@ import { acceptPairingResponse } from './pairing-acceptance.mjs';
 import { createPersistentPairingChallengeGuard } from './spool-store.mjs';
 import { readPairingChallenge, removePairingChallenge, savePairingChallenge } from './pairing-challenge-store.mjs';
 import { prunePairingRecoveryReceipts, recoverPairingToken, savePairingRecoveryReceipt } from './pairing-recovery-store.mjs';
+import { parseRemoteAdminEndpoints, propagatePeerRevocation } from './remote-revocation.mjs';
 
 const {
   MESH_TLS_KEY, MESH_TLS_CERT, MESH_TOKEN, MESH_ORIGIN, MESH_DEVICE_ID,
@@ -41,6 +42,7 @@ const expected = digest('Bearer ' + MESH_TOKEN);
 const acceptNonce = createPersistentReplayGuard(join(MESH_DIR,'.replay'));
 const pairingChallengeDirectory = join(MESH_DIR,'.pairing-challenges');
 const pairingRecoveryDirectory = join(MESH_DIR,'.pairing-receipts');
+const remoteAdminEndpoints = parseRemoteAdminEndpoints(process.env.MESH_REMOTE_ADMIN_ENDPOINTS || '{}');
 prunePairingRecoveryReceipts(pairingRecoveryDirectory);
 const consumePairingChallenge = createPersistentPairingChallengeGuard(join(MESH_DIR,'.pairing-consumed'));
 const registryPath = MESH_PEER_REGISTRY_FILE || null;
@@ -127,7 +129,26 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
         const registry = revokePeerCredentials(registryPath,request.deviceId);
         peerTokens = Object.freeze(Object.fromEntries(Object.entries(registry.peers).map(([id,peer])=>[id,peer.token])));
         peerPublicKeys = parsePeerPublicKeys(JSON.stringify(Object.fromEntries(Object.entries(registry.peers).map(([id,peer])=>[id,peer.publicKeySpki]))));
-        return reply(200,{localRevoked:true,deviceId:request.deviceId,remotePropagation:'pending',note:'This node revoked the peer; repeat authenticated revocation on every other node before declaring global revocation.'});
+        const coordinatorOnly = req.headers['x-mesh-propagation-only'] === '1';
+        const propagation = coordinatorOnly
+          ? {complete:false,results:[]}
+          : await propagatePeerRevocation({
+              revokedDeviceId:request.deviceId,
+              localDeviceId:MESH_DEVICE_ID,
+              remainingPeerIds:Object.keys(registry.peers),
+              endpoints:remoteAdminEndpoints,
+            });
+        return reply(200,{
+          localRevoked:true,
+          deviceId:request.deviceId,
+          remotePropagation:coordinatorOnly ? 'coordinator-managed' : propagation.complete ? 'complete' : 'pending',
+          remoteResults:propagation.results,
+          note:coordinatorOnly
+            ? 'Local revocation completed as part of a coordinator-managed propagation.'
+            : propagation.complete
+              ? 'Every remaining peer in this registry confirmed local revocation.'
+              : 'Local revocation completed; remote propagation remains pending for peers without a successful operator endpoint.',
+        });
       } catch (error) {
         return reply(500,{error:error instanceof Error ? error.message : 'revoke_failed'});
       }
