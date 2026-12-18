@@ -5,7 +5,6 @@ async function enterOfflineDashboard(page: import('@playwright/test').Page) {
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'سنجاق کردن نوار کناری' }).click();
 }
 
 test('offline entry and a true offline reload render the accounting dashboard', async ({ page }) => {
@@ -39,10 +38,10 @@ test('inventory, treasury, and financial reports open without runtime errors or 
   await expect(page.getByRole('heading', { name: 'سفارش‌های خرید' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'مدیریت انبار مرکزی و بهای تمام‌شده FIFO' })).toBeVisible();
 
+  await page.getByRole('button', { name: 'دارایی، حقوق و گزارش‌ها', exact: true }).click();
   await page.getByRole('button', { name: 'خزانه و چک‌ها', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'خزانه‌داری، چک‌های صیادی، ارز و دفتر اموال ثابت' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'دارایی، حقوق و گزارش‌ها' }).click();
   await page.getByRole('button', { name: 'گزارش‌های مالی', exact: true }).click();
   await expect(page.getByRole('heading', { name: /مرکز جامع گزارش‌های مالی/ })).toBeVisible();
 
