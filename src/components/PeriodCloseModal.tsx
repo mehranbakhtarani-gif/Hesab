@@ -8,6 +8,7 @@ import { exportElementToPdf } from '../data/exportUtils';
 interface PeriodCloseModalProps {
   open: boolean;
   onClose: () => void;
+  onNavigate?: (tab: 'ledger' | 'assets' | 'inventory' | 'invoices' | 'reports') => void;
   fiscalYear: string;
   currencyUnit: CurrencyUnit;
   journals: JournalEntry[];
@@ -24,7 +25,7 @@ const MANUAL_STEPS = [
 ];
 
 export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
-  open, onClose, fiscalYear, currencyUnit, journals, accounts, invoices, inventory, cheques,
+  open, onClose, onNavigate, fiscalYear, currencyUnit, journals, accounts, invoices, inventory, cheques,
 }) => {
   const storageKey = `hesab_period_close_signoff_${fiscalYear}`;
   const [manualChecked, setManualChecked] = useState<Record<string, boolean>>({});
@@ -92,14 +93,14 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
     ).length;
 
     return [
-      { id: 'balanced-journals', title: 'کنترل توازن اسناد حسابداری', description: 'اسناد هر شماره باید حداقل دو ردیف و جمع بدهکار و بستانکار برابر داشته باشند.', count: unbalanced, action: 'بررسی اسناد نامتوازن' },
-      { id: 'draft-journals', title: 'تعیین تکلیف اسناد پیش‌نویس', description: 'پیش از بستن دوره، اسناد موقت باید بررسی و قطعی یا اصلاح شوند.', count: drafts, action: 'بررسی اسناد پیش‌نویس' },
-      { id: 'balance-equation', title: 'کنترل معادله ترازنامه', description: balanceEquation.classifiedLines === 0 || balanceEquation.unclassifiedLines > 0 ? `تعداد ردیف‌های طبقه‌بندی‌نشده: ${balanceEquation.unclassifiedLines} · کدینگ حساب‌ها را تکمیل کنید.` : `دارایی‌ها: ${Math.round(balanceEquation.assets)} · بدهی و سرمایه با نتیجه دوره: ${Math.round(balanceEquation.liabilitiesAndEquity)} · اختلاف: ${Math.round(balanceEquation.difference)}`, count: balanceSheetMismatch, action: 'بررسی ترازنامه و طبقه‌بندی حساب‌ها' },
-      { id: 'due-cheques', title: 'تعیین تکلیف چک‌های سررسید و برگشتی', description: 'چک‌های سررسیدشده و برگشتی نباید بدون بررسی باقی بمانند.', count: dueCheques, action: 'بررسی چک‌ها' },
-      { id: 'negative-stock', title: 'رفع موجودی منفی انبار', description: 'موجودی فیزیکی منفی باید پیش از بستن دوره بررسی و اصلاح شود.', count: negativeStock, action: 'بررسی انبار' },
-      { id: 'over-reserved-stock', title: 'رفع رزرو بیش از موجودی فیزیکی', description: 'رزروهای فعال نباید از موجودی واقعی کالا بیشتر باشند.', count: overReserved, action: 'بررسی رزروهای انبار' },
-      { id: 'pending-sales', title: 'تعیین تکلیف فاکتورهای فروش باز', description: 'فاکتورهای پیش‌نویس، در انتظار تأیید و نیازمند اقدام باید بررسی شوند.', count: pendingInvoices, action: 'بررسی فاکتورها' },
-      { id: 'overdue-balances', title: 'بررسی مطالبات و بدهی‌های سررسید گذشته', description: 'فاکتورهای فروش و خرید با مانده باز و تاریخ سررسید گذشته باید پیگیری شوند.', count: overdueBalances, action: 'بررسی مانده‌های باز و گزارش سنی' },
+      { id: 'balanced-journals', title: 'کنترل توازن اسناد حسابداری', description: 'اسناد هر شماره باید حداقل دو ردیف و جمع بدهکار و بستانکار برابر داشته باشند.', count: unbalanced, action: 'بررسی اسناد نامتوازن', targetTab: 'ledger' as const },
+      { id: 'draft-journals', title: 'تعیین تکلیف اسناد پیش‌نویس', description: 'پیش از بستن دوره، اسناد موقت باید بررسی و قطعی یا اصلاح شوند.', count: drafts, action: 'بررسی اسناد پیش‌نویس', targetTab: 'ledger' as const },
+      { id: 'balance-equation', title: 'کنترل معادله ترازنامه', description: balanceEquation.classifiedLines === 0 || balanceEquation.unclassifiedLines > 0 ? `تعداد ردیف‌های طبقه‌بندی‌نشده: ${balanceEquation.unclassifiedLines} · کدینگ حساب‌ها را تکمیل کنید.` : `دارایی‌ها: ${Math.round(balanceEquation.assets)} · بدهی و سرمایه با نتیجه دوره: ${Math.round(balanceEquation.liabilitiesAndEquity)} · اختلاف: ${Math.round(balanceEquation.difference)}`, count: balanceSheetMismatch, action: 'بررسی ترازنامه و طبقه‌بندی حساب‌ها', targetTab: 'reports' as const },
+      { id: 'due-cheques', title: 'تعیین تکلیف چک‌های سررسید و برگشتی', description: 'چک‌های سررسیدشده و برگشتی نباید بدون بررسی باقی بمانند.', count: dueCheques, action: 'بررسی چک‌ها', targetTab: 'assets' as const },
+      { id: 'negative-stock', title: 'رفع موجودی منفی انبار', description: 'موجودی فیزیکی منفی باید پیش از بستن دوره بررسی و اصلاح شود.', count: negativeStock, action: 'بررسی انبار', targetTab: 'inventory' as const },
+      { id: 'over-reserved-stock', title: 'رفع رزرو بیش از موجودی فیزیکی', description: 'رزروهای فعال نباید از موجودی واقعی کالا بیشتر باشند.', count: overReserved, action: 'بررسی رزروهای انبار', targetTab: 'inventory' as const },
+      { id: 'pending-sales', title: 'تعیین تکلیف فاکتورهای فروش باز', description: 'فاکتورهای پیش‌نویس، در انتظار تأیید و نیازمند اقدام باید بررسی شوند.', count: pendingInvoices, action: 'بررسی فاکتورها', targetTab: 'invoices' as const },
+      { id: 'overdue-balances', title: 'بررسی مطالبات و بدهی‌های سررسید گذشته', description: 'فاکتورهای فروش و خرید با مانده باز و تاریخ سررسید گذشته باید پیگیری شوند.', count: overdueBalances, action: 'بررسی مانده‌های باز و گزارش سنی', targetTab: 'invoices' as const },
     ];
   }, [journals, accounts, invoices, inventory, cheques, availability, fiscalYear]);
 
@@ -161,7 +162,7 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
                     <span className={`text-xs font-bold whitespace-nowrap ${item.count === 0 ? 'text-emerald-600' : 'text-amber-600'}`}>{item.count === 0 ? 'بدون مورد' : `${toPersianDigits(item.count)} مورد`}</span>
                   </div>
                   <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">{item.description}</p>
-                  <p className="text-[11px] mt-1 text-light-on-surface-variant dark:text-dark-on-surface-variant">{item.action}</p>
+                  {onNavigate && <button type="button" onClick={() => { onClose(); onNavigate(item.targetTab); }} className="text-[11px] mt-1 font-semibold text-light-primary dark:text-dark-primary hover:underline">{item.action} ←</button>}
                 </div>
               </div>
             ))}
