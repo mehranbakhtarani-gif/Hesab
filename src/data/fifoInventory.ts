@@ -219,7 +219,7 @@ export const consumeFifoStock = (
 };
 
 
-import type { InvoiceFifoConsumptionRecord, InvoiceRecord, WarehouseMovement } from '../types';
+import type { InvoiceFifoConsumptionRecord, InvoiceRecord } from '../types';
 
 export interface InvoiceFifoPostingPlan {
   ok: true;
