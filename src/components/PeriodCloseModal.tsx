@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { buildInventoryAvailability } from '../data/inventoryAvailability';
-import { formatMoney, getTodayShamsi, toPersianDigits } from '../data/accountingData';
+import { getTodayShamsi, toPersianDigits } from '../data/accountingData';
 import { ChequeItem, CurrencyUnit, InventoryItem, InvoiceRecord, JournalEntry } from '../types';
 
 interface PeriodCloseModalProps {
