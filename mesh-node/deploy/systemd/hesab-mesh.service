@@ -1,0 +1,38 @@
+[Unit]
+Description=Hesab Mesh Node and Autonomous Relay
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=hesab-mesh
+Group=hesab-mesh
+WorkingDirectory=/opt/hesab
+Environment=NODE_ENV=production
+Environment=MESH_DIR=/var/lib/hesab-mesh/spool
+Environment=MESH_PEER_REGISTRY_FILE=/var/lib/hesab-mesh/peer-registry.json
+EnvironmentFile=/etc/hesab-mesh/node.env
+ExecStart=/usr/bin/node /opt/hesab/mesh-node/server.mjs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+KillSignal=SIGTERM
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+StateDirectory=hesab-mesh
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/hesab-mesh
+
+[Install]
+WantedBy=multi-user.target
