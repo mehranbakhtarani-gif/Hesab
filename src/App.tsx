@@ -171,11 +171,6 @@ export default function App() {
     });
   }, []);
 
-  useEffect(() => {
-    // A previously authenticated device must still open locally when the network is down.
-    // Re-enter the reconciliation gate only when connectivity returns.
-    setSharedDataReady(!hasSharedSession || !isOnline);
-  }, [hasSharedSession, isOnline]);
   const [hasSharedSession, setHasSharedSession] = useState(() => Boolean(getSavedSharedSession()));
   // Prevent initial React defaults from being persisted over the shared snapshot.
   const [sharedDataReady, setSharedDataReady] = useState(() => !getSavedSharedSession());
@@ -322,6 +317,12 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
+
+  useEffect(() => {
+    // A previously authenticated device must still open locally when the network is down.
+    // Re-enter the reconciliation gate only when connectivity returns.
+    setSharedDataReady(!hasSharedSession || !isOnline);
+  }, [hasSharedSession, isOnline]);
   const [zenTableMode, setZenTableMode] = useState(false);
   const [compactHeaderNav, setCompactHeaderNav] = useState(false);
   const [deferredPwaPrompt, setDeferredPwaPrompt] = useState<{ prompt: () => Promise<void> } | null>(null);
