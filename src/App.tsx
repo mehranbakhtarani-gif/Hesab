@@ -1246,7 +1246,7 @@ export default function App() {
               const duplicateChequeNumber = chequeIrr > 0 && cheques.some((item) => item.chequeNumber.replace(/\s/g, '').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632)) === normalizedChequeNumber);
               if (!targetInvoice || targetInvoice.invoiceType !== 'sale' || ['پیش‌نویس', 'ابطال‌شده'].includes(targetInvoice.status) || ![cashIrr, bankIrr, chequeIrr, totalPaidNow].every(Number.isFinite) || cashIrr < 0 || bankIrr < 0 || chequeIrr < 0 || totalPaidNow <= 0 || totalPaidNow > targetInvoice.creditAmount || !chequeDetailsValid || duplicateChequeNumber) {
                 showToast(duplicateChequeNumber ? 'شماره چک قبلاً در خزانه ثبت شده است.' : 'فاکتور فروش تاییدشده و مبلغ تسویه یا مشخصات چک معتبر نیست.');
-                return;
+                return false;
               }
               const paymentId = Date.now();
               const undoSnap: UndoPayload = { label: 'تسویه ترکیبی فاکتور', journals, invoices, cheques };
@@ -1258,7 +1258,7 @@ export default function App() {
               const receivableAccount = resolvePaymentAccount('10401');
               if ((cashIrr > 0 && !cashAccount) || (bankIrr > 0 && !bankAccount) || (chequeIrr > 0 && !chequeAccount) || !receivableAccount) {
                 showToast('حساب معین صندوق، بانک، چک دریافتنی یا دریافتنی تجاری در کدینگ فعال پیدا نشد؛ تسویه ثبت نشد.');
-                return;
+                return false;
               }
               const lines: NonNullable<JournalEntry['lineItems']> = [];
               const addPaymentLine = (accountCode: string, accountName: string, description: string, debit: number, credit: number) => {
@@ -1272,7 +1272,7 @@ export default function App() {
               const credit = lines.reduce((sum, line) => sum + line.credit, 0);
               if (Math.abs(debit - credit) > 1) {
                 showToast('سند تسویه تراز نیست؛ هیچ تغییری ثبت نشد.');
-                return;
+                return false;
               }
               const paymentJournal: JournalEntry = {
                 id: `j-settle-${id}-${paymentId}`,
@@ -1311,6 +1311,7 @@ export default function App() {
               appendAudit('تسویه ترکیبی (F9)', 'فاکتورها و خزانه', `${targetInvoice.invoiceNumber} | نقد: ${cashIrr} | بانک/POS: ${bankIrr} | چک: ${chequeIrr}${chequeIrr > 0 ? ` (${chequeDetails!.chequeNumber}، ${chequeDetails!.bank}، سررسید ${toPersianDigits(normalizedChequeDate)})` : ''} | سند ${paymentJournal.docNumber} | جمع: ${totalPaidNow} ریال`);
               playAudioCue('success', audioEnabled);
               showToast(`تسویه ترکیبی برای ${targetInvoice.invoiceNumber} ثبت شد؛ سند دریافت وجه نیز صادر شد.`, undoSnap);
+              return true;
             }}
             onConvertProformaToSale={(inv) => {
               const nextNum = generateNextInvoiceNumber(
