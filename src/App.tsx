@@ -40,7 +40,7 @@ import {
 } from './components/UtilityModals';
 import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/parityEngines';
 import { buildInvoiceFifoPostingPlan, consumeFifoStock, planFifoWarehouseTransfer, receiveFifoStock } from './data/fifoInventory';
-import { buildInventoryAvailability } from './data/inventoryAvailability';
+import { buildInventoryAvailability, validateSaleInvoiceAvailability } from './data/inventoryAvailability';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import {
   DEFAULT_COMPANY_SETTINGS,
@@ -1098,6 +1098,13 @@ export default function App() {
                 showToast('برای این فاکتور سندی با همین شناسه وجود دارد؛ ابتدا مغایرت سند و کاردکس را بررسی کنید.');
                 return;
               }
+              if (shouldPostStock && targetInvoice.invoiceType === 'sale') {
+                const availabilityError = validateSaleInvoiceAvailability(inventory, invoices, targetInvoice);
+                if (availabilityError) {
+                  showToast(availabilityError);
+                  return;
+                }
+              }
               const stockPlan = shouldPostStock ? postInvoiceStock(targetInvoice) : null;
               if (stockPlan && !stockPlan.ok) {
                 showToast(stockPlan.message ?? 'برنامه ثبت FIFO معتبر نیست؛ هیچ تغییری اعمال نشد.');
@@ -1415,6 +1422,11 @@ export default function App() {
               }
               const source = inventory.find((item) => item.id === itemId);
               if (!source) return;
+              const available = buildInventoryAvailability(inventory, invoices)[itemId]?.available ?? source.qtyOnHand;
+              if (qty > available) {
+                showToast(`انتقال بیش از موجودی آزاد مجاز نیست؛ پس از کسر رزروها ${toPersianDigits(available)} ${source.unit} قابل انتقال است.`);
+                return;
+              }
               const existingDestination = inventory.find((item) => item.sku === source.sku && item.warehouse === targetWarehouse);
               const destination: InventoryItem = existingDestination ?? {
                 ...source,
