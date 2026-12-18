@@ -53,6 +53,9 @@ test('rejects sale invoices, wrong supplier, over-billing and unreceived goods',
     order, invoice: invoice({ invoiceType: 'sale' }), existingInvoices: [], supplierParty: supplier,
   }).ok, false);
   assert.equal(validatePurchaseInvoiceMatch({
+    order, invoice: invoice({ stockPosted: true }), existingInvoices: [], supplierParty: supplier,
+  }).ok, false);
+  assert.equal(validatePurchaseInvoiceMatch({
     order, invoice: invoice({ partyName: 'تأمین‌کننده دیگر' }), existingInvoices: [],
   }).ok, false);
   assert.equal(validatePurchaseInvoiceMatch({
@@ -132,3 +135,17 @@ test('invoice FIFO allocation rejects insufficient receipt layer records', () =>
   const linked = invoice({ purchaseOrderId: order.id, items: [{ ...invoice().items[0], quantity: 4 }] });
   assert.throws(() => getPurchaseInvoiceReceiptValue(order, linked), /رسیدهای ثبت‌شده/);
 });
+
+test('linked supplier invoice posting requires net invoice value to match actual FIFO receipt value', async () => {
+  const { validatePurchaseInvoiceValueMatch } = await import('./purchaseInvoiceReconciliation');
+  const order = makeOrder();
+  const linked = linkPurchaseInvoiceToOrder({ order, invoice: invoice({ amount: 2600, subtotal: 2600, vatAmount: 0 }), existingInvoices: [], supplierParty: supplier });
+  assert.deepEqual(validatePurchaseInvoiceValueMatch({ order, invoice: linked, existingInvoices: [] }), {
+    ok: true, invoiceNetValue: 2600, receivedValue: 2600,
+  });
+  const mismatch = linkPurchaseInvoiceToOrder({ order, invoice: invoice(), existingInvoices: [], supplierParty: supplier });
+  const rejected = validatePurchaseInvoiceValueMatch({ order, invoice: mismatch, existingInvoices: [] });
+  assert.equal(rejected.ok, false);
+  if (!rejected.ok) assert.match(rejected.message, /ارزش خالص فاکتور/);
+});
+

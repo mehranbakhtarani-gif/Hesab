@@ -49,3 +49,22 @@ This file is a plan and audit record, not evidence that the above acceptance gat
 - A shared conflict panel is mounted in the app and offers explicit local/remote resolution.
 - Three-device acceptance is deferred by request. No claim of multi-device sync acceptance is made.
 - Current validation candidate: `572d695d456a94cc2492fe09a38e423beb22a924`. CI must pass TypeScript, all data tests, and production build before this branch is eligible for review or preview publication.
+
+
+## Validation and preview results — 2026-12-18
+
+- Shared record allowlist now includes `fifoLayers` and `subcontractJobs`, and the local storage-key map includes both. FIFO cost layers are necessary for consistent inventory costing; subcontract jobs are shared operational records.
+- Migration `hesab_shared_fifo_subcontract_records` was applied to the dedicated Hesab Supabase project. Verification confirmed both keys in the table CHECK constraint and in `hesab_apply_record_batch`; the security issue check returned no warning findings.
+- Bootstrap no longer bulk-enqueues legacy local-only rows. After bootstrap, first inserts and later edits of canonical shared keys are eligible for the outbox.
+- GitHub Pages had a broken root base path and the PWA plugin had been omitted from the latest-main Vite config. The prior PWA configuration was restored with `/Hesab/` as the Pages base, Workbox/service-worker generation, and a deployment guard for the manifest, service worker, and asset prefix.
+- Latest integration validation on `b70411de51cb6c7e5394bea32d3075cf2aad8d3f`: TypeScript passed, 91/91 unit tests passed, and production build passed.
+- Latest PWA deployment on `pwa/preview` completed successfully. A live browser smoke test verified the login screen, exactly three device choices, offline continuation, dashboard rendering, and navigation to Accounting Documents, with no visible broken assets or runtime errors. No password was entered and no business records were modified.
+- Three-device shared-sync acceptance remains deferred as requested; shared cross-device operation is not certified.
+
+
+## Procurement UI integration
+
+- Purchase Orders Workspace is now mounted in the Inventory tab and connected to persisted purchase-order state, role permissions, audit events, backup restore, and reset behavior.
+- Receipt posting returns both the embedded inventory FIFO layers and the central `FifoCostLayer` ledger rows. The App persists purchase order, inventory, FIFO layers, and warehouse movement together through `saveStoredBatch`.
+- Supplier invoice composer can select a purchase order with received quantities. Before posting, the App validates supplier identity, billed quantities, and net invoice value against actual FIFO receipt value. A linked receipt is not added to inventory a second time when the supplier invoice posts; the invoice remains the canonical payable/journal document.
+- Duplicate order numbers and repeated stock posting are rejected. Persian/Arabic date digits are accepted for purchase-order dates.

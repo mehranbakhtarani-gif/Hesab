@@ -20,7 +20,7 @@ function makeOrdered() {
 
 function plan(overrides: Partial<Parameters<typeof buildPurchaseOrderFifoReceiptPlan>[0]> = {}) {
   return buildPurchaseOrderFifoReceiptPlan({
-    order: makeOrdered(), inventory, receiptId: 'rcpt-1', inventoryItemId: 'item-1',
+    order: makeOrdered(), inventory, fifoLayers: [], receiptId: 'rcpt-1', inventoryItemId: 'item-1',
     quantity: 4, unitCost: 650, receivedDate: '2026/09/27', referenceDoc: 'GRN-001',
     ...overrides,
   });
@@ -38,6 +38,12 @@ test('receipt plan updates order, FIFO layer, stock movement and value together'
   assert.equal(result.inventory[0].fifoLayers?.some(layer =>
     layer.id === 'po-receipt-po-1-rcpt-1' && layer.qtyRemaining === 4 && layer.unitCost === 650
   ), true);
+  assert.equal(result.fifoLayers.length, 1);
+  assert.deepEqual(result.fifoLayers[0], {
+    id: 'po-receipt-po-1-rcpt-1', sku: 'SKU-1', productName: 'ماده اولیه',
+    warehouse: 'انبار مرکزی', date: '2026/09/27', lotNumber: 'PO-PO-001-rcpt-1',
+    initialQty: 4, remainingQty: 4, unitCost: 650, sourceDoc: 'GRN-001',
+  });
   assert.equal(result.movement.type, 'ورود');
   assert.equal(result.inventoryValueAdded, 2600);
   assert.equal('creditAmount' in result.order, false);
@@ -48,7 +54,7 @@ test('receipt ID is idempotent and duplicate FIFO layer cannot be posted', () =>
   assert.equal(first.ok, true);
   if (!first.ok) return;
   const repeated = buildPurchaseOrderFifoReceiptPlan({
-    order: first.order, inventory: first.inventory, receiptId: 'rcpt-1',
+    order: first.order, inventory: first.inventory, fifoLayers: first.fifoLayers, receiptId: 'rcpt-1',
     inventoryItemId: 'item-1', quantity: 4, unitCost: 650,
     receivedDate: '2026/09/27', referenceDoc: 'GRN-001',
   });
@@ -68,7 +74,7 @@ test('receipt plan never partially mutates input records on failure', () => {
   const order = makeOrdered();
   const before = JSON.stringify({ order, inventory });
   const result = buildPurchaseOrderFifoReceiptPlan({
-    order, inventory, receiptId: 'bad-date', inventoryItemId: 'item-1',
+    order, inventory, fifoLayers: [], receiptId: 'bad-date', inventoryItemId: 'item-1',
     quantity: 2, unitCost: 100, receivedDate: 'bad', referenceDoc: 'GRN-002',
   });
   assert.equal(result.ok, false);
@@ -86,7 +92,7 @@ test('multi-line purchase order receipt updates only the selected inventory line
   });
   const ordered = markPurchaseOrderOrdered(approvePurchaseOrder(draft, '2026-12-18T11:00:00Z'), '2026-12-18T12:00:00Z');
   const result = buildPurchaseOrderFifoReceiptPlan({
-    order: ordered, inventory: [item, secondItem], receiptId: 'rcpt-second',
+    order: ordered, inventory: [item, secondItem], fifoLayers: [], receiptId: 'rcpt-second',
     inventoryItemId: 'item-2', quantity: 3, unitCost: 300,
     receivedDate: '2026/09/27', referenceDoc: 'GRN-SECOND',
   });

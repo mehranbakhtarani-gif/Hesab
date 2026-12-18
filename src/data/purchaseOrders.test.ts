@@ -77,4 +77,5 @@ test('purchase order expected delivery date rejects impossible month and day val
   assert.throws(() => markPurchaseOrderOrdered(approved, '2026-12-18T12:00:00Z', '1405/13/45'), /تاریخ تحویل/);
   assert.throws(() => markPurchaseOrderOrdered(approved, '2026-12-18T12:00:00Z', '2026/02/30'), /تاریخ تحویل/);
   assert.doesNotThrow(() => markPurchaseOrderOrdered(approved, '2026-12-18T12:00:00Z', '2024/02/29'));
+  assert.doesNotThrow(() => markPurchaseOrderOrdered(approved, '2026-12-18T12:00:00Z', '۱۴۰۴/۰۹/۲۷'));
 });

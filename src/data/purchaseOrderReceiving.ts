@@ -1,4 +1,4 @@
-import type { InventoryItem, WarehouseMovement } from '../types';
+import type { FifoCostLayer, InventoryItem, WarehouseMovement } from '../types';
 import { receiveFifoStock } from './fifoInventory';
 import { isValidPurchaseOrderDate, recordPurchaseOrderReceipt, type PurchaseOrderReceiptRecord, type PurchaseOrderRecord } from './purchaseOrders';
 
@@ -7,6 +7,7 @@ export interface PurchaseOrderFifoReceiptPlan {
   ok: true;
   order: PurchaseOrderRecord;
   inventory: InventoryItem[];
+  fifoLayers: FifoCostLayer[];
   movement: WarehouseMovement;
   inventoryValueAdded: number;
   receipt: PurchaseOrderReceiptRecord;
@@ -24,6 +25,7 @@ export type PurchaseOrderFifoReceiptResult =
 export function buildPurchaseOrderFifoReceiptPlan(input: {
   order: PurchaseOrderRecord;
   inventory: InventoryItem[];
+  fifoLayers: FifoCostLayer[];
   receiptId: string;
   inventoryItemId: string;
   quantity: number;
@@ -31,7 +33,7 @@ export function buildPurchaseOrderFifoReceiptPlan(input: {
   receivedDate: string;
   referenceDoc: string;
 }): PurchaseOrderFifoReceiptResult {
-  const { order, inventory, receiptId, inventoryItemId, quantity, unitCost, receivedDate, referenceDoc } = input;
+  const { order, inventory, fifoLayers, receiptId, inventoryItemId, quantity, unitCost, receivedDate, referenceDoc } = input;
   if (!receiptId.trim() || !referenceDoc.trim() ||
       !isValidPurchaseOrderDate(receivedDate)) {
     return { ok: false, message: 'شناسه رسید، شماره مرجع یا تاریخ دریافت معتبر نیست.' };
@@ -62,6 +64,9 @@ export function buildPurchaseOrderFifoReceiptPlan(input: {
   }
 
   const layerId = `po-receipt-${order.id}-${receiptId}`;
+  if (fifoLayers.some((layer) => layer.id === layerId)) {
+    return { ok: false, message: 'شناسه لایه FIFO این رسید قبلاً ثبت شده است.' };
+  }
   const fifo = receiveFifoStock(item, {
     layerId,
     lotNumber: `PO-${order.orderNumber}-${receiptId}`,
@@ -72,6 +77,18 @@ export function buildPurchaseOrderFifoReceiptPlan(input: {
   });
   if (!fifo.ok) return fifo;
 
+  const sharedFifoLayer: FifoCostLayer = {
+    id: layerId,
+    sku: item.sku,
+    productName: item.name,
+    warehouse: item.warehouse,
+    date: receivedDate,
+    lotNumber: `PO-${order.orderNumber}-${receiptId}`,
+    initialQty: quantity,
+    remainingQty: quantity,
+    unitCost,
+    sourceDoc: referenceDoc,
+  };
   const receipt: PurchaseOrderReceiptRecord = {
     id: receiptId,
     inventoryItemId,
@@ -99,6 +116,7 @@ export function buildPurchaseOrderFifoReceiptPlan(input: {
     ok: true,
     order: nextOrder,
     inventory: inventory.map((candidate) => candidate.id === item.id ? fifo.item : candidate),
+    fifoLayers: [...fifoLayers, sharedFifoLayer],
     movement,
     inventoryValueAdded: fifo.totalCost,
     receipt,
