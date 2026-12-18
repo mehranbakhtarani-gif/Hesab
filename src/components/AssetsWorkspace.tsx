@@ -419,6 +419,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                       <td className="py-2.5 px-2">
                         <div>{c.bank}</div>
                         {c.branchName && <div className="text-[10px] text-light-on-surface-variant">{c.branchName}</div>}
+                        {c.settlementAccount && <div className="text-[10px] text-light-tertiary">حساب وصول / پرداخت: {c.settlementAccount}</div>}
                       </td>
                       <td className="py-2.5 px-2">{c.type}</td>
                       <td className="py-2.5 px-2 tabular-nums">{c.dueDate}</td>
