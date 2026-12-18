@@ -142,6 +142,14 @@ interface UndoPayload {
   movements?: WarehouseMovement[];
 }
 
+function changesLockedPeriodRows<T extends { id: string; date: string }>(before: T[], after: T[], lockedYears: string[]): boolean {
+  const locked = new Set(lockedYears);
+  const scope = (rows: T[]) => rows
+    .filter((row) => locked.has(normalizeDigitsToAscii(row.date || '').replace(/-/g, '/').slice(0, 4)))
+    .sort((left, right) => left.id.localeCompare(right.id));
+  return JSON.stringify(scope(before)) !== JSON.stringify(scope(after));
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
@@ -155,12 +163,15 @@ export default function App() {
   const [role, setRole] = useState<UserRole>(() =>
     loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant')
   );
+  const [lockedFiscalYears, setLockedFiscalYears] = useState<string[]>(() =>
+    loadStored<string[]>('hesab_locked_fiscal_years', [])
+  );
 
   // Core ERP State persisted in localStorage
-  const [journals, setJournals] = useState<JournalEntry[]>(() =>
+  const [journals, setJournalsRaw] = useState<JournalEntry[]>(() =>
     loadStored(STORAGE_KEYS.journals, INITIAL_JOURNAL_ENTRIES)
   );
-  const [invoices, setInvoices] = useState<InvoiceRecord[]>(() =>
+  const [invoices, setInvoicesRaw] = useState<InvoiceRecord[]>(() =>
     loadStored(STORAGE_KEYS.invoices, INITIAL_INVOICES)
   );
   const [cheques, setCheques] = useState<ChequeItem[]>(() =>
@@ -308,6 +319,36 @@ export default function App() {
       setLastUndo(null);
     }, withUndo ? 5500 : 3400);
   }, []);
+
+  useEffect(() => saveStored('hesab_locked_fiscal_years', lockedFiscalYears), [lockedFiscalYears]);
+
+  const setJournals: typeof setJournalsRaw = (action) => {
+    const next = typeof action === 'function' ? action(journals) : action;
+    if (changesLockedPeriodRows(journals, next, lockedFiscalYears)) {
+      showToast('این سند متعلق به دوره مالی قفل‌شده است؛ تغییر آن مجاز نیست.');
+      return;
+    }
+    setJournalsRaw(next);
+  };
+  const setInvoices: typeof setInvoicesRaw = (action) => {
+    const next = typeof action === 'function' ? action(invoices) : action;
+    if (changesLockedPeriodRows(invoices, next, lockedFiscalYears)) {
+      showToast('این فاکتور متعلق به دوره مالی قفل‌شده است؛ تغییر آن مجاز نیست.');
+      return;
+    }
+    setInvoicesRaw(next);
+  };
+  const isFiscalYearLocked = (date: string) => {
+    const year = normalizeDigitsToAscii(date || '').replace(/-/g, '/').slice(0, 4);
+    return lockedFiscalYears.includes(year);
+  };
+  const lockCurrentFiscalYear = () => {
+    const year = normalizeDigitsToAscii(company.fiscalYear);
+    if (lockedFiscalYears.includes(year)) return;
+    setLockedFiscalYears((prev) => [...prev, year]);
+    appendAudit('قفل دوره مالی', 'حسابرسی و کنترل', `سال مالی ${year} قفل شد.`);
+    showToast(`دوره مالی ${toPersianDigits(year)} قفل شد. تغییر اسناد و فاکتورهای این سال مسدود است.`);
+  };
 
   const handlePerformUndo = useCallback(() => {
     if (!lastUndo) return;
@@ -1079,6 +1120,7 @@ export default function App() {
             openComposerSignal={invoiceComposerSignal}
             composerSignalType={invoiceComposerTypeSignal}
             onAddInvoice={(inv) => {
+              if (isFiscalYearLocked(inv.date)) { showToast('دوره مالی این فاکتور قفل شده است؛ صدور یا تغییر فاکتور در این سال مجاز نیست.'); return; }
               setInvoices((prev) => [inv, ...prev]);
               setInvoiceSettings((prev) => ({
                 ...prev,
@@ -1091,6 +1133,7 @@ export default function App() {
             onUpdateInvoiceStatus={(id, status) => {
               const targetInvoice = invoices.find((inv) => inv.id === id);
               if (!targetInvoice) return;
+              if (isFiscalYearLocked(targetInvoice.date)) { showToast('دوره مالی این فاکتور قفل شده است؛ تغییر وضعیت یا ثبت گردش آن مجاز نیست.'); return; }
               if (status === 'تسویه شده') {
                 showToast('تسویه فاکتور باید از مسیر «تسویه ترکیبی (F9)» و با ثبت روش واقعی پرداخت انجام شود.');
                 return;
@@ -1944,6 +1987,8 @@ export default function App() {
         invoices={invoices}
         inventory={inventory}
         cheques={cheques}
+        isPeriodLocked={lockedFiscalYears.includes(normalizeDigitsToAscii(company.fiscalYear))}
+        onLockPeriod={lockCurrentFiscalYear}
       />
 
       <CashShiftCloseModal
