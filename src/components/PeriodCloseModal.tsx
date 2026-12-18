@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { buildInventoryAvailability } from '../data/inventoryAvailability';
 import { getTodayShamsi, normalizeDigitsToAscii, toPersianDigits } from '../data/accountingData';
 import { AccountNode, ChequeItem, CurrencyUnit, InventoryItem, InvoiceRecord, JournalEntry } from '../types';
 import { calculateBalanceSheetEquation } from '../data/periodClose';
+import { exportElementToPdf } from '../data/exportUtils';
 
 interface PeriodCloseModalProps {
   open: boolean;
@@ -27,6 +28,8 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
 }) => {
   const storageKey = `hesab_period_close_signoff_${fiscalYear}`;
   const [manualChecked, setManualChecked] = useState<Record<string, boolean>>({});
+  const auditPackRef = useRef<HTMLDivElement>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
 
   useEffect(() => {
     if (!open || typeof window === 'undefined') return;
@@ -105,6 +108,18 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
   const total = checkpoints.length + MANUAL_STEPS.length;
   const progress = Math.round(((completedAuto + completedManual) / total) * 100);
 
+  const handlePrintAuditPack = async () => {
+    if (!auditPackRef.current || pdfBusy) return;
+    setPdfBusy(true);
+    try {
+      await exportElementToPdf(auditPackRef.current, `hesab-period-close-${fiscalYear}.pdf`, 'portrait');
+    } catch {
+      window.print();
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
   const toggleManual = (id: string) => {
     const next = { ...manualChecked, [id]: !manualChecked[id] };
     setManualChecked(next);
@@ -124,7 +139,7 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
           <button type="button" onClick={onClose} className="w-9 h-9 rounded-full hover:bg-light-surface-container dark:hover:bg-dark-surface-container" aria-label="بستن">×</button>
         </div>
 
-        <div className="p-4 space-y-4">
+        <div ref={auditPackRef} className="p-4 space-y-4 bg-light-surface dark:bg-dark-surface">\n          <div className="text-center border-b border-light-outline-variant dark:border-dark-outline-variant pb-3">\n            <h3 className="font-bold text-base">بسته حسابرسی پایان دوره</h3>\n            <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">سال مالی {toPersianDigits(fiscalYear)} · تاریخ تهیه {toPersianDigits(getTodayShamsi())}</p>\n          </div>
           <section className="rounded-xl border border-light-outline-variant dark:border-dark-outline-variant p-3">
             <div className="flex items-center justify-between text-sm font-bold">
               <span>آمادگی بستن دوره مالی</span><span className="font-mono">{toPersianDigits(progress)}٪</span>
@@ -164,7 +179,8 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
           <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">این چک‌لیست فقط وضعیت آمادگی را گزارش می‌کند؛ دوره را قفل نمی‌کند و هیچ سند حسابداری یا تغییر موجودی ایجاد نمی‌کند. مقادیر پولی با واحد {currencyUnit === 'IRR' ? 'ریال' : 'تومان'} نمایش داده می‌شوند.</p>
         </div>
 
-        <div className="sticky bottom-0 flex justify-end p-3 border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface">
+        <div className="sticky bottom-0 flex justify-between gap-2 p-3 border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface">
+          <button type="button" onClick={handlePrintAuditPack} disabled={pdfBusy} className="px-4 py-2 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant text-sm font-semibold disabled:opacity-50">{pdfBusy ? 'در حال تهیه PDF…' : 'چاپ بسته حسابرسی'}</button>
           <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg bg-light-primary text-white text-sm font-semibold">بستن پنجره</button>
         </div>
       </div>
