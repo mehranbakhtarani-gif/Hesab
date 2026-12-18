@@ -273,6 +273,11 @@ export const buildInvoiceFifoPostingPlan = (
     if (source.warehouse !== invoice.warehouse) {
       return { ok: false, message: 'انبار فاکتور برگشت باید با انبار فاکتور مبدأ یکسان باشد.' };
     }
+    const sourcePartyKey = source.partyCode?.trim() || source.partyName.trim().toLocaleLowerCase();
+    const returnPartyKey = invoice.partyCode?.trim() || invoice.partyName.trim().toLocaleLowerCase();
+    if (!sourcePartyKey || sourcePartyKey !== returnPartyKey) {
+      return { ok: false, message: 'طرف‌حساب فاکتور برگشت باید با طرف‌حساب فاکتور مبدأ یکسان باشد.' };
+    }
     const priorReturns = sourceInvoices.filter((entry) =>
       entry.invoiceType === invoice.invoiceType && entry.sourceInvoiceId === source.id && entry.stockPosted
     );
