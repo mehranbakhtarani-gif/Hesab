@@ -936,9 +936,11 @@ export function computeCashFlowStatement(
       return true;
     })
     .reduce((s, i) => s + i.paidAmount, 0);
-  const voucherInflow =
-    (cashRow?.turnoverDebit ?? 0) + (bankRow?.turnoverDebit ?? 0);
-  const operatingCashIn = Math.max(collectedSales, voucherInflow);
+  // Net cash/bank turnover avoids counting internal transfers twice as operating inflow.
+  const voucherNetMovement =
+    (cashRow?.turnoverDebit ?? 0) + (bankRow?.turnoverDebit ?? 0) -
+    (cashRow?.turnoverCredit ?? 0) - (bankRow?.turnoverCredit ?? 0);
+  const operatingCashIn = Math.max(collectedSales, Math.max(0, voucherNetMovement));
 
   const operatingCashOut = liveTrial
     .filter((r) => r.code.startsWith('70'))
