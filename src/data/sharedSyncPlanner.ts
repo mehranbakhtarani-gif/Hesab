@@ -31,7 +31,8 @@ export function planSnapshotReconciliation(
   return remoteRecords.map((remote) => {
     const local = localByKey.get(remote.record_key);
     if (!local) return { kind: 'apply_remote', remote };
-    if (!remote.deleted_at && canonical(local.data) === canonical(remote.record_data)) {
+    if (remote.deleted_at && local.deleted) return { kind: 'already_in_sync', remote };
+    if (!remote.deleted_at && !local.deleted && canonical(local.data) === canonical(remote.record_data)) {
       return { kind: 'already_in_sync', remote };
     }
     return { kind: 'preserve_local_conflict', local, remote };
