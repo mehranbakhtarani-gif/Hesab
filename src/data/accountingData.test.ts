@@ -174,6 +174,8 @@ test('FIFO issue consumes oldest layers first and returns exact cost breakdown',
   assert.equal(result.item.qtyOnHand, 2);
   assert.equal(result.item.totalValue, 300);
   assert.equal(result.item.fifoUnitCost, 150);
+  assert.equal(result.item.fifoLayers?.length, 2);
+  assert.equal(result.item.fifoLayers?.[0].qtyRemaining, 0); // exhausted layer retained for audit
 });
 
 test('FIFO issue can be constrained to an exact lot and rejects insufficient stock atomically', () => {
