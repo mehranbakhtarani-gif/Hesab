@@ -119,6 +119,19 @@ test('calculateInvoiceTotals applies mixed VAT rates per line after proportional
   assert.equal(result.grandTotal, 1_890);
 });
 
+test('calculateInvoiceTotals distributes small invoice discounts without negative line allocations', () => {
+  const result = calculateInvoiceTotals({
+    items: Array.from({ length: 4 }, () => ({
+      quantity: 1, unitPrice: 100, discountPct: 0, vatPct: 10,
+    })),
+    invoiceDiscountPct: 0.5,
+  });
+  assert.equal(result.subtotal, 400);
+  assert.equal(result.discountAmount, 2);
+  assert.equal(result.vatAmount, 40);
+  assert.equal(result.grandTotal, 438);
+});
+
 test('calculateInvoiceTotals VAT override applies consistently to every line', () => {
   const result = calculateInvoiceTotals({
     items: [
