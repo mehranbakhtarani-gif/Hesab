@@ -1,6 +1,7 @@
 export const SHARED_SUPABASE_URL = 'https://uqoswufsvvpgmlsktwpp.supabase.co';
 export const SHARED_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_TVI9tGdi_jZR-wxY31ARDQ_vdsYY_PP';
-export const SHARED_API_URL = `${SHARED_SUPABASE_URL}/functions/v1/hesab-shared-api`;
+export const SHARED_API_URL = import.meta.env.VITE_SHARED_API_URL?.trim() || `${SHARED_SUPABASE_URL}/functions/v1/hesab-shared-api`;
+const SHARED_API_KEY = import.meta.env.VITE_SHARED_PUBLISHABLE_KEY?.trim() || SHARED_SUPABASE_PUBLISHABLE_KEY;
 
 export const SHARED_DEVICE_OPTIONS = [
   { id: 'mehran_mobile', label: 'موبایل مهران', platform: 'android' },
@@ -117,7 +118,7 @@ async function sharedRequest<T>(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      apikey: SHARED_SUPABASE_PUBLISHABLE_KEY,
+      ...(SHARED_API_KEY ? { apikey: SHARED_API_KEY } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify({ action, ...payload }),
