@@ -1,4 +1,4 @@
-import { InventoryCostLayer, InventoryItem } from '../types';
+import { InventoryCostLayer, InventoryItem, WarehouseMovement } from '../types';
 
 export interface FifoConsumption {
   layerId: string;
@@ -11,6 +11,81 @@ export interface FifoConsumption {
 export type FifoResult =
   | { ok: true; item: InventoryItem; totalCost: number; consumed: FifoConsumption[] }
   | { ok: false; message: string };
+
+export interface FifoWarehouseTransferResult {
+  ok: true;
+  sourceItem: InventoryItem;
+  destinationItem: InventoryItem;
+  totalCost: number;
+  movements: WarehouseMovement[];
+  layerTrace: Array<{ sourceLayerId: string; destinationLayerId: string; lotNumber: string; quantity: number; unitCost: number; totalCost: number }>;
+}
+
+export type FifoWarehouseTransferPlan =
+  | FifoWarehouseTransferResult
+  | { ok: false; message: string };
+
+export const planFifoWarehouseTransfer = (input: {
+  source: InventoryItem;
+  destination: InventoryItem;
+  quantity: number;
+  date: string;
+  referenceDoc: string;
+}): FifoWarehouseTransferPlan => {
+  const { source, destination, quantity, date, referenceDoc } = input;
+  if (source.id === destination.id || source.sku !== destination.sku || source.warehouse === destination.warehouse) {
+    return { ok: false, message: 'کالای مبدأ و مقصد باید یک کد کالا و دو انبار متفاوت داشته باشند.' };
+  }
+  if (!Number.isFinite(quantity) || quantity <= 0 || !date.trim() || !referenceDoc.trim()) {
+    return { ok: false, message: 'مقدار انتقال، تاریخ و شماره مرجع باید معتبر باشند.' };
+  }
+  const issued = consumeFifoStock(source, quantity);
+  if (!issued.ok) return { ok: false, message: issued.message };
+  let receivedItem = destination;
+  const layerTrace: FifoWarehouseTransferResult['layerTrace'] = [];
+  for (let index = 0; index < issued.consumed.length; index += 1) {
+    const part = issued.consumed[index];
+    const destinationLayerId = `transfer-${referenceDoc}-${index + 1}-${part.layerId}`;
+    const receipt = receiveFifoStock(receivedItem, {
+      layerId: destinationLayerId,
+      lotNumber: part.lotNumber,
+      receivedDate: date,
+      referenceDoc: `${referenceDoc} | ${part.layerId}`,
+      quantity: part.quantity,
+      unitCost: part.unitCost,
+    });
+    if (!receipt.ok) return receipt;
+    receivedItem = receipt.item;
+    layerTrace.push({
+      sourceLayerId: part.layerId,
+      destinationLayerId,
+      lotNumber: part.lotNumber,
+      quantity: part.quantity,
+      unitCost: part.unitCost,
+      totalCost: part.totalCost,
+    });
+  }
+  const movements: WarehouseMovement[] = [
+    {
+      id: `m-transfer-out-${referenceDoc}`, date, type: 'انتقال', sku: source.sku,
+      itemName: source.name, qty: quantity, unitCost: issued.totalCost / quantity,
+      referenceDoc, warehouse: source.warehouse,
+    },
+    {
+      id: `m-transfer-in-${referenceDoc}`, date, type: 'انتقال', sku: destination.sku,
+      itemName: destination.name, qty: quantity, unitCost: issued.totalCost / quantity,
+      referenceDoc, warehouse: destination.warehouse,
+    },
+  ];
+  return {
+    ok: true,
+    sourceItem: issued.item,
+    destinationItem: receivedItem,
+    totalCost: issued.totalCost,
+    movements,
+    layerTrace,
+  };
+};
 
 const isValidLayer = (layer: InventoryCostLayer): boolean =>
   !!layer.id &&
