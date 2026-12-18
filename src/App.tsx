@@ -2728,15 +2728,6 @@ function HesabApp() {
           />
         )}
 
-        {activeTab === 'reports' && userPrefs.permissions.canCreateVoucher && (
-          <div className="mb-3 flex justify-end">
-            <button type="button" onClick={() => setPeriodCloseOpen(true)}
-              className="rounded-xl border border-light-outline-variant bg-light-surface-container-low px-4 py-2 text-xs font-bold dark:border-dark-outline-variant dark:bg-dark-surface-container">
-              چک‌لیست بستن دوره مالی
-            </button>
-          </div>
-        )}
-
         {activeTab === 'reports' && (
           <ReportsWorkspace
             company={company}
@@ -2768,6 +2759,7 @@ function HesabApp() {
               showToast(`سند تسویه پورسانت ${brokerName} (${j.docNumber}) در دفتر روزنامه ثبت شد.`);
             }}
             onNotify={showToast}
+            onOpenPeriodClose={() => setPeriodCloseOpen(true)}
           />
         )}
 
