@@ -1936,6 +1936,7 @@ export default function App() {
       <PeriodCloseModal
         open={periodCloseOpen}
         onClose={() => setPeriodCloseOpen(false)}
+        onNavigate={(tab) => handleSelectTab(tab)}
         fiscalYear={company.fiscalYear}
         currencyUnit={userPrefs.currencyUnit}
         journals={journals}
