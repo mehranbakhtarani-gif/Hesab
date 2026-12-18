@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - integration/main-compatible
+      - integration/final-main-merge
   pull_request:
     branches:
       - integration/main-compatible
