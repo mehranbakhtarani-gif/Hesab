@@ -41,28 +41,28 @@ export const TimeMachineModal: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-5 flex flex-col gap-3 max-h-[88vh] overflow-y-auto text-[12px]"
+        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-          <div>
+        <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
+          <div className="min-w-0">
             <h2 className="font-title text-[15px] font-bold">ماشین زمان مالی (Financial Time Machine)</h2>
             <p className="text-[11px] text-light-on-surface-variant">
               وضعیت زنده فعلی: {toPersianDigits(currentJournalsCount)} سند حسابداری و {toPersianDigits(currentInvoicesCount)} فاکتور
             </p>
           </div>
-          <button type="button" onClick={onClose} className="cursor-pointer">
+          <button type="button" onClick={onClose} className="cursor-pointer shrink-0">
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-col sm:flex-row gap-2">
           <input
             type="text"
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="نام نقطه بازگشت جدید (مثلاً قبل از تعدیلات ماهانه)"
-            className="flex-1 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+            className="flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
           />
           <button
             type="button"
@@ -70,7 +70,7 @@ export const TimeMachineModal: React.FC<{
               onCreateSnapshot(label.trim() || `نقطه بازگشت ${toPersianDigits(snapshots.length + 1)}`);
               setLabel('');
             }}
-            className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer"
+            className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer shrink-0"
           >
             + ثبت نقطه زمانی
           </button>
@@ -164,17 +164,17 @@ export const SystemHealthModal: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-5 flex flex-col gap-3 text-[12px]"
+        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+        <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
           <h2 className="font-title text-[15px] font-bold">پایش سلامت سیستم، حافظه آفلاین و سخت‌افزار</h2>
-          <button type="button" onClick={onClose} className="cursor-pointer">
+          <button type="button" onClick={onClose} className="cursor-pointer shrink-0">
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
             <div className="text-[11px] text-light-on-surface-variant">وضعیت شبکه و هسته آفلاین</div>
             <div className="font-bold text-[13px] mt-0.5 text-emerald-700 dark:text-emerald-300">
@@ -249,17 +249,17 @@ export const ShortcutHelpModal: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-5 flex flex-col gap-3 max-h-[88vh] overflow-y-auto text-[12px]"
+        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-          <div>
+        <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
+          <div className="min-w-0">
             <h2 className="font-title text-[15px] font-bold">مرکز کلیدهای میانبر کیبورد بیلیون حساب</h2>
             <p className="text-[11px] text-light-on-surface-variant">
               همگام با کلیدهای استاندارد F1–F10 و میانبرهای ترکیبی سریع
             </p>
           </div>
-          <button type="button" onClick={onClose} className="cursor-pointer">
+          <button type="button" onClick={onClose} className="cursor-pointer shrink-0">
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
@@ -284,9 +284,9 @@ export const ShortcutHelpModal: React.FC<{
                 {catRows.map((r) => (
                   <div
                     key={r.id}
-                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60"
+                    className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60"
                   >
-                    <div className="flex flex-col gap-0.5">
+                    <div className="flex flex-col gap-0.5 min-w-0 flex-1">
                       <span className="font-bold">{r.title}</span>
                       <span className="text-[11px] text-light-on-surface-variant">{r.description}</span>
                     </div>
@@ -373,7 +373,7 @@ export const OnboardingTourModal: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-5 flex flex-col gap-3 text-[12px]"
+        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
@@ -386,7 +386,7 @@ export const OnboardingTourModal: React.FC<{
           <div className="font-title text-[14px] font-bold text-indigo-800 dark:text-indigo-300">{cur.title}</div>
           <p className="leading-6">{cur.body}</p>
         </div>
-        <div className="flex items-center justify-between pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div className="flex gap-1.5">
             {steps.map((_, i) => (
               <button
@@ -449,7 +449,7 @@ export const MobileQuickEntryModal: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-5 flex flex-col gap-3 text-[12px]"
+        className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 pb-6 sm:p-5 flex flex-col gap-3 max-h-[90dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">

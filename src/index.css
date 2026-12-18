@@ -115,81 +115,145 @@ html[dir="rtl"] body {
   font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
 }
 
-/* Frosted Glass Bento Surfaces (Ultra-transparent, clear and rounder) */
-.glass-bento {
-  border-radius: 2rem;
-  backdrop-filter: blur(3px) saturate(170%);
-  -webkit-backdrop-filter: blur(3px) saturate(170%);
-  border-color: rgba(255, 255, 255, 0.92);
-  box-shadow:
-    0 2px 8px rgba(15, 23, 42, 0.02),
-    0 8px 20px -6px rgba(15, 23, 42, 0.05),
-    0 0 0 1px rgba(15, 23, 42, 0.03),
-    inset 0 1px 0 rgba(255, 255, 255, 0.99);
-  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1), box-shadow 220ms cubic-bezier(0.2, 0, 0, 1), border-color 220ms cubic-bezier(0.2, 0, 0, 1);
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:focus:not(:focus-visible),
+  a:focus:not(:focus-visible),
+  input:focus:not(:focus-visible),
+  select:focus:not(:focus-visible),
+  textarea:focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  button:focus-visible,
+  a:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent-primary, #B50C08) 60%, transparent);
+    outline-offset: 2px;
+  }
 }
 
-.glass-bento-inner {
-  border-radius: 1.5rem;
-  backdrop-filter: blur(2.5px) saturate(160%);
-  -webkit-backdrop-filter: blur(2.5px) saturate(160%);
-  border-color: rgba(255, 255, 255, 0.85);
-  box-shadow:
-    0 1px 4px rgba(15, 23, 42, 0.02),
-    0 0 0 1px rgba(15, 23, 42, 0.03),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95);
-  transition: transform 200ms cubic-bezier(0.2, 0, 0, 1), box-shadow 200ms cubic-bezier(0.2, 0, 0, 1), border-color 200ms cubic-bezier(0.2, 0, 0, 1);
+@layer components {
+  /* Frosted Glass Bento Surfaces (Layer-safe so Tailwind rounded-* and lg:* overrides work cleanly) */
+  .glass-bento {
+    border-radius: 1.25rem;
+    backdrop-filter: blur(4px) saturate(165%);
+    -webkit-backdrop-filter: blur(4px) saturate(165%);
+    border-color: rgba(255, 255, 255, 0.9);
+    box-shadow:
+      0 2px 8px rgba(15, 23, 42, 0.03),
+      0 8px 20px -6px rgba(15, 23, 42, 0.06),
+      0 0 0 1px rgba(15, 23, 42, 0.03),
+      inset 0 1px 0 rgba(255, 255, 255, 0.98);
+    transition: transform 220ms cubic-bezier(0.2, 0, 0, 1), box-shadow 220ms cubic-bezier(0.2, 0, 0, 1), border-color 220ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .glass-bento-inner {
+    backdrop-filter: blur(3px) saturate(155%);
+    -webkit-backdrop-filter: blur(3px) saturate(155%);
+    border-color: rgba(255, 255, 255, 0.85);
+    box-shadow:
+      0 1px 4px rgba(15, 23, 42, 0.025),
+      0 0 0 1px rgba(15, 23, 42, 0.03),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    transition: transform 200ms cubic-bezier(0.2, 0, 0, 1), box-shadow 200ms cubic-bezier(0.2, 0, 0, 1), border-color 200ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .glass-bento-callout {
+    border-radius: 1.5rem;
+    backdrop-filter: blur(6px) saturate(170%);
+    -webkit-backdrop-filter: blur(6px) saturate(170%);
+    border-color: rgba(255, 255, 255, 0.95);
+    box-shadow:
+      0 4px 12px rgba(15, 23, 42, 0.04),
+      0 12px 24px -8px rgba(15, 23, 42, 0.08),
+      0 0 0 1px rgba(15, 23, 42, 0.04),
+      inset 0 1px 0 rgba(255, 255, 255, 1);
+    transition: transform 220ms cubic-bezier(0.2, 0, 0, 1), box-shadow 220ms cubic-bezier(0.2, 0, 0, 1), border-color 220ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  html.dark .glass-bento {
+    border-color: rgba(148, 163, 184, 0.22);
+    box-shadow:
+      0 2px 8px rgba(0, 0, 0, 0.22),
+      0 10px 20px -6px rgba(0, 0, 0, 0.35),
+      inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  }
+
+  html.dark .glass-bento-inner {
+    border-color: rgba(148, 163, 184, 0.18);
+    box-shadow:
+      0 2px 6px rgba(0, 0, 0, 0.16),
+      inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  }
+
+  html.dark .glass-bento-callout {
+    border-color: rgba(148, 163, 184, 0.28);
+    box-shadow:
+      0 4px 12px rgba(0, 0, 0, 0.3),
+      0 14px 28px -8px rgba(0, 0, 0, 0.45),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+
+  html.aura .glass-bento {
+    border-color: rgba(129, 140, 248, 0.28);
+    box-shadow:
+      0 4px 16px rgba(9, 13, 28, 0.32),
+      0 12px 28px -8px rgba(79, 70, 229, 0.18),
+      inset 0 1px 0 rgba(199, 210, 254, 0.14);
+  }
+
+  html.aura .glass-bento-inner {
+    border-color: rgba(129, 140, 248, 0.22);
+    box-shadow:
+      0 2px 8px rgba(9, 13, 28, 0.22),
+      inset 0 1px 0 rgba(199, 210, 254, 0.1);
+  }
+
+  html.aura .glass-bento-callout {
+    border-color: rgba(129, 140, 248, 0.34);
+    box-shadow:
+      0 6px 18px rgba(9, 13, 28, 0.36),
+      0 16px 32px -8px rgba(79, 70, 229, 0.24),
+      inset 0 1px 0 rgba(199, 210, 254, 0.18);
+  }
+
+  /* Prominent Red Selector Buttons */
+  .prominent-red-btn {
+    background: linear-gradient(135deg, #D92D20 0%, #B50C08 100%) !important;
+    box-shadow: 0 4px 14px -2px rgba(181, 12, 8, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.32) !important;
+    border: 1px solid rgba(255, 255, 255, 0.36) !important;
+    transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), box-shadow 180ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .prominent-red-btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px -2px rgba(181, 12, 8, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.42) !important;
+  }
 }
 
-.glass-bento-callout {
-  border-radius: 2rem;
-  backdrop-filter: blur(4px) saturate(175%);
-  -webkit-backdrop-filter: blur(4px) saturate(175%);
-  border-color: rgba(255, 255, 255, 0.95);
-  box-shadow:
-    0 4px 12px rgba(15, 23, 42, 0.04),
-    0 12px 24px -8px rgba(15, 23, 42, 0.08),
-    0 0 0 1px rgba(15, 23, 42, 0.04),
-    inset 0 1px 0 rgba(255, 255, 255, 1);
-  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1), box-shadow 220ms cubic-bezier(0.2, 0, 0, 1), border-color 220ms cubic-bezier(0.2, 0, 0, 1);
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
-html.dark .glass-bento {
-  border-radius: 2rem;
-  border-color: rgba(148, 163, 184, 0.22);
-  box-shadow:
-    0 2px 8px rgba(0, 0, 0, 0.22),
-    0 10px 20px -6px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+.overflow-x-auto {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
 }
-
-html.dark .glass-bento-inner {
-  border-radius: 1.5rem;
-  border-color: rgba(148, 163, 184, 0.18);
-  box-shadow:
-    0 2px 6px rgba(0, 0, 0, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+.overflow-x-auto::-webkit-scrollbar {
+  height: 6px;
 }
-
-html.dark .glass-bento-callout {
-  border-radius: 2rem;
-  border-color: rgba(148, 163, 184, 0.28);
-  box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.3),
-    0 14px 28px -8px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+.overflow-x-auto::-webkit-scrollbar-track {
+  background: transparent;
 }
-
-/* Prominent Red Selector Buttons */
-.prominent-red-btn {
-  background: linear-gradient(135deg, #D92D20 0%, #B50C08 100%) !important;
-  box-shadow: 0 4px 16px -2px rgba(181, 12, 8, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
-  border: 1px solid rgba(255, 255, 255, 0.4) !important;
-  transition: all 200ms ease;
-}
-.prominent-red-btn:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 20px -2px rgba(181, 12, 8, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+.overflow-x-auto::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.35);
+  border-radius: 9999px;
 }
 
 /* Day / Night / Aura Background Image Switching */

@@ -247,8 +247,8 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
         </div>
 
         {/* Filter Bar */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
-          <div className="md:col-span-5 relative">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+          <div className="sm:col-span-2 lg:col-span-5 relative">
             <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant absolute top-2 start-2.5">
               search
             </span>
@@ -260,7 +260,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               className="w-full ps-8 pe-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[12px]"
             />
           </div>
-          <div className="md:col-span-5 flex flex-wrap items-center gap-1.5">
+          <div className="lg:col-span-5 flex flex-wrap items-center gap-1.5">
             {(['all', 'customer', 'vendor', 'both', 'broker'] as const).map((tp) => (
               <button
                 key={tp}
@@ -276,7 +276,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               </button>
             ))}
           </div>
-          <div className="md:col-span-2 flex justify-end">
+          <div className="lg:col-span-2 flex justify-end">
             <button
               type="button"
               onClick={() => setOnlyOverLimit((v) => !v)}
@@ -296,9 +296,10 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
         <article
           className={`${
             inspected ? 'xl:col-span-8' : 'xl:col-span-12'
-          } bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento overflow-x-auto`}
+          } min-w-0 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento`}
         >
-          <table className="w-full text-right border-collapse text-[12px]">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[680px] text-right border-collapse text-[12px]">
             <thead>
               <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                 <th className="py-2 px-2">
@@ -399,6 +400,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               ))}
             </tbody>
           </table>
+          </div>
           <LiveTableTotalsBar
             count={filtered.length}
             currencyUnit={currencyUnit}
@@ -506,7 +508,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
           <form
             onSubmit={handleSave}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px] max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px] max-h-[92dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
               <h2 className="font-title text-[15px] font-bold">
@@ -552,7 +554,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               </label>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">سقف اعتبار (ریال)</span>
                 <input type="number" min={0} dir="ltr" value={creditLimit} onChange={(e) => setCreditLimit(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />

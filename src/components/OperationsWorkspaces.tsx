@@ -197,7 +197,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                       <div className="h-2 rounded-full bg-light-surface-container dark:bg-dark-surface-container-low overflow-hidden">
                         <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${pct}%` }} />
                       </div>
-                      <div className="flex justify-between text-[11px] tabular-nums sensitive-money">
+                      <div className="flex flex-wrap justify-between gap-1 text-[11px] tabular-nums sensitive-money">
                         <span>مانده: <strong>{formatMoney(pc.balanceIrr, currencyUnit)}</strong></span>
                         <span>سقف: {formatMoney(pc.ceilingIrr, currencyUnit)}</span>
                       </div>
@@ -219,7 +219,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                     ))}
                   </select>
                 </label>
-                <label className="flex flex-col gap-1 w-36">
+                <label className="flex flex-col gap-1 w-full sm:w-36">
                   <span className="font-semibold">مبلغ (ریال)</span>
                   <input
                     type="number"
@@ -245,7 +245,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                     if (!id || !amt || amt <= 0) return;
                     onReplenishOrSpendPettyCash(id, -amt, pcActionNote);
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold cursor-pointer"
+                  className="flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold cursor-pointer"
                 >
                   ثبت هزینه (- سند)
                 </button>
@@ -257,7 +257,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                     if (!id || !amt || amt <= 0) return;
                     onReplenishOrSpendPettyCash(id, amt, `شارژ مجدد: ${pcActionNote}`);
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
+                  className="flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
                 >
                   شارژ تنخواه (+ سند)
                 </button>
@@ -463,7 +463,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               <input type="text" value={loanBank} onChange={(e) => setLoanBank(e.target.value)} placeholder="نام بانک و شعبه..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
               <input type="text" value={loanContract} onChange={(e) => setLoanContract(e.target.value)} placeholder="شماره قرارداد..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="number" value={loanPrincipal} onChange={(e) => setLoanPrincipal(e.target.value)} placeholder="اصل وام (ریال)" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input type="number" value={loanRate} onChange={(e) => setLoanRate(e.target.value)} placeholder="نرخ سود ٪" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
                 <input type="number" value={loanCount} onChange={(e) => setLoanCount(e.target.value)} placeholder="تعداد اقساط" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               </div>
@@ -713,7 +713,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
             >
               <div className="font-title text-[14px] font-bold">+ تعریف فرمول تولید جدید</div>
               <input type="text" value={bomName} onChange={(e) => setBomName(e.target.value)} placeholder="نام محصول خروجی..." className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input type="number" value={bomBatchKg} onChange={(e) => setBomBatchKg(e.target.value)} placeholder="وزن بچ (kg)" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
                 <input type="number" step="0.1" value={bomWastePct} onChange={(e) => setBomWastePct(e.target.value)} placeholder="درصد ضایعات" className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               </div>
@@ -875,7 +875,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
             />
           </label>
-          <div className="flex items-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2 pt-1">
             <label className="px-3 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer">
               آپلود لوگو (PNG / SVG)
               <input
@@ -907,17 +907,17 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
         </div>
 
         {/* Live Studio Preview Sheet */}
-        <div className="glass-bento p-5 rounded-2xl bg-white text-slate-900 border border-slate-300 shadow-lg space-y-3">
+        <div className="glass-bento p-4 sm:p-5 rounded-2xl bg-white text-slate-900 border border-slate-300 shadow-lg space-y-3 min-w-0">
           <div
-            className="p-3 rounded-xl text-white flex items-center justify-between gap-2"
+            className="p-3 rounded-xl text-white flex flex-wrap items-center justify-between gap-2"
             style={{ backgroundColor: accentHex }}
           >
             {invoiceSettings.logoDataUrl ? (
               <img src={invoiceSettings.logoDataUrl} alt="لوگو" className="h-10 object-contain rounded bg-white/90 p-1" />
             ) : (
-              <div className="w-10 h-10 rounded bg-white/20 flex items-center justify-center font-bold">BH</div>
+              <div className="w-10 h-10 rounded bg-white/20 flex items-center justify-center font-bold shrink-0">BH</div>
             )}
-            <div className="text-center flex-1">
+            <div className="text-center flex-1 min-w-[140px]">
               <div className="font-bold text-[15px]">{invoiceSettings.customTitle}</div>
               <div className="text-[11px] opacity-90">{company.companyName}</div>
             </div>
@@ -926,15 +926,15 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               <div>کاغذ: {invoiceSettings.paperSize}</div>
             </div>
           </div>
-          <div className="text-[11px] text-slate-600 flex justify-between border-b border-slate-200 pb-2">
+          <div className="text-[11px] text-slate-600 flex flex-wrap justify-between gap-1 border-b border-slate-200 pb-2">
             <span>نشانی: {invoiceSettings.sellerAddress}</span>
             <span>تلفن: {invoiceSettings.sellerPhone}</span>
           </div>
           <div className="rounded-lg border border-slate-200 p-2 text-[11px]">
             <div className="font-bold mb-1">نمونه سطر اقلام:</div>
-            <div className="flex justify-between">
+            <div className="flex flex-wrap justify-between gap-1">
               <span>نخ پلی‌استر DTY 150/48 · ۱۰ کارتن</span>
-              <span className="font-mono">۲۴۰,۰۰۰,۰۰۰ ریال</span>
+              <span className="font-mono font-semibold">۲۴۰,۰۰۰,۰۰۰ ریال</span>
             </div>
           </div>
           <div className="text-[10.5px] text-slate-500 border-t border-slate-200 pt-2">

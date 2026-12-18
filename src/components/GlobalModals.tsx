@@ -58,32 +58,32 @@ export const QuickSearchModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-16 p-4 bg-slate-950/55 backdrop-blur-sm no-print"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-12 sm:pt-16 p-3 sm:p-4 bg-slate-950/55 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="جستجوی سریع هوشمند"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 flex flex-col gap-3"
+        className="w-full max-w-xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-3.5 sm:p-4 flex flex-col gap-3 max-h-[82dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
-          <span className="material-symbols-outlined text-light-primary">search</span>
+          <span className="material-symbols-outlined text-light-primary shrink-0">search</span>
           <input
             type="text"
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="جستجوی سریع در فاکتورها، اسناد، کالاهای انبار..."
-            className="flex-1 bg-transparent outline-none text-[13px]"
+            className="flex-1 min-w-0 bg-transparent outline-none text-[13px]"
           />
-          <button type="button" onClick={onClose} className="text-[11px] px-2 py-0.5 rounded bg-light-surface-container cursor-pointer">
+          <button type="button" onClick={onClose} className="text-[11px] px-2 py-0.5 rounded bg-light-surface-container shrink-0 cursor-pointer">
             ESC
           </button>
         </div>
 
-        <div className="max-h-80 overflow-y-auto space-y-3 text-[12px]">
+        <div className="max-h-[55dvh] sm:max-h-80 overflow-y-auto space-y-3 text-[12px]">
           {results.matchedInvoices.length > 0 && (
             <div>
               <div className="text-[11px] font-bold text-light-on-surface-variant mb-1">فاکتورها</div>
@@ -96,13 +96,13 @@ export const QuickSearchModal: React.FC<{
                       onSelectInvoice(inv);
                       onClose();
                     }}
-                    className="w-full text-right p-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between cursor-pointer"
+                    className="w-full text-right p-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between gap-2 cursor-pointer"
                   >
-                    <span>
+                    <span className="min-w-0 truncate">
                       <span className="font-mono font-bold me-2">{inv.invoiceNumber}</span>
                       {inv.partyName}
                     </span>
-                    <span className="font-bold sensitive-money">{formatMoney(inv.amount, currencyUnit)}</span>
+                    <span className="font-bold sensitive-money shrink-0">{formatMoney(inv.amount, currencyUnit)}</span>
                   </button>
                 ))}
               </div>
@@ -121,9 +121,9 @@ export const QuickSearchModal: React.FC<{
                       onJumpTab('ledger');
                       onClose();
                     }}
-                    className="w-full text-right p-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between cursor-pointer"
+                    className="w-full text-right p-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between gap-2 cursor-pointer"
                   >
-                    <span className="truncate">
+                    <span className="min-w-0 truncate">
                       <span className="font-mono font-bold me-2">{j.docNumber}</span>
                       {j.description}
                     </span>
@@ -146,13 +146,13 @@ export const QuickSearchModal: React.FC<{
                       onJumpTab('inventory');
                       onClose();
                     }}
-                    className="w-full text-right p-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between cursor-pointer"
+                    className="w-full text-right p-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container flex items-center justify-between gap-2 cursor-pointer"
                   >
-                    <span>
+                    <span className="min-w-0 truncate">
                       <span className="font-mono me-2">{it.sku}</span>
                       {it.name}
                     </span>
-                    <span className="tabular-nums">{toPersianDigits(it.qtyOnHand)} {it.unit}</span>
+                    <span className="tabular-nums shrink-0">{toPersianDigits(it.qtyOnHand)} {it.unit}</span>
                   </button>
                 ))}
               </div>
@@ -183,7 +183,7 @@ export const AccountDrawer: React.FC<{
       onClick={onClose}
     >
       <aside
-        className="w-full max-w-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low h-full p-5 shadow-2xl border-s border-light-outline-variant overflow-y-auto flex flex-col gap-3"
+        className="w-[calc(100vw-1.5rem)] sm:w-full max-w-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low h-full p-4 sm:p-5 shadow-2xl border-s border-light-outline-variant overflow-y-auto flex flex-col gap-3"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
@@ -350,22 +350,22 @@ export const NewJournalModal: React.FC<{
         onSubmit={handleSubmit}
         onKeyDown={handleModalKeyDown}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]"
+        className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px] max-h-[92dvh] overflow-y-auto"
       >
-        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-          <div>
+        <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
+          <div className="min-w-0">
             <h2 className="font-title text-[15px] font-bold">ثبت سند حسابداری متوازن (دوبل)</h2>
             <span className="text-[10.5px] text-light-on-surface-variant">
               توازن سریع: <kbd dir="ltr" className="font-mono">F9</kbd> / <kbd dir="ltr" className="font-mono">Alt+B</kbd> · ذخیره: <kbd dir="ltr" className="font-mono">Alt+S</kbd>
             </span>
           </div>
-          <button type="button" onClick={requestClose} className="cursor-pointer">
+          <button type="button" onClick={requestClose} className="cursor-pointer shrink-0">
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
 
         {confirmDiscard && (
-          <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-between gap-2 text-[11.5px]">
+          <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
             <span className="font-bold">تغییرات سند ذخیره نشده است. آیا مطمئن به بستن فرم هستید؟</span>
             <div className="flex gap-1.5">
               <button type="button" onClick={() => setConfirmDiscard(false)} className="px-2.5 py-1 rounded bg-light-surface-container cursor-pointer">
@@ -386,7 +386,7 @@ export const NewJournalModal: React.FC<{
             <strong className="font-mono">{dupMatch.docNumber}</strong> ثبت شده است.
           </div>
         )}
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <label className="flex flex-col gap-1">
             <span className="font-semibold">تاریخ سند</span>
             <input type="text" value={date} onChange={(e) => setDate(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
@@ -404,7 +404,7 @@ export const NewJournalModal: React.FC<{
             <input type="text" value={costCenter} onChange={(e) => setCostCenter(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
           </label>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <label className="flex flex-col gap-1">
             <span className="font-semibold">حساب بدهکار (کد و نام)</span>
             <input type="text" value={debitCode} onChange={(e) => setDebitCode(e.target.value)} className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono mb-1" />
@@ -416,7 +416,7 @@ export const NewJournalModal: React.FC<{
             <input type="text" value={creditName} onChange={(e) => setCreditName(e.target.value)} className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
           </label>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <label className="flex flex-col gap-1">
             <span className="font-semibold">مبلغ متوازن (ریال)</span>
             <input type="number" min={1} value={amount} onChange={(e) => setAmount(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
@@ -470,7 +470,7 @@ export const BankReconcileModal: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 max-h-[88vh] overflow-y-auto"
+        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
@@ -498,9 +498,9 @@ export const BankReconcileModal: React.FC<{
             }}
             className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant flex flex-wrap gap-2 text-[11px]"
           >
-            <input type="text" value={txBank} onChange={(e) => setTxBank(e.target.value)} placeholder="نام بانک" className="w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
+            <input type="text" value={txBank} onChange={(e) => setTxBank(e.target.value)} placeholder="نام بانک" className="w-full sm:w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
             <input type="text" value={txDesc} onChange={(e) => setTxDesc(e.target.value)} placeholder="شرح گردش بانکی..." className="flex-1 min-w-[140px] px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
-            <input type="number" value={txAmount} onChange={(e) => setTxAmount(e.target.value)} className="w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
+            <input type="number" value={txAmount} onChange={(e) => setTxAmount(e.target.value)} className="w-full sm:w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
             <select value={txType} onChange={(e) => setTxType(e.target.value as 'واریز' | 'برداشت')} className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant">
               <option value="واریز">واریز</option>
               <option value="برداشت">برداشت</option>
@@ -512,14 +512,14 @@ export const BankReconcileModal: React.FC<{
         )}
         <div className="space-y-2 text-[12px]">
           {transactions.map((bt) => (
-            <div key={bt.id} className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant flex items-center justify-between gap-2">
-              <div>
+            <div key={bt.id} className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="min-w-0">
                 <div className="font-bold">{bt.description}</div>
                 <div className="text-[11px] text-light-on-surface-variant">
                   {bt.bankName} · {bt.date} · {bt.type}
                 </div>
               </div>
-              <div className="flex items-center gap-3 shrink-0">
+              <div className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end gap-2 sm:gap-3 shrink-0">
                 <span className="font-bold tabular-nums sensitive-money">{formatMoney(bt.amount, currencyUnit)}</span>
                 {bt.reconciled ? (
                   <span className="px-2 py-1 rounded bg-success-container text-on-success-container text-[11px] font-semibold">
@@ -558,10 +558,10 @@ export const AuditLogModal: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 max-h-[88vh] overflow-y-auto"
+        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
           <h2 className="font-title text-[15px] font-bold">تاریخچه تغییرات و لاگ ممیزی (Audit Trail)</h2>
           <div className="flex items-center gap-2">
             <button
@@ -585,7 +585,7 @@ export const AuditLogModal: React.FC<{
         <div className="space-y-2 text-[12px]">
           {logs.map((l) => (
             <div key={l.id} className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
-              <div className="flex justify-between text-[11px] text-light-on-surface-variant mb-1">
+              <div className="flex flex-wrap justify-between gap-1 text-[11px] text-light-on-surface-variant mb-1">
                 <span className="font-bold text-light-on-surface dark:text-dark-on-surface">
                   {l.user} ({l.role}) · {l.action}
                 </span>
@@ -628,7 +628,7 @@ export const CalculatorModal: React.FC<{
 
   return (
     <div
-      className="fixed bottom-4 start-4 z-50 w-72 rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 flex flex-col gap-2.5 no-print"
+      className="fixed bottom-36 md:bottom-20 start-3 sm:start-5 z-[60] w-[calc(100vw-1.5rem)] max-w-72 rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 flex flex-col gap-2.5 no-print"
       role="dialog"
       aria-label="ماشین حساب حسابداری"
     >

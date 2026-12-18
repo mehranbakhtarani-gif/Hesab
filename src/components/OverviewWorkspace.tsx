@@ -141,7 +141,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
       {/* RIGHT COLUMN: Priority Focus + KPIs + Ledgers */}
-      <section className="lg:col-span-4 order-2 lg:order-1 flex flex-col gap-3">
+      <section className="lg:col-span-4 min-w-0 order-2 lg:order-1 flex flex-col gap-3">
         {/* Role-Adaptive Priority Focus Card */}
         <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
@@ -276,7 +276,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             })}
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-lg bg-light-surface-container-low/65 dark:bg-dark-surface-container-low/70 border border-light-outline-variant dark:border-dark-outline-variant px-2.5 py-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-light-surface-container-low/65 dark:bg-dark-surface-container-low/70 border border-light-outline-variant dark:border-dark-outline-variant px-2.5 py-1.5">
             <span className="inline-flex items-center gap-1.5 text-[11px] text-light-on-surface dark:text-dark-on-surface font-medium">
               <span className="w-2 h-2 rounded-full bg-success live-dot-success" aria-hidden="true" />
               <span className="sensitive-money">
@@ -386,7 +386,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   />
                 </div>
                 {item.subRows && (
-                  <div className="bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant overflow-hidden">
+                  <div className="bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant overflow-x-auto">
                     <table className="w-full text-right text-[11px]">
                       <tbody>
                         {item.subRows.map((sub) => (
@@ -433,9 +433,9 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
       </section>
 
       {/* CENTER & LEFT AREA: Spatial 3D Isometric Stage + Bottom 3-Card Row */}
-      <section className="lg:col-span-8 order-1 lg:order-2 flex flex-col justify-between gap-3">
-        {/* Open Isometric Stage: own card Day/Night background on mobile, transparent open stage over app BackgroundScene on desktop */}
-        <div className="flex-1 min-h-[260px] sm:min-h-[330px] lg:min-h-[300px] relative flex items-center justify-center p-3 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant glass-bento shadow-sm lg:border-0 lg:outline-none lg:shadow-none lg:bg-transparent lg:dark:bg-transparent lg:backdrop-blur-none lg:backdrop-filter-none">
+      <section className="lg:col-span-8 min-w-0 order-1 lg:order-2 flex flex-col justify-between gap-3">
+        {/* Open Isometric Stage: own card Day/Night background on mobile/tablet, transparent open stage over app BackgroundScene on desktop */}
+        <div className="flex-1 min-h-[240px] sm:min-h-[320px] lg:min-h-[300px] relative flex items-center justify-center p-3 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant glass-bento shadow-sm lg:border-0 lg:outline-none lg:shadow-none lg:bg-transparent lg:dark:bg-transparent lg:backdrop-blur-none lg:rounded-none">
           {/* Card's Own Day / Night / Aura Background (Mobile Only) */}
           <div
             className="lg:hidden absolute inset-0 z-0 rounded-2xl overflow-hidden pointer-events-none select-none"
@@ -477,7 +477,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => onNavigateTab('reports')}
-            className="relative z-10 w-72 bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3 flex items-center justify-between gap-2 glass-bento-callout hover:border-light-primary cursor-pointer"
+            className="relative z-10 w-full max-w-[290px] sm:w-72 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3 flex items-center justify-between gap-2 glass-bento-callout hover:border-light-primary cursor-pointer"
           >
             <div className="flex items-center gap-2.5 text-right">
               <span className="w-9 h-9 rounded-xl bg-light-primary/90 dark:bg-dark-primary-container text-white flex items-center justify-center shrink-0">
@@ -538,7 +538,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   </span>
                 </button>
                 {isOpen && (
-                  <div className="mt-2 w-64 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-3 text-right z-30">
+                  <div className="mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-3 text-right z-30">
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface">
                         {spot.label}
@@ -570,7 +570,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         </div>
 
         {/* Bottom 3-Card Core Accounting Row */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
           {/* Card 3: Financial Summary & Trial Balance */}
           <article className="bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
             <header className="flex items-center justify-between">
@@ -700,7 +700,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           </article>
 
           {/* Card 5: Journal & Ledger Debit/Credit Chart */}
-          <article className="bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
+          <article className="md:col-span-2 xl:col-span-1 bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
             <header className="flex items-center justify-between gap-2">
               <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
                 گردش اسناد و دفاتر

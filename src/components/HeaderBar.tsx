@@ -102,8 +102,16 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
   const notifRef = useRef<HTMLDivElement>(null);
   const roleRef = useRef<HTMLDivElement>(null);
-  const moreRef = useRef<HTMLDivElement>(null);
+  const desktopMoreRef = useRef<HTMLDivElement>(null);
+  const mobileMoreRef = useRef<HTMLDivElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
+
+  const closeAllMenus = () => {
+    setNotifOpen(false);
+    setRoleOpen(false);
+    setMoreModulesOpen(false);
+    setToolsOpen(false);
+  };
 
   const unreadCount = notifications.filter((n) => !n.read).length;
   const isSecondaryActive = SECONDARY_NAV_ITEMS.some((s) => s.id === activeTab);
@@ -131,15 +139,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       const target = e.target as Node;
       if (notifRef.current && !notifRef.current.contains(target)) setNotifOpen(false);
       if (roleRef.current && !roleRef.current.contains(target)) setRoleOpen(false);
-      if (moreRef.current && !moreRef.current.contains(target)) setMoreModulesOpen(false);
+      const inDesktopMore = desktopMoreRef.current?.contains(target);
+      const inMobileMore = mobileMoreRef.current?.contains(target);
+      if (!inDesktopMore && !inMobileMore) setMoreModulesOpen(false);
       if (toolsRef.current && !toolsRef.current.contains(target)) setToolsOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setNotifOpen(false);
-        setRoleOpen(false);
-        setMoreModulesOpen(false);
-        setToolsOpen(false);
+        closeAllMenus();
       }
     };
     document.addEventListener('click', onDocClick);
@@ -151,16 +158,16 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   }, []);
 
   return (
-    <header className="relative z-40 flex flex-wrap items-center justify-between gap-2.5 px-4 pt-3 pb-2 no-print">
+    <header className="relative z-40 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 pt-2.5 sm:pt-3 pb-2 max-w-[1600px] w-full mx-auto no-print">
       {/* Brand Mark */}
       <button
         type="button"
         onClick={() => onSelectTab('overview')}
         title={companyName}
-        className="flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant glass-bento-inner cursor-pointer hover:border-light-primary/40 dark:hover:border-dark-primary/40"
+        className="flex items-center gap-2 sm:gap-2.5 px-2.5 sm:px-3 py-1 sm:py-1.5 min-w-0 max-w-[54vw] sm:max-w-none rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant glass-bento-inner cursor-pointer hover:border-light-primary/40 dark:hover:border-dark-primary/40"
       >
-        <div className="w-8 h-8 rounded-full bg-light-primary/90 dark:bg-dark-primary-container text-white flex items-center justify-center shadow-sm shrink-0">
-          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-light-primary/90 dark:bg-dark-primary-container text-white flex items-center justify-center shadow-sm shrink-0">
+          <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path
               d="M4 17L10 7L14 13L20 5"
               stroke="currentColor"
@@ -171,18 +178,17 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <path d="M4 20H20" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
           </svg>
         </div>
-        <div className="flex flex-col text-right">
-          <span className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface leading-tight">
+        <div className="flex flex-col text-right min-w-0">
+          <span className="font-title text-[12.5px] sm:text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface leading-tight truncate">
             بیلیون حساب
           </span>
-          <span className="font-label text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          <span className="hidden sm:block font-label text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
             سال مالی {toPersianDigits(fiscalYear)} · هسته ERP
           </span>
         </div>
       </button>
 
-      {/* Center Segmented Pill Navigation (Exact billion-stable-2 Module Labels) */}
-      {/* Desktop Segmented Pill Navigation */}
+      {/* Tablet & Desktop Segmented Pill Navigation */}
       <nav
         aria-label="منوی اصلی بیلیون حساب"
         className="hidden md:flex order-3 2xl:order-2 w-full 2xl:w-auto justify-center overflow-visible"
@@ -190,7 +196,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         <div
           role="tablist"
           aria-label="بخش‌های اصلی سامانه"
-          className="inline-flex flex-wrap justify-center items-center gap-1 p-1.5 rounded-3xl xl:rounded-full max-w-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant glass-bento"
+          className="inline-flex flex-wrap justify-center items-center gap-0.5 lg:gap-1 p-1 lg:p-1.5 rounded-2xl xl:rounded-full max-w-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant glass-bento"
         >
           {PRIMARY_NAV_ITEMS.map((tab) => {
             const active = activeTab === tab.id;
@@ -202,13 +208,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 aria-selected={active}
                 title={tab.label}
                 onClick={() => onSelectTab(tab.id)}
-                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11.5px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-2 lg:px-2.5 xl:px-3 py-1.5 rounded-full text-[11px] xl:text-[11.5px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
                   active
                     ? 'prominent-red-btn text-white'
                     : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container/80 dark:hover:bg-dark-surface-container/70'
                 }`}
               >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                <span className="material-symbols-outlined text-[14px] xl:text-[15px]" aria-hidden="true">
                   {tab.icon}
                 </span>
                 {(!compactHeaderNav || active) && <span>{tab.label}</span>}
@@ -217,21 +223,24 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           })}
 
           {/* Secondary Modules Dropdown */}
-          <div className="relative" ref={moreRef}>
+          <div className="relative" ref={desktopMoreRef}>
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
+                setNotifOpen(false);
+                setRoleOpen(false);
+                setToolsOpen(false);
                 setMoreModulesOpen((v) => !v);
               }}
               aria-expanded={moreModulesOpen}
-              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11.5px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2 lg:px-2.5 xl:px-3 py-1.5 rounded-full text-[11px] xl:text-[11.5px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
                 isSecondaryActive
                   ? 'prominent-red-btn text-white'
                   : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container/80 dark:hover:bg-dark-surface-container/70'
               }`}
             >
-              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[14px] xl:text-[15px]" aria-hidden="true">
                 apps
               </span>
               <span>سایر ماژول‌ها</span>
@@ -241,7 +250,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </button>
 
             {moreModulesOpen && (
-              <div className="absolute top-full end-0 mt-2.5 w-76 max-w-[calc(100vw-2rem)] max-h-[75vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
+              <div className="absolute top-full end-0 mt-2.5 w-76 max-w-[calc(100vw-1.5rem)] max-h-[75vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
                 <div className="px-2.5 py-1 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
                   سایر بخش‌های تخصصی بیلیون حساب
                 </div>
@@ -265,10 +274,10 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                           : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
                       }`}
                     >
-                      <span className="material-symbols-outlined text-[18px] text-light-tertiary dark:text-dark-tertiary" aria-hidden="true">
+                      <span className="material-symbols-outlined text-[18px] text-light-tertiary dark:text-dark-tertiary shrink-0" aria-hidden="true">
                         {item.icon}
                       </span>
-                      <div className="flex flex-col">
+                      <div className="flex flex-col min-w-0">
                         <span className="text-[12px] font-semibold">{item.label}</span>
                         <span className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                           {item.desc}
@@ -283,10 +292,10 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </div>
       </nav>
 
-      {/* Mobile Floating Bottom Navigation Bar (Floating pill with smooth expanding animation) */}
+      {/* Mobile Floating Bottom Navigation Bar (Unclipped dropdown, smooth pill expand, zero stray rings) */}
       <nav
         aria-label="منوی موبایل بیلیون حساب"
-        className="flex md:hidden fixed bottom-4 left-3 right-3 max-w-xl mx-auto z-50 bg-light-surface-container-lowest/70 dark:bg-dark-surface-container-lowest/70 backdrop-blur-md border border-light-outline-variant/50 dark:border-dark-outline-variant/50 px-2.5 py-1.5 rounded-full shadow-2xl items-center justify-between gap-0.5 overflow-hidden glass-bento"
+        className="flex md:hidden fixed bottom-3 left-2.5 right-2.5 sm:left-4 sm:right-4 max-w-xl mx-auto z-50 bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 backdrop-blur-md border border-light-outline-variant/60 dark:border-dark-outline-variant/60 px-2 py-1.5 rounded-full shadow-2xl items-center justify-between gap-0.5 glass-bento"
       >
         {PRIMARY_NAV_ITEMS.map((tab) => {
           const active = activeTab === tab.id;
@@ -298,18 +307,18 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               aria-selected={active}
               title={tab.label}
               onClick={() => onSelectTab(tab.id)}
-              className={`flex items-center gap-1.5 p-1.5 rounded-full shrink-0 transition-all duration-400 ease-[cubic-bezier(0.25,1,0.5,1)] cursor-pointer ${
+              className={`flex items-center justify-center gap-1 rounded-full shrink-0 transition-[padding,background-color,color,transform] duration-300 ease-[cubic-bezier(0.25,1,0.5,1)] cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/60 ${
                 active
-                  ? 'prominent-red-btn text-white px-3 scale-105 shadow-lg'
-                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container/80 dark:hover:bg-dark-surface-container/70'
+                  ? 'prominent-red-btn text-white px-2.5 py-1.5 shadow-lg'
+                  : 'w-8 h-8 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container/80 dark:hover:bg-dark-surface-container/70'
               }`}
             >
-              <span className="material-symbols-outlined text-[18px] transition-transform duration-400 ease-[cubic-bezier(0.25,1,0.5,1)] shrink-0" aria-hidden="true">
+              <span className="material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">
                 {tab.icon}
               </span>
               <span
-                className={`text-[10px] font-bold whitespace-nowrap overflow-hidden transition-all duration-400 ease-[cubic-bezier(0.25,1,0.5,1)] ${
-                  active ? 'max-w-[90px] opacity-100 translate-x-0' : 'max-w-0 opacity-0 -translate-x-2'
+                className={`text-[10px] font-bold whitespace-nowrap overflow-hidden transition-[max-width,opacity] duration-300 ease-[cubic-bezier(0.25,1,0.5,1)] ${
+                  active ? 'max-w-[74px] sm:max-w-[92px] opacity-100' : 'max-w-0 opacity-0'
                 }`}
               >
                 {tab.label}
@@ -319,26 +328,30 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         })}
 
         {/* Secondary Modules Dropdown for Mobile */}
-        <div className="relative shrink-0" ref={moreRef}>
+        <div className="relative shrink-0" ref={mobileMoreRef}>
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
+              setNotifOpen(false);
+              setRoleOpen(false);
+              setToolsOpen(false);
               setMoreModulesOpen((v) => !v);
             }}
             aria-expanded={moreModulesOpen}
-            className={`flex items-center gap-1.5 p-1.5 rounded-full shrink-0 transition-all duration-400 ease-[cubic-bezier(0.25,1,0.5,1)] cursor-pointer ${
+            aria-label="سایر ماژول‌ها"
+            className={`flex items-center justify-center gap-1 rounded-full shrink-0 transition-[padding,background-color,color,transform] duration-300 ease-[cubic-bezier(0.25,1,0.5,1)] cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/60 ${
               isSecondaryActive
-                ? 'prominent-red-btn text-white px-3 scale-105 shadow-lg'
-                : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container/80 dark:hover:bg-dark-surface-container/70'
+                ? 'prominent-red-btn text-white px-2.5 py-1.5 shadow-lg'
+                : 'w-8 h-8 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container/80 dark:hover:bg-dark-surface-container/70'
             }`}
           >
-            <span className="material-symbols-outlined text-[18px] transition-transform duration-400 ease-[cubic-bezier(0.25,1,0.5,1)] shrink-0" aria-hidden="true">
+            <span className="material-symbols-outlined text-[17px] shrink-0" aria-hidden="true">
               apps
             </span>
             <span
-              className={`text-[10px] font-bold whitespace-nowrap overflow-hidden transition-all duration-400 ease-[cubic-bezier(0.25,1,0.5,1)] ${
-                isSecondaryActive ? 'max-w-[65px] opacity-100 translate-x-0' : 'max-w-0 opacity-0 -translate-x-2'
+              className={`text-[10px] font-bold whitespace-nowrap overflow-hidden transition-[max-width,opacity] duration-300 ease-[cubic-bezier(0.25,1,0.5,1)] ${
+                isSecondaryActive ? 'max-w-[56px] opacity-100' : 'max-w-0 opacity-0'
               }`}
             >
               سایر
@@ -346,7 +359,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </button>
 
           {moreModulesOpen && (
-            <div className="absolute bottom-full end-0 mb-3 w-76 max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
+            <div className="absolute bottom-full end-0 mb-3 w-72 max-w-[calc(100vw-1.5rem)] max-h-[65dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
               <div className="px-2.5 py-1 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
                 سایر بخش‌های تخصصی بیلیون حساب
               </div>
@@ -370,10 +383,10 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                         : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
                     }`}
                   >
-                    <span className="material-symbols-outlined text-[18px] text-light-tertiary dark:text-dark-tertiary" aria-hidden="true">
+                    <span className="material-symbols-outlined text-[18px] text-light-tertiary dark:text-dark-tertiary shrink-0" aria-hidden="true">
                       {item.icon}
                     </span>
-                    <div className="flex flex-col">
+                    <div className="flex flex-col min-w-0">
                       <span className="text-[12px] font-semibold">{item.label}</span>
                       <span className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                         {item.desc}
@@ -388,7 +401,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       </nav>
 
       {/* Left Utility Actions */}
-      <div className="order-2 2xl:order-3 flex items-center gap-1.5 flex-wrap">
+      <div className="order-2 2xl:order-3 flex items-center gap-1 sm:gap-1.5 flex-nowrap">
 
         {showQuickSearch && (
           <button
@@ -499,9 +512,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           onClick={onCycleThemeMode}
           aria-label={`پوسته فعلی: ${THEME_LABELS[themeMode]} — کلیک برای تغییر`}
           title={`پوسته فعلی: ${THEME_LABELS[themeMode]} (روز / شب / اورا)`}
-          className="inline-flex items-center gap-1 px-2.5 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer text-[11px] font-semibold"
+          className="inline-flex items-center justify-center gap-1 w-8 h-8 sm:w-auto sm:px-2.5 sm:h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer text-[11px] font-semibold"
         >
-          <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+          <span className="material-symbols-outlined text-[16px] sm:text-[17px]" aria-hidden="true">
             {THEME_ICONS[themeMode]}
           </span>
           <span className="hidden lg:inline">{THEME_LABELS[themeMode]}</span>
@@ -525,20 +538,92 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
+              setNotifOpen(false);
+              setRoleOpen(false);
+              setMoreModulesOpen(false);
               setToolsOpen((v) => !v);
             }}
             aria-expanded={toolsOpen}
             aria-label="ابزارهای سیستمی و راهنما"
-            title="ماشین زمان مالی، سلامت سیستم، ثبت سریع و راهنما"
-            className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
+            title="ابزارها، ماشین زمان مالی، سلامت سیستم و راهنما"
+            className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            <span className="material-symbols-outlined text-[17px] sm:text-[18px]" aria-hidden="true">
               tune
             </span>
           </button>
 
           {toolsOpen && (
-            <div className="absolute end-0 mt-2 w-64 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-1.5 z-50 flex flex-col gap-1 text-[12px]">
+            <div className="absolute end-0 mt-2 w-68 max-w-[calc(100vw-1.5rem)] max-h-[75dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1 text-[12px]">
+              {/* Compact Mobile/Tablet Quick Utilities Strip */}
+              <div className="md:hidden grid grid-cols-3 gap-1 pb-1.5 mb-1 border-b border-light-outline-variant dark:border-dark-outline-variant">
+                {showQuickSearch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsOpen(false);
+                      onOpenQuickSearch();
+                    }}
+                    className="flex flex-col items-center gap-0.5 py-1.5 px-1 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container text-[10px] font-semibold cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[16px] text-light-tertiary">search</span>
+                    <span>جستجو</span>
+                  </button>
+                )}
+                {showCurrencyToggle && (
+                  <button
+                    type="button"
+                    onClick={onToggleCurrencyUnit}
+                    className="flex flex-col items-center gap-0.5 py-1.5 px-1 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container text-[10px] font-semibold cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[16px] text-emerald-600">payments</span>
+                    <span>{currencyUnit === 'IRR' ? 'واحد: ریال' : 'واحد: تومان'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onTogglePrivacyBlur}
+                  className={`flex flex-col items-center gap-0.5 py-1.5 px-1 rounded-xl text-[10px] font-semibold cursor-pointer ${
+                    privacyBlur ? 'bg-light-primary/15 text-light-primary' : 'bg-light-surface-container-low dark:bg-dark-surface-container'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[16px]">{privacyBlur ? 'visibility_off' : 'visibility'}</span>
+                  <span>{privacyBlur ? 'نمایش مبلغ' : 'حریم مبالغ'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsOpen(false);
+                    onOpenCalculator();
+                  }}
+                  className="flex flex-col items-center gap-0.5 py-1.5 px-1 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container text-[10px] font-semibold cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px] text-amber-600">calculate</span>
+                  <span>ماشین‌حساب</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleTableDensity}
+                  className={`flex flex-col items-center gap-0.5 py-1.5 px-1 rounded-xl text-[10px] font-semibold cursor-pointer ${
+                    tableDensity === 'compact' ? 'bg-light-primary/15 text-light-primary' : 'bg-light-surface-container-low dark:bg-dark-surface-container'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[16px]">density_small</span>
+                  <span>{tableDensity === 'compact' ? 'جدول عادی' : 'جدول فشرده'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsOpen(false);
+                    onOpenAuditLog();
+                  }}
+                  className="flex flex-col items-center gap-0.5 py-1.5 px-1 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container text-[10px] font-semibold cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px] text-indigo-600">history</span>
+                  <span>لاگ ممیزی</span>
+                </button>
+              </div>
+
               {onOpenActionPalette && (
                 <button
                   type="button"
@@ -552,7 +637,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                     <span className="material-symbols-outlined text-[16px] text-light-primary">terminal</span>
                     <span>پالت دستورات حسابداری</span>
                   </span>
-                  <kbd dir="ltr" className="text-[10px] font-mono px-1 rounded bg-light-surface-container">Alt+P</kbd>
+                  <kbd dir="ltr" className="text-[10px] font-mono px-1 rounded bg-light-surface-container dark:bg-dark-surface-container">Alt+P</kbd>
                 </button>
               )}
               {onToggleZenMode && (
@@ -568,7 +653,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                     <span className="material-symbols-outlined text-[16px] text-indigo-600">fullscreen</span>
                     <span>نمای تمرکز جدول (Zen)</span>
                   </span>
-                  <kbd dir="ltr" className="text-[10px] font-mono px-1 rounded bg-light-surface-container">Alt+F</kbd>
+                  <kbd dir="ltr" className="text-[10px] font-mono px-1 rounded bg-light-surface-container dark:bg-dark-surface-container">Alt+F</kbd>
                 </button>
               )}
               {onOpenOfflineGuide && (
@@ -584,7 +669,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                     <span className="material-symbols-outlined text-[16px] text-emerald-600">offline_bolt</span>
                     <span>راهنمای هوشمند آفلاین</span>
                   </span>
-                  <kbd dir="ltr" className="text-[10px] font-mono px-1 rounded bg-light-surface-container">Alt+G</kbd>
+                  <kbd dir="ltr" className="text-[10px] font-mono px-1 rounded bg-light-surface-container dark:bg-dark-surface-container">Alt+G</kbd>
                 </button>
               )}
               {onOpenOfflineQueue && (
@@ -607,7 +692,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   )}
                 </button>
               )}
-              <div className="border-t border-light-outline-variant my-0.5" />
+              <div className="border-t border-light-outline-variant dark:border-dark-outline-variant my-0.5" />
               <button
                 type="button"
                 onClick={() => {
@@ -653,7 +738,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   <span className="material-symbols-outlined text-[16px] text-amber-600">keyboard</span>
                   <span>راهنمای کلیدهای میانبر</span>
                 </span>
-                <kbd dir="ltr" className="text-[10px] font-mono px-1 rounded bg-light-surface-container">F1</kbd>
+                <kbd dir="ltr" className="text-[10px] font-mono px-1 rounded bg-light-surface-container dark:bg-dark-surface-container">F1</kbd>
               </button>
               <button
                 type="button"
@@ -676,13 +761,16 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
+              setToolsOpen(false);
+              setRoleOpen(false);
+              setMoreModulesOpen(false);
               setNotifOpen((prev) => !prev);
             }}
             aria-expanded={notifOpen}
             aria-label="مرکز اعلان‌های هوشمند"
-            className="relative inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
+            className="relative inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            <span className="material-symbols-outlined text-[17px] sm:text-[18px]" aria-hidden="true">
               notifications
             </span>
             {unreadCount > 0 && (
@@ -694,7 +782,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </button>
 
           {notifOpen && (
-            <div className="absolute end-0 mt-2 w-80 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-3 z-50 flex flex-col gap-2">
+            <div className="absolute end-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] max-h-[75dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-3 z-[90] flex flex-col gap-2">
               <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-2">
                 <span className="font-title text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface">
                   مرکز اعلان‌های هوشمند
@@ -748,11 +836,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
+              setToolsOpen(false);
+              setNotifOpen(false);
+              setMoreModulesOpen(false);
               setRoleOpen((prev) => !prev);
             }}
             aria-expanded={roleOpen}
             aria-label="منوی حساب کاربری و تغییر نقش"
-            className="inline-flex items-center gap-1.5 px-2.5 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-[11.5px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
+            className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 h-8 sm:h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-[11.5px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
           >
             {operatorPhotoUrl ? (
               <img
@@ -770,7 +861,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </button>
 
           {roleOpen && (
-            <div className="absolute end-0 mt-2 w-60 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-1.5 z-50 flex flex-col gap-1">
+            <div className="absolute end-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-1.5 z-[90] flex flex-col gap-1">
               <div className="px-2.5 py-1 text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
                 اپراتور: <strong className="text-light-on-surface dark:text-dark-on-surface">{operatorName}</strong>
               </div>
@@ -818,9 +909,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           onClick={onOpenSettings}
           aria-label="تنظیمات سیستم"
           title="تنظیمات سیستم (پوسته، RBAC، قالب فاکتور، پشتیبان)"
-          className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
+          className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container-lowest/85 border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container glass-bento-inner cursor-pointer"
         >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+          <span className="material-symbols-outlined text-[17px] sm:text-[18px]" aria-hidden="true">
             settings
           </span>
         </button>

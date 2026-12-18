@@ -166,7 +166,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       aria-label="پیش‌نمایش چاپ و خروجی PDF"
     >
       {/* Top Toolbar (Hidden when printing) */}
-      <div className="sticky top-0 z-30 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-b border-light-outline-variant dark:border-dark-outline-variant px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 no-print">
+      <div className="sticky top-0 z-30 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-b border-light-outline-variant dark:border-dark-outline-variant px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 no-print">
         <div className="flex items-center gap-2">
           <span className="material-symbols-outlined text-light-primary dark:text-dark-primary">
             print
@@ -241,8 +241,8 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       </div>
 
       {/* Controls Strip: Watermark + Stamp + Signature */}
-      <div className="bg-light-surface-container-low dark:bg-dark-surface-container border-b border-light-outline-variant dark:border-dark-outline-variant px-4 py-2 flex flex-wrap items-center justify-center gap-3 text-[11px] no-print">
-        <div className="flex items-center gap-1.5">
+      <div className="bg-light-surface-container-low dark:bg-dark-surface-container border-b border-light-outline-variant dark:border-dark-outline-variant px-3 sm:px-4 py-2 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 text-[11px] no-print">
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
           <span className="font-semibold">واترمارک:</span>
           {WATERMARK_PRESETS.map((wm) => (
             <button
@@ -279,7 +279,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-2">
           <label className="inline-flex items-center gap-1 cursor-pointer">
             <input
               type="checkbox"
@@ -310,11 +310,11 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       </div>
 
       {/* Printable Sheet Stage */}
-      <div className="flex-1 p-4 sm:p-8 flex justify-center items-start">
+      <div className="flex-1 p-3 sm:p-8 flex justify-center items-start overflow-x-auto">
         <div
           ref={sheetRef}
           style={{ fontFamily: fontFamilyStyle, fontSize: fontSizeStyle }}
-          className={`print-sheet relative w-full ${sheetWidthClass} bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 p-6 sm:p-8 overflow-hidden`}
+          className={`print-sheet relative w-full ${sheetWidthClass} bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 p-4 sm:p-8 overflow-hidden`}
           dir="rtl"
         >
           {/* Watermark overlay */}
@@ -323,7 +323,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               className="pointer-events-none select-none absolute inset-0 flex items-center justify-center z-10"
               style={{ opacity: watermarkOpacity / 100 }}
             >
-              <span className="text-[52px] sm:text-[68px] font-black text-slate-800 -rotate-24 tracking-wider border-4 border-slate-800 px-6 py-2 rounded-2xl">
+              <span className="text-[36px] sm:text-[68px] font-black text-slate-800 -rotate-24 tracking-wider border-4 border-slate-800 px-5 sm:px-6 py-2 rounded-2xl text-center">
                 {watermarkText}
               </span>
             </div>
@@ -479,7 +479,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                 )}
 
                 {invoiceSettings.showSignatures && (
-                  <div className="flex items-center gap-6 text-[11px]">
+                  <div className="flex flex-wrap items-center justify-center sm:justify-end gap-4 sm:gap-6 text-[11px]">
                     <div className="text-center">
                       <div className="font-bold mb-1">مهر و امضای فروشنده</div>
                       <div className="h-14 flex items-center justify-center gap-2">
@@ -516,40 +516,42 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                   {journal.status}
                 </div>
               </div>
-              <table className="w-full text-right border-collapse border border-slate-300">
-                <thead>
-                  <tr className="bg-slate-100 border-b border-slate-300">
-                    <th className="p-2 border-e border-slate-300">کد حساب</th>
-                    <th className="p-2 border-e border-slate-300">نام حساب</th>
-                    <th className="p-2 border-e border-slate-300">شرح آرتیکل</th>
-                    <th className="p-2 border-e border-slate-300 text-end">بدهکار</th>
-                    <th className="p-2 text-end">بستانکار</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(journal.lineItems ?? [
-                    {
-                      accountCode: journal.accountCode,
-                      accountName: journal.accountName,
-                      description: journal.description,
-                      debit: journal.debit,
-                      credit: journal.credit,
-                    },
-                  ]).map((line, i) => (
-                    <tr key={i} className="border-b border-slate-200">
-                      <td className="p-2 border-e border-slate-200 font-mono">{line.accountCode}</td>
-                      <td className="p-2 border-e border-slate-200">{line.accountName}</td>
-                      <td className="p-2 border-e border-slate-200">{line.description}</td>
-                      <td className="p-2 border-e border-slate-200 text-end tabular-nums">
-                        {line.debit > 0 ? formatMoney(line.debit, currencyUnit, false) : '—'}
-                      </td>
-                      <td className="p-2 text-end tabular-nums">
-                        {line.credit > 0 ? formatMoney(line.credit, currencyUnit, false) : '—'}
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[520px] text-right border-collapse border border-slate-300">
+                  <thead>
+                    <tr className="bg-slate-100 border-b border-slate-300">
+                      <th className="p-2 border-e border-slate-300">کد حساب</th>
+                      <th className="p-2 border-e border-slate-300">نام حساب</th>
+                      <th className="p-2 border-e border-slate-300">شرح آرتیکل</th>
+                      <th className="p-2 border-e border-slate-300 text-end">بدهکار</th>
+                      <th className="p-2 text-end">بستانکار</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {(journal.lineItems ?? [
+                      {
+                        accountCode: journal.accountCode,
+                        accountName: journal.accountName,
+                        description: journal.description,
+                        debit: journal.debit,
+                        credit: journal.credit,
+                      },
+                    ]).map((line, i) => (
+                      <tr key={i} className="border-b border-slate-200">
+                        <td className="p-2 border-e border-slate-200 font-mono">{line.accountCode}</td>
+                        <td className="p-2 border-e border-slate-200">{line.accountName}</td>
+                        <td className="p-2 border-e border-slate-200">{line.description}</td>
+                        <td className="p-2 border-e border-slate-200 text-end tabular-nums">
+                          {line.debit > 0 ? formatMoney(line.debit, currencyUnit, false) : '—'}
+                        </td>
+                        <td className="p-2 text-end tabular-nums">
+                          {line.credit > 0 ? formatMoney(line.credit, currencyUnit, false) : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           ) : null}
         </div>

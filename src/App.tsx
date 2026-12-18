@@ -981,7 +981,7 @@ export default function App() {
         </div>
       )}
 
-      <main className="relative z-10 flex-1 px-4 pb-24 md:pb-6 pt-1 max-w-[1600px] w-full mx-auto no-print">
+      <main className="relative z-10 flex-1 px-3 sm:px-4 pb-36 sm:pb-32 md:pb-24 pt-1 max-w-[1600px] w-full mx-auto min-w-0 no-print">
         {activeTab === 'overview' && (
           <OverviewWorkspace
             role={role}
@@ -1957,7 +1957,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 end-4 z-[90] px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[12px] font-semibold shadow-xl no-print flex items-center gap-3"
+          className="fixed bottom-36 md:bottom-20 end-3 sm:end-5 z-[95] max-w-[calc(100vw-1.5rem)] px-3.5 sm:px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[12px] font-semibold shadow-xl no-print flex items-center gap-3"
         >
           <span>{toastMsg}</span>
           {lastUndo && (

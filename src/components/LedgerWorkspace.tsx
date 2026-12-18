@@ -310,8 +310,8 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
         </div>
 
         {/* Complete Input Filters Bar */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
-          <div className="md:col-span-4 relative">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+          <div className="sm:col-span-2 lg:col-span-4 relative">
             <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant absolute top-2.5 start-2.5" aria-hidden="true">
               search
             </span>
@@ -326,7 +326,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
             />
           </div>
 
-          <div className="md:col-span-2">
+          <div className="lg:col-span-2">
             <select
               aria-label="وضعیت سند"
               value={statusFilter}
@@ -339,7 +339,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
             </select>
           </div>
 
-          <div className="md:col-span-2">
+          <div className="lg:col-span-2">
             <select
               aria-label="نوع سند"
               value={typeFilter}
@@ -354,7 +354,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
             </select>
           </div>
 
-          <div className="md:col-span-2">
+          <div className="lg:col-span-2">
             <select
               aria-label="مرکز هزینه"
               value={costCenterFilter}
@@ -369,7 +369,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
             </select>
           </div>
 
-          <div className="md:col-span-2 flex items-center gap-1">
+          <div className="lg:col-span-2 flex items-center gap-1">
             <select
               aria-label="مرتب‌سازی اسناد"
               value={`${sortBy}:${sortDir}`}
@@ -434,7 +434,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
       </article>
 
       {/* Journals Table */}
-      <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento overflow-x-auto">
+      <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento">
         {filtered.length === 0 ? (
           <div className="py-10 text-center flex flex-col items-center gap-2">
             <span className="material-symbols-outlined text-[32px] text-light-on-surface-variant">
@@ -451,7 +451,8 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
           </div>
         ) : (
           <>
-          <table className="w-full text-right border-collapse text-[12px]">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] text-right border-collapse text-[12px]">
             <thead>
               <tr className="border-b border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 <th className="py-2 px-2">شماره سند</th>
@@ -600,6 +601,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
               })}
             </tbody>
           </table>
+          </div>
           <LiveTableTotalsBar
             count={filtered.length}
             currencyUnit={currencyUnit}
@@ -644,11 +646,11 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
               setTplModalOpen(false);
             }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]"
+            className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px] max-h-[92dvh] overflow-y-auto"
           >
             <h2 className="font-title text-[15px] font-bold">ذخیره قالب آماده سند حسابداری</h2>
             <input type="text" required value={tplLabel} onChange={(e) => setTplLabel(e.target.value)} placeholder="عنوان قالب (مثلاً پرداخت حمل بار)..." className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input type="text" value={tplAccCode} onChange={(e) => setTplAccCode(e.target.value)} placeholder="کد معین (10201)" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="text" value={tplAccName} onChange={(e) => setTplAccName(e.target.value)} placeholder="نام حساب" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
             </div>
@@ -672,7 +674,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]"
+            className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px] max-h-[92dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
               <h2 className="font-title text-[15px] font-bold">مقایسه تطبیقی ۲ سند حسابداری</h2>

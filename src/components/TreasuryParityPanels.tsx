@@ -51,15 +51,15 @@ export const ChequeCashflowCalendar: React.FC<{
               {g.cheques.map((ch) => (
                 <div
                   key={ch.id}
-                  className="p-2 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 flex items-center justify-between gap-2"
+                  className="p-2 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2"
                 >
-                  <div>
-                    <div className="font-semibold">{ch.party}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold truncate">{ch.party}</div>
                     <div className="text-[10.5px] text-light-on-surface-variant">
                       {ch.bank} · {ch.chequeNumber} · {ch.status}
                     </div>
                   </div>
-                  <div className="flex flex-col items-end gap-1">
+                  <div className="flex flex-col items-end gap-1 shrink-0">
                     <span
                       className={`font-bold tabular-nums text-[11px] sensitive-money ${
                         ch.type === 'دریافتنی'
@@ -124,9 +124,9 @@ export const ChequeMaturityTimeline: React.FC<{
                   key={ch.id}
                   className="p-2 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 space-y-1"
                 >
-                  <div className="flex justify-between">
-                    <span className="font-semibold truncate max-w-[140px]">{ch.party}</span>
-                    <span className="font-mono text-[10.5px]">{ch.dueDate}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold min-w-0 flex-1 truncate">{ch.party}</span>
+                    <span className="font-mono text-[10.5px] shrink-0">{ch.dueDate}</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="font-bold tabular-nums text-[11px] sensitive-money">
@@ -196,22 +196,22 @@ export const CalibratedChequePrintModal: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-5 flex flex-col gap-3 max-h-[92vh] overflow-y-auto text-[12px]"
+        className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2 no-print">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant pb-2 no-print">
+          <div className="min-w-0">
             <h2 className="font-title text-[15px] font-bold">چاپ کالیبره چک صیادی ({cheque.bank})</h2>
             <p className="text-[11px] text-light-on-surface-variant">
               تنظیم دقیق حاشیه افقی و عمودی بر حسب میلی‌متر متناسب با چاپگر لیزری یا سوزنی
             </p>
           </div>
-          <button type="button" onClick={onClose} className="cursor-pointer">
+          <button type="button" onClick={onClose} className="cursor-pointer shrink-0">
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 no-print">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 no-print">
           <label className="flex flex-col gap-1">
             <span className="font-semibold text-[11px]">آفست افقی X (mm)</span>
             <input
@@ -293,7 +293,7 @@ export const CalibratedChequePrintModal: React.FC<{
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-light-outline-variant no-print">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant no-print">
           <button
             type="button"
             onClick={() => updateCal({ offsetXMm: 0, offsetYMm: 0 })}

@@ -613,7 +613,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
         </div>
 
         {/* Invoice Type Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 pb-1 no-scrollbar border-t border-light-outline-variant dark:border-dark-outline-variant">
           {INVOICE_TYPES.map((tp) => {
             const active = filterType === tp;
             return (
@@ -621,7 +621,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 key={tp}
                 type="button"
                 onClick={() => setFilterType(tp)}
-                className={`px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'bg-light-primary dark:bg-dark-primary-container text-white'
                     : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant'
@@ -634,8 +634,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
         </div>
 
         {/* Search, Scope, Status, Date Range, Sort & Saved Presets */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
-          <div className="md:col-span-4 flex gap-1.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
+          <div className="sm:col-span-2 lg:col-span-4 flex gap-1.5 min-w-0">
             <select
               aria-label="دامنه جستجو"
               value={searchScope}
@@ -646,7 +646,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               <option value="partyName">طرف‌حساب</option>
               <option value="invoiceNumber">شماره فاکتور</option>
             </select>
-            <div className="relative flex-1">
+            <div className="relative flex-1 min-w-0">
               <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant absolute top-2 start-2.5" aria-hidden="true">
                 search
               </span>
@@ -662,7 +662,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="md:col-span-2">
+          <div className="lg:col-span-2">
             <select
               aria-label="وضعیت فاکتور"
               value={statusFilter}
@@ -677,7 +677,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
             </select>
           </div>
 
-          <div className="md:col-span-2">
+          <div className="lg:col-span-2">
             <input
               type="text"
               dir="ltr"
@@ -689,7 +689,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
             />
           </div>
 
-          <div className="md:col-span-2">
+          <div className="lg:col-span-2">
             <input
               type="text"
               dir="ltr"
@@ -701,7 +701,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
             />
           </div>
 
-          <div className="md:col-span-2">
+          <div className="sm:col-span-2 lg:col-span-2">
             <select
               aria-label="مرتب‌سازی فاکتورها"
               value={`${sortField ?? 'date'}:${sortDir}`}
@@ -865,7 +865,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
         <article
           className={`${
             inspectedInvoice ? 'xl:col-span-8' : 'xl:col-span-12'
-          } bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento overflow-x-auto`}
+          } bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento min-w-0`}
         >
           {filteredInvoices.length === 0 ? (
             <div className="py-10 text-center flex flex-col items-center gap-2">
@@ -882,7 +882,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               </button>
             </div>
           ) : (
-            <table className="w-full text-right border-collapse text-[12px]">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[740px] text-right border-collapse text-[12px]">
               <thead>
                 <tr className="border-b border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   <th className="py-2 px-2">
@@ -1062,6 +1063,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 ))}
               </tbody>
             </table>
+            </div>
           )}
           <LiveTableTotalsBar
             count={filteredInvoices.length}
@@ -1221,7 +1223,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               }
             }}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full ${composerZenMode ? 'max-w-5xl h-[96vh] rounded-xl' : 'max-w-2xl max-h-[92vh] rounded-2xl'} bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-5 flex flex-col gap-3 overflow-y-auto`}
+            className={`w-full ${composerZenMode ? 'max-w-5xl h-[96dvh] rounded-xl' : 'max-w-2xl max-h-[92dvh] rounded-2xl'} bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-3 overflow-y-auto`}
           >
             <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
               <div>
@@ -1678,7 +1680,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               setMixedSettleTarget(null);
             }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]"
+            className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
           >
             <h2 className="font-title text-[15px] font-bold">
               تسویه ترکیبی (F9) — {mixedSettleTarget.invoiceNumber}
@@ -1722,7 +1724,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 max-h-[88vh] overflow-y-auto text-[12px]"
+            className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
           >
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
               <h2 className="font-title text-[15px] font-bold">صورتحساب تجمیعی مشتری / تامین‌کننده</h2>
@@ -1745,7 +1747,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               const sumOpen = rows.reduce((s, r) => s + r.creditAmount, 0);
               return (
                 <>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container">
                       <div className="text-[11px] text-light-on-surface-variant">تعداد فاکتورها</div>
                       <div className="font-bold text-[14px]">{toPersianDigits(rows.length)} فقره</div>
@@ -1761,7 +1763,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   </div>
                   <div className="divide-y divide-light-outline-variant">
                     {rows.map((r) => (
-                      <div key={r.id} className="py-2 flex items-center justify-between">
+                      <div key={r.id} className="py-2 flex flex-wrap items-center justify-between gap-1">
                         <div>
                           <span className="font-mono font-bold me-2">{r.invoiceNumber}</span>
                           <span className="text-[11px] text-light-on-surface-variant">{r.date}</span>
@@ -1788,7 +1790,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]"
+            className="w-full max-w-3xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
           >
             <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
               <h2 className="font-title text-[15px] font-bold">مقایسه تطبیقی ۲ فاکتور در نمای Split</h2>

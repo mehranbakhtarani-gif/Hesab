@@ -320,13 +320,13 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         </div>
 
         {/* 14 Report Kind Pills */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <div className="flex items-center gap-1.5 overflow-x-auto md:flex-wrap pt-2 pb-1 no-scrollbar border-t border-light-outline-variant dark:border-dark-outline-variant">
           {REPORT_TABS.map((rk) => (
             <button
               key={rk.id}
               type="button"
               onClick={() => setReportKind(rk.id)}
-              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                 reportKind === rk.id
                   ? 'bg-light-primary text-white'
                   : 'bg-light-surface-container-low dark:bg-dark-surface-container hover:border-light-primary/40 border border-transparent'
@@ -338,8 +338,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         </div>
 
         {/* Universal Filter Strip */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2 text-[12px]">
-          <div className="md:col-span-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 text-[12px]">
+          <div className="sm:col-span-2 lg:col-span-4 min-w-0">
             <input
               type="text"
               value={search}
@@ -348,7 +348,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               className="w-full px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
             />
           </div>
-          <div className="md:col-span-2">
+          <div className="lg:col-span-2">
             <select
               aria-label="گروه حساب"
               value={groupFilter}
@@ -362,7 +362,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               ))}
             </select>
           </div>
-          <div className="md:col-span-2">
+          <div className="lg:col-span-2">
             <input
               type="text"
               dir="ltr"
@@ -372,7 +372,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]"
             />
           </div>
-          <div className="md:col-span-2">
+          <div className="lg:col-span-2">
             <input
               type="text"
               dir="ltr"
@@ -382,7 +382,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]"
             />
           </div>
-          <div className="md:col-span-2 flex items-center gap-1.5">
+          <div className="sm:col-span-2 lg:col-span-2 flex items-center gap-1.5">
             <label className="inline-flex items-center gap-1 text-[11px] cursor-pointer flex-1">
               <input
                 type="checkbox"
@@ -409,12 +409,12 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
       </article>
 
       {/* Main Report Viewport */}
-      <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento overflow-x-auto flex flex-col gap-3">
+      <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento min-w-0 flex flex-col gap-3">
         {reportKind === 'trial_balance' && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
               <span className="font-bold">تعداد ستون‌های تراز آزمایشی:</span>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 {([2, 4, 6, 8] as const).map((cnt) => (
                   <button
                     key={cnt}
@@ -431,7 +431,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 ))}
               </div>
             </div>
-            <table className="w-full text-right border-collapse text-[12px]">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[600px] text-right border-collapse text-[12px]">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                   {showRowNumbers && <th className="py-2 px-2">#</th>}
@@ -478,6 +479,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 </tr>
               </tfoot>
             </table>
+            </div>
           </>
         )}
 
@@ -525,7 +527,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 </button>
               )}
             </div>
-            <table className="w-full text-right border-collapse">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[580px] text-right border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                   <th className="py-2 px-2">کد</th>
@@ -567,6 +570,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
 
@@ -588,7 +592,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   ))}
               </select>
             </div>
-            <table className="w-full text-right border-collapse">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[540px] text-right border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                   <th className="py-2 px-2">شماره سند</th>
@@ -610,6 +615,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
 
@@ -644,7 +650,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               journals={journals}
               currencyUnit={currencyUnit}
             />
-            <table className="w-full text-right border-collapse">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[540px] text-right border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                   <th className="py-2 px-2">ماه</th>
@@ -672,6 +679,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
 
@@ -725,7 +733,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               <input type="checkbox" checked={includePartyCheques} onChange={(e) => setIncludePartyCheques(e.target.checked)} />
               <span>لحاظ کردن چک‌های صیادی در جریان طرف‌حساب‌ها</span>
             </label>
-            <table className="w-full text-right border-collapse">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[580px] text-right border-collapse">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                   <th className="py-2 px-2">کد</th>
@@ -754,11 +763,12 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
 
         {reportKind === 'aging' && (
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-[12px]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[12px]">
             {agingBreakdown.map((b) => (
               <div key={b.key} className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1.5">
                 <div className="font-bold">{b.label}</div>
@@ -775,8 +785,9 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               <button type="button" onClick={() => setProfitMode('product')} className={`px-3 py-1 rounded-lg font-semibold cursor-pointer ${profitMode === 'product' ? 'bg-light-primary text-white' : 'bg-light-surface-container-low dark:bg-dark-surface-container'}`}>تفکیک کالا</button>
               <button type="button" onClick={() => setProfitMode('invoice')} className={`px-3 py-1 rounded-lg font-semibold cursor-pointer ${profitMode === 'invoice' ? 'bg-light-primary text-white' : 'bg-light-surface-container-low dark:bg-dark-surface-container'}`}>تفکیک فاکتور</button>
             </div>
+            <div className="overflow-x-auto">
             {profitMode === 'product' ? (
-              <table className="w-full text-right border-collapse">
+              <table className="w-full min-w-[500px] text-right border-collapse">
                 <thead>
                   <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                     <th className="py-2 px-2">کد کالا</th>
@@ -797,7 +808,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 </tbody>
               </table>
             ) : (
-              <table className="w-full text-right border-collapse">
+              <table className="w-full min-w-[500px] text-right border-collapse">
                 <thead>
                   <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                     <th className="py-2 px-2">شماره فاکتور</th>
@@ -818,11 +829,13 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 </tbody>
               </table>
             )}
+            </div>
           </div>
         )}
 
         {reportKind === 'commissions' && (
-          <table className="w-full text-right border-collapse text-[12px]">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[540px] text-right border-collapse text-[12px]">
             <thead>
               <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                 <th className="py-2 px-2">کد کارگزار / بازاریاب</th>
@@ -854,10 +867,12 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 })}
             </tbody>
           </table>
+          </div>
         )}
 
         {reportKind === 'abc_analysis' && (
-          <table className="w-full text-right border-collapse text-[12px]">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[540px] text-right border-collapse text-[12px]">
             <thead>
               <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                 <th className="py-2 px-2">کد SKU</th>
@@ -883,12 +898,14 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               ))}
             </tbody>
           </table>
+          </div>
         )}
 
         {reportKind === 'vat_moadian' && (
           <div className="space-y-3">
             <VatReadinessCard invoices={invoices} currencyUnit={currencyUnit} />
-          <table className="w-full text-right border-collapse text-[12px]">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-right border-collapse text-[12px]">
             <thead>
               <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                 <th className="py-2 px-2">شماره فاکتور</th>
@@ -931,10 +948,12 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
             </tbody>
           </table>
           </div>
+          </div>
         )}
 
         {reportKind === 'seasonal_169' && (
-          <table className="w-full text-right border-collapse text-[12px]">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-right border-collapse text-[12px]">
             <thead>
               <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                 <th className="py-2 px-2">نام طرف‌حساب</th>
@@ -960,6 +979,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               ))}
             </tbody>
           </table>
+          </div>
         )}
 
         {reportKind === 'statutory' && (
@@ -1036,29 +1056,29 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
           onClick={() => setCloseModalOpen(false)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 space-y-3 text-[12px]"
+            className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto space-y-3 text-[12px]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
+            <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-2">
               <h2 className="font-title text-[15px] font-bold">چک‌لیست بستن دوره مالی و تراز پایان ماه</h2>
               <button type="button" onClick={() => setCloseModalOpen(false)} className="cursor-pointer">
                 <span className="material-symbols-outlined">close</span>
               </button>
             </div>
             <div className="space-y-2">
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
+              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
                 <span>۱. توازن بدهکار و بستانکار اسناد:</span>
                 <span className="font-bold text-success">تایید (متوازن)</span>
               </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
+              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
                 <span>۲. اسناد پیش‌نویس باقی‌مانده:</span>
                 <span className="font-bold">{toPersianDigits(draftsPending)} سند</span>
               </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
+              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
                 <span>۳. چک‌های صیادی سررسید نزدیک:</span>
                 <span className="font-bold">{toPersianDigits(urgentChequesCount)} فقره</span>
               </div>
-              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex justify-between">
+              <div className="p-2.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex flex-wrap items-center justify-between gap-1">
                 <span>۴. تطبیق انبار FIFO و فایل‌های مالیاتی:</span>
                 <span className="font-bold text-success">آماده ارسال</span>
               </div>
@@ -1136,13 +1156,13 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
             </label>
           </div>
 
-          <div className="flex-1 p-4 sm:p-8 flex justify-center">
+          <div className="flex-1 p-3 sm:p-8 flex justify-center overflow-x-auto">
             <div
               ref={printSheetRef}
-              className={`print-sheet w-full ${orientation === 'landscape' ? 'max-w-[1060px]' : 'max-w-[800px]'} bg-white text-slate-900 rounded-xl shadow-2xl p-6 sm:p-8`}
+              className={`print-sheet w-full ${orientation === 'landscape' ? 'max-w-[1060px]' : 'max-w-[800px]'} bg-white text-slate-900 rounded-xl shadow-2xl p-4 sm:p-8 min-w-0`}
               dir="rtl"
             >
-              <div className="border-b-2 border-slate-900 pb-3 mb-4 flex justify-between items-start">
+              <div className="border-b-2 border-slate-900 pb-3 mb-4 flex flex-wrap justify-between items-start gap-2">
                 <div>
                   <h1 className="text-[16px] font-extrabold">{company.companyName}</h1>
                   <p className="text-[11px] text-slate-600">شناسه ملی: {company.nationalId} | کد اقتصادی: {company.economicCode}</p>
@@ -1159,7 +1179,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 </div>
               </div>
 
-              <table className="w-full text-right border-collapse border border-slate-300 text-[11px] mb-6">
+              <div className="overflow-x-auto mb-6">
+              <table className="w-full min-w-[540px] text-right border-collapse border border-slate-300 text-[11px]">
                 <thead>
                   <tr className="bg-slate-100 border-b border-slate-300">
                     {showRowNumbers && <th className="p-2 border-e border-slate-300">ردیف</th>}
@@ -1184,9 +1205,10 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                   ))}
                 </tbody>
               </table>
+              </div>
 
               {showSignatures && (
-                <div className="grid grid-cols-3 gap-4 pt-4 text-center text-[11px]">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 pt-4 text-center text-[11px]">
                   <div className="border border-slate-300 rounded p-3 pb-10 font-bold">تنظیم‌کننده / حسابدار</div>
                   <div className="border border-slate-300 rounded p-3 pb-10 font-bold">رئیس حسابداری / مدیر مالی</div>
                   <div className="border border-slate-300 rounded p-3 pb-10 font-bold">مدیرعامل / مهر شرکت</div>

@@ -288,10 +288,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-5 flex flex-col gap-4 max-h-[92vh] overflow-y-auto"
+        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-4 max-h-[92dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-3">
+        <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-3">
           <div>
             <h2 className="font-title text-[16px] font-bold">
               تنظیمات جامع بیلیون حساب (ظاهر، اپراتورهای RBAC، فاکتور، اسنپ‌شات و پشتیبان)
@@ -347,7 +347,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Settings Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-light-outline-variant dark:border-dark-outline-variant pb-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto md:flex-wrap border-b border-light-outline-variant dark:border-dark-outline-variant pb-2 no-scrollbar">
           {[
             { id: 'profile' as const, label: 'کاربر، تم/اورا، صدا و RBAC', icon: 'person' },
             { id: 'company' as const, label: 'مشخصات شرکت و مودیان', icon: 'business' },
@@ -359,7 +359,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === tab.id
                   ? 'bg-light-primary dark:bg-dark-primary-container text-white'
                   : 'bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant'
@@ -387,7 +387,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {userPrefs.displayName.slice(0, 1)}
                 </div>
               )}
-              <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="w-full sm:w-auto sm:flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input
                   type="text"
                   value={userPrefs.displayName}
@@ -427,7 +427,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             {/* Theme Mode, Accent Color, Audio Feedback */}
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">پوسته سه حالته نمایش</span>
                 <select
@@ -549,7 +549,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     بازنشانی ۴ رنگ پیش‌فرض
                   </button>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                   {(
                     [
                       { key: 'primaryHex', label: 'رنگ اصلی (Primary)' },
@@ -560,10 +560,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ).map((c) => (
                     <label
                       key={c.key}
-                      className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white/80 dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer"
+                      className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white/80 dark:bg-dark-surface-container-low border border-light-outline-variant cursor-pointer min-w-0"
                     >
-                      <span className="text-[11px] font-semibold">{c.label}</span>
-                      <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-semibold truncate">{c.label}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <span className="font-mono text-[10px] text-light-on-surface-variant" dir="ltr">
                           {customColors[c.key]}
                         </span>
@@ -765,7 +765,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onUpdateUserPrefs({ ...userPrefs, offlineVaultPasswordHint: e.target.value })
                 }
                 placeholder="یادآور رمز گاوصندوق آفلاین..."
-                className="w-60 px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11.5px]"
+                className="w-full sm:w-60 px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11.5px]"
               />
             </div>
 
@@ -812,11 +812,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     placeholder="جستجوی اپراتور..."
                     value={settingsSearch}
                     onChange={(e) => setSettingsSearch(e.target.value)}
-                    className="px-2.5 py-1 rounded-xl bg-white dark:bg-dark-surface-container border border-light-outline-variant text-[11px] w-48"
+                    className="px-2.5 py-1 rounded-xl bg-white dark:bg-dark-surface-container border border-light-outline-variant text-[11px] w-full sm:w-48"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                   {operators.map((op) => (
                     <div
                       key={op.id}
@@ -1027,7 +1027,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* TAB 3: Enhanced Invoice Designer (Fonts, Sizes, Section Ordering, Logo, Units, Columns) */}
         {activeTab === 'invoice' && (
           <div className="flex flex-col gap-4 text-[12px]">
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">سبک قالب فاکتور</span>
                 <select value={invoiceSettings.template} onChange={(e) => onUpdateInvoiceSettings({ ...invoiceSettings, template: e.target.value as InvoiceTemplateStyle })} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
@@ -1063,7 +1063,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </label>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">نمایش واحد کالا</span>
                 <select value={invoiceSettings.unitDisplayMode} onChange={(e) => onUpdateInvoiceSettings({ ...invoiceSettings, unitDisplayMode: e.target.value as InvoiceUnitMode })} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
@@ -1090,7 +1090,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </label>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">مالیات پیش‌فرض (٪)</span>
                 <input type="number" min={0} max={30} value={invoiceSettings.defaultVatRate} onChange={(e) => onUpdateInvoiceSettings({ ...invoiceSettings, defaultVatRate: Number(e.target.value) || 0 })} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
@@ -1185,13 +1185,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     ذخیره و بازگردانی سریع وضعیت فعلی اسناد و فاکتورها در حافظه مرورگر
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                   <input
                     type="text"
                     value={snapshotLabel}
                     onChange={(e) => setSnapshotLabel(e.target.value)}
                     placeholder="برچسب اسنپ‌شات (مثلاً پایان آذر)"
-                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
+                    className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
                   />
                   <button
                     type="button"
@@ -1199,7 +1199,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onCreateSnapshot(snapshotLabel.trim() || `اسنپ‌شات ${toPersianDigits(snapshots.length + 1)}`);
                       setSnapshotLabel('');
                     }}
-                    className="px-3 py-1 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer"
+                    className="px-3 py-1 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer shrink-0"
                   >
                     + ثبت اسنپ‌شات
                   </button>
@@ -1208,7 +1208,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {snapshots.length > 0 && (
                 <div className="space-y-1.5 pt-1">
                   {snapshots.map((sn) => (
-                    <div key={sn.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white/80 dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]">
+                    <div key={sn.id} className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-white/80 dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px]">
                       <div>
                         <span className="font-bold">{sn.label}</span> · {sn.createdAt} ({toPersianDigits(sn.journalCount)} سند، {toPersianDigits(sn.invoiceCount)} فاکتور)
                       </div>
@@ -1268,7 +1268,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   value={backupPassphrase}
                   onChange={(e) => setBackupPassphrase(e.target.value)}
                   placeholder="رمز عبور رمزگذاری (حداقل ۴ کاراکتر)"
-                  className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px]"
+                  className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px]"
                 />
                 <button
                   type="button"
@@ -1335,7 +1335,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     value={restorePassphrase}
                     onChange={(e) => setRestorePassphrase(e.target.value)}
                     placeholder="رمز عبور فایل رمزگذاری‌شده..."
-                    className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                    className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
                   />
                   <button
                     type="button"
@@ -1521,7 +1521,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant">
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"

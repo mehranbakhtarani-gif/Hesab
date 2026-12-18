@@ -119,13 +119,13 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-2 text-[12px]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 text-[12px]">
             <input
               type="text"
               value={accSearch}
               onChange={(e) => setAccSearch(e.target.value)}
               placeholder="جستجوی کد یا عنوان حساب..."
-              className="md:col-span-5 px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
+              className="sm:col-span-2 lg:col-span-4 px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
             />
             <input
               type="text"
@@ -133,19 +133,19 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               value={newAccCode}
               onChange={(e) => setNewAccCode(e.target.value)}
               placeholder="کد معین جدید (مثلاً 10409)"
-              className="md:col-span-2 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+              className="lg:col-span-2 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant font-mono"
             />
             <input
               type="text"
               value={newAccTitle}
               onChange={(e) => setNewAccTitle(e.target.value)}
               placeholder="عنوان حساب جدید..."
-              className="md:col-span-3 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
+              className="lg:col-span-3 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
             />
             <select
               value={newAccGroup}
               onChange={(e) => setNewAccGroup(e.target.value as AccountNode['group'])}
-              className="md:col-span-1 px-2 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
+              className="lg:col-span-2 px-2 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant"
             >
               {(['دارایی', 'بدهی', 'سرمایه', 'درآمد', 'هزینه'] as const).map((g) => (
                 <option key={g} value={g}>{g}</option>
@@ -165,15 +165,16 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                 setNewAccCode('');
                 setNewAccTitle('');
               }}
-              className="md:col-span-1 px-2.5 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
+              className="lg:col-span-1 px-2.5 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
             >
               افزودن
             </button>
           </div>
         </article>
 
-        <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-4 glass-bento overflow-x-auto">
-          <table className="w-full text-right border-collapse text-[12px]">
+        <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[540px] text-right border-collapse text-[12px]">
             <thead>
               <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                 <th className="py-2 px-2">کد حساب</th>
@@ -209,6 +210,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               ))}
             </tbody>
           </table>
+          </div>
         </article>
       </div>
     );
@@ -280,7 +282,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
       <div className="flex flex-col gap-3.5">
         <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
           <h1 className="font-title text-[16px] font-bold">بازرگانی خارجی، پرونده کوتاژ گمرکی و برون‌سپاری کارمزدی</h1>
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-[12px]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-[12px]">
             <input
               type="text"
               dir="ltr"
@@ -331,7 +333,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                 setSupplierName('');
                 setGoodsDesc('');
               }}
-              className="px-3 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
+              className="sm:col-span-2 lg:col-span-1 px-3 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
             >
               ثبت پرونده واردات
             </button>
@@ -339,9 +341,10 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
         </article>
 
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
-          <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-4 glass-bento overflow-x-auto">
+          <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento">
             <h2 className="font-title text-[14px] font-bold mb-2">پرونده‌های کوتاژ و ترخیص گمرک</h2>
-            <table className="w-full text-right border-collapse text-[12px]">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[520px] text-right border-collapse text-[12px]">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                   <th className="py-2 px-2">کوتاژ</th>
@@ -374,11 +377,13 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                 ))}
               </tbody>
             </table>
+            </div>
           </article>
 
-          <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-4 glass-bento overflow-x-auto">
+          <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento">
             <h2 className="font-title text-[14px] font-bold mb-2">سفارش‌های تولید کارمزدی (رنگرزی / بافندگی)</h2>
-            <table className="w-full text-right border-collapse text-[12px]">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[520px] text-right border-collapse text-[12px]">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                   <th className="py-2 px-2">کد سفارش</th>
@@ -411,6 +416,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
                 ))}
               </tbody>
             </table>
+            </div>
           </article>
         </div>
       </div>
@@ -450,8 +456,8 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
       </article>
 
       {corpTab === 'payroll' ? (
-        <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3 overflow-x-auto">
-          <div className="flex flex-wrap items-center gap-2 text-[12px]">
+        <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento flex flex-col gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[12px]">
             <input
               type="text"
               value={empName}
@@ -492,7 +498,8 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
             </button>
           </div>
 
-          <table className="w-full text-right border-collapse text-[12px]">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[680px] text-right border-collapse text-[12px]">
             <thead>
               <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                 <th className="py-2 px-2">کد</th>
@@ -534,6 +541,7 @@ export const ExtraModulesWorkspace: React.FC<ExtraModulesWorkspaceProps> = ({
               })}
             </tbody>
           </table>
+          </div>
         </article>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">

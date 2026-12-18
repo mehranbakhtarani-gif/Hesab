@@ -224,8 +224,8 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
-              <div className="md:col-span-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
+              <div className="sm:col-span-2 lg:col-span-4 min-w-0">
                 <input
                   type="text"
                   value={chequeSearch}
@@ -234,7 +234,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                   className="w-full px-3 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[12px]"
                 />
               </div>
-              <div className="md:col-span-2">
+              <div className="lg:col-span-2">
                 <select
                   aria-label="نوع چک"
                   value={chequeTypeFilter}
@@ -246,7 +246,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                   <option value="پرداختنی">اسناد پرداختنی</option>
                 </select>
               </div>
-              <div className="md:col-span-2">
+              <div className="lg:col-span-2">
                 <select
                   aria-label="وضعیت چک"
                   value={chequeStatusFilter}
@@ -261,7 +261,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                   <option value="برگشتی">برگشتی</option>
                 </select>
               </div>
-              <div className="md:col-span-3">
+              <div className="sm:col-span-2 lg:col-span-3">
                 <input
                   type="number"
                   min={0}
@@ -271,7 +271,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                   className="w-full px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11.5px]"
                 />
               </div>
-              <div className="md:col-span-1">
+              <div className="sm:col-span-2 lg:col-span-1">
                 {(chequeSearch || chequeTypeFilter !== 'همه' || chequeStatusFilter !== 'همه' || chequePreset !== 'all' || chequeMinAmount) && (
                   <button
                     type="button"
@@ -355,7 +355,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               />
             ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-right border-collapse text-[12px]">
+              <table className="w-full min-w-[680px] text-right border-collapse text-[12px]">
                 <thead>
                   <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                     <th className="py-2 px-2">شماره / صیاد</th>
@@ -473,8 +473,8 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           />
 
           {/* Bank Feed & SMS Transactions Strip */}
-          <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento">
-            <div className="flex items-center justify-between mb-2">
+          <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <h2 className="font-title text-[14px] font-bold">تراکنش‌های اخیر بانکی و پیامک‌های ثبت‌شده ({toPersianDigits(bankTxs.length)})</h2>
               <button type="button" onClick={onOpenReconcile} className="text-[11.5px] text-light-tertiary font-semibold hover:underline cursor-pointer">
                 باز کردن میز مغایرت‌گیری
@@ -482,12 +482,12 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 text-[11.5px]">
               {bankTxs.slice(0, 6).map((tx) => (
-                <div key={tx.id} className="p-2.5 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/60 border border-light-outline-variant flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-bold">{tx.bankName} · {tx.date}</div>
-                    <div className="text-[11px] text-light-on-surface-variant truncate max-w-[200px]">{tx.description}</div>
+                <div key={tx.id} className="p-2.5 rounded-xl bg-light-surface-container-low/70 dark:bg-dark-surface-container/60 border border-light-outline-variant flex items-center justify-between gap-2 min-w-0">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold truncate">{tx.bankName} · {tx.date}</div>
+                    <div className="text-[11px] text-light-on-surface-variant truncate">{tx.description}</div>
                   </div>
-                  <div className={`font-bold tabular-nums sensitive-money ${tx.type === 'واریز' ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>
+                  <div className={`font-bold tabular-nums shrink-0 sensitive-money ${tx.type === 'واریز' ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>
                     {tx.type === 'واریز' ? '+' : '-'}{formatMoney(tx.amount, currencyUnit, false)}
                   </div>
                 </div>
@@ -499,45 +499,47 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
 
       {subTab === 'currencies' && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
-          <article className="xl:col-span-8 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento overflow-x-auto">
+          <article className="xl:col-span-8 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento min-w-0">
             <h2 className="font-title text-[14px] font-bold mb-3">نرخ ارزهای مبادلاتی و تسعیر پایان دوره</h2>
-            <table className="w-full text-right border-collapse text-[12px]">
-              <thead>
-                <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
-                  <th className="py-2 px-2">ارز</th>
-                  <th className="py-2 px-2">عنوان</th>
-                  <th className="py-2 px-2 text-end">نرخ معادل (ریال)</th>
-                  <th className="py-2 px-2 text-center">تغییر روزانه</th>
-                  <th className="py-2 px-2">به‌روزرسانی</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                {currencies.map((cur) => (
-                  <tr key={cur.code}>
-                    <td className="py-2.5 px-2 font-mono font-bold">
-                      {cur.code} ({CURRENCY_META[cur.code].symbol})
-                    </td>
-                    <td className="py-2.5 px-2">{cur.title}</td>
-                    <td className="py-2.5 px-2 text-end">
-                      <input
-                        type="number"
-                        disabled={!permissions.canManageCurrencies}
-                        value={cur.rateToIrr}
-                        onChange={(e) => onUpdateCurrencyRate(cur.code, Number(e.target.value) || 0)}
-                        className="w-32 px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[12px] text-end"
-                      />
-                    </td>
-                    <td className="py-2.5 px-2 text-center tabular-nums">
-                      <span className={cur.changePct >= 0 ? 'text-success' : 'text-light-primary'}>
-                        {cur.changePct >= 0 ? '+' : ''}
-                        {toPersianDigits(cur.changePct)}٪
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-2 text-[11px] text-light-on-surface-variant">{cur.updatedAt}</td>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[540px] text-right border-collapse text-[12px]">
+                <thead>
+                  <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
+                    <th className="py-2 px-2">ارز</th>
+                    <th className="py-2 px-2">عنوان</th>
+                    <th className="py-2 px-2 text-end">نرخ معادل (ریال)</th>
+                    <th className="py-2 px-2 text-center">تغییر روزانه</th>
+                    <th className="py-2 px-2">به‌روزرسانی</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                  {currencies.map((cur) => (
+                    <tr key={cur.code}>
+                      <td className="py-2.5 px-2 font-mono font-bold">
+                        {cur.code} ({CURRENCY_META[cur.code].symbol})
+                      </td>
+                      <td className="py-2.5 px-2">{cur.title}</td>
+                      <td className="py-2.5 px-2 text-end">
+                        <input
+                          type="number"
+                          disabled={!permissions.canManageCurrencies}
+                          value={cur.rateToIrr}
+                          onChange={(e) => onUpdateCurrencyRate(cur.code, Number(e.target.value) || 0)}
+                          className="w-28 sm:w-32 px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[12px] text-end"
+                        />
+                      </td>
+                      <td className="py-2.5 px-2 text-center tabular-nums">
+                        <span className={cur.changePct >= 0 ? 'text-success' : 'text-light-primary'}>
+                          {cur.changePct >= 0 ? '+' : ''}
+                          {toPersianDigits(cur.changePct)}٪
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-2 text-[11px] text-light-on-surface-variant">{cur.updatedAt}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </article>
 
           <article className="xl:col-span-4 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
@@ -580,9 +582,9 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
       )}
 
       {subTab === 'assets' && (
-        <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 glass-bento flex flex-col gap-3">
+        <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 sm:p-4 glass-bento flex flex-col gap-3 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <span className="text-[12px] font-bold">گروه دارایی:</span>
               {['همه', 'ماشین‌آلات انبار', 'ساختمان و سوله', 'تجهیزات IT', 'ناوگان حمل‌ونقل'].map((cat) => (
                 <button
@@ -610,7 +612,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-right border-collapse text-[12px]">
+            <table className="w-full min-w-[640px] text-right border-collapse text-[12px]">
               <thead>
                 <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                   <th className="py-2 px-2">کد اموال</th>
@@ -672,10 +674,10 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               setAddChequeOpen(false);
             }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]"
+            className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
           >
             <h2 className="font-title text-[15px] font-bold">ثبت چک صیادی جدید</h2>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input type="text" required value={chkNum} onChange={(e) => setChkNum(e.target.value)} placeholder="سریال چک (مثلاً CHK-4491)" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="text" value={chkSayadi} onChange={(e) => setChkSayadi(e.target.value)} placeholder="شناسه ۱۶ رقمی صیاد" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
               <input type="text" required value={chkParty} onChange={(e) => setChkParty(e.target.value)} placeholder="نام صادرکننده / ذینفع" className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
@@ -701,7 +703,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
       {/* Batch Cheque Wizard Modal */}
       {batchChequeOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setBatchChequeOpen(false)}>
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
             <h2 className="font-title text-[15px] font-bold">ورود دسته‌ای چک‌های صیادی (Batch Cheque Wizard)</h2>
             <p className="text-[11px] text-light-on-surface-variant">هر سطر: سریال، شناسه صیاد، طرف‌حساب، بانک، سررسید، مبلغ ریال، نوع (دریافتنی/پرداختنی)</p>
             <textarea rows={5} dir="ltr" value={batchText} onChange={(e) => setBatchText(e.target.value)} className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]" />
@@ -726,7 +728,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
       {/* Bank SMS Parser Modal */}
       {smsOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setSmsOpen(false)}>
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
             <h2 className="font-title text-[15px] font-bold">تجزیه هوشمند پیامک واریز و برداشت بانکی (SMS Parser)</h2>
             <textarea rows={3} value={smsInput} onChange={(e) => setSmsInput(e.target.value)} className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
             {(() => {
@@ -774,7 +776,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               setTransferOpen(false);
             }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]"
+            className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]"
           >
             <h2 className="font-title text-[15px] font-bold">انتقال وجه بین صندوق، بانک و تنخواه</h2>
             <select value={txFrom} onChange={(e) => setTxFrom(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
@@ -799,7 +801,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
       {/* Cash Shift Close Modal */}
       {shiftOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setShiftOpen(false)}>
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-5 flex flex-col gap-3 text-[12px]">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
             <h2 className="font-title text-[15px] font-bold">بستن شیفت صندوق و تطبیق موجودی نقد (Z-Report)</h2>
             <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container space-y-1">
               <div className="flex justify-between">
