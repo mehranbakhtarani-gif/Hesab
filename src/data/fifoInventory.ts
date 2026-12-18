@@ -144,7 +144,7 @@ export const consumeFifoStock = (
 };
 
 
-import type { InvoiceRecord, WarehouseMovement } from '../types';
+import type { InvoiceFifoConsumptionRecord, InvoiceRecord, WarehouseMovement } from '../types';
 
 export interface InvoiceFifoPostingPlan {
   ok: true;
@@ -152,6 +152,7 @@ export interface InvoiceFifoPostingPlan {
   movements: WarehouseMovement[];
   inventoryCost: number;
   inventoryValueAdded: number;
+  consumptions: InvoiceFifoConsumptionRecord[];
 }
 
 export type InvoiceFifoPostingResult =
@@ -180,6 +181,7 @@ export const buildInvoiceFifoPostingPlan = (
   const date = invoice.date || '0000/00/00';
   const working = new Map(inventory.map((item) => [item.id, item]));
   const movements: WarehouseMovement[] = [];
+  const consumptions: InvoiceFifoConsumptionRecord[] = [];
   let inventoryCost = 0;
   let inventoryValueAdded = 0;
   const rawSubtotal = invoice.items.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
@@ -237,6 +239,16 @@ export const buildInvoiceFifoPostingPlan = (
     }
     working.set(item.id, consumed.item);
     inventoryCost += consumed.totalCost;
+    consumed.consumed.forEach((part) => consumptions.push({
+      invoiceLineId: line.id,
+      inventoryItemId: item.id,
+      sku: line.sku,
+      layerId: part.layerId,
+      lotNumber: part.lotNumber,
+      quantity: part.quantity,
+      unitCost: part.unitCost,
+      totalCost: part.totalCost,
+    }));
     consumed.consumed.forEach((part, index) => movements.push({
       id: `m-inv-${invoice.id}-${line.id}-${index + 1}`,
       date,
@@ -250,5 +262,5 @@ export const buildInvoiceFifoPostingPlan = (
     }));
   }
 
-  return { ok: true, inventory: inventory.map((item) => working.get(item.id) ?? item), movements, inventoryCost, inventoryValueAdded };
+  return { ok: true, inventory: inventory.map((item) => working.get(item.id) ?? item), movements, inventoryCost, inventoryValueAdded, consumptions };
 };
