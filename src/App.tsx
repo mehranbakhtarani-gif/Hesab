@@ -4,6 +4,7 @@ import { CashShiftCloseModal } from './components/CashShiftCloseModal';
 import { PeriodCloseModal } from './components/PeriodCloseModal';
 import { AssetsWorkspace } from './components/AssetsWorkspace';
 import { BackgroundScene } from './components/BackgroundScene';
+import { SyncConflictPanel } from './components/SyncConflictPanel';
 import { LoginScreen } from './components/LoginScreen';
 import { ExtraModulesWorkspace } from './components/ExtraModulesWorkspace';
 import {
@@ -46,6 +47,8 @@ import { getRoleNavigationItems } from './data/enterpriseEngines';
 import { buildFundTransferLines } from './data/journalPosting';
 import { hashSessionPin, isHashedSessionPin } from './data/sessionPin';
 import { getSavedSharedDevice, isDeviceActivatedLocally, SharedDeviceId } from './data/sharedSync';
+import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
+import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
 import { parseBackupRootSafely } from './data/backupValidation';
 import { buildInvoiceFifoPostingPlan, consumeFifoStock, planFifoWarehouseTransfer, receiveFifoStock } from './data/fifoInventory';
 import { buildInventoryAvailability, validateSaleInvoiceAvailability } from './data/inventoryAvailability';
@@ -321,6 +324,7 @@ export default function App() {
   } | null>(null);
   const [sendCustomerInvoice, setSendCustomerInvoice] = useState<InvoiceRecord | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [sharedSyncConflicts, setSharedSyncConflicts] = useState<LocalSyncConflict[]>([]);
   const [lastUndo, setLastUndo] = useState<UndoPayload | null>(null);
   const undoTimerRef = useRef<number | null>(null);
 
@@ -339,6 +343,66 @@ export default function App() {
       setLastUndo(null);
     }, withUndo ? 5500 : 3400);
   }, []);
+
+  const handleResolveSharedConflict = useCallback(async (
+    conflictId: string,
+    choice: 'local' | 'remote',
+  ) => {
+    await resolveSharedSyncConflict(conflictId, choice);
+    setSharedSyncConflicts(await listLocalSyncConflicts());
+    if (choice === 'remote') {
+      window.location.reload();
+    } else {
+      showToast('نسخه این دستگاه انتخاب شد و برای همگام‌سازی در صف قرار گرفت.');
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    if (!activeDevice) return;
+    let cancelled = false;
+    void listLocalSyncConflicts().then((items) => {
+      if (!cancelled) setSharedSyncConflicts(items);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [activeDevice]);
+
+
+  // A valid online session triggers snapshot-first synchronization. Offline-only
+  // sessions keep using local storage and do not attempt remote access.
+  useEffect(() => {
+    if (!activeDevice || !isOnline) return;
+    let cancelled = false;
+    let syncing = false;
+    const sync = async () => {
+      if (syncing || cancelled) return;
+      syncing = true;
+      try {
+        const result = await runSharedSyncCycle();
+        if (cancelled) return;
+        setSharedSyncConflicts(await listLocalSyncConflicts());
+        if (result.appliedRemote > 0) {
+          // App state is initialized from localStorage; reload once so newly
+          // reconciled remote records are reflected without partial state writes.
+          window.location.reload();
+          return;
+        }
+        if (result.conflicts > 0) {
+          showToast(`${result.conflicts} تعارض همگام‌سازی شناسایی شد؛ هیچ نسخه‌ای حذف نشد.`);
+        }
+      } catch {
+        // A network outage must never block local-first use.
+      } finally {
+        syncing = false;
+      }
+    };
+    void sync();
+    const interval = window.setInterval(() => { void sync(); }, 30_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [activeDevice, isOnline, showToast]);
+
 
   useEffect(() => saveStored('hesab_locked_fiscal_years', lockedFiscalYears), [lockedFiscalYears]);
 
@@ -1203,6 +1267,7 @@ export default function App() {
       }`}
     >
       <BackgroundScene />
+      <SyncConflictPanel conflicts={sharedSyncConflicts} onResolve={handleResolveSharedConflict} />
 
       {!zenTableMode ? (
         <HeaderBar
