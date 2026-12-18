@@ -240,7 +240,9 @@ let activeSyncCycle: Promise<SharedSyncResult> | null = null;
  */
 export function runSharedSyncCycle(): Promise<SharedSyncResult> {
   if (activeSyncCycle) return activeSyncCycle;
-  const cycle = runSharedSyncCycleInternal();
+  const cycle = typeof navigator !== 'undefined' && 'locks' in navigator
+    ? navigator.locks.request('hesab-shared-sync-cycle', { mode: 'exclusive' }, () => runSharedSyncCycleInternal())
+    : runSharedSyncCycleInternal();
   activeSyncCycle = cycle;
   void cycle.finally(() => {
     if (activeSyncCycle === cycle) activeSyncCycle = null;
