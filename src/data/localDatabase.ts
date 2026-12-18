@@ -20,6 +20,7 @@ export interface LocalRecordRow {
   updatedAt: string;
   revision: number;
   remoteVersion?: number;
+  deleted?: boolean;
 }
 
 export interface LocalOutboxRow {
@@ -99,10 +100,12 @@ export async function persistLocalRecord(
     await db.records.put({
       key: recordKey, data, updatedAt: now, revision,
       ...(existing?.remoteVersion !== undefined ? { remoteVersion: existing.remoteVersion } : {}),
+      deleted: options.deleted === true,
     });
 
     let queuedId: string | undefined;
-    if (enqueueForSync && deviceId && outboxId) {
+    const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
+    if (enqueueForSync && syncReady && deviceId && outboxId) {
       // Coalesce edits to one pending row per record. The original expected
       // server version is retained until the server acknowledges the change.
       const pending = await db.outbox.where({ recordKey, status: 'pending' }).first();
@@ -205,7 +208,7 @@ export async function writeRemoteLocalRecord(
     const revision = Number(currentRevision?.value ?? 0) + 1;
     await db.meta.put({ key: 'localRevision', value: revision });
     await db.records.put({
-      key: recordKey, data, remoteVersion, revision,
+      key: recordKey, data, remoteVersion, revision, deleted: false,
       updatedAt: new Date().toISOString(),
     });
     void current;
@@ -262,4 +265,19 @@ export async function listLocalSyncConflicts(): Promise<LocalSyncConflict[]> {
     (value as LocalSyncConflict).status === 'open' &&
     typeof (value as LocalSyncConflict).id === 'string',
   );
+}
+
+export async function writeRemoteTombstone(recordKey: SharedRecordKey, remoteVersion: number): Promise<void> {
+  const db = getDatabase();
+  await db.transaction('rw', db.records, db.meta, async () => {
+    const pending = await db.outbox.where({ recordKey, status: 'pending' }).first();
+    if (pending) throw new Error(`رکورد ${recordKey} دارای تغییر ارسال‌نشده است.`);
+    const currentRevision = await db.meta.get('localRevision');
+    const revision = Number(currentRevision?.value ?? 0) + 1;
+    await db.meta.put({ key: 'localRevision', value: revision });
+    await db.records.put({
+      key: recordKey, data: null, remoteVersion, revision, deleted: true,
+      updatedAt: new Date().toISOString(),
+    });
+  });
 }
