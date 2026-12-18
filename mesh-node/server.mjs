@@ -48,6 +48,15 @@ const pairingRecoveryDirectory = join(MESH_DIR,'.pairing-receipts');
 const remoteAdminEndpoints = parseRemoteAdminEndpoints(process.env.MESH_REMOTE_ADMIN_ENDPOINTS || '{}');
 const relayOperatorTokens = parsePeerTokens(MESH_RELAY_OPERATOR_TOKENS);
 const relayForwardTargets = parseRemoteAdminEndpoints(MESH_RELAY_FORWARD_TARGETS);
+const reservedRelayTokens = new Set([MESH_TOKEN,...Object.values(peerTokens),...Object.values(remoteAdminEndpoints).map(endpoint=>endpoint.operatorToken)]);
+if (Object.values(relayOperatorTokens).some(token=>reservedRelayTokens.has(token)) ||
+    Object.values(relayForwardTargets).some(endpoint=>reservedRelayTokens.has(endpoint.operatorToken))) {
+  throw new Error('Relay operator tokens must be distinct from local, peer-sender and remote-admin credentials');
+}
+if (new Set(Object.values(relayOperatorTokens)).size !== Object.keys(relayOperatorTokens).length ||
+    new Set(Object.values(relayForwardTargets).map(endpoint=>endpoint.operatorToken)).size !== Object.keys(relayForwardTargets).length) {
+  throw new Error('Each relay operator relationship must use a distinct token');
+}
 prunePairingRecoveryReceipts(pairingRecoveryDirectory);
 const consumePairingChallenge = createPersistentPairingChallengeGuard(join(MESH_DIR,'.pairing-consumed'));
 const registryPath = MESH_PEER_REGISTRY_FILE || null;
@@ -229,7 +238,7 @@ const server = https.createServer({key:readFileSync(MESH_TLS_KEY),cert:readFileS
       const originDeviceId = req.headers['x-mesh-origin-device'];
       if (!relay || relay.format !== 'hesab-mesh-relay-v1' ||
           !isValidDeviceId(originDeviceId) || originDeviceId === relayOperatorId ||
-          relay.originDeviceId !== originDeviceId || relay.viaDeviceId !== relayOperatorId ||
+          relay.originDeviceId !== originDeviceId || relay.viaDeviceId !== relayOperatorId || originDeviceId === MESH_DEVICE_ID ||
           relay.targetDeviceId !== MESH_DEVICE_ID || relay.hopCount !== 1 || relay.maxHops !== 2 ||
           !relay.payload || !['hesab-sync-encrypted','hesab-sync-ack-encrypted'].includes(relay.payload.format)) {
         return reply(400,{error:'relay_route'});
@@ -344,6 +353,7 @@ const relayWorker = createRelayWorker({
   stateDirectory:join(MESH_DIR,'.relay-retry'),
   localDeviceId:MESH_DEVICE_ID,
   targets:relayForwardTargets,
+  limit:maxMessagesPerDevice,
 },{
   intervalMs:positiveInteger(MESH_RELAY_POLL_INTERVAL_MS,5_000,60_000),
   onError:error=>console.error('Mesh relay worker failed:',error instanceof Error ? error.message : error),
