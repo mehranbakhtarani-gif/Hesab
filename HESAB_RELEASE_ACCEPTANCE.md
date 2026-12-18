@@ -265,3 +265,11 @@ Release is blocked until the manual PWA, two-device/three-device P2P and encrypt
 - [ ] Run a two-host relay restart drill with real TLS certificates and separately provisioned relay-operator credentials.
 - [ ] Verify bidirectional A↔B↔C delivery on the intended mobile carriers and with the intermediary PWA closed.
 - [ ] Native Android/iOS companion lifecycle and OS restart behavior remain unverified.
+
+
+## 2026-12-18 — background reciprocal pairing monitor
+- [x] Node service polls configured remote peer registries independently of the PWA.
+- [x] Monitor persists complete/partial reciprocal status atomically and serves the latest result through the authenticated status endpoint.
+- [x] Monitor interval is configurable and timer is stopped cleanly when the HTTPS server closes.
+- [x] Unit tests cover complete reciprocal state, partial/missing endpoints and reload of persisted state.
+- [ ] Verify continuous polling across a real Node host restart with three reachable devices and distinct operator credentials.
