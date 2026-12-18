@@ -282,6 +282,9 @@ export function buildInvoiceAutoJournal(params: {
 
   const netSaleOrPurchase = Math.max(0, invoice.amount - invoice.vatAmount);
   const vat = Math.max(0, invoice.vatAmount);
+  // A supplier return reduces FIFO stock at its carrying cost, not at an arbitrary invoice price.
+  // Until a variance account/policy is defined, reject any return whose FIFO cost differs.
+  if (invoice.invoiceType === 'purchase_return' && Math.round(totalCogsIrr) !== netSaleOrPurchase) return null;
   const paid = Math.min(invoice.amount, Math.max(0, invoice.paidAmount));
   const unpaid = Math.max(0, invoice.amount - paid);
   const descPrefix = `${invoice.invoiceNumber} — ${invoice.partyName}`;
