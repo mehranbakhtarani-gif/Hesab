@@ -53,7 +53,7 @@ import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localData
 import { parseBackupRootSafely } from './data/backupValidation';
 import { buildInvoiceFifoPostingPlan, consumeFifoStock, planFifoWarehouseTransfer, receiveFifoStock } from './data/fifoInventory';
 import { buildInventoryAvailability, validateSaleInvoiceAvailability } from './data/inventoryAvailability';
-import { approvePurchaseOrder, buildPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './data/purchaseOrders';
+import { approvePurchaseOrder, buildPurchaseOrder, cancelPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './data/purchaseOrders';
 import { buildPurchaseOrderFifoReceiptPlan } from './data/purchaseOrderReceiving';
 import { getPurchaseInvoiceReceiptValue, validatePurchaseInvoiceMatch } from './data/purchaseInvoiceReconciliation';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
@@ -1834,6 +1834,20 @@ export default function App() {
                 showToast('سفارش خرید تأیید شد؛ هنوز بدهی یا سند حسابداری ایجاد نشده است.');
               } catch (error) {
                 showToast(error instanceof Error ? error.message : 'تأیید سفارش ناموفق بود.');
+              }
+            }}
+            onCancelPurchaseOrder={(orderId) => {
+              if (!requirePermission('canEditInventory', 'لغو سفارش خرید')) return;
+              if (isCurrentFiscalYearLocked()) { showToast('دوره مالی قفل‌شده است؛ لغو سفارش خرید مجاز نیست.'); return; }
+              const target = purchaseOrders.find((order) => order.id === orderId);
+              if (!target) return;
+              try {
+                const cancelled = cancelPurchaseOrder(target);
+                setPurchaseOrders((prev) => prev.map((order) => order.id === orderId ? cancelled : order));
+                appendAudit('لغو سفارش خرید', 'خرید و تدارکات', cancelled.orderNumber);
+                showToast('سفارش خرید لغو شد؛ هیچ سند حسابداری یا گردش انباری ایجاد نشد.');
+              } catch (error) {
+                showToast(error instanceof Error ? error.message : 'لغو سفارش ناموفق بود.');
               }
             }}
             onOrderPurchaseOrder={(orderId, expectedDate) => {
