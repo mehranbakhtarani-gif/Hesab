@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { InvoiceRecord, InventoryItem, PartyRecord } from '../types';
 import { approvePurchaseOrder, buildPurchaseOrder, markPurchaseOrderOrdered, type PurchaseOrderRecord } from './purchaseOrders';
 import { buildInvoiceAutoJournal } from './accountingCore';
-import { getPurchaseInvoiceReceiptValue, linkPurchaseInvoiceToOrder, validatePurchaseInvoiceMatch } from './purchaseInvoiceReconciliation';
+import { getPurchaseInvoiceReceiptValue, linkPurchaseInvoiceToOrder, validatePurchaseInvoiceMatch, validatePurchaseInvoiceValueMatch } from './purchaseInvoiceReconciliation';
 
 const inventory = [{
   id: 'item-1', sku: 'SKU-1', name: 'ماده اولیه', warehouse: 'انبار مرکزی',
