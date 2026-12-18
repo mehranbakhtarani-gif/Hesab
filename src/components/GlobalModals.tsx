@@ -5,17 +5,24 @@ import {
   matchesSearchQuery,
   toPersianDigits,
 } from '../data/accountingData';
-import { downloadCsvFile } from '../data/exportUtils';
+import {
+  hashOperatorPin,
+  matchBankTransactionsToLedger,
+  parseBankStatementRows,
+} from '../data/accountingCore';
+import { downloadCsvFile, parseSpreadsheetOrCsvRows } from '../data/exportUtils';
 import { detectDuplicateJournal } from '../data/enterpriseEngines';
 import {
   AccountNode,
   AuditLogEntry,
   BankTransaction,
+  ChequeItem,
   CurrencyUnit,
   InventoryItem,
   InvoiceRecord,
   JournalEntry,
   NavTab,
+  RbacOperatorRecord,
   VoucherType,
 } from '../types';
 
@@ -548,6 +555,75 @@ export const NewJournalModal: React.FC<{
           ))}
         </datalist>
 
+        {!editJournal && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="text-light-on-surface-variant font-semibold">الگوی سریع متوازن:</span>
+            {[
+              {
+                label: 'اجاره دفتر',
+                type: 'عمومی' as VoucherType,
+                desc: 'پرداخت اجاره ماهیانه دفتر مرکزی',
+                dr: ['70401', 'هزینه‌های عمومی و اداری'],
+                cr: ['10201', 'بانک و خزانه'],
+              },
+              {
+                label: 'کارمزد بانکی',
+                type: 'خزانه‌داری' as VoucherType,
+                desc: 'کسر کارمزد خدمات و انتقال بانکی',
+                dr: ['70405', 'هزینه کارمزد و سود بانکی'],
+                cr: ['10201', 'بانک و خزانه'],
+              },
+              {
+                label: 'شارژ تنخواه',
+                type: 'خزانه‌داری' as VoucherType,
+                desc: 'واریز شارژ تنخواه‌گردان دفتر',
+                dr: ['10102', 'تنخواه‌گردان'],
+                cr: ['10201', 'بانک و خزانه'],
+              },
+              {
+                label: 'تسویه تامین‌کننده',
+                type: 'خزانه‌داری' as VoucherType,
+                desc: 'پرداخت علی‌الحساب یا تسویه تامین‌کننده',
+                dr: ['30101', 'حساب‌های پرداختنی تجاری'],
+                cr: ['10201', 'بانک و خزانه'],
+              },
+            ].map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                onClick={() => {
+                  setVoucherType(p.type);
+                  setDescription(p.desc);
+                  setLines([
+                    {
+                      id: `dl-p-dr-${Date.now()}`,
+                      accountCode: p.dr[0],
+                      accountName: p.dr[1],
+                      partyName: '',
+                      description: p.desc,
+                      debit: '10000000',
+                      credit: '0',
+                    },
+                    {
+                      id: `dl-p-cr-${Date.now() + 1}`,
+                      accountCode: p.cr[0],
+                      accountName: p.cr[1],
+                      partyName: '',
+                      description: p.desc,
+                      debit: '0',
+                      credit: '10000000',
+                    },
+                  ]);
+                  setBalanceNotice(`الگوی متوازن «${p.label}» اعمال شد؛ مبلغ دلخواه را ویرایش کنید.`);
+                }}
+                className="px-2 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant hover:border-light-primary font-medium cursor-pointer whitespace-nowrap"
+              >
+                + {p.label}
+              </button>
+            ))}
+          </div>
+        )}
+
         {confirmDiscard && (
           <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
             <span className="font-bold">تغییرات سند ذخیره نشده است. آیا مطمئن به بستن فرم هستید؟</span>
@@ -808,17 +884,77 @@ export const NewJournalModal: React.FC<{
 export const BankReconcileModal: React.FC<{
   open: boolean;
   transactions: BankTransaction[];
+  journals?: JournalEntry[];
+  cheques?: ChequeItem[];
   currencyUnit: CurrencyUnit;
-  onReconcile: (id: string) => void;
+  onReconcile: (
+    id: string,
+    matchedDocNumber?: string,
+    autoAdjustmentKind?: 'bank_fee' | 'unmatched_clearing'
+  ) => void;
+  onBatchReconcile?: (pairs: { id: string; matchedDocNumber: string }[]) => void;
   onAddBankTx?: (tx: BankTransaction) => void;
+  onImportBankTxs?: (txs: BankTransaction[]) => void;
   onClose: () => void;
-}> = ({ open, transactions, currencyUnit, onReconcile, onAddBankTx, onClose }) => {
+}> = ({
+  open,
+  transactions,
+  journals = [],
+  cheques = [],
+  currencyUnit,
+  onReconcile,
+  onBatchReconcile,
+  onAddBankTx,
+  onImportBankTxs,
+  onClose,
+}) => {
   const [txBank, setTxBank] = useState('بانک ملت');
   const [txDesc, setTxDesc] = useState('');
   const [txAmount, setTxAmount] = useState('25000000');
   const [txType, setTxType] = useState<'واریز' | 'برداشت'>('واریز');
+  const [selectedRefByTx, setSelectedRefByTx] = useState<Record<string, string>>({});
+  const [importMsg, setImportMsg] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const matchMap = useMemo(
+    () => matchBankTransactionsToLedger({ bankTxs: transactions, journals, cheques }),
+    [transactions, journals, cheques]
+  );
+
+  const highConfidenceMatches = useMemo(() => {
+    const pairs: { id: string; matchedDocNumber: string }[] = [];
+    for (const bt of transactions) {
+      if (bt.reconciled) continue;
+      const best = matchMap[bt.id]?.bestMatch;
+      if (best && best.score >= 65) {
+        pairs.push({ id: bt.id, matchedDocNumber: best.refCode });
+      }
+    }
+    return pairs;
+  }, [transactions, matchMap]);
 
   if (!open) return null;
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onImportBankTxs) return;
+    try {
+      const rows = await parseSpreadsheetOrCsvRows(file);
+      const parsed = parseBankStatementRows(rows);
+      if (parsed.length === 0) {
+        setImportMsg('ردیف معتبری در فایل صورتحساب پیدا نشد. قالب: تاریخ، بانک، شرح، نوع، مبلغ.');
+        return;
+      }
+      onImportBankTxs(parsed);
+      setImportMsg(`${toPersianDigits(parsed.length)} تراکنش از فایل «${file.name}» بارگذاری شد.`);
+    } catch {
+      setImportMsg('خطا در خواندن فایل CSV/Excel. لطفاً فایل استاندارد UTF-8 یا XLSX انتخاب کنید.');
+    }
+  };
+
+  const unmatchedCount = transactions.filter((t) => !t.reconciled).length;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm no-print"
@@ -827,15 +963,67 @@ export const BankReconcileModal: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto"
+        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-          <h2 className="font-title text-[15px] font-bold">تطبیق صورتحساب بانکی و خزانه</h2>
-          <button type="button" onClick={onClose} className="cursor-pointer">
-            <span className="material-symbols-outlined">close</span>
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
+          <div>
+            <h2 className="font-title text-[15px] font-bold">تطبیق هوشمند صورتحساب بانکی و خزانه</h2>
+            <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+              {toPersianDigits(unmatchedCount)} تراکنش باز از {toPersianDigits(transactions.length)} مورد ·{' '}
+              {toPersianDigits(highConfidenceMatches.length)} تطبیق با اطمینان بالا آماده ثبت
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {onImportBankTxs && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,.xlsx,.xls,.tsv,.txt"
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[11px] font-semibold hover:border-light-primary cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">upload_file</span>
+                  بارگذاری CSV/Excel
+                </button>
+              </>
+            )}
+            {highConfidenceMatches.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (onBatchReconcile) {
+                    onBatchReconcile(highConfidenceMatches);
+                  } else {
+                    for (const pair of highConfidenceMatches) {
+                      onReconcile(pair.id, pair.matchedDocNumber);
+                    }
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold cursor-pointer hover:opacity-95 whitespace-nowrap shrink-0"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">done_all</span>
+                تطبیق هوشمند گروهی ({toPersianDigits(highConfidenceMatches.length)})
+              </button>
+            )}
+            <button type="button" onClick={onClose} aria-label="بستن پنجره تطبیق" className="p-1 rounded-lg hover:bg-light-surface-container dark:hover:bg-dark-surface-container cursor-pointer">
+              <span className="material-symbols-outlined">close</span>
+            </button>
+          </div>
         </div>
+
+        {importMsg && (
+          <div className="px-3 py-2 rounded-lg bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11.5px] font-semibold">
+            {importMsg}
+          </div>
+        )}
+
         {onAddBankTx && (
           <form
             onSubmit={(e) => {
@@ -853,47 +1041,106 @@ export const BankReconcileModal: React.FC<{
               });
               setTxDesc('');
             }}
-            className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant flex flex-wrap gap-2 text-[11px]"
+            className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap gap-2 text-[11px]"
           >
-            <input type="text" value={txBank} onChange={(e) => setTxBank(e.target.value)} placeholder="نام بانک" className="w-full sm:w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
-            <input type="text" value={txDesc} onChange={(e) => setTxDesc(e.target.value)} placeholder="شرح گردش بانکی..." className="flex-1 min-w-[140px] px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant" />
-            <input type="number" value={txAmount} onChange={(e) => setTxAmount(e.target.value)} className="w-full sm:w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
-            <select value={txType} onChange={(e) => setTxType(e.target.value as 'واریز' | 'برداشت')} className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant">
+            <input type="text" value={txBank} onChange={(e) => setTxBank(e.target.value)} placeholder="نام بانک" className="w-full sm:w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant" />
+            <input type="text" value={txDesc} onChange={(e) => setTxDesc(e.target.value)} placeholder="شرح گردش بانکی..." className="flex-1 min-w-[140px] px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant" />
+            <input type="number" dir="ltr" value={txAmount} onChange={(e) => setTxAmount(e.target.value)} className="w-full sm:w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant font-mono" />
+            <select value={txType} onChange={(e) => setTxType(e.target.value as 'واریز' | 'برداشت')} className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
               <option value="واریز">واریز</option>
               <option value="برداشت">برداشت</option>
             </select>
-            <button type="submit" className="px-3 py-1 rounded bg-emerald-600 text-white font-semibold cursor-pointer">
+            <button type="submit" className="px-3 py-1 rounded bg-emerald-600 text-white font-semibold cursor-pointer whitespace-nowrap shrink-0">
               + افزودن گردش بانکی
             </button>
           </form>
         )}
+
         <div className="space-y-2 text-[12px]">
-          {transactions.map((bt) => (
-            <div key={bt.id} className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="font-bold">{bt.description}</div>
-                <div className="text-[11px] text-light-on-surface-variant">
-                  {bt.bankName} · {bt.date} · {bt.type}
+          {transactions.map((bt) => {
+            const matchInfo = matchMap[bt.id];
+            const best = matchInfo?.bestMatch;
+            const chosenRef = selectedRefByTx[bt.id] ?? best?.refCode ?? '';
+            return (
+              <div
+                key={bt.id}
+                className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-2"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold flex flex-wrap items-center gap-1.5">
+                      <span>{bt.description}</span>
+                      {!bt.reconciled && best && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                          پیشنهاد: {best.refCode} ({toPersianDigits(best.score)}٪)
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      {bt.bankName} · {bt.date} · {bt.type}
+                      {!bt.reconciled && best ? ` · ${best.reason}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                    <span className="font-bold tabular-nums sensitive-money">{formatMoney(bt.amount, currencyUnit)}</span>
+                    {bt.reconciled && (
+                      <span className="px-2 py-1 rounded bg-success-container text-on-success-container text-[11px] font-semibold whitespace-nowrap">
+                        تطبیق‌شده ({bt.matchedDocNumber || 'ثبت‌شده'})
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
-              <div className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end gap-2 sm:gap-3 shrink-0">
-                <span className="font-bold tabular-nums sensitive-money">{formatMoney(bt.amount, currencyUnit)}</span>
-                {bt.reconciled ? (
-                  <span className="px-2 py-1 rounded bg-success-container text-on-success-container text-[11px] font-semibold">
-                    تطبیق‌شده ({bt.matchedDocNumber})
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onReconcile(bt.id)}
-                    className="px-2.5 py-1 rounded bg-light-primary text-white text-[11px] font-semibold cursor-pointer"
-                  >
-                    تطبیق خودکار
-                  </button>
+
+                {!bt.reconciled && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                    <select
+                      aria-label={`انتخاب سند یا چک متناظر برای ${bt.description}`}
+                      value={chosenRef}
+                      onChange={(e) =>
+                        setSelectedRefByTx((prev) => ({ ...prev, [bt.id]: e.target.value }))
+                      }
+                      className="flex-1 min-w-[200px] px-2 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-[11px]"
+                    >
+                      <option value="">انتخاب دستی سند یا چک متناظر...</option>
+                      {(matchInfo?.candidates ?? []).map((c) => (
+                        <option key={`${c.sourceKind}-${c.refCode}`} value={c.refCode}>
+                          [{toPersianDigits(c.score)}٪] {c.title} ({c.date})
+                        </option>
+                      ))}
+                      {journals.slice(0, 8).map((j) => (
+                        <option key={`j-${j.id}`} value={j.docNumber}>
+                          سند {j.docNumber} — {j.description.slice(0, 40)}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => onReconcile(bt.id, chosenRef || undefined)}
+                      className="px-2.5 py-1 rounded-lg bg-light-primary text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      تایید تطبیق
+                    </button>
+                    {bt.type === 'برداشت' && (
+                      <button
+                        type="button"
+                        onClick={() => onReconcile(bt.id, undefined, 'bank_fee')}
+                        className="px-2.5 py-1 rounded-lg bg-amber-600/15 text-amber-800 dark:text-amber-300 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        ثبت سند کارمزد
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onReconcile(bt.id, undefined, 'unmatched_clearing')}
+                      className="px-2.5 py-1 rounded-lg bg-light-tertiary/15 text-light-tertiary dark:text-dark-tertiary text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      سند تسویه مغایرت
+                    </button>
+                  </div>
                 )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>
@@ -1041,18 +1288,34 @@ export const SessionLockModal: React.FC<{
   locked: boolean;
   requiredPin: string;
   userName: string;
+  operators?: RbacOperatorRecord[];
+  onSwitchOperator?: (op: RbacOperatorRecord) => void;
   onUnlock: () => void;
-}> = ({ locked, requiredPin, userName, onUnlock }) => {
+}> = ({ locked, requiredPin, userName, operators = [], onSwitchOperator, onUnlock }) => {
   const [pinInput, setPinInput] = useState('');
+  const [selectedOpId, setSelectedOpId] = useState('');
   const [err, setErr] = useState('');
 
   if (!locked) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const activeOps = operators.filter((o) => o.active);
+  const targetOp = activeOps.find((o) => o.id === selectedOpId) ?? null;
+  const needsPin = Boolean(targetOp?.pinHash || requiredPin);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (requiredPin && pinInput !== requiredPin) {
+    if (targetOp?.pinHash) {
+      const h = await hashOperatorPin(pinInput);
+      if (h !== targetOp.pinHash) {
+        setErr('رمز PIN اپراتور انتخاب‌شده نادرست است.');
+        return;
+      }
+      if (onSwitchOperator) onSwitchOperator(targetOp);
+    } else if (requiredPin && pinInput !== requiredPin) {
       setErr('رمز PIN اشتباه است.');
       return;
+    } else if (targetOp && onSwitchOperator) {
+      onSwitchOperator(targetOp);
     }
     setPinInput('');
     setErr('');
@@ -1068,9 +1331,26 @@ export const SessionLockModal: React.FC<{
         <span className="material-symbols-outlined text-[40px] text-light-primary mx-auto">lock</span>
         <h2 className="font-title text-[16px] font-bold">جلسه کاری قفل شده است</h2>
         <p className="text-[12px] text-light-on-surface-variant">
-          کاربر فعال: {userName}
+          کاربر فعال: {targetOp ? targetOp.fullName : userName}
         </p>
-        {requiredPin && (
+        {activeOps.length > 1 && (
+          <select
+            value={selectedOpId}
+            onChange={(e) => {
+              setSelectedOpId(e.target.value);
+              setErr('');
+            }}
+            className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px]"
+          >
+            <option value="">ادامه با کاربر فعلی ({userName})</option>
+            {activeOps.map((op) => (
+              <option key={op.id} value={op.id}>
+                تغییر به: {op.fullName} ({op.role})
+              </option>
+            ))}
+          </select>
+        )}
+        {needsPin && (
           <input
             type="password"
             dir="ltr"

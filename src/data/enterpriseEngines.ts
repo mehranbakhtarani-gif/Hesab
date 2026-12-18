@@ -8,6 +8,7 @@ import {
   CurrencyUnit,
   DyeLotRecord,
   EmployeeRecord,
+  FifoCostLayer,
   FixedAsset,
   ImportDossier,
   InstallmentPlanRecord,
@@ -33,6 +34,7 @@ import {
   formatCompactRial,
   formatMoney,
   getTodayShamsi,
+  isDateInShamsiRange,
   normalizeDigitsToAscii,
   normalizeFuzzyText,
   RBAC_ROLE_PRESETS,
@@ -848,11 +850,19 @@ export interface Seasonal169Row {
 
 export function computeSeasonal169Report(
   invoices: InvoiceRecord[],
-  parties: PartyRecord[]
+  parties: PartyRecord[],
+  dateRange?: { dateFrom?: string; dateTo?: string }
 ): Seasonal169Row[] {
   const map = new Map<string, Seasonal169Row>();
   for (const inv of invoices) {
     if (inv.status === 'ابطال‌شده' || inv.invoiceType === 'proforma') continue;
+    if (
+      dateRange &&
+      (dateRange.dateFrom || dateRange.dateTo) &&
+      !isDateInShamsiRange(inv.date, dateRange.dateFrom, dateRange.dateTo)
+    ) {
+      continue;
+    }
     const isPurchase = inv.invoiceType === 'purchase' || inv.invoiceType === 'purchase_return';
     const sign = inv.invoiceType === 'sale_return' || inv.invoiceType === 'purchase_return' ? -1 : 1;
     const key = `${inv.partyName}::${isPurchase ? 'P' : 'S'}`;
@@ -891,9 +901,16 @@ export interface CashFlowSection {
 export function computeCashFlowStatement(
   journals: JournalEntry[],
   invoices: InvoiceRecord[],
-  assets?: FixedAsset[]
+  assets?: FixedAsset[],
+  options?: { includeDrafts?: boolean; dateFrom?: string; dateTo?: string; trialOverride?: TrialBalanceRow[] }
 ): CashFlowSection {
-  const liveTrial = computeLiveTrialBalance(journals, { includeDrafts: false });
+  const liveTrial =
+    options?.trialOverride ??
+    computeLiveTrialBalance(journals, {
+      includeDrafts: options?.includeDrafts ?? false,
+      dateFrom: options?.dateFrom,
+      dateTo: options?.dateTo,
+    });
   const cashRow = liveTrial.find((r) => r.code === '10101');
   const bankRow = liveTrial.find((r) => r.code === '10201');
   const endingCashBalance =
@@ -901,7 +918,13 @@ export function computeCashFlowStatement(
     (bankRow ? bankRow.closingDebit - bankRow.closingCredit : 0);
 
   const collectedSales = invoices
-    .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
+    .filter((i) => {
+      if (i.invoiceType !== 'sale' || i.status === 'ابطال‌شده') return false;
+      if (options?.dateFrom || options?.dateTo) {
+        return isDateInShamsiRange(i.date, options.dateFrom, options.dateTo);
+      }
+      return true;
+    })
     .reduce((s, i) => s + i.paidAmount, 0);
   const voucherInflow =
     (cashRow?.turnoverDebit ?? 0) + (bankRow?.turnoverDebit ?? 0);
@@ -912,9 +935,14 @@ export function computeCashFlowStatement(
     .reduce((s, r) => s + r.turnoverDebit, 0);
   const netOperatingCash = operatingCashIn - operatingCashOut;
 
-  // Compute investing outflow from current year asset additions (e.g. 1403/1404 acquisitions)
   const investingCashOut = (assets ?? [])
-    .filter((a) => normalizeDigitsToAscii(a.acquisitionDate).startsWith('1403') || normalizeDigitsToAscii(a.acquisitionDate).startsWith('1404'))
+    .filter((a) => {
+      const d = normalizeDigitsToAscii(a.acquisitionDate);
+      if (options?.dateFrom || options?.dateTo) {
+        return isDateInShamsiRange(d, options.dateFrom, options.dateTo);
+      }
+      return d.startsWith('1403') || d.startsWith('1404');
+    })
     .reduce((s, a) => s + a.cost, 0);
 
   const loanRow = liveTrial.find((r) => r.code === '30301');
@@ -937,7 +965,10 @@ export function computeCashFlowStatement(
 export interface AbcProductRow {
   sku: string;
   productName: string;
+  qtySold: number;
   revenueIrr: number;
+  cogsIrr: number;
+  grossProfitIrr: number;
   sharePct: number;
   cumulativePct: number;
   abcClass: 'A' | 'B' | 'C';
@@ -946,20 +977,45 @@ export interface AbcProductRow {
 
 export function computeAbcProductAnalysis(
   invoices: InvoiceRecord[],
-  inventory: InventoryItem[]
+  inventory: InventoryItem[],
+  fifoLayers?: FifoCostLayer[]
 ): AbcProductRow[] {
-  const revMap = new Map<string, { sku: string; name: string; revenue: number }>();
+  const weightedCostBySku = new Map<string, number>();
+  if (fifoLayers && fifoLayers.length > 0) {
+    const agg = new Map<string, { qty: number; val: number }>();
+    for (const l of fifoLayers) {
+      if (l.remainingQty <= 0) continue;
+      const cur = agg.get(l.sku) ?? { qty: 0, val: 0 };
+      cur.qty += l.remainingQty;
+      cur.val += l.remainingQty * l.unitCost;
+      agg.set(l.sku, cur);
+    }
+    for (const [sku, v] of agg.entries()) {
+      if (v.qty > 0) weightedCostBySku.set(sku, Math.round(v.val / v.qty));
+    }
+  }
+
+  const revMap = new Map<string, { sku: string; name: string; revenue: number; qty: number }>();
   for (const inv of invoices) {
     if (inv.invoiceType !== 'sale' || inv.status === 'ابطال‌شده') continue;
     for (const it of inv.items) {
-      const cur = revMap.get(it.sku) ?? { sku: it.sku, name: it.productName, revenue: 0 };
-      cur.revenue += it.lineTotal;
+      const cur = revMap.get(it.sku) ?? { sku: it.sku, name: it.productName, revenue: 0, qty: 0 };
+      const lineNet = it.quantity * it.unitPrice * (1 - (it.discountPct || 0) / 100);
+      cur.revenue += Math.round(lineNet > 0 ? lineNet : it.lineTotal);
+      cur.qty += it.quantity;
       revMap.set(it.sku, cur);
     }
   }
   for (const item of inventory) {
     if (!revMap.has(item.sku)) {
-      revMap.set(item.sku, { sku: item.sku, name: item.name, revenue: Math.round(item.totalValue * 0.25) });
+      const estQty = Math.max(1, Math.round(item.qtyOnHand * 0.25));
+      const estUnitPrice = item.salePriceWholesale || Math.round(item.fifoUnitCost * 1.2);
+      revMap.set(item.sku, {
+        sku: item.sku,
+        name: item.name,
+        revenue: Math.round(estQty * estUnitPrice),
+        qty: estQty,
+      });
     }
   }
   const sorted = Array.from(revMap.values()).sort((a, b) => b.revenue - a.revenue);
@@ -970,11 +1026,21 @@ export function computeAbcProductAnalysis(
     running += sharePct;
     const abcClass: 'A' | 'B' | 'C' = running <= 75 ? 'A' : running <= 93 ? 'B' : 'C';
     const invMatch = inventory.find((i) => i.sku === row.sku);
-    const estimatedMarginPct = invMatch ? 24.5 : 19.0;
+    const fifoUnitCost = weightedCostBySku.get(row.sku) ?? invMatch?.fifoUnitCost ?? 0;
+    const cogsIrr =
+      fifoUnitCost > 0 && row.qty > 0
+        ? Math.round(fifoUnitCost * row.qty)
+        : Math.round(row.revenue * 0.78);
+    const grossProfitIrr = row.revenue - cogsIrr;
+    const estimatedMarginPct =
+      row.revenue > 0 ? Number(((grossProfitIrr / row.revenue) * 100).toFixed(1)) : 0;
     return {
       sku: row.sku,
       productName: row.name,
+      qtySold: row.qty,
       revenueIrr: row.revenue,
+      cogsIrr,
+      grossProfitIrr,
       sharePct: Number(sharePct.toFixed(1)),
       cumulativePct: Number(Math.min(100, running).toFixed(1)),
       abcClass,
@@ -1823,3 +1889,96 @@ export function detectDuplicateJournal(
     }) ?? null
   );
 }
+
+export function parseBatchPartiesRows(rows: string[][]): PartyRecord[] {
+  const out: PartyRecord[] = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    const cols = rows[i].map((c) => c.trim());
+    if (cols.length < 2) continue;
+    const head = normalizeFuzzyText(cols.join(' '));
+    if (i === 0 && (head.includes('نام') || head.includes('name') || head.includes('کد تفصیلی'))) {
+      continue;
+    }
+    const code = normalizeDigitsToAscii(cols[0]) || `P-${300 + i}`;
+    const name = cols[1];
+    if (!name) continue;
+    const typeRaw = normalizeFuzzyText(cols[2] || '');
+    const partyType: PartyRecord['partyType'] = typeRaw.includes('تامین') || typeRaw.includes('vendor') || typeRaw.includes('فروشنده')
+      ? 'vendor'
+      : typeRaw.includes('بازاریاب') || typeRaw.includes('broker')
+      ? 'broker'
+      : typeRaw.includes('هر دو') || typeRaw.includes('both')
+      ? 'both'
+      : 'customer';
+    const nationalId = normalizeDigitsToAscii(cols[3] || '');
+    const economicCode = normalizeDigitsToAscii(cols[4] || '');
+    const phone = normalizeDigitsToAscii(cols[5] || '');
+    const city = cols[6] || 'تهران';
+    const creditLimit = Math.max(0, Number(normalizeDigitsToAscii(cols[7] || '0').replace(/[^0-9.-]/g, '')) || 0);
+    const openingBalance = Number(normalizeDigitsToAscii(cols[8] || '0').replace(/[^0-9.-]/g, '')) || 0;
+
+    out.push({
+      id: `p-imp-${Date.now()}-${i}`,
+      code,
+      name,
+      partyType,
+      nationalId,
+      economicCode,
+      phone,
+      email: '',
+      city,
+      address: '',
+      creditLimit,
+      priceTier: 'wholesale',
+      discountPct: 0,
+      openingBalance,
+      status: 'فعال',
+    });
+  }
+  return out;
+}
+
+export function parseBatchJournalsRows(rows: string[][], nextSeqStart: number): JournalEntry[] {
+  const out: JournalEntry[] = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    const cols = rows[i].map((c) => c.trim());
+    if (cols.length < 4) continue;
+    const head = normalizeFuzzyText(cols.join(' '));
+    if (i === 0 && (head.includes('تاریخ') || head.includes('مبلغ') || head.includes('حساب') || head.includes('account'))) {
+      continue;
+    }
+    // Format: [date, accountCode, accountName, description, amount, counterAccountCode?, partyName?]
+    const dateRaw = normalizeDigitsToAscii(cols[0]).replace(/-/g, '/');
+    const date = /^\d{4}\/\d{1,2}\/\d{1,2}$/.test(dateRaw) ? dateRaw : getTodayShamsi();
+    const accountCode = normalizeDigitsToAscii(cols[1]) || '10201';
+    const accountName = cols[2] || `حساب ${accountCode}`;
+    const description = cols[3] || 'سند وارداتی گروهی';
+    const amount = Math.abs(Math.round(Number(normalizeDigitsToAscii(cols[4] || '0').replace(/[^0-9.-]/g, '')) || 0));
+    if (amount <= 0) continue;
+    const counterCode = normalizeDigitsToAscii(cols[5] || '10101') || '10101';
+    const partyName = cols[6] || undefined;
+    const docNumber = `DOC-1404-${String(nextSeqStart + out.length)}`;
+
+    out.push({
+      id: `j-imp-${Date.now()}-${i}`,
+      docNumber,
+      date,
+      description,
+      accountCode,
+      accountName,
+      partyName,
+      costCenter: 'ستاد مرکزی',
+      voucherType: 'عمومی',
+      debit: amount,
+      credit: amount,
+      status: 'پیش‌نویس',
+      reference: 'BATCH-IMPORT',
+      lineItems: [
+        { accountCode, accountName, description, partyName, debit: amount, credit: 0 },
+        { accountCode: counterCode, accountName: `حساب متقابل ${counterCode}`, description, partyName, debit: 0, credit: amount },
+      ],
+    });
+  }
+  return out;
+}
+

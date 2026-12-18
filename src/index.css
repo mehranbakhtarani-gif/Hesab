@@ -364,6 +364,167 @@ html.aura .warehouse-bg-scrim {
   }
 }
 
+/* ============================================================================
+ * Smooth App-Wide Entrance Animations for Modals, Drawers, Menus & Tabs
+ * ============================================================================ */
+@keyframes modalBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalDialogIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.955);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes drawerSlideInRtl {
+  from {
+    opacity: 0.4;
+    transform: translate3d(-28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes drawerSlideInStart {
+  from {
+    opacity: 0.4;
+    transform: translate3d(28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes dropdownPopIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.955);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes dropdownPopInUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.955);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes panelFadeLift {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-dropdown,
+[role="menu"],
+[role="listbox"] {
+  transform-origin: top center;
+  animation: dropdownPopIn 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-dropdown-up {
+  transform-origin: bottom center;
+  animation: dropdownPopInUp 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-modal-panel {
+  animation: modalDialogIn 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-drawer-panel {
+  animation: drawerSlideInRtl 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+/* Automatically animate all dialog modals and slide-over drawers app-wide */
+[role="dialog"] {
+  animation: modalBackdropIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+[role="dialog"]:not(.justify-end):not(.justify-start) > div,
+[role="dialog"]:not(.justify-end):not(.justify-start) > form,
+[role="dialog"]:not(.justify-end):not(.justify-start) > aside {
+  animation: modalDialogIn 290ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+[role="dialog"].justify-end > div,
+[role="dialog"].justify-end > form,
+[role="dialog"].justify-end > aside {
+  animation: drawerSlideInRtl 310ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+[role="dialog"].justify-start > div,
+[role="dialog"].justify-start > form,
+[role="dialog"].justify-start > aside {
+  animation: drawerSlideInStart 310ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+/* Smooth fade+lift for popovers and anchored menus */
+.relative > .absolute.z-50,
+.relative > .absolute.z-40,
+.relative > .absolute.z-30,
+.relative > .absolute.z-\[90\] {
+  transform-origin: top center;
+  animation: dropdownPopIn 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+/* Soft transition on active workspace containers */
+main > div,
+main > section {
+  animation: panelFadeLift 230ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Tactile micro-feedback on modal/menu buttons */
+button {
+  transition: transform 120ms ease, background-color 150ms ease, border-color 150ms ease, opacity 150ms ease, box-shadow 150ms ease;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+/* Session Lock Overlay entrance */
+.fixed.inset-0.z-\[100\] {
+  animation: modalBackdropIn 220ms ease-out both;
+}
+.fixed.inset-0.z-\[100\] > form {
+  animation: modalDialogIn 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -371,3 +532,4 @@ html.aura .warehouse-bg-scrim {
     transition-duration: 0.01ms !important;
   }
 }
+

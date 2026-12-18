@@ -1,8 +1,16 @@
-import React, { useMemo, useState } from 'react';
-import { formatMoney, matchesSearchQuery, toPersianDigits } from '../data/accountingData';
-import { computePartySummaries, PRICE_TIER_LABELS } from '../data/enterpriseEngines';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  formatMoney,
+  getTodayShamsi,
+  matchesSearchQuery,
+  numberToPersianWords,
+  toPersianDigits,
+} from '../data/accountingData';
+import { computePartySummaries, parseBatchPartiesRows, PRICE_TIER_LABELS } from '../data/enterpriseEngines';
 import { PartySortField, sortPartiesByField } from '../data/parityEngines';
-import { downloadCsvFile } from '../data/exportUtils';
+import { downloadCsvFile, parseDelimitedTextRows, parseSpreadsheetOrCsvRows } from '../data/exportUtils';
+import { loadStored, saveStored } from '../data/storage';
+import { isEditableTarget } from '../hooks/useAccountingShortcuts';
 import { CurrencyUnit, InvoiceRecord, PartyRecord, PriceTierKey } from '../types';
 import { LiveTableTotalsBar } from './ParityOverlays';
 import {
@@ -17,6 +25,7 @@ interface PartiesWorkspaceProps {
   companyName?: string;
   onNotify?: (msg: string) => void;
   onAddParty: (party: PartyRecord) => void;
+  onBulkImportParties?: (parties: PartyRecord[]) => void;
   onUpdateParty: (party: PartyRecord) => void;
   onPrintInvoice: (inv: InvoiceRecord) => void;
 }
@@ -35,6 +44,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   companyName = 'بیلیون حساب',
   onNotify = () => undefined,
   onAddParty,
+  onBulkImportParties,
   onUpdateParty,
   onPrintInvoice,
 }) => {
@@ -46,6 +56,36 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   const [followupOpen, setFollowupOpen] = useState(false);
   const [brokerPanelOpen, setBrokerPanelOpen] = useState(false);
   const [inspectedPartyId, setInspectedPartyId] = useState<string | null>(null);
+  const [batchImportOpen, setBatchImportOpen] = useState(false);
+  const [batchPartyText, setBatchPartyText] = useState(
+    'C-2010,شرکت بافت توس,مشتری,10380123456,411122334455,09121112233,مشهد,300000000,0'
+  );
+  const partyFileRef = useRef<HTMLInputElement>(null);
+  const partySearchRef = useRef<HTMLInputElement>(null);
+  const [inlineEditId, setInlineEditId] = useState<string | null>(null);
+  const [inlineCredit, setInlineCredit] = useState('');
+  const [inlineStatus, setInlineStatus] = useState<PartyRecord['status']>('فعال');
+  const [confirmPartyId, setConfirmPartyId] = useState<string | null>(null);
+  const [presetName, setPresetName] = useState('');
+  const [savedPresets, setSavedPresets] = useState<
+    Array<{ id: string; label: string; search: string; typeFilter: 'all' | PartyRecord['partyType']; onlyOverLimit: boolean }>
+  >(() => loadStored('bh_saved_filters_parties', []));
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
+      if (e.key === '/' && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        partySearchRef.current?.focus();
+      } else if (e.key === 'Escape' && !confirmPartyId && !modalOpen && !batchImportOpen) {
+        setSearch('');
+        setTypeFilter('all');
+        setOnlyOverLimit(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   // Add/Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -235,6 +275,16 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               <span className="material-symbols-outlined text-[16px]">download</span>
               خروجی CSV
             </button>
+            {onBulkImportParties && (
+              <button
+                type="button"
+                onClick={() => setBatchImportOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[12px] font-medium cursor-pointer whitespace-nowrap"
+              >
+                <span className="material-symbols-outlined text-[16px]">upload_file</span>
+                ورود گروهی Excel/CSV
+              </button>
+            )}
             <button
               type="button"
               onClick={openCreateModal}
@@ -253,6 +303,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               search
             </span>
             <input
+              ref={partySearchRef}
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -266,7 +317,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                 key={tp}
                 type="button"
                 onClick={() => setTypeFilter(tp)}
-                className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer min-h-[32px] ${
                   typeFilter === tp
                     ? 'bg-light-primary text-white'
                     : 'bg-light-surface-container-low dark:bg-dark-surface-container'
@@ -280,7 +331,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => setOnlyOverLimit((v) => !v)}
-              className={`w-full py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+              className={`w-full py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer min-h-[36px] ${
                 onlyOverLimit
                   ? 'bg-light-error-container text-light-on-error-container border-light-primary'
                   : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant'
@@ -288,6 +339,72 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
             >
               عبور از سقف اعتبار ({toPersianDigits(overLimitCount)})
             </button>
+          </div>
+        </div>
+
+        {/* Saved Filter Presets + Keyboard Hints */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant/60 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-semibold text-light-on-surface-variant">فیلترهای ذخیره‌شده:</span>
+            {savedPresets.map((pr) => (
+              <span
+                key={pr.id}
+                className="inline-flex items-center gap-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant px-2 py-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch(pr.search);
+                    setTypeFilter(pr.typeFilter);
+                    setOnlyOverLimit(pr.onlyOverLimit);
+                  }}
+                  className="font-semibold hover:text-light-primary cursor-pointer"
+                >
+                  {pr.label}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`حذف فیلتر ${pr.label}`}
+                  onClick={() => {
+                    const next = savedPresets.filter((x) => x.id !== pr.id);
+                    setSavedPresets(next);
+                    saveStored('bh_saved_filters_parties', next);
+                  }}
+                  className="text-light-on-surface-variant hover:text-rose-600 cursor-pointer"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            <input
+              type="text"
+              value={presetName}
+              onChange={(e) => setPresetName(e.target.value)}
+              placeholder="نام فیلتر..."
+              className="w-28 px-2 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11px]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const label = presetName.trim();
+                if (!label) return;
+                const next = [
+                  ...savedPresets,
+                  { id: `pf-${Date.now()}`, label, search, typeFilter, onlyOverLimit },
+                ];
+                setSavedPresets(next);
+                saveStored('bh_saved_filters_parties', next);
+                setPresetName('');
+                onNotify(`فیلتر «${label}» ذخیره شد.`);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 font-semibold cursor-pointer"
+            >
+              ذخیره فیلتر
+            </button>
+          </div>
+          <div className="hidden md:flex items-center gap-2 text-[10.5px] text-light-on-surface-variant">
+            <span><kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">/</kbd> جستجو</span>
+            <span><kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Esc</kbd> پاک‌سازی فیلتر</span>
           </div>
         </div>
       </article>
@@ -333,8 +450,8 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
             </thead>
             <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
               {filtered.map((row) => (
+                <React.Fragment key={row.party.id}>
                 <tr
-                  key={row.party.id}
                   className={`hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/50 ${
                     inspectedPartyId === row.party.id ? 'bg-light-primary/5 dark:bg-dark-primary-container/15' : ''
                   }`}
@@ -389,6 +506,30 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                       </button>
                       <button
                         type="button"
+                        onClick={() => {
+                          if (inlineEditId === row.party.id) {
+                            setInlineEditId(null);
+                          } else {
+                            setInlineEditId(row.party.id);
+                            setInlineCredit(String(row.party.creditLimit));
+                            setInlineStatus(row.party.status);
+                          }
+                        }}
+                        title="ویرایش سریع اعتبار و وضعیت"
+                        className="p-1 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[15px]">bolt</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmPartyId(row.party.id)}
+                        title="گواهی تاییدیه مانده حساب قابل چاپ"
+                        className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">verified</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => openEditModal(row.party)}
                         className="px-2 py-1 rounded-lg bg-light-primary/10 text-light-primary text-[11px] font-semibold cursor-pointer"
                       >
@@ -397,6 +538,44 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                     </div>
                   </td>
                 </tr>
+                {inlineEditId === row.party.id && (
+                  <tr className="bg-amber-500/5 dark:bg-amber-500/10">
+                    <td colSpan={7} className="px-3 py-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold">ویرایش سریع «{row.party.name}»:</span>
+                          <label className="inline-flex items-center gap-1">
+                            <span>سقف اعتبار (ریال):</span>
+                            <input type="number" dir="ltr" value={inlineCredit} onChange={(e) => setInlineCredit(e.target.value)} className="w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono" />
+                          </label>
+                          <select value={inlineStatus} onChange={(e) => setInlineStatus(e.target.value as PartyRecord['status'])} className="px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant">
+                            <option value="فعال">فعال</option>
+                            <option value="اعتبار محدود">اعتبار محدود</option>
+                            <option value="مسدود">مسدود</option>
+                          </select>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button type="button" onClick={() => setInlineEditId(null)} className="px-2.5 py-1 rounded bg-light-surface-container cursor-pointer">انصراف</button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateParty({
+                                ...row.party,
+                                creditLimit: Math.max(0, Number(inlineCredit) || 0),
+                                status: inlineStatus,
+                              });
+                              setInlineEditId(null);
+                            }}
+                            className="px-3 py-1 rounded bg-emerald-600 text-white font-bold cursor-pointer"
+                          >
+                            ذخیره سریع
+                          </button>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                </React.Fragment>
               ))}
             </tbody>
           </table>
@@ -467,6 +646,14 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                   ⚠ مانده فعلی از سقف اعتبار مجاز فراتر رفته است.
                 </div>
               )}
+              <button
+                type="button"
+                onClick={() => setConfirmPartyId(inspected.party.id)}
+                className="mt-2 w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11.5px] font-bold cursor-pointer min-h-[36px]"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">print</span>
+                گواهی تاییدیه مانده حساب
+              </button>
             </div>
 
             <div className="space-y-1.5">
@@ -602,6 +789,169 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
           </form>
         </div>
       )}
+
+      {/* Batch Party Excel/CSV Import Modal */}
+      {batchImportOpen && onBulkImportParties && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setBatchImportOpen(false)}
+        >
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-title text-[15px] font-bold">ورود گروهی طرف‌حساب‌ها از اکسل / CSV</h2>
+              <div>
+                <input
+                  ref={partyFileRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv,.tsv,.txt"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    try {
+                      const rows = await parseSpreadsheetOrCsvRows(file);
+                      if (rows.length > 0) setBatchPartyText(rows.map((r) => r.join(',')).join('\n'));
+                    } catch {
+                      onNotify('خطا در خواندن فایل انتخابی.');
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => partyFileRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-tertiary/15 text-light-tertiary dark:text-dark-tertiary text-[11px] font-bold cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[15px]">upload_file</span>
+                  بارگذاری فایل Excel/CSV
+                </button>
+              </div>
+            </div>
+            <p className="text-[11px] text-light-on-surface-variant">
+              ستون‌ها: کد تفصیلی، نام، نوع (مشتری/تامین‌کننده/هر دو/بازاریاب)، شناسه ملی، کد اقتصادی، تلفن، شهر، سقف اعتبار، مانده اول دوره
+            </p>
+            <textarea rows={5} dir="ltr" value={batchPartyText} onChange={(e) => setBatchPartyText(e.target.value)} className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]" />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setBatchImportOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
+              <button
+                type="button"
+                onClick={() => {
+                  const parsed = parseBatchPartiesRows(parseDelimitedTextRows(batchPartyText));
+                  if (parsed.length > 0) {
+                    onBulkImportParties(parsed);
+                  }
+                  setBatchImportOpen(false);
+                }}
+                className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
+              >
+                افزودن {toPersianDigits(parseBatchPartiesRows(parseDelimitedTextRows(batchPartyText)).length)} طرف‌حساب
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Printable Customer Balance Confirmation Certificate */}
+      {confirmPartyId && (() => {
+        const summary = summaries.find((s) => s.party.id === confirmPartyId);
+        if (!summary) return null;
+        const p = summary.party;
+        const settledPaymentsIrr = invoices
+          .filter(
+            (inv) =>
+              (inv.partyCode === p.code || inv.partyName.trim() === p.name.trim()) &&
+              inv.invoiceType === 'sale' &&
+              inv.status !== 'ابطال‌شده'
+          )
+          .reduce((s, inv) => s + (inv.paidAmount ?? (inv.status === 'تسویه شده' ? inv.amount : 0)), 0);
+        const closingIrr = summary.netBalanceIrr;
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm print-only-container"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setConfirmPartyId(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="print-sheet w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-2xl bg-white dark:bg-dark-surface-container-low text-slate-900 dark:text-dark-on-surface border border-light-outline-variant p-6 shadow-2xl space-y-4 text-[12.5px]"
+            >
+              <div className="flex items-start justify-between border-b-2 border-slate-800 dark:border-dark-outline-variant pb-3">
+                <div>
+                  <h2 className="font-title text-[17px] font-bold">گواهی تاییدیه مانده حساب طرف‌حساب</h2>
+                  <p className="text-[11.5px] text-slate-600 dark:text-dark-on-surface-variant">{companyName}</p>
+                </div>
+                <div className="text-left text-[11px] font-mono">
+                  <div>تاریخ صدور: {getTodayShamsi()}</div>
+                  <div>کد تفصیلی: <strong>{p.code}</strong></div>
+                </div>
+              </div>
+              <p className="leading-relaxed text-[12px]">
+                بدین‌وسیله گواهی می‌شود مطابق دفاتر مالی <strong>{companyName}</strong>، خلاصه وضعیت حساب فی‌مابین با{' '}
+                <strong>{p.name}</strong> (شناسه ملی: <span className="font-mono">{p.nationalId || 'ثبت‌نشده'}</span> / کد اقتصادی:{' '}
+                <span className="font-mono">{p.economicCode || 'ثبت‌نشده'}</span>) تا تاریخ{' '}
+                <strong>{getTodayShamsi()}</strong> به شرح زیر است:
+              </p>
+              <div className="rounded-xl border border-slate-300 dark:border-dark-outline-variant overflow-hidden">
+                <table className="w-full text-right text-[12px]">
+                  <tbody className="divide-y divide-slate-200 dark:divide-dark-outline-variant">
+                    <tr className="bg-slate-50 dark:bg-dark-surface-container">
+                      <td className="px-3.5 py-2 font-semibold">مانده اول دوره</td>
+                      <td className="px-3.5 py-2 text-end font-mono tabular-nums">{formatMoney(p.openingBalance, currencyUnit)}</td>
+                    </tr>
+                    <tr>
+                      <td className="px-3.5 py-2 font-semibold">جمع فروش / صورتحساب‌های صادرشده</td>
+                      <td className="px-3.5 py-2 text-end font-mono tabular-nums">{formatMoney(summary.totalSalesIrr, currencyUnit)}</td>
+                    </tr>
+                    <tr className="bg-slate-50 dark:bg-dark-surface-container">
+                      <td className="px-3.5 py-2 font-semibold">جمع دریافت‌ها و تسویه‌ها</td>
+                      <td className="px-3.5 py-2 text-end font-mono tabular-nums">{formatMoney(settledPaymentsIrr, currencyUnit)}</td>
+                    </tr>
+                    <tr className="bg-emerald-50/80 dark:bg-emerald-950/30 font-bold text-[13.5px]">
+                      <td className="px-3.5 py-2.5">مانده نهایی ({closingIrr === 0 ? 'تسویه' : closingIrr > 0 ? 'بدهکار' : 'بستانکار'})</td>
+                      <td className="px-3.5 py-2.5 text-end font-mono tabular-nums">{formatMoney(Math.abs(closingIrr), currencyUnit)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-dark-surface-container border border-slate-200 dark:border-dark-outline-variant text-[11.5px]">
+                مبلغ مانده به حروف: <strong>{numberToPersianWords(Math.abs(closingIrr), 'IRR')}</strong>{' '}
+                {closingIrr === 0 ? '' : closingIrr > 0 ? '(بدهکار)' : '(بستانکار)'}
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-dark-on-surface-variant leading-relaxed">
+                خواهشمند است در صورت تایید مانده فوق، ذیل این گواهی را مهر و امضاء فرموده و جهت تکمیل پرونده حسابرسی اعاده نمایید.
+              </p>
+              <div className="grid grid-cols-2 gap-8 pt-6 text-center text-[11.5px]">
+                <div className="border-t border-dashed border-slate-400 pt-2">
+                  مهر و امضاء مدیر مالی / {companyName}
+                </div>
+                <div className="border-t border-dashed border-slate-400 pt-2">
+                  مهر و امضاء تاییدکننده / {p.name}
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2 no-print">
+                <button
+                  type="button"
+                  onClick={() => setConfirmPartyId(null)}
+                  className="px-3.5 py-1.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container font-semibold cursor-pointer min-h-[36px]"
+                >
+                  بستن
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-light-primary text-white font-bold cursor-pointer min-h-[36px]"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">print</span>
+                  چاپ / ذخیره PDF
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

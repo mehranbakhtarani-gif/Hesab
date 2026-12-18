@@ -40,7 +40,7 @@ export const FloatingBottomActions: React.FC<FloatingBottomActionsProps> = ({
       {/* Bottom-Start: Radial Quick-Add Floating Menu */}
       <div className="fixed bottom-[76px] md:bottom-5 start-3 sm:start-5 z-[80] no-print" ref={containerRef}>
         {radialOpen && (
-          <div className="absolute bottom-14 start-0 flex flex-col items-start gap-2 animate-in fade-in zoom-in-95 duration-200">
+          <div className="absolute bottom-14 start-0 flex flex-col items-start gap-2 animate-dropdown-up">
             {/* Action 1: New Invoice */}
             <button
               type="button"

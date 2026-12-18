@@ -42,17 +42,29 @@ import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import {
   applyInvoiceInventoryAndFifo,
   applyManualInventoryMovementAndFifo,
+  buildBankReconciliationAdjustmentJournal,
   buildChequeLifecycleJournal,
+  buildCommissionSettlementJournal,
   buildDepreciationJournal,
+  buildDyeLotReworkJournal,
+  buildFundTransferJournal,
+  buildInstallmentReceiptJournal,
   buildInventoryVarianceJournal,
   buildInvoiceAutoJournal,
   buildInvoiceSettlementJournal,
   buildInvoiceVoidReversalJournal,
   buildLoanInstallmentJournal,
   buildPayrollRunJournal,
+  buildPettyCashJournal,
+  buildRecurringVoucherJournal,
   buildReversalJournalEntry,
+  buildSubcontractFeeJournal,
+  clearImportDossierToFifo,
   computeFiscalYearClosing,
+  executeBomProductionRun,
+  reconcileInventoryValuesFromFifo,
   seedInitialFifoLayers,
+  upgradeLegacySingleLineJournals,
 } from './data/accountingCore';
 import {
   ackMeshRelayMessages,
@@ -261,7 +273,7 @@ export default function App() {
   const [importDossiers, setImportDossiers] = useState<ImportDossier[]>(() =>
     loadStored(STORAGE_KEYS.importDossiers, INITIAL_IMPORT_DOSSIERS)
   );
-  const [subcontractJobs] = useState<SubcontractJob[]>(INITIAL_SUBCONTRACT_JOBS);
+  const [subcontractJobs, setSubcontractJobs] = useState<SubcontractJob[]>(INITIAL_SUBCONTRACT_JOBS);
   const [fifoLayers, setFifoLayers] = useState<FifoCostLayer[]>(() => {
     const stored = loadStored<FifoCostLayer[]>(STORAGE_KEYS.fifoLayers, []);
     if (stored.length > 0) return stored;
@@ -1421,6 +1433,7 @@ export default function App() {
             bankTxs={bankTxs}
             inventory={inventory}
             assets={assets}
+            parties={parties}
             onNavigateTab={handleSelectTab}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
             onOpenNewJournal={() => {
@@ -1469,6 +1482,21 @@ export default function App() {
             onReverseJournal={handleReverseJournal}
             onPrintJournal={(entry) => setPrintTarget({ journal: entry })}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
+            onBulkImportJournals={(entries) => {
+              const undoSnap: UndoPayload = { label: 'ورود گروهی اسناد', journals, invoices, cheques };
+              const nextJ = [...entries, ...journals];
+              setJournals(nextJ);
+              appendAudit('ورود گروهی اکسل/CSV اسناد', 'اسناد', `${toPersianDigits(entries.length)} سند وارد شد.`);
+              recordOfflineMutationAndBroadcast(
+                'journals',
+                'ورود گروهی اسناد حسابداری',
+                `${toPersianDigits(entries.length)} سند`,
+                STORAGE_KEYS.journals,
+                nextJ
+              );
+              playAudioCue('success', audioEnabled);
+              showToast(`${toPersianDigits(entries.length)} سند حسابداری با موفقیت وارد شد.`, undoSnap);
+            }}
           />
         )}
 
@@ -1547,6 +1575,7 @@ export default function App() {
             onBulkUpdateStatus={(ids, status: InvoiceStatus) => {
               const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, journals, invoices, cheques };
               const idSet = new Set(ids);
+              const targets = invoices.filter((inv) => idSet.has(inv.id));
               setInvoices((prev) =>
                 prev.map((inv) =>
                   idSet.has(inv.id)
@@ -1559,8 +1588,50 @@ export default function App() {
                     : inv
                 )
               );
+              const newEntries: JournalEntry[] = [];
+              let seqOffset = 0;
+              if (status === 'تسویه شده' || status === 'ابطال‌شده') {
+                for (const inv of targets) {
+                  const docNum = `DOC-1404-${String(530 + journals.length + seqOffset)}`;
+                  if (status === 'تسویه شده' && inv.creditAmount > 0) {
+                    const stl = buildInvoiceSettlementJournal({
+                      invoice: inv,
+                      cashIrr: 0,
+                      bankIrr: inv.creditAmount,
+                      chequeIrr: 0,
+                      docNumber: docNum,
+                    });
+                    if (stl) {
+                      newEntries.push(stl);
+                      seqOffset += 1;
+                    }
+                  } else if (status === 'ابطال‌شده' && inv.status !== 'ابطال‌شده') {
+                    const rev = buildInvoiceVoidReversalJournal({
+                      invoice: inv,
+                      docNumber: docNum,
+                    });
+                    if (rev) {
+                      newEntries.push(rev);
+                      seqOffset += 1;
+                    }
+                  }
+                }
+                if (newEntries.length > 0) {
+                  setJournals((prev) => [...newEntries, ...prev]);
+                }
+              }
+              appendAudit(
+                'تغییر وضعیت گروهی فاکتورها',
+                'فاکتورها',
+                `${toPersianDigits(ids.length)} فاکتور به ${status}${newEntries.length > 0 ? ` (${toPersianDigits(newEntries.length)} سند خودکار)` : ''}`
+              );
               playAudioCue('success', audioEnabled);
-              showToast(`وضعیت ${toPersianDigits(ids.length)} فاکتور به «${status}» تغییر یافت.`, undoSnap);
+              showToast(
+                newEntries.length > 0
+                  ? `وضعیت ${toPersianDigits(ids.length)} فاکتور تغییر یافت و ${toPersianDigits(newEntries.length)} سند خودکار صادر شد.`
+                  : `وضعیت ${toPersianDigits(ids.length)} فاکتور به «${status}» تغییر یافت.`,
+                undoSnap
+              );
             }}
             onMixedSettleInvoice={(id, cashIrr, bankIrr, chequeIrr) => {
               const target = invoices.find((inv) => inv.id === id);
@@ -1666,6 +1737,7 @@ export default function App() {
           <InventoryWorkspace
             items={inventory}
             movements={movements}
+            fifoLayers={fifoLayers}
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
             onAddMovement={({ itemId, type, qty, cartons, bobbins, targetWarehouse, unitCost, referenceDoc, source }) => {
@@ -1800,6 +1872,12 @@ export default function App() {
               playAudioCue('success', audioEnabled);
               showToast(`چک صیادی ${chk.chequeNumber} ثبت شد.`);
             }}
+            onUpdateCheque={(chk) => {
+              setCheques((prev) => prev.map((c) => (c.id === chk.id ? chk : c)));
+              appendAudit('ویرایش مشخصات چک', 'خزانه و چک‌ها', `${chk.chequeNumber} - ${chk.party}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`اطلاعات چک ${chk.chequeNumber} به‌روزرسانی شد.`);
+            }}
             onBatchAddCheques={(list) => {
               setCheques((prev) => [...list, ...prev]);
               appendAudit('ورود دسته‌ای چک', 'خزانه و چک‌ها', `${toPersianDigits(list.length)} فقره چک`);
@@ -1813,26 +1891,19 @@ export default function App() {
               showToast('تراکنش بانکی در لیست تطبیق ثبت شد.');
             }}
             onFundTransfer={(fromAcc, toAcc, amountIrr, note) => {
+              const undoSnap: UndoPayload = { label: 'انتقال وجه بین‌حسابی', journals, invoices, cheques };
               const docNum = `DOC-1404-${String(530 + journals.length)}`;
-              setJournals((prev) => [
-                {
-                  id: `j-tr-${Date.now()}`,
-                  docNumber: docNum,
-                  date: getTodayShamsi(),
-                  description: `انتقال وجه: ${fromAcc} ← ${toAcc} (${note})`,
-                  accountCode: '10201',
-                  accountName: toAcc,
-                  voucherType: 'خزانه‌داری',
-                  costCenter: 'خزانه‌داری',
-                  debit: amountIrr,
-                  credit: amountIrr,
-                  status: 'قطعی',
-                },
-                ...prev,
-              ]);
-              appendAudit('انتقال وجه بین‌حسابی', 'خزانه', `${fromAcc} ← ${toAcc}`);
+              const trJournal = buildFundTransferJournal({
+                fromAccountName: fromAcc,
+                toAccountName: toAcc,
+                amountIrr,
+                note,
+                docNumber: docNum,
+              });
+              setJournals((prev) => [trJournal, ...prev]);
+              appendAudit('انتقال وجه بین‌حسابی', 'خزانه', `${fromAcc} ← ${toAcc} · سند ${docNum}`);
               playAudioCue('success', audioEnabled);
-              showToast(`انتقال وجه ثبت و سند خزانه ${docNum} صادر شد.`);
+              showToast(`انتقال وجه ثبت و سند دوطرفه ${docNum} صادر شد.`, undoSnap);
             }}
             onRunMonthlyDepreciation={() => {
               const { journal, monthlyByAssetId } = buildDepreciationJournal({
@@ -1887,6 +1958,12 @@ export default function App() {
               playAudioCue('success', audioEnabled);
               showToast(`اطلاعات «${party.name}» به‌روزرسانی شد.`);
             }}
+            onBulkImportParties={(list) => {
+              setParties((prev) => [...list, ...prev]);
+              appendAudit('ورود گروهی اکسل/CSV طرف‌حساب‌ها', 'طرف‌حساب‌ها', `${toPersianDigits(list.length)} طرف‌حساب وارد شد.`);
+              playAudioCue('success', audioEnabled);
+              showToast(`${toPersianDigits(list.length)} طرف‌حساب با موفقیت وارد شد.`);
+            }}
             onPrintInvoice={(inv) => setPrintTarget({ invoice: inv })}
           />
         )}
@@ -1903,7 +1980,24 @@ export default function App() {
             parties={parties}
             accounts={accounts}
             employees={employees}
+            fifoLayers={fifoLayers}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
+            onSettleCommission={({ brokerName, amountIrr, ratePct }) => {
+              const j = buildCommissionSettlementJournal({
+                brokerName,
+                amountIrr,
+                ratePct,
+                docNumber: `DOC-1404-${String(530 + journals.length)}`,
+              });
+              setJournals((prev) => [j, ...prev]);
+              appendAudit(
+                'تسویه پورسانت واسطه / بازاریاب',
+                'کمیسیون‌ها',
+                `${brokerName} · ${j.docNumber} · ${amountIrr.toLocaleString('en-US')} ریال`
+              );
+              playAudioCue('success', audioEnabled);
+              showToast(`سند تسویه پورسانت ${brokerName} (${j.docNumber}) در دفتر روزنامه ثبت شد.`);
+            }}
             onNotify={showToast}
           />
         )}
@@ -1924,6 +2018,8 @@ export default function App() {
             journals={journals}
             invoices={invoices}
             inventory={inventory}
+            fifoLayers={fifoLayers}
+            bankTxs={bankTxs}
             cheques={cheques}
             parties={parties}
             employees={employees}
@@ -1949,15 +2045,147 @@ export default function App() {
             }}
             costCenters={costCenters}
             importDossiers={importDossiers}
+            defaultFxRate={currencies.find((c) => c.code === 'USD')?.rateToIrr ?? 685_000}
             onAddImportDossier={(dossier) => {
               setImportDossiers((prev) => [dossier, ...prev]);
               appendAudit('ثبت پرونده کوتاژ گمرکی', 'بازرگانی', dossier.cotageNumber);
               playAudioCue('success', audioEnabled);
               showToast(`پرونده وارداتی ${dossier.cotageNumber} ثبت شد.`);
             }}
+            onClearImportDossier={({
+              dossierId,
+              exchangeRateIrr,
+              freightIrr,
+              targetWarehouse,
+              sku,
+              productName,
+              unit,
+              qty,
+            }) => {
+              const target = importDossiers.find((d) => d.id === dossierId);
+              if (!target || target.status === 'ترخیص شده') return;
+              const undoSnap: UndoPayload = {
+                label: `ترخیص کوتاژ ${target.cotageNumber}`,
+                journals,
+                invoices,
+                cheques,
+                inventory,
+                movements,
+                fifoLayers,
+              };
+              const docNum = `DOC-1404-${String(530 + journals.length)}`;
+              const res = clearImportDossierToFifo({
+                dossier: target,
+                exchangeRateIrr,
+                freightIrr,
+                targetWarehouse,
+                sku,
+                productName,
+                unit,
+                qty,
+                inventory,
+                fifoLayers,
+                docNumber: docNum,
+              });
+              setImportDossiers((prev) =>
+                prev.map((d) => (d.id === dossierId ? res.updatedDossier : d))
+              );
+              setInventory(res.nextInventory);
+              setFifoLayers(res.nextFifoLayers);
+              setMovements((prev) => [res.movement, ...prev]);
+              const nextJ = [res.journal, ...journals];
+              setJournals(nextJ);
+              appendAudit(
+                'ترخیص کوتاژ گمرکی و ورود FIFO',
+                'بازرگانی',
+                `${target.cotageNumber} · سند ${res.journal.docNumber} · ${toPersianDigits(qty)} ${unit}`
+              );
+              recordOfflineMutationAndBroadcast(
+                'inventory',
+                `ترخیص کوتاژ ${target.cotageNumber}`,
+                `${toPersianDigits(qty)} ${unit} — ${productName}`,
+                STORAGE_KEYS.inventory,
+                res.nextInventory
+              );
+              playAudioCue('success', audioEnabled);
+              showToast(
+                `کوتاژ ${target.cotageNumber} ترخیص شد؛ لایه FIFO ثبت و سند ${res.journal.docNumber} صادر گردید.`,
+                undoSnap
+              );
+            }}
+            companyName={company.companyName}
             subcontractJobs={subcontractJobs}
+            onAddSubcontractJob={(job) => {
+              setSubcontractJobs((prev) => [job, ...prev]);
+              appendAudit('ثبت سفارش برون‌سپاری کارمزدی', 'بازرگانی', `${job.orderNumber} — ${job.contractorName}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`سفارش کارمزدی ${job.orderNumber} ثبت شد.`);
+            }}
+            onUpdateSubcontractStatus={(id, status) => {
+              setSubcontractJobs((prev) => prev.map((j) => (j.id === id ? { ...j, status } : j)));
+              showToast(`وضعیت سفارش کارمزدی به «${status}» تغییر یافت.`);
+            }}
+            onPostSubcontractFee={(id) => {
+              const target = subcontractJobs.find((j) => j.id === id);
+              if (!target || target.journalDocNumber) return;
+              const docNumber = `DOC-1404-${String(530 + journals.length)}`;
+              const j = buildSubcontractFeeJournal({ job: target, docNumber });
+              setJournals((prev) => [j, ...prev]);
+              setSubcontractJobs((prev) =>
+                prev.map((item) =>
+                  item.id === id ? { ...item, journalDocNumber: docNumber, status: 'تکمیل‌شده' } : item
+                )
+              );
+              appendAudit(
+                'صدور سند کارمزد برون‌سپاری',
+                'بازرگانی',
+                `${target.orderNumber} · ${docNumber} · ${j.debit.toLocaleString('en-US')} ریال`
+              );
+              playAudioCue('success', audioEnabled);
+              showToast(`سند کارمزد سفارش ${target.orderNumber} با شماره ${docNumber} صادر شد.`);
+            }}
             currencyUnit={userPrefs.currencyUnit}
             onRenumberJournals={handleRenumberJournals}
+            onUpgradeSingleLineJournals={() => {
+              const undoSnap: UndoPayload = { label: 'دوطرفه کردن اسناد تک‌خطی', journals, invoices, cheques };
+              const { nextJournals, upgradedCount } = upgradeLegacySingleLineJournals(journals);
+              if (upgradedCount === 0) {
+                showToast('سند تک‌خطی بدون آرتیکل مقابل یافت نشد.');
+                return;
+              }
+              setJournals(nextJournals);
+              appendAudit(
+                'اصلاح خودکار اسناد تک‌خطی',
+                'حسابرسی و کنترل داخلی',
+                `${toPersianDigits(upgradedCount)} سند به دوطرفه متوازن ارتقا یافت.`
+              );
+              playAudioCue('success', audioEnabled);
+              showToast(`${toPersianDigits(upgradedCount)} سند تک‌خطی به سند دوطرفه متوازن ارتقا یافت.`, undoSnap);
+            }}
+            onSyncFifoValues={() => {
+              const undoSnap: UndoPayload = {
+                label: 'همگام‌سازی ارزش FIFO',
+                journals,
+                invoices,
+                cheques,
+                inventory,
+                movements,
+                fifoLayers,
+              };
+              const { nextInventory, repairedCount } = reconcileInventoryValuesFromFifo(inventory, fifoLayers);
+              if (repairedCount === 0) {
+                showToast('تمام کالاها با لایه‌های FIFO منطبق هستند.');
+                return;
+              }
+              setInventory(nextInventory);
+              appendAudit(
+                'همگام‌سازی ارزش انبار با لایه‌های FIFO',
+                'حسابرسی و کنترل داخلی',
+                `${toPersianDigits(repairedCount)} کالا تراز شد.`
+              );
+              playAudioCue('success', audioEnabled);
+              showToast(`ارزش ${toPersianDigits(repairedCount)} کالا با لایه‌های FIFO همگام‌سازی شد.`, undoSnap);
+            }}
             onNavigateTab={handleSelectTab}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
           />
@@ -1980,6 +2208,8 @@ export default function App() {
               showToast(`تنخواه «${fund.title}» ایجاد شد.`);
             }}
             onReplenishOrSpendPettyCash={(id, deltaIrr, reason) => {
+              const targetPc = pettyCash.find((pc) => pc.id === id);
+              const undoSnap: UndoPayload = { label: 'عملیات تنخواه‌گردان', journals, invoices, cheques };
               setPettyCash((prev) =>
                 prev.map((pc) =>
                   pc.id === id
@@ -1991,25 +2221,17 @@ export default function App() {
                     : pc
                 )
               );
-              const absAmt = Math.abs(deltaIrr);
-              setJournals((prev) => [
-                {
-                  id: `j-pc-${Date.now()}`,
-                  docNumber: `DOC-1404-${String(540 + prev.length)}`,
-                  date: getTodayShamsi(),
-                  description: `تنخواه: ${reason}`,
-                  accountCode: '10102',
-                  accountName: 'تنخواه‌گردان',
-                  voucherType: 'خزانه‌داری',
-                  costCenter: 'تنخواه‌گردان',
-                  debit: absAmt,
-                  credit: absAmt,
-                  status: 'قطعی',
-                },
-                ...prev,
-              ]);
+              const docNum = `DOC-1404-${String(540 + journals.length)}`;
+              const pcJournal = buildPettyCashJournal({
+                fundTitle: targetPc?.title ?? 'تنخواه مرکزی',
+                deltaIrr,
+                reason,
+                docNumber: docNum,
+              });
+              setJournals((prev) => [pcJournal, ...prev]);
+              appendAudit('عملیات تنخواه', 'خزانه', `${targetPc?.title ?? 'تنخواه'} · سند ${docNum}`);
               playAudioCue('success', audioEnabled);
-              showToast(`عملیات تنخواه ثبت و سند حسابداری صادر شد.`);
+              showToast(`عملیات تنخواه ثبت و سند دوطرفه ${docNum} صادر شد.`, undoSnap);
             }}
             recurringVouchers={recurringVouchers}
             onAddRecurringVoucher={(rule) => {
@@ -2023,25 +2245,20 @@ export default function App() {
               )
             }
             onExecuteRecurringVoucher={(rule) => {
+              const undoSnap: UndoPayload = { label: 'اجرای سند تکرارشونده', journals, invoices, cheques };
               const docNum = `DOC-1404-${String(540 + journals.length)}`;
-              setJournals((prev) => [
-                {
-                  id: `j-rec-${Date.now()}`,
-                  docNumber: docNum,
-                  date: getTodayShamsi(),
-                  description: `اجرای خودکار: ${rule.title}`,
-                  accountCode: rule.accountCode,
-                  accountName: rule.accountName,
-                  voucherType: 'عمومی',
-                  costCenter: rule.costCenter,
-                  debit: rule.amountIrr,
-                  credit: rule.amountIrr,
-                  status: 'پیش‌نویس',
-                },
-                ...prev,
-              ]);
+              const recJournal = buildRecurringVoucherJournal({
+                title: rule.title,
+                accountCode: rule.accountCode,
+                accountName: rule.accountName,
+                amountIrr: rule.amountIrr,
+                costCenter: rule.costCenter,
+                docNumber: docNum,
+              });
+              setJournals((prev) => [recJournal, ...prev]);
+              appendAudit('اجرای سند تکرارشونده', 'اسناد', `${rule.title} · سند ${docNum}`);
               playAudioCue('success', audioEnabled);
-              showToast(`سند تکرارشونده ${docNum} در دفتر روزنامه ثبت شد.`);
+              showToast(`سند دوطرفه تکرارشونده ${docNum} در دفتر روزنامه ثبت شد.`, undoSnap);
             }}
             bankLoans={bankLoans}
             onAddBankLoan={(loan) => {
@@ -2101,11 +2318,75 @@ export default function App() {
               );
               showToast(`وضعیت QC لات رنگ به «${status}» تغییر یافت.`);
             }}
+            onPostDyeLotRework={(id, reworkCostIrr) => {
+              const targetLot = dyeLots.find((d) => d.id === id);
+              if (!targetLot) return;
+              const undoSnap: UndoPayload = { label: `سند ضایعات لات ${targetLot.lotCode}`, journals, invoices, cheques };
+              const docNum = `DOC-1404-${String(540 + journals.length)}`;
+              const dyeJournal = buildDyeLotReworkJournal({
+                lotCode: targetLot.lotCode,
+                shadeName: targetLot.shadeName,
+                productName: targetLot.productName,
+                weightKg: targetLot.weightKg,
+                reworkCostIrr,
+                docNumber: docNum,
+              });
+              setJournals((prev) => [dyeJournal, ...prev]);
+              setDyeLots((prev) =>
+                prev.map((d) =>
+                  d.id === id ? { ...d, reworkCostIrr, wasteJournalDocNumber: docNum } : d
+                )
+              );
+              appendAudit('ثبت هزینه تکرار رنگ', 'تولید و رنگرزی', `${targetLot.lotCode} · سند ${docNum}`);
+              playAudioCue('success', audioEnabled);
+              showToast(`سند هزینه تکرار رنگ ${docNum} ثبت شد.`, undoSnap);
+            }}
             warehouseSlips={warehouseSlips}
             onAddWarehouseSlip={(slip) => {
-              setWarehouseSlips((prev) => [slip, ...prev]);
+              let fifoApplied = false;
+              const undoSnap: UndoPayload = {
+                label: `صدور حواله ${slip.slipNumber}`,
+                journals,
+                invoices,
+                cheques,
+                inventory,
+                movements,
+                fifoLayers,
+              };
+              if (slip.linkedSku && slip.linkedQty && slip.linkedQty > 0) {
+                const targetItem = inventory.find((it) => it.sku === slip.linkedSku);
+                if (targetItem) {
+                  const moveType = slip.slipType === 'برگه مرجوعی' ? 'ورود' : 'خروج';
+                  const res = applyManualInventoryMovementAndFifo({
+                    item: targetItem,
+                    type: moveType,
+                    qty: slip.linkedQty,
+                    unitCost: targetItem.fifoUnitCost,
+                    referenceDoc: slip.slipNumber,
+                    date: slip.date,
+                    fifoLayers,
+                  });
+                  setInventory((prev) =>
+                    prev.map((it) => (it.id === targetItem.id ? res.updatedItem : it))
+                  );
+                  setFifoLayers(res.nextFifoLayers);
+                  setMovements((prev) => [res.movement, ...prev]);
+                  fifoApplied = true;
+                }
+              }
+              setWarehouseSlips((prev) => [{ ...slip, fifoDeducted: fifoApplied }, ...prev]);
+              appendAudit(
+                'صدور حواله انبار',
+                'انبار و لجستیک',
+                `${slip.slipNumber} — ${slip.partyName}${fifoApplied ? ` (FIFO: ${slip.linkedSku})` : ''}`
+              );
               playAudioCue('success', audioEnabled);
-              showToast(`حواله ${slip.slipNumber} صادر شد.`);
+              showToast(
+                fifoApplied
+                  ? `حواله ${slip.slipNumber} صادر و موجودی FIFO به‌روزرسانی شد.`
+                  : `حواله ${slip.slipNumber} صادر شد.`,
+                fifoApplied ? undoSnap : undefined
+              );
             }}
             onToggleSlipStatus={(id) =>
               setWarehouseSlips((prev) =>
@@ -2117,10 +2398,53 @@ export default function App() {
               )
             }
             bomFormulas={bomFormulas}
+            inventory={inventory}
             onAddBomFormula={(bom) => {
               setBomFormulas((prev) => [bom, ...prev]);
               playAudioCue('success', audioEnabled);
               showToast(`فرمول ساخت «${bom.outputName}» ثبت شد.`);
+            }}
+            onExecuteBomProduction={({ formula, batches, targetWarehouse }) => {
+              const undoSnap: UndoPayload = {
+                label: `تولید BOM ${formula.outputName}`,
+                journals,
+                invoices,
+                cheques,
+                inventory,
+                movements,
+                fifoLayers,
+              };
+              const docNum = `DOC-1404-${String(530 + journals.length)}`;
+              const res = executeBomProductionRun({
+                formula,
+                batches,
+                targetWarehouse,
+                inventory,
+                fifoLayers,
+                docNumber: docNum,
+              });
+              setInventory(res.nextInventory);
+              setFifoLayers(res.nextFifoLayers);
+              setMovements((prev) => [...res.movements, ...prev]);
+              const nextJ = [res.journal, ...journals];
+              setJournals(nextJ);
+              appendAudit(
+                'اجرای دستور تولید BOM',
+                'انبار و تولید',
+                `${formula.outputName} (${toPersianDigits(batches)} بچ) · سند ${res.journal.docNumber}`
+              );
+              recordOfflineMutationAndBroadcast(
+                'inventory',
+                `تولید BOM ${formula.outputName}`,
+                `${toPersianDigits(res.goodOutputQty)} کیلوگرم`,
+                STORAGE_KEYS.inventory,
+                res.nextInventory
+              );
+              playAudioCue('success', audioEnabled);
+              showToast(
+                `دستور تولید اجرا شد: ${toPersianDigits(res.goodOutputQty)} کیلوگرم محصول وارد انبار و سند ${res.journal.docNumber} صادر گردید.`,
+                undoSnap
+              );
             }}
             installments={installments}
             onAddInstallmentPlan={(plan) => {
@@ -2129,15 +2453,35 @@ export default function App() {
               showToast(`قرارداد اقساط ${plan.contractNumber} ثبت شد.`);
             }}
             onCollectInstallment={(id) => {
+              const targetPlan = installments.find((ins) => ins.id === id);
+              if (!targetPlan || targetPlan.paidCount >= targetPlan.installmentsCount) return;
+              const undoSnap: UndoPayload = {
+                label: `وصول قسط ${targetPlan.contractNumber}`,
+                journals,
+                invoices,
+                cheques,
+              };
+              const nextPaidCount = Math.min(targetPlan.installmentsCount, targetPlan.paidCount + 1);
               setInstallments((prev) =>
                 prev.map((ins) =>
-                  ins.id === id
-                    ? { ...ins, paidCount: Math.min(ins.installmentsCount, ins.paidCount + 1) }
-                    : ins
+                  ins.id === id ? { ...ins, paidCount: nextPaidCount } : ins
                 )
               );
+              const instJournal = buildInstallmentReceiptJournal({
+                contractNumber: targetPlan.contractNumber,
+                customerName: targetPlan.customerName,
+                installmentAmountIrr: targetPlan.monthlyAmountIrr,
+                installmentIndex: nextPaidCount,
+                docNumber: `DOC-1404-${String(530 + journals.length)}`,
+              });
+              setJournals((prev) => [instJournal, ...prev]);
+              appendAudit(
+                'وصول قسط فروش مشتری',
+                'اقساط و خزانه',
+                `${targetPlan.contractNumber} — قسط ${toPersianDigits(nextPaidCount)} · سند ${instJournal.docNumber}`
+              );
               playAudioCue('success', audioEnabled);
-              showToast('قسط فروش مشتری وصول و در قرارداد ثبت شد.');
+              showToast(`قسط فروش مشتری وصول و سند دریافت ${instJournal.docNumber} ثبت شد.`, undoSnap);
             }}
             onPrintSampleInvoice={() => {
               if (invoices[0]) setPrintTarget({ invoice: invoices[0] });
@@ -2281,15 +2625,72 @@ export default function App() {
       <BankReconcileModal
         open={reconcileOpen}
         transactions={bankTxs}
+        journals={journals}
+        cheques={cheques}
         currencyUnit={userPrefs.currencyUnit}
-        onReconcile={(id) => {
+        onReconcile={(id, matchedDocNumber, autoAdjustmentKind) => {
+          const tx = bankTxs.find((b) => b.id === id);
+          if (!tx) return;
+          const undoSnap: UndoPayload = { label: 'تطبیق تراکنش بانکی', journals, invoices, cheques };
+          if (autoAdjustmentKind === 'bank_fee' || autoAdjustmentKind === 'unmatched_clearing') {
+            const adj = buildBankReconciliationAdjustmentJournal({
+              tx,
+              adjustmentKind: autoAdjustmentKind,
+              docNumber: `DOC-1404-${String(530 + journals.length)}`,
+            });
+            setJournals((prev) => [adj, ...prev]);
+            setBankTxs((prev) =>
+              prev.map((bt) =>
+                bt.id === id ? { ...bt, reconciled: true, matchedDocNumber: adj.docNumber } : bt
+              )
+            );
+            appendAudit(
+              autoAdjustmentKind === 'bank_fee' ? 'ثبت سند کارمزد بانکی' : 'تسویه مغایرت بانکی',
+              'خزانه و تطبیق',
+              `${tx.bankName} · سند ${adj.docNumber}`
+            );
+            playAudioCue('success', audioEnabled);
+            showToast(`سند تعدیل ${adj.docNumber} صادر و تراکنش بانکی تطبیق داده شد.`, undoSnap);
+            return;
+          }
+          const resolvedRef = matchedDocNumber || `MATCH-${id.slice(-4).toUpperCase()}`;
           setBankTxs((prev) =>
             prev.map((bt) =>
-              bt.id === id ? { ...bt, reconciled: true, matchedDocNumber: 'DOC-1404-0529' } : bt
+              bt.id === id ? { ...bt, reconciled: true, matchedDocNumber: resolvedRef } : bt
             )
           );
+          appendAudit('تطبیق تراکنش بانکی', 'خزانه و تطبیق', `${tx.bankName} ← ${resolvedRef}`);
           playAudioCue('success', audioEnabled);
-          showToast('تراکنش بانکی با دفتر کل تطبیق داده شد.');
+          showToast(`تراکنش بانکی با مرجع ${resolvedRef} تطبیق داده شد.`);
+        }}
+        onBatchReconcile={(pairs) => {
+          if (pairs.length === 0) return;
+          const refById = new Map(pairs.map((p) => [p.id, p.matchedDocNumber]));
+          setBankTxs((prev) =>
+            prev.map((bt) =>
+              refById.has(bt.id)
+                ? { ...bt, reconciled: true, matchedDocNumber: refById.get(bt.id) }
+                : bt
+            )
+          );
+          appendAudit(
+            'تطبیق هوشمند گروهی بانک',
+            'خزانه و تطبیق',
+            `${toPersianDigits(pairs.length)} تراکنش به‌صورت خودکار تطبیق داده شد.`
+          );
+          playAudioCue('success', audioEnabled);
+          showToast(`${toPersianDigits(pairs.length)} تراکنش بانکی با موفقیت تطبیق گروهی شد.`);
+        }}
+        onImportBankTxs={(txs) => {
+          if (txs.length === 0) return;
+          setBankTxs((prev) => [...txs, ...prev]);
+          appendAudit(
+            'ورود صورتحساب بانکی CSV/Excel',
+            'خزانه و تطبیق',
+            `${toPersianDigits(txs.length)} ردیف تراکنش وارد شد.`
+          );
+          playAudioCue('success', audioEnabled);
+          showToast(`${toPersianDigits(txs.length)} تراکنش بانکی از فایل وارد شد.`);
         }}
         onAddBankTx={(tx) => {
           setBankTxs((prev) => [tx, ...prev]);
@@ -2404,6 +2805,45 @@ export default function App() {
           playAudioCue('success', audioEnabled);
           showToast(`چک ${chk.chequeNumber} ثبت شد.`);
         }}
+        onQuickCreateSlip={({ sku, qty, partyName, driverName }) => {
+          const targetItem = inventory.find((it) => it.sku === sku);
+          const slipNum = `SLP-1404-${301 + warehouseSlips.length}`;
+          if (targetItem) {
+            const res = applyManualInventoryMovementAndFifo({
+              item: targetItem,
+              type: 'خروج',
+              qty,
+              unitCost: targetItem.fifoUnitCost,
+              referenceDoc: slipNum,
+              fifoLayers,
+            });
+            setInventory((prev) =>
+              prev.map((it) => (it.id === targetItem.id ? res.updatedItem : it))
+            );
+            setFifoLayers(res.nextFifoLayers);
+            setMovements((prev) => [res.movement, ...prev]);
+          }
+          setWarehouseSlips((prev) => [
+            {
+              id: `slp-mq-${Date.now()}`,
+              slipNumber: slipNum,
+              date: getTodayShamsi(),
+              slipType: 'حواله خروج',
+              partyName,
+              warehouse: targetItem?.warehouse ?? 'انبار مرکزی FIFO',
+              totalWeightKg: qty,
+              driverName,
+              status: 'صادر شده',
+              linkedSku: targetItem?.sku,
+              linkedQty: qty,
+              unitCostIrr: targetItem?.fifoUnitCost,
+              fifoDeducted: Boolean(targetItem),
+            },
+            ...prev,
+          ]);
+          playAudioCue('success', audioEnabled);
+          showToast(`حواله خروج ${slipNum} ثبت و موجودی FIFO کسر شد.`);
+        }}
         onClose={() => setMobileQuickEntryOpen(false)}
         onNotify={showToast}
       />
@@ -2429,6 +2869,11 @@ export default function App() {
         onToggleOperatorActive={(id) =>
           setOperators((prev) => prev.map((o) => (o.id === id ? { ...o, active: !o.active } : o)))
         }
+        onUpdateOperatorPin={(id, pinHash) => {
+          setOperators((prev) => prev.map((o) => (o.id === id ? { ...o, pinHash } : o)));
+          appendAudit('به‌روزرسانی رمز PIN اپراتور', 'تنظیمات', pinHash ? 'تعیین / تغییر رمز PIN اختصاصی' : 'حذف رمز PIN اختصاصی');
+          playAudioCue('success', audioEnabled);
+        }}
         userPrefs={userPrefs}
         onUpdateUserPrefs={setUserPrefs}
         company={company}
@@ -2497,6 +2942,8 @@ export default function App() {
         locked={sessionLocked}
         requiredPin={userPrefs.sessionPin}
         userName={userPrefs.displayName}
+        operators={operators}
+        onSwitchOperator={handleSwitchOperator}
         onUnlock={() => setSessionLocked(false)}
       />
 

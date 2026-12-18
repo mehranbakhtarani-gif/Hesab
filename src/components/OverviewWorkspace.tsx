@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { computeOverviewMetrics } from '../data/accountingCore';
+import { computeOverviewMetrics, computeSmartRiskAlerts } from '../data/accountingCore';
 import {
   formatCompactRial,
   formatMoney,
@@ -7,6 +7,7 @@ import {
   toPersianDigits,
 } from '../data/accountingData';
 import { findDefaultActiveShamsiMonth, shiftShamsiYearMonth } from '../data/parityEngines';
+import { loadStored, saveStored } from '../data/storage';
 import {
   BankTransaction,
   ChequeItem,
@@ -16,6 +17,7 @@ import {
   InvoiceRecord,
   JournalEntry,
   NavTab,
+  PartyRecord,
   UserRole,
 } from '../types';
 
@@ -28,6 +30,7 @@ interface OverviewWorkspaceProps {
   bankTxs: BankTransaction[];
   inventory: InventoryItem[];
   assets: FixedAsset[];
+  parties?: PartyRecord[];
   onNavigateTab: (tab: NavTab) => void;
   onSelectAccount: (code: string, title: string) => void;
   onOpenNewJournal: () => void;
@@ -43,6 +46,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   bankTxs,
   inventory,
   assets,
+  parties = [],
   onNavigateTab,
   onSelectAccount,
   onOpenNewJournal,
@@ -57,6 +61,26 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   );
   const [heatmapDirection, setHeatmapDirection] = useState<'all' | 'receivable' | 'payable'>('all');
   const [selectedHeatmapDay, setSelectedHeatmapDay] = useState<number | null>(null);
+  const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
+  const DEFAULT_CARD_VISIBILITY = {
+    riskAlerts: true,
+    kpis: true,
+    ledgers: true,
+    hubMap: true,
+    liquidity: true,
+    calendar: true,
+  };
+  const [cardVisibility, setCardVisibility] = useState<typeof DEFAULT_CARD_VISIBILITY>(() => ({
+    ...DEFAULT_CARD_VISIBILITY,
+    ...loadStored<Partial<typeof DEFAULT_CARD_VISIBILITY>>('bh_overview_cards', {}),
+  }));
+  const toggleCard = (key: keyof typeof DEFAULT_CARD_VISIBILITY) => {
+    setCardVisibility((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      saveStored('bh_overview_cards', next);
+      return next;
+    });
+  };
 
   const metrics = useMemo(
     () =>
@@ -71,6 +95,18 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         targetHeatmapYearMonth: heatmapYearMonth,
       }),
     [journals, invoices, cheques, bankTxs, inventory, assets, currencyUnit, heatmapYearMonth]
+  );
+
+  const riskAlerts = useMemo(
+    () =>
+      computeSmartRiskAlerts({
+        cheques,
+        inventory,
+        invoices,
+        parties,
+        bankTxs,
+      }),
+    [cheques, inventory, invoices, parties, bankTxs]
   );
 
   const baseRoleFocus = ROLE_OVERVIEW_FOCUS[role];
@@ -143,9 +179,57 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
     null;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
-      {/* RIGHT COLUMN: Priority Focus + KPIs + Ledgers */}
-      <section className="lg:col-span-4 min-w-0 order-2 lg:order-1 flex flex-col gap-3">
+    <div className="flex flex-col gap-2.5">
+      {/* Compact Dashboard Layout Customizer */}
+      <div className="flex items-center justify-end relative">
+        <button
+          type="button"
+          onClick={() => setLayoutMenuOpen((v) => !v)}
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant text-[11px] font-semibold text-light-on-surface-variant hover:border-light-primary cursor-pointer glass-bento-inner min-h-[32px]"
+        >
+          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">dashboard_customize</span>
+          <span>چیدمان داشبورد</span>
+        </button>
+        {layoutMenuOpen && (
+          <div className="animate-dropdown absolute top-full end-0 mt-1.5 w-60 rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-3 z-50 space-y-1.5 text-[11.5px]">
+            <div className="font-bold pb-1.5 border-b border-light-outline-variant flex items-center justify-between">
+              <span>نمایش کارت‌های نمای کلی</span>
+              <button
+                type="button"
+                onClick={() => setLayoutMenuOpen(false)}
+                className="text-light-on-surface-variant hover:text-light-primary cursor-pointer"
+                aria-label="بستن"
+              >
+                <span className="material-symbols-outlined text-[15px]">close</span>
+              </button>
+            </div>
+            {(
+              [
+                ['riskAlerts', 'هشدارهای هوشمند ریسک'],
+                ['kpis', 'شاخص‌های کلیدی حسابداری'],
+                ['ledgers', 'گزارش دفاتر کل و معین'],
+                ['hubMap', 'نمای سه‌بعدی عملیات'],
+                ['liquidity', 'نمای کلی مالی، ماتریس و گردش'],
+                ['calendar', 'تقویم گرمایی سررسیدها'],
+              ] as const
+            ).map(([k, label]) => (
+              <label key={k} className="flex items-center gap-2 py-1 px-1.5 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cardVisibility[k]}
+                  onChange={() => toggleCard(k)}
+                  className="w-3.5 h-3.5 rounded"
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+        {/* RIGHT COLUMN: Priority Focus + KPIs + Ledgers */}
+        <section className="lg:col-span-4 min-w-0 order-2 lg:order-1 flex flex-col gap-3">
         {/* Role-Adaptive Priority Focus Card */}
         <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
@@ -181,7 +265,66 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
           </div>
         </article>
 
+        {/* Smart Risk & Alert Center */}
+        {cardVisibility.riskAlerts && riskAlerts.length > 0 && (
+          <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3 glass-bento flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="font-title text-[12.5px] font-bold flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[16px] text-amber-600 dark:text-amber-400">
+                  notifications_active
+                </span>
+                هشدارهای هوشمند ریسک مالی
+              </span>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('audit')}
+                className="text-[10.5px] font-semibold text-light-primary dark:text-dark-primary hover:underline cursor-pointer"
+              >
+                مرکز کنترل داخلی
+              </button>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              {riskAlerts.slice(0, 4).map((al) => (
+                <button
+                  key={al.id}
+                  type="button"
+                  onClick={() => onNavigateTab(al.targetTab)}
+                  className={`w-full text-right px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                    al.tone === 'danger'
+                      ? 'bg-rose-500/10 border-rose-500/25 hover:bg-rose-500/15'
+                      : al.tone === 'warning'
+                      ? 'bg-amber-500/10 border-amber-500/25 hover:bg-amber-500/15'
+                      : 'bg-sky-500/10 border-sky-500/25 hover:bg-sky-500/15'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`material-symbols-outlined text-[16px] shrink-0 ${
+                        al.tone === 'danger'
+                          ? 'text-rose-600 dark:text-rose-300'
+                          : al.tone === 'warning'
+                          ? 'text-amber-700 dark:text-amber-300'
+                          : 'text-sky-700 dark:text-sky-300'
+                      }`}
+                    >
+                      {al.icon}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[11.5px] font-bold truncate">{al.title}</div>
+                      <div className="text-[10.5px] text-light-on-surface-variant truncate">{al.detail}</div>
+                    </div>
+                  </div>
+                  <span className="material-symbols-outlined text-[15px] text-light-on-surface-variant shrink-0">
+                    chevron_left
+                  </span>
+                </button>
+              ))}
+            </div>
+          </article>
+        )}
+
         {/* Card 1: Core Accounting & Journal Entries KPIs */}
+        {cardVisibility.kpis && (
         <article className="bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
           <header className="flex items-center justify-between gap-2">
             <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
@@ -292,8 +435,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             </span>
           </div>
         </article>
+        )}
 
         {/* Card 2: Ledgers & General Accounts Status */}
+        {cardVisibility.ledgers && (
         <article className="flex-1 bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
           <header className="flex items-center justify-between gap-2">
             <h2 className="font-title text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface">
@@ -434,11 +579,13 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             ))}
           </div>
         </article>
+        )}
       </section>
 
       {/* CENTER & LEFT AREA: Spatial 3D Isometric Stage + Bottom 3-Card Row + Jalali Due-Date Heatmap */}
       <section className="lg:col-span-8 min-w-0 order-1 lg:order-2 flex flex-col justify-between gap-3">
         {/* Open Isometric Stage: own card Day/Night background on mobile/tablet, transparent open stage over app BackgroundScene on desktop */}
+        {cardVisibility.hubMap && (
         <div className="flex-1 min-h-[240px] sm:min-h-[300px] lg:min-h-[280px] relative flex items-center justify-center p-3 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant glass-bento shadow-sm lg:border-0 lg:outline-none lg:shadow-none lg:bg-transparent lg:dark:bg-transparent lg:backdrop-blur-none lg:rounded-none">
           {/* Card's Own Day / Night / Aura Background (Mobile Only) */}
           <div
@@ -516,7 +663,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
                   </span>
                 </button>
                 {isOpen && (
-                  <div className="mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-3 text-right z-30">
+                  <div className="animate-dropdown mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-xl p-3 text-right z-30">
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-[12px] font-bold text-light-on-surface dark:text-dark-on-surface">
                         {spot.label}
@@ -546,8 +693,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             );
           })}
         </div>
+        )}
 
         {/* Bottom 3-Card Core Accounting Row */}
+        {cardVisibility.liquidity && (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
           {/* Card 3: Financial Summary & Trial Balance */}
           <article className="bg-light-surface-container-lowest/65 dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
@@ -732,8 +881,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             </div>
           </article>
         </div>
+        )}
 
         {/* Interactive Jalali Receivable / Payable Due-Date Heatmap */}
+        {cardVisibility.calendar && (
         <article className="bg-light-surface-container-lowest/70 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3.5 glass-bento flex flex-col gap-2.5">
           <header className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -883,7 +1034,9 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             </div>
           </div>
         </article>
+        )}
       </section>
+      </div>
     </div>
   );
 };

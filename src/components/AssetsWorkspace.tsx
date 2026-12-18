@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   formatMoney,
   getTodayShamsi,
@@ -6,6 +6,7 @@ import {
   toPersianDigits,
 } from '../data/accountingData';
 import { parseBankSmsText, parseBatchChequesText } from '../data/enterpriseEngines';
+import { parseSpreadsheetOrCsvRows } from '../data/exportUtils';
 import { ChequeSmartPreset, filterChequesAdvanced } from '../data/parityEngines';
 import { LiveTableTotalsBar } from './ParityOverlays';
 import {
@@ -34,6 +35,7 @@ interface AssetsWorkspaceProps {
   currencyUnit: CurrencyUnit;
   permissions: RbacPermissions;
   onUpdateChequeStatus: (id: string, status: ChequeItem['status']) => void;
+  onUpdateCheque?: (cheque: ChequeItem) => void;
   onAddCheque: (cheque: ChequeItem) => void;
   onBatchAddCheques: (cheques: ChequeItem[]) => void;
   onAddBankTx: (tx: BankTransaction) => void;
@@ -53,6 +55,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   currencyUnit,
   permissions,
   onUpdateChequeStatus,
+  onUpdateCheque,
   onAddCheque,
   onBatchAddCheques,
   onAddBankTx,
@@ -88,6 +91,10 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   const [batchText, setBatchText] = useState(
     'CHK-99101,1404882910044112,شرکت نگین بافت,بانک تجارت,1404/10/20,75000000,دریافتنی'
   );
+  const batchFileRef = useRef<HTMLInputElement>(null);
+  const [inspectedChequeId, setInspectedChequeId] = useState<string | null>(null);
+  const [editSayadiId, setEditSayadiId] = useState('');
+  const [editChequeNote, setEditChequeNote] = useState('');
 
   const [smsOpen, setSmsOpen] = useState(false);
   const [smsInput, setSmsInput] = useState(
@@ -408,6 +415,18 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
+                            onClick={() => {
+                              setInspectedChequeId(c.id);
+                              setEditSayadiId(c.sayadiId ?? '');
+                              setEditChequeNote(c.notes ?? c.reason ?? '');
+                            }}
+                            title="جزئیات و ویرایش سریع چک"
+                            className="px-2 py-1 rounded bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[10.5px] font-semibold cursor-pointer whitespace-nowrap"
+                          >
+                            جزئیات
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => setCalibratedCheque(c)}
                             title="چاپ کالیبره برگه چک صیادی"
                             className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[10.5px] font-semibold cursor-pointer"
@@ -710,7 +729,36 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
       {batchChequeOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setBatchChequeOpen(false)}>
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
-            <h2 className="font-title text-[15px] font-bold">ورود دسته‌ای چک‌های صیادی (Batch Cheque Wizard)</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-title text-[15px] font-bold">ورود دسته‌ای چک‌های صیادی (Batch Cheque Wizard)</h2>
+              <div>
+                <input
+                  ref={batchFileRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv,.tsv,.txt"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    try {
+                      const rows = await parseSpreadsheetOrCsvRows(file);
+                      if (rows.length > 0) setBatchText(rows.map((r) => r.join(',')).join('\n'));
+                    } catch {
+                      // ignore malformed file
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => batchFileRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-tertiary/15 text-light-tertiary dark:text-dark-tertiary text-[11px] font-bold cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[15px]">upload_file</span>
+                  بارگذاری فایل Excel/CSV
+                </button>
+              </div>
+            </div>
             <p className="text-[11px] text-light-on-surface-variant">هر سطر: سریال، شناسه صیاد، طرف‌حساب، بانک، سررسید، مبلغ ریال، نوع (دریافتنی/پرداختنی)</p>
             <textarea rows={5} dir="ltr" value={batchText} onChange={(e) => setBatchText(e.target.value)} className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]" />
             <div className="flex justify-end gap-2">
@@ -730,6 +778,110 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
           </div>
         </div>
       )}
+
+      {/* Cheque Detail & Quick-Edit Slide-Over Drawer */}
+      {inspectedChequeId && (() => {
+        const chk = cheques.find((x) => x.id === inspectedChequeId);
+        if (!chk) return null;
+        return (
+          <div
+            className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-sm no-print"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setInspectedChequeId(null)}
+          >
+            <aside
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md h-full bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-s border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 overflow-y-auto flex flex-col gap-3.5 text-[12px]"
+            >
+              <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
+                <div>
+                  <h2 className="font-title text-[15px] font-bold">چک {chk.chequeNumber} ({chk.type})</h2>
+                  <div className="text-[11px] text-light-on-surface-variant">{chk.party} · {chk.bank}</div>
+                </div>
+                <button type="button" onClick={() => setInspectedChequeId(null)} aria-label="بستن جزئیات چک" className="p-1 cursor-pointer">
+                  <span className="material-symbols-outlined">close</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+                  <div className="text-[10.5px] text-light-on-surface-variant">مبلغ چک</div>
+                  <div className="font-bold text-[14px] sensitive-money tabular-nums">{formatMoney(chk.amount, currencyUnit)}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+                  <div className="text-[10.5px] text-light-on-surface-variant">تاریخ سررسید</div>
+                  <div className="font-bold text-[14px] tabular-nums">{chk.dueDate}</div>
+                </div>
+              </div>
+              {onUpdateCheque && (
+                <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant space-y-2">
+                  <div className="font-bold text-[11.5px]">ویرایش سریع شناسه صیاد و یادداشت</div>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={editSayadiId}
+                    onChange={(e) => setEditSayadiId(e.target.value)}
+                    placeholder="شناسه ۱۶ رقمی صیاد"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                  />
+                  <input
+                    type="text"
+                    value={editChequeNote}
+                    onChange={(e) => setEditChequeNote(e.target.value)}
+                    placeholder="بابت / یادداشت پیگیری چک..."
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateCheque({
+                        ...chk,
+                        sayadiId: editSayadiId.trim() || chk.sayadiId,
+                        notes: editChequeNote.trim(),
+                        reason: editChequeNote.trim() || chk.reason,
+                      });
+                    }}
+                    className="w-full py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
+                  >
+                    ذخیره اطلاعات تکمیلی چک
+                  </button>
+                </div>
+              )}
+              {permissions.canManageTreasury && (
+                <div className="space-y-1.5">
+                  <div className="font-bold text-[11.5px]">تغییر سریع وضعیت چرخه حیات چک</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(['در جریان', 'سررسید نزدیک', 'پاس شده', 'خرج شده', 'برگشتی'] as ChequeItem['status'][]).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => onUpdateChequeStatus(chk.id, st)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer border ${
+                          chk.status === st
+                            ? 'bg-light-primary text-white border-light-primary'
+                            : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant'
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setInspectedChequeId(null);
+                  setCalibratedCheque(chk);
+                }}
+                className="mt-auto py-2 rounded-xl bg-light-tertiary text-white font-bold cursor-pointer"
+              >
+                چاپ کالیبره برگه چک صیادی
+              </button>
+            </aside>
+          </div>
+        );
+      })()}
 
       {/* Bank SMS Parser Modal */}
       {smsOpen && (

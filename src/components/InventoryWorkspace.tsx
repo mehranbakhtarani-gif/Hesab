@@ -6,15 +6,16 @@ import {
   toPersianDigits,
 } from '../data/accountingData';
 import { PRICE_TIER_LABELS, parseBulkCsvProducts } from '../data/enterpriseEngines';
-import { downloadCsvFile } from '../data/exportUtils';
+import { downloadCsvFile, parseSpreadsheetOrCsvRows } from '../data/exportUtils';
 import { loadStored, saveStored, STORAGE_KEYS } from '../data/storage';
 import { useHardwareBarcodeScanner } from '../hooks/useAccountingShortcuts';
-import { ColumnPreferenceMap, CurrencyUnit, InventoryItem, RbacPermissions, WarehouseMovement } from '../types';
+import { ColumnPreferenceMap, CurrencyUnit, FifoCostLayer, InventoryItem, RbacPermissions, WarehouseMovement } from '../types';
 import { LiveTableTotalsBar, TableColumnCustomizer } from './ParityOverlays';
 
 interface InventoryWorkspaceProps {
   items: InventoryItem[];
   movements: WarehouseMovement[];
+  fifoLayers?: FifoCostLayer[];
   currencyUnit: CurrencyUnit;
   permissions: RbacPermissions;
   onAddMovement: (payload: {
@@ -36,6 +37,7 @@ interface InventoryWorkspaceProps {
 export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   items,
   movements,
+  fifoLayers = [],
   currencyUnit,
   permissions,
   onAddMovement,
@@ -80,6 +82,11 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   const [stocktakeCounted, setStocktakeCounted] = useState('');
   const [barcodeTarget, setBarcodeTarget] = useState<InventoryItem | null>(null);
   const [kardexTarget, setKardexTarget] = useState<InventoryItem | null>(null);
+  const [inspectedItemId, setInspectedItemId] = useState<string | null>(null);
+  const [inlineEditId, setInlineEditId] = useState<string | null>(null);
+  const [inlineReorder, setInlineReorder] = useState('');
+  const [inlinePrice, setInlinePrice] = useState('');
+  const csvFileRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [colPrefs, setColPrefs] = useState<Record<string, boolean>>(() => {
     const all = loadStored<ColumnPreferenceMap>(STORAGE_KEYS.columnPrefs, {});
@@ -408,7 +415,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               {filteredItems.map((item) => {
                 const low = item.qtyOnHand <= item.reorderPoint;
                 return (
-                  <tr key={item.id} className="hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/50">
+                  <React.Fragment key={item.id}>
+                  <tr className="hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/50">
                     <td className="py-2.5 px-2 font-mono text-[11px]" dir="ltr">
                       <div className="font-bold">{item.sku}</div>
                       <div className="text-light-on-surface-variant">{item.lotNumber}</div>
@@ -451,6 +459,14 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
+                          onClick={() => setInspectedItemId(item.id)}
+                          title="مشاهده لایه‌های قیمت FIFO"
+                          className="px-2 py-1 rounded bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[10.5px] font-semibold cursor-pointer whitespace-nowrap"
+                        >
+                          لایه‌های FIFO
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setKardexTarget(item)}
                           title="کاردکس ۴بخشی FIFO"
                           className="px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[10.5px] font-semibold cursor-pointer"
@@ -466,21 +482,96 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                           <span className="material-symbols-outlined text-[15px]">qr_code</span>
                         </button>
                         {permissions.canEditInventory && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingProduct(item);
-                              setProductModalOpen(true);
-                            }}
-                            title="ویرایش مشخصات کالا"
-                            className="p-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant cursor-pointer"
-                          >
-                            <span className="material-symbols-outlined text-[15px]">edit</span>
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (inlineEditId === item.id) {
+                                  setInlineEditId(null);
+                                } else {
+                                  setInlineEditId(item.id);
+                                  setInlineReorder(String(item.reorderPoint));
+                                  setInlinePrice(String(item.salePriceWholesale ?? Math.round(item.fifoUnitCost * 1.2)));
+                                }
+                              }}
+                              title="ویرایش سریع قیمت و نقطه سفارش"
+                              className="p-1 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[15px]">bolt</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingProduct(item);
+                                setProductModalOpen(true);
+                              }}
+                              title="ویرایش مشخصات کالا"
+                              className="p-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[15px]">edit</span>
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>
                   </tr>
+                  {inlineEditId === item.id && (
+                    <tr className="bg-amber-500/5 dark:bg-amber-500/10">
+                      <td colSpan={8} className="px-3 py-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold">ویرایش سریع «{item.name}»:</span>
+                            <label className="inline-flex items-center gap-1">
+                              <span>نقطه سفارش:</span>
+                              <input
+                                type="number"
+                                min={0}
+                                dir="ltr"
+                                value={inlineReorder}
+                                onChange={(e) => setInlineReorder(e.target.value)}
+                                className="w-20 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                              />
+                            </label>
+                            <label className="inline-flex items-center gap-1">
+                              <span>قیمت عمده (ریال):</span>
+                              <input
+                                type="number"
+                                min={0}
+                                dir="ltr"
+                                value={inlinePrice}
+                                onChange={(e) => setInlinePrice(e.target.value)}
+                                className="w-28 px-2 py-1 rounded bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                              />
+                            </label>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setInlineEditId(null)}
+                              className="px-2.5 py-1 rounded bg-light-surface-container dark:bg-dark-surface-container cursor-pointer"
+                            >
+                              انصراف
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpsertItem({
+                                  ...item,
+                                  reorderPoint: Math.max(0, Number(inlineReorder) || 0),
+                                  salePriceWholesale: Math.max(0, Number(inlinePrice) || 0),
+                                });
+                                setInlineEditId(null);
+                              }}
+                              className="px-3 py-1 rounded bg-emerald-600 text-white font-bold cursor-pointer"
+                            >
+                              ذخیره سریع
+                            </button>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </React.Fragment>
                 );
               })}
             </tbody>
@@ -790,11 +881,42 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Bulk CSV / Excel Paste Import Modal */}
+      {/* Bulk CSV / Excel Import Modal */}
       {csvModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setCsvModalOpen(false)}>
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 max-h-[92dvh] overflow-y-auto flex flex-col gap-3 text-[12px]">
-            <h2 className="font-title text-[15px] font-bold">ورود گروهی کالاها از اکسل / CSV</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-title text-[15px] font-bold">ورود گروهی کالاها از اکسل / CSV</h2>
+              <div>
+                <input
+                  ref={csvFileRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv,.tsv,.txt"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    try {
+                      const rows = await parseSpreadsheetOrCsvRows(file);
+                      if (rows.length > 0) {
+                        setCsvPasteText(rows.map((r) => r.join(',')).join('\n'));
+                      }
+                    } catch {
+                      // ignore malformed file silently
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => csvFileRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-tertiary/15 text-light-tertiary dark:text-dark-tertiary text-[11px] font-bold cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[15px]">upload_file</span>
+                  بارگذاری فایل Excel/CSV
+                </button>
+              </div>
+            </div>
             <p className="text-[11px] text-light-on-surface-variant">فرمت ستون‌ها: SKU,نام کالا,دسته‌بندی,انبار,موجودی,واحد,بهای FIFO,قیمت عمده,لات,قفسه,کشور,دنیه</p>
             <textarea rows={5} dir="ltr" value={csvPasteText} onChange={(e) => setCsvPasteText(e.target.value)} className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]" />
             <div className="flex justify-end gap-2">
@@ -814,6 +936,78 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
           </div>
         </div>
       )}
+
+      {/* FIFO Cost Layers Slide-Over Drawer */}
+      {inspectedItemId && (() => {
+        const target = items.find((x) => x.id === inspectedItemId);
+        if (!target) return null;
+        const skuLayers = fifoLayers.filter((l) => l.sku === target.sku);
+        const activeLayers = skuLayers.filter((l) => l.remainingQty > 0);
+        const itemMoves = movements.filter((m) => m.sku === target.sku).slice(0, 6);
+        return (
+          <div
+            className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-sm no-print"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setInspectedItemId(null)}
+          >
+            <aside
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md h-full bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-s border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 overflow-y-auto flex flex-col gap-3.5 text-[12px]"
+            >
+              <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
+                <div>
+                  <h2 className="font-title text-[15px] font-bold">{target.name}</h2>
+                  <div className="text-[11px] font-mono text-light-on-surface-variant">{target.sku} · {target.warehouse}</div>
+                </div>
+                <button type="button" onClick={() => setInspectedItemId(null)} aria-label="بستن پنل لایه‌های FIFO" className="p-1 cursor-pointer">
+                  <span className="material-symbols-outlined">close</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+                  <div className="text-[10.5px] text-light-on-surface-variant">موجودی فعلی</div>
+                  <div className="font-bold text-[14px] tabular-nums">{toPersianDigits(target.qtyOnHand)} {target.unit}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+                  <div className="text-[10.5px] text-light-on-surface-variant">ارزش موجودی FIFO</div>
+                  <div className="font-bold text-[14px] sensitive-money tabular-nums">{formatMoney(target.totalValue, currencyUnit)}</div>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div className="font-bold text-[12.5px]">لایه‌های فعال بهای تمام‌شده ({toPersianDigits(activeLayers.length)})</div>
+                {activeLayers.length === 0 ? (
+                  <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container text-[11px] text-light-on-surface-variant">
+                    لایه بازی ثبت نشده است.
+                  </div>
+                ) : (
+                  activeLayers.map((l) => (
+                    <div key={l.id} className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-2 text-[11px]">
+                      <div>
+                        <div className="font-bold font-mono">{l.lotNumber} · {l.date}</div>
+                        <div className="text-light-on-surface-variant">مرجع: {l.sourceDoc}</div>
+                      </div>
+                      <div className="text-end tabular-nums">
+                        <div className="font-bold sensitive-money">{formatMoney(l.unitCost, currencyUnit)}</div>
+                        <div className="text-light-on-surface-variant">مانده: {toPersianDigits(l.remainingQty)} از {toPersianDigits(l.initialQty)}</div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <div className="font-bold text-[12.5px]">آخرین گردش‌های کاردکس</div>
+                {itemMoves.map((m) => (
+                  <div key={m.id} className="p-2 rounded-lg bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 flex justify-between items-center text-[11px]">
+                    <span>{m.type} · {m.date} · {m.referenceDoc}</span>
+                    <span className="font-bold tabular-nums sensitive-money">{toPersianDigits(m.qty)} {target.unit}</span>
+                  </div>
+                ))}
+              </div>
+            </aside>
+          </div>
+        );
+      })()}
 
       {/* 4-Tier Price List & Bulk % Updater */}
       {priceListOpen && (

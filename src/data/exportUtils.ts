@@ -86,3 +86,96 @@ export async function exportElementToPdf(
   }
   pdf.save(filename);
 }
+
+export function parseDelimitedTextRows(text: string): string[][] {
+  const cleaned = text.replace(/^\uFEFF/, '');
+  const rawLines = cleaned
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (rawLines.length === 0) return [];
+
+  const first = rawLines[0];
+  const delimiter =
+    (first.match(/;/g)?.length ?? 0) > (first.match(/,/g)?.length ?? 0)
+      ? ';'
+      : first.includes('\t') && !first.includes(',')
+      ? '\t'
+      : ',';
+
+  return rawLines.map((line) => {
+    const cells: string[] = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i += 1) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          current += '"';
+          i += 1;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === delimiter && !inQuotes) {
+        cells.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    cells.push(current.trim());
+    return cells;
+  });
+}
+
+export async function parseSpreadsheetOrCsvRows(file: File): Promise<string[][]> {
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
+    const XLSX = await import('xlsx');
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type: 'array' });
+    const firstSheetName = wb.SheetNames[0];
+    if (!firstSheetName) return [];
+    const sheet = wb.Sheets[firstSheetName];
+    const rawRows = XLSX.utils.sheet_to_json<(string | number | boolean | null)[]>(sheet, {
+      header: 1,
+      defval: '',
+    });
+    return rawRows
+      .map((row) => row.map((cell) => String(cell ?? '').trim()))
+      .filter((row) => row.some((c) => c.length > 0));
+  }
+
+  const text = await file.text();
+  return parseDelimitedTextRows(text);
+}
+
+export async function exportAuditorPackXlsx(params: {
+  filename: string;
+  companyName: string;
+  fiscalYear: string;
+  sheets: { name: string; headers: string[]; rows: (string | number)[][] }[];
+}): Promise<void> {
+  const { filename, companyName, fiscalYear, sheets } = params;
+  const XLSX = await import('xlsx');
+  const wb = XLSX.utils.book_new();
+
+  const coverRows: (string | number)[][] = [
+    ['بسته جامع حسابرسی و ممیزی مالی — بیلیون حساب'],
+    ['نام شرکت', companyName],
+    ['سال مالی', fiscalYear],
+    ['تاریخ صدور', new Date().toLocaleDateString('fa-IR')],
+    ['تعداد کاربرگ‌ها', sheets.length],
+  ];
+  const coverWs = XLSX.utils.aoa_to_sheet(coverRows);
+  XLSX.utils.book_append_sheet(wb, coverWs, 'مشخصات بسته');
+
+  for (const s of sheets) {
+    const safeName = s.name.replace(/[\\/?*[\]:]/g, ' ').trim().slice(0, 31) || 'گزارش';
+    const aoa: (string | number)[][] = [s.headers, ...s.rows];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    XLSX.utils.book_append_sheet(wb, ws, safeName);
+  }
+
+  XLSX.writeFile(wb, filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`);
+}

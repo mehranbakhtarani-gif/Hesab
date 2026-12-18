@@ -6,6 +6,7 @@ import {
   toPersianDigits,
   USER_ROLE_LABELS,
 } from '../data/accountingData';
+import { hashOperatorPin } from '../data/accountingCore';
 import { playAudioCue, UI_ACCENT_PRESETS } from '../data/enterpriseEngines';
 import {
   acceptPairingResponderOffer,
@@ -65,6 +66,7 @@ interface SettingsModalProps {
   onAddOperator: (op: RbacOperatorRecord) => void;
   onSwitchOperator: (op: RbacOperatorRecord) => void;
   onToggleOperatorActive: (id: string) => void;
+  onUpdateOperatorPin?: (id: string, pinHash: string) => void;
   userPrefs: UserPreferences;
   onUpdateUserPrefs: (next: UserPreferences) => void;
   company: CompanySettings;
@@ -129,6 +131,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onAddOperator,
   onSwitchOperator,
   onToggleOperatorActive,
+  onUpdateOperatorPin,
   userPrefs,
   onUpdateUserPrefs,
   company,
@@ -158,11 +161,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [newOpName, setNewOpName] = useState('');
   const [newOpEmail, setNewOpEmail] = useState('');
   const [newOpRole, setNewOpRole] = useState<UserRole>('auditor');
+  const [pinEditOpId, setPinEditOpId] = useState<string | null>(null);
+  const [opPinDraft, setOpPinDraft] = useState('');
   const [snapshotLabel, setSnapshotLabel] = useState('');
   const [backupPassphrase, setBackupPassphrase] = useState('');
   const [restorePassphrase, setRestorePassphrase] = useState('');
   const [pendingEncryptedRaw, setPendingEncryptedRaw] = useState<string | null>(null);
   const [backupNotice, setBackupNotice] = useState('');
+  const [restoreScope, setRestoreScope] = useState({
+    journals: true,
+    invoices: true,
+    inventory: true,
+    cheques: true,
+    parties: true,
+    settings: true,
+  });
 
   // Reciprocal 3-Device P2P Pairing & LAN Relay state
   const [meshIdentity, setMeshIdentity] = useState<LocalMeshIdentitySummary | null>(null);
@@ -882,9 +895,64 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </span>
                       </div>
                       <div className="text-[10.5px] text-light-on-surface-variant font-mono">{op.email}</div>
-                      <div className="text-[11px] font-semibold text-light-tertiary dark:text-dark-tertiary">
-                        نقش: {USER_ROLE_LABELS[op.role]}
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-light-tertiary dark:text-dark-tertiary">
+                        <span>نقش: {USER_ROLE_LABELS[op.role]}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold ${
+                            op.pinHash
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface-variant'
+                          }`}
+                        >
+                          {op.pinHash ? 'دارای رمز PIN' : 'بدون رمز'}
+                        </span>
                       </div>
+                      {onUpdateOperatorPin && pinEditOpId === op.id && (
+                        <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant">
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            dir="ltr"
+                            maxLength={8}
+                            value={opPinDraft}
+                            onChange={(e) => setOpPinDraft(e.target.value)}
+                            placeholder="PIN (۴ تا ۸ رقم)"
+                            className="flex-1 min-w-[90px] px-2 py-1 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-mono"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const cleaned = opPinDraft.trim();
+                              if (cleaned.length < 4) {
+                                onNotify('رمز PIN اپراتور باید حداقل ۴ رقم باشد.');
+                                return;
+                              }
+                              const hashed = await hashOperatorPin(cleaned);
+                              onUpdateOperatorPin(op.id, hashed);
+                              setOpPinDraft('');
+                              setPinEditOpId(null);
+                              onNotify(`رمز PIN اختصاصی برای ${op.fullName} با موفقیت ذخیره شد.`);
+                            }}
+                            className="px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[10.5px] font-bold cursor-pointer"
+                          >
+                            ذخیره
+                          </button>
+                          {op.pinHash && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateOperatorPin(op.id, '');
+                                setOpPinDraft('');
+                                setPinEditOpId(null);
+                                onNotify(`رمز PIN اختصاصی ${op.fullName} حذف شد.`);
+                              }}
+                              className="px-2 py-1 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer"
+                            >
+                              حذف
+                            </button>
+                          )}
+                        </div>
+                      )}
                       <div className="flex gap-1.5 pt-1">
                         <button
                           type="button"
@@ -892,14 +960,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             onSwitchOperator(op);
                             onNotify(`ورود به عنوان اپراتور فعال: ${op.fullName}`);
                           }}
-                          className="flex-1 py-1.5 rounded-lg bg-light-primary text-white text-[11px] font-semibold cursor-pointer shadow-sm hover:opacity-95"
+                          className="flex-1 py-1.5 rounded-lg bg-light-primary text-white text-[11px] font-semibold cursor-pointer shadow-sm hover:opacity-95 min-h-[32px]"
                         >
                           تغییر اپراتور
                         </button>
+                        {onUpdateOperatorPin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPinEditOpId((prev) => (prev === op.id ? null : op.id));
+                              setOpPinDraft('');
+                            }}
+                            title="تنظیم یا تغییر رمز PIN اختصاصی"
+                            className="px-2.5 py-1.5 rounded-lg border border-light-outline-variant text-[11px] font-semibold cursor-pointer hover:bg-light-surface-container min-h-[32px]"
+                          >
+                            PIN
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onToggleOperatorActive(op.id)}
-                          className="px-2.5 py-1.5 rounded-lg border border-light-outline-variant text-[11px] font-semibold cursor-pointer hover:bg-light-surface-container"
+                          className="px-2.5 py-1.5 rounded-lg border border-light-outline-variant text-[11px] font-semibold cursor-pointer hover:bg-light-surface-container min-h-[32px]"
                         >
                           {op.active ? 'تعلیق' : 'فعال‌سازی'}
                         </button>
@@ -1364,20 +1445,49 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       const reader = new FileReader();
                       reader.onload = async () => {
                         if (typeof reader.result !== 'string') return;
+                        const filterSnapshotJson = (rawText: string) => {
+                          try {
+                            const obj = JSON.parse(rawText) as Record<string, unknown>;
+                            if (!obj || typeof obj !== 'object') return rawText;
+                            const allSelected = Object.values(restoreScope).every(Boolean);
+                            if (allSelected) return rawText;
+                            const cloned = { ...obj };
+                            if (!restoreScope.journals) delete cloned.journals;
+                            if (!restoreScope.invoices) delete cloned.invoices;
+                            if (!restoreScope.inventory) {
+                              delete cloned.inventory;
+                              delete cloned.movements;
+                              delete cloned.fifoLayers;
+                            }
+                            if (!restoreScope.cheques) {
+                              delete cloned.cheques;
+                              delete cloned.bankTxs;
+                            }
+                            if (!restoreScope.parties) delete cloned.parties;
+                            if (!restoreScope.settings) {
+                              delete cloned.company;
+                              delete cloned.invoiceSettings;
+                              delete cloned.userPrefs;
+                            }
+                            return JSON.stringify(cloned);
+                          } catch {
+                            return rawText;
+                          }
+                        };
                         try {
                           const parsed = JSON.parse(reader.result);
                           if (isEncryptedBackupEnvelope(parsed)) {
                             if (restorePassphrase.trim().length >= 4) {
                               const plain = await decryptBackupPayload(parsed, restorePassphrase);
-                              onImportBackup(plain);
+                              onImportBackup(filterSnapshotJson(plain));
                               setPendingEncryptedRaw(null);
-                              setBackupNotice('فایل رمزگذاری‌شده رمزگشایی و بازیابی شد.');
+                              setBackupNotice('فایل رمزگذاری‌شده رمزگشایی و بخش‌های انتخابی بازیابی شدند.');
                             } else {
                               setPendingEncryptedRaw(reader.result);
                               setBackupNotice('فایل رمزگذاری‌شده شناسایی شد؛ لطفاً رمز عبور فایل را وارد و تایید کنید.');
                             }
                           } else {
-                            onImportBackup(reader.result);
+                            onImportBackup(filterSnapshotJson(reader.result));
                             setPendingEncryptedRaw(null);
                           }
                         } catch (err) {
@@ -1390,6 +1500,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     }}
                   />
                 </label>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1 text-[11px]">
+                <span className="font-semibold text-light-on-surface-variant">بازیابی انتخابی بخش‌ها:</span>
+                {([
+                  { key: 'journals', label: 'اسناد' },
+                  { key: 'invoices', label: 'فاکتورها' },
+                  { key: 'inventory', label: 'انبار و FIFO' },
+                  { key: 'cheques', label: 'چک و بانک' },
+                  { key: 'parties', label: 'طرف‌حساب‌ها' },
+                  { key: 'settings', label: 'تنظیمات' },
+                ] as const).map((m) => (
+                  <label key={m.key} className="inline-flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={restoreScope[m.key]}
+                      onChange={(e) =>
+                        setRestoreScope((prev) => ({ ...prev, [m.key]: e.target.checked }))
+                      }
+                    />
+                    <span>{m.label}</span>
+                  </label>
+                ))}
               </div>
               {pendingEncryptedRaw && (
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-light-outline-variant">

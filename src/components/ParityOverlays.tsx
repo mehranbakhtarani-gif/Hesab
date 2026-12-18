@@ -420,11 +420,28 @@ export const SyncConflictResolutionModal: React.FC<{
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
-        <p className="font-semibold">{item.title}</p>
+        <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold text-[12.5px]">{item.title}</span>
+            <span className="px-2 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container-high font-mono text-[10px]">
+              {item.module}
+            </span>
+          </div>
+          <div className="text-[11px] text-light-on-surface-variant">
+            زمان ثبت در صف: <span className="font-mono">{item.timestamp}</span> · خلاصه داده: {item.payloadSummary}
+          </div>
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/30 space-y-2">
-            <div className="font-bold text-indigo-800 dark:text-indigo-300">نسخه دستگاه فعلی (Local)</div>
-            <p className="text-[11px]">{item.localVersion || item.payloadSummary}</p>
+          <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex flex-col justify-between gap-2.5">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-bold text-indigo-800 dark:text-indigo-300">نسخه دستگاه فعلی (Local)</span>
+                <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-indigo-500/20 font-semibold">پیشنهادی</span>
+              </div>
+              <div className="p-2 rounded-lg bg-white/80 dark:bg-slate-900/50 border border-indigo-500/20 text-[11px] leading-relaxed font-mono break-words">
+                {item.localVersion || item.payloadSummary}
+              </div>
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -436,9 +453,16 @@ export const SyncConflictResolutionModal: React.FC<{
               تایید و حفظ نسخه محلی
             </button>
           </div>
-          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2">
-            <div className="font-bold text-amber-800 dark:text-amber-300">نسخه همکار / سرور (Remote)</div>
-            <p className="text-[11px]">{item.serverVersion || 'نسخه دریافت‌شده از گره همتا'}</p>
+          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col justify-between gap-2.5">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-bold text-amber-800 dark:text-amber-300">نسخه همکار / شبکه (Remote)</span>
+                <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-amber-500/20 font-semibold">همتا</span>
+              </div>
+              <div className="p-2 rounded-lg bg-white/80 dark:bg-slate-900/50 border border-amber-500/20 text-[11px] leading-relaxed font-mono break-words">
+                {item.serverVersion || 'نسخه دریافت‌شده از گره همتا'}
+              </div>
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -451,6 +475,9 @@ export const SyncConflictResolutionModal: React.FC<{
             </button>
           </div>
         </div>
+        <p className="text-[10.5px] text-light-on-surface-variant text-center">
+          پس از انتخاب نسخه نهایی، رخداد رفع تداخل به‌صورت خودکار در گزارش ممیزی (Audit Log) ثبت می‌شود.
+        </p>
       </div>
     </div>
   );

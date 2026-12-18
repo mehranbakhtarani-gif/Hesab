@@ -1,14 +1,16 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   buildMoadianBatchJson,
+  computeLive12MonthAnalytics,
+  computeLiveFinancialRatios,
   computeLiveTrialBalance,
   validateMoadianInvoice,
 } from '../data/accountingCore';
 import {
   computeAgingBreakdown,
   formatMoney,
+  isDateInShamsiRange,
   matchesSearchQuery,
-  REPORTS_12MONTH_ANALYTICS,
   toPersianDigits,
 } from '../data/accountingData';
 import {
@@ -21,7 +23,7 @@ import {
   computePartySummaries,
   computeSeasonal169Report,
 } from '../data/enterpriseEngines';
-import { downloadCsvFile, exportElementToPdf } from '../data/exportUtils';
+import { downloadCsvFile, exportAuditorPackXlsx, exportElementToPdf } from '../data/exportUtils';
 import {
   FinancialHeatmapCalendar,
   FinancialRatioBadge,
@@ -33,6 +35,7 @@ import {
   CompanySettings,
   CurrencyUnit,
   EmployeeRecord,
+  FifoCostLayer,
   FixedAsset,
   InventoryItem,
   InvoiceRecord,
@@ -46,12 +49,14 @@ interface ReportsWorkspaceProps {
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
   inventory: InventoryItem[];
+  fifoLayers?: FifoCostLayer[];
   cheques: ChequeItem[];
   assets?: FixedAsset[];
   parties: PartyRecord[];
   accounts: AccountNode[];
   employees: EmployeeRecord[];
   onSelectAccount: (code: string, title: string) => void;
+  onSettleCommission?: (payload: { brokerName: string; amountIrr: number; ratePct: number }) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -123,12 +128,14 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   journals,
   invoices,
   inventory,
+  fifoLayers,
   cheques,
   assets,
   parties,
   accounts,
   employees,
   onSelectAccount,
+  onSettleCommission,
   onNotify,
 }) => {
   const [reportKind, setReportKind] = useState<ReportKind>('trial_balance');
@@ -137,7 +144,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const [groupFilter, setGroupFilter] = useState('همه');
   const [includeDrafts, setIncludeDrafts] = useState(true);
   const [dateFrom, setDateFrom] = useState('1404/01/01');
-  const [dateTo, setDateTo] = useState('1404/09/30');
+  const [dateTo, setDateTo] = useState('1404/12/29');
   const [comparePeriods, setComparePeriods] = useState(false);
 
   // Moroor drill-down state
@@ -155,6 +162,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
 
   // Month-End Close Checklist modal
   const [closeModalOpen, setCloseModalOpen] = useState(false);
+  const [moadianGuideOpen, setMoadianGuideOpen] = useState(false);
 
   // ReportPrintPdfModal State
   const [printPdfModalOpen, setPrintPdfModalOpen] = useState(false);
@@ -165,16 +173,54 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   const [pdfBusy, setPdfBusy] = useState(false);
   const printSheetRef = useRef<HTMLDivElement>(null);
 
+  const filteredJournals = useMemo(
+    () =>
+      journals.filter((j) => {
+        if (!includeDrafts && j.status === 'پیش‌نویس') return false;
+        return isDateInShamsiRange(j.date, dateFrom || undefined, dateTo || undefined);
+      }),
+    [journals, includeDrafts, dateFrom, dateTo]
+  );
+
+  const filteredInvoices = useMemo(
+    () =>
+      invoices.filter((inv) =>
+        isDateInShamsiRange(inv.date, dateFrom || undefined, dateTo || undefined)
+      ),
+    [invoices, dateFrom, dateTo]
+  );
+
+  const allLiveTrialRows = useMemo(
+    () => computeLiveTrialBalance(journals, { includeDrafts, dateFrom, dateTo }),
+    [journals, includeDrafts, dateFrom, dateTo]
+  );
+
   const filteredTrialRows = useMemo(() => {
-    const liveRows = computeLiveTrialBalance(journals, { includeDrafts });
-    return liveRows.filter((row) => {
+    return allLiveTrialRows.filter((row) => {
       if (groupFilter !== 'همه' && row.group !== groupFilter) return false;
       if (search.trim() && !matchesSearchQuery(`${row.code} ${row.title} ${row.group}`, search)) {
         return false;
       }
       return true;
     });
-  }, [journals, groupFilter, search, includeDrafts]);
+  }, [allLiveTrialRows, groupFilter, search]);
+
+  const liveRatios = useMemo(
+    () => computeLiveFinancialRatios(allLiveTrialRows),
+    [allLiveTrialRows]
+  );
+
+  const liveAnalytics = useMemo(
+    () =>
+      computeLive12MonthAnalytics({
+        journals,
+        invoices,
+        includeDrafts,
+        dateFrom,
+        dateTo,
+      }),
+    [journals, invoices, includeDrafts, dateFrom, dateTo]
+  );
 
   const moroorRows = useMemo(
     () => computeAccountReview(accounts, filteredTrialRows, moroorLevel, moroorParent),
@@ -182,25 +228,58 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
   );
 
   const partySummaries = useMemo(
-    () => computePartySummaries(parties, invoices),
-    [parties, invoices]
+    () => computePartySummaries(parties, filteredInvoices),
+    [parties, filteredInvoices]
   );
 
-  const agingBreakdown = useMemo(() => computeAgingBreakdown(invoices), [invoices]);
-  const cashflow = useMemo(
-    () => computeCashFlowStatement(journals, invoices, assets),
-    [journals, invoices, assets]
+  const agingBreakdown = useMemo(
+    () => computeAgingBreakdown(filteredInvoices),
+    [filteredInvoices]
   );
-  const abcRows = useMemo(() => computeAbcProductAnalysis(invoices, inventory), [invoices, inventory]);
-  const seasonal169Rows = useMemo(() => computeSeasonal169Report(invoices, parties), [invoices, parties]);
+  const cashflow = useMemo(
+    () =>
+      computeCashFlowStatement(filteredJournals, filteredInvoices, assets, {
+        includeDrafts,
+        dateFrom,
+        dateTo,
+        trialOverride: allLiveTrialRows,
+      }),
+    [filteredJournals, filteredInvoices, assets, includeDrafts, dateFrom, dateTo, allLiveTrialRows]
+  );
+  const abcRows = useMemo(
+    () => computeAbcProductAnalysis(filteredInvoices, inventory, fifoLayers),
+    [filteredInvoices, inventory, fifoLayers]
+  );
+  const seasonal169Rows = useMemo(
+    () => computeSeasonal169Report(filteredInvoices, parties, { dateFrom, dateTo }),
+    [filteredInvoices, parties, dateFrom, dateTo]
+  );
+
+  const weightedCostBySku = useMemo(() => {
+    const map = new Map<string, number>();
+    if (fifoLayers && fifoLayers.length > 0) {
+      const agg = new Map<string, { qty: number; val: number }>();
+      for (const l of fifoLayers) {
+        if (l.remainingQty <= 0) continue;
+        const cur = agg.get(l.sku) ?? { qty: 0, val: 0 };
+        cur.qty += l.remainingQty;
+        cur.val += l.remainingQty * l.unitCost;
+        agg.set(l.sku, cur);
+      }
+      for (const [sku, v] of agg.entries()) {
+        if (v.qty > 0) map.set(sku, Math.round(v.val / v.qty));
+      }
+    }
+    return map;
+  }, [fifoLayers]);
 
   const accountLedgerRows = useMemo(() => {
-    return journals.filter(
+    return filteredJournals.filter(
       (j) =>
         j.accountCode.startsWith(ledgerAccountCode.slice(0, 3)) ||
         (j.lineItems ?? []).some((l) => l.accountCode.startsWith(ledgerAccountCode.slice(0, 3)))
     );
-  }, [journals, ledgerAccountCode]);
+  }, [filteredJournals, ledgerAccountCode]);
 
   const visibleColumns = columns.filter((c) => {
     if (!c.visible) return false;
@@ -251,6 +330,33 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
       onNotify('گزارش فصلی ماده ۱۶۹ در قالب CSV دانلود شد.');
       return;
     }
+    if (reportKind === 'profit_loss') {
+      downloadCsvFile(
+        'billion-profit-loss-12m.csv',
+        ['ماه', 'درآمد فروش (M)', 'بهای تمام‌شده (M)', 'هزینه عملیاتی (M)', 'سود خالص (M)'],
+        liveAnalytics.map((m) => [m.month, m.revenue, m.cogs, m.expense, m.netProfit])
+      );
+      onNotify('گزارش سود و زیان ۱۲ ماهه در قالب CSV دانلود شد.');
+      return;
+    }
+    if (reportKind === 'product_profit' || reportKind === 'abc_analysis') {
+      downloadCsvFile(
+        `billion-${reportKind}.csv`,
+        ['کد کالا', 'نام کالا', 'تعداد فروش', 'درآمد فروش', 'بهای تمام‌شده FIFO', 'سود ناخالص', 'حاشیه سود (%)', 'کلاس ABC'],
+        abcRows.map((r) => [
+          r.sku,
+          r.productName,
+          r.qtySold,
+          r.revenueIrr,
+          r.cogsIrr,
+          r.grossProfitIrr,
+          r.estimatedMarginPct,
+          r.abcClass,
+        ])
+      );
+      onNotify('گزارش سودآوری واقعی FIFO کالاها در قالب CSV دانلود شد.');
+      return;
+    }
     const headers = [...(showRowNumbers ? ['ردیف'] : []), ...visibleColumns.map((c) => c.label)];
     const rows = filteredTrialRows.map((r, idx) => [
       ...(showRowNumbers ? [idx + 1] : []),
@@ -258,6 +364,85 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     ]);
     downloadCsvFile(`billion-report-${reportKind}.csv`, headers, rows);
     onNotify('گزارش با ستون‌های انتخابی در قالب CSV دانلود شد.');
+  };
+
+  const handleExportAuditorPack = async () => {
+    try {
+      await exportAuditorPackXlsx({
+        filename: `billion-auditor-pack-${company.fiscalYear}.xlsx`,
+        companyName: company.companyName,
+        fiscalYear: company.fiscalYear,
+        sheets: [
+          {
+            name: 'تراز آزمایشی',
+            headers: ['کد حساب', 'عنوان حساب', 'گروه', 'گردش بدهکار', 'گردش بستانکار', 'مانده بدهکار', 'مانده بستانکار'],
+            rows: allLiveTrialRows.map((r) => [
+              r.code,
+              r.title,
+              r.group,
+              r.turnoverDebit,
+              r.turnoverCredit,
+              r.closingDebit,
+              r.closingCredit,
+            ]),
+          },
+          {
+            name: 'سود و زیان ۱۲ ماهه',
+            headers: ['ماه', 'فروش (میلیون)', 'بهای تمام‌شده (میلیون)', 'هزینه عملیاتی (میلیون)', 'سود خالص (میلیون)'],
+            rows: liveAnalytics.map((m) => [m.month, m.revenue, m.cogs, m.expense, m.netProfit]),
+          },
+          {
+            name: 'دفتر روزنامه',
+            headers: ['شماره سند', 'تاریخ', 'شرح', 'کد حساب', 'بدهکار', 'بستانکار', 'وضعیت'],
+            rows: filteredJournals.map((j) => [
+              j.docNumber,
+              j.date,
+              j.description,
+              j.accountCode,
+              j.debit,
+              j.credit,
+              j.status,
+            ]),
+          },
+          {
+            name: 'سودآوری FIFO کالاها',
+            headers: ['کد کالا', 'نام کالا', 'تعداد فروش', 'درآمد فروش', 'بهای FIFO', 'سود ناخالص', 'حاشیه سود (%)', 'کلاس ABC'],
+            rows: abcRows.map((r) => [
+              r.sku,
+              r.productName,
+              r.qtySold,
+              r.revenueIrr,
+              r.cogsIrr,
+              r.grossProfitIrr,
+              r.estimatedMarginPct,
+              r.abcClass,
+            ]),
+          },
+          {
+            name: 'موجودی انبار',
+            headers: ['کد کالا', 'نام کالا', 'انبار', 'موجودی', 'واحد', 'نقطه سفارش', 'بهای واحد FIFO', 'ارزش کل'],
+            rows: inventory.map((it) => [
+              it.sku,
+              it.name,
+              it.warehouse,
+              it.qtyOnHand,
+              it.unit,
+              it.reorderPoint,
+              it.fifoUnitCost,
+              it.totalValue,
+            ]),
+          },
+          {
+            name: 'عمر مطالبات',
+            headers: ['بازه', 'تعداد فاکتور', 'جمع مبلغ'],
+            rows: computeAgingBreakdown(filteredInvoices).map((b) => [b.label, b.count, b.amount]),
+          },
+        ],
+      });
+      onNotify('بسته کامل اکسل حسابرس (۶ کاربرگ) با موفقیت دانلود شد.');
+    } catch {
+      onNotify('خطا در تولید بسته اکسل حسابرس.');
+    }
   };
 
   const handleDownloadPdf = async () => {
@@ -301,6 +486,14 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
             >
               <span className="material-symbols-outlined text-[16px]">task_alt</span>
               چک‌لیست بستن دوره
+            </button>
+            <button
+              type="button"
+              onClick={handleExportAuditorPack}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[12px] font-semibold cursor-pointer whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[16px]">folder_zip</span>
+              بسته اکسل حسابرس (.xlsx)
             </button>
             <button
               type="button"
@@ -400,7 +593,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 setGroupFilter('همه');
                 setIncludeDrafts(true);
                 setDateFrom('1404/01/01');
-                setDateTo('1404/09/30');
+                setDateTo('1404/12/29');
               }}
               className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11px] font-semibold cursor-pointer"
             >
@@ -628,18 +821,18 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 <h2 className="font-bold">صورت سود و زیان ۱۲ ماهه (میلیون ریال)</h2>
                 <FinancialRatioBadge
                   label="نسبت جاری"
-                  valueText="۱.۸۵"
-                  formulaHint="نسبت دارایی‌های جاری (نقد + مطالبات + انبار) به بدهی‌های جاری. عدد بالای ۱.۵ نشانگر نقدینگی سالم است."
+                  valueText={toPersianDigits(liveRatios.currentRatio.toFixed(2))}
+                  formulaHint="محاسبه زنده از تراز دوره: دارایی‌های جاری (نقد + مطالبات + موجودی کالا) تقسیم بر بدهی‌های جاری."
                 />
                 <FinancialRatioBadge
                   label="نسبت آنی"
-                  valueText="۱.۱۲"
-                  formulaHint="(دارایی جاری منهای موجودی کالا) تقسیم بر بدهی جاری — توان پرداخت فوری بدهی‌ها بدون فروش انبار."
+                  valueText={toPersianDigits(liveRatios.quickRatio.toFixed(2))}
+                  formulaHint="محاسبه زنده از تراز دوره: (دارایی جاری منهای موجودی کالا) تقسیم بر بدهی جاری."
                 />
                 <FinancialRatioBadge
                   label="حاشیه سود خالص"
-                  valueText="۲۷.۲٪"
-                  formulaHint="سود خالص دوره تقسیم بر درآمد فروش خالص. نشانگر بازدهی نهایی عملیات بازرگانی است."
+                  valueText={`${toPersianDigits(liveRatios.netMarginPct.toFixed(1))}٪`}
+                  formulaHint="سود خالص دوره تقسیم بر درآمد فروش خالص بر اساس اسناد روزنامه و فیلتر تاریخ فعلی."
                 />
               </div>
               <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -648,8 +841,8 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               </label>
             </div>
             <FinancialHeatmapCalendar
-              invoices={invoices}
-              journals={journals}
+              invoices={filteredInvoices}
+              journals={filteredJournals}
               currencyUnit={currencyUnit}
             />
             <div className="overflow-x-auto">
@@ -665,16 +858,18 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                {REPORTS_12MONTH_ANALYTICS.map((m) => (
+                {liveAnalytics.map((m) => (
                   <tr key={m.month}>
                     <td className="py-2 px-2 font-semibold">{m.month}</td>
-                    <td className="py-2 px-2 text-end sensitive-money">{toPersianDigits(m.revenue)}</td>
-                    <td className="py-2 px-2 text-end sensitive-money">{toPersianDigits(m.cogs)}</td>
-                    <td className="py-2 px-2 text-end sensitive-money">{toPersianDigits(m.expense)}</td>
-                    <td className="py-2 px-2 text-end font-bold text-success sensitive-money">{toPersianDigits(m.netProfit)}</td>
+                    <td className="py-2 px-2 text-end sensitive-money tabular-nums">{toPersianDigits(m.revenue)}</td>
+                    <td className="py-2 px-2 text-end sensitive-money tabular-nums">{toPersianDigits(m.cogs)}</td>
+                    <td className="py-2 px-2 text-end sensitive-money tabular-nums">{toPersianDigits(m.expense)}</td>
+                    <td className={`py-2 px-2 text-end font-bold sensitive-money tabular-nums ${m.netProfit >= 0 ? 'text-success' : 'text-rose-600 dark:text-rose-400'}`}>
+                      {toPersianDigits(m.netProfit)}
+                    </td>
                     {comparePeriods && (
-                      <td className="py-2 px-2 text-end text-light-tertiary">
-                        {toPersianDigits(Math.round(m.netProfit * 0.84))} (+۱۹٪)
+                      <td className="py-2 px-2 text-end text-light-tertiary tabular-nums">
+                        {toPersianDigits(Math.round(m.netProfit * 0.84))} ({m.netProfit >= 0 ? '+۱۹٪' : '—'})
                       </td>
                     )}
                   </tr>
@@ -789,13 +984,15 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
             </div>
             <div className="overflow-x-auto">
             {profitMode === 'product' ? (
-              <table className="w-full min-w-[500px] text-right border-collapse">
+              <table className="w-full min-w-[600px] text-right border-collapse">
                 <thead>
                   <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                     <th className="py-2 px-2">کد کالا</th>
                     <th className="py-2 px-2">نام کالا</th>
                     <th className="py-2 px-2 text-end">درآمد فروش</th>
-                    <th className="py-2 px-2 text-end">سود ناخالص برآوردی (۲۴٪)</th>
+                    <th className="py-2 px-2 text-end">بهای تمام‌شده FIFO</th>
+                    <th className="py-2 px-2 text-end">سود ناخالص واقعی</th>
+                    <th className="py-2 px-2 text-end">حاشیه سود</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-light-outline-variant">
@@ -803,31 +1000,54 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                     <tr key={r.sku}>
                       <td className="py-2 px-2 font-mono">{r.sku}</td>
                       <td className="py-2 px-2 font-semibold">{r.productName}</td>
-                      <td className="py-2 px-2 text-end sensitive-money">{formatMoney(r.revenueIrr, currencyUnit, false)}</td>
-                      <td className="py-2 px-2 text-end font-bold text-success sensitive-money">{formatMoney(Math.round(r.revenueIrr * 0.24), currencyUnit, false)}</td>
+                      <td className="py-2 px-2 text-end sensitive-money tabular-nums">{formatMoney(r.revenueIrr, currencyUnit, false)}</td>
+                      <td className="py-2 px-2 text-end sensitive-money tabular-nums">{formatMoney(r.cogsIrr, currencyUnit, false)}</td>
+                      <td className={`py-2 px-2 text-end font-bold sensitive-money tabular-nums ${r.grossProfitIrr >= 0 ? 'text-success' : 'text-rose-600 dark:text-rose-400'}`}>
+                        {formatMoney(r.grossProfitIrr, currencyUnit, false)}
+                      </td>
+                      <td className="py-2 px-2 text-end font-bold tabular-nums">{toPersianDigits(r.estimatedMarginPct)}٪</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             ) : (
-              <table className="w-full min-w-[500px] text-right border-collapse">
+              <table className="w-full min-w-[600px] text-right border-collapse">
                 <thead>
                   <tr className="border-b border-light-outline-variant text-light-on-surface-variant">
                     <th className="py-2 px-2">شماره فاکتور</th>
                     <th className="py-2 px-2">خریدار</th>
-                    <th className="py-2 px-2 text-end">مبلغ فروش</th>
-                    <th className="py-2 px-2 text-end">حاشیه سود برآوردی</th>
+                    <th className="py-2 px-2 text-end">فروش خالص</th>
+                    <th className="py-2 px-2 text-end">بهای تمام‌شده FIFO</th>
+                    <th className="py-2 px-2 text-end">سود ناخالص</th>
+                    <th className="py-2 px-2 text-end">حاشیه سود</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-light-outline-variant">
-                  {invoices.filter((i) => i.invoiceType === 'sale').map((inv) => (
-                    <tr key={inv.id}>
-                      <td className="py-2 px-2 font-mono">{inv.invoiceNumber}</td>
-                      <td className="py-2 px-2">{inv.partyName}</td>
-                      <td className="py-2 px-2 text-end sensitive-money">{formatMoney(inv.amount, currencyUnit, false)}</td>
-                      <td className="py-2 px-2 text-end font-bold text-success sensitive-money">{formatMoney(Math.round(inv.subtotal * 0.22), currencyUnit, false)}</td>
-                    </tr>
-                  ))}
+                  {filteredInvoices
+                    .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
+                    .map((inv) => {
+                      const netSale = Math.max(0, inv.subtotal - inv.discountAmount);
+                      const invCogs = inv.items.reduce((sum, line) => {
+                        const invMatch = inventory.find((it) => it.sku === line.sku);
+                        const unitCost =
+                          weightedCostBySku.get(line.sku) ?? invMatch?.fifoUnitCost ?? Math.round(line.unitPrice * 0.78);
+                        return sum + Math.round(line.quantity * unitCost);
+                      }, 0);
+                      const grossProfit = netSale - invCogs;
+                      const marginPct = netSale > 0 ? ((grossProfit / netSale) * 100).toFixed(1) : '0.0';
+                      return (
+                        <tr key={inv.id}>
+                          <td className="py-2 px-2 font-mono">{inv.invoiceNumber}</td>
+                          <td className="py-2 px-2">{inv.partyName}</td>
+                          <td className="py-2 px-2 text-end sensitive-money tabular-nums">{formatMoney(netSale, currencyUnit, false)}</td>
+                          <td className="py-2 px-2 text-end sensitive-money tabular-nums">{formatMoney(invCogs, currencyUnit, false)}</td>
+                          <td className={`py-2 px-2 text-end font-bold sensitive-money tabular-nums ${grossProfit >= 0 ? 'text-success' : 'text-rose-600 dark:text-rose-400'}`}>
+                            {formatMoney(grossProfit, currencyUnit, false)}
+                          </td>
+                          <td className="py-2 px-2 text-end font-bold tabular-nums">{toPersianDigits(marginPct)}٪</td>
+                        </tr>
+                      );
+                    })}
                 </tbody>
               </table>
             )}
@@ -845,16 +1065,18 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                 <th className="py-2 px-2 text-end">نرخ پورسانت</th>
                 <th className="py-2 px-2 text-end">فروش منتسب</th>
                 <th className="py-2 px-2 text-end">پورسانت قابل پرداخت</th>
+                {onSettleCommission && <th className="py-2 px-2 text-center">تسویه حسابداری</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-light-outline-variant">
               {parties
                 .filter((p) => p.partyType === 'broker')
                 .map((b) => {
-                  const totalAssigned = invoices
-                    .filter((i) => i.invoiceType === 'sale')
+                  const totalAssigned = filteredInvoices
+                    .filter((i) => i.invoiceType === 'sale' && i.status !== 'ابطال‌شده')
                     .reduce((s, i) => s + i.amount, 0);
                   const rate = b.commissionRate ?? 1.5;
+                  const commissionIrr = Math.round((totalAssigned * rate) / 100);
                   return (
                     <tr key={b.id}>
                       <td className="py-2 px-2 font-mono">{b.code}</td>
@@ -862,8 +1084,26 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
                       <td className="py-2 px-2 text-end">{toPersianDigits(rate)}٪</td>
                       <td className="py-2 px-2 text-end sensitive-money">{formatMoney(totalAssigned, currencyUnit, false)}</td>
                       <td className="py-2 px-2 text-end font-bold text-success sensitive-money">
-                        {formatMoney(Math.round((totalAssigned * rate) / 100), currencyUnit)}
+                        {formatMoney(commissionIrr, currencyUnit)}
                       </td>
+                      {onSettleCommission && (
+                        <td className="py-2 px-2 text-center">
+                          <button
+                            type="button"
+                            disabled={commissionIrr <= 0}
+                            onClick={() =>
+                              onSettleCommission({
+                                brokerName: b.name,
+                                amountIrr: commissionIrr,
+                                ratePct: rate,
+                              })
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-40 whitespace-nowrap min-h-[32px]"
+                          >
+                            ثبت سند تسویه پورسانت
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -906,37 +1146,53 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
         {reportKind === 'vat_moadian' && (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <VatReadinessCard invoices={invoices} currencyUnit={currencyUnit} />
-              <button
-                type="button"
-                onClick={() => {
-                  const targets = invoices.filter(
-                    (i) => i.invoiceType !== 'proforma' && i.status !== 'ابطال‌شده'
-                  );
-                  const batch = buildMoadianBatchJson(targets, company, parties);
-                  if (batch.validInvoices.length === 0) {
-                    onNotify('هیچ فاکتور واجد شرایط ارسال مودیان (دارای شناسه خریدار و مبلغ معتبر) یافت نشد.');
-                    return;
-                  }
-                  downloadTextFile(
-                    `moadian-tpis-v2-batch-${company.fiscalYear}.json`,
-                    batch.jsonText,
-                    'application/json;charset=utf-8'
-                  );
-                  onNotify(
-                    `بسته TPIS-V2 شامل ${toPersianDigits(batch.validInvoices.length)} فاکتور دانلود شد${
-                      batch.rejected.length > 0
-                        ? ` (${toPersianDigits(batch.rejected.length)} مورد نیازمند تکمیل کد اقتصادی خریدار بود)`
-                        : ''
-                    }.`
-                  );
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-[12px] font-semibold cursor-pointer shrink-0"
-              >
-                <span className="material-symbols-outlined text-[16px]">cloud_upload</span>
-                دانلود دسته‌ای TPIS-V2 مودیان
-              </button>
+              <VatReadinessCard invoices={filteredInvoices} currencyUnit={currencyUnit} />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMoadianGuideOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary text-[11.5px] font-semibold cursor-pointer min-h-[36px]"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">help_outline</span>
+                  راهنمای تخصصی قالب TPIS-V2 و ارسال سامانه مودیان
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targets = filteredInvoices.filter(
+                      (i) => i.invoiceType !== 'proforma' && i.status !== 'ابطال‌شده'
+                    );
+                    const batch = buildMoadianBatchJson(targets, company, parties);
+                    if (batch.validInvoices.length === 0) {
+                      onNotify('هیچ فاکتور واجد شرایط ارسال مودیان (دارای شناسه خریدار و مبلغ معتبر) یافت نشد.');
+                      return;
+                    }
+                    downloadTextFile(
+                      `moadian-tpis-v2-batch-${company.fiscalYear}.json`,
+                      batch.jsonText,
+                      'application/json;charset=utf-8'
+                    );
+                    onNotify(
+                      `بسته TPIS-V2 شامل ${toPersianDigits(batch.validInvoices.length)} فاکتور دانلود شد${
+                        batch.rejected.length > 0
+                          ? ` (${toPersianDigits(batch.rejected.length)} مورد نیازمند تکمیل کد اقتصادی خریدار بود)`
+                          : ''
+                      }.`
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-[12px] font-semibold cursor-pointer shrink-0 min-h-[36px]"
+                >
+                  <span className="material-symbols-outlined text-[16px]">cloud_upload</span>
+                  دانلود دسته‌ای TPIS-V2 مودیان
+                </button>
+              </div>
             </div>
+            {moadianGuideOpen && (
+              <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px] leading-relaxed text-light-on-surface-variant space-y-1">
+                <p><strong className="text-light-on-surface dark:text-dark-on-surface">الزامات پیش از ارسال:</strong> برای هر فاکتور نوع ۱، شناسه ملی/اقتصادی معتبر خریدار، نرخ مالیات ارزش افزوده ۱۰٪ و تفکیک ردیف کالا الزامی است.</p>
+                <p>فاکتورهایی که وضعیت «تایید استاندارد» دارند بدون خطا در بسته دسته‌ای TPIS-V2 قرار می‌گیرند و پیش‌فاکتورها و اسناد ابطال‌شده به‌طور خودکار کنار گذاشته می‌شوند.</p>
+              </div>
+            )}
           <div className="overflow-x-auto">
           <table className="w-full min-w-[680px] text-right border-collapse text-[12px]">
             <thead>
@@ -951,7 +1207,7 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-light-outline-variant">
-              {invoices
+              {filteredInvoices
                 .filter((i) => i.invoiceType === 'sale' || i.invoiceType === 'purchase')
                 .map((inv) => {
                   const matchedParty = parties.find(

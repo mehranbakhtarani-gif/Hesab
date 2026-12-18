@@ -58,6 +58,7 @@ export interface RbacOperatorRecord {
   role: UserRole;
   active: boolean;
   permissions: RbacPermissions;
+  pinHash?: string;
 }
 
 export interface LedgerStatus {
@@ -258,6 +259,12 @@ export interface ImportDossier {
   customsDutyIrr: number;
   etaDate: string;
   status: 'در مسیر دریایی' | 'در گمرک' | 'ترخیص شده';
+  clearedDate?: string;
+  clearedSku?: string;
+  clearedQty?: number;
+  exchangeRateIrr?: number;
+  freightIrr?: number;
+  landedCostIrr?: number;
 }
 
 export interface SubcontractJob {
@@ -270,6 +277,7 @@ export interface SubcontractJob {
   wagePerKgIrr: number;
   dueDate: string;
   status: 'در حال تولید' | 'تکمیل‌شده';
+  journalDocNumber?: string;
 }
 
 export interface ChequeItem {
@@ -282,6 +290,7 @@ export interface ChequeItem {
   issueDate?: string;
   dueDate: string;
   reason?: string;
+  notes?: string;
   amount: number;
   type: 'دریافتنی' | 'پرداختنی';
   status: 'سررسید نزدیک' | 'در جریان' | 'پاس شده' | 'خرج شده' | 'برگشتی';
@@ -566,6 +575,8 @@ export interface DyeLotRecord {
   weightKg: number;
   cartonCount: number;
   qualityStatus: 'تایید QC' | 'در انتظار تست شید' | 'نیازمند تکرار رنگ';
+  reworkCostIrr?: number;
+  wasteJournalDocNumber?: string;
 }
 
 export interface WarehouseSlipRecord {
@@ -578,6 +589,10 @@ export interface WarehouseSlipRecord {
   totalWeightKg: number;
   driverName: string;
   status: 'صادر شده' | 'تحویل مشتری';
+  linkedSku?: string;
+  linkedQty?: number;
+  unitCostIrr?: number;
+  fifoDeducted?: boolean;
 }
 
 export interface BomFormulaRecord {

@@ -2,13 +2,32 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   applyManualInventoryMovementAndFifo,
+  buildBankReconciliationAdjustmentJournal,
+  buildCommissionSettlementJournal,
+  buildDyeLotReworkJournal,
+  buildFundTransferJournal,
+  buildInstallmentReceiptJournal,
   buildInventoryVarianceJournal,
   buildInvoiceAutoJournal,
   buildMoadianBatchJson,
+  buildPettyCashJournal,
+  buildRecurringVoucherJournal,
   buildReversalJournalEntry,
+  buildSubcontractFeeJournal,
+  clearImportDossierToFifo,
   computeFiscalYearClosing,
+  computeLive12MonthAnalytics,
+  computeLiveFinancialRatios,
+  computeLiveTrialBalance,
   computeOverviewMetrics,
+  computeSmartRiskAlerts,
+  executeBomProductionRun,
+  hashOperatorPin,
+  matchBankTransactionsToLedger,
+  reconcileInventoryValuesFromFifo,
+  runAccountingIntegrityAudit,
   seedInitialFifoLayers,
+  upgradeLegacySingleLineJournals,
 } from './accountingCore';
 import {
   buildMessengerShareUrls,
@@ -27,7 +46,7 @@ import {
   normalizeIranianPhoneForWhatsApp,
   numberToPersianWords,
 } from './accountingData';
-import { INITIAL_PARTIES } from './enterpriseEngines';
+import { INITIAL_BOM_FORMULAS, INITIAL_IMPORT_DOSSIERS, INITIAL_PARTIES } from './enterpriseEngines';
 import { buildSelectedColumnsCsvData } from './exportUtils';
 import { buildMonthlyJalaliCalendarGrid, shiftShamsiYearMonth } from './parityEngines';
 import { InvoiceRecord } from '../types';
@@ -324,5 +343,243 @@ test('computeOverviewMetrics and Jalali monthly calendar grid compute accurate l
   // Year boundary shifts
   assert.equal(shiftShamsiYearMonth('1404/12', 1), '1405/01');
   assert.equal(shiftShamsiYearMonth('1404/01', -1), '1403/12');
+});
+
+test('smart bank reconciliation matches ledger rows and builds balanced adjustment journals', () => {
+  const matches = matchBankTransactionsToLedger({
+    bankTxs: INITIAL_BANK_TXS,
+    journals: INITIAL_JOURNAL_ENTRIES,
+    cheques: INITIAL_CHEQUES,
+  });
+  assert.ok(Object.keys(matches).length > 0);
+  const feeJournal = buildBankReconciliationAdjustmentJournal({
+    tx: {
+      id: 'bt-test-fee',
+      bankName: 'بانک ملت — جاری',
+      date: '1404/10/10',
+      description: 'کارمزد انتقال پایا',
+      amount: 150_000,
+      type: 'برداشت',
+      reconciled: false,
+    },
+    adjustmentKind: 'bank_fee',
+    docNumber: 'DOC-1404-9801',
+  });
+  assert.equal(feeJournal.debit, 150_000);
+  assert.equal(feeJournal.credit, 150_000);
+  assert.equal(feeJournal.lineItems?.[0].accountCode, '70405');
+  assert.equal(feeJournal.lineItems?.[1].accountCode, '10201');
+});
+
+test('clearImportDossierToFifo computes landed cost, creates FIFO layer, and posts balanced compound journal', () => {
+  const dossier = INITIAL_IMPORT_DOSSIERS[0];
+  const initialLayers = seedInitialFifoLayers(INITIAL_INVENTORY);
+  const res = clearImportDossierToFifo({
+    dossier,
+    exchangeRateIrr: 685_000,
+    freightIrr: 120_000_000,
+    targetWarehouse: 'انبار مرکزی تهران',
+    sku: 'IMP-TEST-01',
+    productName: 'ماده اولیه وارداتی تست',
+    unit: 'کیلوگرم',
+    qty: 1000,
+    inventory: INITIAL_INVENTORY,
+    fifoLayers: initialLayers,
+    docNumber: 'DOC-1404-9802',
+    date: '1404/10/12',
+  });
+  const expectedLanded =
+    Math.round(dossier.foreignTotal * 685_000) +
+    Math.round(dossier.customsDutyIrr) +
+    120_000_000;
+  assert.equal(res.landedCostIrr, expectedLanded);
+  assert.equal(res.unitLandedCostIrr, Math.round(expectedLanded / 1000));
+  assert.equal(res.updatedDossier.status, 'ترخیص شده');
+  assert.equal(res.nextFifoLayers.length, initialLayers.length + 1);
+  assert.equal(res.journal.debit, res.journal.credit);
+  assert.equal(res.journal.debit, expectedLanded);
+});
+
+test('executeBomProductionRun consumes FIFO raw stock, adds finished layer, and balances production journal', () => {
+  const formula = INITIAL_BOM_FORMULAS[0];
+  const initialLayers = seedInitialFifoLayers(INITIAL_INVENTORY);
+  const res = executeBomProductionRun({
+    formula,
+    batches: 2,
+    targetWarehouse: 'انبار مرکزی تهران',
+    inventory: INITIAL_INVENTORY,
+    fifoLayers: initialLayers,
+    docNumber: 'DOC-1404-9803',
+    date: '1404/10/14',
+  });
+  assert.ok(res.goodOutputQty > 0);
+  assert.ok(res.rawCostIrr > 0);
+  assert.equal(res.finishedValueIrr + res.wasteCostIrr, res.rawCostIrr);
+  assert.equal(res.journal.debit, res.journal.credit);
+  assert.ok(res.movements.length >= 2);
+});
+
+test('buildInstallmentReceiptJournal produces balanced AR receipt entry', () => {
+  const j = buildInstallmentReceiptJournal({
+    contractNumber: 'INS-1404-001',
+    customerName: 'شرکت آزمایشی',
+    installmentAmountIrr: 45_000_000,
+    installmentIndex: 2,
+    docNumber: 'DOC-1404-9804',
+  });
+  assert.equal(j.debit, 45_000_000);
+  assert.equal(j.credit, 45_000_000);
+  assert.equal(j.lineItems?.[0].accountCode, '10201');
+  assert.equal(j.lineItems?.[1].accountCode, '10401');
+});
+
+test('computeLiveTrialBalance date filter, financial ratios, and 12-month analytics stay consistent', () => {
+  const fullTrial = computeLiveTrialBalance(INITIAL_JOURNAL_ENTRIES, { includeDrafts: true });
+  const ratios = computeLiveFinancialRatios(fullTrial);
+  assert.ok(ratios.currentRatio >= 0);
+  assert.ok(ratios.totalRevenueIrr >= 0);
+
+  const narrowTrial = computeLiveTrialBalance(INITIAL_JOURNAL_ENTRIES, {
+    includeDrafts: false,
+    dateFrom: '1404/09/01',
+    dateTo: '1404/09/15',
+  });
+  assert.ok(Array.isArray(narrowTrial));
+
+  const analytics = computeLive12MonthAnalytics({
+    journals: INITIAL_JOURNAL_ENTRIES,
+    invoices: INITIAL_INVOICES,
+    includeDrafts: true,
+    dateFrom: '1404/01/01',
+    dateTo: '1404/06/31',
+  });
+  assert.equal(analytics.length, 12);
+  // Months 7-12 must be zeroed out by the narrow date range filter
+  assert.equal(analytics[6].revenue, 0);
+  assert.equal(analytics[11].debit, 0);
+});
+
+test('double-entry operational builders (transfer, petty cash, recurring, dye rework) produce balanced 2-line entries', () => {
+  const tr = buildFundTransferJournal({
+    fromAccountName: 'بانک ملت',
+    toAccountName: 'صندوق مرکزی',
+    amountIrr: 15_000_000,
+    docNumber: 'DOC-1404-9701',
+  });
+  assert.equal(tr.debit, tr.credit);
+  assert.equal(tr.lineItems?.length, 2);
+
+  const pcSpend = buildPettyCashJournal({
+    fundTitle: 'تنخواه مرکزی',
+    deltaIrr: -2_500_000,
+    reason: 'خرید ملزومات اداری',
+    docNumber: 'DOC-1404-9702',
+  });
+  assert.equal(pcSpend.debit, pcSpend.credit);
+  assert.equal(pcSpend.lineItems?.length, 2);
+  assert.equal(pcSpend.lineItems?.[1].accountCode, '10102');
+
+  const rec = buildRecurringVoucherJournal({
+    title: 'اجاره ماهانه',
+    accountCode: '70401',
+    accountName: 'هزینه اجاره',
+    amountIrr: 40_000_000,
+    costCenter: 'ستاد مرکزی',
+    docNumber: 'DOC-1404-9703',
+  });
+  assert.equal(rec.debit, rec.credit);
+  assert.equal(rec.lineItems?.length, 2);
+
+  const dye = buildDyeLotReworkJournal({
+    lotCode: 'DL-TEST-1',
+    shadeName: 'سرمه‌ای',
+    productName: 'نخ پلی‌استر',
+    weightKg: 300,
+    reworkCostIrr: 9_000_000,
+    docNumber: 'DOC-1404-9704',
+  });
+  assert.equal(dye.debit, dye.credit);
+  assert.equal(dye.lineItems?.[0].accountCode, '70204');
+});
+
+test('integrity audit detects single-line journals & FIFO drift and safe auto-repair fixes them', async () => {
+  const baseLayers = seedInitialFifoLayers(INITIAL_INVENTORY);
+  const brokenInv = INITIAL_INVENTORY.map((it, idx) =>
+    idx === 0 ? { ...it, totalValue: it.totalValue + 50_000_000 } : it
+  );
+  const legacyJournal = {
+    id: 'j-legacy-1',
+    docNumber: 'DOC-LEGACY-1',
+    date: '1404/10/01',
+    description: 'سند قدیمی تک‌خطی',
+    accountCode: '70401',
+    accountName: 'هزینه عمومی',
+    debit: 5_000_000,
+    credit: 5_000_000,
+    status: 'قطعی' as const,
+  };
+  const audit = runAccountingIntegrityAudit({
+    journals: [legacyJournal, ...INITIAL_JOURNAL_ENTRIES],
+    invoices: INITIAL_INVOICES,
+    inventory: brokenInv,
+    fifoLayers: baseLayers,
+    cheques: INITIAL_CHEQUES,
+    bankTxs: INITIAL_BANK_TXS,
+    parties: INITIAL_PARTIES,
+  });
+  assert.ok(audit.singleLineJournalIds.includes('j-legacy-1'));
+  assert.ok(audit.fifoMismatchSkus.includes(INITIAL_INVENTORY[0].sku));
+  assert.ok(audit.scorePct >= 0 && audit.scorePct <= 100);
+
+  const upgraded = upgradeLegacySingleLineJournals([legacyJournal]);
+  assert.equal(upgraded.upgradedCount, 1);
+  assert.equal(upgraded.nextJournals[0].lineItems?.length, 2);
+
+  const synced = reconcileInventoryValuesFromFifo(brokenInv, baseLayers);
+  assert.ok(synced.repairedCount >= 1);
+
+  const alerts = computeSmartRiskAlerts({
+    cheques: INITIAL_CHEQUES,
+    inventory: INITIAL_INVENTORY,
+    invoices: INITIAL_INVOICES,
+    parties: INITIAL_PARTIES,
+    bankTxs: INITIAL_BANK_TXS,
+  });
+  assert.ok(Array.isArray(alerts));
+
+  const h1 = await hashOperatorPin('1234');
+  const h2 = await hashOperatorPin('1234');
+  assert.equal(h1, h2);
+  assert.notEqual(h1, '1234');
+});
+
+test('buildCommissionSettlementJournal and buildSubcontractFeeJournal produce balanced double-entry journals', () => {
+  const comm = buildCommissionSettlementJournal({
+    brokerName: 'آقای رضایی (کارگزار)',
+    amountIrr: 12_500_000,
+    ratePct: 2,
+    docNumber: 'DOC-1404-9950',
+  });
+  assert.equal(comm.debit, 12_500_000);
+  assert.equal(comm.credit, 12_500_000);
+  assert.equal(comm.lineItems?.length, 2);
+  assert.equal(comm.lineItems?.[0].accountCode, '70403');
+  assert.equal(comm.lineItems?.[1].accountCode, '10201');
+
+  const sub = buildSubcontractFeeJournal({
+    job: {
+      orderNumber: 'SUB-1404-099',
+      contractorName: 'رنگرزی سپهر',
+      processType: 'رنگرزی',
+      outputWeightKg: 480,
+      wagePerKgIrr: 150_000,
+    },
+    docNumber: 'DOC-1404-9951',
+  });
+  assert.equal(sub.debit, 480 * 150_000);
+  assert.equal(sub.credit, 480 * 150_000);
+  assert.equal(sub.lineItems?.length, 2);
+  assert.equal(sub.lineItems?.[0].accountCode, '70203');
+  assert.equal(sub.lineItems?.[1].accountCode, '30101');
 });
 

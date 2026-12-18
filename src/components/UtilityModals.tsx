@@ -472,6 +472,12 @@ export const MobileQuickEntryModal: React.FC<{
   onQuickCreateInvoice?: (invoice: InvoiceRecord) => void;
   onQuickCreateJournal: (entry: JournalEntry) => void;
   onQuickCreateCheque: (cheque: ChequeItem) => void;
+  onQuickCreateSlip?: (slip: {
+    sku: string;
+    qty: number;
+    partyName: string;
+    driverName: string;
+  }) => void;
   onClose: () => void;
   onNotify: (msg: string) => void;
 }> = ({
@@ -481,10 +487,15 @@ export const MobileQuickEntryModal: React.FC<{
   onQuickCreateInvoice,
   onQuickCreateJournal,
   onQuickCreateCheque,
+  onQuickCreateSlip,
   onClose,
   onNotify,
 }) => {
-  const [tab, setTab] = useState<'quick_sale' | 'expense' | 'receipt' | 'cheque'>('quick_sale');
+  const [tab, setTab] = useState<'quick_sale' | 'expense' | 'receipt' | 'cheque' | 'slip'>('quick_sale');
+  const [slipSku, setSlipSku] = useState(inventory[0]?.sku ?? '');
+  const [slipQty, setSlipQty] = useState('50');
+  const [slipParty, setSlipParty] = useState('');
+  const [slipDriver, setSlipDriver] = useState('');
   const [desc, setDesc] = useState('');
   const [amount, setAmount] = useState('5000000');
   const [voucherType, setVoucherType] = useState<VoucherType>('خزانه‌داری');
@@ -521,19 +532,20 @@ export const MobileQuickEntryModal: React.FC<{
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
           {[
             { id: 'quick_sale' as const, label: 'فروش فوری' },
             { id: 'expense' as const, label: 'هزینه نقدی' },
             { id: 'receipt' as const, label: 'دریافت وجه' },
             { id: 'cheque' as const, label: 'ثبت چک' },
+            { id: 'slip' as const, label: 'حواله انبار' },
           ].map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`py-2 px-1.5 rounded-xl font-semibold text-[11px] cursor-pointer ${
-                tab === t.id ? 'bg-light-primary text-white' : 'bg-light-surface-container'
+              className={`py-2 px-1.5 rounded-xl font-semibold text-[11px] cursor-pointer whitespace-nowrap ${
+                tab === t.id ? 'bg-light-primary text-white' : 'bg-light-surface-container dark:bg-dark-surface-container'
               }`}
             >
               {t.label}
@@ -752,6 +764,71 @@ export const MobileQuickEntryModal: React.FC<{
             <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={`مبلغ (${currencyUnit === 'IRT' ? 'تومان' : 'ریال'})`} className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             <button type="submit" className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
               ثبت چک در خزانه
+            </button>
+          </form>
+        )}
+
+        {tab === 'slip' && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const qty = Math.max(1, Number(slipQty) || 0);
+              const targetSku = slipSku || inventory[0]?.sku || '';
+              if (!targetSku || !slipParty.trim() || qty <= 0) {
+                onNotify('کالا، مقدار و نام تحویل‌گیرنده را وارد کنید.');
+                return;
+              }
+              if (onQuickCreateSlip) {
+                onQuickCreateSlip({
+                  sku: targetSku,
+                  qty,
+                  partyName: slipParty.trim(),
+                  driverName: slipDriver.trim() || 'پیک شرکت',
+                });
+              } else {
+                onNotify(`حواله خروج ${qty} واحد ثبت شد.`);
+              }
+              setSlipParty('');
+              setSlipDriver('');
+              onClose();
+            }}
+            className="flex flex-col gap-2.5"
+          >
+            <select
+              value={slipSku || inventory[0]?.sku || ''}
+              onChange={(e) => setSlipSku(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+            >
+              {inventory.map((it) => (
+                <option key={it.id} value={it.sku}>
+                  {it.name} (موجودی: {toPersianDigits(it.qtyOnHand)} {it.unit})
+                </option>
+              ))}
+            </select>
+            <input
+              type="number"
+              min={1}
+              value={slipQty}
+              onChange={(e) => setSlipQty(e.target.value)}
+              placeholder="مقدار / وزن (کیلوگرم)"
+              className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono"
+            />
+            <input
+              type="text"
+              value={slipParty}
+              onChange={(e) => setSlipParty(e.target.value)}
+              placeholder="نام مشتری / تحویل‌گیرنده..."
+              className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+            />
+            <input
+              type="text"
+              value={slipDriver}
+              onChange={(e) => setSlipDriver(e.target.value)}
+              placeholder="نام راننده و پلاک (اختیاری)"
+              className="px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+            />
+            <button type="submit" className="py-2.5 rounded-xl bg-indigo-600 text-white font-bold cursor-pointer">
+              صدور حواله خروج و کسر FIFO
             </button>
           </form>
         )}

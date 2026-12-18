@@ -259,54 +259,72 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               </span>
             </button>
 
-            {moreModulesOpen && (
-              <div className="absolute top-full end-0 mt-2.5 w-76 max-w-[calc(100vw-1.5rem)] max-h-[75vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
-                <div className="px-2.5 py-1 flex items-center justify-between gap-2 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
-                  <span>{showAllModules ? 'همه ۱۶ ماژول سامانه' : `ماژول‌های مجاز (${USER_ROLE_LABELS[role]})`}</span>
-                  {onToggleShowAllModules && (
-                    <button
-                      type="button"
-                      onClick={onToggleShowAllModules}
-                      className="text-light-primary dark:text-dark-primary hover:underline cursor-pointer"
-                    >
-                      {showAllModules ? 'نمای متمرکز نقش' : 'نمایش همه ۱۶ ماژول'}
-                    </button>
-                  )}
-                </div>
-                {visibleSecondaryNav.map((item) => {
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setMoreModulesOpen(false);
-                        if (item.id === 'settings') {
-                          onOpenSettings();
-                        } else {
-                          onSelectTab(item.id);
-                        }
-                      }}
-                      className={`text-right px-2.5 py-2 rounded-xl flex items-center gap-2.5 cursor-pointer transition-colors ${
-                        active
-                          ? 'bg-light-primary/10 dark:bg-dark-primary-container/25 text-light-primary dark:text-dark-primary font-bold'
-                          : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
-                      }`}
-                    >
-                      <span className="material-symbols-outlined text-[18px] text-light-tertiary dark:text-dark-tertiary shrink-0" aria-hidden="true">
-                        {item.icon}
-                      </span>
-                      <div className="flex flex-col min-w-0">
-                        <span className="text-[12px] font-semibold">{item.label}</span>
-                        <span className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                          {item.desc}
-                        </span>
+            {moreModulesOpen && (() => {
+              const groups = [
+                { title: 'مالی، کدینگ و حسابرسی', ids: ['accounts', 'currencies', 'audit', 'finance-ops'] },
+                { title: 'عملیات، بازرگانی و انبار', ids: ['commercial', 'warehouse-crm', 'corporate'] },
+                { title: 'طراحی و تنظیمات سیستم', ids: ['studio', 'settings'] },
+              ];
+              return (
+                <div className="animate-dropdown absolute top-full end-0 mt-2.5 w-80 max-w-[calc(100vw-1.5rem)] max-h-[75vh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1.5">
+                  <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
+                    <span>{showAllModules ? 'همه ۱۶ ماژول سامانه' : `ماژول‌های مجاز (${USER_ROLE_LABELS[role]})`}</span>
+                    {onToggleShowAllModules && (
+                      <button
+                        type="button"
+                        onClick={onToggleShowAllModules}
+                        className="text-light-primary dark:text-dark-primary hover:underline cursor-pointer whitespace-nowrap"
+                      >
+                        {showAllModules ? 'نمای متمرکز نقش' : 'نمایش همه ۱۶ ماژول'}
+                      </button>
+                    )}
+                  </div>
+                  {groups.map((grp) => {
+                    const grpItems = visibleSecondaryNav.filter((it) => grp.ids.includes(it.id));
+                    if (grpItems.length === 0) return null;
+                    return (
+                      <div key={grp.title} className="flex flex-col gap-0.5">
+                        <div className="px-2.5 pt-1 text-[10px] font-bold text-light-on-surface-variant/80 dark:text-dark-on-surface-variant/80">
+                          {grp.title}
+                        </div>
+                        {grpItems.map((item) => {
+                          const active = activeTab === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => {
+                                setMoreModulesOpen(false);
+                                if (item.id === 'settings') {
+                                  onOpenSettings();
+                                } else {
+                                  onSelectTab(item.id);
+                                }
+                              }}
+                              className={`text-right px-2.5 py-1.5 rounded-xl flex items-center gap-2.5 cursor-pointer transition-colors ${
+                                active
+                                  ? 'bg-light-primary/10 dark:bg-dark-primary-container/25 text-light-primary dark:text-dark-primary font-bold'
+                                  : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
+                              }`}
+                            >
+                              <span className="material-symbols-outlined text-[18px] text-light-tertiary dark:text-dark-tertiary shrink-0" aria-hidden="true">
+                                {item.icon}
+                              </span>
+                              <div className="flex flex-col min-w-0">
+                                <span className="text-[12px] font-semibold">{item.label}</span>
+                                <span className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                                  {item.desc}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
         </div>
       </nav>
@@ -378,7 +396,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </button>
 
           {moreModulesOpen && (
-            <div className="absolute bottom-full end-0 mb-3 w-72 max-w-[calc(100vw-1.5rem)] max-h-[65dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
+            <div className="animate-dropdown-up absolute bottom-full end-0 mb-3 w-72 max-w-[calc(100vw-1.5rem)] max-h-[65dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1">
               <div className="px-2.5 py-1 flex items-center justify-between gap-2 text-[10.5px] font-bold text-light-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
                 <span>{showAllModules ? 'همه ۱۶ ماژول' : 'ماژول‌های نقش'}</span>
                 {onToggleShowAllModules && (
@@ -582,7 +600,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </button>
 
           {toolsOpen && (
-            <div className="absolute end-0 mt-2 w-68 max-w-[calc(100vw-1.5rem)] max-h-[75dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1 text-[12px]">
+            <div className="animate-dropdown absolute end-0 mt-2 w-68 max-w-[calc(100vw-1.5rem)] max-h-[75dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-2 z-[90] flex flex-col gap-1 text-[12px]">
               {/* Compact Mobile/Tablet Quick Utilities Strip */}
               <div className="md:hidden grid grid-cols-3 gap-1 pb-1.5 mb-1 border-b border-light-outline-variant dark:border-dark-outline-variant">
                 {showQuickSearch && (
@@ -810,7 +828,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </button>
 
           {notifOpen && (
-            <div className="absolute end-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] max-h-[75dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-3 z-[90] flex flex-col gap-2">
+            <div className="animate-dropdown absolute end-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] max-h-[75dvh] overflow-y-auto rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-3 z-[90] flex flex-col gap-2">
               <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-2">
                 <span className="font-title text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface">
                   مرکز اعلان‌های هوشمند
@@ -889,7 +907,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </button>
 
           {roleOpen && (
-            <div className="absolute end-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-1.5 z-[90] flex flex-col gap-1">
+            <div className="animate-dropdown absolute end-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-1.5 z-[90] flex flex-col gap-1">
               <div className="px-2.5 py-1 text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant border-b border-light-outline-variant dark:border-dark-outline-variant">
                 اپراتور: <strong className="text-light-on-surface dark:text-dark-on-surface">{operatorName}</strong>
               </div>

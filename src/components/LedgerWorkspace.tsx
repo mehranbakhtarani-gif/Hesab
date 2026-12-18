@@ -7,7 +7,8 @@ import {
   normalizeDigitsToAscii,
   toPersianDigits,
 } from '../data/accountingData';
-import { downloadCsvFile } from '../data/exportUtils';
+import { downloadCsvFile, parseDelimitedTextRows, parseSpreadsheetOrCsvRows } from '../data/exportUtils';
+import { parseBatchJournalsRows } from '../data/enterpriseEngines';
 import { loadStored, saveStored, STORAGE_KEYS } from '../data/storage';
 import { isEditableTarget } from '../hooks/useAccountingShortcuts';
 import { ColumnPreferenceMap, CurrencyUnit, JournalEntry, RbacPermissions, VoucherTemplateRecord, VoucherType } from '../types';
@@ -22,6 +23,7 @@ interface LedgerWorkspaceProps {
   onDeleteTemplate: (id: string) => void;
   onFinalizeJournal: (id: string) => void;
   onOpenNewJournal: (template?: Partial<JournalEntry>) => void;
+  onBulkImportJournals?: (entries: JournalEntry[]) => void;
   onEditJournal?: (entry: JournalEntry) => void;
   onReverseJournal?: (entry: JournalEntry) => void;
   onPrintJournal: (entry: JournalEntry) => void;
@@ -47,6 +49,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
   onDeleteTemplate,
   onFinalizeJournal,
   onOpenNewJournal,
+  onBulkImportJournals,
   onEditJournal,
   onReverseJournal,
   onPrintJournal,
@@ -61,6 +64,12 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
   const [sortBy, setSortBy] = useState<'date' | 'docNumber' | 'amount'>('date');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [expandedId, setExpandedId] = useState<string | null>(journals[0]?.id ?? null);
+  const [inspectedJournalId, setInspectedJournalId] = useState<string | null>(null);
+  const [batchModalOpen, setBatchModalOpen] = useState(false);
+  const [batchJournalText, setBatchJournalText] = useState(
+    '1404/10/01,70401,هزینه اجاره و شارژ,اجاره انبار مرکزی دی‌ماه,45000000,10201,مالک انبار'
+  );
+  const journalFileRef = useRef<HTMLInputElement>(null);
 
   const [compareOpen, setCompareOpen] = useState(false);
   const [leftDocId, setLeftDocId] = useState(journals[0]?.id ?? '');
@@ -72,6 +81,19 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
   const [tplAmount, setTplAmount] = useState('25000000');
   const [tplDesc, setTplDesc] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [presetName, setPresetName] = useState('');
+  const [savedPresets, setSavedPresets] = useState<
+    Array<{
+      id: string;
+      label: string;
+      search: string;
+      statusFilter: 'همه' | 'قطعی' | 'پیش‌نویس';
+      typeFilter: 'همه' | VoucherType;
+      costCenterFilter: string;
+      dateFrom: string;
+      dateTo: string;
+    }>
+  >(() => loadStored('bh_saved_filters_ledger', []));
   const [colPrefs, setColPrefs] = useState<Record<string, boolean>>(() => {
     const all = loadStored<ColumnPreferenceMap>(STORAGE_KEYS.columnPrefs, {});
     return all.ledger ?? { date: true, voucherType: true, account: true, status: true };
@@ -158,6 +180,8 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
       if (e.key === '/' && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         searchInputRef.current?.focus();
+      } else if (e.key === 'Escape' && !tplModalOpen && !compareOpen && !batchModalOpen && !inspectedJournalId) {
+        resetAllLedgerFilters();
       } else if (e.altKey && e.key.toLowerCase() === 'n' && permissions.canCreateVoucher) {
         e.preventDefault();
         onOpenNewJournal();
@@ -244,6 +268,16 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
               </span>
               خروجی CSV
             </button>
+            {onBulkImportJournals && permissions.canCreateVoucher && (
+              <button
+                type="button"
+                onClick={() => setBatchModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium hover:border-light-primary cursor-pointer whitespace-nowrap"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">upload_file</span>
+                ورود گروهی Excel/CSV
+              </button>
+            )}
             <button
               type="button"
               disabled={!permissions.canCreateVoucher}
@@ -435,6 +469,83 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
             <span>جمع بستانکار فیلترشده: {formatMoney(totalCredit, currencyUnit)}</span>
           </div>
         </div>
+
+        {/* Saved Filter Presets + Keyboard Hints */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant/60 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-semibold text-light-on-surface-variant">فیلترهای ذخیره‌شده:</span>
+            {savedPresets.map((pr) => (
+              <span
+                key={pr.id}
+                className="inline-flex items-center gap-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant px-2 py-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch(pr.search);
+                    setStatusFilter(pr.statusFilter);
+                    setTypeFilter(pr.typeFilter);
+                    setCostCenterFilter(pr.costCenterFilter);
+                    setDateFrom(pr.dateFrom);
+                    setDateTo(pr.dateTo);
+                  }}
+                  className="font-semibold hover:text-light-primary cursor-pointer"
+                >
+                  {pr.label}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`حذف فیلتر ${pr.label}`}
+                  onClick={() => {
+                    const next = savedPresets.filter((x) => x.id !== pr.id);
+                    setSavedPresets(next);
+                    saveStored('bh_saved_filters_ledger', next);
+                  }}
+                  className="text-light-on-surface-variant hover:text-rose-600 cursor-pointer"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            <input
+              type="text"
+              value={presetName}
+              onChange={(e) => setPresetName(e.target.value)}
+              placeholder="نام فیلتر..."
+              className="w-28 px-2 py-1 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-[11px]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const label = presetName.trim();
+                if (!label) return;
+                const next = [
+                  ...savedPresets,
+                  {
+                    id: `lf-${Date.now()}`,
+                    label,
+                    search,
+                    statusFilter,
+                    typeFilter,
+                    costCenterFilter,
+                    dateFrom,
+                    dateTo,
+                  },
+                ];
+                setSavedPresets(next);
+                saveStored('bh_saved_filters_ledger', next);
+                setPresetName('');
+              }}
+              className="px-2.5 py-1 rounded-lg bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 font-semibold cursor-pointer"
+            >
+              ذخیره فیلتر
+            </button>
+          </div>
+          <div className="hidden md:flex items-center gap-2 text-[10.5px] text-light-on-surface-variant">
+            <span><kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">/</kbd> جستجو</span>
+            <span><kbd dir="ltr" className="px-1 py-0.5 rounded bg-light-surface-container dark:bg-dark-surface-container font-mono">Esc</kbd> پاک‌سازی فیلتر</span>
+          </div>
+        </div>
       </article>
 
       {/* Journals Table */}
@@ -577,6 +688,17 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                               </span>
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => setInspectedJournalId(j.id)}
+                            aria-label={`جزئیات سند ${j.docNumber}`}
+                            title="نمایش جزئیات سند در پنل کناری"
+                            className="p-1.5 rounded bg-light-tertiary/10 text-light-tertiary dark:text-dark-tertiary cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                              visibility
+                            </span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => onPrintJournal(j)}
@@ -746,6 +868,167 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
           </div>
         </div>
       )}
+
+      {/* Batch Journal Excel/CSV Import Modal */}
+      {batchModalOpen && onBulkImportJournals && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setBatchModalOpen(false)}
+        >
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 text-[12px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-title text-[15px] font-bold">ورود گروهی اسناد روزنامه از اکسل / CSV</h2>
+              <div>
+                <input
+                  ref={journalFileRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv,.tsv,.txt"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    try {
+                      const rows = await parseSpreadsheetOrCsvRows(file);
+                      if (rows.length > 0) setBatchJournalText(rows.map((r) => r.join(',')).join('\n'));
+                    } catch {
+                      // ignore malformed file
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => journalFileRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-tertiary/15 text-light-tertiary dark:text-dark-tertiary text-[11px] font-bold cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[15px]">upload_file</span>
+                  بارگذاری فایل Excel/CSV
+                </button>
+              </div>
+            </div>
+            <p className="text-[11px] text-light-on-surface-variant">
+              ستون‌ها: تاریخ، کد حساب بدهکار، نام حساب، شرح، مبلغ ریال، کد حساب متقابل بستانکار، طرف‌حساب (اختیاری)
+            </p>
+            <textarea rows={5} dir="ltr" value={batchJournalText} onChange={(e) => setBatchJournalText(e.target.value)} className="w-full p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]" />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setBatchModalOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
+              <button
+                type="button"
+                onClick={() => {
+                  const parsed = parseBatchJournalsRows(
+                    parseDelimitedTextRows(batchJournalText),
+                    530 + journals.length
+                  );
+                  if (parsed.length > 0) onBulkImportJournals(parsed);
+                  setBatchModalOpen(false);
+                }}
+                className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
+              >
+                ثبت {toPersianDigits(parseBatchJournalsRows(parseDelimitedTextRows(batchJournalText), 530 + journals.length).length)} سند پیش‌نویس
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Journal Voucher Slide-Over Detail Drawer */}
+      {inspectedJournalId && (() => {
+        const doc = journals.find((x) => x.id === inspectedJournalId);
+        if (!doc) return null;
+        return (
+          <div
+            className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-sm no-print"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setInspectedJournalId(null)}
+          >
+            <aside
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md h-full bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-s border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 overflow-y-auto flex flex-col gap-3.5 text-[12px]"
+            >
+              <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
+                <div>
+                  <h2 className="font-title text-[15px] font-bold font-mono">{doc.docNumber}</h2>
+                  <div className="text-[11px] text-light-on-surface-variant">{doc.date} · {doc.voucherType ?? 'عمومی'} · {doc.status}</div>
+                </div>
+                <button type="button" onClick={() => setInspectedJournalId(null)} aria-label="بستن جزئیات سند" className="p-1 cursor-pointer">
+                  <span className="material-symbols-outlined">close</span>
+                </button>
+              </div>
+              <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant space-y-1">
+                <div className="text-[11px] text-light-on-surface-variant">شرح کامل سند</div>
+                <div className="font-semibold">{doc.description}</div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                  <div className="text-[10.5px] text-light-on-surface-variant">جمع بدهکار</div>
+                  <div className="font-bold tabular-nums sensitive-money">{formatMoney(doc.debit, currencyUnit)}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                  <div className="text-[10.5px] text-light-on-surface-variant">جمع بستانکار</div>
+                  <div className="font-bold tabular-nums sensitive-money">{formatMoney(doc.credit, currencyUnit)}</div>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <div className="font-bold text-[12px]">ریز آرتیکل‌ها</div>
+                {(doc.lineItems && doc.lineItems.length > 0
+                  ? doc.lineItems
+                  : [{ accountCode: doc.accountCode, accountName: doc.accountName, description: doc.description, debit: doc.debit, credit: doc.credit }]
+                ).map((line, idx) => (
+                  <div key={idx} className="p-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant flex items-center justify-between gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInspectedJournalId(null);
+                        onSelectAccount(line.accountCode, line.accountName);
+                      }}
+                      className="text-right hover:text-light-primary cursor-pointer"
+                    >
+                      <div className="font-bold">{line.accountCode} · {line.accountName}</div>
+                      <div className="text-light-on-surface-variant">{line.description}</div>
+                    </button>
+                    <div className="font-mono tabular-nums sensitive-money shrink-0">
+                      {line.debit > 0 ? `بد: ${formatMoney(line.debit, currencyUnit, false)}` : `بس: ${formatMoney(line.credit, currencyUnit, false)}`}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-auto flex flex-wrap gap-2 pt-2 border-t border-light-outline-variant">
+                {doc.status === 'پیش‌نویس' && permissions.canFinalizeVoucher && (
+                  <button
+                    type="button"
+                    onClick={() => onFinalizeJournal(doc.id)}
+                    className="flex-1 py-2 rounded-xl bg-success text-white font-bold cursor-pointer"
+                  >
+                    قطعی‌سازی سند
+                  </button>
+                )}
+                {onEditJournal && permissions.canCreateVoucher && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectedJournalId(null);
+                      onEditJournal(doc);
+                    }}
+                    className="flex-1 py-2 rounded-xl bg-light-primary/10 text-light-primary font-bold cursor-pointer"
+                  >
+                    ویرایش
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onPrintJournal(doc)}
+                  className="flex-1 py-2 rounded-xl bg-light-tertiary text-white font-bold cursor-pointer"
+                >
+                  چاپ / PDF
+                </button>
+              </div>
+            </aside>
+          </div>
+        );
+      })()}
     </div>
   );
 };
