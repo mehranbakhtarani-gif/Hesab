@@ -906,7 +906,7 @@ export default function App() {
     if (invoice.stockPosted) {
       return { ok: false as const, message: 'گردش انبار این فاکتور قبلاً ثبت شده است.' };
     }
-    return buildInvoiceFifoPostingPlan(inventory, invoice);
+    return buildInvoiceFifoPostingPlan(inventory, invoice, invoices);
   };
 
   const selectedModelId = userPrefs.selectedLocalModelId ?? aiModels[0]?.id ?? 'qwen-2.5-7b-fin';
