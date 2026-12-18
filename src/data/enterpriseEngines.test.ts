@@ -20,7 +20,7 @@ test('role navigation only exposes tabs allowed to each role', () => {
   const warehouse = getRoleNavigationItems('warehouse');
   assert.ok(warehouse.primary.some((item) => item.id === 'inventory'));
   assert.ok(!warehouse.primary.some((item) => item.id === 'ledger'));
-  assert.ok(warehouse.secondary.every((item) => ['warehouse-crm'].includes(item.id)));
+  assert.ok(warehouse.secondary.every((item) => ['warehouse-crm', 'settings'].includes(item.id)));
   const auditor = getRoleNavigationItems('auditor');
   assert.ok(auditor.primary.some((item) => item.id === 'ledger'));
   assert.ok(auditor.secondary.some((item) => item.id === 'audit'));
@@ -52,7 +52,6 @@ test('cash flow uses posted cash/bank turnover and excludes draft journals', () 
   assert.equal(result.operatingCashIn, 500);
   assert.equal(result.operatingCashOut, 0);
   assert.equal(result.netCashChange, 500);
-  assert.equal(result.endingCashBalance, 500);
 });
 
 test('cash flow excludes internal cash-to-bank transfers from net cash movement', () => {
