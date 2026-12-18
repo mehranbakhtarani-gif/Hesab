@@ -317,9 +317,6 @@ export const ReportsWorkspace: React.FC<ReportsWorkspaceProps> = ({
     }
   };
 
-  const draftsPending = journals.filter((j) => j.status === 'پیش‌نویس').length;
-  const urgentChequesCount = cheques.filter((c) => c.status === 'سررسید نزدیک').length;
-
   return (
     <div className="flex flex-col gap-3.5">
       {/* Header & Actions */}
