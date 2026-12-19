@@ -35,7 +35,8 @@ const PrintPreviewModal = lazy(() => import('./components/PrintPreviewModal').th
 
 
 import { SendToCustomerModal } from './components/SendToCustomerModal';
-import { SettingsModal, SettingsTabKey } from './components/SettingsModal';
+import type { SettingsTabKey } from './components/SettingsModal';
+const SettingsModal = lazy(() => import('./components/SettingsModal').then((module) => ({ default: module.SettingsModal })));
 import {
   MobileQuickEntryModal,
   OnboardingTourModal,
@@ -3937,7 +3938,8 @@ function HesabApp() {
         onNotify={showToast}
       />
 
-      <SettingsModal
+      <Suspense fallback={null}>
+      {settingsModalOpen && <SettingsModal
         key={settingsInitialTab + String(settingsModalOpen)}
         open={settingsModalOpen}
         initialTab={settingsInitialTab}
@@ -3987,7 +3989,8 @@ function HesabApp() {
         onSyncRelayNow={runMeshRelaySyncRound}
         onClose={() => setSettingsModalOpen(false)}
         onNotify={showToast}
-      />
+      />}
+      </Suspense>
 
       <Suspense fallback={null}>
       {printTarget && <PrintPreviewModal
