@@ -151,6 +151,7 @@ import {
   recoverMissingSharedRecordsFromLocalDatabase,
   createLocalFirstStorageRecoveryBundle,
   commitDurableStorageBatch,
+  commitBackupRestoreBatch,
   STORAGE_KEYS,
 } from './data/storage';
 import { isSupportedMeshDeltaPayload } from './data/meshSync';
@@ -1959,7 +1960,13 @@ function HesabApp() {
     if (snap.invoiceSettings) durableValues[STORAGE_KEYS.invoiceSettings] = snap.invoiceSettings;
     if (snap.filterPresets) durableValues[STORAGE_KEYS.filterPresets] = snap.filterPresets;
 
-    try { await commitDurableStorageBatch(durableValues); }
+    const localBackupValues: Record<string, unknown> = {};
+    if (snap.operators) localBackupValues[STORAGE_KEYS.operators] = snap.operators;
+    if (snap.userPrefs) localBackupValues[STORAGE_KEYS.userPrefs] = snap.userPrefs;
+    if (snap.role) localBackupValues[STORAGE_KEYS.role] = snap.role;
+    if (snap.offlineQueue) localBackupValues[STORAGE_KEYS.offlineQueue] = snap.offlineQueue;
+
+    try { await commitBackupRestoreBatch(durableValues, localBackupValues); }
     catch (error) {
       playAudioCue('warning', audioEnabled);
       showToast(`بازیابی متوقف شد؛ نسخهٔ فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
@@ -1982,7 +1989,7 @@ function HesabApp() {
     if (snap.costCenters) setCostCenters(snap.costCenters);
     if (snap.subcontractJobs) setSubcontractJobs(snap.subcontractJobs);
     if (snap.importDossiers) setImportDossiers(snap.importDossiers);
-    if (snap.operators) { saveStored(STORAGE_KEYS.operators, snap.operators); setOperators(snap.operators); }
+    if (snap.operators) setOperators(snap.operators);
     if (snap.voucherTemplates) setVoucherTemplates(snap.voucherTemplates);
     if (snap.pettyCash) setPettyCash(snap.pettyCash);
     if (snap.recurringVouchers) setRecurringVouchers(snap.recurringVouchers);
@@ -1997,10 +2004,10 @@ function HesabApp() {
     if (snap.company) setCompany(snap.company);
     if (snap.lockedFiscalYears) setLockedFiscalYears(snap.lockedFiscalYears);
     if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
-    if (snap.userPrefs) { saveStored(STORAGE_KEYS.userPrefs, snap.userPrefs); setUserPrefs(snap.userPrefs); }
-    if (snap.role) { saveStored(STORAGE_KEYS.role, snap.role); setRole(snap.role); }
+    if (snap.userPrefs) setUserPrefs(snap.userPrefs);
+    if (snap.role) setRole(snap.role);
     if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
-    if (snap.offlineQueue) { saveStored(STORAGE_KEYS.offlineQueue, snap.offlineQueue); setOfflineQueue(snap.offlineQueue); }
+    if (snap.offlineQueue) setOfflineQueue(snap.offlineQueue);
     appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل شامل لایه‌های FIFO از فایل پشتیبان بازیابی شد.');
     playAudioCue('success', audioEnabled);
     showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
