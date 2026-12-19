@@ -659,7 +659,7 @@ test('interrupted backup restore keeps its journal after a localStorage quota fa
   });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
 
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_restore_quota_once'))).toBe('0');
@@ -689,7 +689,7 @@ test('interrupted backup restore keeps its journal after a localStorage quota fa
   // while the offline-entry transition is still settling.
 
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]')))
