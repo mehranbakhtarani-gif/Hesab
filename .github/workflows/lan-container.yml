@@ -121,8 +121,22 @@ jobs:
           const pulled = await call({ action: 'pull', cursor: 0 }, first);
           assert.equal(pulled.changes.length, 1);
           assert.equal(pulled.changes[0].record_key, 'company');
-          const secondLogin = await call({ action: 'login', device_id: 'ehsan_mobile', password });
-          const second = secondLogin.session_token;
+          // Race two logins for the same device. The DB row lock must leave
+          // exactly one active session; the losing token must be rejected.
+          const simultaneousLogins = await Promise.all([
+            call({ action: 'login', device_id: 'ehsan_mobile', password }),
+            call({ action: 'login', device_id: 'ehsan_mobile', password }),
+          ]);
+          const sessionStatuses = await Promise.all(simultaneousLogins.map(async login => {
+            const response = await fetch(url, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', authorization: `Bearer ${login.session_token}` },
+              body: JSON.stringify({ action: 'snapshot' }),
+            });
+            return response.status;
+          }));
+          assert.deepEqual([...sessionStatuses].sort(), [200, 401]);
+          const second = simultaneousLogins[sessionStatuses.indexOf(200)].session_token;
           await call({ action: 'apply', operation_id: operation, changes: firstChange }, second, 422);
           const secondSnapshot = await call({ action: 'snapshot' }, second);
           assert.equal(secondSnapshot.records.length, 1);
