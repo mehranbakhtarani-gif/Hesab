@@ -28,10 +28,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install application dependencies
-        run: npm install
+      - name: Resolve this run's application dependency graph
+        run: npm install --package-lock-only --ignore-scripts --legacy-peer-deps --no-audit
+      - name: Install exact resolved application dependency graph
+        run: npm ci --legacy-peer-deps
       - name: Install Playwright test runner
-        run: npm install --no-save @playwright/test
+        run: npm install --no-save --legacy-peer-deps @playwright/test
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Build production PWA
