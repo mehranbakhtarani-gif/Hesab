@@ -796,3 +796,63 @@ test('corrupt backup restore journal with unsupported key is preserved without o
     },
   });
 });
+
+
+test('invalid backup restore journal value is rejected before any local setting is overwritten', async ({ page }) => {
+  await page.addInitScript(async () => {
+    const operatorsKey = 'billion_hesab_operators_v2';
+    const prefsKey = 'billion_hesab_user_prefs_v2';
+    localStorage.setItem(operatorsKey, JSON.stringify([{ id: 'keep-operator' }]));
+    localStorage.setItem(prefsKey, JSON.stringify({ displayName: 'نسخه امن محلی' }));
+
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 2);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        const records = db.createObjectStore('records', { keyPath: 'key' });
+        records.createIndex('updatedAt', 'updatedAt');
+        records.createIndex('revision', 'revision');
+        const outbox = db.createObjectStore('outbox', { keyPath: 'id' });
+        outbox.createIndex('deviceId', 'deviceId');
+        outbox.createIndex('localRevision', 'localRevision');
+        outbox.createIndex('recordKey', 'recordKey');
+        outbox.createIndex('status', 'status');
+        outbox.createIndex('createdAt', 'createdAt');
+        outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        db.createObjectStore('meta', { keyPath: 'key' });
+        const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
+        batches.createIndex('createdAt', 'createdAt');
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('meta', 'readwrite');
+        tx.objectStore('meta').put({
+          key: 'pendingBackupRestoreV1',
+          value: {
+            version: 1,
+            createdAt: new Date().toISOString(),
+            values: {
+              [operatorsKey]: [{ id: 'must-not-overwrite' }],
+              [prefsKey]: { displayName: BigInt(1) },
+            },
+          },
+        });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'بازیابی خودکار اطلاعات محلی ناموفق بود' }))
+    .toBeVisible({ timeout: 30_000 });
+
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]')))
+    .toEqual([{ id: 'keep-operator' }]);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}')))
+    .toEqual({ displayName: 'نسخه امن محلی' });
+});
