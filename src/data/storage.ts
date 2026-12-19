@@ -217,6 +217,32 @@ export async function recoverMissingSharedRecordsFromLocalDatabase(
   return { recoveredKeys, recoveredValues, conflictingKeys, seededKeys };
 }
 
+/** Export both localStorage and the newer local-first IndexedDB copy for unresolved conflicts. */
+export async function createLocalFirstStorageRecoveryBundle(expectedKeys: string[]): Promise<{
+  format: 'hesab-storage-recovery-v1';
+  exportedAt: string;
+  conflicts: Array<{ key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; store: 'hesab-local-first-v1' }>;
+}> {
+  if (typeof window === 'undefined') throw new Error('بازیابی فقط در محیط مرورگر قابل اجرا است.');
+  const rows = await listLocalRecords();
+  const byKey = new Map(rows.map((row) => [row.key, row.data]));
+  const conflicts: Array<{ key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; store: 'hesab-local-first-v1' }> = [];
+  for (const storageKey of expectedKeys) {
+    const recordKey = SHARED_STORAGE_KEY_MAP[storageKey];
+    if (!recordKey || !byKey.has(recordKey)) continue;
+    const raw = window.localStorage.getItem(storageKey);
+    if (raw === null) continue;
+    try {
+      if (stableStorageJson(JSON.parse(raw)) !== stableStorageJson(byKey.get(recordKey))) {
+        conflicts.push({ key: storageKey, localStorageRaw: raw, indexedDbPresent: true, indexedDbValue: byKey.get(recordKey), store: 'hesab-local-first-v1' });
+      }
+    } catch {
+      conflicts.push({ key: storageKey, localStorageRaw: raw, indexedDbPresent: true, indexedDbValue: byKey.get(recordKey), store: 'hesab-local-first-v1' });
+    }
+  }
+  return { format: 'hesab-storage-recovery-v1', exportedAt: new Date().toISOString(), conflicts };
+}
+
 export async function applyRemoteSharedRecord(record: SharedRecord): Promise<void> {
   const storageKey = Object.entries(SHARED_STORAGE_KEY_MAP).find(([, key]) => key === record.record_key)?.[0];
   if (!storageKey) throw new Error(`کلید ذخیره‌سازی ${record.record_key} شناخته‌شده نیست.`);
