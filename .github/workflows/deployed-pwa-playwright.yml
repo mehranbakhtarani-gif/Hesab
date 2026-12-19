@@ -7,6 +7,13 @@ on:
         description: Deployed PWA URL to verify
         required: true
         default: https://mehranbakhtarani-gif.github.io/Hesab/
+  workflow_run:
+    workflows:
+      - PWA Preview
+    types:
+      - completed
+    branches:
+      - pwa/preview
 
 permissions:
   contents: read
@@ -17,6 +24,7 @@ concurrency:
 
 jobs:
   deployed-pwa:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -38,4 +46,4 @@ jobs:
         run: npx playwright test tests/e2e/pwa-smoke.spec.ts
         env:
           CI: 'true'
-          PLAYWRIGHT_BASE_URL: ${{ inputs.base_url }}
+          PLAYWRIGHT_BASE_URL: ${{ inputs.base_url || 'https://mehranbakhtarani-gif.github.io/Hesab/' }}
