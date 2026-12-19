@@ -57,6 +57,8 @@ import {
   seedLocalRecordIfMissing,
   writeRemoteLocalRecord,
   writeRemoteTombstone,
+  markLocalStorageMirrorPending,
+  clearLocalStorageMirrorPending,
 } from './localDatabase';
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 import type { PurchaseOrderRecord } from './purchaseOrders';
@@ -274,6 +276,60 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
     }
     throw error;
   }
+}
+
+/**
+ * IndexedDB-first commit boundary for canonical shared business records.
+ *
+ * The IndexedDB records and outbox are committed atomically before the
+ * compatibility localStorage mirror is touched. A mirror quota/error does
+ * not invalidate the durable commit; the failed keys are recorded in
+ * IndexedDB for a later repair pass. Callers must await this function before
+ * reporting success or publishing the corresponding React state.
+ */
+export async function commitDurableStorageBatch(
+  values: Record<string, unknown>,
+): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[] }> {
+  if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
+  const entries = Object.entries(values);
+  if (!entries.length) return { durableKeys: [], mirrorPendingKeys: [] };
+
+  const blockedKeys = entries.map(([key]) => key).filter(isStorageKeyWriteBlocked);
+  if (blockedKeys.length) {
+    throw new Error(`ثبت پایدار متوقف شد؛ ابتدا اختلاف نسخه‌های این کلیدها را بررسی کنید: ${blockedKeys.join(', ')}`);
+  }
+
+  const prepared = entries.map(([key, value]) => {
+    const recordKey = SHARED_STORAGE_KEY_MAP[key];
+    if (!recordKey) throw new Error(`کلید ${key} هنوز در مسیر ذخیره‌سازی پایدار دسته‌بندی نشده است.`);
+    const storedValue = key === STORAGE_KEYS.snapshots && Array.isArray(value)
+      ? value.slice(0, MAX_BACKUP_SNAPSHOTS) : value;
+    const serialized = JSON.stringify(storedValue);
+    if (serialized === undefined) throw new Error(`مقدار کلید ${key} قابل تبدیل به JSON نیست.`);
+    return { key, recordKey, storedValue, serialized };
+  });
+
+  // One Dexie transaction commits all canonical records and any eligible outbox rows.
+  await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
+    recordKey, data: storedValue, options: { enqueueForSync: true as const },
+  })));
+
+  const mirrorPendingKeys: string[] = [];
+  for (const item of prepared) {
+    try {
+      window.localStorage.setItem(item.key, item.serialized);
+    } catch {
+      mirrorPendingKeys.push(item.key);
+    }
+  }
+
+  // Repair metadata lives in IndexedDB so a full localStorage quota cannot erase it.
+  await markLocalStorageMirrorPending(mirrorPendingKeys);
+  await clearLocalStorageMirrorPending(prepared
+    .map((item) => item.key)
+    .filter((key) => !mirrorPendingKeys.includes(key)));
+
+  return { durableKeys: prepared.map((item) => item.key), mirrorPendingKeys };
 }
 
 /** Non-destructive one-time copy of existing localStorage records into IndexedDB. */
