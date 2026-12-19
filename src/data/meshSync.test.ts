@@ -44,7 +44,7 @@ test('rejects missing, blank, wrong-type and duplicate identity values', () => {
 
 test('rejects records with missing required fields or invalid primitive values', () => {
   const journal = validRecords[0][1];
-  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.journals, [{ ...journal, description: '' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.journals, [{ ...journal, description: undefined }]), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.journals, [{ ...journal, debit: Number.NaN }]), false);
   const invoice = validRecords[1][1];
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.invoices, [{ ...invoice, items: null }]), false);
