@@ -1979,9 +1979,9 @@ function HesabApp() {
     showToast(`نقطه بازیابی «${label}» با موفقیت ذخیره شد.`);
   };
 
-  const handleRestoreSnapshot = (snap: LocalSnapshotRecord) => {
-    handleImportBackup(snap.payloadJson);
-    appendAudit('بازیابی اسنپ‌شات محلی', 'تنظیمات', `بازگشت به نسخه ${snap.label}`);
+  const handleRestoreSnapshot = async (snap: LocalSnapshotRecord) => {
+    const restored = await handleImportBackup(snap.payloadJson);
+    if (restored) appendAudit('بازیابی اسنپ‌شات محلی', 'تنظیمات', `بازگشت به نسخه ${snap.label}`);
   };
 
   const handleDeleteSnapshot = (id: string) => {
