@@ -128,7 +128,7 @@ async function seedAndInstallIndexedDbFailure(page: Page) {
         const db = request.result;
         const transaction = db.transaction('meta', 'readwrite');
         transaction.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
-        transaction.oncomplete = () => { db.close(); resolve(); };
+        transaction.oncomplete = () => { localStorage.setItem('__hesab_test_db_ready', '1'); db.close(); resolve(); };
         transaction.onerror = () => reject(transaction.error);
         transaction.onabort = () => reject(transaction.error);
       };
@@ -138,6 +138,7 @@ async function seedAndInstallIndexedDbFailure(page: Page) {
 
 async function openInvoices(page: Page) {
   await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
