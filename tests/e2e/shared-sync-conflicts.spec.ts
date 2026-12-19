@@ -152,11 +152,18 @@ test('sync conflict panel applies the selected remote tombstone and marks the co
   await page.waitForLoadState('load');
   await expect.poll(async () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), JOURNALS_KEY)).toEqual([]);
 
-  const state = await readConflictState(page, 'e2e-accept-remote-delete');
-  expect(state.conflict.status).toBe('resolved');
-  expect(state.record.data).toBeNull();
-  expect(state.record.deleted).toBe(true);
-  expect(state.record.remoteVersion).toBe(2);
+  // A second shell navigation can overlap the first post-delete read. Retry the
+  // IndexedDB assertion across transient destroyed execution contexts.
+  await expect.poll(async () => {
+    try {
+      return await readConflictState(page, 'e2e-accept-remote-delete');
+    } catch {
+      return null;
+    }
+  }, { timeout: 15_000, intervals: [100, 250, 500, 1000] }).toMatchObject({
+    conflict: { status: 'resolved' },
+    record: { data: null, deleted: true, remoteVersion: 2 },
+  });
 });
 
 
