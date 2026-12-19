@@ -38,25 +38,23 @@ jobs:
           echo "npm audit exit code: $audit_exit_code" >> "$GITHUB_STEP_SUMMARY"
           node <<'NODE'
           const fs = require('node:fs');
-          try {
-            const audit = JSON.parse(fs.readFileSync('npm-audit.json', 'utf8'));
-            const v = audit.metadata?.vulnerabilities || {};
-            const summary = [
-              '## Dependency audit',
-              '',
-              'Temporary dependency graph generated from package.json; no lockfile was committed.',
-              '',
-              `- Critical: ${v.critical ?? 0}`,
-              `- High: ${v.high ?? 0}`,
-              `- Moderate: ${v.moderate ?? 0}`,
-              `- Low: ${v.low ?? 0}`,
-            ].join('\n');
-            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\n');
-            console.log(summary);
-          } catch (error) {
-            console.error('Could not parse npm audit JSON:', error.message);
-            process.exitCode = 1;
+          const audit = JSON.parse(fs.readFileSync('npm-audit.json', 'utf8'));
+          const vulnerabilities = audit.metadata?.vulnerabilities;
+          if (!vulnerabilities) {
+            throw new Error(audit.error?.summary || 'npm audit returned no vulnerability metadata; inspect the uploaded raw report.');
           }
+          const summary = [
+            '## Dependency audit',
+            '',
+            'Temporary dependency graph generated from package.json; no lockfile was committed.',
+            '',
+            `- Critical: ${vulnerabilities.critical ?? 0}`,
+            `- High: ${vulnerabilities.high ?? 0}`,
+            `- Moderate: ${vulnerabilities.moderate ?? 0}`,
+            `- Low: ${vulnerabilities.low ?? 0}`,
+          ].join('\n');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\n');
+          console.log(summary);
           NODE
       - name: Upload audit report
         if: always()
