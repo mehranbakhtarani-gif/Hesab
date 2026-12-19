@@ -281,3 +281,75 @@ test('QuotaExceededError preserves the prior local journal and exports the new I
   expect(afterReload.journals).toBe('[]');
   expect(pageErrors).toEqual([]);
 });
+
+
+test('local-first IndexedDB divergence blocks startup writes and exports the durable copy', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(async () => {
+    const key = 'billion_hesab_journals_v2';
+    localStorage.setItem(key, '[]');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 2);
+      request.onupgradeneeded = () => {
+        const database = request.result;
+        if (!database.objectStoreNames.contains('records')) {
+          const records = database.createObjectStore('records', { keyPath: 'key' });
+          records.createIndex('updatedAt', 'updatedAt');
+          records.createIndex('revision', 'revision');
+        }
+        if (!database.objectStoreNames.contains('outbox')) {
+          const outbox = database.createObjectStore('outbox', { keyPath: 'id' });
+          outbox.createIndex('deviceId', 'deviceId');
+          outbox.createIndex('localRevision', 'localRevision');
+          outbox.createIndex('recordKey', 'recordKey');
+          outbox.createIndex('status', 'status');
+          outbox.createIndex('createdAt', 'createdAt');
+          outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        }
+        if (!database.objectStoreNames.contains('meta')) database.createObjectStore('meta', { keyPath: 'key' });
+        if (!database.objectStoreNames.contains('syncBatches')) {
+          const batches = database.createObjectStore('syncBatches', { keyPath: 'id' });
+          batches.createIndex('createdAt', 'createdAt');
+        }
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('records', 'readwrite');
+        tx.objectStore('records').put({
+          key: 'journals',
+          data: [{ id: 'durable-journal-only', date: '1405/01/01', description: 'نسخه پایدار مستقل', debit: 250000, credit: 250000, lineItems: [] }],
+          updatedAt: new Date().toISOString(),
+          revision: 1,
+          deleted: false,
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('alert').filter({ hasText: 'اختلاف در نسخه‌های ذخیره‌سازی شناسایی شد' })).toBeVisible({ timeout: 30_000 });
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('alert').getByRole('button', { name: 'دریافت بستهٔ بازیابی' }).click(),
+  ]);
+  const stream = await download.createReadStream();
+  if (!stream) throw new Error('Recovery bundle download stream is unavailable');
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  const bundle = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const conflict = bundle.conflicts.find((item: { key: string }) => item.key === 'billion_hesab_journals_v2');
+  expect(conflict).toBeTruthy();
+  expect(conflict.localStorageRaw).toBe('[]');
+  expect(conflict.indexedDbValue[0].id).toBe('durable-journal-only');
+  expect(conflict.store).toBe('hesab-local-first-v1');
+  expect(await page.evaluate(() => localStorage.getItem('billion_hesab_journals_v2'))).toBe('[]');
+});
