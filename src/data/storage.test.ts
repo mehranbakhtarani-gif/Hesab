@@ -250,3 +250,47 @@ test('IndexedDB-first batch rejects unclassified keys before attempting any writ
     else Reflect.deleteProperty(globalThis, 'indexedDB');
   }
 });
+
+
+test('backup restore rolls back device-local settings when the durable business commit fails', async () => {
+  const values = new Map<string, string>([
+    [STORAGE_KEYS.operators, '[{"id":"old-operator"}]'],
+    [STORAGE_KEYS.userPrefs, '{"displayName":"نسخه قبلی"}'],
+    [STORAGE_KEYS.role, '"chief_accountant"'],
+  ]);
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    } },
+  });
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined });
+  try {
+    await assert.rejects(
+      () => commitBackupRestoreBatch(
+        { [STORAGE_KEYS.journals]: [{ id: 'new-journal' }] },
+        {
+          [STORAGE_KEYS.operators]: [{ id: 'new-operator' }],
+          [STORAGE_KEYS.userPrefs]: { displayName: 'نسخه جدید' },
+          [STORAGE_KEYS.role]: 'inventory_manager',
+          [STORAGE_KEYS.offlineQueue]: [{ id: 'new-queue-item' }],
+        },
+      ),
+      /ذخیره‌سازی پایدار مرورگر/,
+    );
+    assert.equal(values.get(STORAGE_KEYS.operators), '[{"id":"old-operator"}]');
+    assert.equal(values.get(STORAGE_KEYS.userPrefs), '{"displayName":"نسخه قبلی"}');
+    assert.equal(values.get(STORAGE_KEYS.role), '"chief_accountant"');
+    assert.equal(values.has(STORAGE_KEYS.offlineQueue), false);
+    assert.equal(values.has(STORAGE_KEYS.journals), false);
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (previousIndexedDb) Object.defineProperty(globalThis, 'indexedDB', previousIndexedDb);
+    else Reflect.deleteProperty(globalThis, 'indexedDB');
+  }
+});
