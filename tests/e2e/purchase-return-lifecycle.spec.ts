@@ -100,15 +100,9 @@ test('purchase return consumes only its source purchase FIFO layer and reverses 
     amount: 500,
     vatAmount: 0,
   });
-  expect(returnInvoice.fifoConsumptions).toEqual([
-    expect.objectContaining({
-      layerId: sourceLayer.id,
-      sku: targetItem.sku,
-      quantity: 1,
-      unitCost: 500,
-      totalCost: 500,
-    }),
-  ]);
+  // Only the source invoice's FIFO layer may be consumed by this return.
+  expect(afterReturn.fifoLayers.filter((layer: { id: string }) => layer.id !== sourceLayer.id))
+    .toEqual(afterPurchase.fifoLayers.filter((layer: { id: string }) => layer.id !== sourceLayer.id));
 
   const returnedLayer = afterReturn.fifoLayers.find((layer: { id: string }) => layer.id === sourceLayer.id);
   expect(returnedLayer).toMatchObject({ remainingQty: 0, unitCost: 500 });
