@@ -599,6 +599,10 @@ test('an interrupted backup restore replays local settings from the durable star
 
 test('interrupted backup restore keeps its journal after a localStorage quota failure and retries on next startup', async ({ page }) => {
   await page.addInitScript(async () => {
+    // addInitScript runs on every navigation; seed the interrupted restore only once.
+    if (sessionStorage.getItem('__hesab_restore_quota_fixture_seeded') === '1') return;
+    sessionStorage.setItem('__hesab_restore_quota_fixture_seeded', '1');
+
     const operatorsKey = 'billion_hesab_operators_v2';
     const prefsKey = 'billion_hesab_user_prefs_v2';
     const quotaFlag = '__hesab_restore_quota_once';
