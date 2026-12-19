@@ -159,7 +159,7 @@ export async function recoverMissingKeysFromIndexedDb(
   expectedKeys: string[]
 ): Promise<{ recoveredKeys: string[]; recoveredValues: Record<string, unknown>; conflictingKeys: string[] }> {
   if (typeof window === 'undefined') {
-    return { recoveredKeys: [], recoveredValues: {} };
+    return { recoveredKeys: [], recoveredValues: {}, conflictingKeys: [] };
   }
   const allIdb = await loadAllIndexedDbKv();
   const recoveredKeys: string[] = [];
