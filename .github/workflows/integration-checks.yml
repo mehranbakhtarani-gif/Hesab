@@ -4,6 +4,7 @@ name: Hesab integration checks
 on:
   push:
     branches:
+      - fix/recover-interrupted-backup-restore
       - integration/main-compatible
       - integration/final-main-merge
       - integration/final-main-merge-v2
