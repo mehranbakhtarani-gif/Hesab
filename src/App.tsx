@@ -3303,19 +3303,13 @@ function HesabApp() {
             employees={employees}
             fifoLayers={fifoLayers}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
-            onSettleCommission={({ brokerName, amountIrr, ratePct }) => {
-              const j = buildCommissionSettlementJournal({
-                brokerName,
-                amountIrr,
-                ratePct,
-                docNumber: generateNextDocNumber(journals),
-              });
-              setJournals((prev) => [j, ...prev]);
-              appendAudit(
-                'تسویه پورسانت واسطه / بازاریاب',
-                'کمیسیون‌ها',
-                `${brokerName} · ${j.docNumber} · ${amountIrr.toLocaleString('en-US')} ریال`
-              );
+            onSettleCommission={async ({ brokerName, amountIrr, ratePct }) => {
+              const j = buildCommissionSettlementJournal({ brokerName, amountIrr, ratePct, docNumber: generateNextDocNumber(journals) });
+              const nextJournals = [j, ...journals];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              catch (error) { showToast(`تسویه پورسانت ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setJournals(nextJournals);
+              appendAudit('تسویه پورسانت واسطه / بازاریاب', 'کمیسیون‌ها', `${brokerName} · ${j.docNumber} · ${amountIrr.toLocaleString('en-US')} ریال`);
               playAudioCue('success', audioEnabled);
               showToast(`سند تسویه پورسانت ${brokerName} (${j.docNumber}) در دفتر روزنامه ثبت شد.`);
             }}
@@ -3351,16 +3345,13 @@ function HesabApp() {
               playAudioCue('success', audioEnabled);
               showToast(`پرسنل جدید «${emp.fullName}» ثبت شد.`);
             }}
-            onPostPayrollRun={() => {
-              const payJournal = buildPayrollRunJournal({
-                employees,
-                docNumber: generateNextDocNumber(journals),
-              });
-              if (!payJournal) {
-                showToast('پرسنل فعالی برای صدور سند حقوق یافت نشد.');
-                return;
-              }
-              setJournals((prev) => [payJournal, ...prev]);
+            onPostPayrollRun={async () => {
+              const payJournal = buildPayrollRunJournal({ employees, docNumber: generateNextDocNumber(journals) });
+              if (!payJournal) { showToast('پرسنل فعالی برای صدور سند حقوق یافت نشد.'); return; }
+              const nextJournals = [payJournal, ...journals];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              catch (error) { showToast(`صدور سند حقوق انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setJournals(nextJournals);
               appendAudit('صدور سند حقوق و دستمزد', 'حقوق و دستمزد', `${payJournal.docNumber} — ${payJournal.debit.toLocaleString('en-US')} ریال`);
               playAudioCue('success', audioEnabled);
               showToast(`سند حقوق و بیمه ${payJournal.docNumber} در دفتر روزنامه ثبت شد.`);
@@ -3480,34 +3471,31 @@ function HesabApp() {
               setSubcontractJobs((prev) => prev.map((j) => (j.id === id ? { ...j, status } : j)));
               showToast(`وضعیت سفارش کارمزدی به «${status}» تغییر یافت.`);
             }}
-            onPostSubcontractFee={(id) => {
+            onPostSubcontractFee={async (id) => {
               const target = subcontractJobs.find((j) => j.id === id);
               if (!target || target.journalDocNumber) return;
               const docNumber = generateNextDocNumber(journals);
               const j = buildSubcontractFeeJournal({ job: target, docNumber });
-              setJournals((prev) => [j, ...prev]);
-              setSubcontractJobs((prev) =>
-                prev.map((item) =>
-                  item.id === id ? { ...item, journalDocNumber: docNumber, status: 'تکمیل‌شده' } : item
-                )
-              );
-              appendAudit(
-                'صدور سند کارمزد برون‌سپاری',
-                'بازرگانی',
-                `${target.orderNumber} · ${docNumber} · ${j.debit.toLocaleString('en-US')} ریال`
-              );
+              const nextJournals = [j, ...journals];
+              const nextJobs = subcontractJobs.map((item) => item.id === id ? { ...item, journalDocNumber: docNumber, status: 'تکمیل‌شده' as const } : item);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.subcontractJobs]: nextJobs }); }
+              catch (error) { showToast(`صدور کارمزد برون‌سپاری انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setJournals(nextJournals); setSubcontractJobs(nextJobs);
+              appendAudit('صدور سند کارمزد برون‌سپاری', 'بازرگانی', `${target.orderNumber} · ${docNumber} · ${j.debit.toLocaleString('en-US')} ریال`);
               playAudioCue('success', audioEnabled);
               showToast(`سند کارمزد سفارش ${target.orderNumber} با شماره ${docNumber} صادر شد.`);
             }}
             currencyUnit={userPrefs.currencyUnit}
             onRenumberJournals={handleRenumberJournals}
-            onUpgradeSingleLineJournals={() => {
+            onUpgradeSingleLineJournals={async () => {
               const undoSnap: UndoPayload = { label: 'دوطرفه کردن اسناد تک‌خطی', journals, invoices, cheques };
               const { nextJournals, upgradedCount } = upgradeLegacySingleLineJournals(journals);
               if (upgradedCount === 0) {
                 showToast('سند تک‌خطی بدون آرتیکل مقابل یافت نشد.');
                 return;
               }
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              catch (error) { showToast(`اصلاح اسناد ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
               appendAudit(
                 'اصلاح خودکار اسناد تک‌خطی',
@@ -3568,28 +3556,19 @@ function HesabApp() {
               playAudioCue('success', audioEnabled);
               showToast(`تنخواه «${fund.title}» ایجاد شد.`);
             }}
-            onReplenishOrSpendPettyCash={(id, deltaIrr, reason) => {
+            onReplenishOrSpendPettyCash={async (id, deltaIrr, reason) => {
               const targetPc = pettyCash.find((pc) => pc.id === id);
               const undoSnap: UndoPayload = { label: 'عملیات تنخواه‌گردان', journals, invoices, cheques };
-              setPettyCash((prev) =>
-                prev.map((pc) =>
-                  pc.id === id
-                    ? {
-                        ...pc,
-                        balanceIrr: Math.max(0, Math.min(pc.ceilingIrr, pc.balanceIrr + deltaIrr)),
-                        lastReplenished: deltaIrr > 0 ? getTodayShamsi() : pc.lastReplenished,
-                      }
-                    : pc
-                )
-              );
+              const nextPettyCash = pettyCash.map((pc) => pc.id === id ? {
+                ...pc, balanceIrr: Math.max(0, Math.min(pc.ceilingIrr, pc.balanceIrr + deltaIrr)),
+                lastReplenished: deltaIrr > 0 ? getTodayShamsi() : pc.lastReplenished,
+              } : pc);
               const docNum = generateNextDocNumber(journals);
-              const pcJournal = buildPettyCashJournal({
-                fundTitle: targetPc?.title ?? 'تنخواه مرکزی',
-                deltaIrr,
-                reason,
-                docNumber: docNum,
-              });
-              setJournals((prev) => [pcJournal, ...prev]);
+              const pcJournal = buildPettyCashJournal({ fundTitle: targetPc?.title ?? 'تنخواه مرکزی', deltaIrr, reason, docNumber: docNum });
+              const nextJournals = [pcJournal, ...journals];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.pettyCash]: nextPettyCash, [STORAGE_KEYS.journals]: nextJournals }); }
+              catch (error) { showToast(`عملیات تنخواه ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setPettyCash(nextPettyCash); setJournals(nextJournals);
               appendAudit('عملیات تنخواه', 'خزانه', `${targetPc?.title ?? 'تنخواه'} · سند ${docNum}`);
               playAudioCue('success', audioEnabled);
               showToast(`عملیات تنخواه ثبت و سند دوطرفه ${docNum} صادر شد.`, undoSnap);
@@ -3605,7 +3584,7 @@ function HesabApp() {
                 prev.map((r) => (r.id === id ? { ...r, active: !r.active } : r))
               )
             }
-            onExecuteRecurringVoucher={(rule) => {
+            onExecuteRecurringVoucher={async (rule) => {
               const undoSnap: UndoPayload = { label: 'اجرای سند تکرارشونده', journals, invoices, cheques };
               const docNum = generateNextDocNumber(journals);
               const recJournal = buildRecurringVoucherJournal({
@@ -3616,7 +3595,10 @@ function HesabApp() {
                 costCenter: rule.costCenter,
                 docNumber: docNum,
               });
-              setJournals((prev) => [recJournal, ...prev]);
+              const nextJournals = [recJournal, ...journals];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              catch (error) { showToast(`اجرای سند تکرارشونده انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setJournals(nextJournals);
               appendAudit('اجرای سند تکرارشونده', 'اسناد', `${rule.title} · سند ${docNum}`);
               playAudioCue('success', audioEnabled);
               showToast(`سند دوطرفه تکرارشونده ${docNum} در دفتر روزنامه ثبت شد.`, undoSnap);
@@ -3627,26 +3609,19 @@ function HesabApp() {
               playAudioCue('success', audioEnabled);
               showToast(`قرارداد تسهیلات ${loan.bankName} ثبت شد.`);
             }}
-            onPayLoanInstallment={(id) => {
+            onPayLoanInstallment={async (id) => {
               const targetLoan = bankLoans.find((l) => l.id === id);
-              setBankLoans((prev) =>
-                prev.map((l) =>
-                  l.id === id
-                    ? { ...l, paidInstallments: Math.min(l.totalInstallments, l.paidInstallments + 1) }
-                    : l
-                )
-              );
-              if (targetLoan && targetLoan.paidInstallments < targetLoan.totalInstallments) {
-                const loanJournal = buildLoanInstallmentJournal({
-                  loan: targetLoan,
-                  docNumber: generateNextDocNumber(journals),
-                });
-                setJournals((prev) => [loanJournal, ...prev]);
-              }
+              if (!targetLoan || targetLoan.paidInstallments >= targetLoan.totalInstallments) return;
+              const nextLoans = bankLoans.map((l) => l.id === id ? { ...l, paidInstallments: Math.min(l.totalInstallments, l.paidInstallments + 1) } : l);
+              const loanJournal = buildLoanInstallmentJournal({ loan: targetLoan, docNumber: generateNextDocNumber(journals) });
+              const nextJournals = [loanJournal, ...journals];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankLoans]: nextLoans, [STORAGE_KEYS.journals]: nextJournals }); }
+              catch (error) { showToast(`پرداخت قسط تسهیلات ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setBankLoans(nextLoans); setJournals(nextJournals);
               playAudioCue('success', audioEnabled);
               showToast('قسط تسهیلات بانکی پرداخت و سند اصل و سود آن ثبت شد.');
             }}
-            onCloseFiscalYear={(nextYear) => {
+            onCloseFiscalYear={async (nextYear) => {
               handleCreateSnapshot(`قبل از بستن سال مالی ${company.fiscalYear}`);
               const closing = computeFiscalYearClosing({
                 journals,
@@ -3655,8 +3630,12 @@ function HesabApp() {
                 closingDocNumber: `CLOSE-${company.fiscalYear}-9999`,
                 openingDocNumber: `OPEN-${nextYear}-0001`,
               });
-              setCompany((prev) => ({ ...prev, fiscalYear: nextYear }));
-              setJournals((prev) => [closing.openingNextYearVoucher, closing.closingTempVoucher, ...prev]);
+              const nextCompany = { ...company, fiscalYear: nextYear };
+              const nextJournals = [closing.openingNextYearVoucher, closing.closingTempVoucher, ...journals];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.company]: nextCompany, [STORAGE_KEYS.journals]: nextJournals }); }
+              catch (error) { showToast(`بستن سال مالی ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setCompany(nextCompany);
+              setJournals(nextJournals);
               appendAudit(
                 'بستن حساب‌های موقت و افتتاح سال جدید',
                 'عملیات پایان سال',
@@ -3679,7 +3658,7 @@ function HesabApp() {
               );
               showToast(`وضعیت QC لات رنگ به «${status}» تغییر یافت.`);
             }}
-            onPostDyeLotRework={(id, reworkCostIrr) => {
+            onPostDyeLotRework={async (id, reworkCostIrr) => {
               const targetLot = dyeLots.find((d) => d.id === id);
               if (!targetLot) return;
               const undoSnap: UndoPayload = { label: `سند ضایعات لات ${targetLot.lotCode}`, journals, invoices, cheques };
@@ -3692,12 +3671,11 @@ function HesabApp() {
                 reworkCostIrr,
                 docNumber: docNum,
               });
-              setJournals((prev) => [dyeJournal, ...prev]);
-              setDyeLots((prev) =>
-                prev.map((d) =>
-                  d.id === id ? { ...d, reworkCostIrr, wasteJournalDocNumber: docNum } : d
-                )
-              );
+              const nextJournals = [dyeJournal, ...journals];
+              const nextDyeLots = dyeLots.map((d) => d.id === id ? { ...d, reworkCostIrr, wasteJournalDocNumber: docNum } : d);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.dyeLots]: nextDyeLots }); }
+              catch (error) { showToast(`ثبت هزینه تکرار رنگ انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setJournals(nextJournals); setDyeLots(nextDyeLots);
               appendAudit('ثبت هزینه تکرار رنگ', 'تولید و رنگرزی', `${targetLot.lotCode} · سند ${docNum}`);
               playAudioCue('success', audioEnabled);
               showToast(`سند هزینه تکرار رنگ ${docNum} ثبت شد.`, undoSnap);
@@ -3860,7 +3838,7 @@ function HesabApp() {
               playAudioCue('success', audioEnabled);
               showToast(`قرارداد اقساط ${plan.contractNumber} ثبت شد.`);
             }}
-            onCollectInstallment={(id) => {
+            onCollectInstallment={async (id) => {
               const targetPlan = installments.find((ins) => ins.id === id);
               if (!targetPlan || targetPlan.paidCount >= targetPlan.installmentsCount) return;
               const undoSnap: UndoPayload = {
@@ -3870,11 +3848,7 @@ function HesabApp() {
                 cheques,
               };
               const nextPaidCount = Math.min(targetPlan.installmentsCount, targetPlan.paidCount + 1);
-              setInstallments((prev) =>
-                prev.map((ins) =>
-                  ins.id === id ? { ...ins, paidCount: nextPaidCount } : ins
-                )
-              );
+              const nextInstallments = installments.map((ins) => ins.id === id ? { ...ins, paidCount: nextPaidCount } : ins);
               const instJournal = buildInstallmentReceiptJournal({
                 contractNumber: targetPlan.contractNumber,
                 customerName: targetPlan.customerName,
@@ -3882,7 +3856,10 @@ function HesabApp() {
                 installmentIndex: nextPaidCount,
                 docNumber: generateNextDocNumber(journals),
               });
-              setJournals((prev) => [instJournal, ...prev]);
+              const nextJournals = [instJournal, ...journals];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.installments]: nextInstallments, [STORAGE_KEYS.journals]: nextJournals }); }
+              catch (error) { showToast(`وصول قسط ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setInstallments(nextInstallments); setJournals(nextJournals);
               appendAudit(
                 'وصول قسط فروش مشتری',
                 'اقساط و خزانه',
@@ -3974,12 +3951,14 @@ function HesabApp() {
             `فاکتور ${inv.invoiceNumber} از طریق دستیار هوشمند ثبت و سند FIFO صادر شد.`
           );
         }}
-        onCreateJournalFromAi={(entry) => {
+        onCreateJournalFromAi={async (entry) => {
           if (!userPrefs.permissions.canCreateVoucher) {
             showToast('شما مجوز ثبت سند حسابداری جدید را ندارید.');
             return;
           }
           const nextJ = [entry, ...journals];
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJ }); }
+          catch (error) { showToast(`ثبت سند هوشمند انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setJournals(nextJ);
           appendAudit('ثبت سند با دستیار هوشمند', 'دستیار هوشمند', `${entry.docNumber} - ${entry.description}`);
           recordOfflineMutationAndBroadcast(
