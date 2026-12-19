@@ -763,10 +763,10 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
       <section className={`${executiveMode ? 'lg:col-span-7' : 'lg:col-span-8'} min-w-0 order-1 lg:order-2 flex flex-col justify-between gap-3`}>
         {/* Open Isometric Stage: own card Day/Night background on mobile/tablet, transparent open stage over app BackgroundScene on desktop */}
         {!executiveMode && cardVisibility.hubMap && (
-        <div className="flex-1 min-h-[240px] sm:min-h-[300px] lg:min-h-[280px] relative flex items-center justify-center p-3 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant glass-bento shadow-sm lg:border-0 lg:outline-none lg:shadow-none lg:bg-transparent lg:dark:bg-transparent lg:backdrop-blur-none lg:rounded-none">
+        <div className="flex-1 min-h-[240px] sm:min-h-[300px] lg:min-h-[280px] relative isolate flex items-center justify-center p-3 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant glass-bento shadow-sm lg:border-0 lg:outline-none lg:shadow-none lg:bg-transparent lg:dark:bg-transparent lg:backdrop-blur-none lg:rounded-none">
           {/* Card's Own Day / Night / Aura Background (Mobile Only) */}
           <div
-            className="lg:hidden absolute inset-0 z-0 rounded-2xl overflow-hidden pointer-events-none select-none"
+            className="lg:hidden absolute inset-0 -z-10 rounded-2xl overflow-hidden pointer-events-none select-none"
             aria-hidden="true"
           >
             <img
