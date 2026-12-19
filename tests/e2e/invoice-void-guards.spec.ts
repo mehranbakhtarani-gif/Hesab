@@ -247,3 +247,34 @@ test('bulk invoice settlement fails atomically when one selected invoice belongs
     ]));
   expect(persistedJournals).toHaveLength(0);
 });
+
+
+test('mixed settlement is blocked when the resulting cheque due date falls in a locked fiscal year', async ({ page }) => {
+  const row = {
+    ...invoice('test-mixed-settle-locked-cheque', 'INV-TEST-MIX-LOCK-CHEQUE', false),
+    date: '۱۴۰۵/۰۱/۱۲',
+    dueDate: '۱۴۰۴/۰۹/۳۰',
+  };
+  await seedIsolatedInvoices(page, [row], ['1404']);
+  await page.addInitScript(() => {
+    localStorage.setItem('billion_hesab_cheques_v2', JSON.stringify([]));
+  });
+  await openInvoices(page);
+
+  await page.getByRole('button', { name: 'INV-TEST-MIX-LOCK-CHEQUE فاکتور فروش رسمی', exact: true }).click();
+  await page.getByRole('button', { name: 'تسویه (F9)', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'تسویه ترکیبی فاکتور' });
+  const amounts = dialog.locator('input[type="number"]');
+  await amounts.nth(0).fill('20000');
+  await amounts.nth(1).fill('30000');
+  await amounts.nth(2).fill('50000');
+  await dialog.getByRole('button', { name: 'ثبت تسویه ترکیبی', exact: true }).click();
+
+  await expect(page.getByText('تسویه ترکیبی متوقف شد: چک، فاکتور یا سند دریافت در دوره مالی قفل‌شده قرار دارد.')).toBeVisible();
+  const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
+  const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
+  const persistedCheques = await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_cheques_v2') || '[]'));
+  expect(persistedInvoices[0]).toMatchObject({ status: 'نیازمند اقدام', paidAmount: 0, creditAmount: 100000 });
+  expect(persistedJournals).toHaveLength(0);
+  expect(persistedCheques).toHaveLength(0);
+});
