@@ -21,6 +21,7 @@ import {
 } from '../types';
 import {
   formatCompactRial,
+  getInvoiceDaysOverdue,
   getTodayShamsi,
   INITIAL_JOURNAL_ENTRIES,
   INITIAL_TRIAL_BALANCE,
@@ -3679,7 +3680,7 @@ export function runAccountingIntegrityAudit(params: {
     (c) => c.status === 'برگشتی' || c.status === 'سررسید نزدیک'
   ).length;
   const overdueInvoices = invoices.filter(
-    (i) => i.status !== 'تسویه شده' && i.status !== 'ابطال‌شده' && i.daysOverdue > 0
+    (i) => i.status !== 'تسویه شده' && i.status !== 'ابطال‌شده' && (getInvoiceDaysOverdue(i.dueDate) ?? 0) > 0
   ).length;
   findings.push({
     id: 'audit-receivables-cheques',
@@ -3894,7 +3895,7 @@ export function computeSmartRiskAlerts(params: {
       tone: 'info',
       icon: 'receipt_long',
       title: `${toPersianDigits(overdueInvs.length)} فاکتور باز سررسیدگذشته`,
-      detail: `بیشترین تاخیر: ${toPersianDigits(Math.max(...overdueInvs.map((i) => i.daysOverdue)))} روز`,
+      detail: `بیشترین تاخیر: ${toPersianDigits(Math.max(...overdueInvs.map((i) => getInvoiceDaysOverdue(i.dueDate) ?? 0)))} روز`,
       targetTab: 'invoices',
     });
   }
