@@ -2150,7 +2150,7 @@ function HesabApp() {
     const nextOrders = purchaseOrders.map((candidate) => candidate.id === order.id ? plan.order : candidate);
     const nextMovements = [plan.movement, ...movements];
     // Commit order, stock, central FIFO layers and warehouse movement together.
-    await saveStoredBatch({
+    await commitDurableStorageBatch({
       [STORAGE_KEYS.purchaseOrders]: nextOrders,
       [STORAGE_KEYS.inventory]: plan.inventory,
       [STORAGE_KEYS.fifoLayers]: plan.fifoLayers,
