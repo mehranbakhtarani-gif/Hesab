@@ -61,6 +61,7 @@ import {
   clearLocalStorageMirrorPending,
   listLocalStorageMirrorPending,
   readLocalRecord,
+  listLocalRecords,
 } from './localDatabase';
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 import type { PurchaseOrderRecord } from './purchaseOrders';
@@ -173,6 +174,47 @@ export function setStorageConflictKeys(keys: string[]): void {
 
 export function isStorageKeyWriteBlocked(key: string): boolean {
   return unresolvedStorageConflicts.has(key);
+}
+
+/** Compare canonical local-first records with the legacy localStorage UI copy.
+ * Missing legacy copies are returned for React hydration; divergent copies are
+ * never overwritten automatically. Existing legacy data seeds an empty local
+ * first record once, preserving the original migration path.
+ */
+export async function recoverMissingSharedRecordsFromLocalDatabase(
+  expectedKeys: string[],
+): Promise<{ recoveredKeys: string[]; recoveredValues: Record<string, unknown>; conflictingKeys: string[]; seededKeys: string[] }> {
+  if (typeof window === 'undefined') {
+    return { recoveredKeys: [], recoveredValues: {}, conflictingKeys: [], seededKeys: [] };
+  }
+  const recoveredKeys: string[] = [];
+  const recoveredValues: Record<string, unknown> = {};
+  const conflictingKeys: string[] = [];
+  const seededKeys: string[] = [];
+  for (const storageKey of expectedKeys) {
+    const recordKey = SHARED_STORAGE_KEY_MAP[storageKey];
+    if (!recordKey) continue;
+    const raw = window.localStorage.getItem(storageKey);
+    const durableValue = await readLocalRecord(recordKey);
+    if (durableValue === undefined) {
+      if (raw === null) continue;
+      let legacyValue: unknown;
+      try { legacyValue = JSON.parse(raw); } catch { continue; }
+      if (await seedLocalRecordIfMissing(recordKey, legacyValue)) seededKeys.push(storageKey);
+      continue;
+    }
+    if (raw === null) {
+      recoveredKeys.push(storageKey);
+      recoveredValues[storageKey] = durableValue;
+      continue;
+    }
+    try {
+      if (stableStorageJson(JSON.parse(raw)) !== stableStorageJson(durableValue)) conflictingKeys.push(storageKey);
+    } catch {
+      conflictingKeys.push(storageKey);
+    }
+  }
+  return { recoveredKeys, recoveredValues, conflictingKeys, seededKeys };
 }
 
 export async function applyRemoteSharedRecord(record: SharedRecord): Promise<void> {
