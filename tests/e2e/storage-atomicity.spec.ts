@@ -509,3 +509,81 @@ test('journal reversals wait for durable commit and do not publish on IndexedDB 
   expect(finalJournals).toHaveLength(2);
   expect(finalJournals.filter((entry: { id: string }) => entry.id === original.id)).toHaveLength(1);
 });
+
+test('an interrupted backup restore replays local settings from the durable startup journal', async ({ page }) => {
+  await page.addInitScript(async () => {
+    localStorage.setItem('billion_hesab_operators_v2', JSON.stringify([{ id: 'old-operator' }]));
+    localStorage.setItem('billion_hesab_user_prefs_v2', JSON.stringify({ displayName: 'نسخه قبلی' }));
+    localStorage.setItem('billion_hesab_role_v2', JSON.stringify('chief_accountant'));
+    localStorage.setItem('billion_hesab_offline_queue_v2', JSON.stringify([{ id: 'old-queue' }]));
+
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 2);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        const records = db.createObjectStore('records', { keyPath: 'key' });
+        records.createIndex('updatedAt', 'updatedAt');
+        records.createIndex('revision', 'revision');
+        const outbox = db.createObjectStore('outbox', { keyPath: 'id' });
+        outbox.createIndex('deviceId', 'deviceId');
+        outbox.createIndex('localRevision', 'localRevision');
+        outbox.createIndex('recordKey', 'recordKey');
+        outbox.createIndex('status', 'status');
+        outbox.createIndex('createdAt', 'createdAt');
+        outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        db.createObjectStore('meta', { keyPath: 'key' });
+        const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
+        batches.createIndex('createdAt', 'createdAt');
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const transaction = db.transaction('meta', 'readwrite');
+        transaction.objectStore('meta').put({
+          key: 'pendingBackupRestoreV1',
+          value: {
+            version: 1,
+            createdAt: new Date().toISOString(),
+            values: {
+              billion_hesab_operators_v2: [{ id: 'restored-operator' }],
+              billion_hesab_user_prefs_v2: { displayName: 'نسخه بازیابی‌شده' },
+              billion_hesab_role_v2: 'inventory_manager',
+              billion_hesab_offline_queue_v2: [{ id: 'restored-queue' }],
+            },
+          },
+        });
+        transaction.oncomplete = () => { db.close(); resolve(); };
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => reject(transaction.error);
+      };
+    });
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]'))).toEqual([{ id: 'restored-operator' }]);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}'))).toEqual({ displayName: 'نسخه بازیابی‌شده' });
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_role_v2') || 'null'))).toBe('inventory_manager');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_offline_queue_v2') || '[]'))).toEqual([{ id: 'restored-queue' }]);
+
+  const marker = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = db.transaction('meta', 'readonly');
+        const request = transaction.objectStore('meta').get('pendingBackupRestoreV1');
+        request.onsuccess = () => resolve(request.result ?? null);
+        request.onerror = () => reject(request.error);
+      });
+    } finally { db.close(); }
+  });
+  expect(marker).toBeNull();
+});
+
