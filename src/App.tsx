@@ -3290,20 +3290,29 @@ function HesabApp() {
             currencyUnit={userPrefs.currencyUnit}
             companyName={company.companyName}
             onNotify={showToast}
-            onAddParty={(party) => {
-              setParties((prev) => [party, ...prev]);
+            onAddParty={async (party) => {
+              const nextParties = [party, ...parties];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.parties]: nextParties }); }
+              catch (error) { showToast(`ثبت طرف‌حساب انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setParties(nextParties);
               appendAudit('تعریف طرف‌حساب جدید', 'طرف‌حساب‌ها', `${party.code} - ${party.name}`);
               playAudioCue('success', audioEnabled);
               showToast(`طرف‌حساب «${party.name}» ثبت شد.`);
             }}
-            onUpdateParty={(party) => {
-              setParties((prev) => prev.map((p) => (p.id === party.id ? party : p)));
+            onUpdateParty={async (party) => {
+              const nextParties = parties.map((p) => p.id === party.id ? party : p);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.parties]: nextParties }); }
+              catch (error) { showToast(`ویرایش طرف‌حساب انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setParties(nextParties);
               appendAudit('ویرایش طرف‌حساب', 'طرف‌حساب‌ها', `${party.code} - ${party.name}`);
               playAudioCue('success', audioEnabled);
               showToast(`اطلاعات «${party.name}» به‌روزرسانی شد.`);
             }}
-            onBulkImportParties={(list) => {
-              setParties((prev) => [...list, ...prev]);
+            onBulkImportParties={async (list) => {
+              const nextParties = [...list, ...parties];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.parties]: nextParties }); }
+              catch (error) { showToast(`ورود گروهی طرف‌حساب‌ها انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setParties(nextParties);
               appendAudit('ورود گروهی اکسل/CSV طرف‌حساب‌ها', 'طرف‌حساب‌ها', `${toPersianDigits(list.length)} طرف‌حساب وارد شد.`);
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(list.length)} طرف‌حساب با موفقیت وارد شد.`);
@@ -3372,8 +3381,11 @@ function HesabApp() {
             cheques={cheques}
             parties={parties}
             employees={employees}
-            onAddEmployee={(emp) => {
-              setEmployees((prev) => [...prev, emp]);
+            onAddEmployee={async (emp) => {
+              const nextEmployees = [...employees, emp];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.employees]: nextEmployees }); }
+              catch (error) { showToast(`ثبت پرسنل انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setEmployees(nextEmployees);
               appendAudit('استخدام / تعریف پرسنل', 'حقوق و دستمزد', emp.fullName);
               playAudioCue('success', audioEnabled);
               showToast(`پرسنل جدید «${emp.fullName}» ثبت شد.`);
@@ -3390,14 +3402,20 @@ function HesabApp() {
               showToast(`سند حقوق و بیمه ${payJournal.docNumber} در دفتر روزنامه ثبت شد.`);
             }}
             costCenters={costCenters}
-            onAddCostCenter={(cc) => {
-              setCostCenters((prev) => [...prev, cc]);
+            onAddCostCenter={async (cc) => {
+              const nextCostCenters = [...costCenters, cc];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }); }
+              catch (error) { showToast(`ثبت مرکز هزینه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setCostCenters(nextCostCenters);
               appendAudit('تعریف مرکز هزینه', 'مراکز هزینه و بودجه', `${cc.code} — ${cc.name}`);
               playAudioCue('success', audioEnabled);
               showToast(`مرکز هزینه «${cc.name}» ثبت شد.`);
             }}
-            onUpdateCostCenter={(cc) => {
-              setCostCenters((prev) => prev.map((item) => (item.id === cc.id ? cc : item)));
+            onUpdateCostCenter={async (cc) => {
+              const nextCostCenters = costCenters.map((item) => item.id === cc.id ? cc : item);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }); }
+              catch (error) { showToast(`ویرایش مرکز هزینه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setCostCenters(nextCostCenters);
               appendAudit('ویرایش مرکز هزینه', 'مراکز هزینه و بودجه', `${cc.code} — ${cc.name}`);
               playAudioCue('success', audioEnabled);
               showToast(`مرکز هزینه «${cc.name}» به‌روزرسانی شد.`);
@@ -3413,8 +3431,11 @@ function HesabApp() {
             }}
             importDossiers={importDossiers}
             defaultFxRate={currencies.find((c) => c.code === 'USD')?.rateToIrr ?? 685_000}
-            onAddImportDossier={(dossier) => {
-              setImportDossiers((prev) => [dossier, ...prev]);
+            onAddImportDossier={async (dossier) => {
+              const nextDossiers = [dossier, ...importDossiers];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.importDossiers]: nextDossiers }); }
+              catch (error) { showToast(`ثبت پرونده گمرکی انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setImportDossiers(nextDossiers);
               appendAudit('ثبت پرونده کوتاژ گمرکی', 'بازرگانی', dossier.cotageNumber);
               playAudioCue('success', audioEnabled);
               showToast(`پرونده وارداتی ${dossier.cotageNumber} ثبت شد.`);
@@ -3494,14 +3515,20 @@ function HesabApp() {
             }}
             companyName={company.companyName}
             subcontractJobs={subcontractJobs}
-            onAddSubcontractJob={(job) => {
-              setSubcontractJobs((prev) => [job, ...prev]);
+            onAddSubcontractJob={async (job) => {
+              const nextJobs = [job, ...subcontractJobs];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.subcontractJobs]: nextJobs }); }
+              catch (error) { showToast(`ثبت سفارش برون‌سپاری انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setSubcontractJobs(nextJobs);
               appendAudit('ثبت سفارش برون‌سپاری کارمزدی', 'بازرگانی', `${job.orderNumber} — ${job.contractorName}`);
               playAudioCue('success', audioEnabled);
               showToast(`سفارش کارمزدی ${job.orderNumber} ثبت شد.`);
             }}
-            onUpdateSubcontractStatus={(id, status) => {
-              setSubcontractJobs((prev) => prev.map((j) => (j.id === id ? { ...j, status } : j)));
+            onUpdateSubcontractStatus={async (id, status) => {
+              const nextJobs = subcontractJobs.map((j) => j.id === id ? { ...j, status } : j);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.subcontractJobs]: nextJobs }); }
+              catch (error) { showToast(`تغییر وضعیت سفارش برون‌سپاری انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setSubcontractJobs(nextJobs);
               showToast(`وضعیت سفارش کارمزدی به «${status}» تغییر یافت.`);
             }}
             onPostSubcontractFee={async (id) => {
