@@ -35,7 +35,7 @@ const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
   } }],
   [STORAGE_KEYS.parties, { identity: 'id', required: {
     code: 'string', name: 'string', partyType: 'string', nationalId: 'string',
-    economicCode: 'string', phone: 'string', email: 'string', city: 'string',
+    economicCode: 'string', phone: 'string', email: 'string', city: 'string', priceTier: 'string',
     address: 'string', creditLimit: 'number', discountPct: 'number',
     openingBalance: 'number', status: 'string',
   } }],
