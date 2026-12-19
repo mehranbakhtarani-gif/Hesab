@@ -21,7 +21,10 @@ docker compose --env-file "$ENV_FILE" -f docker-compose.lan.yml exec -T db \
   pg_dump -U postgres -d hesab --format=custom > "$TMP"
 test -s "$TMP"
 mv "$TMP" "$BACKUP"
-sha256sum "$BACKUP" > "$BACKUP.sha256"
+(
+  cd "$(dirname -- "$BACKUP")"
+  sha256sum "$(basename -- "$BACKUP")" > "$(basename -- "$BACKUP").sha256"
+)
 chmod 600 "$BACKUP" "$BACKUP.sha256"
 trap - EXIT HUP INT TERM
 printf 'Backup created: %s\nChecksum: %s\n' "$BACKUP" "$BACKUP.sha256"
