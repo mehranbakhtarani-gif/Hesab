@@ -154,6 +154,68 @@ test('computeAgingBreakdown uses only the outstanding balance and excludes stale
   assert.equal(aging.reduce((sum, bucket) => sum + bucket.percent, 0), 100);
 });
 
+test('computeAgingBreakdown derives aging from Jalali dueDate, not stale daysOverdue', () => {
+  const base = INITIAL_INVOICES[0];
+  const overdue31 = {
+    ...base,
+    id: 'aging-due-31',
+    dueDate: '۱۴۰۴/۰۱/۰۱',
+    daysOverdue: 0,
+    creditAmount: 31_000,
+  };
+  const overdue30 = {
+    ...base,
+    id: 'aging-due-30',
+    dueDate: '1404/01/02',
+    daysOverdue: 999,
+    creditAmount: 30_000,
+  };
+  const notDue = {
+    ...base,
+    id: 'aging-not-due',
+    dueDate: '۱۴۰۴/۰۲/۰۲',
+    daysOverdue: 999,
+    creditAmount: 10_000,
+  };
+  const invalidDueDate = {
+    ...base,
+    id: 'aging-invalid-date',
+    dueDate: '۱۴۰۴/۱۲/۳۰',
+    daysOverdue: 999,
+    creditAmount: 5_000,
+  };
+
+  const aging = computeAgingBreakdown(
+    [overdue31, overdue30, notDue, invalidDueDate],
+    '۱۴۰۴/۰۲/۰۱',
+  );
+  assert.equal(aging.find((bucket) => bucket.key === '31_60')?.count, 1);
+  assert.equal(aging.find((bucket) => bucket.key === '31_60')?.amount, 31_000);
+  assert.equal(aging.find((bucket) => bucket.key === '0_30')?.count, 2);
+  assert.equal(aging.find((bucket) => bucket.key === '0_30')?.amount, 40_000);
+  assert.equal(aging.reduce((sum, bucket) => sum + bucket.count, 0), 3);
+});
+
+test('computeAgingBreakdown excludes canceled invoices and invalid as-of dates without stale fallback', () => {
+  const base = INITIAL_INVOICES[0];
+  const canceled = {
+    ...base,
+    id: 'aging-canceled',
+    status: 'ابطال‌شده' as const,
+    creditAmount: 50_000,
+    daysOverdue: 500,
+  };
+  const open = {
+    ...base,
+    id: 'aging-open-invalid-asof',
+    creditAmount: 25_000,
+    daysOverdue: 500,
+  };
+  const aging = computeAgingBreakdown([canceled, open], 'not-a-date');
+  assert.equal(aging.reduce((sum, bucket) => sum + bucket.count, 0), 0);
+  assert.equal(aging.reduce((sum, bucket) => sum + bucket.amount, 0), 0);
+});
+
 test('computeAgingBreakdown and CSV export builder return consistent rows', () => {
   const aging = computeAgingBreakdown(INITIAL_INVOICES);
   assert.equal(aging.length, 4);
