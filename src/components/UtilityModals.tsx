@@ -156,7 +156,7 @@ export const TimeMachineModal: React.FC<{
   currentInvoicesCount: number;
   onCreateSnapshot: (label: string) => void;
   onRestoreSnapshot: (snap: LocalSnapshotRecord) => void;
-  onRestoreAutoSnapshot?: (jsonText: string) => Promise<boolean>;
+  onRestoreAutoSnapshot?: (jsonText: string) => Promise<boolean | 'partial'>;
   onDeleteSnapshot: (id: string) => void;
   onClose: () => void;
 }> = ({
