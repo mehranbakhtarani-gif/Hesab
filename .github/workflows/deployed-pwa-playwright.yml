@@ -1,6 +1,9 @@
 name: Deployed PWA Playwright acceptance
 
 on:
+  push:
+    branches:
+      - pwa/preview
   workflow_dispatch:
     inputs:
       base_url:
