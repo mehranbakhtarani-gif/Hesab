@@ -63,3 +63,13 @@ test('zero stock is critical and future demand is not fabricated without sales',
   assert.equal(result.urgency, 'critical');
   assert.equal(result.suggestedReorderQuantity, 110);
 });
+
+
+test('slow-moving status matches Billion: zero net sales and stock strictly above 3x reorder point', () => {
+  const noMovement = computeInventoryReorderForecast([{ ...item, qtyOnHand: 151, reorderPoint: 50 }], [])['item-1'];
+  const atThreshold = computeInventoryReorderForecast([{ ...item, qtyOnHand: 150, reorderPoint: 50 }], [])['item-1'];
+  const soldRecently = computeInventoryReorderForecast([{ ...item, qtyOnHand: 200, reorderPoint: 50 }], [invoice({})])['item-1'];
+  assert.equal(noMovement.slowMoving, true);
+  assert.equal(atThreshold.slowMoving, false);
+  assert.equal(soldRecently.slowMoving, false);
+});
