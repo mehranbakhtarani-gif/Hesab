@@ -85,6 +85,11 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
     try { await navigator.clipboard.writeText(requisitionText); setCopyFeedback('فهرست سفارش کپی شد.'); }
     catch { setCopyFeedback('دسترسی کپی در این مرورگر فراهم نیست؛ از CSV استفاده کنید.'); }
   };
+  const printRequisition = () => {
+    document.body.classList.add('smart-reorder-printing');
+    window.addEventListener('afterprint', () => document.body.classList.remove('smart-reorder-printing'), { once: true });
+    window.print();
+  };
 
   return (
     <section className="rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 p-4 flex flex-col gap-3">
@@ -96,7 +101,7 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={exportRows.length === 0} onClick={() => downloadCsvFile('hesab-smart-reorder.csv', requisitionHeaders, exportRows.map(r => [r.item.sku,r.item.name,r.item.warehouse,r.item.qtyOnHand,r.item.reorderPoint,r.sold,r.averageDaily,r.days ?? '',r.slowMoving ? 'کم‌گردش' : urgencyLabel[r.urgency],r.quantity,r.unitCost,r.estimatedCost]))} className="px-3 py-2 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[11px] font-semibold disabled:opacity-40">خروجی CSV</button>
           <button type="button" disabled={exportRows.length === 0} onClick={copyRequisition} className="px-3 py-2 rounded-lg border border-light-outline-variant text-[11px] font-semibold disabled:opacity-40">کپی فهرست سفارش</button>
-          <button type="button" disabled={exportRows.length === 0} onClick={() => window.print()} className="px-3 py-2 rounded-lg border border-light-outline-variant text-[11px] font-semibold disabled:opacity-40">چاپ فهرست سفارش</button>
+          <button type="button" disabled={exportRows.length === 0} onClick={printRequisition} className="px-3 py-2 rounded-lg border border-light-outline-variant text-[11px] font-semibold disabled:opacity-40">چاپ فهرست سفارش</button>
         </div>
       </div>
       {copyFeedback && <p role="status" className="text-[10px] text-light-on-surface-variant">{copyFeedback}</p>}
