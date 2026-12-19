@@ -82,7 +82,8 @@ jobs:
           HESAB_SESSION_SECRET=$(openssl rand -hex 32)
           HESAB_BOOTSTRAP_TOKEN=$(openssl rand -hex 32)
           HESAB_HOSTNAME=hesab.lan
-          HESAB_SHARED_ALLOWED_ORIGINS=https://hesab.lan
+          HESAB_HTTPS_PORT=8443
+          HESAB_SHARED_ALLOWED_ORIGINS=https://hesab.lan:8443
           EOF
       - name: Boot the complete local PostgreSQL shared-sync stack
         run: docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml up -d --build --wait --wait-timeout 180 || { docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml ps; docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml logs --no-color; exit 1; }
