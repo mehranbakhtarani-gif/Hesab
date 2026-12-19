@@ -547,7 +547,7 @@ test('an interrupted backup restore replays local settings from the durable star
             values: {
               billion_hesab_operators_v2: [{ id: 'restored-operator' }],
               billion_hesab_user_prefs_v2: { displayName: 'نسخه بازیابی‌شده' },
-              billion_hesab_role_v2: 'inventory_manager',
+              billion_hesab_role_v2: 'warehouse',
               billion_hesab_offline_queue_v2: [{ id: 'restored-queue' }],
             },
           },
@@ -574,7 +574,7 @@ test('an interrupted backup restore replays local settings from the durable star
 
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]'))).toEqual([{ id: 'restored-operator' }]);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}'))).toEqual({ displayName: 'نسخه بازیابی‌شده' });
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_role_v2') || 'null'))).toBe('inventory_manager');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_role_v2') || 'null'))).toBe('warehouse');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_offline_queue_v2') || '[]'))).toEqual([{ id: 'restored-queue' }]);
 
   const marker = await page.evaluate(async () => {
