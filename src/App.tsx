@@ -2777,6 +2777,7 @@ function HesabApp() {
           <InventoryWorkspace
             items={inventory}
             movements={movements}
+            invoices={invoices}
             fifoLayers={fifoLayers}
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
