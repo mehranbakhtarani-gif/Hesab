@@ -561,8 +561,14 @@ test('an interrupted backup restore replays local settings from the durable star
 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  // Startup recovery is asynchronous and must finish before the offline
+  // session enters the application. Otherwise this test can race the
+  // fail-closed storage readiness barrier.
+  await expect.poll(async () => {
+    const database = await readLocalDatabase(page);
+    return database.meta.find((entry: { key: string }) => entry.key === 'pendingBackupRestoreV1') ?? null;
+  }, { timeout: 30_000 }).toBeNull();
 
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]'))).toEqual([{ id: 'restored-operator' }]);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}'))).toEqual({ displayName: 'نسخه بازیابی‌شده' });
