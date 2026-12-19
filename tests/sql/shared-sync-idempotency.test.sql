@@ -24,7 +24,14 @@ create table public.hesab_records (
   version bigint not null default 1,
   updated_by_device text not null,
   updated_at timestamptz not null default now(),
-  deleted_at timestamptz
+  deleted_at timestamptz,
+  constraint hesab_records_record_key_check check (record_key in (
+    'journals','invoices','cheques','assets','inventory','movements','bankTxs',
+    'auditLogs','notifications','company','invoiceSettings','currencies',
+    'filterPresets','parties','costCenters','accounts','employees','importDossiers',
+    'voucherTemplates','pettyCash','recurringVouchers','bankLoans','dyeLots',
+    'warehouseSlips','bomFormulas','installments','pinnedInvoices','lockedFiscalYears'
+  ))
 );
 
 create table public.hesab_operation_receipts (
@@ -120,6 +127,23 @@ begin
     v_failed := sqlerrm = 'HESAB_LEGACY_RECEIPT_UNVERIFIABLE';
   end;
   if not v_failed then raise exception 'legacy receipt was not rejected safely'; end if;
+
+  -- New client record types must pass the same database constraint and RPC allowlist.
+  perform public.hesab_apply_record_batch(
+    'mehran_mobile', '33333333-3333-4333-8333-333333333333',
+    '[{"record_key":"purchaseOrders","expected_version":0,"data":{"id":"po-1"}}]'::jsonb
+  );
+  perform public.hesab_apply_record_batch(
+    'mehran_mobile', '44444444-4444-4444-8444-444444444444',
+    '[{"record_key":"fifoLayers","expected_version":0,"data":{"id":"fifo-1"}}]'::jsonb
+  );
+  perform public.hesab_apply_record_batch(
+    'mehran_mobile', '55555555-5555-4555-8555-555555555555',
+    '[{"record_key":"subcontractJobs","expected_version":0,"data":{"id":"job-1"}}]'::jsonb
+  );
+  if (select count(*) from public.hesab_records where record_key in ('purchaseOrders','fifoLayers','subcontractJobs')) <> 3 then
+    raise exception 'new shared record keys were not persisted';
+  end if;
 
   -- Pruning event history must never delete idempotency receipts.
   insert into public.hesab_operation_receipts(operation_id, device_id, result, payload_hash)
