@@ -61,8 +61,10 @@ test('IndexedDB transaction failure prevents the localStorage compatibility mirr
     localStorage.setItem(key, JSON.stringify([{ id: 'before' }]));
     const originalPut = IDBObjectStore.prototype.put;
     let injected = false;
-    IDBObjectStore.prototype.put = function(value: unknown, ...args: [IDBValidKey?]) {
-      const request = originalPut.call(this, value, ...args);
+    IDBObjectStore.prototype.put = function(value: unknown, key?: IDBValidKey) {
+      const request = key === undefined
+        ? originalPut.call(this, value)
+        : originalPut.call(this, value, key);
       if (this.name === 'records' && !injected) {
         injected = true;
         queueMicrotask(() => {
