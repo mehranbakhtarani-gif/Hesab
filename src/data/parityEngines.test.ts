@@ -12,13 +12,12 @@ import {
   encryptBackupPayload,
   filterChequesAdvanced,
   filterPaletteItems,
-  INITIAL_OFFLINE_QUEUE,
   isEncryptedBackupEnvelope,
-  resolveOfflineConflict,
   sortPartiesByField,
   STATIC_ACTION_PALETTE_ENTRIES,
 } from './parityEngines';
 import { INITIAL_CHEQUES, INITIAL_INVOICES, INITIAL_JOURNAL_ENTRIES } from './accountingData';
+import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './offlineQueue';
 import { computePartySummaries, INITIAL_PARTIES } from './enterpriseEngines';
 
 test('Encrypted backup round-trip succeeds with right passphrase and rejects wrong passphrase', async () => {
@@ -89,6 +88,15 @@ test('VAT readiness, financial heatmap, and offline queue conflict resolution wo
   assert.equal(cells.length, 30);
   assert.ok(cells.some((c) => c.txCount > 0));
 
-  const resolved = resolveOfflineConflict(INITIAL_OFFLINE_QUEUE, 'oq-3', 'keep_local');
-  assert.equal(resolved.find((i) => i.id === 'oq-3')?.status, 'synced');
+  const originalConflict = INITIAL_OFFLINE_QUEUE.find((i) => i.id === 'oq-3');
+  const resolvedLocal = resolveOfflineConflict(INITIAL_OFFLINE_QUEUE, 'oq-3', 'keep_local');
+  const localResult = resolvedLocal.find((i) => i.id === 'oq-3');
+  assert.equal(localResult?.status, 'synced');
+  assert.ok(localResult?.payloadSummary.includes(originalConflict?.localVersion ?? ''));
+  assert.equal(originalConflict?.status, 'conflict');
+  assert.notEqual(resolvedLocal, INITIAL_OFFLINE_QUEUE);
+
+  const resolvedServer = resolveOfflineConflict(INITIAL_OFFLINE_QUEUE, 'oq-3', 'keep_server');
+  assert.ok(resolvedServer.find((i) => i.id === 'oq-3')?.payloadSummary.includes(originalConflict?.serverVersion ?? ''));
+  assert.equal(resolveOfflineConflict(INITIAL_OFFLINE_QUEUE, 'missing-id', 'keep_local'), INITIAL_OFFLINE_QUEUE);
 });

@@ -10,6 +10,7 @@ import { parseSpreadsheetOrCsvRows } from '../data/exportUtils';
 import { ChequeSmartPreset, filterChequesAdvanced } from '../data/parityEngines';
 import { LiveTableTotalsBar } from './ParityOverlays';
 import { MoreActionsMenu } from './MoreActionsMenu';
+import { reconcileFixedAssetDepreciation } from '../data/fixedAssetDepreciationReconciliation';
 import {
   CalibratedChequePrintModal,
   ChequeCashflowCalendar,
@@ -21,6 +22,7 @@ import {
   CurrencyRate,
   CurrencyUnit,
   FixedAsset,
+  JournalEntry,
   ForeignCurrencyCode,
   InvoiceRecord,
   RbacPermissions,
@@ -32,6 +34,7 @@ interface AssetsWorkspaceProps {
   invoices?: InvoiceRecord[];
   bankTxs: BankTransaction[];
   assets: FixedAsset[];
+  journals: JournalEntry[];
   currencies: CurrencyRate[];
   currencyUnit: CurrencyUnit;
   permissions: RbacPermissions;
@@ -54,6 +57,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   invoices = [],
   bankTxs,
   assets,
+  journals,
   currencies,
   currencyUnit,
   permissions,
@@ -119,6 +123,7 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   const [disposeAsset, setDisposeAsset] = useState<FixedAsset | null>(null);
   const [disposalKind, setDisposalKind] = useState<'sale' | 'scrap'>('sale');
   const [disposalProceeds, setDisposalProceeds] = useState('0');
+  const depreciationReconciliation = useMemo(() => reconcileFixedAssetDepreciation(assets, journals), [assets, journals]);
 
   const requestCloseAddCheque = () => {
     const dirty = Boolean(chkNum.trim() || chkParty.trim() || chkSayadi.trim());
@@ -787,6 +792,36 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
             </div>
           </article>
         </div>
+      )}
+
+      {subTab === 'assets' && (
+        <section className="rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 p-3.5 sm:p-4 mb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-[13px] font-bold">تطبیق استهلاک دفتر اموال با دفتر کل</div>
+              <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">مانده خالص حساب ۲۰۱۹۹ با لحاظ اسناد قدیمی خروج در ۱۰۶۰۲ · {toPersianDigits(depreciationReconciliation.postedLedgerLineCount)} ردیف دفتر کل</div>
+            </div>
+            <span className={`text-[11px] font-bold rounded-full px-2.5 py-1 ${depreciationReconciliation.difference === 0 && depreciationReconciliation.unsupportedLines === 0 && depreciationReconciliation.duplicatePeriods.length === 0 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300'}`}>
+              {depreciationReconciliation.difference === 0 && depreciationReconciliation.unsupportedLines === 0 && depreciationReconciliation.duplicatePeriods.length === 0 ? 'تراز است' : 'نیازمند بررسی'}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3 text-[12px]">
+            <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-2.5"><div className="text-light-on-surface-variant">استهلاک انباشته دفتر اموال</div><strong>{formatMoney(depreciationReconciliation.subledgerAccumulated, currencyUnit)}</strong></div>
+            <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-2.5"><div className="text-light-on-surface-variant">مانده حساب ۲۰۱۹۹ در دفتر کل</div><strong>{formatMoney(depreciationReconciliation.ledgerAccumulated, currencyUnit)}</strong></div>
+            <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-2.5"><div className="text-light-on-surface-variant">اختلاف</div><strong dir="ltr">{formatMoney(depreciationReconciliation.difference, currencyUnit)}</strong></div>
+          </div>
+          {depreciationReconciliation.legacyDisposalDebit > 0 && (
+            <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              اسناد قدیمی خروج دارایی که استهلاک انباشته را از حساب ۱۰۶۰۲ خارج کرده‌اند: {formatMoney(depreciationReconciliation.legacyDisposalDebit, currencyUnit)}
+            </p>
+          )}
+          {(depreciationReconciliation.duplicatePeriods.length > 0 || depreciationReconciliation.unsupportedLines > 0) && (
+            <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-2">
+              {depreciationReconciliation.duplicatePeriods.length > 0 ? `دوره‌های دارای بیش از یک سند استهلاک: ${depreciationReconciliation.duplicatePeriods.join('، ')}. ` : ''}
+              {depreciationReconciliation.unsupportedLines > 0 ? `ردیف‌های غیرقابل محاسبه: ${depreciationReconciliation.unsupportedLines}` : ''}
+            </p>
+          )}
+        </section>
       )}
 
       {subTab === 'assets' && (

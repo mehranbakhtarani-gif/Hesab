@@ -1,0 +1,54 @@
+name: Shared sync PostgreSQL migration tests
+
+on:
+  pull_request:
+    branches:
+      - integration/final-main-merge-v2
+  push:
+    branches:
+      - integration/final-main-merge-v2
+      - feature/shared-sync-terminal-errors
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-migration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: hesab_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d hesab_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Apply every shared-workspace migration to clean PostgreSQL 16
+        env:
+          PGPASSWORD: postgres
+        run: |
+          createdb -h 127.0.0.1 -U postgres hesab_migration_test
+          psql -h 127.0.0.1 -U postgres -d hesab_migration_test -v ON_ERROR_STOP=1 -f tests/sql/prepare-local-postgres.sql
+          for migration in supabase/migrations/*.sql; do
+            echo "Applying $migration"
+            psql -h 127.0.0.1 -U postgres -d hesab_migration_test -v ON_ERROR_STOP=1 -f "$migration"
+          done
+          psql -h 127.0.0.1 -U postgres -d hesab_migration_test -v ON_ERROR_STOP=1 -f tests/sql/verify-local-postgres-migrations.sql
+      - name: Apply migration and verify idempotency invariants
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d hesab_test -v ON_ERROR_STOP=1 -f tests/sql/shared-sync-idempotency.test.sql

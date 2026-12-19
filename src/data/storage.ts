@@ -8,17 +8,16 @@ import {
   CompanySettings,
   CostCenterRecord,
   CurrencyRate,
-  DyeLotRecord,
   EmployeeRecord,
   FifoCostLayer,
   FixedAsset,
   ImportDossier,
-  InstallmentPlanRecord,
   InventoryItem,
   InvoicePrintSettings,
   InvoiceRecord,
   JournalEntry,
   NotificationItem,
+  OfflineQueueItem,
   PairedPeerRecord,
   PartyRecord,
   PettyCashFund,
@@ -28,9 +27,11 @@ import {
   SubcontractJob,
   UserPreferences,
   UserRole,
-  VoucherTemplateRecord,
   WarehouseMovement,
   WarehouseSlipRecord,
+  VoucherTemplateRecord,
+  DyeLotRecord,
+  InstallmentPlanRecord,
 } from '../types';
 import {
   DEFAULT_COMPANY_SETTINGS,
@@ -48,6 +49,31 @@ import {
   INITIAL_MOVEMENTS,
   INITIAL_NOTIFICATIONS,
 } from './accountingData';
+import {
+  persistLocalRecord,
+  persistLocalRecords,
+  reconcileLegacyLocalRecord,
+  replaceLocalRecordWithRemote,
+  seedLocalRecordIfMissing,
+  writeRemoteLocalRecord,
+  writeRemoteTombstone,
+} from './localDatabase';
+import type { SharedRecord, SharedRecordKey } from './sharedSync';
+import type { PurchaseOrderRecord } from './purchaseOrders';
+import {
+  INITIAL_ACCOUNTS,
+  INITIAL_BANK_LOANS,
+  INITIAL_EMPLOYEES,
+  INITIAL_IMPORT_DOSSIERS,
+  INITIAL_SUBCONTRACT_JOBS,
+  INITIAL_DYE_LOTS,
+  INITIAL_INSTALLMENT_PLANS,
+  INITIAL_OPERATORS,
+  INITIAL_PETTY_CASH,
+  INITIAL_RECURRING_VOUCHERS,
+  INITIAL_VOUCHER_TEMPLATES,
+  INITIAL_WAREHOUSE_SLIPS,
+} from './enterpriseEngines';
 
 export const STORAGE_KEYS = {
   journals: 'billion_hesab_journals_v2',
@@ -56,6 +82,7 @@ export const STORAGE_KEYS = {
   assets: 'billion_hesab_assets_v2',
   inventory: 'billion_hesab_inventory_v2',
   movements: 'billion_hesab_movements_v2',
+  purchaseOrders: 'billion_hesab_purchase_orders_v1',
   fifoLayers: 'billion_hesab_fifo_layers_v2',
   bankTxs: 'billion_hesab_bank_txs_v2',
   auditLogs: 'billion_hesab_audit_logs_v2',
@@ -69,8 +96,8 @@ export const STORAGE_KEYS = {
   accounts: 'billion_hesab_accounts_v2',
   employees: 'billion_hesab_employees_v2',
   costCenters: 'billion_hesab_cost_centers_v2',
-  subcontractJobs: 'billion_hesab_subcontract_jobs_v2',
   importDossiers: 'billion_hesab_import_dossiers_v2',
+  subcontractJobs: 'billion_hesab_subcontract_jobs_v2',
   pairedPeers: 'billion_hesab_paired_peers_v2',
   operators: 'billion_hesab_operators_v2',
   snapshots: 'billion_hesab_snapshots_v2',
@@ -84,6 +111,7 @@ export const STORAGE_KEYS = {
   bomFormulas: 'billion_hesab_bom_v2',
   installments: 'billion_hesab_installments_v2',
   pinnedInvoices: 'billion_hesab_pinned_inv_v2',
+  lockedFiscalYears: 'hesab_locked_fiscal_years',
   columnPrefs: 'billion_hesab_column_prefs_v2',
   offlineQueue: 'billion_hesab_offline_queue_v2',
   followupNotes: 'billion_hesab_followup_notes_v2',
@@ -92,6 +120,73 @@ export const STORAGE_KEYS = {
   theme: 'billion_hesab_theme_v2',
   themeMode: 'billion_hesab_theme_mode_v2',
 } as const;
+
+
+/** Only canonical business records are shared; device preferences and credentials remain local. */
+export const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, SharedRecordKey>> = {
+  [STORAGE_KEYS.journals]: 'journals',
+  [STORAGE_KEYS.invoices]: 'invoices',
+  [STORAGE_KEYS.cheques]: 'cheques',
+  [STORAGE_KEYS.assets]: 'assets',
+  [STORAGE_KEYS.inventory]: 'inventory',
+  [STORAGE_KEYS.fifoLayers]: 'fifoLayers',
+  [STORAGE_KEYS.movements]: 'movements',
+  [STORAGE_KEYS.bankTxs]: 'bankTxs',
+  [STORAGE_KEYS.auditLogs]: 'auditLogs',
+  [STORAGE_KEYS.notifications]: 'notifications',
+  [STORAGE_KEYS.company]: 'company',
+  [STORAGE_KEYS.invoiceSettings]: 'invoiceSettings',
+  [STORAGE_KEYS.currencies]: 'currencies',
+  [STORAGE_KEYS.filterPresets]: 'filterPresets',
+  [STORAGE_KEYS.parties]: 'parties',
+  [STORAGE_KEYS.costCenters]: 'costCenters',
+  [STORAGE_KEYS.accounts]: 'accounts',
+  [STORAGE_KEYS.employees]: 'employees',
+  [STORAGE_KEYS.importDossiers]: 'importDossiers',
+  [STORAGE_KEYS.voucherTemplates]: 'voucherTemplates',
+  [STORAGE_KEYS.pettyCash]: 'pettyCash',
+  [STORAGE_KEYS.recurringVouchers]: 'recurringVouchers',
+  [STORAGE_KEYS.bankLoans]: 'bankLoans',
+  [STORAGE_KEYS.dyeLots]: 'dyeLots',
+  [STORAGE_KEYS.warehouseSlips]: 'warehouseSlips',
+  [STORAGE_KEYS.bomFormulas]: 'bomFormulas',
+  [STORAGE_KEYS.subcontractJobs]: 'subcontractJobs',
+  [STORAGE_KEYS.installments]: 'installments',
+  [STORAGE_KEYS.pinnedInvoices]: 'pinnedInvoices',
+  [STORAGE_KEYS.purchaseOrders]: 'purchaseOrders',
+  [STORAGE_KEYS.lockedFiscalYears]: 'lockedFiscalYears',
+};
+
+export async function applyRemoteSharedRecord(record: SharedRecord): Promise<void> {
+  const storageKey = Object.entries(SHARED_STORAGE_KEY_MAP).find(([, key]) => key === record.record_key)?.[0];
+  if (!storageKey) throw new Error(`کلید ذخیره‌سازی ${record.record_key} شناخته‌شده نیست.`);
+  if (record.deleted_at) {
+    await writeRemoteTombstone(record.record_key, record.version);
+    if (typeof window !== 'undefined') {
+      const fallback = record.record_key === 'company' ? DEFAULT_COMPANY_SETTINGS
+        : record.record_key === 'invoiceSettings' ? DEFAULT_INVOICE_SETTINGS : [];
+      window.localStorage.setItem(storageKey, JSON.stringify(fallback));
+    }
+    return;
+  }
+  await writeRemoteLocalRecord(record.record_key, record.record_data, record.version);
+  if (typeof window !== 'undefined') window.localStorage.setItem(storageKey, JSON.stringify(record.record_data));
+}
+
+export async function applyResolvedSharedRecord(
+  recordKey: SharedRecordKey, data: unknown, version: number, deleted: boolean,
+): Promise<void> {
+  const storageKey = Object.entries(SHARED_STORAGE_KEY_MAP).find(([, key]) => key === recordKey)?.[0];
+  if (!storageKey) throw new Error(`کلید ذخیره‌سازی ${recordKey} شناخته‌شده نیست.`);
+  await replaceLocalRecordWithRemote(recordKey, data, version, deleted);
+  if (typeof window !== 'undefined') {
+    const fallback = recordKey === 'company' ? DEFAULT_COMPANY_SETTINGS
+      : recordKey === 'invoiceSettings' ? DEFAULT_INVOICE_SETTINGS : [];
+    window.localStorage.setItem(storageKey, JSON.stringify(deleted ? fallback : data));
+  }
+}
+
+export const MAX_BACKUP_SNAPSHOTS = 10;
 
 export function loadStored<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
@@ -113,11 +208,68 @@ export function loadStored<T>(key: string, fallback: T): T {
 
 export function saveStored<T>(key: string, value: T): void {
   if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // ignore storage quota errors; IndexedDB mirror handles durable persistence
+  const storedValue = key === STORAGE_KEYS.snapshots && Array.isArray(value)
+    ? value.slice(0, MAX_BACKUP_SNAPSHOTS) : value;
+  const serialized = JSON.stringify(storedValue);
+  const previous = window.localStorage.getItem(key);
+  let saved = false;
+  try { window.localStorage.setItem(key, serialized); saved = true; } catch { /* local copy is authoritative for the UI */ }
+  const recordKey = SHARED_STORAGE_KEY_MAP[key];
+  // Persist every changed canonical key locally. The IndexedDB layer only
+  // enqueues it after sync bootstrap, so first-run defaults stay local while
+  // a genuinely new business record created later is not silently skipped.
+  if (saved && recordKey && previous !== serialized) {
+    void persistLocalRecord(recordKey, storedValue, { enqueueForSync: true }).catch(() => undefined);
   }
+}
+
+/** Atomically mirror a group of related UI writes to IndexedDB/outbox. */
+export async function saveStoredBatch(values: Record<string, unknown>): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const previous = new Map<string, string | null>();
+  const serialized = new Map<string, string>();
+  const shared: Array<{ recordKey: SharedRecordKey; data: unknown; options: { enqueueForSync: true } }> = [];
+  for (const [key, value] of Object.entries(values)) {
+    const stored = key === STORAGE_KEYS.snapshots && Array.isArray(value) ? value.slice(0, MAX_BACKUP_SNAPSHOTS) : value;
+    previous.set(key, window.localStorage.getItem(key));
+    serialized.set(key, JSON.stringify(stored) ?? 'null');
+    const recordKey = SHARED_STORAGE_KEY_MAP[key];
+    // The local database suppresses outbox writes until bootstrap is complete.
+    // Include first inserts so newly created business records are not missed.
+    if (recordKey && previous.get(key) !== serialized.get(key)) shared.push({ recordKey, data: stored, options: { enqueueForSync: true } });
+  }
+  const written: string[] = [];
+  try {
+    for (const [key, value] of serialized) { window.localStorage.setItem(key, value); written.push(key); }
+    if (shared.length) await persistLocalRecords(shared);
+  } catch (error) {
+    for (const key of written.reverse()) {
+      try {
+        if (window.localStorage.getItem(key) !== serialized.get(key)) continue;
+        const old = previous.get(key);
+        if (old === null || old === undefined) window.localStorage.removeItem(key);
+        else window.localStorage.setItem(key, old);
+      } catch { /* preserve original failure */ }
+    }
+    throw error;
+  }
+}
+
+/** Non-destructive one-time copy of existing localStorage records into IndexedDB. */
+export async function migrateLegacyStorageToIndexedDB(): Promise<{ copied: number; skipped: number }> {
+  if (typeof window === 'undefined') return { copied: 0, skipped: 0 };
+  let copied = 0, skipped = 0;
+  for (const [legacyKey, recordKey] of Object.entries(SHARED_STORAGE_KEY_MAP)) {
+    const raw = window.localStorage.getItem(legacyKey);
+    if (raw === null) continue;
+    try {
+      const value: unknown = JSON.parse(raw);
+      if (await seedLocalRecordIfMissing(recordKey, value)) copied += 1;
+      else if (await reconcileLegacyLocalRecord(recordKey, value)) copied += 1;
+      else skipped += 1;
+    } catch { skipped += 1; }
+  }
+  return { copied, skipped };
 }
 
 export interface FullBackupSnapshot {
@@ -130,6 +282,7 @@ export interface FullBackupSnapshot {
   currencies: CurrencyRate[];
   journals: JournalEntry[];
   invoices: InvoiceRecord[];
+  purchaseOrders: PurchaseOrderRecord[];
   cheques: ChequeItem[];
   assets: FixedAsset[];
   inventory: InventoryItem[];
@@ -143,32 +296,40 @@ export interface FullBackupSnapshot {
   parties?: PartyRecord[];
   employees?: EmployeeRecord[];
   costCenters?: CostCenterRecord[];
-  subcontractJobs?: SubcontractJob[];
   importDossiers?: ImportDossier[];
-  pairedPeers?: PairedPeerRecord[];
-  operators?: RbacOperatorRecord[];
-  voucherTemplates?: VoucherTemplateRecord[];
-  pettyCash?: PettyCashFund[];
-  recurringVouchers?: RecurringVoucherRule[];
-  bankLoans?: BankLoanRecord[];
-  dyeLots?: DyeLotRecord[];
-  warehouseSlips?: WarehouseSlipRecord[];
   bomFormulas?: BomFormulaRecord[];
-  installments?: InstallmentPlanRecord[];
   pinnedInvoices?: string[];
+  subcontractJobs?: SubcontractJob[];
+  pairedPeers?: PairedPeerRecord[];
+  operators: RbacOperatorRecord[];
+  bankLoans: BankLoanRecord[];
+  dyeLots: DyeLotRecord[];
+  warehouseSlips: WarehouseSlipRecord[];
+  voucherTemplates: VoucherTemplateRecord[];
+  pettyCash: PettyCashFund[];
+  recurringVouchers: RecurringVoucherRule[];
+  installments: InstallmentPlanRecord[];
+  offlineQueue: OfflineQueueItem[];
+  lockedFiscalYears: string[];
 }
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {
   return {
-    version: 4,
+    version: 5,
     exportedAt: new Date().toISOString(),
     role: loadStored<UserRole>(STORAGE_KEYS.role, 'chief_accountant'),
     company: loadStored(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS),
     invoiceSettings: loadStored(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS),
-    userPrefs: loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES),
+    userPrefs: {
+      ...loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES),
+      // Device credentials must never leave the device in an exported backup.
+      sessionPin: '',
+      offlineVaultPasswordHint: '',
+    },
     currencies: loadStored(STORAGE_KEYS.currencies, DEFAULT_CURRENCY_RATES),
     journals: loadStored(STORAGE_KEYS.journals, INITIAL_JOURNAL_ENTRIES),
     invoices: loadStored(STORAGE_KEYS.invoices, INITIAL_INVOICES),
+    purchaseOrders: loadStored(STORAGE_KEYS.purchaseOrders, []),
     cheques: loadStored(STORAGE_KEYS.cheques, INITIAL_CHEQUES),
     assets: loadStored(STORAGE_KEYS.assets, INITIAL_ASSETS),
     inventory: loadStored(STORAGE_KEYS.inventory, INITIAL_INVENTORY),
@@ -178,23 +339,25 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     auditLogs: loadStored(STORAGE_KEYS.auditLogs, INITIAL_AUDIT_LOGS),
     notifications: loadStored(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS),
     filterPresets: loadStored(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS),
-    accounts: loadStored<AccountNode[]>(STORAGE_KEYS.accounts, []),
+    accounts: loadStored<AccountNode[]>(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS),
     parties: loadStored<PartyRecord[]>(STORAGE_KEYS.parties, []),
-    employees: loadStored<EmployeeRecord[]>(STORAGE_KEYS.employees, []),
+    employees: loadStored<EmployeeRecord[]>(STORAGE_KEYS.employees, INITIAL_EMPLOYEES),
     costCenters: loadStored<CostCenterRecord[]>(STORAGE_KEYS.costCenters, []),
-    subcontractJobs: loadStored<SubcontractJob[]>(STORAGE_KEYS.subcontractJobs, []),
-    importDossiers: loadStored<ImportDossier[]>(STORAGE_KEYS.importDossiers, []),
+    importDossiers: loadStored<ImportDossier[]>(STORAGE_KEYS.importDossiers, INITIAL_IMPORT_DOSSIERS),
+    subcontractJobs: loadStored<SubcontractJob[]>(STORAGE_KEYS.subcontractJobs, INITIAL_SUBCONTRACT_JOBS),
     pairedPeers: loadStored<PairedPeerRecord[]>(STORAGE_KEYS.pairedPeers, []),
-    operators: loadStored<RbacOperatorRecord[]>(STORAGE_KEYS.operators, []),
-    voucherTemplates: loadStored<VoucherTemplateRecord[]>(STORAGE_KEYS.voucherTemplates, []),
-    pettyCash: loadStored<PettyCashFund[]>(STORAGE_KEYS.pettyCash, []),
-    recurringVouchers: loadStored<RecurringVoucherRule[]>(STORAGE_KEYS.recurringVouchers, []),
-    bankLoans: loadStored<BankLoanRecord[]>(STORAGE_KEYS.bankLoans, []),
-    dyeLots: loadStored<DyeLotRecord[]>(STORAGE_KEYS.dyeLots, []),
-    warehouseSlips: loadStored<WarehouseSlipRecord[]>(STORAGE_KEYS.warehouseSlips, []),
+    operators: loadStored(STORAGE_KEYS.operators, INITIAL_OPERATORS),
+    bankLoans: loadStored(STORAGE_KEYS.bankLoans, INITIAL_BANK_LOANS),
+    dyeLots: loadStored(STORAGE_KEYS.dyeLots, INITIAL_DYE_LOTS),
+    warehouseSlips: loadStored(STORAGE_KEYS.warehouseSlips, INITIAL_WAREHOUSE_SLIPS),
+    voucherTemplates: loadStored(STORAGE_KEYS.voucherTemplates, INITIAL_VOUCHER_TEMPLATES),
+    pettyCash: loadStored(STORAGE_KEYS.pettyCash, INITIAL_PETTY_CASH),
+    recurringVouchers: loadStored(STORAGE_KEYS.recurringVouchers, INITIAL_RECURRING_VOUCHERS),
+    installments: loadStored(STORAGE_KEYS.installments, INITIAL_INSTALLMENT_PLANS),
     bomFormulas: loadStored<BomFormulaRecord[]>(STORAGE_KEYS.bomFormulas, []),
-    installments: loadStored<InstallmentPlanRecord[]>(STORAGE_KEYS.installments, []),
     pinnedInvoices: loadStored<string[]>(STORAGE_KEYS.pinnedInvoices, []),
+    offlineQueue: loadStored<OfflineQueueItem[]>(STORAGE_KEYS.offlineQueue, []),
+    lockedFiscalYears: loadStored<string[]>(STORAGE_KEYS.lockedFiscalYears, []),
   };
 }
 

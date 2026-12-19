@@ -15,6 +15,7 @@ import {
   toPersianDigits,
 } from '../data/accountingData';
 import { downloadCsvFile } from '../data/exportUtils';
+import type { PurchaseOrderRecord } from '../data/purchaseOrders';
 import { MOADIAN_PATTERN_LABELS, PRICE_TIER_LABELS } from '../data/enterpriseEngines';
 import { loadStored, saveStored, STORAGE_KEYS } from '../data/storage';
 import { isEditableTarget, useHardwareBarcodeScanner } from '../hooks/useAccountingShortcuts';
@@ -47,6 +48,7 @@ import {
 interface InvoicesWorkspaceProps {
   invoices: InvoiceRecord[];
   inventory: InventoryItem[];
+  purchaseOrders: PurchaseOrderRecord[];
   parties: PartyRecord[];
   costCenters: CostCenterRecord[];
   currencies: CurrencyRate[];
@@ -59,7 +61,8 @@ interface InvoicesWorkspaceProps {
   onSavePresets: (next: SavedInvoiceFilterPreset[]) => void;
   pinnedIds: string[];
   onTogglePin: (id: string) => void;
-  onAddInvoice: (invoice: InvoiceRecord) => void;
+  onAddInvoice: (invoice: InvoiceRecord) => boolean | Promise<boolean>;
+  onLinkPurchaseInvoiceToOrder: (invoiceId: string, orderId: string) => boolean;
   onUpdateInvoiceStatus: (id: string, status: InvoiceStatus) => void;
   onBulkUpdateStatus: (ids: string[], status: InvoiceStatus) => void;
   onMixedSettleInvoice: (id: string, cashIrr: number, bankIrr: number, chequeIrr: number) => void;
@@ -97,6 +100,7 @@ const INVOICE_STATUS_OPTIONS: ('همه' | InvoiceStatus)[] = [
 export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   invoices,
   inventory,
+  purchaseOrders,
   parties,
   costCenters,
   currencies,
@@ -110,6 +114,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   pinnedIds,
   onTogglePin,
   onAddInvoice,
+  onLinkPurchaseInvoiceToOrder,
   onUpdateInvoiceStatus,
   onBulkUpdateStatus,
   onMixedSettleInvoice,
@@ -138,11 +143,13 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [inspectedInvoice, setInspectedInvoice] = useState<InvoiceRecord | null>(null);
+  const [purchaseOrderToLink, setPurchaseOrderToLink] = useState('');
   const [focusedRowIdx, setFocusedRowIdx] = useState<number>(-1);
   const [quickPeekInv, setQuickPeekInv] = useState<InvoiceRecord | null>(null);
   const [newPresetLabel, setNewPresetLabel] = useState('');
   const [showPresetCreator, setShowPresetCreator] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  useEffect(() => setPurchaseOrderToLink(inspectedInvoice?.purchaseOrderId ?? ''), [inspectedInvoice?.id, inspectedInvoice?.purchaseOrderId]);
 
   // Advanced Parity Modals (Mixed Settle F9, Consolidated Statement, Split Compare, Inline OCR)
   const [mixedSettleTarget, setMixedSettleTarget] = useState<InvoiceRecord | null>(null);
@@ -180,6 +187,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [lastSignal, setLastSignal] = useState(openComposerSignal);
   const [barcodeInput, setBarcodeInput] = useState('');
   const [newType, setNewType] = useState<InvoiceType>('sale');
+  const [newSourceInvoiceId, setNewSourceInvoiceId] = useState('');
   if (openComposerSignal !== lastSignal) {
     setLastSignal(openComposerSignal);
     if (openComposerSignal > 0) {
@@ -196,6 +204,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
   const [newPartyPhone, setNewPartyPhone] = useState('');
   const [newPartyEmail, setNewPartyEmail] = useState('');
   const [newWarehouse, setNewWarehouse] = useState('انبار مرکزی FIFO');
+  const [newPurchaseOrderId, setNewPurchaseOrderId] = useState('');
   const [newDate, setNewDate] = useState(() => getTodayShamsi());
   const [newDueDate, setNewDueDate] = useState('۱۴۰۴/۱۰/۲۸');
   const [newCurrency, setNewCurrency] = useState<ForeignCurrencyCode>(invoiceSettings.defaultCurrency);
@@ -652,7 +661,15 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [composerOpen, permissions.canIssueInvoice, filteredInvoices, selectedIds, focusedRowIdx]);
 
-  const submitInvoiceRecord = (asReserve: boolean, keepOpen = false) => {
+  const submitInvoiceRecord = async (asReserve: boolean, keepOpen = false) => {
+    const sourceInvoice = invoices.find((item) => item.id === newSourceInvoiceId);
+    if ((newType === 'purchase_return' && (!sourceInvoice || sourceInvoice.invoiceType !== 'purchase' || !sourceInvoice.stockPosted)) ||
+        (newType === 'sale_return' && (!sourceInvoice || sourceInvoice.invoiceType !== 'sale' || !sourceInvoice.stockPosted))) {
+      setFormError(newType === 'sale_return'
+        ? 'برای مرجوعی فروش، انتخاب فاکتور فروش ثبت‌شده الزامی است.'
+        : 'برای مرجوعی خرید، انتخاب یک فاکتور خرید ثبت‌شده الزامی است.');
+      return;
+    }
     if (!newPartyName.trim()) {
       setFormError('نام طرف‌حساب الزامی است.');
       return;
@@ -668,6 +685,27 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
     if (invalidLine) {
       setFormError(`مقدار و قیمت واحد در ردیف «${invalidLine.productName}» باید بزرگ‌تر از صفر باشند.`);
       return;
+    }
+    if (newType === 'sale_return' && sourceInvoice) {
+      const mappedSourceIds = populated.map((line) => {
+        const matchedItem = inventory.find((item) =>
+          (line.sku && item.sku === line.sku) || item.name.trim() === line.productName.trim());
+        const sku = line.sku || matchedItem?.sku;
+        return sourceInvoice.items.find((sourceLine) => sourceLine.sku === sku)?.id;
+      });
+      const duplicateSourceLine = mappedSourceIds.some((id, index) => !!id && mappedSourceIds.indexOf(id) !== index);
+      const unmatched = populated.find((line) => {
+        const matchedItem = inventory.find((item) =>
+          (line.sku && item.sku === line.sku) || item.name.trim() === line.productName.trim());
+        const sku = line.sku || matchedItem?.sku;
+        return !sku || sourceInvoice.items.filter((sourceLine) => sourceLine.sku === sku).length !== 1;
+      });
+      if (unmatched || duplicateSourceLine) {
+        setFormError(unmatched
+          ? `ردیف کالا «${unmatched.productName}» باید دقیقاً با یک ردیف یکتای فاکتور فروش مبدأ تطبیق داشته باشد.`
+          : 'یک ردیف فاکتور فروش مبدأ را نمی‌توان دوبار در یک سند مرجوعی انتخاب کرد.');
+        return;
+      }
     }
 
     const prefix =
@@ -688,8 +726,12 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       const resolvedSku =
         line.sku || matchedInvItem?.sku || `SKU-${Math.floor(1000 + Math.random() * 8999)}`;
       const resolvedLot = line.lotNumber || matchedInvItem?.lotNumber || 'LOT-1404';
+      const sourceMatches = newType === 'sale_return'
+        ? sourceInvoice?.items.filter((sourceLine) => sourceLine.sku === resolvedSku) ?? []
+        : [];
       return {
         id: `it-${Date.now()}-${idx}`,
+        ...(newType === 'sale_return' ? { sourceLineId: sourceMatches[0].id } : {}),
         sku: resolvedSku,
         productName: line.productName.trim(),
         lotNumber: resolvedLot,
@@ -721,6 +763,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       partyEmail: newPartyEmail.trim() || undefined,
       partyNationalId: matchedParty?.nationalId || matchedParty?.economicCode,
       warehouse: newWarehouse,
+      ...(newType === 'purchase' && newPurchaseOrderId ? { purchaseOrderId: newPurchaseOrderId } : {}),
+      ...((newType === 'purchase_return' || newType === 'sale_return') && newSourceInvoiceId ? { sourceInvoiceId: newSourceInvoiceId } : {}),
       date: newDate.trim() || getTodayShamsi(),
       dueDate: newDueDate.trim() || '۱۴۰۴/۱۰/۲۸',
       subtotal: composerTotals.subtotal,
@@ -743,8 +787,10 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
       items: invoiceItems,
     };
 
-    onAddInvoice(created);
+    if (!(await onAddInvoice(created))) return;
     setFormError('');
+    setNewPurchaseOrderId('');
+    setNewSourceInvoiceId('');
     setNewPartyName('');
     setNewPartyPhone('');
     setNewPartyEmail('');
@@ -1218,6 +1264,16 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  onBulkUpdateStatus(selectedIds, 'ابطال‌شده');
+                  setSelectedIds([]);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-light-error-container text-light-on-error-container text-[11px] font-semibold cursor-pointer"
+              >
+                ابطال گروهی
+              </button>
+              <button
+                type="button"
                 onClick={() => setSelectedIds([])}
                 className="px-2 py-1 text-[11px] underline cursor-pointer"
               >
@@ -1340,7 +1396,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                         <span className="material-symbols-outlined text-[15px]">send</span>
                         <span>ارسال</span>
                       </button>
-                      {inv.status !== 'تسویه شده' && permissions.canIssueInvoice && (
+                      {inv.status !== 'تسویه شده' && permissions.canIssueInvoice && ['sale', 'purchase', 'sale_return', 'purchase_return'].includes(inv.invoiceType) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1529,7 +1585,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                             تبدیل به فروش
                           </button>
                         )}
-                        {inv.status !== 'تسویه شده' && permissions.canIssueInvoice && (
+                        {inv.status !== 'تسویه شده' && permissions.canIssueInvoice && ['sale', 'purchase', 'sale_return', 'purchase_return'].includes(inv.invoiceType) && (
                           <button
                             type="button"
                             onClick={() => {
@@ -1636,6 +1692,39 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               </div>
             </div>
 
+            {inspectedInvoice.invoiceType === 'purchase' && (
+              <div className="rounded-xl border border-light-outline-variant dark:border-dark-outline-variant p-3 space-y-2">
+                <div className="text-[11px] font-bold">تطبیق فاکتور خرید با سفارش</div>
+                <select
+                  value={purchaseOrderToLink}
+                  onChange={(event) => setPurchaseOrderToLink(event.target.value)}
+                  className="w-full rounded-lg border border-light-outline-variant bg-transparent px-2 py-2 text-[11px]"
+                  disabled={!permissions.canEditInventory || Boolean(inspectedInvoice.purchaseOrderId)}
+                >
+                  <option value="">انتخاب سفارش خرید دارای دریافت</option>
+                  {purchaseOrders.filter((order) => order.lines.some((line) => line.receivedQuantity > 0) &&
+                    order.status !== 'لغوشده').map((order) => (
+                    <option key={order.id} value={order.id}>{order.orderNumber} · {order.supplierName}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!purchaseOrderToLink || !permissions.canEditInventory || Boolean(inspectedInvoice.purchaseOrderId)}
+                  onClick={() => {
+                    if (onLinkPurchaseInvoiceToOrder(inspectedInvoice.id, purchaseOrderToLink)) {
+                      setInspectedInvoice({ ...inspectedInvoice, purchaseOrderId: purchaseOrderToLink });
+                    }
+                  }}
+                  className="w-full rounded-lg bg-light-primary dark:bg-dark-primary-container px-3 py-2 text-[11px] font-semibold text-white disabled:opacity-40"
+                >
+                  بررسی و اتصال به سفارش
+                </button>
+                <p className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  اتصال فقط پس از تطبیق تأمین‌کننده و مقدار دریافت‌شده انجام می‌شود؛ سفارش به‌تنهایی بدهی ایجاد نمی‌کند.
+                </p>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-2 pt-2">
               <button
                 type="button"
@@ -1658,6 +1747,15 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   className="col-span-2 py-1.5 rounded-xl bg-amber-600/15 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11.5px] font-semibold cursor-pointer"
                 >
                   صدور صورتحساب اصلاحی سامانه مودیان
+                </button>
+              )}
+              {inspectedInvoice.status !== 'ابطال‌شده' && permissions.canIssueInvoice && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateInvoiceStatus(inspectedInvoice.id, 'ابطال‌شده')}
+                  className="col-span-2 py-1.5 rounded-xl bg-light-error-container text-light-on-error-container border border-light-outline-variant text-[11.5px] font-semibold cursor-pointer"
+                >
+                  ابطال فاکتور
                 </button>
               )}
               {inspectedInvoice.status !== 'تسویه شده' && permissions.canIssueInvoice && (
@@ -1861,7 +1959,11 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 <span className="font-semibold">نوع سند</span>
                 <select
                   value={newType}
-                  onChange={(e) => setNewType(e.target.value as InvoiceType)}
+                  onChange={(e) => {
+                    const nextType = e.target.value as InvoiceType;
+                    setNewType(nextType);
+                    if (nextType !== 'purchase_return' && nextType !== 'sale_return') setNewSourceInvoiceId('');
+                  }}
                   className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
                 >
                   {(Object.keys(INVOICE_TYPE_LABELS) as InvoiceType[]).map((k) => (
@@ -1871,6 +1973,40 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                   ))}
                 </select>
               </label>
+
+              {(newType === 'purchase_return' || newType === 'sale_return') && (
+                <label className="flex flex-col gap-1 sm:col-span-3">
+                  <span className="font-semibold">{newType === 'sale_return' ? 'فاکتور فروش مبدأ (الزامی)' : 'فاکتور خرید مبدأ (الزامی)'}</span>
+                  <select
+                    aria-label={newType === 'sale_return' ? 'فاکتور فروش مبدأ' : 'فاکتور خرید مبدأ (الزامی)'}
+                    value={newSourceInvoiceId}
+                    onChange={(e) => {
+                      const source = invoices.find((item) => item.id === e.target.value);
+                      setNewSourceInvoiceId(e.target.value);
+                      if (source) {
+                        setNewPartyName(source.partyName);
+                        setNewPartyPhone(source.partyPhone ?? '');
+                        setNewPartyEmail(source.partyEmail ?? '');
+                        setNewWarehouse(source.warehouse);
+                      }
+                    }}
+                    required
+                    className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                  >
+                    <option value="">انتخاب فاکتور {newType === 'sale_return' ? 'فروش' : 'خرید'} ثبت‌شده</option>
+                    {invoices.filter((item) => item.invoiceType === (newType === 'sale_return' ? 'sale' : 'purchase') && item.stockPosted).map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.invoiceNumber} — {item.partyName} — {item.date}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    {newType === 'sale_return'
+                      ? 'هر ردیف باید با کالای فاکتور فروش مبدأ تطبیق یکتا داشته باشد؛ مقدار برگشتی بیش از فروش پذیرفته نمی‌شود.'
+                      : 'مقدار مرجوعی فقط از موجودی باقی‌ماندهٔ لایه‌های FIFO همین فاکتور قابل ثبت است.'}
+                  </span>
+                </label>
+              )}
 
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">سطح قیمت فروش</span>
@@ -1939,6 +2075,26 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
+              {newType === 'purchase' && (
+                <label className="flex flex-col gap-1">
+                  <span className="font-semibold">سفارش خرید مرتبط (اختیاری)</span>
+                  <select
+                    value={newPurchaseOrderId}
+                    onChange={(event) => setNewPurchaseOrderId(event.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
+                  >
+                    <option value="">بدون اتصال به سفارش</option>
+                    {purchaseOrders.filter((order) => order.lines.some((line) => line.receivedQuantity > 0) &&
+                      order.status !== 'لغوشده').map((order) => (
+                      <option key={order.id} value={order.id}>{order.orderNumber} · {order.supplierName}</option>
+                    ))}
+                  </select>
+                  <span className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    اتصال فقط با تطبیق مقدار دریافت‌شده و ارزش خالص فاکتور پذیرفته می‌شود.
+                  </span>
+                </label>
+              )}
+
               <label className="flex flex-col gap-1">
                 <span className="font-semibold">نام مشتری / طرف‌حساب *</span>
                 <input
@@ -2335,15 +2491,15 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               <strong className="sensitive-money">{formatMoney(mixedSettleTarget.creditAmount, currencyUnit)}</strong>
             </div>
             <label className="flex flex-col gap-1">
-              <span className="font-semibold">دریافت نقدی صندوق (ریال)</span>
+              <span className="font-semibold">{mixedSettleTarget.invoiceType === 'purchase' ? 'پرداخت نقدی صندوق (ریال)' : mixedSettleTarget.invoiceType === 'sale_return' ? 'استرداد نقدی به مشتری (ریال)' : mixedSettleTarget.invoiceType === 'purchase_return' ? 'دریافت نقدی از تامین‌کننده (ریال)' : 'دریافت نقدی صندوق (ریال)'}</span>
               <input type="number" min={0} value={mixCash} onChange={(e) => setMixCash(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="font-semibold">کارتخوان POS / حواله پایا بانکی (ریال)</span>
+              <span className="font-semibold">{mixedSettleTarget.invoiceType === 'purchase' ? 'پرداخت بانکی به تامین‌کننده (ریال)' : mixedSettleTarget.invoiceType === 'sale_return' ? 'استرداد بانکی به مشتری (ریال)' : mixedSettleTarget.invoiceType === 'purchase_return' ? 'دریافت بانکی از تامین‌کننده (ریال)' : 'دریافت کارتخوان POS / حواله بانکی (ریال)'}</span>
               <input type="number" min={0} value={mixBank} onChange={(e) => setMixBank(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="font-semibold">چک صیادی دریافتی (ریال)</span>
+              <span className="font-semibold">{mixedSettleTarget.invoiceType === 'purchase' || mixedSettleTarget.invoiceType === 'sale_return' ? 'چک پرداختنی (ریال)' : 'چک صیادی دریافتی (ریال)'}</span>
               <input type="number" min={0} value={mixCheque} onChange={(e) => setMixCheque(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
             <div className="flex justify-end gap-2 pt-2">
