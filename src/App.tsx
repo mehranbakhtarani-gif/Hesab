@@ -2092,7 +2092,7 @@ function HesabApp() {
     showToast('تمام اسناد حسابداری به ترتیب تاریخ مرتب و شماره‌گذاری شد.');
   };
 
-  const handleCreatePurchaseOrder = (input: {
+  const handleCreatePurchaseOrder = async (input: {
     orderNumber: string;
     supplierPartyId: string;
     lines: Array<{ inventoryItemId: string; quantity: number; estimatedUnitCost: number }>;
@@ -2120,7 +2120,9 @@ function HesabApp() {
         createdAt: new Date().toISOString(),
         notes: input.notes,
       });
-      setPurchaseOrders((prev) => [order, ...prev]);
+      const nextOrders = [order, ...purchaseOrders];
+      await commitDurableStorageBatch({ [STORAGE_KEYS.purchaseOrders]: nextOrders });
+      setPurchaseOrders(nextOrders);
       appendAudit('ایجاد سفارش خرید', 'تدارکات', `${order.orderNumber} · ${supplier.name} · ${toPersianDigits(order.lines.length)} قلم`);
       showToast(`سفارش خرید ${order.orderNumber} به‌صورت پیش‌نویس ثبت شد؛ هنوز موجودی یا بدهی ایجاد نشده است.`);
     } catch (error) {
@@ -2128,7 +2130,7 @@ function HesabApp() {
     }
   };
 
-  const handleApprovePurchaseOrder = (orderId: string) => {
+  const handleApprovePurchaseOrder = async (orderId: string) => {
     if (!userPrefs.permissions.canEditInventory) {
       showToast('شما مجوز تأیید سفارش خرید را ندارید.');
       return;
@@ -2137,7 +2139,9 @@ function HesabApp() {
     if (!order) { showToast('سفارش خرید پیدا نشد.'); return; }
     try {
       const updated = approvePurchaseOrder(order, new Date().toISOString());
-      setPurchaseOrders((prev) => prev.map((candidate) => candidate.id === orderId ? updated : candidate));
+      const nextOrders = purchaseOrders.map((candidate) => candidate.id === orderId ? updated : candidate);
+      await commitDurableStorageBatch({ [STORAGE_KEYS.purchaseOrders]: nextOrders });
+      setPurchaseOrders(nextOrders);
       appendAudit('تأیید سفارش خرید', 'تدارکات', orderId);
       showToast('سفارش خرید تأیید شد؛ هنوز بدهی حسابداری ایجاد نشده است.');
     } catch (error) {
@@ -2145,7 +2149,7 @@ function HesabApp() {
     }
   };
 
-  const handleOrderPurchaseOrder = (orderId: string, expectedDate: string) => {
+  const handleOrderPurchaseOrder = async (orderId: string, expectedDate: string) => {
     if (!userPrefs.permissions.canEditInventory) {
       showToast('شما مجوز سفارش‌گذاری را ندارید.');
       return;
@@ -2154,7 +2158,9 @@ function HesabApp() {
     if (!order) { showToast('سفارش خرید پیدا نشد.'); return; }
     try {
       const updated = markPurchaseOrderOrdered(order, new Date().toISOString(), expectedDate || undefined);
-      setPurchaseOrders((prev) => prev.map((candidate) => candidate.id === orderId ? updated : candidate));
+      const nextOrders = purchaseOrders.map((candidate) => candidate.id === orderId ? updated : candidate);
+      await commitDurableStorageBatch({ [STORAGE_KEYS.purchaseOrders]: nextOrders });
+      setPurchaseOrders(nextOrders);
       appendAudit('ارسال سفارش خرید به تأمین‌کننده', 'تدارکات', orderId);
       showToast('وضعیت سفارش به سفارش‌گذاری‌شده تغییر کرد.');
     } catch (error) {
@@ -2162,7 +2168,7 @@ function HesabApp() {
     }
   };
 
-  const handleCancelPurchaseOrder = (orderId: string) => {
+  const handleCancelPurchaseOrder = async (orderId: string) => {
     if (!userPrefs.permissions.canEditInventory) {
       showToast('شما مجوز لغو سفارش خرید را ندارید.');
       return;
@@ -2171,7 +2177,9 @@ function HesabApp() {
     if (!order) { showToast('سفارش خرید پیدا نشد.'); return; }
     try {
       const updated = cancelPurchaseOrder(order);
-      setPurchaseOrders((prev) => prev.map((candidate) => candidate.id === orderId ? updated : candidate));
+      const nextOrders = purchaseOrders.map((candidate) => candidate.id === orderId ? updated : candidate);
+      await commitDurableStorageBatch({ [STORAGE_KEYS.purchaseOrders]: nextOrders });
+      setPurchaseOrders(nextOrders);
       appendAudit('لغو سفارش خرید', 'تدارکات', orderId);
       showToast('سفارش خرید لغو شد؛ رسیدهای ثبت‌شده قابل لغو خودکار نیستند.');
     } catch (error) {
@@ -2567,7 +2575,7 @@ function HesabApp() {
             composerSignalType={invoiceComposerTypeSignal}
             onNotify={showToast}
             onAddInvoice={(inv) => issueInvoiceWithAccounting(inv)}
-            onLinkPurchaseInvoiceToOrder={(invoiceId, orderId) => {
+            onLinkPurchaseInvoiceToOrder={async (invoiceId, orderId) => {
               const invoice = invoices.find((candidate) => candidate.id === invoiceId);
               const order = purchaseOrders.find((candidate) => candidate.id === orderId);
               if (!invoice || !order) { showToast('فاکتور یا سفارش خرید پیدا نشد.'); return false; }
@@ -2578,7 +2586,9 @@ function HesabApp() {
                 const linked = linkPurchaseInvoiceToOrder({
                   order, invoice, existingInvoices: invoices, supplierParty,
                 });
-                setInvoices((prev) => prev.map((candidate) => candidate.id === invoiceId ? linked : candidate));
+                const nextInvoices = invoices.map((candidate) => candidate.id === invoiceId ? linked : candidate);
+                await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices });
+                setInvoices(nextInvoices);
                 appendAudit('تطبیق فاکتور خرید با سفارش', 'تدارکات و حساب‌های پرداختنی', `${invoice.invoiceNumber} ← ${order.orderNumber}`);
                 showToast('فاکتور خرید پس از تطبیق تأمین‌کننده و مقدار دریافت‌شده به سفارش متصل شد.');
                 return true;
@@ -2913,11 +2923,16 @@ function HesabApp() {
                 status: 'پیش‌نویس',
                 notes: `صورتحساب اصلاحی مودیان عطف به ${inv.invoiceNumber}`,
               };
-              setInvoices((prev) => [corrective, ...prev]);
-              setInvoiceSettings((prev) => ({
-                ...prev,
-                nextInvoiceSeq: prev.nextInvoiceSeq + 1,
-              }));
+              const nextInvoices = [corrective, ...invoices];
+              const nextSettings = { ...invoiceSettings, nextInvoiceSeq: invoiceSettings.nextInvoiceSeq + 1 };
+              try {
+                await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.invoiceSettings]: nextSettings });
+              } catch (error) {
+                showToast(`صدور صورتحساب اصلاحی ذخیره نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`);
+                return;
+              }
+              setInvoices(nextInvoices);
+              setInvoiceSettings(nextSettings);
               appendAudit('صدور صورتحساب اصلاحی مودیان', 'فاکتورها', `${nextNum} عطف به ${inv.invoiceNumber}`);
               playAudioCue('success', audioEnabled);
               showToast(`فاکتور اصلاحی ${nextNum} صادر شد.`);
@@ -4385,19 +4400,16 @@ function HesabApp() {
         company={company}
         currencyUnit={userPrefs.currencyUnit}
         onClose={() => setSendCustomerInvoice(null)}
-        onMarkSent={(invoiceId, channelLabel) => {
-          setInvoices((prev) =>
-            prev.map((inv) =>
-              inv.id === invoiceId
-                ? {
-                    ...inv,
-                    status: inv.status === 'پیش‌نویس' ? 'ارسال شده' : inv.status,
-                    sentAt: getTodayShamsi(),
-                    sentVia: channelLabel,
-                  }
-                : inv
-            )
-          );
+        onMarkSent={async (invoiceId, channelLabel) => {
+          const nextInvoices = invoices.map((inv) => inv.id === invoiceId ? {
+            ...inv,
+            status: inv.status === 'پیش‌نویس' ? 'ارسال شده' : inv.status,
+            sentAt: getTodayShamsi(),
+            sentVia: channelLabel,
+          } : inv);
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices }); }
+          catch (error) { showToast(`ثبت ارسال فاکتور ناموفق بود: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+          setInvoices(nextInvoices);
           appendAudit('ارسال فاکتور به مشتری', 'فاکتورها', `فاکتور از طریق ${channelLabel} ارسال شد.`);
           playAudioCue('success', audioEnabled);
         }}
