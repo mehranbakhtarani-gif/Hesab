@@ -198,6 +198,67 @@ test('IndexedDB transaction abort rolls back invoice, journal and outbox batch',
 });
 
 
+test('new journal is committed to local-first IndexedDB before success is shown', async ({ page }) => {
+  test.setTimeout(90_000);
+  await seedAndInstallIndexedDbFailure(page);
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  await page.keyboard.press('F3');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('ثبت سند حسابداری مرکب')).toBeVisible();
+  await dialog.getByRole('button', { name: /اجاره دفتر/ }).click();
+  await expect(dialog.getByText('تراز دوبل برقرار است')).toBeVisible();
+  await dialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+
+  const localJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
+  expect(localJournals).toHaveLength(1);
+  expect(localJournals[0].debit).toBeGreaterThan(0);
+  expect(localJournals[0].debit).toBe(localJournals[0].credit);
+
+  await expect.poll(async () => {
+    const db = await readLocalDatabase(page);
+    const row = db.records.find((item: { key: string }) => item.key === 'journals');
+    return Array.isArray(row?.data) ? row.data.length : -1;
+  }).toBe(1);
+  const database = await readLocalDatabase(page);
+  const journalRow = database.records.find((item: { key: string }) => item.key === 'journals');
+  expect(journalRow.data[0].id).toBe(localJournals[0].id);
+  expect(journalRow.data[0].debit).toBe(journalRow.data[0].credit);
+});
+
+test('failed durable journal commit keeps the form open and does not report success', async ({ page }) => {
+  test.setTimeout(90_000);
+  await seedAndInstallIndexedDbFailure(page);
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  const before = await readLocalDatabase(page);
+  await page.keyboard.press('F3');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('ثبت سند حسابداری مرکب')).toBeVisible();
+  await dialog.getByRole('button', { name: /اجاره دفتر/ }).click();
+  await expect(dialog.getByText('تراز دوبل برقرار است')).toBeVisible();
+  await page.evaluate((flag) => localStorage.setItem(flag, '1'), abortFlag);
+  await dialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
+
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_idb_abort_count'))).toBe('1');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'ثبت سند مرکب' })).toBeVisible();
+  expect(await page.evaluate((key) => localStorage.getItem(key), journalStorageKey)).toBe('[]');
+  const after = await readLocalDatabase(page);
+  expect(after.records.find((item: { key: string }) => item.key === 'journals'))
+    .toEqual(before.records.find((item: { key: string }) => item.key === 'journals'));
+  expect(after.outbox).toEqual(before.outbox);
+});
+
 test('QuotaExceededError preserves the prior local journal and exports the new IndexedDB copy', async ({ page }) => {
   test.setTimeout(90_000);
   const pageErrors: string[] = [];
