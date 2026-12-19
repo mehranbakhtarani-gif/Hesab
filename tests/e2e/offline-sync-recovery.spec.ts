@@ -287,7 +287,9 @@ test('a newer local edit made during an in-flight batch survives acknowledgement
   expect(newerJournalData[0].debit).toBeGreaterThan(0);
 
   // The first request contains the original immutable revision, not the new edit.
-  expect(applyRequests[0].changes[0].data).toEqual(journalData);
+  const firstJournalChange = applyRequests[0].changes.find((change) => change.record_key === 'journals');
+  expect(firstJournalChange).toBeTruthy();
+  expect(firstJournalChange.data).toEqual(journalData);
   releaseFirstApply();
 
   // The acknowledgement must leave the newer row pending and advance its expected version.
@@ -307,8 +309,10 @@ test('a newer local edit made during an in-flight batch survives acknowledgement
   await page.context().setOffline(false);
   await expect.poll(() => applyCalls, { timeout: 45_000 }).toBeGreaterThanOrEqual(2);
   expect(applyRequests[1].operation_id).not.toBe(applyRequests[0].operation_id);
-  expect(applyRequests[1].changes[0].expected_version).toBe(2);
-  expect(applyRequests[1].changes[0].data).toEqual(newerJournalData);
+  const secondJournalChange = applyRequests[1].changes.find((change) => change.record_key === 'journals');
+  expect(secondJournalChange).toBeTruthy();
+  expect(secondJournalChange.expected_version).toBe(2);
+  expect(secondJournalChange.data).toEqual(newerJournalData);
   await expect.poll(async () => (await readSyncState(page)).outbox.status, { timeout: 30_000 }).toBe('synced');
 
   const finalState = await readSyncState(page);
