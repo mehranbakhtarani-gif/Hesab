@@ -36,7 +36,7 @@ const formatSnapshotTimeFa = (iso: string): string => {
 };
 
 export const AutoSnapshotsPanel: React.FC<{
-  onRestoreJson: (jsonText: string) => void;
+  onRestoreJson: (jsonText: string) => Promise<boolean>;
   onNotify?: (msg: string) => void;
 }> = ({ onRestoreJson, onNotify }) => {
   const [autoSnaps, setAutoSnaps] = useState<AutoSnapshotMeta[]>([]);
@@ -62,7 +62,10 @@ export const AutoSnapshotsPanel: React.FC<{
       onNotify?.('محتوای نسخه پشتیبان خودکار یافت نشد.');
       return;
     }
-    onRestoreJson(full.payloadJson);
+    const restored = await onRestoreJson(full.payloadJson);
+    onNotify?.(restored
+      ? 'نسخه پشتیبان خودکار با موفقیت بازیابی شد.'
+      : 'بازیابی نسخه خودکار انجام نشد؛ داده‌های قبلی حفظ شدند.');
   };
 
   const handleDelete = async (id: string) => {
