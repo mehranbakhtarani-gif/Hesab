@@ -12,6 +12,16 @@ This document splits the remaining work into independent tracks so they can prog
 - `src/data/localDatabase.ts` already has Dexie records, outbox, metadata, revisions and immutable sync batches, but its module documentation explicitly says localStorage remains the app read source.
 - PR #54 adds storage-divergence detection/export and the local-first device gate, but does not make IndexedDB canonical.
 
+### Concrete writer inventory (candidate source review, 2026-12-19)
+- `App.tsx` initializes its React domain state through synchronous `loadStored` calls; the recovery effect later calls `recoverMissingKeysFromIndexedDb`. This is not yet an IndexedDB-first hydration barrier.
+- The App `persistDomainKey` callback calls `saveStored(key, value)` and separately fires `mirrorToIndexedDb(key, value)` when `idbReady`. These are two asynchronous persistence paths, not one awaited commit contract.
+- App state effects persist canonical records including journals, invoices, cheques, assets, inventory, purchase orders, movements, FIFO layers, bank transactions, currencies, parties, accounts, employees, cost centers, import dossiers, subcontract jobs, operators, snapshots, voucher templates, petty cash, recurring vouchers, loans, dye lots and other settings/metadata.
+- `saveStored` itself calls `persistLocalRecord` for changed keys in `SHARED_STORAGE_KEY_MAP`, but only after a successful localStorage write; it deliberately swallows the IndexedDB rejection. Consequently the App effect can still fire the separate IndexedDB mirror even when localStorage failed.
+- `saveStoredBatch` writes every localStorage value first, then calls `persistLocalRecords`; on failure it attempts to roll back the keys it wrote. This is rollback-based compatibility, not IndexedDB-first durability.
+- Direct component-level `saveStored` callers also persist UI state outside the App domain effect: inventory/invoice/ledger column preferences, overview mode/card visibility, party filters, receivables follow-up notes and cheque-print calibration. These need explicit classification as device-local preferences versus business records.
+- `applyRemoteSharedRecord` and `applyResolvedSharedRecord` write IndexedDB before updating localStorage, but their UI hydration/commit ordering must be coordinated with the same boot barrier and conflict policy.
+- The existing migration helper `migrateLegacyStorageToIndexedDB` seeds missing records and attempts to reconcile differing legacy values; it must not be used as an automatic winner-selection mechanism while unresolved conflicts exist.
+
 ### Implementation sequence
 1. Inventory every writer: App state effects, direct `saveStored` callers, batch writers, direct localStorage writes and remote hydration.
 2. Introduce a single async durable commit boundary for one record and atomic multi-record mutations.
