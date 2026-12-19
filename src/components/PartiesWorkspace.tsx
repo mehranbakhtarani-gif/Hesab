@@ -26,9 +26,9 @@ interface PartiesWorkspaceProps {
   currencyUnit: CurrencyUnit;
   companyName?: string;
   onNotify?: (msg: string) => void;
-  onAddParty: (party: PartyRecord) => void | Promise<void>;
+  onAddParty: (party: PartyRecord) => void | boolean | Promise<void | boolean>;
   onBulkImportParties?: (parties: PartyRecord[]) => void;
-  onUpdateParty: (party: PartyRecord) => void | Promise<void>;
+  onUpdateParty: (party: PartyRecord) => void | boolean | Promise<void | boolean>;
   onPrintInvoice: (inv: InvoiceRecord) => void;
   onSettleBroker?: (brokerName: string, amountIrr: number) => void;
 }
@@ -315,9 +315,11 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
       status: 'فعال',
     };
     if (editingId) {
-      await onUpdateParty(payload);
+      const committed = await onUpdateParty(payload);
+      if (committed === false) return;
     } else {
-      await onAddParty(payload);
+      const committed = await onAddParty(payload);
+      if (committed === false) return;
     }
     setModalOpen(false);
   };
@@ -1080,7 +1082,8 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                 onClick={async () => {
                   const parsed = parseBatchPartiesRows(parseDelimitedTextRows(batchPartyText));
                   if (parsed.length > 0) {
-                    await onBulkImportParties(parsed);
+                    const committed = await onBulkImportParties(parsed);
+                    if (committed === false) return;
                   }
                   setBatchImportOpen(false);
                 }}
