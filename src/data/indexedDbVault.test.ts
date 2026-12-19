@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findDivergentStorageKeys } from './indexedDbVault';
+import { buildStorageRecoveryBundle, findDivergentStorageKeys } from './indexedDbVault';
 
 test('does not report semantically equal JSON copies as divergent when object key order differs', () => {
   const keys = ['journals'];
@@ -31,4 +31,30 @@ test('treats malformed non-empty local data as a conflict rather than overwritin
     findDivergentStorageKeys(['journals'], { journals: '{broken' }, { journals: [] }),
     ['journals'],
   );
+});
+
+test('recovery bundle preserves both divergent copies without selecting a winner', () => {
+  const bundle = buildStorageRecoveryBundle(
+    ['journals', 'invoices'],
+    { journals: '[{"id":"local"}]', invoices: null },
+    { journals: [{ id: 'vault' }], invoices: [{ id: 'invoice-1' }] },
+    '2026-12-19T12:00:00.000Z',
+  );
+  assert.equal(bundle.format, 'hesab-storage-recovery-v1');
+  assert.equal(bundle.exportedAt, '2026-12-19T12:00:00.000Z');
+  assert.equal(bundle.conflicts.length, 1);
+  assert.equal(bundle.conflicts[0].localStorageRaw, '[{"id":"local"}]');
+  assert.deepEqual(bundle.conflicts[0].indexedDbValue, [{ id: 'vault' }]);
+  assert.equal(bundle.conflicts[0].indexedDbPresent, true);
+});
+
+test('recovery bundle retains malformed localStorage text for manual inspection', () => {
+  const bundle = buildStorageRecoveryBundle(
+    ['journals'],
+    { journals: '{invalid-json' },
+    { journals: [{ id: 'vault-copy' }] },
+    '2026-12-19T12:00:00.000Z',
+  );
+  assert.equal(bundle.conflicts[0].localStorageRaw, '{invalid-json');
+  assert.deepEqual(bundle.conflicts[0].indexedDbValue, [{ id: 'vault-copy' }]);
 });
