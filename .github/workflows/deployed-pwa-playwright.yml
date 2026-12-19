@@ -7,6 +7,13 @@ on:
         description: Deployed PWA URL to verify
         required: true
         default: https://mehranbakhtarani-gif.github.io/Hesab/
+  workflow_run:
+    workflows:
+      - PWA Preview
+    types:
+      - completed
+    branches:
+      - pwa/preview
 
 permissions:
   contents: read
@@ -17,6 +24,7 @@ concurrency:
 
 jobs:
   deployed-pwa:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -27,12 +35,9 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7.2.0
         with:
-          node-version: 22
-          package-manager-cache: false
-      - name: Resolve this run's dependency graph
-        run: npm install --package-lock-only --ignore-scripts --legacy-peer-deps --no-audit
-      - name: Install exact resolved dependency graph
-        run: npm ci --legacy-peer-deps
+          node-version: 24
+      - name: Install application dependencies
+        run: npm install --legacy-peer-deps
       - name: Install Playwright test runner
         run: npm install --no-save --legacy-peer-deps @playwright/test
       - name: Install Chromium
@@ -41,4 +46,4 @@ jobs:
         run: npx playwright test tests/e2e/pwa-smoke.spec.ts
         env:
           CI: 'true'
-          PLAYWRIGHT_BASE_URL: ${{ inputs.base_url }}
+          PLAYWRIGHT_BASE_URL: ${{ inputs.base_url || 'https://mehranbakhtarani-gif.github.io/Hesab/' }}
