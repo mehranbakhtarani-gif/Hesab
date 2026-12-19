@@ -52,7 +52,7 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
     else if (policy === 'days45') targetStock = Math.max(rp * 2, Math.round((f?.averageDailyDemand ?? 0) * 45));
     if (targetStock <= 0 && stock <= 0) targetStock = Math.max(100, Math.round((f?.averageDailyDemand ?? 0) * 30) || 100);
 
-    const recommended = urgency === 'healthy' || urgency === 'watchlist' ? 0 : Math.max(0, Math.ceil(targetStock - stock));
+    const recommended = urgency === 'healthy' ? 0 : Math.max(0, Math.ceil(targetStock - stock));
     const quantity = overrides[item.id] ?? recommended;
     const unitCost = Math.max(0, item.purchasePrice ?? item.fifoUnitCost ?? 0);
     return {
