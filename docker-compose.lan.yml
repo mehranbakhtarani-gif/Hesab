@@ -7,6 +7,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_AUTHENTICATOR_PASSWORD: ${POSTGRES_AUTHENTICATOR_PASSWORD:?Set POSTGRES_AUTHENTICATOR_PASSWORD}
+      HESAB_BOOTSTRAP_TOKEN: ${HESAB_BOOTSTRAP_TOKEN:?Set HESAB_BOOTSTRAP_TOKEN}
     volumes:
       - hesab-postgres:/var/lib/postgresql/data
       - ./deploy/lan/postgres-init:/docker-entrypoint-initdb.d:ro
