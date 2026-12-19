@@ -5,7 +5,7 @@ import { computeInventoryReorderForecast, InventoryReorderUrgency } from '../dat
 import { CurrencyUnit, InventoryItem, InvoiceRecord } from '../types';
 
 type CoveragePolicy = '1.5x' | '2x' | '3x' | 'days45';
-type UrgencyFilter = 'actionable' | 'critical' | 'watchlist' | 'all';
+type UrgencyFilter = 'actionable' | 'critical' | 'watchlist' | 'slow_moving' | 'all';
 
 interface SmartReorderPanelProps {
   items: InventoryItem[];
@@ -31,6 +31,7 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
   const [categoryFilter, setCategoryFilter] = useState('همه');
   const [search, setSearch] = useState('');
   const [overrides, setOverrides] = useState<Record<string, number>>({});
+  const [copyFeedback, setCopyFeedback] = useState('');
   const forecast = useMemo(() => computeInventoryReorderForecast(items, invoices), [items, invoices]);
   const warehouses = useMemo(() => ['همه', ...Array.from(new Set(items.map(x => x.warehouse)))], [items]);
   const categories = useMemo(() => ['همه', ...Array.from(new Set(items.map(x => x.category)))], [items]);
@@ -56,7 +57,7 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
     const quantity = overrides[item.id] ?? recommended;
     const unitCost = Math.max(0, item.purchasePrice ?? item.fifoUnitCost ?? 0);
     return {
-      item, urgency, sold: f?.netSoldQuantity ?? 0, averageDaily: f?.averageDailyDemand ?? 0,
+      item, urgency, slowMoving: f?.slowMoving ?? false, sold: f?.netSoldQuantity ?? 0, averageDaily: f?.averageDailyDemand ?? 0,
       days, recommended, quantity, unitCost, estimatedCost: quantity * unitCost,
     };
   }).sort((a,b) => urgencyRank[a.urgency] - urgencyRank[b.urgency] || b.estimatedCost - a.estimatedCost),
@@ -66,6 +67,7 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
     if (urgencyFilter === 'actionable' && !['out_of_stock','critical','reorder'].includes(row.urgency)) return false;
     if (urgencyFilter === 'critical' && !['out_of_stock','critical'].includes(row.urgency)) return false;
     if (urgencyFilter === 'watchlist' && row.urgency !== 'watchlist') return false;
+    if (urgencyFilter === 'slow_moving' && !row.slowMoving) return false;
     if (warehouseFilter !== 'همه' && row.item.warehouse !== warehouseFilter) return false;
     if (categoryFilter !== 'همه' && row.item.category !== categoryFilter) return false;
     if (search.trim() && !`${row.item.sku} ${row.item.name} ${row.item.warehouse} ${row.item.lotNumber}`.toLowerCase().includes(search.trim().toLowerCase())) return false;
@@ -75,7 +77,14 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
   const totalQty = actionable.reduce((sum,r) => sum + r.quantity, 0);
   const totalBudget = actionable.reduce((sum,r) => sum + r.estimatedCost, 0);
   const criticalCount = rows.filter(r => r.urgency === 'out_of_stock' || r.urgency === 'critical').length;
+  const slowMovingCount = rows.filter(r => r.slowMoving).length;
   const exportRows = filtered.filter(r => r.quantity > 0);
+  const requisitionHeaders = ['SKU','کالا','انبار','موجودی','نقطه سفارش','فروش خالص ۶۰روزه','میانگین مصرف روزانه','روز تا اتمام','وضعیت','مقدار پیشنهادی','بهای واحد','برآورد خرید'];
+  const requisitionText = [requisitionHeaders.join('\\t'), ...exportRows.map(r => [r.item.sku,r.item.name,r.item.warehouse,r.item.qtyOnHand,r.item.reorderPoint,r.sold,r.averageDaily,r.days ?? '',r.slowMoving ? 'کم‌گردش' : urgencyLabel[r.urgency],r.quantity,r.unitCost,r.estimatedCost].join('\\t'))].join('\\n');
+  const copyRequisition = async () => {
+    try { await navigator.clipboard.writeText(requisitionText); setCopyFeedback('فهرست سفارش کپی شد.'); }
+    catch { setCopyFeedback('دسترسی کپی در این مرورگر فراهم نیست؛ از CSV استفاده کنید.'); }
+  };
 
   return (
     <section className="rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 p-4 flex flex-col gap-3">
