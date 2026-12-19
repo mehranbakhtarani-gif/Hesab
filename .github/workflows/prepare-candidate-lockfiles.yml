@@ -1,0 +1,79 @@
+name: Prepare reproducible candidate lockfiles
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: candidate-lockfile-promotion
+  cancel-in-progress: false
+
+jobs:
+  prepare-lockfiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout the exact candidate revision
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: integration/final-main-merge-v2
+          fetch-depth: 0
+
+      - name: Verify the source revision
+        run: |
+          test "$(git rev-parse HEAD)" = "6d999c8661143763aa7e5c301155cdbf252ba2ed"
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Download the audited npm lockfile artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 50438990158 --repo "${GITHUB_REPOSITORY}" --name hesab-npm-audit-report --dir artifact
+          test -f artifact/package-lock.json
+          echo "ee39b0f186d2eb7e9cdb308eed835de29b3a32f7cf4adc48a7a6db01d7c668f7  artifact/package-lock.json" | sha256sum --check
+          cp artifact/package-lock.json package-lock.json
+
+      - name: Regenerate and validate Bun lockfile
+        run: |
+          bun install --lockfile-only
+          bun install --frozen-lockfile
+
+      - name: Validate npm lockfile and project
+        run: |
+          npm ci --legacy-peer-deps
+          npm run lint
+          npm test
+          GITHUB_PAGES=true npm run build
+          echo "ee39b0f186d2eb7e9cdb308eed835de29b3a32f7cf4adc48a7a6db01d7c668f7  package-lock.json" | sha256sum --check
+
+      - name: Create a lockfile-only pull request to the integration branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          changed="$(git status --short)"
+          printf '%s\n' "$changed"
+          test -n "$changed"
+          git add package-lock.json bun.lock
+          files="$(git diff --cached --name-only | sort)"
+          test "$files" = "$(printf 'bun.lock\npackage-lock.json')"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build: synchronize npm and Bun lockfiles"
+          branch="maintenance/lockfiles-run-${GITHUB_RUN_ID}"
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create \
+            --repo "${GITHUB_REPOSITORY}" \
+            --base integration/final-main-merge-v2 \
+            --head "$branch" \
+            --title "Build: synchronize reproducible npm and Bun lockfiles" \
+            --body "Automated lockfile-only update based on audited artifact run 50438990158. The workflow verified the artifact SHA-256, regenerated the Bun lockfile, then ran npm ci, TypeScript, unit tests, and the production PWA build before opening this PR. No application source or accounting logic is changed. Merge only after reviewing the two lockfiles."
