@@ -46,7 +46,7 @@ jobs:
           const summary = [
             '## Dependency audit',
             '',
-            'Temporary dependency graph generated from package.json; no lockfile was committed.',
+            'Dependency graph generated from package.json; package-lock.json is uploaded with this report so the exact graph can be committed and reused.',
             '',
             `- Critical: ${vulnerabilities.critical ?? 0}`,
             `- High: ${vulnerabilities.high ?? 0}`,
@@ -61,6 +61,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: hesab-npm-audit-report
-          path: npm-audit.json
-          if-no-files-found: warn
+          path: |
+            npm-audit.json
+            package-lock.json
+          if-no-files-found: error
           retention-days: 14
