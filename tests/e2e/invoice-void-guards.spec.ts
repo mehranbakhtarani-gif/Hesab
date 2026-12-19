@@ -290,7 +290,7 @@ test('supplier purchase-return refund receives a cheque against supplier balance
   expect(persistedInvoices[0]).toMatchObject({ status: 'تسویه شده', paidAmount: 100000, creditAmount: 0 });
   expect(persistedCheques[0]).toMatchObject({ amount: 50000, type: 'دریافتنی', status: 'در جریان' });
   expect(persistedJournals[0].lineItems.map((line: { accountCode: string; debit: number; credit: number }) => [line.accountCode, line.debit, line.credit])).toEqual([
-    ['10101', 0, 20000], ['10201', 0, 30000], ['10301', 0, 50000], ['30101', 100000, 0],
+    ['10101', 20000, 0], ['10201', 30000, 0], ['10301', 50000, 0], ['30101', 0, 100000],
   ]);
 });
 
