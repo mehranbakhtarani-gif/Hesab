@@ -374,7 +374,7 @@ html.aura .warehouse-bg-scrim {
     background: #ffffff !important;
     color: #0f172a !important;
   }
-  body * { visibility: hidden !important; }
+  body.smart-reorder-printing * { visibility: hidden !important; }
   #smart-reorder-print-area,
   #smart-reorder-print-area * { visibility: visible !important; }
   #smart-reorder-print-area {
