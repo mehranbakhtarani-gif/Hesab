@@ -148,6 +148,8 @@ test('sync conflict panel applies the selected remote tombstone and marks the co
   await expect(panel).toContainText('این رکورد در نسخه مشترک حذف شده است.');
 
   await panel.getByRole('button', { name: 'استفاده از نسخه مشترک' }).click();
+  // Accepting a remote tombstone may reload the app shell; wait for the new document before reading browser state.
+  await page.waitForLoadState('load');
   await expect.poll(async () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), JOURNALS_KEY)).toEqual([]);
 
   const state = await readConflictState(page, 'e2e-accept-remote-delete');
