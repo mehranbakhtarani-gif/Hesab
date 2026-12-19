@@ -1495,9 +1495,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             }
                           } else {
                             const restored = await onImportBackup(filterSnapshotJson(reader.result));
-                            setBackupNotice(restored
-                              ? 'فایل پشتیبان با موفقیت بازیابی شد.'
-                              : 'بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
+                            if (restored) {
+                              setPendingEncryptedRaw(null);
+                              setBackupNotice('فایل پشتیبان با موفقیت بازیابی شد.');
+                            } else {
+                              setBackupNotice('بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
+                            }
                           }
                         } catch (err) {
                           const msg = err instanceof Error ? err.message : 'فایل JSON معتبر نیست یا رمز عبور نادرست است.';
