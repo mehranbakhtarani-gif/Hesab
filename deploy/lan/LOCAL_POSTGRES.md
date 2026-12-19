@@ -10,11 +10,11 @@ The LAN deployment uses PostgreSQL as the canonical shared record store and Post
 4. Start with `docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml up -d --build`.
 5. Open `https://<HESAB_HOSTNAME>`. Complete the one-time shared-workspace setup using the bootstrap token and shared password. Then sign in on the other approved device slots.
 
-The PostgreSQL volume is durable. Initialization scripts and the ordered Supabase-compatible migrations run only when the database volume is first created. Do not delete the volume to apply updates.
+The PostgreSQL volume is durable. The initialization scripts create a private migration ledger and apply the ordered Supabase-compatible migrations atomically. Do not delete the volume to apply updates.
 
 ## Updating an existing installation
 
-Back up first. Apply only migrations not already applied, in timestamp order, using the documented SQL migration files. The initial bootstrap scripts are not rerun for an existing PostgreSQL volume. Record the applied migration filenames in the deployment change log.
+Back up first. The initial bootstrap scripts are not rerun for an existing PostgreSQL volume. To apply newly added migrations, run the idempotent migration runner, which skips filenames already recorded in the private ledger and applies each new migration plus its ledger entry in one transaction: `docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml exec -T db sh /docker-entrypoint-initdb.d/10-run-migrations.sh`.
 
 ## Security and operations
 
