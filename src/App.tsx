@@ -3665,8 +3665,11 @@ function HesabApp() {
               showToast(`سند هزینه تکرار رنگ ${docNum} ثبت شد.`, undoSnap);
             }}
             warehouseSlips={warehouseSlips}
-            onAddWarehouseSlip={(slip) => {
+            onAddWarehouseSlip={async (slip) => {
               let fifoApplied = false;
+              let nextInventory = inventory;
+              let nextFifoLayers = fifoLayers;
+              let nextMovements = movements;
               const undoSnap: UndoPayload = {
                 label: `صدور حواله ${slip.slipNumber}`,
                 journals,
@@ -3689,15 +3692,32 @@ function HesabApp() {
                     date: slip.date,
                     fifoLayers,
                   });
-                  setInventory((prev) =>
-                    prev.map((it) => (it.id === targetItem.id ? res.updatedItem : it))
-                  );
-                  setFifoLayers(res.nextFifoLayers);
-                  setMovements((prev) => [res.movement, ...prev]);
+                  nextInventory = inventory.map((it) => (it.id === targetItem.id ? res.updatedItem : it));
+                  nextFifoLayers = res.nextFifoLayers;
+                  nextMovements = [res.movement, ...movements];
                   fifoApplied = true;
                 }
               }
-              setWarehouseSlips((prev) => [{ ...slip, fifoDeducted: fifoApplied }, ...prev]);
+              const nextSlips = [{ ...slip, fifoDeducted: fifoApplied }, ...warehouseSlips];
+              try {
+                await commitDurableStorageBatch({
+                  [STORAGE_KEYS.warehouseSlips]: nextSlips,
+                  ...(fifoApplied ? {
+                    [STORAGE_KEYS.inventory]: nextInventory,
+                    [STORAGE_KEYS.fifoLayers]: nextFifoLayers,
+                    [STORAGE_KEYS.movements]: nextMovements,
+                  } : {}),
+                });
+              } catch (error) {
+                showToast(`صدور حواله ثبت نشد؛ وضعیت قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
+                return;
+              }
+              if (fifoApplied) {
+                setInventory(nextInventory);
+                setFifoLayers(nextFifoLayers);
+                setMovements(nextMovements);
+              }
+              setWarehouseSlips(nextSlips);
               appendAudit(
                 'صدور حواله انبار',
                 'انبار و لجستیک',
@@ -3711,23 +3731,35 @@ function HesabApp() {
                 fifoApplied ? undoSnap : undefined
               );
             }}
-            onToggleSlipStatus={(id) =>
-              setWarehouseSlips((prev) =>
-                prev.map((s) =>
-                  s.id === id
-                    ? { ...s, status: s.status === 'صادر شده' ? 'تحویل مشتری' : 'صادر شده' }
-                    : s
-                )
-              )
-            }
+            onToggleSlipStatus={async (id) => {
+              const nextSlips = warehouseSlips.map((s) =>
+                s.id === id
+                  ? { ...s, status: s.status === 'صادر شده' ? 'تحویل مشتری' : 'صادر شده' }
+                  : s
+              );
+              try {
+                await commitDurableStorageBatch({ [STORAGE_KEYS.warehouseSlips]: nextSlips });
+              } catch (error) {
+                showToast(`تغییر وضعیت حواله ذخیره نشد. ${error instanceof Error ? error.message : ''}`);
+                return;
+              }
+              setWarehouseSlips(nextSlips);
+            }}
             bomFormulas={bomFormulas}
             inventory={inventory}
-            onAddBomFormula={(bom) => {
-              setBomFormulas((prev) => [bom, ...prev]);
+            onAddBomFormula={async (bom) => {
+              const nextFormulas = [bom, ...bomFormulas];
+              try {
+                await commitDurableStorageBatch({ [STORAGE_KEYS.bomFormulas]: nextFormulas });
+              } catch (error) {
+                showToast(`ذخیرهٔ فرمول ساخت ناموفق بود. ${error instanceof Error ? error.message : ''}`);
+                return;
+              }
+              setBomFormulas(nextFormulas);
               playAudioCue('success', audioEnabled);
               showToast(`فرمول ساخت «${bom.outputName}» ثبت شد.`);
             }}
-            onExecuteBomProduction={({ formula, batches, targetWarehouse }) => {
+            onExecuteBomProduction={async ({ formula, batches, targetWarehouse }) => {
               const undoSnap: UndoPayload = {
                 label: `تولید BOM ${formula.outputName}`,
                 journals,
@@ -3746,10 +3778,22 @@ function HesabApp() {
                 fifoLayers,
                 docNumber: docNum,
               });
+              const nextMovements = [...res.movements, ...movements];
+              const nextJ = [res.journal, ...journals];
+              try {
+                await commitDurableStorageBatch({
+                  [STORAGE_KEYS.inventory]: res.nextInventory,
+                  [STORAGE_KEYS.fifoLayers]: res.nextFifoLayers,
+                  [STORAGE_KEYS.movements]: nextMovements,
+                  [STORAGE_KEYS.journals]: nextJ,
+                });
+              } catch (error) {
+                showToast(`اجرای تولید ثبت نشد؛ موجودی قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
+                return;
+              }
               setInventory(res.nextInventory);
               setFifoLayers(res.nextFifoLayers);
-              setMovements((prev) => [...res.movements, ...prev]);
-              const nextJ = [res.journal, ...journals];
+              setMovements(nextMovements);
               setJournals(nextJ);
               appendAudit(
                 'اجرای دستور تولید BOM',
