@@ -3084,61 +3084,75 @@ function HesabApp() {
             currencies={currencies}
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
-            onUpdateChequeStatus={(id, status) => {
+            onUpdateChequeStatus={async (id, status) => {
               const target = cheques.find((c) => c.id === id);
               const undoSnap: UndoPayload = { label: `تغییر وضعیت چک به ${status}`, journals, invoices, cheques };
-              setCheques((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
-              if (target && target.status !== status) {
-                const chkJournal = buildChequeLifecycleJournal({
-                  cheque: target,
-                  nextStatus: status,
-                  docNumber: generateNextDocNumber(journals),
+              const nextCheques = cheques.map((c) => (c.id === id ? { ...c, status } : c));
+              const chkJournal = target && target.status !== status ? buildChequeLifecycleJournal({
+                cheque: target, nextStatus: status, docNumber: generateNextDocNumber(journals),
+              }) : null;
+              const nextJournals = chkJournal ? [chkJournal, ...journals] : journals;
+              try {
+                await commitDurableStorageBatch({
+                  [STORAGE_KEYS.cheques]: nextCheques,
+                  ...(chkJournal ? { [STORAGE_KEYS.journals]: nextJournals } : {}),
                 });
-                if (chkJournal) setJournals((prev) => [chkJournal, ...prev]);
-              }
+              } catch (error) { showToast(`ثبت وضعیت چک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setCheques(nextCheques);
+              if (chkJournal) setJournals(nextJournals);
+              appendAudit('تغییر وضعیت چک', 'خزانه و چک‌ها', `${target?.chequeNumber ?? id} · ${status}`);
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت چک به «${status}» تغییر یافت و سند خزانه ثبت شد.`, undoSnap);
             }}
-            onAddCheque={(chk) => {
-              setCheques((prev) => [chk, ...prev]);
+            onAddCheque={async (chk) => {
+              const nextCheques = [chk, ...cheques];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.cheques]: nextCheques }); }
+              catch (error) { showToast(`ثبت چک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setCheques(nextCheques);
               appendAudit('ثبت چک صیادی', 'خزانه و چک‌ها', `${chk.chequeNumber} - ${chk.party}`);
               playAudioCue('success', audioEnabled);
               showToast(`چک صیادی ${chk.chequeNumber} ثبت شد.`);
             }}
-            onUpdateCheque={(chk) => {
-              setCheques((prev) => prev.map((c) => (c.id === chk.id ? chk : c)));
+            onUpdateCheque={async (chk) => {
+              const nextCheques = cheques.map((c) => (c.id === chk.id ? chk : c));
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.cheques]: nextCheques }); }
+              catch (error) { showToast(`ویرایش چک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setCheques(nextCheques);
               appendAudit('ویرایش مشخصات چک', 'خزانه و چک‌ها', `${chk.chequeNumber} - ${chk.party}`);
               playAudioCue('success', audioEnabled);
               showToast(`اطلاعات چک ${chk.chequeNumber} به‌روزرسانی شد.`);
             }}
-            onBatchAddCheques={(list) => {
-              setCheques((prev) => [...list, ...prev]);
+            onBatchAddCheques={async (list) => {
+              const nextCheques = [...list, ...cheques];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.cheques]: nextCheques }); }
+              catch (error) { showToast(`ورود دسته‌ای چک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setCheques(nextCheques);
               appendAudit('ورود دسته‌ای چک', 'خزانه و چک‌ها', `${toPersianDigits(list.length)} فقره چک`);
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(list.length)} فقره چک به خزانه اضافه شد.`);
             }}
-            onAddBankTx={(tx) => {
-              setBankTxs((prev) => [tx, ...prev]);
+            onAddBankTx={async (tx) => {
+              const nextBankTxs = [tx, ...bankTxs];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
+              catch (error) { showToast(`ثبت گردش بانکی انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setBankTxs(nextBankTxs);
               appendAudit('ثبت گردش بانکی', 'خزانه', `${tx.bankName} - ${tx.description}`);
               playAudioCue('success', audioEnabled);
               showToast('تراکنش بانکی در لیست تطبیق ثبت شد.');
             }}
-            onFundTransfer={(fromAcc, toAcc, amountIrr, note) => {
+
               const undoSnap: UndoPayload = { label: 'انتقال وجه بین‌حسابی', journals, invoices, cheques };
               const docNum = generateNextDocNumber(journals);
-              const trJournal = buildFundTransferJournal({
-                fromAccountName: fromAcc,
-                toAccountName: toAcc,
-                amountIrr,
-                note,
-                docNumber: docNum,
-              });
-              setJournals((prev) => [trJournal, ...prev]);
+              const trJournal = buildFundTransferJournal({ fromAccountName: fromAcc, toAccountName: toAcc, amountIrr, note, docNumber: docNum });
+              const nextJournals = [trJournal, ...journals];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              catch (error) { showToast(`انتقال وجه ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setJournals(nextJournals);
               appendAudit('انتقال وجه بین‌حسابی', 'خزانه', `${fromAcc} ← ${toAcc} · سند ${docNum}`);
               playAudioCue('success', audioEnabled);
               showToast(`انتقال وجه ثبت و سند دوطرفه ${docNum} صادر شد.`, undoSnap);
             }}
-            onRunMonthlyDepreciation={() => {
+            onRunMonthlyDepreciation={async () => {
               const depreciationDate = getTodayShamsi();
               if (isFiscalYearLocked(depreciationDate)) {
                 showToast(`دوره مالی ${toPersianDigits(normalizeFiscalYear(depreciationDate))} قفل است؛ ثبت استهلاک در این دوره مجاز نیست.`);
@@ -3163,15 +3177,19 @@ function HesabApp() {
                 docNumber: generateNextDocNumber(journals),
                 date: depreciationDate,
               });
-              setAssets((prev) =>
-                prev.map((a) => {
-                  const inc = monthlyByAssetId[a.id] ?? 0;
-                  return inc > 0
-                    ? { ...a, accumulatedDepreciation: Math.min(a.cost, a.accumulatedDepreciation + inc) }
-                    : a;
-                })
-              );
-              if (journal) setJournals((prev) => [journal, ...prev]);
+              const nextAssets = assets.map((a) => {
+                const inc = monthlyByAssetId[a.id] ?? 0;
+                return inc > 0 ? { ...a, accumulatedDepreciation: Math.min(a.cost, a.accumulatedDepreciation + inc) } : a;
+              });
+              const nextJournals = journal ? [journal, ...journals] : journals;
+              try {
+                await commitDurableStorageBatch({
+                  [STORAGE_KEYS.assets]: nextAssets,
+                  ...(journal ? { [STORAGE_KEYS.journals]: nextJournals } : {}),
+                });
+              } catch (error) { showToast(`ثبت استهلاک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setAssets(nextAssets);
+              if (journal) setJournals(nextJournals);
               appendAudit('محاسبه استهلاک ماهانه', 'دارایی‌های ثابت', journal ? `سند استهلاک ${journal.docNumber} ثبت شد.` : 'دارایی قابل استهلاک باقی نمانده است.');
               playAudioCue('success', audioEnabled);
               showToast(
@@ -3190,7 +3208,7 @@ function HesabApp() {
             }}
             onOpenReconcile={() => setReconcileOpen(true)}
             companyName={company.companyName}
-            onDisposeAsset={({ assetId, disposalKind, proceedsIrr }) => {
+            onDisposeAsset={async ({ assetId, disposalKind, proceedsIrr }) => {
               const disposalDate = getTodayShamsi();
               if (isFiscalYearLocked(disposalDate)) {
                 showToast(`دوره مالی ${toPersianDigits(normalizeFiscalYear(disposalDate))} قفل است؛ واگذاری دارایی در این دوره مجاز نیست.`);
@@ -3206,14 +3224,13 @@ function HesabApp() {
                 docNumber,
                 date: disposalDate,
               });
-              setJournals((prev) => [journal, ...prev]);
-              setAssets((prev) =>
-                prev.map((a) =>
-                  a.id === assetId
-                    ? { ...a, status: 'خارج از رده', accumulatedDepreciation: a.cost }
-                    : a
-                )
-              );
+              const nextJournals = [journal, ...journals];
+              const nextAssets = assets.map((a) => a.id === assetId
+                ? { ...a, status: 'خارج از رده' as const, accumulatedDepreciation: a.cost } : a);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.assets]: nextAssets }); }
+              catch (error) { showToast(`واگذاری دارایی ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              setJournals(nextJournals);
+              setAssets(nextAssets);
               appendAudit(
                 disposalKind === 'sale' ? 'فروش دارایی ثابت' : 'اسقاط دارایی ثابت',
                 'دارایی‌های ثابت',
@@ -4046,7 +4063,7 @@ function HesabApp() {
         journals={journals}
         cheques={cheques}
         currencyUnit={userPrefs.currencyUnit}
-        onReconcile={(id, matchedDocNumber, autoAdjustmentKind) => {
+        onReconcile={async (id, matchedDocNumber, autoAdjustmentKind) => {
           const tx = bankTxs.find((b) => b.id === id);
           if (!tx) return;
           const undoSnap: UndoPayload = { label: 'تطبیق تراکنش بانکی', journals, invoices, cheques };
@@ -4056,12 +4073,12 @@ function HesabApp() {
               adjustmentKind: autoAdjustmentKind,
               docNumber: generateNextDocNumber(journals),
             });
-            setJournals((prev) => [adj, ...prev]);
-            setBankTxs((prev) =>
-              prev.map((bt) =>
-                bt.id === id ? { ...bt, reconciled: true, matchedDocNumber: adj.docNumber } : bt
-              )
-            );
+            const nextJournals = [adj, ...journals];
+            const nextBankTxs = bankTxs.map((bt) => bt.id === id ? { ...bt, reconciled: true, matchedDocNumber: adj.docNumber } : bt);
+            try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
+            catch (error) { showToast(`تطبیق بانکی ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+            setJournals(nextJournals);
+            setBankTxs(nextBankTxs);
             appendAudit(
               autoAdjustmentKind === 'bank_fee' ? 'ثبت سند کارمزد بانکی' : 'تسویه مغایرت بانکی',
               'خزانه و تطبیق',
@@ -4072,25 +4089,22 @@ function HesabApp() {
             return;
           }
           const resolvedRef = matchedDocNumber || `MATCH-${id.slice(-4).toUpperCase()}`;
-          setBankTxs((prev) =>
-            prev.map((bt) =>
-              bt.id === id ? { ...bt, reconciled: true, matchedDocNumber: resolvedRef } : bt
-            )
-          );
+          const nextBankTxs = bankTxs.map((bt) => bt.id === id ? { ...bt, reconciled: true, matchedDocNumber: resolvedRef } : bt);
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
+          catch (error) { showToast(`تطبیق بانکی ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+          setBankTxs(nextBankTxs);
           appendAudit('تطبیق تراکنش بانکی', 'خزانه و تطبیق', `${tx.bankName} ← ${resolvedRef}`);
           playAudioCue('success', audioEnabled);
           showToast(`تراکنش بانکی با مرجع ${resolvedRef} تطبیق داده شد.`);
         }}
-        onBatchReconcile={(pairs) => {
+        onBatchReconcile={async (pairs) => {
           if (pairs.length === 0) return;
           const refById = new Map(pairs.map((p) => [p.id, p.matchedDocNumber]));
-          setBankTxs((prev) =>
-            prev.map((bt) =>
-              refById.has(bt.id)
-                ? { ...bt, reconciled: true, matchedDocNumber: refById.get(bt.id) }
-                : bt
-            )
-          );
+          const nextBankTxs = bankTxs.map((bt) => refById.has(bt.id)
+            ? { ...bt, reconciled: true, matchedDocNumber: refById.get(bt.id) } : bt);
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
+          catch (error) { showToast(`تطبیق گروهی بانکی ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+          setBankTxs(nextBankTxs);
           appendAudit(
             'تطبیق هوشمند گروهی بانک',
             'خزانه و تطبیق',
@@ -4099,9 +4113,12 @@ function HesabApp() {
           playAudioCue('success', audioEnabled);
           showToast(`${toPersianDigits(pairs.length)} تراکنش بانکی با موفقیت تطبیق گروهی شد.`);
         }}
-        onImportBankTxs={(txs) => {
+        onImportBankTxs={async (txs) => {
           if (txs.length === 0) return;
-          setBankTxs((prev) => [...txs, ...prev]);
+          const nextBankTxs = [...txs, ...bankTxs];
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
+          catch (error) { showToast(`ورود صورت‌حساب بانکی انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+          setBankTxs(nextBankTxs);
           appendAudit(
             'ورود صورتحساب بانکی CSV/Excel',
             'خزانه و تطبیق',
@@ -4110,8 +4127,11 @@ function HesabApp() {
           playAudioCue('success', audioEnabled);
           showToast(`${toPersianDigits(txs.length)} تراکنش بانکی از فایل وارد شد.`);
         }}
-        onAddBankTx={(tx) => {
-          setBankTxs((prev) => [tx, ...prev]);
+        onAddBankTx={async (tx) => {
+          const nextBankTxs = [tx, ...bankTxs];
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
+          catch (error) { showToast(`ثبت تراکنش بانکی انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+          setBankTxs(nextBankTxs);
           playAudioCue('success', audioEnabled);
           showToast('تراکنش بانکی دستی به جدول تطبیق اضافه شد.');
         }}
@@ -4214,13 +4234,19 @@ function HesabApp() {
             `فروش سریع ${inv.invoiceNumber} ثبت، موجودی FIFO کسر و سند صادر شد.`
           )
         }
-        onQuickCreateJournal={(entry) => {
-          setJournals((prev) => [entry, ...prev]);
+        onQuickCreateJournal={async (entry) => {
+          const nextJournals = [entry, ...journals];
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+          catch (error) { showToast(`ثبت سند سریع انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+          setJournals(nextJournals);
           playAudioCue('success', audioEnabled);
           showToast(`سند سریع ${entry.docNumber} ثبت شد.`);
         }}
-        onQuickCreateCheque={(chk) => {
-          setCheques((prev) => [chk, ...prev]);
+        onQuickCreateCheque={async (chk) => {
+          const nextCheques = [chk, ...cheques];
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.cheques]: nextCheques }); }
+          catch (error) { showToast(`ثبت چک سریع انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+          setCheques(nextCheques);
           playAudioCue('success', audioEnabled);
           showToast(`چک ${chk.chequeNumber} ثبت شد.`);
         }}
