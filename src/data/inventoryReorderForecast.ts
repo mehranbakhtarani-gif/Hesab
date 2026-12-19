@@ -9,6 +9,7 @@ export interface InventoryReorderForecast {
   daysUntilStockout: number | null;
   suggestedReorderQuantity: number;
   urgency: InventoryReorderUrgency;
+  slowMoving: boolean;
 }
 
 /**
@@ -52,6 +53,8 @@ export function computeInventoryReorderForecast(
       ? Math.max(0, Math.round(targetBuffer - stock))
       : 0;
 
+    const slowMoving = netSoldQuantity === 0 && stock > reorderPoint * 3;
+
     let urgency: InventoryReorderUrgency = 'healthy';
     if (stock <= 0 || (daysUntilStockout !== null && daysUntilStockout <= 7)) urgency = 'critical';
     else if (stock <= reorderPoint || (daysUntilStockout !== null && daysUntilStockout <= 20)) urgency = 'reorder';
@@ -64,6 +67,7 @@ export function computeInventoryReorderForecast(
       daysUntilStockout,
       suggestedReorderQuantity,
       urgency,
+      slowMoving,
     }];
   }));
 }
