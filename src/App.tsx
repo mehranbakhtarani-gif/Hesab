@@ -2576,7 +2576,7 @@ function HesabApp() {
                     return;
                   }
                   try {
-                    await saveStoredBatch({
+                    await commitDurableStorageBatch({
                       [STORAGE_KEYS.invoices]: nextInvoices,
                       [STORAGE_KEYS.journals]: nextJournals,
                     });
@@ -2616,7 +2616,7 @@ function HesabApp() {
                   showToast('تسویه فاکتور به دلیل قفل بودن دوره مالی متوقف شد.'); return;
                 }
                 try {
-                  await saveStoredBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals });
+                  await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals });
                 } catch (error) {
                   showToast(error instanceof Error ? `تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
                 }
@@ -2719,7 +2719,7 @@ function HesabApp() {
                   return;
                 }
                 try {
-                  await saveStoredBatch({
+                  await commitDurableStorageBatch({
                     [STORAGE_KEYS.invoices]: nextInvoices,
                     [STORAGE_KEYS.journals]: nextJournals,
                   });
@@ -2766,7 +2766,7 @@ function HesabApp() {
                   showToast('تسویه گروهی به دلیل قفل بودن دوره مالی متوقف شد.'); return;
                 }
                 try {
-                  await saveStoredBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals });
+                  await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals });
                 } catch (error) {
                   showToast(error instanceof Error ? `تسویه گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
                 }
@@ -2829,7 +2829,7 @@ function HesabApp() {
                 showToast('تسویه به دلیل قفل بودن دوره مالی متوقف شد.'); return;
               }
               try {
-                await saveStoredBatch({
+                await commitDurableStorageBatch({
                   [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals,
                   ...(chequeIrr > 0 ? { [STORAGE_KEYS.cheques]: nextCheques } : {}),
                 });
