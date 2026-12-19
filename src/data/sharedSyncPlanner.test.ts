@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planSnapshotReconciliation } from './sharedSyncPlanner';
+import { planSnapshotReconciliation, selectConflictLocalValue } from './sharedSyncPlanner';
 import type { LocalRecordRow } from './localDatabase';
 import type { SharedRecord } from './sharedSync';
 
@@ -74,3 +74,25 @@ test('a local tombstone and a remote live value require an explicit conflict dec
   });
 });
 
+
+
+test('conflict capture prefers the latest durable local value over a stale queued payload', () => {
+  const captured = selectConflictLocalValue(
+    { data: [{ id: 'sent-before-edit' }], deleted: false },
+    { data: [{ id: 'latest-local-edit' }], deleted: false },
+  );
+  assert.deepEqual(captured, { data: [{ id: 'latest-local-edit' }], deleted: false });
+});
+
+test('conflict capture preserves a latest local deletion over a stale queued update', () => {
+  const captured = selectConflictLocalValue(
+    { data: [{ id: 'queued-update' }], deleted: false },
+    { data: null, deleted: true },
+  );
+  assert.deepEqual(captured, { data: null, deleted: true });
+});
+
+test('conflict capture falls back to the queued value if the local row is unavailable', () => {
+  const captured = selectConflictLocalValue({ data: [{ id: 'queued' }], deleted: false });
+  assert.deepEqual(captured, { data: [{ id: 'queued' }], deleted: false });
+});
