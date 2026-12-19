@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AiAssistantModal } from './components/AiAssistantModal';
 import { LoginScreen } from './components/LoginScreen';
 import { CashShiftCloseModal } from './components/CashShiftCloseModal';
 import { PeriodCloseModal } from './components/PeriodCloseModal';
 import { SyncConflictPanel } from './components/SyncConflictPanel';
-import { AssetsWorkspace } from './components/AssetsWorkspace';
+
 import { BackgroundScene } from './components/BackgroundScene';
 import { DesktopSidebar } from './components/DesktopSidebar';
-import { ExtraModulesWorkspace } from './components/ExtraModulesWorkspace';
+
 import {
   AccountDrawer,
   AuditLogModal,
@@ -18,11 +18,11 @@ import {
   SessionLockModal,
 } from './components/GlobalModals';
 import { HeaderBar } from './components/HeaderBar';
-import { InventoryWorkspace } from './components/InventoryWorkspace';
-import { InvoicesWorkspace } from './components/InvoicesWorkspace';
-import { LedgerWorkspace } from './components/LedgerWorkspace';
-import { OperationsWorkspaces } from './components/OperationsWorkspaces';
-import { OverviewWorkspace } from './components/OverviewWorkspace';
+
+
+
+
+
 import { FloatingBottomActions } from './components/FloatingBottomActions';
 import {
   AccountingActionPaletteModal,
@@ -30,10 +30,10 @@ import {
   OfflineSmartGuideDrawer,
   SyncConflictResolutionModal,
 } from './components/ParityOverlays';
-import { PartiesWorkspace } from './components/PartiesWorkspace';
+
 import { PrintPreviewModal } from './components/PrintPreviewModal';
-import { PurchaseOrdersWorkspace } from './components/PurchaseOrdersWorkspace';
-import { ReportsWorkspace } from './components/ReportsWorkspace';
+
+
 import { SendToCustomerModal } from './components/SendToCustomerModal';
 import { SettingsModal, SettingsTabKey } from './components/SettingsModal';
 import {
@@ -46,6 +46,17 @@ import {
 import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/parityEngines';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import { getSavedSharedDevice, getSavedSharedSession, isDeviceActivatedLocally } from './data/sharedSync';
+
+const AssetsWorkspace = lazy(() => import('./components/AssetsWorkspace').then((module) => ({ default: module.AssetsWorkspace })));
+const ExtraModulesWorkspace = lazy(() => import('./components/ExtraModulesWorkspace').then((module) => ({ default: module.ExtraModulesWorkspace })));
+const InventoryWorkspace = lazy(() => import('./components/InventoryWorkspace').then((module) => ({ default: module.InventoryWorkspace })));
+const InvoicesWorkspace = lazy(() => import('./components/InvoicesWorkspace').then((module) => ({ default: module.InvoicesWorkspace })));
+const LedgerWorkspace = lazy(() => import('./components/LedgerWorkspace').then((module) => ({ default: module.LedgerWorkspace })));
+const OperationsWorkspaces = lazy(() => import('./components/OperationsWorkspaces').then((module) => ({ default: module.OperationsWorkspaces })));
+const OverviewWorkspace = lazy(() => import('./components/OverviewWorkspace').then((module) => ({ default: module.OverviewWorkspace })));
+const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then((module) => ({ default: module.PartiesWorkspace })));
+const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
+const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
@@ -4119,7 +4130,9 @@ export default function App() {
         <span>{session ? 'نشست فضای کاری مشترک ثبت شده؛ همگام‌سازی پس از بازیابی اطلاعات محلی انجام می‌شود.' : 'حالت محلی فعال است؛ داده‌ها روی همین دستگاه نگهداری می‌شوند.'}</span>
         <button type="button" onClick={() => setUnlocked(false)} className="shrink-0 rounded-lg border border-current/20 px-2 py-1 font-semibold">ورود / اتصال</button>
       </div>
-      <HesabApp />
+      <Suspense fallback={<div dir="rtl" className="min-h-screen grid place-items-center text-sm text-slate-600 dark:text-slate-300">در حال بارگذاری فضای کاری…</div>}>
+        <HesabApp />
+      </Suspense>
     </>
   );
 }
