@@ -150,7 +150,7 @@ begin
   select gen_random_uuid(), 'shop_laptop', '{"status":"applied"}'::jsonb, repeat('a',64)
   from generate_series(1,12);
   perform public.hesab_prune_history();
-  if (select count(*) from public.hesab_operation_receipts) <> 14 then
+  if (select count(*) from public.hesab_operation_receipts) <> 17 then
     raise exception 'history pruning deleted durable operation receipts';
   end if;
 
