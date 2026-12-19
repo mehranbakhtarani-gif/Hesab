@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AiAssistantModal } from './components/AiAssistantModal';
+const AiAssistantModal = lazy(() => import('./components/AiAssistantModal').then((module) => ({ default: module.AiAssistantModal })));
 import { LoginScreen } from './components/LoginScreen';
 import { CashShiftCloseModal } from './components/CashShiftCloseModal';
 import { PeriodCloseModal } from './components/PeriodCloseModal';
@@ -31,7 +31,7 @@ import {
   SyncConflictResolutionModal,
 } from './components/ParityOverlays';
 
-import { PrintPreviewModal } from './components/PrintPreviewModal';
+const PrintPreviewModal = lazy(() => import('./components/PrintPreviewModal').then((module) => ({ default: module.PrintPreviewModal })));
 
 
 import { SendToCustomerModal } from './components/SendToCustomerModal';
@@ -3585,6 +3585,7 @@ function HesabApp() {
       />
 
       {/* Modals & Drawers */}
+      <Suspense fallback={null}>
       <AiAssistantModal
         open={aiAssistantOpen}
         onClose={() => setAiAssistantOpen(false)}
@@ -3654,6 +3655,7 @@ function HesabApp() {
         }}
         onNotify={showToast}
       />
+      </Suspense>
 
       <QuickSearchModal
         open={quickSearchOpen}
@@ -3987,6 +3989,7 @@ function HesabApp() {
         onNotify={showToast}
       />
 
+      <Suspense fallback={null}>
       <PrintPreviewModal
         invoice={printTarget?.invoice}
         journal={printTarget?.journal}
@@ -4000,6 +4003,7 @@ function HesabApp() {
         }}
         onNotify={showToast}
       />
+      </Suspense>
 
       <SendToCustomerModal
         invoice={sendCustomerInvoice}
