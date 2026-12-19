@@ -63,6 +63,7 @@ create table public.hesab_audit_events (
 
 \ir ../../supabase/migrations/20261219170000_hesab_shared_sync_payload_hash.sql
 \ir ../../supabase/migrations/20261219173000_hesab_shared_record_key_allowlist.sql
+\ir ../../supabase/migrations/20261219180000_hesab_atomic_shared_snapshot.sql
 
 do $$
 declare
@@ -148,5 +149,14 @@ begin
     raise exception 'history pruning deleted durable operation receipts';
   end if;
 
-  raise notice 'PASS: apply, identical retry, payload mismatch, cross-device guard, legacy receipt guard, record-key allowlist, durable receipts';
+  if (public.hesab_shared_snapshot()->>'latest_event_id')::bigint <>
+     (select max(event_id) from public.hesab_change_events) then
+    raise exception 'atomic snapshot cursor does not match the event stream';
+  end if;
+  if jsonb_array_length(public.hesab_shared_snapshot()->'records') <>
+     (select count(*) from public.hesab_records) then
+    raise exception 'atomic snapshot record set is incomplete';
+  end if;
+
+  raise notice 'PASS: apply, identical retry, payload mismatch, cross-device guard, legacy receipt guard, record-key allowlist, durable receipts, atomic snapshot';
 end $$;
