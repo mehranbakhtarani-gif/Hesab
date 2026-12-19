@@ -2916,7 +2916,7 @@ function HesabApp() {
             fifoLayers={fifoLayers}
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
-            onAddMovement={({ itemId, type, qty, cartons, bobbins, targetWarehouse, unitCost, referenceDoc, source }) => {
+            onAddMovement={async ({ itemId, type, qty, cartons, bobbins, targetWarehouse, unitCost, referenceDoc, source }) => {
               const target = inventory.find((i) => i.id === itemId);
               if (!target) return;
               const undoSnap: UndoPayload = {
@@ -2940,9 +2940,7 @@ function HesabApp() {
                 fifoLayers,
               });
               const nextInv = inventory.map((i) => (i.id === itemId ? fifoRes.updatedItem : i));
-              setInventory(nextInv);
-              setFifoLayers(fifoRes.nextFifoLayers);
-              setMovements((prev) => [fifoRes.movement, ...prev]);
+              const nextMovements = [fifoRes.movement, ...movements];
 
               let varJournal: JournalEntry | null = null;
               if (source === 'stocktake' && fifoRes.totalValueDeltaIrr > 0) {
@@ -2955,10 +2953,25 @@ function HesabApp() {
                   docNumber: docNum,
                   referenceDoc,
                 });
-                if (varJournal) {
-                  setJournals((prev) => [varJournal!, ...prev]);
-                }
               }
+              const nextJournals = varJournal ? [varJournal, ...journals] : journals;
+
+              try {
+                await commitDurableStorageBatch({
+                  [STORAGE_KEYS.inventory]: nextInv,
+                  [STORAGE_KEYS.fifoLayers]: fifoRes.nextFifoLayers,
+                  [STORAGE_KEYS.movements]: nextMovements,
+                  ...(varJournal ? { [STORAGE_KEYS.journals]: nextJournals } : {}),
+                });
+              } catch (error) {
+                showToast(`ثبت حرکت انبار انجام نشد؛ وضعیت قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
+                return;
+              }
+
+              setInventory(nextInv);
+              setFifoLayers(fifoRes.nextFifoLayers);
+              setMovements(nextMovements);
+              if (varJournal) setJournals(nextJournals);
 
               appendAudit(
                 source === 'stocktake' ? 'تعدیل انبارگردانی فیزیکی FIFO' : `ثبت ${type} انبار`,
