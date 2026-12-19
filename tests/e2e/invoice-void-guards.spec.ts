@@ -266,6 +266,35 @@ test('customer sales-return refund debits receivables and records an issued cheq
 });
 
 
+
+test('supplier purchase-return refund receives a cheque against supplier balance', async ({ page }) => {
+  const row = invoice('test-purchase-return-refund', 'INV-TEST-PUR-RETURN-001', false, 'purchase_return');
+  await seedIsolatedInvoices(page, [row]);
+  await page.addInitScript(() => {
+    localStorage.setItem('billion_hesab_cheques_v2', JSON.stringify([]));
+  });
+  await openInvoices(page);
+
+  const invoiceRow = page.getByRole('row').filter({ hasText: 'INV-TEST-PUR-RETURN-001' });
+  await invoiceRow.getByRole('button', { name: 'تسویه (F9)' }).click();
+  const dialog = page.getByRole('dialog', { name: 'تسویه ترکیبی فاکتور' });
+  const amounts = dialog.locator('input[type="number"]');
+  await amounts.nth(0).fill('20000');
+  await amounts.nth(1).fill('30000');
+  await amounts.nth(2).fill('50000');
+  await dialog.getByRole('button', { name: 'ثبت تسویه ترکیبی', exact: true }).click();
+
+  const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
+  const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
+  const persistedCheques = await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_cheques_v2') || '[]'));
+  expect(persistedInvoices[0]).toMatchObject({ status: 'تسویه شده', paidAmount: 100000, creditAmount: 0 });
+  expect(persistedCheques[0]).toMatchObject({ amount: 50000, type: 'دریافتنی', status: 'در جریان' });
+  expect(persistedJournals[0].lineItems.map((line: { accountCode: string; debit: number; credit: number }) => [line.accountCode, line.debit, line.credit])).toEqual([
+    ['10101', 0, 20000], ['10201', 0, 30000], ['10301', 0, 50000], ['30101', 100000, 0],
+  ]);
+});
+
+
 test('single invoice settlement is blocked in a locked fiscal year without changing invoice or journal', async ({ page }) => {
   const row = invoice('test-single-settle-locked', 'INV-TEST-SETTLE-LOCK-001', false);
   await seedIsolatedInvoices(page, [row], ['1404']);
