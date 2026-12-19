@@ -3,15 +3,11 @@ name: Shared sync PostgreSQL migration tests
 on:
   pull_request:
     branches:
-      - test/backup-restore-quota-retry
       - integration/final-main-merge-v2
       - fix/await-backup-restore-result
       - perf/ci-cache-and-cancel-stale-runs
   push:
     branches:
-      - test/reject-corrupt-backup-restore-journal
-      - test/backup-restore-quota-retry
-      - fix/recover-interrupted-backup-restore
       - integration/final-main-merge-v2
       - feature/shared-sync-terminal-errors
   workflow_dispatch:
