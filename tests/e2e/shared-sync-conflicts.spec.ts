@@ -18,9 +18,9 @@ const makeJournal = (id: string, marker: string) => ({
 const baselineLocalData = [makeJournal('local-journal', 'local-version')];
 
 async function enterOfflineDashboard(page: Page) {
-  await page.addInitScript(() => {
+  await page.addInitScript((initialJournals) => {
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
-    localStorage.setItem('billion_hesab_journals_v2', JSON.stringify(baselineLocalData));
+    localStorage.setItem('billion_hesab_journals_v2', JSON.stringify(initialJournals));
     (window as any).__openLocalDatabase = () => new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('hesab-local-first-v1', 10);
       request.onupgradeneeded = () => {
@@ -44,7 +44,7 @@ async function enterOfflineDashboard(page: Page) {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-  });
+  }, baselineLocalData);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
