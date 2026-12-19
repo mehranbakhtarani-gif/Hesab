@@ -1017,7 +1017,7 @@ export function getAgingBucketKey(daysOverdue: number): Exclude<AgingBucketKey, 
  */
 function shamsiDateToUtcDay(value: string): number | null {
   const normalized = normalizeDigitsToAscii(value).trim();
-  const match = /^(\\d{4})[/-](\\d{1,2})[/-](\\d{1,2})$/.exec(normalized);
+  const match = /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/.exec(normalized);
   if (!match) return null;
   const target = { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
   if (
