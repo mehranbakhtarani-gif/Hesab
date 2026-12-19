@@ -1101,7 +1101,7 @@ function HesabApp() {
           ackIds.push(env.messageId);
           continue;
         }
-        applyIncomingMeshPacket({
+        const applied = await applyIncomingMeshPacket({
           type: env.type,
           fromDeviceId: env.fromDeviceId,
           fromName: env.fromName,
@@ -1110,7 +1110,7 @@ function HesabApp() {
           targetDeviceId: env.targetDeviceId,
           sentAt: env.sentAt,
         });
-        ackIds.push(env.messageId);
+        if (applied) ackIds.push(env.messageId);
       }
 
       if (ackIds.length > 0) {
