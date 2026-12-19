@@ -645,8 +645,21 @@ function HesabApp() {
     }, withUndo ? 5500 : 3400);
   }, []);
 
-  const handlePerformUndo = useCallback(() => {
+  const handlePerformUndo = useCallback(async () => {
     if (!lastUndo) return;
+    try {
+      await commitDurableStorageBatch({
+        [STORAGE_KEYS.journals]: lastUndo.journals,
+        [STORAGE_KEYS.invoices]: lastUndo.invoices,
+        [STORAGE_KEYS.cheques]: lastUndo.cheques,
+        ...(lastUndo.inventory ? { [STORAGE_KEYS.inventory]: lastUndo.inventory } : {}),
+        ...(lastUndo.movements ? { [STORAGE_KEYS.movements]: lastUndo.movements } : {}),
+        ...(lastUndo.fifoLayers ? { [STORAGE_KEYS.fifoLayers]: lastUndo.fifoLayers } : {}),
+      });
+    } catch (error) {
+      showToast(`بازگردانی پایدار ناموفق بود؛ اطلاعات تغییر نکرد. ${error instanceof Error ? error.message : ''}`);
+      return;
+    }
     setJournals(lastUndo.journals);
     setInvoices(lastUndo.invoices);
     setCheques(lastUndo.cheques);
@@ -3485,7 +3498,7 @@ function HesabApp() {
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(upgradedCount)} سند تک‌خطی به سند دوطرفه متوازن ارتقا یافت.`, undoSnap);
             }}
-            onSyncFifoValues={() => {
+            onSyncFifoValues={async () => {
               const undoSnap: UndoPayload = {
                 label: 'همگام‌سازی ارزش FIFO',
                 journals,
@@ -3498,6 +3511,12 @@ function HesabApp() {
               const { nextInventory, repairedCount } = reconcileInventoryValuesFromFifo(inventory, fifoLayers);
               if (repairedCount === 0) {
                 showToast('تمام کالاها با لایه‌های FIFO منطبق هستند.');
+                return;
+              }
+              try {
+                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory });
+              } catch (error) {
+                showToast(`همگام‌سازی ارزش FIFO ذخیره نشد؛ وضعیت قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return;
               }
               setInventory(nextInventory);
