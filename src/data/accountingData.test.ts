@@ -131,6 +131,29 @@ test('messenger share links normalize Iranian mobile numbers for WhatsApp and bu
   assert.ok(urls.rubikaUrl.startsWith('https://rubika.ir/share/url?'));
 });
 
+test('computeAgingBreakdown uses only the outstanding balance and excludes stale zero-balance invoices', () => {
+  const original = INITIAL_INVOICES[0];
+  const zeroBalanceButOpenStatus = {
+    ...original,
+    id: 'aging-zero-balance',
+    status: 'ارسال شده' as const,
+    paidAmount: original.amount,
+    creditAmount: 0,
+  };
+  const partiallyPaid = {
+    ...original,
+    id: 'aging-partial-balance',
+    status: 'ارسال شده' as const,
+    paidAmount: original.amount - 25_000,
+    creditAmount: 25_000,
+  };
+
+  const aging = computeAgingBreakdown([zeroBalanceButOpenStatus, partiallyPaid]);
+  assert.equal(aging.reduce((sum, bucket) => sum + bucket.count, 0), 1);
+  assert.equal(aging.reduce((sum, bucket) => sum + bucket.amount, 0), 25_000);
+  assert.equal(aging.reduce((sum, bucket) => sum + bucket.percent, 0), 100);
+});
+
 test('computeAgingBreakdown and CSV export builder return consistent rows', () => {
   const aging = computeAgingBreakdown(INITIAL_INVOICES);
   assert.equal(aging.length, 4);
