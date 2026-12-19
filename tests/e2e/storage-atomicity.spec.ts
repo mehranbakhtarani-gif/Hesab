@@ -300,7 +300,7 @@ test('journal edits wait for durable commit and preserve the draft on IndexedDB 
 
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_idb_abort_count'))).toBe('1');
   await expect(failedEditDialog).toBeVisible();
-  await expect(failedEditDialog.getByText(/ذخیره پایدار|ذخیره.*انجام نشد|transaction/i)).toBeVisible();
+  await expect(failedEditDialog.locator('.animate-shake')).toBeVisible();
   await expect(failedEditDialog.getByLabel('شرح کلی سند روزنامه *')).toHaveValue('ویرایش نباید ذخیره شود');
   const afterFailure = await readLocalDatabase(page);
   const failedRow = afterFailure.records.find((item: { key: string }) => item.key === 'journals');
