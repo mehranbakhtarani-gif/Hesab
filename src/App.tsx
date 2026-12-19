@@ -800,6 +800,10 @@ function HesabApp() {
 
   const persistDomainKey = useCallback(
     <T,>(key: string, value: T) => {
+      if (storageRecoveryConflicts.includes(key)) {
+        showToast('این بخش تا بررسی اختلاف نسخه‌های ذخیره‌سازی موقتاً قابل ثبت نیست.');
+        return;
+      }
       if (hasClosedPeriodMutation(key, value)) {
         showToast('این دوره مالی بسته است؛ تغییر، حذف یا ثبت سند در سال قفل‌شده مجاز نیست.');
         if (key === STORAGE_KEYS.journals) setJournals(loadStored(STORAGE_KEYS.journals, []));
