@@ -147,7 +147,6 @@ import {
   loadStored,
   resetAllDemoData,
   saveStored,
-  saveStoredBatch,
   setStorageConflictKeys,
   recoverMissingSharedRecordsFromLocalDatabase,
   createLocalFirstStorageRecoveryBundle,
