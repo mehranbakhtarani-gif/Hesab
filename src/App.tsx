@@ -150,6 +150,7 @@ import {
   saveStoredBatch,
   setStorageConflictKeys,
   recoverMissingSharedRecordsFromLocalDatabase,
+  createLocalFirstStorageRecoveryBundle,
   STORAGE_KEYS,
 } from './data/storage';
 import {
@@ -792,7 +793,16 @@ function HesabApp() {
 
   const handleExportStorageRecoveryBundle = useCallback(async () => {
     try {
-      const bundle = await createStorageRecoveryBundle(storageRecoveryConflicts);
+      const [legacyBundle, localFirstBundle] = await Promise.all([
+        createStorageRecoveryBundle(storageRecoveryConflicts),
+        createLocalFirstStorageRecoveryBundle(storageRecoveryConflicts),
+      ]);
+      const conflictsByKey = new Map(legacyBundle.conflicts.map((item) => [item.key, item]));
+      for (const item of localFirstBundle.conflicts) {
+        const existing = conflictsByKey.get(item.key);
+        conflictsByKey.set(item.key, existing ? { ...existing, localFirstIndexedDbPresent: item.indexedDbPresent, localFirstIndexedDbValue: item.indexedDbValue } : item);
+      }
+      const bundle = { ...legacyBundle, conflicts: [...conflictsByKey.values()] };
       if (bundle.conflicts.length === 0) {
         showToast('اختلاف فعالی برای خروجی گرفتن باقی نمانده است.');
         return;
