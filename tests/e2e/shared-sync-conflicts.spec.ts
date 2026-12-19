@@ -3,6 +3,34 @@ import { test, expect, type Page } from '@playwright/test';
 const JOURNALS_KEY = 'billion_hesab_journals_v2';
 const DATABASE_NAME = 'hesab-local-first-v1';
 
+// Dexie v1 maps to native IndexedDB version 10. Open that exact version and
+// provision the declared stores so the fixture never creates an empty v1 DB.
+async function openLocalDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DATABASE_NAME, 10);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('records')) {
+        const store = db.createObjectStore('records', { keyPath: 'key' });
+        store.createIndex('updatedAt', 'updatedAt');
+        store.createIndex('revision', 'revision');
+      }
+      if (!db.objectStoreNames.contains('outbox')) {
+        const store = db.createObjectStore('outbox', { keyPath: 'id' });
+        store.createIndex('deviceId', 'deviceId');
+        store.createIndex('localRevision', 'localRevision');
+        store.createIndex('recordKey', 'recordKey');
+        store.createIndex('status', 'status');
+        store.createIndex('createdAt', 'createdAt');
+        store.createIndex('[status+localRevision]', ['status', 'localRevision']);
+      }
+      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
 async function enterOfflineDashboard(page: Page) {
   await page.addInitScript(() => {
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
@@ -16,11 +44,7 @@ async function enterOfflineDashboard(page: Page) {
 
 async function seedConflict(page: Page, options: { id: string; localData: unknown; remoteData: unknown; remoteDeleted?: boolean }) {
   await page.evaluate(async ({ id, localData, remoteData, remoteDeleted }) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('hesab-local-first-v1');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
+    const db = await openLocalDatabase();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(['records', 'meta'], 'readwrite');
       tx.objectStore('records').put({
@@ -56,11 +80,7 @@ async function seedConflict(page: Page, options: { id: string; localData: unknow
 
 async function readConflictState(page: Page, id: string) {
   return page.evaluate(async (conflictId) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('hesab-local-first-v1');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
+    const db = await openLocalDatabase();
     const result = await new Promise<{ conflict: any; record: any }>((resolve, reject) => {
       const tx = db.transaction(['records', 'meta'], 'readonly');
       const conflictRequest = tx.objectStore('meta').get(`syncConflict:${conflictId}`);
@@ -138,11 +158,7 @@ test('a local edit made while the sync request is in flight is captured in the r
 
   await enterOfflineDashboard(page);
   await page.evaluate(async ({ staleData }) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('hesab-local-first-v1');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
+    const db = await openLocalDatabase();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(['records', 'outbox', 'meta'], 'readwrite');
       tx.objectStore('records').put({
@@ -217,11 +233,7 @@ test('a local edit made while the sync request is in flight is captured in the r
   await page.reload();
   await applyStarted;
   await page.evaluate(async ({ latestData }) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('hesab-local-first-v1');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
+    const db = await openLocalDatabase();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(['records', 'outbox', 'meta'], 'readwrite');
       tx.objectStore('records').put({
@@ -248,11 +260,7 @@ test('a local edit made while the sync request is in flight is captured in the r
   await expect(panel).not.toContainText('queued-before-flight');
 
   const state = await page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('hesab-local-first-v1');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
+    const db = await openLocalDatabase();
     const result = await new Promise<{ conflict: any; outbox: any; record: any }>((resolve, reject) => {
       const tx = db.transaction(['records', 'outbox', 'meta'], 'readonly');
       const metaRequest = tx.objectStore('meta').getAll();
