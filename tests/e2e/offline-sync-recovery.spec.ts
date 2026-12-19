@@ -211,3 +211,119 @@ test('offline interruption preserves pending work and online recovery acknowledg
   expect(committedOperations).toBe(1);
   expect(pageErrors).toEqual([]);
 });
+
+
+test('a newer local edit made during an in-flight batch survives acknowledgement and uses the acknowledged server version', async ({ page }) => {
+  test.setTimeout(120_000);
+  await enterOfflineDashboard(page);
+  await seedPendingSyncChange(page);
+
+  let applyStarted!: () => void;
+  const firstApplyStarted = new Promise<void>((resolve) => { applyStarted = resolve; });
+  let releaseFirstApply!: () => void;
+  const firstApplyGate = new Promise<void>((resolve) => { releaseFirstApply = resolve; });
+  const applyRequests: Array<{ operation_id: string; changes: any[] }> = [];
+  let applyCalls = 0;
+
+  await page.route(API_PATTERN, async (route) => {
+    const request = route.request().postDataJSON() as {
+      action?: string;
+      operation_id?: string;
+      changes?: any[];
+    };
+    if (request.action === 'pull') {
+      await route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ changes: [], cursor: 0, has_more: false, reset_required: false }),
+      });
+      return;
+    }
+    if (request.action === 'apply') {
+      applyCalls += 1;
+      applyRequests.push({ operation_id: String(request.operation_id ?? ''), changes: request.changes ?? [] });
+      if (applyCalls === 1) {
+        applyStarted();
+        await firstApplyGate;
+      }
+      const version = applyCalls === 1 ? 2 : 3;
+      await route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({
+          result: {
+            status: 'applied',
+            operation_id: request.operation_id,
+            records: [{ record_key: 'journals', version }],
+          },
+        }),
+      });
+      return;
+    }
+    await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'unexpected test action' }) });
+  });
+
+  // Trigger the first sync by restoring connectivity; the request remains in flight.
+  await page.context().setOffline(false);
+  await firstApplyStarted;
+
+  const newerJournalData = [{
+    ...journalData[0],
+    description: 'newer edit created while first batch is in flight',
+    debit: 250,
+  }];
+  await page.evaluate(async (data) => {
+    const db = await (window as any).__openLocalDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(['records', 'outbox', 'meta'], 'readwrite');
+      tx.objectStore('records').put({
+        key: 'journals',
+        data,
+        updatedAt: new Date().toISOString(),
+        revision: 2,
+        remoteVersion: 1,
+        deleted: false,
+      });
+      tx.objectStore('outbox').put({
+        id: 'e2e-offline-retry',
+        deviceId: 'mehran_mobile',
+        localRevision: 2,
+        recordKey: 'journals',
+        expectedVersion: 1,
+        data,
+        deleted: false,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      });
+      tx.objectStore('meta').put({ key: 'localRevision', value: 2 });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('Concurrent edit fixture transaction aborted'));
+    });
+    db.close();
+  }, newerJournalData);
+
+  // The first request contains the original immutable revision, not the new edit.
+  expect(applyRequests[0].changes[0].data).toEqual(journalData);
+  releaseFirstApply();
+
+  // The acknowledgement must leave the newer row pending and advance its expected version.
+  await expect.poll(async () => {
+    const state = await readSyncState(page);
+    return { status: state.outbox.status, expectedVersion: state.outbox.expectedVersion };
+  }, { timeout: 30_000 }).toEqual({ status: 'pending', expectedVersion: 2 });
+
+  const afterFirstAck = await readSyncState(page);
+  expect(afterFirstAck.record.data).toEqual(newerJournalData);
+  expect(afterFirstAck.record.remoteVersion).toBe(2);
+  expect(afterFirstAck.outbox.data).toEqual(newerJournalData);
+
+  // A subsequent sync must send the newer edit against version 2, then acknowledge version 3.
+  await expect.poll(() => applyCalls, { timeout: 45_000 }).toBeGreaterThanOrEqual(2);
+  expect(applyRequests[1].changes[0].expected_version).toBe(2);
+  expect(applyRequests[1].changes[0].data).toEqual(newerJournalData);
+  await expect.poll(async () => (await readSyncState(page)).outbox.status, { timeout: 30_000 }).toBe('synced');
+
+  const finalState = await readSyncState(page);
+  expect(finalState.record.data).toEqual(newerJournalData);
+  expect(finalState.record.remoteVersion).toBe(3);
+  expect(finalState.outbox.localRevision).toBe(2);
+});
