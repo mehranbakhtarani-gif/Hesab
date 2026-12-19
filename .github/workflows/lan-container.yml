@@ -190,6 +190,28 @@ jobs:
             const b=await r.json(); assert.equal(r.status,200); assert.equal(b.records.length,2);
             console.log('PostgreSQL records, sessions and idempotency receipts survived Express restart.');
           "
+      - name: Rehearse PostgreSQL backup and destructive restore
+        run: |
+          BACKUP="$RUNNER_TEMP/hesab-restore-rehearsal.dump"
+          sh deploy/lan/backup.sh "$BACKUP"
+          docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml exec -T db \
+            psql -U postgres -d hesab -v ON_ERROR_STOP=1 -c "DELETE FROM public.hesab_records"
+          docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml exec -T db \
+            psql -U postgres -d hesab -Atqc "SELECT count(*) = 0 FROM public.hesab_records" | grep -qx t
+          HESAB_CONFIRM_RESTORE=YES sh deploy/lan/restore.sh "$BACKUP"
+          docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml exec -T hesab node --input-type=module -e "
+            import fs from 'node:fs';
+            import assert from 'node:assert/strict';
+            const saved=JSON.parse(fs.readFileSync('/tmp/hesab-ci-session.json','utf8'));
+            const headers={'content-type':'application/json',authorization:'Bearer '+saved.token};
+            const replay=await fetch('http://127.0.0.1:3000/api/shared-sync',{method:'POST',headers,body:JSON.stringify({action:'apply',operation_id:saved.operationId,changes:saved.changes})});
+            const replayBody=await replay.json(); assert.equal(replay.status,200); assert.deepEqual(replayBody.result,saved.result);
+            const r=await fetch('http://127.0.0.1:3000/api/shared-sync',{method:'POST',headers,body:JSON.stringify({action:'snapshot'})});
+            const b=await r.json(); assert.equal(r.status,200); assert.equal(b.records.length,2);
+            assert.ok(b.records.some(record=>record.record_key==='company'));
+            assert.ok(b.records.some(record=>record.record_key==='accounts'));
+            console.log('Backup restore preserved records, sessions and idempotency receipts.');
+          "
       - name: Stop Compose stack
         if: always()
         run: docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml down -v || true
