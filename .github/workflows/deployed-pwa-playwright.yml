@@ -27,9 +27,9 @@ jobs:
         with:
           node-version: 22
       - name: Install application dependencies
-        run: npm install
+        run: npm install --legacy-peer-deps
       - name: Install Playwright test runner
-        run: npm install --no-save @playwright/test
+        run: npm install --no-save --legacy-peer-deps @playwright/test
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Test the deployed PWA with Playwright
