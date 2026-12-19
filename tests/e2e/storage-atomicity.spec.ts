@@ -765,7 +765,8 @@ test('corrupt backup restore journal with unsupported key is preserved without o
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('alert').filter({ hasText: 'بازیابی خودکار اطلاعات محلی ناموفق بود' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('نمای کلی مالی و تراز')).toHaveCount(0);
 
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]')))
     .toEqual([{ id: 'keep-operator' }]);
