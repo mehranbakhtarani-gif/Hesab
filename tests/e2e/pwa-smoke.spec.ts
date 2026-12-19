@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 async function enterOfflineDashboard(page: import('@playwright/test').Page) {
-  await page.goto('/');
+  await page.goto('./');
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
@@ -52,11 +52,11 @@ test('inventory, treasury, and financial reports open without runtime errors or 
 });
 
 test('the production build exposes the PWA manifest', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('./');
   const manifest = page.locator('link[rel="manifest"]');
   await expect(manifest).toHaveAttribute('href', /manifest[.]webmanifest/);
 
-  const response = await page.request.get('/manifest.webmanifest');
+  const response = await page.request.get('manifest.webmanifest');
   expect(response.ok()).toBeTruthy();
   const body = await response.json();
   expect(body.name).toContain('بیلیون');
