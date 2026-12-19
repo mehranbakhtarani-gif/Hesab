@@ -3363,7 +3363,7 @@ function HesabApp() {
               playAudioCue('success', audioEnabled);
               showToast(`پرونده وارداتی ${dossier.cotageNumber} ثبت شد.`);
             }}
-            onClearImportDossier={({
+            onClearImportDossier={async ({
               dossierId,
               exchangeRateIrr,
               freightIrr,
@@ -3398,13 +3398,25 @@ function HesabApp() {
                 fifoLayers,
                 docNumber: docNum,
               });
-              setImportDossiers((prev) =>
-                prev.map((d) => (d.id === dossierId ? res.updatedDossier : d))
-              );
+              const nextImportDossiers = importDossiers.map((d) => (d.id === dossierId ? res.updatedDossier : d));
+              const nextMovements = [res.movement, ...movements];
+              const nextJ = [res.journal, ...journals];
+              try {
+                await commitDurableStorageBatch({
+                  [STORAGE_KEYS.importDossiers]: nextImportDossiers,
+                  [STORAGE_KEYS.inventory]: res.nextInventory,
+                  [STORAGE_KEYS.fifoLayers]: res.nextFifoLayers,
+                  [STORAGE_KEYS.movements]: nextMovements,
+                  [STORAGE_KEYS.journals]: nextJ,
+                });
+              } catch (error) {
+                showToast(`ترخیص کوتاژ ثبت نشد؛ هیچ تغییری اعمال نشد. ${error instanceof Error ? error.message : ''}`);
+                return;
+              }
+              setImportDossiers(nextImportDossiers);
               setInventory(res.nextInventory);
               setFifoLayers(res.nextFifoLayers);
-              setMovements((prev) => [res.movement, ...prev]);
-              const nextJ = [res.journal, ...journals];
+              setMovements(nextMovements);
               setJournals(nextJ);
               appendAudit(
                 'ترخیص کوتاژ گمرکی و ورود FIFO',
