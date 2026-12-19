@@ -153,6 +153,7 @@ import {
   commitDurableStorageBatch,
   STORAGE_KEYS,
 } from './data/storage';
+import { isSupportedMeshDeltaPayload } from './data/meshSync';
 import {
   AccountNode,
   AuditLogEntry,
@@ -981,6 +982,10 @@ function HesabApp() {
         await revokePairedPeerInIdb(pkt.targetDeviceId, false);
         showToast('دسترسی دستگاه همتا لغو و همگام شد.');
       } else if (pkt.type === 'STATE_DELTA' && pkt.storageKey && pkt.payload !== undefined) {
+        if (!isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload)) {
+          showToast('پیام همگام‌سازی P2P نامعتبر یا مربوط به کلید پشتیبانی‌نشده بود و کنار گذاشته شد.');
+          return true;
+        }
         const policy = userPrefs.p2pConflictPolicy ?? 'lww';
         if (policy === 'manual') {
           setOfflineQueue((prev) => [
