@@ -802,6 +802,11 @@ function HesabApp() {
 
   const persistDomainKey = useCallback(
     <T,>(key: string, value: T) => {
+      // Do not let mount-time React effects write their localStorage snapshot
+      // back into IndexedDB before the async recovery comparison has inspected
+      // both copies. The callback identity changes when idbReady flips, so the
+      // latest state is persisted after recovery has registered conflict keys.
+      if (!idbReady) return;
       if (storageRecoveryConflicts.includes(key)) {
         showToast('این بخش تا بررسی اختلاف نسخه‌های ذخیره‌سازی موقتاً قابل ثبت نیست.');
         return;
