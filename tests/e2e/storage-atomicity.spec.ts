@@ -259,6 +259,55 @@ test('failed durable journal commit keeps the form open and does not report succ
   expect(after.outbox).toEqual(before.outbox);
 });
 
+test('journal edits wait for durable commit and preserve the draft on IndexedDB failure', async ({ page }) => {
+  test.setTimeout(90_000);
+  await seedAndInstallIndexedDbFailure(page);
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  await page.keyboard.press('F3');
+  const createDialog = page.getByRole('dialog');
+  await expect(createDialog.getByText('ثبت سند حسابداری مرکب')).toBeVisible();
+  await createDialog.getByRole('button', { name: /اجاره دفتر/ }).click();
+  await createDialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
+  await expect(createDialog).toBeHidden({ timeout: 15_000 });
+
+  await page.getByRole('button', { name: 'اسناد حسابداری', exact: true }).click();
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
+  expect(stored).toHaveLength(1);
+  const editButtonName = `ویرایش سند ${stored[0].docNumber}`;
+  await page.getByRole('button', { name: editButtonName, exact: true }).click();
+  const editDialog = page.getByRole('dialog');
+  await expect(editDialog.getByText(`ویرایش سند مرکب ${stored[0].docNumber}`)).toBeVisible();
+  const descriptionInput = editDialog.getByLabel('شرح کلی سند روزنامه *');
+  await descriptionInput.fill('ویرایش پایدار شرح سند');
+  await editDialog.getByRole('button', { name: 'ذخیره تغییرات سند' }).click();
+  await expect(editDialog).toBeHidden({ timeout: 15_000 });
+
+  const afterSuccess = await readLocalDatabase(page);
+  const successRow = afterSuccess.records.find((item: { key: string }) => item.key === 'journals');
+  expect(successRow.data[0].description).toBe('ویرایش پایدار شرح سند');
+  expect(successRow.data[0].debit).toBe(successRow.data[0].credit);
+
+  await page.getByRole('button', { name: editButtonName, exact: true }).click();
+  const failedEditDialog = page.getByRole('dialog');
+  await failedEditDialog.getByLabel('شرح کلی سند روزنامه *').fill('ویرایش نباید ذخیره شود');
+  await page.evaluate((flag) => localStorage.setItem(flag, '1'), abortFlag);
+  await failedEditDialog.getByRole('button', { name: 'ذخیره تغییرات سند' }).click();
+
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_idb_abort_count'))).toBe('1');
+  await expect(failedEditDialog).toBeVisible();
+  await expect(failedEditDialog.getByText(/ذخیره پایدار|ذخیره.*انجام نشد|transaction/i)).toBeVisible();
+  await expect(failedEditDialog.getByLabel('شرح کلی سند روزنامه *')).toHaveValue('ویرایش نباید ذخیره شود');
+  const afterFailure = await readLocalDatabase(page);
+  const failedRow = afterFailure.records.find((item: { key: string }) => item.key === 'journals');
+  expect(failedRow.data[0].description).toBe('ویرایش پایدار شرح سند');
+  expect(failedRow.data[0].debit).toBe(failedRow.data[0].credit);
+});
+
 test('QuotaExceededError preserves the prior local journal and exports the new IndexedDB copy', async ({ page }) => {
   test.setTimeout(90_000);
   const pageErrors: string[] = [];
