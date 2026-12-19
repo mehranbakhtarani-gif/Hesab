@@ -19,6 +19,7 @@ test('Backup parser rejects invalid JSON and non-object roots', () => {
 test('Backup validation accepts partial legacy backups and valid supplied fields', () => {
   assert.equal(validateBackupPayload({ journals: [], invoices: [], version: 5 }), true);
   assert.equal(validateBackupPayload({ company: { name: 'Company' }, userPrefs: {}, exportedAt: '2026-12-20' }), true);
+  assert.equal(validateBackupPayload({ pinnedInvoices: ['INV-1'], lockedFiscalYears: ['1405'] }), true);
   assert.equal(validateBackupPayload({}), true);
 });
 
@@ -26,11 +27,16 @@ test('Backup validation rejects malformed supplied collections and settings', ()
   assert.equal(validateBackupPayload({ journals: {} }), false);
   assert.equal(validateBackupPayload({ invoices: null }), false);
   assert.equal(validateBackupPayload({ fifoLayers: '[]' }), false);
+  assert.equal(validateBackupPayload({ journals: [null] }), false);
+  assert.equal(validateBackupPayload({ invoices: ['not-a-record'] }), false);
+  assert.equal(validateBackupPayload({ fifoLayers: [[{ id: 'nested' }]] }), false);
   assert.equal(validateBackupPayload({ company: [] }), false);
   assert.equal(validateBackupPayload({ userPrefs: null }), false);
 });
 
-test('Backup validation rejects malformed metadata but accepts omitted legacy metadata', () => {
+test('Backup validation rejects malformed primitive arrays and metadata', () => {
+  assert.equal(validateBackupPayload({ pinnedInvoices: [42] }), false);
+  assert.equal(validateBackupPayload({ lockedFiscalYears: [null] }), false);
   assert.equal(validateBackupPayload({ version: 0 }), false);
   assert.equal(validateBackupPayload({ version: 5.5 }), false);
   assert.equal(validateBackupPayload({ exportedAt: 123 }), false);
