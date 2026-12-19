@@ -14,7 +14,7 @@ interface PurchaseOrdersWorkspaceProps {
     supplierPartyId: string;
     lines: Array<{ inventoryItemId: string; quantity: number; estimatedUnitCost: number }>;
     notes: string;
-  }) => void | Promise<void>;
+  }) => void | boolean | Promise<void | boolean>;
   onApprove: (orderId: string) => void | Promise<void>;
   onOrder: (orderId: string, expectedDate: string) => void | Promise<void>;
   onCancel: (orderId: string) => void | Promise<void>;
@@ -67,12 +67,13 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
       }
       lines.push({ inventoryItemId: line.inventoryItemId, quantity: qty, estimatedUnitCost: cost });
     }
-    await onCreate({
+    const committed = await onCreate({
       orderNumber: orderNumber.trim() || `PO-${Date.now()}`,
       supplierPartyId,
       lines,
       notes,
     });
+    if (committed === false) return;
     setError('');
     setOrderNumber('');
     setNotes('');
