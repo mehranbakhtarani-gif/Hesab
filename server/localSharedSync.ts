@@ -132,32 +132,21 @@ async function authenticatedSession(req: Request): Promise<SessionClaims | null>
   return claims;
 }
 async function createSession(deviceId: string, req: Request, res: Response): Promise<void> {
-  const devices = await dbRequest<Array<{ device_id: string; active: boolean; enrolled_at: string | null }>>(
-    '/hesab_devices?device_id=eq.' + encodeURIComponent(deviceId) + '&select=device_id,active,enrolled_at&limit=1',
-  );
-  const device = devices[0];
-  if (!device?.active) return send(req, res, { error: 'این دستگاه مجاز نیست.' }, 403);
-  const now = new Date().toISOString();
-  await dbRequest('/hesab_devices?device_id=eq.' + encodeURIComponent(deviceId), {
-    method: 'PATCH', body: JSON.stringify({ enrolled_at: device.enrolled_at || now, last_seen_at: now }),
-  });
-  await dbRequest('/hesab_device_sessions?device_id=eq.' + encodeURIComponent(deviceId) + '&revoked_at=is.null', {
-    method: 'PATCH', body: JSON.stringify({ revoked_at: now }),
-  });
   const session = issueSession(deviceId);
-  await dbRequest('/hesab_device_sessions', {
-    method: 'POST',
-    body: JSON.stringify({
-      session_id: session.sessionId, device_id: deviceId, token_hash: sha256(session.token), expires_at: session.expiresAt,
-    }),
+  const created = await dbRpc<boolean>('hesab_create_device_session', {
+    p_device_id: deviceId,
+    p_session_id: session.sessionId,
+    p_token_hash: sha256(session.token),
+    p_expires_at: session.expiresAt,
   });
-  await dbRequest('/hesab_audit_events', {
-    method: 'POST',
-    body: JSON.stringify({ device_id: deviceId, action: 'session_created', entity_key: deviceId,
-      metadata: { device_label: DEVICE_LABELS[deviceId] } }),
+  if (created !== true) return send(req, res, { error: 'این دستگاه مجاز نیست.' }, 403);
+  send(req, res, {
+    success: true,
+    session_token: session.token,
+    expires_at: session.expiresAt,
+    device_id: deviceId,
+    device_label: DEVICE_LABELS[deviceId],
   });
-  send(req, res, { success: true, session_token: session.token, expires_at: session.expiresAt,
-    device_id: deviceId, device_label: DEVICE_LABELS[deviceId] });
 }
 function validBody(value: unknown): value is JsonObject {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
