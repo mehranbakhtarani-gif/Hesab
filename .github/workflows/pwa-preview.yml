@@ -42,6 +42,8 @@ jobs:
           grep -q '/Hesab/assets/' dist/index.html
           test -f dist/manifest.webmanifest
           test -f dist/sw.js
+          test -f dist/assets/aistudio/1797466795619_6cc6a7fd.jpg
+          test -f dist/assets/aistudio/1797466797718_e0211563.jpg
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
