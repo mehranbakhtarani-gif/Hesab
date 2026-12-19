@@ -3140,7 +3140,7 @@ function HesabApp() {
               playAudioCue('success', audioEnabled);
               showToast('تراکنش بانکی در لیست تطبیق ثبت شد.');
             }}
-
+            onFundTransfer={async (fromAcc, toAcc, amountIrr, note) => {
               const undoSnap: UndoPayload = { label: 'انتقال وجه بین‌حسابی', journals, invoices, cheques };
               const docNum = generateNextDocNumber(journals);
               const trJournal = buildFundTransferJournal({ fromAccountName: fromAcc, toAccountName: toAcc, amountIrr, note, docNumber: docNum });
