@@ -615,6 +615,7 @@ function HesabApp() {
   const [lastUndo, setLastUndo] = useState<UndoPayload | null>(null);
   const [idbReady, setIdbReady] = useState(false);
   const [sharedSyncConflicts, setSharedSyncConflicts] = useState<LocalSyncConflict[]>([]);
+  const [sharedSyncError, setSharedSyncError] = useState<string | null>(null);
   const [cashShiftCloseOpen, setCashShiftCloseOpen] = useState(false);
   const [periodCloseOpen, setPeriodCloseOpen] = useState(false);
   const undoTimerRef = useRef<number | null>(null);
@@ -801,14 +802,24 @@ function HesabApp() {
     const sync = async () => {
       try {
         const result = await runSharedSyncCycle();
+        if (active) setSharedSyncError(null);
         await refreshConflicts();
         if (active && result.appliedRemote > 0) {
           // Remote records are committed to localStorage before this reload;
           // App state is initialized from those canonical local values.
           window.location.reload();
         }
-      } catch {
-        // Keep local work available; the next online cycle can retry.
+      } catch (error) {
+        // Terminal idempotency failures must be visible. The immutable batch remains
+        // in IndexedDB and is deliberately not discarded or silently regenerated.
+        const failure = error as Error & { code?: string };
+        if (active && (
+          failure.code === 'LEGACY_RECEIPT_UNVERIFIABLE' ||
+          failure.code === 'IDEMPOTENCY_KEY_REUSED' ||
+          failure.code === 'OPERATION_DEVICE_MISMATCH'
+        )) {
+          setSharedSyncError(failure.message);
+        }
       }
     };
     void sync();
@@ -4154,6 +4165,23 @@ function HesabApp() {
         onUnlock={() => setSessionLocked(false)}
       />
 
+      {sharedSyncError && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="fixed top-[calc(1rem+env(safe-area-inset-top,0px))] inset-x-3 sm:inset-x-auto sm:end-5 z-[96] sm:max-w-lg rounded-xl border border-amber-500/40 bg-amber-950 text-amber-50 p-4 shadow-2xl no-print"
+        >
+          <div className="flex items-start gap-3">
+            <span className="text-lg" aria-hidden="true">⚠️</span>
+            <div className="min-w-0 flex-1">
+              <strong className="block text-sm mb-1">همگام‌سازی متوقف شده است</strong>
+              <p className="text-xs leading-6">{sharedSyncError}</p>
+              <p className="text-[11px] leading-5 mt-2 text-amber-200/80">اطلاعات محلی حذف نشده است. برای جلوگیری از ارسال دوبارهٔ ناامن، بستهٔ معلق حفظ شده است.</p>
+            </div>
+            <button type="button" aria-label="بستن پیام خطای همگام‌سازی" onClick={() => setSharedSyncError(null)} className="shrink-0 rounded-lg px-2 py-1 text-amber-100 hover:bg-white/10">×</button>
+          </div>
+        </div>
+      )}
       <SyncConflictPanel
         conflicts={sharedSyncConflicts}
         onResolve={async (conflictId, choice) => {
