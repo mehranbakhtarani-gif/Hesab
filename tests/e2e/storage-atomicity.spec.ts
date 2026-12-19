@@ -688,9 +688,9 @@ test('interrupted backup restore keeps its journal after a localStorage quota fa
   // the startup error banner is rendered inside the workspace and is not reliable
   // while the offline-entry transition is still settling.
 
+  // Offline-entry state is retained in sessionStorage across reloads, so
+  // startup resumes directly into the workspace and replays the pending journal.
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]')))
     .toEqual([{ id: 'restored-operator' }]);
