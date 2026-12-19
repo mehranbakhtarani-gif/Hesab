@@ -42,10 +42,19 @@ interface LocalMetaRow {
   value: unknown;
 }
 
+/** Immutable request snapshot retained until the server acknowledges its operation_id. */
+export interface PreparedSyncBatch {
+  id: 'active';
+  operationId: string;
+  rows: LocalOutboxRow[];
+  createdAt: string;
+}
+
 class HesabLocalDatabase extends Dexie {
   records!: Table<LocalRecordRow, string>;
   outbox!: Table<LocalOutboxRow, string>;
   meta!: Table<LocalMetaRow, string>;
+  syncBatches!: Table<PreparedSyncBatch, string>;
 
   constructor() {
     super('hesab-local-first-v1');
@@ -53,6 +62,12 @@ class HesabLocalDatabase extends Dexie {
       records: '&key, updatedAt, revision',
       outbox: '&id, deviceId, localRevision, recordKey, status, createdAt, [status+localRevision]',
       meta: '&key',
+    });
+    this.version(2).stores({
+      records: '&key, updatedAt, revision',
+      outbox: '&id, deviceId, localRevision, recordKey, status, createdAt, [status+localRevision]',
+      meta: '&key',
+      syncBatches: '&id, createdAt',
     });
   }
 }
@@ -510,5 +525,39 @@ export async function replaceLocalRecordWithRemote(
         await db.outbox.update(row.id, { status: 'synced', syncedAt });
       }
     }
+  });
+}
+
+
+/**
+ * Return the exact same immutable batch on every retry. New edits may update
+ * outbox rows, but cannot mutate a request whose outcome is still unknown.
+ */
+export async function prepareLocalSyncBatch(limit = 100): Promise<PreparedSyncBatch | null> {
+  const db = getDatabase();
+  return db.transaction('rw', db.outbox, db.syncBatches, async () => {
+    const existing = await db.syncBatches.get('active');
+    if (existing) return existing;
+    const rows = await db.outbox.where('status').equals('pending').sortBy('localRevision');
+    const selected = rows.slice(0, Math.max(1, Math.min(100, Math.floor(limit))));
+    if (!selected.length) return null;
+    if (typeof crypto === 'undefined' || !('randomUUID' in crypto)) {
+      throw new Error('ساخت شناسه یکتای عملیات همگام‌سازی ممکن نشد.');
+    }
+    const batch: PreparedSyncBatch = {
+      id: 'active', operationId: crypto.randomUUID(),
+      rows: selected.map((row) => ({ ...row })), createdAt: new Date().toISOString(),
+    };
+    await db.syncBatches.add(batch);
+    return batch;
+  });
+}
+
+/** Remove the immutable batch only after a definitive server acknowledgement. */
+export async function completeLocalSyncBatch(operationId: string): Promise<void> {
+  const db = getDatabase();
+  await db.transaction('rw', db.syncBatches, async () => {
+    const batch = await db.syncBatches.get('active');
+    if (batch?.operationId === operationId) await db.syncBatches.delete('active');
   });
 }

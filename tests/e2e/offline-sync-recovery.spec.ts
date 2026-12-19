@@ -19,7 +19,7 @@ async function enterOfflineDashboard(page: Page) {
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
     localStorage.setItem('billion_hesab_journals_v2', JSON.stringify(initialJournals));
     (window as any).__openLocalDatabase = () => new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('hesab-local-first-v1', 10);
+      const request = indexedDB.open('hesab-local-first-v1');
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains('records')) {
