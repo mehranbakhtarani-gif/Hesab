@@ -269,6 +269,7 @@ test('a newer local edit made during an in-flight batch survives acknowledgement
 
   // Make a genuine user edit through the accounting journal composer while
   // the first immutable sync batch is still awaiting its acknowledgement.
+  const originalOutboxRevision = (await readSyncState(page)).outbox.localRevision;
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'ثبت سند یا فاکتور جدید' }).click();
   await page.getByRole('button', { name: 'ثبت سند حسابداری' }).click();
@@ -302,6 +303,7 @@ test('a newer local edit made during an in-flight batch survives acknowledgement
   expect(afterFirstAck.record.data).toEqual(newerJournalData);
   expect(afterFirstAck.record.remoteVersion).toBe(2);
   expect(afterFirstAck.outbox.data).toEqual(newerJournalData);
+  expect(afterFirstAck.outbox.localRevision).toBeGreaterThan(originalOutboxRevision);
 
   // Start a distinct second cycle only after the first batch has been fully acknowledged.
   // This prevents a queued online event from racing the first cycle's completion.
@@ -318,5 +320,7 @@ test('a newer local edit made during an in-flight batch survives acknowledgement
   const finalState = await readSyncState(page);
   expect(finalState.record.data).toEqual(newerJournalData);
   expect(finalState.record.remoteVersion).toBe(3);
-  expect(finalState.outbox.localRevision).toBe(2);
+  // Local revisions are global across record writes, so compare against the
+  // exact pending revision captured after the first acknowledgement.
+  expect(finalState.outbox.localRevision).toBe(afterFirstAck.outbox.localRevision);
 });
