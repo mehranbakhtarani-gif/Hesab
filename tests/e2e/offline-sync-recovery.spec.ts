@@ -318,8 +318,12 @@ test('a newer local edit made during an in-flight batch survives acknowledgement
   expect(afterFirstAck.record.remoteVersion).toBe(2);
   expect(afterFirstAck.outbox.data).toEqual(newerJournalData);
 
-  // A subsequent sync must send the newer edit against version 2, then acknowledge version 3.
+  // Start a distinct second cycle only after the first batch has been fully acknowledged.
+  // This prevents a queued online event from racing the first cycle's completion.
+  await page.context().setOffline(true);
+  await page.context().setOffline(false);
   await expect.poll(() => applyCalls, { timeout: 45_000 }).toBeGreaterThanOrEqual(2);
+  expect(applyRequests[1].operation_id).not.toBe(applyRequests[0].operation_id);
   expect(applyRequests[1].changes[0].expected_version).toBe(2);
   expect(applyRequests[1].changes[0].data).toEqual(newerJournalData);
   await expect.poll(async () => (await readSyncState(page)).outbox.status, { timeout: 30_000 }).toBe('synced');
