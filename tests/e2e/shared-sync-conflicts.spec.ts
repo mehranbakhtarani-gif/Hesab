@@ -125,3 +125,128 @@ test('sync conflict panel applies the selected remote tombstone and marks the co
   expect(state.record.deleted).toBe(true);
   expect(state.record.remoteVersion).toBe(2);
 });
+
+
+test('a local edit made while the sync request is in flight is captured in the resulting conflict', async ({ page }) => {
+  test.setTimeout(120_000);
+  const staleData = [{ id: 'journal-race', marker: 'queued-before-flight' }];
+  const latestData = [{ id: 'journal-race', marker: 'latest-edit-during-flight' }];
+  let signalApplyStarted!: () => void;
+  let releaseApply!: () => void;
+  const applyStarted = new Promise<void>((resolve) => { signalApplyStarted = resolve; });
+  const applyGate = new Promise<void>((resolve) => { releaseApply = resolve; });
+
+  await enterOfflineDashboard(page);
+  await page.evaluate(async ({ staleData }) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(['records', 'outbox', 'meta'], 'readwrite');
+      tx.objectStore('records').put({
+        key: 'journals', data: staleData, updatedAt: new Date().toISOString(),
+        revision: 1, remoteVersion: 1, deleted: false,
+      });
+      tx.objectStore('outbox').put({
+        id: 'e2e-outbox-race', deviceId: 'mehran_mobile', localRevision: 1,
+        recordKey: 'journals', expectedVersion: 1, data: staleData,
+        deleted: false, status: 'pending', createdAt: new Date().toISOString(),
+      });
+      tx.objectStore('meta').put({ key: 'localRevision', value: 1 });
+      tx.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
+      tx.objectStore('meta').put({ key: 'syncCursor', value: 0 });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('Sync race fixture transaction aborted'));
+    });
+    db.close();
+    localStorage.setItem('hesab_shared_session_v1', JSON.stringify({
+      token: 'playwright-isolated-session',
+      expiresAt: '2099-12-31T23:59:59.000Z',
+      deviceId: 'mehran_mobile',
+      deviceLabel: 'موبایل مهران',
+    }));
+  }, { staleData });
+
+  await page.route('https://uqoswufsvvpgmlsktwpp.supabase.co/functions/v1/hesab-shared-api', async (route) => {
+    const request = route.request().postDataJSON() as { action?: string };
+    if (request.action === 'pull') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ changes: [], cursor: 0, has_more: false, reset_required: false }),
+      });
+      return;
+    }
+    if (request.action === 'apply') {
+      signalApplyStarted();
+      await applyGate;
+      await route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: 'نسخه مشترک تغییر کرده است.',
+          conflict: { record_key: 'journals' },
+        }),
+      });
+      return;
+    }
+    if (request.action === 'snapshot') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          records: [{
+            record_key: 'journals',
+            record_data: [{ id: 'journal-race', marker: 'remote-version' }],
+            version: 2,
+            updated_by_device: 'ehsan_mobile',
+            updated_at: '2026-12-19T00:00:00.000Z',
+            deleted_at: null,
+          }],
+          latest_event_id: 0,
+        }),
+      });
+      return;
+    }
+    await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'Unexpected test action' }) });
+  });
+
+  await page.reload();
+  await applyStarted;
+  await page.evaluate(async ({ latestData }) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(['records', 'outbox', 'meta'], 'readwrite');
+      tx.objectStore('records').put({
+        key: 'journals', data: latestData, updatedAt: new Date().toISOString(),
+        revision: 2, remoteVersion: 1, deleted: false,
+      });
+      tx.objectStore('outbox').put({
+        id: 'e2e-outbox-race', deviceId: 'mehran_mobile', localRevision: 2,
+        recordKey: 'journals', expectedVersion: 1, data: latestData,
+        deleted: false, status: 'pending', createdAt: new Date().toISOString(),
+      });
+      tx.objectStore('meta').put({ key: 'localRevision', value: 2 });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('Concurrent edit fixture transaction aborted'));
+    });
+    db.close();
+  }, { latestData });
+
+  releaseApply();
+  const panel = page.getByRole('region', { name: 'تعارض‌های همگام‌سازی' });
+  await expect(panel).toBeVisible({ timeout: 30_000 });
+  await expect(panel).toContainText('latest-edit-during-flight');
+  await expect(panel).not.toContainText('queued-before-flight');
+
+  const state = await readConflictState(page, 'placeholder');
+  expect(state).toBeTruthy();
+});
