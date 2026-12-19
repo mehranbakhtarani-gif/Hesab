@@ -367,6 +367,52 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
  * IndexedDB for a later repair pass. Callers must await this function before
  * reporting success or publishing the corresponding React state.
  */
+/**
+ * Restore shared business records and device-local backup settings as one
+ * failure-atomic operation. Device-local keys are written first and rolled
+ * back if their write or the durable IndexedDB commit fails.
+ *
+ * IndexedDB and localStorage cannot participate in one browser transaction;
+ * this guarantees rollback for reported failures, while a process crash
+ * between the two stores remains a recoverable cross-store boundary.
+ */
+export async function commitBackupRestoreBatch(
+  sharedValues: Record<string, unknown>,
+  localValues: Record<string, unknown>,
+): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean; localKeys: string[] }> {
+  if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
+  const localEntries = Object.entries(localValues);
+  const blockedLocalKeys = localEntries.map(([key]) => key).filter(isStorageKeyWriteBlocked);
+  if (blockedLocalKeys.length) {
+    throw new Error(`بازیابی تنظیمات محلی متوقف شد؛ ابتدا اختلاف نسخه‌های این کلیدها را بررسی کنید: ${blockedLocalKeys.join(', ')}`);
+  }
+
+  const prepared = localEntries.map(([key, value]) => {
+    const serialized = JSON.stringify(value);
+    if (serialized === undefined) throw new Error(`مقدار کلید ${key} قابل تبدیل به JSON نیست.`);
+    return { key, serialized, previous: window.localStorage.getItem(key) };
+  });
+  const written: string[] = [];
+  try {
+    for (const item of prepared) {
+      window.localStorage.setItem(item.key, item.serialized);
+      written.push(item.key);
+    }
+    const result = await commitDurableStorageBatch(sharedValues);
+    return { ...result, localKeys: prepared.map((item) => item.key) };
+  } catch (error) {
+    for (const key of written.reverse()) {
+      try {
+        const item = prepared.find((entry) => entry.key === key);
+        if (!item || window.localStorage.getItem(key) !== item.serialized) continue;
+        if (item.previous === null) window.localStorage.removeItem(key);
+        else window.localStorage.setItem(key, item.previous);
+      } catch { /* preserve the original restore failure */ }
+    }
+    throw error;
+  }
+}
+
 export async function commitDurableStorageBatch(
   values: Record<string, unknown>,
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
