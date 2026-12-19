@@ -164,8 +164,11 @@ function validBody(value: unknown): value is JsonObject {
 }
 function clientIp(req: Request): string {
   const forwarded = req.headers['x-forwarded-for'];
-  const raw = typeof forwarded === 'string' ? forwarded.split(',')[0] : req.ip || req.socket.remoteAddress || '';
-  return raw.trim().slice(0, 128);
+  // Caddy appends the actual peer address to X-Forwarded-For. Use the last
+  // hop so a client-supplied leading value cannot evade the per-IP auth limit.
+  const chain = typeof forwarded === 'string' ? forwarded.split(',').map((value) => value.trim()).filter(Boolean) : [];
+  const raw = chain.length ? chain[chain.length - 1] : req.ip || req.socket.remoteAddress || '';
+  return raw.slice(0, 128);
 }
 
 export function mountLocalSharedSyncApi(app: Express): void {
