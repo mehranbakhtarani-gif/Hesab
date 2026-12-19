@@ -197,9 +197,6 @@ test('offline interruption preserves pending work and online recovery acknowledg
   });
 
   await page.context().setOffline(false);
-  // Explicitly dispatch the browser event as well: some headless runners update
-  // navigator.onLine before delivering the online event to the page.
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect.poll(async () => (await readSyncState(page)).outbox.status, { timeout: 45_000 }).toBe('synced');
 
   const afterRecovery = await readSyncState(page);
