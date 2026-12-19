@@ -80,7 +80,7 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
   const slowMovingCount = rows.filter(r => r.slowMoving).length;
   const exportRows = filtered.filter(r => r.quantity > 0);
   const requisitionHeaders = ['SKU','کالا','انبار','موجودی','نقطه سفارش','فروش خالص ۶۰روزه','میانگین مصرف روزانه','روز تا اتمام','وضعیت','مقدار پیشنهادی','بهای واحد','برآورد خرید'];
-  const requisitionText = [requisitionHeaders.join('\\t'), ...exportRows.map(r => [r.item.sku,r.item.name,r.item.warehouse,r.item.qtyOnHand,r.item.reorderPoint,r.sold,r.averageDaily,r.days ?? '',r.slowMoving ? 'کم‌گردش' : urgencyLabel[r.urgency],r.quantity,r.unitCost,r.estimatedCost].join('\\t'))].join('\\n');
+  const requisitionText = [requisitionHeaders.join('\t'), ...exportRows.map(r => [r.item.sku,r.item.name,r.item.warehouse,r.item.qtyOnHand,r.item.reorderPoint,r.sold,r.averageDaily,r.days ?? '',r.slowMoving ? 'کم‌گردش' : urgencyLabel[r.urgency],r.quantity,r.unitCost,r.estimatedCost].join('\t'))].join('\n');
   const copyRequisition = async () => {
     try { await navigator.clipboard.writeText(requisitionText); setCopyFeedback('فهرست سفارش کپی شد.'); }
     catch { setCopyFeedback('دسترسی کپی در این مرورگر فراهم نیست؛ از CSV استفاده کنید.'); }
