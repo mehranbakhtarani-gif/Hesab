@@ -61,7 +61,7 @@ const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
 ]);
 
 function hasValidField(value: unknown, type: FieldType): boolean {
-  if (type === 'string') return typeof value === 'string' && value.trim().length > 0;
+  if (type === 'string') return typeof value === 'string';
   if (type === 'number') return typeof value === 'number' && Number.isFinite(value);
   if (type === 'boolean') return typeof value === 'boolean';
   return Array.isArray(value);
