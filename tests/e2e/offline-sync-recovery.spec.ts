@@ -211,3 +211,116 @@ test('offline interruption preserves pending work and online recovery acknowledg
   expect(committedOperations).toBe(1);
   expect(pageErrors).toEqual([]);
 });
+
+
+test('a newer local edit made during an in-flight batch survives acknowledgement and uses the acknowledged server version', async ({ page }) => {
+  test.setTimeout(120_000);
+  await enterOfflineDashboard(page);
+  // Force a real offline -> online transition so the app's online listener starts sync.
+  await page.context().setOffline(true);
+  await seedPendingSyncChange(page);
+
+  let applyStarted!: () => void;
+  const firstApplyStarted = new Promise<void>((resolve) => { applyStarted = resolve; });
+  let releaseFirstApply!: () => void;
+  const firstApplyGate = new Promise<void>((resolve) => { releaseFirstApply = resolve; });
+  const applyRequests: Array<{ operation_id: string; changes: any[] }> = [];
+  let applyCalls = 0;
+
+  await page.route(API_PATTERN, async (route) => {
+    const request = route.request().postDataJSON() as {
+      action?: string;
+      operation_id?: string;
+      changes?: any[];
+    };
+    if (request.action === 'pull') {
+      await route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ changes: [], cursor: 0, has_more: false, reset_required: false }),
+      });
+      return;
+    }
+    if (request.action === 'apply') {
+      applyCalls += 1;
+      applyRequests.push({ operation_id: String(request.operation_id ?? ''), changes: request.changes ?? [] });
+      if (applyCalls === 1) {
+        applyStarted();
+        await firstApplyGate;
+      }
+      const version = applyCalls === 1 ? 2 : 3;
+      await route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({
+          result: {
+            status: 'applied',
+            operation_id: request.operation_id,
+            records: [{ record_key: 'journals', version }],
+          },
+        }),
+      });
+      return;
+    }
+    await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'unexpected test action' }) });
+  });
+
+  // Trigger the first sync by restoring connectivity; the request remains in flight.
+  await page.context().setOffline(false);
+  await firstApplyStarted;
+
+  // Make a genuine user edit through the accounting journal composer while
+  // the first immutable sync batch is still awaiting its acknowledgement.
+  const originalOutboxRevision = (await readSyncState(page)).outbox.localRevision;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'ثبت سند یا فاکتور جدید' }).click();
+  await page.getByRole('button', { name: 'ثبت سند حسابداری' }).click();
+  const description = 'newer edit created while first batch is in flight';
+  await page.getByPlaceholder(/شرح کامل رویداد مالی/).fill(description);
+  await page.getByRole('button', { name: 'ثبت سند مرکب' }).click();
+  await expect(page.getByText(/سند .* ثبت شد/)).toBeVisible();
+
+  await expect.poll(async () => {
+    const state = await readSyncState(page);
+    return state.record?.data?.length ?? 0;
+  }, { timeout: 30_000 }).toBe(2);
+  const newerJournalData = (await readSyncState(page)).record.data;
+  expect(newerJournalData).toHaveLength(2);
+  expect(newerJournalData[0].description).toBe(description);
+  expect(newerJournalData[0].debit).toBeGreaterThan(0);
+
+  // The first request contains the original immutable revision, not the new edit.
+  const firstJournalChange = applyRequests[0].changes.find((change) => change.record_key === 'journals');
+  expect(firstJournalChange).toBeTruthy();
+  expect(firstJournalChange.data).toEqual(journalData);
+  releaseFirstApply();
+
+  // The acknowledgement must leave the newer row pending and advance its expected version.
+  await expect.poll(async () => {
+    const state = await readSyncState(page);
+    return { status: state.outbox.status, expectedVersion: state.outbox.expectedVersion };
+  }, { timeout: 30_000 }).toEqual({ status: 'pending', expectedVersion: 2 });
+
+  const afterFirstAck = await readSyncState(page);
+  expect(afterFirstAck.record.data).toEqual(newerJournalData);
+  expect(afterFirstAck.record.remoteVersion).toBe(2);
+  expect(afterFirstAck.outbox.data).toEqual(newerJournalData);
+  expect(afterFirstAck.outbox.localRevision).toBeGreaterThan(originalOutboxRevision);
+
+  // Start a distinct second cycle only after the first batch has been fully acknowledged.
+  // This prevents a queued online event from racing the first cycle's completion.
+  await page.context().setOffline(true);
+  await page.context().setOffline(false);
+  await expect.poll(() => applyCalls, { timeout: 45_000 }).toBeGreaterThanOrEqual(2);
+  expect(applyRequests[1].operation_id).not.toBe(applyRequests[0].operation_id);
+  const secondJournalChange = applyRequests[1].changes.find((change) => change.record_key === 'journals');
+  expect(secondJournalChange).toBeTruthy();
+  expect(secondJournalChange.expected_version).toBe(2);
+  expect(secondJournalChange.data).toEqual(newerJournalData);
+  await expect.poll(async () => (await readSyncState(page)).outbox.status, { timeout: 30_000 }).toBe('synced');
+
+  const finalState = await readSyncState(page);
+  expect(finalState.record.data).toEqual(newerJournalData);
+  expect(finalState.record.remoteVersion).toBe(3);
+  // The UI may persist additional bookkeeping revisions during the final
+  // cycle. The acknowledged edit must remain at least as new as its pending revision.
+  expect(finalState.outbox.localRevision).toBeGreaterThanOrEqual(afterFirstAck.outbox.localRevision);
+});
