@@ -1987,6 +1987,8 @@ function HesabApp() {
       showToast(`بازیابی متوقف شد؛ نسخهٔ فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
       return false;
     }
+    const restoreNeedsRecovery = restoreResult.localPendingKeys.length > 0 ||
+      restoreResult.mirrorPendingKeys.length > 0 || !restoreResult.repairMarkerSaved;
 
     if (snap.journals) setJournals(snap.journals);
     if (snap.invoices) setInvoices(snap.invoices);
@@ -2026,18 +2028,18 @@ function HesabApp() {
     appendAudit(
       'بازیابی پشتیبان JSON',
       'تنظیمات',
-      restoreResult.localPendingKeys.length > 0
+      restoreNeedsRecovery
         ? 'داده‌های پایدار و لایه‌های FIFO بازیابی شدند؛ ثبت آینهٔ تنظیمات محلی در ژورنال بازیابی باقی ماند.'
         : 'داده‌های کامل شامل لایه‌های FIFO و تنظیمات از فایل پشتیبان بازیابی شد.'
     );
-    if (restoreResult.localPendingKeys.length > 0) {
+    if (restoreNeedsRecovery) {
       playAudioCue('warning', audioEnabled);
       showToast('داده‌های اصلی و FIFO بازیابی شدند؛ تکمیل تنظیمات محلی در ژورنال پایدار نگه داشته شد و در شروع بعدی دوباره تلاش می‌شود.');
     } else {
       playAudioCue('success', audioEnabled);
       showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
     }
-    return restoreResult.localPendingKeys.length > 0 ? 'partial' : true;
+    return restoreNeedsRecovery ? 'partial' : true;
   };
 
   const handleCreateSnapshot = (label: string) => {
