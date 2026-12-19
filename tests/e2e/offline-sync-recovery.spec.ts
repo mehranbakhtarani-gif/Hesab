@@ -149,6 +149,8 @@ test('offline interruption preserves pending work and online recovery acknowledg
   let applyCalls = 0;
   let pullCalls = 0;
   let committedOperations = 0;
+  let firstApplyAborted!: () => void;
+  const firstApplyAbort = new Promise<void>((resolve) => { firstApplyAborted = resolve; });
   const applyRequests: Array<{ operation_id: string; changes: unknown }> = [];
   const committedOperationIds = new Set<string>();
   await page.route(API_PATTERN, async (route) => {
@@ -178,6 +180,7 @@ test('offline interruption preserves pending work and online recovery acknowledg
       }
       if (applyCalls === 1) {
         await route.abort('internetdisconnected');
+        firstApplyAborted();
         return;
       }
       await route.fulfill({
@@ -197,7 +200,12 @@ test('offline interruption preserves pending work and online recovery acknowledg
   });
 
   await page.context().setOffline(false);
-  await expect.poll(async () => (await readSyncState(page)).outbox.status, { timeout: 45_000 }).toBe('synced');
+  await firstApplyAbort;
+  // The first request deliberately loses its response. Trigger a fresh online
+  // event after that cycle has unwound instead of waiting for the 30s poll.
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(async () => (await readSyncState(page)).outbox.status, { timeout: 15_000 }).toBe('synced');
 
   const afterRecovery = await readSyncState(page);
   expect(afterRecovery.record.data).toEqual(journalData);
