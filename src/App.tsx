@@ -3731,7 +3731,7 @@ function HesabApp() {
                 });
               } catch (error) {
                 showToast(`صدور حواله ثبت نشد؛ وضعیت قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
-                return;
+                return false;
               }
               if (fifoApplied) {
                 setInventory(nextInventory);
@@ -3751,6 +3751,7 @@ function HesabApp() {
                   : `حواله ${slip.slipNumber} صادر شد.`,
                 fifoApplied ? undoSnap : undefined
               );
+              return true;
             }}
             onToggleSlipStatus={async (id) => {
               const nextSlips = warehouseSlips.map((s) =>
@@ -3774,11 +3775,12 @@ function HesabApp() {
                 await commitDurableStorageBatch({ [STORAGE_KEYS.bomFormulas]: nextFormulas });
               } catch (error) {
                 showToast(`ذخیرهٔ فرمول ساخت ناموفق بود. ${error instanceof Error ? error.message : ''}`);
-                return;
+                return false;
               }
               setBomFormulas(nextFormulas);
               playAudioCue('success', audioEnabled);
               showToast(`فرمول ساخت «${bom.outputName}» ثبت شد.`);
+              return true;
             }}
             onExecuteBomProduction={async ({ formula, batches, targetWarehouse }) => {
               const undoSnap: UndoPayload = {
@@ -3810,7 +3812,7 @@ function HesabApp() {
                 });
               } catch (error) {
                 showToast(`اجرای تولید ثبت نشد؛ موجودی قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
-                return;
+                return false;
               }
               setInventory(res.nextInventory);
               setFifoLayers(res.nextFifoLayers);
@@ -3833,6 +3835,7 @@ function HesabApp() {
                 `دستور تولید اجرا شد: ${toPersianDigits(res.goodOutputQty)} کیلوگرم محصول وارد انبار و سند ${res.journal.docNumber} صادر گردید.`,
                 undoSnap
               );
+              return true;
             }}
             installments={installments}
             onAddInstallmentPlan={(plan) => {
