@@ -25,7 +25,7 @@ const PrintPreviewModal = lazy(() => import('./components/PrintPreviewModal').th
 import type { SettingsTabKey } from './components/SettingsModal';
 const SettingsModal = lazy(() => import('./components/SettingsModal').then((module) => ({ default: module.SettingsModal })));
 
-import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/parityEngines';
+import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/offlineQueue';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import { getSavedSharedDevice, getSavedSharedSession, isDeviceActivatedLocally } from './data/sharedSync';
 
