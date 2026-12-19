@@ -684,9 +684,10 @@ test('interrupted backup restore keeps its journal after a localStorage quota fa
     } finally { db.close(); }
   });
   expect(pendingAfterFailure).toBeTruthy();
+  await expect(page.getByRole('alert').getByText('بازیابی اطلاعات متوقف شد'))
+    .toBeVisible({ timeout: 30_000 });
   // The durable marker plus the unchanged second setting prove replay stopped safely;
-  // the startup error banner is rendered inside the workspace and is not reliable
-  // while the offline-entry transition is still settling.
+  // reload below verifies that the preserved journal can complete on the next startup.
 
   // Offline-entry state is retained in sessionStorage across reloads, so
   // startup resumes directly into the workspace and replays the pending journal.
