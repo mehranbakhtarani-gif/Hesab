@@ -462,9 +462,14 @@ export async function recoverPendingBackupRestore(): Promise<{ recoveredKeys: st
   if (entries.some(([key]) => !BACKUP_RESTORE_LOCAL_KEYS.has(key))) {
     throw new Error('نشانگر بازیابی شامل کلید محلی پشتیبانی‌نشده است؛ هیچ داده‌ای بازنویسی نشد.');
   }
-  for (const [key, value] of entries) {
+  // Validate every value before writing any mirror key. A malformed later
+  // entry must not leave an earlier localStorage key partially restored.
+  const serializedEntries = entries.map(([key, value]) => {
     const serialized = JSON.stringify(value);
     if (serialized === undefined) throw new Error(`مقدار بازیابی کلید ${key} معتبر نیست.`);
+    return { key, serialized };
+  });
+  for (const { key, serialized } of serializedEntries) {
     window.localStorage.setItem(key, serialized);
   }
   await deleteLocalMetaValue(PENDING_BACKUP_RESTORE_META_KEY);
