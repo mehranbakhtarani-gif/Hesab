@@ -284,7 +284,26 @@ Deno.serve(async (req: Request) => {
       p_operation_id: operationId,
       p_changes: changes,
     });
-    if (result.error) return json(req, { error: "ثبت تغییرات در پایگاه داده انجام نشد." }, 400);
+    if (result.error) {
+      const databaseMessage = String(result.error.message ?? "");
+      const terminalErrors: Record<string, { message: string; code: string }> = {
+        HESAB_LEGACY_RECEIPT_UNVERIFIABLE: {
+          message: "رسید قدیمی این عملیات قابل راستی‌آزمایی نیست. بستهٔ محلی حفظ شده و برای بازیابی امن به رسیدگی نیاز دارد.",
+          code: "LEGACY_RECEIPT_UNVERIFIABLE",
+        },
+        HESAB_IDEMPOTENCY_KEY_REUSED: {
+          message: "شناسهٔ عملیات قبلاً با محتوای متفاوت استفاده شده است. بستهٔ محلی حفظ شده و همگام‌سازی متوقف شد.",
+          code: "IDEMPOTENCY_KEY_REUSED",
+        },
+        HESAB_OPERATION_DEVICE_MISMATCH: {
+          message: "شناسهٔ عملیات به دستگاه دیگری تعلق دارد. بستهٔ محلی حفظ شده و همگام‌سازی متوقف شد.",
+          code: "OPERATION_DEVICE_MISMATCH",
+        },
+      };
+      const terminal = terminalErrors[databaseMessage];
+      if (terminal) return json(req, { error: terminal.message, code: terminal.code }, 422);
+      return json(req, { error: "ثبت تغییرات در پایگاه داده انجام نشد." }, 500);
+    }
     if (result.data?.status === "conflict") {
       await admin.from("hesab_sync_conflicts").insert({
         operation_id: operationId,
