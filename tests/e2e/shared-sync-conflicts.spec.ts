@@ -2,11 +2,25 @@ import { test, expect, type Page } from '@playwright/test';
 
 const JOURNALS_KEY = 'billion_hesab_journals_v2';
 const DATABASE_NAME = 'hesab-local-first-v1';
+const makeJournal = (id: string, marker: string) => ({
+  id,
+  docNumber: `E2E-${id}`,
+  date: '2026-12-19',
+  description: marker,
+  accountCode: '1001',
+  accountName: 'صندوق',
+  debit: 100,
+  credit: 0,
+  status: 'قطعی' as const,
+  marker,
+  lineItems: [],
+});
+const baselineLocalData = [makeJournal('local-journal', 'local-version')];
 
 async function enterOfflineDashboard(page: Page) {
   await page.addInitScript(() => {
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
-    localStorage.setItem('billion_hesab_journals_v2', JSON.stringify([{ id: 'local-journal', marker: 'local-version' }]));
+    localStorage.setItem('billion_hesab_journals_v2', JSON.stringify(baselineLocalData));
     (window as any).__openLocalDatabase = () => new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('hesab-local-first-v1', 10);
       request.onupgradeneeded = () => {
@@ -90,8 +104,8 @@ async function readConflictState(page: Page, id: string) {
 
 test('sync conflict panel preserves the local journal version when explicitly selected', async ({ page }) => {
   test.setTimeout(90_000);
-  const localData = [{ id: 'local-journal', marker: 'local-version' }];
-  const remoteData = [{ id: 'remote-journal', marker: 'remote-version' }];
+  const localData = baselineLocalData;
+  const remoteData = [makeJournal('remote-journal', 'remote-version')];
 
   await enterOfflineDashboard(page);
   await seedConflict(page, { id: 'e2e-keep-local', localData, remoteData });
@@ -116,7 +130,7 @@ test('sync conflict panel preserves the local journal version when explicitly se
 
 test('sync conflict panel applies the selected remote tombstone and marks the conflict resolved', async ({ page }) => {
   test.setTimeout(90_000);
-  const localData = [{ id: 'local-journal', marker: 'local-version' }];
+  const localData = baselineLocalData;
 
   await enterOfflineDashboard(page);
   await seedConflict(page, {
@@ -144,8 +158,8 @@ test('sync conflict panel applies the selected remote tombstone and marks the co
 
 test('a local edit made while the sync request is in flight is captured in the resulting conflict', async ({ page }) => {
   test.setTimeout(120_000);
-  const staleData = [{ id: 'journal-race', marker: 'queued-before-flight' }];
-  const latestData = [{ id: 'journal-race', marker: 'latest-edit-during-flight' }];
+  const staleData = [makeJournal('journal-race', 'queued-before-flight')];
+  const latestData = [makeJournal('journal-race', 'latest-edit-during-flight')];
   let signalApplyStarted!: () => void;
   let releaseApply!: () => void;
   const applyStarted = new Promise<void>((resolve) => { signalApplyStarted = resolve; });
