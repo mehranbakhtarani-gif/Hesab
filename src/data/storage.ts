@@ -308,7 +308,9 @@ export async function commitDurableStorageBatch(
       ? value.slice(0, MAX_BACKUP_SNAPSHOTS) : value;
     const serialized = JSON.stringify(storedValue);
     if (serialized === undefined) throw new Error(`مقدار کلید ${key} قابل تبدیل به JSON نیست.`);
-    return { key, recordKey, storedValue, serialized };
+    let previousLocalStorageRaw: string | null | undefined;
+    try { previousLocalStorageRaw = window.localStorage.getItem(key); } catch { previousLocalStorageRaw = undefined; }
+    return { key, recordKey, storedValue, serialized, previousLocalStorageRaw };
   });
 
   // One Dexie transaction commits all canonical records and any eligible outbox rows.
@@ -328,7 +330,9 @@ export async function commitDurableStorageBatch(
   // Repair metadata lives in IndexedDB so a full localStorage quota cannot erase it.
   let repairMarkerSaved = true;
   try {
-    await markLocalStorageMirrorPending(mirrorPendingKeys);
+    await markLocalStorageMirrorPending(prepared
+      .filter((item) => mirrorPendingKeys.includes(item.key))
+      .map((item) => ({ key: item.key, expectedLocalStorageRaw: item.previousLocalStorageRaw })));
     await clearLocalStorageMirrorPending(prepared
       .map((item) => item.key)
       .filter((key) => !mirrorPendingKeys.includes(key)));
@@ -350,10 +354,14 @@ export async function repairPendingLocalStorageMirrors(): Promise<{ repairedKeys
   if (typeof window === 'undefined') return { repairedKeys: [], pendingKeys: [] };
   const pending = await listLocalStorageMirrorPending();
   const repairedKeys: string[] = [];
-  for (const key of pending) {
+  for (const marker of pending) {
+    const { key } = marker;
     const recordKey = SHARED_STORAGE_KEY_MAP[key];
-    if (!recordKey || isStorageKeyWriteBlocked(key)) continue;
+    if (!recordKey || isStorageKeyWriteBlocked(key) || marker.expectedLocalStorageRaw === undefined) continue;
     try {
+      // Only repair if the legacy side is byte-for-byte unchanged since the
+      // failed mirror write. A later local edit becomes a manual conflict.
+      if (window.localStorage.getItem(key) !== marker.expectedLocalStorageRaw) continue;
       const durableValue = await readLocalRecord(recordKey);
       if (durableValue === undefined) continue;
       const serialized = JSON.stringify(durableValue);
@@ -367,7 +375,7 @@ export async function repairPendingLocalStorageMirrors(): Promise<{ repairedKeys
   await clearLocalStorageMirrorPending(repairedKeys);
   return {
     repairedKeys,
-    pendingKeys: pending.filter((key) => !repairedKeys.includes(key)),
+    pendingKeys: pending.map((marker) => marker.key).filter((key) => !repairedKeys.includes(key)),
   };
 }
 
