@@ -2034,7 +2034,7 @@ function HesabApp() {
     );
     if (restoreNeedsRecovery) {
       playAudioCue('warning', audioEnabled);
-      showToast('داده‌های اصلی و FIFO بازیابی شدند؛ تکمیل تنظیمات محلی در ژورنال پایدار نگه داشته شد و در شروع بعدی دوباره تلاش می‌شود.');
+      showToast('داده‌های اصلی و FIFO در مخزن پایدار ثبت شدند، اما همگام‌سازی نسخهٔ مرورگر کامل نشد؛ داده‌های سایت را پاک نکنید.');
     } else {
       playAudioCue('success', audioEnabled);
       showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
