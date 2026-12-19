@@ -430,7 +430,7 @@ export const NewJournalModal: React.FC<{
   existingJournals?: JournalEntry[];
   accounts?: AccountNode[];
   onClose: () => void;
-  onCreate: (entry: JournalEntry) => void;
+  onCreate: (entry: JournalEntry) => void | Promise<void>;
   onUpdate?: (entry: JournalEntry) => void;
   nextSeq: number;
 }> = ({
@@ -609,7 +609,7 @@ export const NewJournalModal: React.FC<{
     );
   };
 
-  const submitCore = (keepOpen = false) => {
+  const submitCore = async (keepOpen = false) => {
     if (!description.trim()) {
       setError('شرح کلی سند روزنامه الزامی است.');
       return;
@@ -668,22 +668,27 @@ export const NewJournalModal: React.FC<{
       return Number.isFinite(n) && n > max ? n : max;
     }, Math.max(530, 528 + nextSeq - 1));
     const docNum = `DOC-1404-${String(maxExistingSeq + 1).padStart(4, '0')}`;
-    onCreate({
-      id: `j-${Date.now()}`,
-      docNumber: docNum,
-      date: date.trim() || getTodayShamsi(),
-      description: description.trim(),
-      accountCode: cleanLines[0].accountCode,
-      accountName: cleanLines[0].accountName,
-      partyName: cleanLines[0].partyName,
-      costCenter,
-      voucherType,
-      debit: sumDr,
-      credit: sumCr,
-      status,
-      reference: `REF-${nextSeq}`,
-      lineItems: cleanLines,
-    });
+    try {
+      await onCreate({
+        id: `j-${Date.now()}`,
+        docNumber: docNum,
+        date: date.trim() || getTodayShamsi(),
+        description: description.trim(),
+        accountCode: cleanLines[0].accountCode,
+        accountName: cleanLines[0].accountName,
+        partyName: cleanLines[0].partyName,
+        costCenter,
+        voucherType,
+        debit: sumDr,
+        credit: sumCr,
+        status,
+        reference: `REF-${nextSeq}`,
+        lineItems: cleanLines,
+      });
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'ذخیره پایدار سند انجام نشد؛ اطلاعات فرم حفظ شد.');
+      return;
+    }
     setDescription('');
     setLines(buildLinesFromSource(null));
     setError('');
