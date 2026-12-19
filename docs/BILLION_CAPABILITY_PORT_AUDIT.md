@@ -3,7 +3,7 @@
 Date: 2026-12-19
 Target branch: `integration/final-main-merge-v2`
 Source branch: `billion-stable-2`
-Status: implementation audit updated after the post-lockfile candidate validation.
+Status: implementation audit updated after aging and initial inventory-reorder parity ports.
 
 ## Decision and integration method
 
@@ -25,8 +25,8 @@ Existing Hesab demo data is not an acceptance requirement. No production/demo da
 | Invoice settlement | Sale, purchase, sales return and purchase return use direction-specific journal builders, cash/bank/cheque treatment, safe amount validation and balance limits. Single, bulk and mixed settlement persist atomically. | Implemented and tested for all four invoice types, including locked-period guards and cheque direction. |
 | Invoice void / period controls | Single and bulk void guards prevent reversal after stock/FIFO posting; locked fiscal periods block edits, deletes, date moves, receipts and settlements. | Implemented and covered by unit and Playwright tests. |
 | Fixed-asset depreciation reconciliation | Reconciliation compares active asset subledger against all posted control-account GL movements, including opening balances and disposals; it tracks depreciation journal count separately from all posted control lines. | Implemented. Remaining policy decisions: salvage value and partial-month convention. Do not infer either policy or post invented opening-balance adjustments. |
-| Aging and maturity | Aging buckets now use the outstanding `creditAmount` only and exclude stale-status invoices whose balance is zero; a regression test covers partially paid and zero-balance records. | Zero-balance overstatement fixed and tested. The stored `daysOverdue` field is still used; due-date recalculation and Jalali boundary parity remain follow-up work. |
-| Inventory reorder | Hesab inventory includes reorder points and inventory workspace indicators. | Baseline exists. Lead-time/demand-coverage recommendation parity has not been established; treat as a focused follow-up, not as complete Billion parity. |
+| Aging and maturity | Aging buckets, invoice filters, dashboard risk and enterprise risk derive days overdue from Jalali due dates through the shared `getInvoiceDaysOverdue` helper; outstanding balance still uses `creditAmount`. | Due-date recalculation and Jalali boundary parity implemented in PRs #23 and #24; unit tests, TypeScript, build and Playwright passed. |
+| Inventory reorder | Hesab now calculates net posted sale/return quantity by SKU and warehouse, 60-day daily velocity, stockout horizon, Billion's 2.2x reorder-point / 45-day target buffer, and critical/reorder/watchlist states. Inventory workspace surfaces critical count and aggregate suggested quantity. | Core forecast port merged in PR #25; TypeScript, unit tests, production build and Chromium Playwright passed. Full SmartReorderDashboard parity remains: user-selectable coverage policies (1.5x/2x/3x/45-day), product-level overrides, warehouse/category/urgency filters, estimated purchase budget, requisition export/print/copy, and slow-moving status. Billion does not model supplier lead-time in this engine; do not invent a lead-time input. |
 | Offline-first operation | PWA precache/offline shell, local IndexedDB atomic batches, outbox recovery, and conflict resolution preserve pending local work across offline reload/reconnect. | Implemented and tested. Three-device live acceptance is deferred and is not claimed. |
 | Cash shift close and operational modules | Cash-shift close is integrated; operational workspaces and dashboard consume Hesab-native records. | Implemented baseline; remaining low-frequency workflows need individual acceptance checks. |
 
@@ -40,18 +40,19 @@ Existing Hesab demo data is not an acceptance requirement. No production/demo da
 
 ## Verification evidence
 
-Latest candidate branch head after the aging-balance correction and regression test: `959cae5a20d2a6ff10a3a1c0819ea316a7e814fb`. The functional fix is commit `0641bab128ad8542d36ad46e45e096781ea37dfc`; the regression test is in `959cae5a20d2a6ff10a3a1c0819ea316a7e814fb`.
+Latest candidate branch includes PR #23 (Jalali aging recalculation), PR #24 (shared due-date helper alignment), and PR #25 (initial Billion reorder intelligence). PR #25 merge commit: `e87a6e8f8bee53b2968b3c1876c6e396cdbdee83`.
 
-- Latest TypeScript validation, unit tests (including the new aging regression), and production build passed: [run 50499348471](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50499348471).
-- Latest Chromium Playwright candidate suite: 31/31 passed: [run 50499348443](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50499348443).
+- PR #25 integration validation (TypeScript, unit tests and production build) passed: [run 50502336243](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50502336243).
+- PR #25 Chromium Playwright browser suite passed: [run 50502336153](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50502336153).
+- PR #23 and #24 candidate CI/Playwright checks passed before their merges.
 - Latest dependency audit passed: [run 50499348475](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50499348475). The prior exact post-lockfile candidate validation also passed in runs 50497641377, 50497641373 and 50497641387.
-- Post-lockfile PWA build and GitHub Pages deployment succeeded: [run 50497805481](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50497805481).
-- Earlier public deployed-PWA acceptance: 11/11 passed, including true offline reload and core FIFO/purchasing/sales workflows. A fresh manual Playwright run against the latest post-lockfile public deployment is still outstanding.
+- Latest known PWA Preview build and GitHub Pages deployment succeeded: [run 50499647414](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50499647414).
+- Earlier public deployed-PWA acceptance: 11/11 passed, including true offline reload and core FIFO/purchasing/sales workflows. The automated post-deployment acceptance trigger exists on `main`; a matching acceptance run after deployment 50499647414 has not yet been independently confirmed.
 
 ## Remaining acceptance gates
 
-1. Run the manual deployed-PWA Playwright workflow against the newest public deployment and record its result.
-2. Finish the explicit aging/maturity and reorder/lead-time parity tests.
+1. Confirm deployed-PWA Playwright acceptance against the newest public deployment; automation exists, but its run after deployment 50499647414 is not yet verified.
+2. Complete remaining SmartReorderDashboard UI parity and acceptance tests; supplier lead-time is not part of Billion's current forecast engine.
 3. Resolve demo fixed-asset opening-balance fixtures only from source documents or reset disposable demo data; never create a balancing adjustment from assumption.
 4. Obtain owner-approved salvage-value and partial-month depreciation conventions before changing those accounting policies.
 5. Perform real three-device acceptance only after explicit authorization.
