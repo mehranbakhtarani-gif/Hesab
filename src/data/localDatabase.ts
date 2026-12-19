@@ -417,6 +417,36 @@ export async function isLocalSyncBootstrapped(): Promise<boolean> {
   return row?.value === true;
 }
 
+/** Track compatibility-mirror repair in IndexedDB, never in the quota-constrained mirror. */
+export async function markLocalStorageMirrorPending(keys: string[]): Promise<void> {
+  const uniqueKeys = [...new Set(keys.filter((key) => typeof key === 'string' && key.length > 0))];
+  if (!uniqueKeys.length) return;
+  const db = getDatabase();
+  await db.transaction('rw', db.meta, async () => {
+    const current = await db.meta.get('localStorageMirrorPending');
+    const pending = Array.isArray(current?.value) ? current.value.filter((key): key is string => typeof key === 'string') : [];
+    await db.meta.put({ key: 'localStorageMirrorPending', value: [...new Set([...pending, ...uniqueKeys])] });
+  });
+}
+
+export async function clearLocalStorageMirrorPending(keys: string[]): Promise<void> {
+  if (!keys.length) return;
+  const db = getDatabase();
+  await db.transaction('rw', db.meta, async () => {
+    const current = await db.meta.get('localStorageMirrorPending');
+    const pending = Array.isArray(current?.value) ? current.value.filter((key): key is string => typeof key === 'string') : [];
+    const cleared = new Set(keys);
+    const remaining = pending.filter((key) => !cleared.has(key));
+    if (remaining.length) await db.meta.put({ key: 'localStorageMirrorPending', value: remaining });
+    else await db.meta.delete('localStorageMirrorPending');
+  });
+}
+
+export async function listLocalStorageMirrorPending(): Promise<string[]> {
+  const row = await getDatabase().meta.get('localStorageMirrorPending');
+  return Array.isArray(row?.value) ? row.value.filter((key): key is string => typeof key === 'string') : [];
+}
+
 export async function markLocalSyncBootstrapped(): Promise<void> {
   await getDatabase().meta.put({ key: 'syncBootstrapped', value: true });
 }
