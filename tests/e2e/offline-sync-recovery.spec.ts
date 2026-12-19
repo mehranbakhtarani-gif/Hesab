@@ -1,7 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 
 const API_PATTERN = '**/functions/v1/hesab-shared-api';
-const JOURNALS_KEY = 'billion_hesab_journals_v2';
 const journalData = [{
   id: 'offline-retry-journal',
   docNumber: 'E2E-OFFLINE-RETRY',
