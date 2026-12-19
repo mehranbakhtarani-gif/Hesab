@@ -36,6 +36,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-client
+      - name: Apply every shared-workspace migration to clean PostgreSQL 16
+        env:
+          PGPASSWORD: postgres
+        run: |
+          createdb -h 127.0.0.1 -U postgres hesab_migration_test
+          psql -h 127.0.0.1 -U postgres -d hesab_migration_test -v ON_ERROR_STOP=1 -f tests/sql/prepare-local-postgres.sql
+          for migration in supabase/migrations/*.sql; do
+            echo "Applying $migration"
+            psql -h 127.0.0.1 -U postgres -d hesab_migration_test -v ON_ERROR_STOP=1 -f "$migration"
+          done
+          psql -h 127.0.0.1 -U postgres -d hesab_migration_test -v ON_ERROR_STOP=1 -f tests/sql/verify-local-postgres-migrations.sql
       - name: Apply migration and verify idempotency invariants
         env:
           PGPASSWORD: postgres
