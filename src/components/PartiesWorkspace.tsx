@@ -27,7 +27,7 @@ interface PartiesWorkspaceProps {
   companyName?: string;
   onNotify?: (msg: string) => void;
   onAddParty: (party: PartyRecord) => void | boolean | Promise<void | boolean>;
-  onBulkImportParties?: (parties: PartyRecord[]) => void;
+  onBulkImportParties?: (parties: PartyRecord[]) => void | boolean | Promise<void | boolean>;
   onUpdateParty: (party: PartyRecord) => void | boolean | Promise<void | boolean>;
   onPrintInvoice: (inv: InvoiceRecord) => void;
   onSettleBroker?: (brokerName: string, amountIrr: number) => void;
