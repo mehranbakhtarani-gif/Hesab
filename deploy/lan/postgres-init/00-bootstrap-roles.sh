@@ -14,5 +14,7 @@ ALTER ROLE service_role BYPASSRLS;
 SELECT format('CREATE ROLE authenticator LOGIN PASSWORD %L', :'authenticator_password')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticator') \gexec
 ALTER ROLE authenticator LOGIN PASSWORD :'authenticator_password';
+GRANT USAGE ON SCHEMA public, extensions TO service_role;
+GRANT ALL ON SCHEMA public TO service_role;
 GRANT anon, authenticated, service_role TO authenticator;
 SQL
