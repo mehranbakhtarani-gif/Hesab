@@ -514,3 +514,33 @@ test('sales return rejects over-return and leaves source stock and FIFO unchange
   assert.equal(result.nextFifoLayers, layers);
   assert.deepEqual(result.newMovements, []);
 });
+
+
+test('sales return splits customer refund between bank and receivable using the entered paid amount', () => {
+  const invoice = purchaseInvoice({
+    id: 'sale-return-refund-split',
+    invoiceType: 'sale_return',
+    subtotal: 100_000,
+    vatAmount: 10_000,
+    amount: 110_000,
+    paidAmount: 30_000,
+    creditAmount: 80_000,
+  });
+  const journal = buildInvoiceAutoJournal({
+    invoice,
+    docNumber: 'DOC-SALE-RETURN-REFUND',
+    totalCogsIrr: 50_000,
+  });
+  assert.ok(journal);
+  const result = totals(journal);
+  assert.equal(result.debit, 160_000);
+  assert.equal(result.credit, 160_000);
+  assert.deepEqual(result.lines.map((line) => [line.accountCode, line.debit, line.credit]), [
+    ['60102', 100_000, 0],
+    ['30401', 10_000, 0],
+    ['10201', 0, 30_000],
+    ['10401', 0, 80_000],
+    ['10501', 50_000, 0],
+    ['70101', 0, 50_000],
+  ]);
+});
