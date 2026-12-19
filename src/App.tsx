@@ -2100,7 +2100,7 @@ function HesabApp() {
   }) => {
     if (!userPrefs.permissions.canEditInventory) {
       showToast('شما مجوز ایجاد سفارش خرید را ندارید.');
-      return;
+      return false;
     }
     if (purchaseOrders.some((order) => order.orderNumber.trim().toLocaleLowerCase() === input.orderNumber.trim().toLocaleLowerCase())) {
       showToast('شماره سفارش خرید تکراری است.');
@@ -2125,8 +2125,10 @@ function HesabApp() {
       setPurchaseOrders(nextOrders);
       appendAudit('ایجاد سفارش خرید', 'تدارکات', `${order.orderNumber} · ${supplier.name} · ${toPersianDigits(order.lines.length)} قلم`);
       showToast(`سفارش خرید ${order.orderNumber} به‌صورت پیش‌نویس ثبت شد؛ هنوز موجودی یا بدهی ایجاد نشده است.`);
+      return true;
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'ایجاد سفارش خرید ناموفق بود.');
+      return false;
     }
   };
 
