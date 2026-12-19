@@ -802,7 +802,7 @@ test('storage conflict warning exports both copies without mutating either', asy
     }
   }), { timeout: 30_000 }).toBe(true);
 
-  await page.evaluate(async () => {
+  const fixture = await page.evaluate(async () => {
     const key = 'billion_hesab_company_v2';
     const originalRaw = localStorage.getItem(key);
     if (!originalRaw) throw new Error('Company settings fixture is missing');
@@ -829,10 +829,10 @@ test('storage conflict warning exports both copies without mutating either', asy
       tx.onabort = () => reject(tx.error);
     });
     db.close();
-    const localRaw = localStorage.getItem(key);
-    if (localRaw !== JSON.stringify(localCopy)) {
+    if (localStorage.getItem(key) !== localRaw) {
       throw new Error('localStorage conflict fixture was not written');
     }
+    return { localRaw, vaultValue };
   });
 
   // Confirm the two deliberately divergent copies exist before the reload.
@@ -848,8 +848,8 @@ test('storage conflict warning exports both copies without mutating either', asy
         const tx = db.transaction('state_kv', 'readonly');
         const request = tx.objectStore('state_kv').get(key);
         request.onsuccess = () => resolve(
-          localStorage.getItem(key) === localRaw &&
-          JSON.stringify(request.result?.value) === JSON.stringify(vaultValue)
+          JSON.parse(localStorage.getItem(key) ?? 'null')?.__recoveryTestMarker === 'local-copy' &&
+          request.result?.value?.__recoveryTestMarker === 'vault-copy'
         );
         request.onerror = () => reject(request.error);
         tx.oncomplete = () => db.close();
@@ -900,7 +900,7 @@ test('storage conflict warning exports both copies without mutating either', asy
     });
     return { localStorageRaw, indexedDbValue };
   });
-  expect(afterExport.localStorageRaw).toBe(localRaw);
-  expect(afterExport.indexedDbValue).toEqual(vaultValue);
+  expect(afterExport.localStorageRaw).toBe(fixture.localRaw);
+  expect(afterExport.indexedDbValue).toEqual(fixture.vaultValue);
   expect(pageErrors).toEqual([]);
 });
