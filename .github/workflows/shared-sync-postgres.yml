@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+# Cancel older migration runs when a newer commit arrives for the same PR/ref.
+concurrency:
+  group: hesab-postgres-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   postgres-migration:
     runs-on: ubuntu-latest
