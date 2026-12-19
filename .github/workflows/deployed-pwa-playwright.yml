@@ -20,16 +20,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Checkout
+      - name: Checkout deployed preview source and acceptance tests
         uses: actions/checkout@v4
+        with:
+          ref: pwa/preview
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Install application dependencies
-        run: npm install
+        run: npm install --legacy-peer-deps
       - name: Install Playwright test runner
-        run: npm install --no-save @playwright/test
+        run: npm install --no-save --legacy-peer-deps @playwright/test
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Test the deployed PWA with Playwright

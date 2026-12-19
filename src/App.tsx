@@ -1,51 +1,44 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AiAssistantModal } from './components/AiAssistantModal';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+const AiAssistantModal = lazy(() => import('./components/AiAssistantModal').then((module) => ({ default: module.AiAssistantModal })));
 import { LoginScreen } from './components/LoginScreen';
 import { CashShiftCloseModal } from './components/CashShiftCloseModal';
 import { PeriodCloseModal } from './components/PeriodCloseModal';
 import { SyncConflictPanel } from './components/SyncConflictPanel';
-import { AssetsWorkspace } from './components/AssetsWorkspace';
+
 import { BackgroundScene } from './components/BackgroundScene';
 import { DesktopSidebar } from './components/DesktopSidebar';
-import { ExtraModulesWorkspace } from './components/ExtraModulesWorkspace';
-import {
-  AccountDrawer,
-  AuditLogModal,
-  BankReconcileModal,
-  CalculatorModal,
-  NewJournalModal,
-  QuickSearchModal,
-  SessionLockModal,
-} from './components/GlobalModals';
+
+
 import { HeaderBar } from './components/HeaderBar';
-import { InventoryWorkspace } from './components/InventoryWorkspace';
-import { InvoicesWorkspace } from './components/InvoicesWorkspace';
-import { LedgerWorkspace } from './components/LedgerWorkspace';
-import { OperationsWorkspaces } from './components/OperationsWorkspaces';
-import { OverviewWorkspace } from './components/OverviewWorkspace';
+
+
+
+
+
 import { FloatingBottomActions } from './components/FloatingBottomActions';
-import {
-  AccountingActionPaletteModal,
-  OfflineQueueMonitorDrawer,
-  OfflineSmartGuideDrawer,
-  SyncConflictResolutionModal,
-} from './components/ParityOverlays';
-import { PartiesWorkspace } from './components/PartiesWorkspace';
-import { PrintPreviewModal } from './components/PrintPreviewModal';
-import { PurchaseOrdersWorkspace } from './components/PurchaseOrdersWorkspace';
-import { ReportsWorkspace } from './components/ReportsWorkspace';
-import { SendToCustomerModal } from './components/SendToCustomerModal';
-import { SettingsModal, SettingsTabKey } from './components/SettingsModal';
-import {
-  MobileQuickEntryModal,
-  OnboardingTourModal,
-  ShortcutHelpModal,
-  SystemHealthModal,
-  TimeMachineModal,
-} from './components/UtilityModals';
+
+
+const PrintPreviewModal = lazy(() => import('./components/PrintPreviewModal').then((module) => ({ default: module.PrintPreviewModal })));
+
+
+
+import type { SettingsTabKey } from './components/SettingsModal';
+const SettingsModal = lazy(() => import('./components/SettingsModal').then((module) => ({ default: module.SettingsModal })));
+
 import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/parityEngines';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
 import { getSavedSharedDevice, getSavedSharedSession, isDeviceActivatedLocally } from './data/sharedSync';
+
+const AssetsWorkspace = lazy(() => import('./components/AssetsWorkspace').then((module) => ({ default: module.AssetsWorkspace })));
+const ExtraModulesWorkspace = lazy(() => import('./components/ExtraModulesWorkspace').then((module) => ({ default: module.ExtraModulesWorkspace })));
+const InventoryWorkspace = lazy(() => import('./components/InventoryWorkspace').then((module) => ({ default: module.InventoryWorkspace })));
+const InvoicesWorkspace = lazy(() => import('./components/InvoicesWorkspace').then((module) => ({ default: module.InvoicesWorkspace })));
+const LedgerWorkspace = lazy(() => import('./components/LedgerWorkspace').then((module) => ({ default: module.LedgerWorkspace })));
+const OperationsWorkspaces = lazy(() => import('./components/OperationsWorkspaces').then((module) => ({ default: module.OperationsWorkspaces })));
+const OverviewWorkspace = lazy(() => import('./components/OverviewWorkspace').then((module) => ({ default: module.OverviewWorkspace })));
+const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then((module) => ({ default: module.PartiesWorkspace })));
+const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
+const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
@@ -196,6 +189,98 @@ import {
   WarehouseMovement,
   WarehouseSlipRecord,
 } from './types';
+
+
+/** Load rarely used modal bundles on first use, then keep them mounted to preserve local UI state. */
+function lazyAfterFirstOpen<P extends object>(
+  loader: () => Promise<{ default: import('react').ComponentType<P> }>,
+  shouldOpen: (props: P) => boolean
+): import('react').FC<P> {
+  const LazyComponent = lazy(loader);
+  const DeferredComponent: import('react').FC<P> = (props) => {
+    const active = shouldOpen(props);
+    const [activated, setActivated] = useState(active);
+    useEffect(() => {
+      if (active) setActivated(true);
+    }, [active]);
+    if (!activated) return null;
+    return (
+      <Suspense fallback={null}>
+        <LazyComponent {...props} />
+      </Suspense>
+    );
+  };
+  return DeferredComponent;
+}
+
+const QuickSearchModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').QuickSearchModal>>(
+  () => import('./components/GlobalModals').then(({ QuickSearchModal }) => ({ default: QuickSearchModal })),
+  (props) => props.open
+);
+const AccountDrawer = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').AccountDrawer>>(
+  () => import('./components/GlobalModals').then(({ AccountDrawer }) => ({ default: AccountDrawer })),
+  (props) => Boolean(props.account)
+);
+const NewJournalModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').NewJournalModal>>(
+  () => import('./components/GlobalModals').then(({ NewJournalModal }) => ({ default: NewJournalModal })),
+  (props) => props.open
+);
+const BankReconcileModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').BankReconcileModal>>(
+  () => import('./components/GlobalModals').then(({ BankReconcileModal }) => ({ default: BankReconcileModal })),
+  (props) => props.open
+);
+const AuditLogModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').AuditLogModal>>(
+  () => import('./components/GlobalModals').then(({ AuditLogModal }) => ({ default: AuditLogModal })),
+  (props) => props.open
+);
+const CalculatorModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').CalculatorModal>>(
+  () => import('./components/GlobalModals').then(({ CalculatorModal }) => ({ default: CalculatorModal })),
+  (props) => props.open
+);
+const SessionLockModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').SessionLockModal>>(
+  () => import('./components/GlobalModals').then(({ SessionLockModal }) => ({ default: SessionLockModal })),
+  (props) => props.locked
+);
+const AccountingActionPaletteModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/ParityOverlays').AccountingActionPaletteModal>>(
+  () => import('./components/ParityOverlays').then(({ AccountingActionPaletteModal }) => ({ default: AccountingActionPaletteModal })),
+  (props) => props.open
+);
+const OfflineSmartGuideDrawer = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/ParityOverlays').OfflineSmartGuideDrawer>>(
+  () => import('./components/ParityOverlays').then(({ OfflineSmartGuideDrawer }) => ({ default: OfflineSmartGuideDrawer })),
+  (props) => props.open
+);
+const OfflineQueueMonitorDrawer = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/ParityOverlays').OfflineQueueMonitorDrawer>>(
+  () => import('./components/ParityOverlays').then(({ OfflineQueueMonitorDrawer }) => ({ default: OfflineQueueMonitorDrawer })),
+  (props) => props.open
+);
+const SyncConflictResolutionModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/ParityOverlays').SyncConflictResolutionModal>>(
+  () => import('./components/ParityOverlays').then(({ SyncConflictResolutionModal }) => ({ default: SyncConflictResolutionModal })),
+  (props) => Boolean(props.item)
+);
+const TimeMachineModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/UtilityModals').TimeMachineModal>>(
+  () => import('./components/UtilityModals').then(({ TimeMachineModal }) => ({ default: TimeMachineModal })),
+  (props) => props.open
+);
+const SystemHealthModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/UtilityModals').SystemHealthModal>>(
+  () => import('./components/UtilityModals').then(({ SystemHealthModal }) => ({ default: SystemHealthModal })),
+  (props) => props.open
+);
+const ShortcutHelpModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/UtilityModals').ShortcutHelpModal>>(
+  () => import('./components/UtilityModals').then(({ ShortcutHelpModal }) => ({ default: ShortcutHelpModal })),
+  (props) => props.open
+);
+const OnboardingTourModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/UtilityModals').OnboardingTourModal>>(
+  () => import('./components/UtilityModals').then(({ OnboardingTourModal }) => ({ default: OnboardingTourModal })),
+  (props) => props.open
+);
+const MobileQuickEntryModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/UtilityModals').MobileQuickEntryModal>>(
+  () => import('./components/UtilityModals').then(({ MobileQuickEntryModal }) => ({ default: MobileQuickEntryModal })),
+  (props) => props.open
+);
+const SendToCustomerModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/SendToCustomerModal').SendToCustomerModal>>(
+  () => import('./components/SendToCustomerModal').then(({ SendToCustomerModal }) => ({ default: SendToCustomerModal })),
+  (props) => Boolean(props.invoice)
+);
 
 interface UndoPayload {
   label: string;
@@ -3574,7 +3659,8 @@ function HesabApp() {
       />
 
       {/* Modals & Drawers */}
-      <AiAssistantModal
+      <Suspense fallback={null}>
+      {aiAssistantOpen && <AiAssistantModal
         open={aiAssistantOpen}
         onClose={() => setAiAssistantOpen(false)}
         journals={journals}
@@ -3642,7 +3728,8 @@ function HesabApp() {
           showToast(`سند ${entry.docNumber} توسط دستیار هوشمند ثبت شد.`);
         }}
         onNotify={showToast}
-      />
+      />}
+      </Suspense>
 
       <QuickSearchModal
         open={quickSearchOpen}
@@ -3924,7 +4011,8 @@ function HesabApp() {
         onNotify={showToast}
       />
 
-      <SettingsModal
+      <Suspense fallback={null}>
+      {settingsModalOpen && <SettingsModal
         key={settingsInitialTab + String(settingsModalOpen)}
         open={settingsModalOpen}
         initialTab={settingsInitialTab}
@@ -3974,10 +4062,12 @@ function HesabApp() {
         onSyncRelayNow={runMeshRelaySyncRound}
         onClose={() => setSettingsModalOpen(false)}
         onNotify={showToast}
-      />
+      />}
+      </Suspense>
 
-      <PrintPreviewModal
-        invoice={printTarget?.invoice}
+      <Suspense fallback={null}>
+      {printTarget && <PrintPreviewModal
+        invoice={printTarget.invoice}
         journal={printTarget?.journal}
         company={company}
         invoiceSettings={invoiceSettings}
@@ -3988,7 +4078,8 @@ function HesabApp() {
           setSendCustomerInvoice(inv);
         }}
         onNotify={showToast}
-      />
+      />}
+      </Suspense>
 
       <SendToCustomerModal
         invoice={sendCustomerInvoice}
@@ -4119,7 +4210,9 @@ export default function App() {
         <span>{session ? 'نشست فضای کاری مشترک ثبت شده؛ همگام‌سازی پس از بازیابی اطلاعات محلی انجام می‌شود.' : 'حالت محلی فعال است؛ داده‌ها روی همین دستگاه نگهداری می‌شوند.'}</span>
         <button type="button" onClick={() => setUnlocked(false)} className="shrink-0 rounded-lg border border-current/20 px-2 py-1 font-semibold">ورود / اتصال</button>
       </div>
-      <HesabApp />
+      <Suspense fallback={<div dir="rtl" className="min-h-screen grid place-items-center text-sm text-slate-600 dark:text-slate-300">در حال بارگذاری فضای کاری…</div>}>
+        <HesabApp />
+      </Suspense>
     </>
   );
 }
