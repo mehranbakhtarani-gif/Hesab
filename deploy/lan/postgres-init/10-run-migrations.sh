@@ -23,8 +23,7 @@ for migration in /migrations/*.sql; do
   trap 'rm -f "$combined"' EXIT HUP INT TERM
   cat "$migration" > "$combined"
   printf "\\nINSERT INTO hesab_private.schema_migrations(filename) VALUES (:'migration_name');\\n" >> "$combined"
-  psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --set=ON_ERROR_STOP=1 \\
-    --set=migration_name="$name" --single-transaction --file "$combined"
+  psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --set=ON_ERROR_STOP=1 --set=migration_name="$name" --single-transaction --file "$combined"
   rm -f "$combined"
   trap - EXIT HUP INT TERM
 done
