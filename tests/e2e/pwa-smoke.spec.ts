@@ -716,13 +716,16 @@ test('Smart Reorder panel filters and quantity overrides do not post inventory o
 
 test('Smart Reorder copies and prints the current requisition without posting data', async ({ page }) => {
   test.setTimeout(90_000);
-  await page.addInitScript(() => {
-    window.print = () => {
-      (window as unknown as { __smartReorderPrintCalled?: boolean }).__smartReorderPrintCalled = true;
-    };
-  });
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await enterOfflineDashboard(page);
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'print', {
+      configurable: true,
+      value: () => {
+        (window as unknown as { __smartReorderPrintCalled?: boolean }).__smartReorderPrintCalled = true;
+      },
+    });
+  });
   await page.getByRole('button', { name: 'انبار و کالا', exact: true }).click();
 
   const panel = page.locator('section').filter({
