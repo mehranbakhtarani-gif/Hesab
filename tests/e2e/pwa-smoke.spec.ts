@@ -773,6 +773,35 @@ test('storage conflict warning exports both copies without mutating either', asy
   page.on('pageerror', (error) => pageErrors.push(error.message));
 
   await enterOfflineDashboard(page);
+
+  // The dashboard becomes interactive before the asynchronous legacy-vault
+  // bootstrap finishes. Wait for the initial localStorage -> IndexedDB mirror
+  // to settle so the startup effect cannot overwrite the deliberate conflict
+  // fixture after it is seeded.
+  await expect.poll(() => page.evaluate(async () => {
+    const key = 'billion_hesab_journals_v2';
+    const localRaw = localStorage.getItem(key);
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('billion_hesab_vault_v1', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction('state_kv', 'readonly');
+        const request = tx.objectStore('state_kv').get(key);
+        request.onsuccess = () => resolve(
+          localRaw !== null && JSON.stringify(request.result?.value) === localRaw
+        );
+        request.onerror = () => reject(request.error);
+        tx.oncomplete = () => db.close();
+      });
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+  }), { timeout: 30_000 }).toBe(true);
+
   await page.evaluate(async () => {
     const key = 'billion_hesab_journals_v2';
     localStorage.setItem(key, JSON.stringify([{ id: 'local-copy', amount: 110 }]));
@@ -793,7 +822,36 @@ test('storage conflict warning exports both copies without mutating either', asy
       tx.onabort = () => reject(tx.error);
     });
     db.close();
+    const localRaw = localStorage.getItem(key);
+    if (localRaw !== JSON.stringify([{ id: 'local-copy', amount: 110 }])) {
+      throw new Error('localStorage conflict fixture was not written');
+    }
   });
+
+  // Confirm the two deliberately divergent copies exist before the reload.
+  await expect.poll(() => page.evaluate(async () => {
+    const key = 'billion_hesab_journals_v2';
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('billion_hesab_vault_v1', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction('state_kv', 'readonly');
+        const request = tx.objectStore('state_kv').get(key);
+        request.onsuccess = () => resolve(
+          localStorage.getItem(key) === '[{"id":"local-copy","amount":110}]' &&
+          JSON.stringify(request.result?.value) === '[{"id":"vault-copy","amount":220}]'
+        );
+        request.onerror = () => reject(request.error);
+        tx.oncomplete = () => db.close();
+      });
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+  })).toBe(true);
 
   await page.reload();
   const offlineEntry = page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' });
