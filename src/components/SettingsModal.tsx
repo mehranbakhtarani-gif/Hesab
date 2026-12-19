@@ -78,7 +78,7 @@ interface SettingsModalProps {
   onCreateSnapshot: (label: string) => void;
   onRestoreSnapshot: (snap: LocalSnapshotRecord) => void;
   onDeleteSnapshot: (id: string) => void;
-  onImportBackup: (jsonText: string) => Promise<boolean>;
+  onImportBackup: (jsonText: string) => Promise<boolean | 'partial'>;
   onSelectiveReset: (scope: 'invoices' | 'journals' | 'settings') => void;
   onResetDemo: () => void;
   canInstallPwa?: boolean;
@@ -1483,9 +1483,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             if (restorePassphrase.trim().length >= 4) {
                               const plain = await decryptBackupPayload(parsed, restorePassphrase);
                               const restored = await onImportBackup(filterSnapshotJson(plain));
-                              if (restored) {
+                              if (restored === true) {
                                 setPendingEncryptedRaw(null);
                                 setBackupNotice('فایل رمزگذاری‌شده رمزگشایی و بازیابی شد.');
+                              } else if (restored === 'partial') {
+                                setPendingEncryptedRaw(null);
+                                setBackupNotice('داده‌های اصلی بازیابی شدند؛ تکمیل تنظیمات محلی در شروع بعدی دوباره تلاش می‌شود.');
                               } else {
                                 setBackupNotice('بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
                               }
@@ -1495,9 +1498,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             }
                           } else {
                             const restored = await onImportBackup(filterSnapshotJson(reader.result));
-                            if (restored) {
+                            if (restored === true) {
                               setPendingEncryptedRaw(null);
                               setBackupNotice('فایل پشتیبان با موفقیت بازیابی شد.');
+                            } else if (restored === 'partial') {
+                              setPendingEncryptedRaw(null);
+                              setBackupNotice('داده‌های اصلی بازیابی شدند؛ تکمیل تنظیمات محلی در شروع بعدی دوباره تلاش می‌شود.');
                             } else {
                               setBackupNotice('بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
                             }
@@ -1552,10 +1558,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         const env = JSON.parse(pendingEncryptedRaw);
                         const plain = await decryptBackupPayload(env, restorePassphrase);
                         const restored = await onImportBackup(plain);
-                        if (restored) {
+                        if (restored === true) {
                           setPendingEncryptedRaw(null);
                           setRestorePassphrase('');
                           setBackupNotice('بکاپ رمزگذاری‌شده با موفقیت بازیابی شد.');
+                        } else if (restored === 'partial') {
+                          setPendingEncryptedRaw(null);
+                          setRestorePassphrase('');
+                          setBackupNotice('داده‌های اصلی بازیابی شدند؛ تکمیل تنظیمات محلی در شروع بعدی دوباره تلاش می‌شود.');
                         } else {
                           setBackupNotice('بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
                         }
