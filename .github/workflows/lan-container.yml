@@ -85,7 +85,7 @@ jobs:
           HESAB_SHARED_ALLOWED_ORIGINS=https://hesab.lan
           EOF
       - name: Boot the complete local PostgreSQL shared-sync stack
-        run: docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml up -d --build --wait
+        run: docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml up -d --build --wait --wait-timeout 180 || { docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml ps; docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml logs --no-color; exit 1; }
       - name: Verify setup, idempotency, multi-device pull, conflicts and logout
         run: |
           docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml exec -T hesab node --input-type=module - <<'NODE'
