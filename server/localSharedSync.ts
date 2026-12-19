@@ -50,17 +50,12 @@ function serviceJwt(): string {
 }
 async function dbRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!REST_URL || JWT_SECRET.length < 32) throw new DatabaseError('Local shared database is not configured.', 503);
-  const response = await fetch(REST_URL + path, {
-    ...init,
-    headers: {
-      Authorization: 'Bearer ' + serviceJwt(),
-      Accept: 'application/json',
-      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-      Prefer: 'return=representation',
-      ...init.headers,
-    },
-    cache: 'no-store',
-  });
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', 'Bearer ' + serviceJwt());
+  headers.set('Accept', 'application/json');
+  if (init.body) headers.set('Content-Type', 'application/json');
+  if (!headers.has('Prefer')) headers.set('Prefer', 'return=representation');
+  const response = await fetch(REST_URL + path, { ...init, headers, cache: 'no-store' });
   const raw = await response.text();
   let value: unknown = null;
   try { value = raw ? JSON.parse(raw) : null; } catch { value = raw; }
@@ -75,7 +70,7 @@ async function dbRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
 async function dbRpc<T>(name: string, args: JsonObject): Promise<T> {
   return dbRequest<T>('/rpc/' + name, { method: 'POST', body: JSON.stringify(args) });
 }
-function send(req: Request, res: Response, body: unknown, status = 200): void {
+function send(_req: Request, res: Response, body: unknown, status = 200): void {
   res.status(status).json(body);
 }
 function cors(req: Request, res: Response): boolean {
