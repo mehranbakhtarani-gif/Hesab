@@ -28,8 +28,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install dependencies
-        run: npm install
+      - name: Resolve this run's dependency graph
+        run: npm install --package-lock-only --ignore-scripts --legacy-peer-deps --no-audit
+      - name: Install exact resolved dependency graph
+        run: npm ci --legacy-peer-deps
       - name: TypeScript validation
         run: npm run lint
       - name: Unit tests
