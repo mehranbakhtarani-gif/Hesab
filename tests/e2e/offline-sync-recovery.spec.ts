@@ -148,8 +148,15 @@ test('offline interruption preserves pending work and online recovery acknowledg
   await page.unroute(API_PATTERN);
   let applyCalls = 0;
   let pullCalls = 0;
+  let committedOperations = 0;
+  const applyRequests: Array<{ operation_id: string; changes: unknown }> = [];
+  const committedOperationIds = new Set<string>();
   await page.route(API_PATTERN, async (route) => {
-    const request = route.request().postDataJSON() as { action?: string };
+    const request = route.request().postDataJSON() as {
+      action?: string;
+      operation_id?: string;
+      changes?: unknown;
+    };
     if (request.action === 'pull') {
       pullCalls += 1;
       await route.fulfill({
@@ -161,12 +168,25 @@ test('offline interruption preserves pending work and online recovery acknowledg
     }
     if (request.action === 'apply') {
       applyCalls += 1;
+      const operationId = String(request.operation_id ?? '');
+      applyRequests.push({ operation_id: operationId, changes: request.changes });
+      // Simulate the server committing the operation while the response is lost.
+      // A retry with the same idempotency key must return the receipt, not commit again.
+      if (!committedOperationIds.has(operationId)) {
+        committedOperationIds.add(operationId);
+        committedOperations += 1;
+      }
+      if (applyCalls === 1) {
+        await route.abort('internetdisconnected');
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
           result: {
             status: 'applied',
+            operation_id: operationId,
             records: [{ record_key: 'journals', version: 2 }],
           },
         }),
@@ -177,13 +197,17 @@ test('offline interruption preserves pending work and online recovery acknowledg
   });
 
   await page.context().setOffline(false);
-  await expect.poll(async () => (await readSyncState(page)).outbox.status, { timeout: 30_000 }).toBe('synced');
+  await expect.poll(async () => (await readSyncState(page)).outbox.status, { timeout: 45_000 }).toBe('synced');
 
   const afterRecovery = await readSyncState(page);
   expect(afterRecovery.record.data).toEqual(journalData);
   expect(afterRecovery.record.remoteVersion).toBe(2);
   expect(afterRecovery.outbox.syncedAt).toBeTruthy();
   expect(pullCalls).toBeGreaterThan(0);
-  expect(applyCalls).toBe(1);
+  expect(applyCalls).toBeGreaterThanOrEqual(2);
+  expect(applyRequests[0].operation_id).toBeTruthy();
+  expect(applyRequests[1].operation_id).toBe(applyRequests[0].operation_id);
+  expect(applyRequests[1].changes).toEqual(applyRequests[0].changes);
+  expect(committedOperations).toBe(1);
   expect(pageErrors).toEqual([]);
 });
