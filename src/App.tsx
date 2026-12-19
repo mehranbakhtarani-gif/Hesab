@@ -2931,7 +2931,7 @@ function HesabApp() {
             permissions={userPrefs.permissions}
             onAddMovement={async ({ itemId, type, qty, cartons, bobbins, targetWarehouse, unitCost, referenceDoc, source }) => {
               const target = inventory.find((i) => i.id === itemId);
-              if (!target) return;
+              if (!target) return false;
               const undoSnap: UndoPayload = {
                 label: source === 'stocktake' ? `ثبت مغایرت انبارگردانی ${target.name}` : `ثبت ${type} انبار`,
                 journals,
@@ -2978,7 +2978,7 @@ function HesabApp() {
                 });
               } catch (error) {
                 showToast(`ثبت حرکت انبار انجام نشد؛ وضعیت قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
-                return;
+                return false;
               }
 
               setInventory(nextInv);
@@ -3005,6 +3005,7 @@ function HesabApp() {
                   : `سند ${type} انبار در کاردکس FIFO ثبت شد.`,
                 undoSnap
               );
+              return true;
             }}
             onUpsertItem={async (item) => {
               const exists = inventory.some((x) => x.id === item.id);
@@ -3015,12 +3016,13 @@ function HesabApp() {
                 await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory });
               } catch (error) {
                 showToast(`ذخیرهٔ کالا ناموفق بود؛ اطلاعات قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
-                return;
+                return false;
               }
               setInventory(nextInventory);
               appendAudit('ثبت/ویرایش کالا', 'انبار FIFO', `${item.sku} - ${item.name}`);
               playAudioCue('success', audioEnabled);
               showToast(`مشخصات کالای «${item.name}» ذخیره شد.`);
+              return true;
             }}
             onBulkImportItems={async (newItems) => {
               const nextInventory = [...newItems, ...inventory];
