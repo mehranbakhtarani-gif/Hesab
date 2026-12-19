@@ -267,41 +267,24 @@ test('a newer local edit made during an in-flight batch survives acknowledgement
   await page.context().setOffline(false);
   await firstApplyStarted;
 
-  const newerJournalData = [{
-    ...journalData[0],
-    description: 'newer edit created while first batch is in flight',
-    debit: 250,
-  }];
-  await page.evaluate(async (data) => {
-    const db = await (window as any).__openLocalDatabase();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(['records', 'outbox', 'meta'], 'readwrite');
-      tx.objectStore('records').put({
-        key: 'journals',
-        data,
-        updatedAt: new Date().toISOString(),
-        revision: 2,
-        remoteVersion: 1,
-        deleted: false,
-      });
-      tx.objectStore('outbox').put({
-        id: 'e2e-offline-retry',
-        deviceId: 'mehran_mobile',
-        localRevision: 2,
-        recordKey: 'journals',
-        expectedVersion: 1,
-        data,
-        deleted: false,
-        status: 'pending',
-        createdAt: new Date().toISOString(),
-      });
-      tx.objectStore('meta').put({ key: 'localRevision', value: 2 });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error ?? new Error('Concurrent edit fixture transaction aborted'));
-    });
-    db.close();
-  }, newerJournalData);
+  // Make a genuine user edit through the accounting journal composer while
+  // the first immutable sync batch is still awaiting its acknowledgement.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'ثبت سند یا فاکتور جدید' }).click();
+  await page.getByRole('button', { name: 'ثبت سند حسابداری' }).click();
+  const description = 'newer edit created while first batch is in flight';
+  await page.getByPlaceholder(/شرح کامل رویداد مالی/).fill(description);
+  await page.getByRole('button', { name: 'ثبت سند مرکب' }).click();
+  await expect(page.getByText(/سند .* ثبت شد/)).toBeVisible();
+
+  await expect.poll(async () => {
+    const state = await readSyncState(page);
+    return state.record?.data?.length ?? 0;
+  }, { timeout: 30_000 }).toBe(2);
+  const newerJournalData = (await readSyncState(page)).record.data;
+  expect(newerJournalData).toHaveLength(2);
+  expect(newerJournalData[0].description).toBe(description);
+  expect(newerJournalData[0].debit).toBeGreaterThan(0);
 
   // The first request contains the original immutable revision, not the new edit.
   expect(applyRequests[0].changes[0].data).toEqual(journalData);
