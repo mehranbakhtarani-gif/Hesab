@@ -891,3 +891,14 @@ html.dark.high-contrast .bg-dark-surface-container-lowest\/90 {
 }
 
 
+
+
+/* Keep the warehouse artwork inside the application stacking context.
+   The app shell and card stage are flex containers, so z-index also applies
+   to their non-positioned flex-item content without changing fixed overlays. */
+.warehouse-app-shell > :not(.warehouse-bg-layer) {
+  z-index: 1;
+}
+.warehouse-card-stage > :not(.warehouse-card-bg) {
+  z-index: 1;
+}
