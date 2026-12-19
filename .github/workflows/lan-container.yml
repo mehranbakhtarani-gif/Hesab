@@ -150,6 +150,11 @@ jobs:
           fs.writeFileSync('/tmp/hesab-ci-session.json', JSON.stringify({ token: second, operationId: '22222222-2222-4222-8222-222222222222', changes: [{ record_key: 'accounts', expected_version: 0, data: { ci_probe: true } }], result: secondApply.result }));
           console.log('Local shared-sync API acceptance passed.');
           NODE
+      - name: Dump PostgreSQL and PostgREST diagnostics on acceptance failure
+        if: failure()
+        run: |
+          docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml ps || true
+          docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml logs --no-color db postgrest hesab || true
       - name: Verify canonical PostgreSQL data survives app restart
         run: |
           docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml restart hesab
