@@ -2917,7 +2917,7 @@ function HesabApp() {
                 `پیش‌فاکتور ${inv.invoiceNumber} به فاکتور رسمی ${nextNum} تبدیل و سند FIFO صادر شد.`
               );
             }}
-            onCreateCorrectiveInvoice={(inv) => {
+            onCreateCorrectiveInvoice={async (inv) => {
               const nextNum = generateNextInvoiceNumber(
                 invoiceSettings.invoicePrefix,
                 invoiceSettings.nextInvoiceSeq
