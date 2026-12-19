@@ -417,15 +417,35 @@ export async function isLocalSyncBootstrapped(): Promise<boolean> {
   return row?.value === true;
 }
 
+export interface LocalStorageMirrorPending {
+  key: string;
+  /** Exact legacy value observed before the durable commit; undefined means unsafe to auto-repair. */
+  expectedLocalStorageRaw?: string | null;
+  createdAt: string;
+}
+
 /** Track compatibility-mirror repair in IndexedDB, never in the quota-constrained mirror. */
-export async function markLocalStorageMirrorPending(keys: string[]): Promise<void> {
-  const uniqueKeys = [...new Set(keys.filter((key) => typeof key === 'string' && key.length > 0))];
-  if (!uniqueKeys.length) return;
+export async function markLocalStorageMirrorPending(
+  entries: Array<{ key: string; expectedLocalStorageRaw?: string | null }>,
+): Promise<void> {
+  const unique = entries.filter((entry) => typeof entry.key === 'string' && entry.key.length > 0);
+  if (!unique.length) return;
   const db = getDatabase();
   await db.transaction('rw', db.meta, async () => {
     const current = await db.meta.get('localStorageMirrorPending');
-    const pending = Array.isArray(current?.value) ? current.value.filter((key): key is string => typeof key === 'string') : [];
-    await db.meta.put({ key: 'localStorageMirrorPending', value: [...new Set([...pending, ...uniqueKeys])] });
+    const pending = Array.isArray(current?.value)
+      ? current.value.filter((item): item is LocalStorageMirrorPending =>
+          Boolean(item) && typeof item === 'object' && typeof (item as LocalStorageMirrorPending).key === 'string')
+      : [];
+    const byKey = new Map(pending.map((item) => [item.key, item]));
+    for (const entry of unique) {
+      // Preserve the first known legacy baseline. A subsequent failed write
+      // must not make an already divergent key appear safe to overwrite.
+      if (!byKey.has(entry.key)) {
+        byKey.set(entry.key, { ...entry, createdAt: new Date().toISOString() });
+      }
+    }
+    await db.meta.put({ key: 'localStorageMirrorPending', value: [...byKey.values()] });
   });
 }
 
@@ -442,9 +462,12 @@ export async function clearLocalStorageMirrorPending(keys: string[]): Promise<vo
   });
 }
 
-export async function listLocalStorageMirrorPending(): Promise<string[]> {
+export async function listLocalStorageMirrorPending(): Promise<LocalStorageMirrorPending[]> {
   const row = await getDatabase().meta.get('localStorageMirrorPending');
-  return Array.isArray(row?.value) ? row.value.filter((key): key is string => typeof key === 'string') : [];
+  return Array.isArray(row?.value)
+    ? row.value.filter((item): item is LocalStorageMirrorPending =>
+        Boolean(item) && typeof item === 'object' && typeof (item as LocalStorageMirrorPending).key === 'string')
+    : [];
 }
 
 export async function markLocalSyncBootstrapped(): Promise<void> {
