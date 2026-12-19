@@ -1488,7 +1488,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 setBackupNotice('فایل رمزگذاری‌شده رمزگشایی و بازیابی شد.');
                               } else if (restored === 'partial') {
                                 setPendingEncryptedRaw(null);
-                                setBackupNotice('داده‌های اصلی بازیابی شدند؛ تکمیل تنظیمات محلی در شروع بعدی دوباره تلاش می‌شود.');
+                                setBackupNotice('داده‌های اصلی در مخزن پایدار ثبت شدند، اما همگام‌سازی نسخهٔ مرورگر کامل نشد؛ داده‌های سایت را پاک نکنید.');
                               } else {
                                 setBackupNotice('بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
                               }
@@ -1503,7 +1503,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               setBackupNotice('فایل پشتیبان با موفقیت بازیابی شد.');
                             } else if (restored === 'partial') {
                               setPendingEncryptedRaw(null);
-                              setBackupNotice('داده‌های اصلی بازیابی شدند؛ تکمیل تنظیمات محلی در شروع بعدی دوباره تلاش می‌شود.');
+                              setBackupNotice('داده‌های اصلی در مخزن پایدار ثبت شدند، اما همگام‌سازی نسخهٔ مرورگر کامل نشد؛ داده‌های سایت را پاک نکنید.');
                             } else {
                               setBackupNotice('بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
                             }
@@ -1565,7 +1565,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         } else if (restored === 'partial') {
                           setPendingEncryptedRaw(null);
                           setRestorePassphrase('');
-                          setBackupNotice('داده‌های اصلی بازیابی شدند؛ تکمیل تنظیمات محلی در شروع بعدی دوباره تلاش می‌شود.');
+                          setBackupNotice('داده‌های اصلی در مخزن پایدار ثبت شدند، اما همگام‌سازی نسخهٔ مرورگر کامل نشد؛ داده‌های سایت را پاک نکنید.');
                         } else {
                           setBackupNotice('بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
                         }
