@@ -166,31 +166,33 @@ jobs:
           console.log('Local shared-sync API acceptance passed.');
           NODE
       - name: Verify Caddy strips spoofed forwarded IPs before auth rate limiting
-        env:
-          NODE_TLS_REJECT_UNAUTHORIZED: "0"
         run: |
-          node --input-type=module - <<'NODE'
-          import assert from 'node:assert/strict';
-          const url = 'https://127.0.0.1:8443/api/shared-sync';
-          async function login(ip, password = 'deliberately-wrong-password') {
-            return fetch(url, {
-              method: 'POST',
-              headers: {
-                host: 'hesab.lan',
-                'content-type': 'application/json',
-                'x-forwarded-for': ip,
-              },
-              body: JSON.stringify({ action: 'login', device_id: 'mehran_mobile', password }),
-            });
+          request_login() {
+            local spoofed_ip="$1"
+            curl --silent --show-error --insecure \
+              --resolve hesab.lan:8443:127.0.0.1 \
+              --output "$RUNNER_TEMP/caddy-auth-response.json" \
+              --write-out '%{http_code}' \
+              --request POST 'https://hesab.lan:8443/api/shared-sync' \
+              --header 'content-type: application/json' \
+              --header "x-forwarded-for: $spoofed_ip" \
+              --data '{"action":"login","device_id":"mehran_mobile","password":"deliberately-wrong-password"}'
           }
-          for (let attempt = 0; attempt < 8; attempt += 1) {
-            const response = await login(`198.51.100.${attempt + 1}`);
-            assert.equal(response.status, 401, `attempt ${attempt + 1} should reach password verification`);
-          }
-          const blocked = await login('203.0.113.250');
-          assert.equal(blocked.status, 429, 'changing spoofed X-Forwarded-For must not evade the shared IP limit');
-          console.log('Caddy forwarded-IP spoofing resistance passed.');
-          NODE
+          for attempt in $(seq 1 8); do
+            status="$(request_login "198.51.100.$attempt")"
+            if [ "$status" != "401" ]; then
+              cat "$RUNNER_TEMP/caddy-auth-response.json"
+              echo "Expected password rejection (401), got $status on attempt $attempt"
+              exit 1
+            fi
+          done
+          status="$(request_login '203.0.113.250')"
+          if [ "$status" != "429" ]; then
+            cat "$RUNNER_TEMP/caddy-auth-response.json"
+            echo "Changing spoofed X-Forwarded-For must not evade the shared IP limit; expected 429, got $status"
+            exit 1
+          fi
+          echo 'Caddy forwarded-IP spoofing resistance passed.'
       - name: Dump PostgreSQL and PostgREST diagnostics on acceptance failure
         if: failure()
         run: |
