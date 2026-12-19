@@ -289,10 +289,10 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
  */
 export async function commitDurableStorageBatch(
   values: Record<string, unknown>,
-): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[] }> {
+): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
   const entries = Object.entries(values);
-  if (!entries.length) return { durableKeys: [], mirrorPendingKeys: [] };
+  if (!entries.length) return { durableKeys: [], mirrorPendingKeys: [], repairMarkerSaved: true };
 
   const blockedKeys = entries.map(([key]) => key).filter(isStorageKeyWriteBlocked);
   if (blockedKeys.length) {
@@ -324,12 +324,19 @@ export async function commitDurableStorageBatch(
   }
 
   // Repair metadata lives in IndexedDB so a full localStorage quota cannot erase it.
-  await markLocalStorageMirrorPending(mirrorPendingKeys);
-  await clearLocalStorageMirrorPending(prepared
-    .map((item) => item.key)
-    .filter((key) => !mirrorPendingKeys.includes(key)));
+  let repairMarkerSaved = true;
+  try {
+    await markLocalStorageMirrorPending(mirrorPendingKeys);
+    await clearLocalStorageMirrorPending(prepared
+      .map((item) => item.key)
+      .filter((key) => !mirrorPendingKeys.includes(key)));
+  } catch {
+    // The business records are already durable. Report marker trouble without
+    // turning a committed mutation into an apparent failed mutation.
+    repairMarkerSaved = false;
+  }
 
-  return { durableKeys: prepared.map((item) => item.key), mirrorPendingKeys };
+  return { durableKeys: prepared.map((item) => item.key), mirrorPendingKeys, repairMarkerSaved };
 }
 
 /** Non-destructive one-time copy of existing localStorage records into IndexedDB. */
