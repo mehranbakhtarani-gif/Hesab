@@ -1,0 +1,189 @@
+import { test, expect, type Page } from '@playwright/test';
+
+const API_PATTERN = '**/functions/v1/hesab-shared-api';
+const journalData = [{
+  id: 'offline-retry-journal',
+  docNumber: 'E2E-OFFLINE-RETRY',
+  date: '2026-12-19',
+  description: 'offline mutation remains durable',
+  accountCode: '1001',
+  accountName: 'صندوق',
+  debit: 100,
+  credit: 0,
+  status: 'قطعی',
+  lineItems: [],
+}];
+
+async function enterOfflineDashboard(page: Page) {
+  await page.addInitScript((initialJournals) => {
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    localStorage.setItem('billion_hesab_journals_v2', JSON.stringify(initialJournals));
+    (window as any).__openLocalDatabase = () => new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 10);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains('records')) {
+          const store = db.createObjectStore('records', { keyPath: 'key' });
+          store.createIndex('updatedAt', 'updatedAt');
+          store.createIndex('revision', 'revision');
+        }
+        if (!db.objectStoreNames.contains('outbox')) {
+          const store = db.createObjectStore('outbox', { keyPath: 'id' });
+          store.createIndex('deviceId', 'deviceId');
+          store.createIndex('localRevision', 'localRevision');
+          store.createIndex('recordKey', 'recordKey');
+          store.createIndex('status', 'status');
+          store.createIndex('createdAt', 'createdAt');
+          store.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        }
+        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }, journalData);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await page.evaluate(async () => {
+    if (!('serviceWorker' in navigator)) throw new Error('Service workers are unavailable');
+    await navigator.serviceWorker.ready;
+  });
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)), { timeout: 30_000 }).toBe(true);
+}
+
+async function seedPendingSyncChange(page: Page) {
+  await page.evaluate(async (data) => {
+    const db = await (window as any).__openLocalDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(['records', 'outbox', 'meta'], 'readwrite');
+      tx.objectStore('records').put({
+        key: 'journals',
+        data,
+        updatedAt: new Date().toISOString(),
+        revision: 1,
+        remoteVersion: 1,
+        deleted: false,
+      });
+      tx.objectStore('outbox').put({
+        id: 'e2e-offline-retry',
+        deviceId: 'mehran_mobile',
+        localRevision: 1,
+        recordKey: 'journals',
+        expectedVersion: 1,
+        data,
+        deleted: false,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      });
+      tx.objectStore('meta').put({ key: 'localRevision', value: 1 });
+      tx.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
+      tx.objectStore('meta').put({ key: 'syncCursor', value: 0 });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('Offline sync fixture transaction aborted'));
+    });
+    db.close();
+    localStorage.setItem('hesab_shared_session_v1', JSON.stringify({
+      token: 'playwright-isolated-session',
+      expiresAt: '2099-12-31T23:59:59.000Z',
+      deviceId: 'mehran_mobile',
+      deviceLabel: 'موبایل مهران',
+    }));
+  }, journalData);
+}
+
+async function readSyncState(page: Page) {
+  return page.evaluate(async () => {
+    const db = await (window as any).__openLocalDatabase();
+    const result = await new Promise<{ record: any; outbox: any }>((resolve, reject) => {
+      const tx = db.transaction(['records', 'outbox'], 'readonly');
+      const recordRequest = tx.objectStore('records').get('journals');
+      const outboxRequest = tx.objectStore('outbox').get('e2e-offline-retry');
+      tx.oncomplete = () => resolve({ record: recordRequest.result, outbox: outboxRequest.result });
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return result;
+  });
+}
+
+test('offline interruption preserves pending work and online recovery acknowledges the exact outbox revision', async ({ page }) => {
+  test.setTimeout(120_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  let failedPullSeen!: () => void;
+  const failedPull = new Promise<void>((resolve) => { failedPullSeen = resolve; });
+
+  await enterOfflineDashboard(page);
+  await seedPendingSyncChange(page);
+
+  await page.route(API_PATTERN, async (route) => {
+    const request = route.request().postDataJSON() as { action?: string };
+    if (request.action === 'pull') {
+      failedPullSeen();
+      await route.abort('internetdisconnected');
+      return;
+    }
+    await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'network unavailable' }) });
+  });
+
+  await page.reload();
+  await failedPull;
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible();
+  const afterFailure = await readSyncState(page);
+  expect(afterFailure.record.data).toEqual(journalData);
+  expect(afterFailure.record.remoteVersion).toBe(1);
+  expect(afterFailure.outbox.status).toBe('pending');
+
+  // A true offline reload must still render the app and preserve the queued mutation.
+  await page.context().setOffline(true);
+  await page.reload();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  const afterOfflineReload = await readSyncState(page);
+  expect(afterOfflineReload.record.data).toEqual(journalData);
+  expect(afterOfflineReload.outbox.status).toBe('pending');
+
+  await page.unroute(API_PATTERN);
+  let applyCalls = 0;
+  let pullCalls = 0;
+  await page.route(API_PATTERN, async (route) => {
+    const request = route.request().postDataJSON() as { action?: string };
+    if (request.action === 'pull') {
+      pullCalls += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ changes: [], cursor: 0, has_more: false, reset_required: false }),
+      });
+      return;
+    }
+    if (request.action === 'apply') {
+      applyCalls += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          result: {
+            status: 'applied',
+            records: [{ record_key: 'journals', version: 2 }],
+          },
+        }),
+      });
+      return;
+    }
+    await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'unexpected test action' }) });
+  });
+
+  await page.context().setOffline(false);
+  await expect.poll(async () => (await readSyncState(page)).outbox.status, { timeout: 30_000 }).toBe('synced');
+
+  const afterRecovery = await readSyncState(page);
+  expect(afterRecovery.record.data).toEqual(journalData);
+  expect(afterRecovery.record.remoteVersion).toBe(2);
+  expect(afterRecovery.outbox.syncedAt).toBeTruthy();
+  expect(pullCalls).toBeGreaterThan(0);
+  expect(applyCalls).toBe(1);
+  expect(pageErrors).toEqual([]);
+});
