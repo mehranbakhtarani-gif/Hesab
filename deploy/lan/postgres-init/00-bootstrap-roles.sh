@@ -11,9 +11,9 @@ DO $$ BEGIN CREATE ROLE authenticated NOLOGIN; EXCEPTION WHEN duplicate_object T
 DO $$ BEGIN CREATE ROLE service_role NOLOGIN BYPASSRLS; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 ALTER ROLE service_role BYPASSRLS;
 
-SELECT format('CREATE ROLE authenticator LOGIN PASSWORD %L', :'authenticator_password')
+SELECT format('CREATE ROLE authenticator LOGIN NOINHERIT PASSWORD %L', :'authenticator_password')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticator') \gexec
-ALTER ROLE authenticator LOGIN PASSWORD :'authenticator_password';
+ALTER ROLE authenticator LOGIN NOINHERIT PASSWORD :'authenticator_password';
 GRANT USAGE ON SCHEMA public, extensions TO service_role;
 GRANT ALL ON SCHEMA public TO service_role;
 GRANT anon, authenticated, service_role TO authenticator;
