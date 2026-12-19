@@ -13,11 +13,13 @@ if [ ! -f "$ENV_FILE" ]; then
   echo "Environment file not found: $ENV_FILE" >&2
   exit 1
 fi
+BACKUP_DIR=$(CDPATH= cd -- "$(dirname -- "$BACKUP")" && pwd)
+BACKUP="$BACKUP_DIR/$(basename -- "$BACKUP")"
 if [ "${HESAB_CONFIRM_RESTORE:-}" != "YES" ]; then
   echo "Restore is destructive. Set HESAB_CONFIRM_RESTORE=YES to continue." >&2
   exit 2
 fi
-sha256sum -c "$BACKUP.sha256"
+(cd "$BACKUP_DIR" && sha256sum -c "$(basename -- "$BACKUP").sha256")
 echo "Stopping Hesab and PostgREST before replacing the database..."
 docker compose --env-file "$ENV_FILE" -f docker-compose.lan.yml stop hesab postgrest
 docker compose --env-file "$ENV_FILE" -f docker-compose.lan.yml exec -T db dropdb -U postgres --if-exists hesab
