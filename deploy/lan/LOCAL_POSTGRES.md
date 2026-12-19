@@ -4,8 +4,8 @@ The LAN deployment uses PostgreSQL as the canonical shared record store and Post
 
 ## First installation
 
-1. Copy `.env.example` to `.env` in the repository root (or set the same variables in the Compose environment).
-2. Generate independent random values for all five secrets. Keep `HESAB_BOOTSTRAP_TOKEN` available only to the operator performing the first setup. Do not commit `.env`.
+1. Copy `deploy/lan/.env.example` to `deploy/lan/.env`.
+2. Generate independent hexadecimal secrets for all five values (for example, `openssl rand -hex 32`). Hex values also avoid URL-encoding problems in the Postgres connection string. Keep `HESAB_BOOTSTRAP_TOKEN` available only to the operator performing the first setup. Do not commit `.env`.
 3. Set `HESAB_HOSTNAME` to a LAN DNS name resolving to the server and make the browser trust Caddy's local certificate authority.
 4. Start with `docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml up -d --build`.
 5. Open `https://<HESAB_HOSTNAME>`. Complete the one-time shared-workspace setup using the bootstrap token and shared password. Then sign in on the other approved device slots.
