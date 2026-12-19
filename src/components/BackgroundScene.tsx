@@ -3,7 +3,7 @@ import React from 'react';
 export const BackgroundScene: React.FC = () => {
   return (
     <div
-      className="warehouse-bg-layer fixed inset-0 z-0 pointer-events-none select-none overflow-hidden no-print"
+      className="warehouse-bg-layer fixed inset-0 -z-10 pointer-events-none select-none overflow-hidden no-print"
       aria-hidden="true"
     >
       <img
