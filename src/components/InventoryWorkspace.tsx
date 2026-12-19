@@ -190,6 +190,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       unitCost: cost,
       referenceDoc: moveRef.trim() || `WH-${getTodayShamsi()}`,
     });
+    if (!committed) return;
     setModalOpen(false);
     setFormErr('');
     setMoveRef('');
