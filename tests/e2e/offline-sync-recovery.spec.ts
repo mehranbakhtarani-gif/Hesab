@@ -18,7 +18,7 @@ const journalData = [{
 async function enterOfflineDashboard(page: Page) {
   await page.addInitScript((initialJournals) => {
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
-    localStorage.setItem(JOURNALS_KEY, JSON.stringify(initialJournals));
+    localStorage.setItem('billion_hesab_journals_v2', JSON.stringify(initialJournals));
     (window as any).__openLocalDatabase = () => new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('hesab-local-first-v1', 10);
       request.onupgradeneeded = () => {
