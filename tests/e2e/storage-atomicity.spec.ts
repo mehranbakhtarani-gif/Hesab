@@ -196,3 +196,88 @@ test('IndexedDB transaction abort rolls back invoice, journal and outbox batch',
   expect(persistedInvoices).toHaveLength(1);
   expect(JSON.parse(beforeJournals || '[]')).toHaveLength(0);
 });
+
+
+test('QuotaExceededError preserves the prior local journal and exports the new IndexedDB copy', async ({ page }) => {
+  test.setTimeout(90_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  await page.addInitScript(() => {
+    const key = 'billion_hesab_journals_v2';
+    const quotaFlag = '__hesab_throw_journal_quota';
+    const nativeSetItem = Storage.prototype.setItem;
+    localStorage.setItem(key, '[]');
+    localStorage.setItem(quotaFlag, '0');
+    Storage.prototype.setItem = function(storageKey: string, value: string) {
+      if (storageKey === key && this === localStorage && localStorage.getItem(quotaFlag) === '1') {
+        nativeSetItem.call(localStorage, quotaFlag, '0');
+        throw new DOMException('Simulated storage quota exhaustion', 'QuotaExceededError');
+      }
+      return nativeSetItem.call(this, storageKey, value);
+    };
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  await page.evaluate(() => localStorage.setItem('__hesab_throw_journal_quota', '1'));
+  await page.keyboard.press('F3');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('ثبت سند حسابداری مرکب')).toBeVisible();
+  await dialog.getByRole('button', { name: /اجاره دفتر/ }).click();
+  await expect(dialog.getByText('تراز دوبل برقرار است')).toBeVisible();
+  await dialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
+
+  await expect.poll(() => page.evaluate(() => {
+    const raw = localStorage.getItem('billion_hesab_journals_v2');
+    return raw;
+  })).toBe('[]');
+
+  await expect.poll(() => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('billion_hesab_vault_v1', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<number>((resolve, reject) => {
+        const tx = db.transaction('state_kv', 'readonly');
+        const request = tx.objectStore('state_kv').get('billion_hesab_journals_v2');
+        request.onsuccess = () => resolve(Array.isArray(request.result?.value) ? request.result.value.length : -1);
+        request.onerror = () => reject(request.error);
+        tx.oncomplete = () => db.close();
+      });
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+  })).toBe(1);
+
+  await page.reload();
+  const warning = page.getByRole('alert').filter({ hasText: 'اختلاف در نسخه‌های ذخیره‌سازی شناسایی شد' });
+  await expect(warning).toBeVisible({ timeout: 30_000 });
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    warning.getByRole('button', { name: 'دریافت بستهٔ بازیابی' }).click(),
+  ]);
+  const stream = await download.createReadStream();
+  if (!stream) throw new Error('Recovery bundle download stream is unavailable');
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  const bundle = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const journalConflict = bundle.conflicts.find((item: { key: string }) => item.key === 'billion_hesab_journals_v2');
+  expect(journalConflict).toBeTruthy();
+  expect(journalConflict.localStorageRaw).toBe('[]');
+  expect(journalConflict.indexedDbValue).toHaveLength(1);
+  expect(journalConflict.indexedDbValue[0].description).toBe('پرداخت اجاره ماهیانه دفتر مرکزی');
+
+  const afterReload = await page.evaluate(() => ({
+    journals: localStorage.getItem('billion_hesab_journals_v2'),
+  }));
+  expect(afterReload.journals).toBe('[]');
+  expect(pageErrors).toEqual([]);
+});
