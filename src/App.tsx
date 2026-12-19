@@ -4200,9 +4200,12 @@ function HesabApp() {
           playAudioCue('success', audioEnabled);
           showToast(`چک ${chk.chequeNumber} ثبت شد.`);
         }}
-        onQuickCreateSlip={({ sku, qty, partyName, driverName }) => {
+        onQuickCreateSlip={async ({ sku, qty, partyName, driverName }) => {
           const targetItem = inventory.find((it) => it.sku === sku);
           const slipNum = `SLP-1404-${301 + warehouseSlips.length}`;
+          let nextInventory = inventory;
+          let nextFifoLayers = fifoLayers;
+          let nextMovements = movements;
           if (targetItem) {
             const res = applyManualInventoryMovementAndFifo({
               item: targetItem,
@@ -4212,30 +4215,47 @@ function HesabApp() {
               referenceDoc: slipNum,
               fifoLayers,
             });
-            setInventory((prev) =>
-              prev.map((it) => (it.id === targetItem.id ? res.updatedItem : it))
-            );
-            setFifoLayers(res.nextFifoLayers);
-            setMovements((prev) => [res.movement, ...prev]);
+            nextInventory = inventory.map((it) => (it.id === targetItem.id ? res.updatedItem : it));
+            nextFifoLayers = res.nextFifoLayers;
+            nextMovements = [res.movement, ...movements];
           }
-          setWarehouseSlips((prev) => [
+          const nextSlips = [
             {
               id: `slp-mq-${Date.now()}`,
               slipNumber: slipNum,
               date: getTodayShamsi(),
-              slipType: 'حواله خروج',
+              slipType: 'حواله خروج' as const,
               partyName,
               warehouse: targetItem?.warehouse ?? 'انبار مرکزی FIFO',
               totalWeightKg: qty,
               driverName,
-              status: 'صادر شده',
+              status: 'صادر شده' as const,
               linkedSku: targetItem?.sku,
               linkedQty: qty,
               unitCostIrr: targetItem?.fifoUnitCost,
               fifoDeducted: Boolean(targetItem),
             },
-            ...prev,
-          ]);
+            ...warehouseSlips,
+          ];
+          try {
+            await commitDurableStorageBatch({
+              [STORAGE_KEYS.warehouseSlips]: nextSlips,
+              ...(targetItem ? {
+                [STORAGE_KEYS.inventory]: nextInventory,
+                [STORAGE_KEYS.fifoLayers]: nextFifoLayers,
+                [STORAGE_KEYS.movements]: nextMovements,
+              } : {}),
+            });
+          } catch (error) {
+            showToast(`ثبت حواله سریع ناموفق بود؛ موجودی قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
+            return;
+          }
+          if (targetItem) {
+            setInventory(nextInventory);
+            setFifoLayers(nextFifoLayers);
+            setMovements(nextMovements);
+          }
+          setWarehouseSlips(nextSlips);
           playAudioCue('success', audioEnabled);
           showToast(`حواله خروج ${slipNum} ثبت و موجودی FIFO کسر شد.`);
         }}
