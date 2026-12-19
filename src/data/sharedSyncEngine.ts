@@ -12,6 +12,8 @@ import {
   listLocalRecords,
   listLocalSyncConflicts,
   listPendingLocalChanges,
+  prepareLocalSyncBatch,
+  completeLocalSyncBatch,
   markLocalChangeConflict,
   markLocalChangesSynced,
   acknowledgeLocalChanges,
@@ -77,10 +79,13 @@ async function saveConflict(
 }
 
 async function pushPending(): Promise<{ pushed: number; conflicts: number }> {
-  const pending = await listPendingLocalChanges(100);
-  if (!pending.length) return { pushed: 0, conflicts: 0 };
+  // A prepared batch survives reloads and transport failures. Retrying it uses
+  // the same operation_id and byte-equivalent logical payload.
+  const batch = await prepareLocalSyncBatch(100);
+  if (!batch) return { pushed: 0, conflicts: 0 };
+  const pending = batch.rows;
   try {
-    const result = await applySharedChanges(pending.map(toSharedChange), undefined, operationId());
+    const result = await applySharedChanges(pending.map(toSharedChange), undefined, batch.operationId);
     if (result.status !== 'applied') return { pushed: 0, conflicts: 0 };
     const remoteVersions = Object.fromEntries(
       (result.records ?? []).map((record) => [record.record_key, Number(record.version)]),
@@ -89,6 +94,7 @@ async function pushPending(): Promise<{ pushed: number; conflicts: number }> {
     for (const record of result.records ?? []) {
       await updateLocalRemoteVersion(record.record_key, Number(record.version));
     }
+    await completeLocalSyncBatch(batch.operationId);
     return { pushed: pending.length, conflicts: 0 };
   } catch (error) {
     const failure = error as Error & { status?: number; details?: unknown };
@@ -104,6 +110,9 @@ async function pushPending(): Promise<{ pushed: number; conflicts: number }> {
       await markLocalChangeConflict(row.id, failure.details ?? { message: failure.message });
       await saveConflict(row.recordKey, row.data, remote, row.deleted);
     }
+    // A version conflict is definitive; the old immutable request must not be
+    // replayed after the user resolves it. Other pending rows remain queued.
+    await completeLocalSyncBatch(batch.operationId);
     return { pushed: 0, conflicts: affected.length };
   }
 }
