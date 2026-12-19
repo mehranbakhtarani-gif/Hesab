@@ -86,17 +86,20 @@ function idbReq<T>(req: IDBRequest<T>): Promise<T> {
 
 export async function mirrorToIndexedDb<T>(key: string, value: T): Promise<void> {
   const db = await openVaultDb();
-  if (!db) return;
-  try {
-    const tx = db.transaction(STORE_KV, 'readwrite');
-    tx.objectStore(STORE_KV).put({
-      key,
-      value,
-      updatedAt: new Date().toISOString(),
-    });
-  } catch {
-    // ignore background IDB write failure
-  }
+  if (!db) throw new Error('مخزن پایدار IndexedDB در دسترس نیست؛ ذخیره‌سازی پشتیبان تأیید نشد.');
+
+  const tx = db.transaction(STORE_KV, 'readwrite');
+  tx.objectStore(STORE_KV).put({
+    key,
+    value,
+    updatedAt: new Date().toISOString(),
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('ثبت پشتیبان IndexedDB ناموفق بود.'));
+    tx.onabort = () => reject(tx.error ?? new Error('تراکنش پشتیبان IndexedDB لغو شد.'));
+  });
 }
 
 export async function loadAllIndexedDbKv(): Promise<Record<string, unknown>> {
