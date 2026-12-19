@@ -151,6 +151,7 @@ import {
   setStorageConflictKeys,
   recoverMissingSharedRecordsFromLocalDatabase,
   createLocalFirstStorageRecoveryBundle,
+  commitDurableStorageBatch,
   STORAGE_KEYS,
 } from './data/storage';
 import {
@@ -3876,12 +3877,16 @@ function HesabApp() {
           setNewJournalModalOpen(false);
           setEditingJournal(null);
         }}
-        onCreate={(entry) => {
+        onCreate={async (entry) => {
           if (!userPrefs.permissions.canCreateVoucher) {
-            showToast('شما مجوز ثبت سند حسابداری جدید را ندارید.');
-            return;
+            throw new Error('شما مجوز ثبت سند حسابداری جدید را ندارید.');
           }
           const nextJ = [entry, ...journals];
+          // Do not publish success or update React state until the canonical
+          // IndexedDB record (and eligible sync outbox row) has committed.
+          const durableResult = await commitDurableStorageBatch({
+            [STORAGE_KEYS.journals]: nextJ,
+          });
           setJournals(nextJ);
           appendAudit('ثبت سند جدید', 'اسناد', `${entry.docNumber}: ${entry.description}`);
           recordOfflineMutationAndBroadcast(
@@ -3892,7 +3897,11 @@ function HesabApp() {
             nextJ
           );
           playAudioCue('success', audioEnabled);
-          showToast(`سند ${entry.docNumber} ثبت شد.`);
+          showToast(
+            durableResult.mirrorPendingKeys.includes(STORAGE_KEYS.journals)
+              ? `سند ${entry.docNumber} به‌صورت پایدار ثبت شد؛ آینهٔ محلی در صف ترمیم قرار گرفت.`
+              : `سند ${entry.docNumber} ثبت شد.`
+          );
         }}
         onUpdate={handleUpdateJournal}
       />
