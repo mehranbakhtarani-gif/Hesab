@@ -1051,6 +1051,15 @@ function shamsiDateToUtcDay(value: string): number | null {
   return null;
 }
 
+export function getInvoiceDaysOverdue(
+  dueDate: string,
+  asOfDate: string = getTodayShamsi(),
+): number | null {
+  const dueDay = shamsiDateToUtcDay(dueDate);
+  const asOfDay = shamsiDateToUtcDay(asOfDate);
+  return dueDay === null || asOfDay === null ? null : Math.max(0, asOfDay - dueDay);
+}
+
 export function computeAgingBreakdown(
   invoices: InvoiceRecord[],
   asOfDate: string = getTodayShamsi(),
@@ -1128,13 +1137,13 @@ export function filterAndSortInvoices(
       criteria.onlyNeedsAction &&
       inv.status !== 'نیازمند اقدام' &&
       inv.status !== 'در انتظار تایید' &&
-      inv.daysOverdue <= 30
+      (getInvoiceDaysOverdue(inv.dueDate) ?? 0) <= 30
     ) {
       return false;
     }
     if (criteria.onlyCreditOpen && inv.creditAmount <= 0) return false;
     if (criteria.onlyFx && inv.currencyCode === 'IRR') return false;
-    if (criteria.agingBucket !== 'all' && getAgingBucketKey(inv.daysOverdue) !== criteria.agingBucket) {
+    if (criteria.agingBucket !== 'all' && getAgingBucketKey(getInvoiceDaysOverdue(inv.dueDate) ?? 0) !== criteria.agingBucket) {
       return false;
     }
     if (!isDateInShamsiRange(inv.date, criteria.dateFrom, criteria.dateTo)) return false;
