@@ -149,7 +149,7 @@ async function openInvoices(page: Page) {
 async function readLocalDatabase(page: Page) {
   return page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('hesab-local-first-v1', 1);
+      const request = indexedDB.open('hesab-local-first-v1');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
