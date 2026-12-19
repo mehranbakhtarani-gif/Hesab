@@ -4,6 +4,7 @@ name: Hesab integration checks
 on:
   push:
     branches:
+      - perf/pin-playwright-browser-cache
       - integration/main-compatible
       - integration/final-main-merge
       - integration/final-main-merge-v2
