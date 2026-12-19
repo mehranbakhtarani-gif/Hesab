@@ -21,9 +21,11 @@ type JsonObject = Record<string, unknown>;
 type SessionClaims = { sessionId: string; deviceId: string };
 
 class DatabaseError extends Error {
-  constructor(message: string, readonly status: number) {
+  readonly status: number;
+  constructor(message: string, status: number) {
     super(message);
     this.name = 'DatabaseError';
+    this.status = status;
   }
 }
 
