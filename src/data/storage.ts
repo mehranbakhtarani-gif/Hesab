@@ -59,6 +59,8 @@ import {
   writeRemoteTombstone,
   markLocalStorageMirrorPending,
   clearLocalStorageMirrorPending,
+  listLocalStorageMirrorPending,
+  readLocalRecord,
 } from './localDatabase';
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 import type { PurchaseOrderRecord } from './purchaseOrders';
@@ -337,6 +339,36 @@ export async function commitDurableStorageBatch(
   }
 
   return { durableKeys: prepared.map((item) => item.key), mirrorPendingKeys, repairMarkerSaved };
+}
+
+/**
+ * Retry compatibility-mirror writes from the durable IndexedDB records.
+ * Missing durable rows are left pending; this routine never guesses a winner
+ * from localStorage and never deletes either copy.
+ */
+export async function repairPendingLocalStorageMirrors(): Promise<{ repairedKeys: string[]; pendingKeys: string[] }> {
+  if (typeof window === 'undefined') return { repairedKeys: [], pendingKeys: [] };
+  const pending = await listLocalStorageMirrorPending();
+  const repairedKeys: string[] = [];
+  for (const key of pending) {
+    const recordKey = SHARED_STORAGE_KEY_MAP[key];
+    if (!recordKey || isStorageKeyWriteBlocked(key)) continue;
+    try {
+      const durableValue = await readLocalRecord(recordKey);
+      if (durableValue === undefined) continue;
+      const serialized = JSON.stringify(durableValue);
+      if (serialized === undefined) continue;
+      window.localStorage.setItem(key, serialized);
+      repairedKeys.push(key);
+    } catch {
+      // Keep the durable repair marker for the next startup/retry.
+    }
+  }
+  await clearLocalStorageMirrorPending(repairedKeys);
+  return {
+    repairedKeys,
+    pendingKeys: pending.filter((key) => !repairedKeys.includes(key)),
+  };
 }
 
 /** Non-destructive one-time copy of existing localStorage records into IndexedDB. */
