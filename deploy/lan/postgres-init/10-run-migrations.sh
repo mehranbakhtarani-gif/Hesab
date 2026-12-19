@@ -13,7 +13,7 @@ SQL
 for migration in /migrations/*.sql; do
   [ -f "$migration" ] || continue
   name=$(basename "$migration")
-  applied=$(psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --Atq --command="SELECT EXISTS (SELECT 1 FROM hesab_private.schema_migrations WHERE filename = '$name')")
+  applied=$(psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -Atq --command="SELECT EXISTS (SELECT 1 FROM hesab_private.schema_migrations WHERE filename = '$name')")
   if [ "$applied" = "t" ]; then
     echo "Skipping applied Hesab migration: $name"
     continue
