@@ -1628,7 +1628,7 @@ function HesabApp() {
     );
   };
 
-  const handleReverseJournal = (original: JournalEntry) => {
+  const handleReverseJournal = async (original: JournalEntry) => {
     if (!userPrefs.permissions.canCreateVoucher) {
       showToast('شما مجوز صدور سند برگشتی (معکوس) ندارید.');
       return;
@@ -1637,21 +1637,35 @@ function HesabApp() {
     const docNum = generateNextDocNumber(journals);
     const reversed = buildReversalJournalEntry({ original, docNumber: docNum });
     const nextJ = [reversed, ...journals];
-    setJournals(nextJ);
-    appendAudit(
-      'صدور سند معکوس / برگشتی',
-      'اسناد',
-      `${reversed.docNumber} عطف به ${original.docNumber}`
-    );
-    recordOfflineMutationAndBroadcast(
-      'journals',
-      `سند برگشتی ${reversed.docNumber}`,
-      reversed.description,
-      STORAGE_KEYS.journals,
-      nextJ
-    );
-    playAudioCue('success', audioEnabled);
-    showToast(`سند معکوس ${reversed.docNumber} عطف به ${original.docNumber} صادر شد.`, undoSnap);
+    try {
+      // A reversal is an accounting mutation: do not publish it to React,
+      // audit, or peer devices until the durable journal transaction commits.
+      const durableResult = await commitDurableStorageBatch({
+        [STORAGE_KEYS.journals]: nextJ,
+      });
+      setJournals(nextJ);
+      appendAudit(
+        'صدور سند معکوس / برگشتی',
+        'اسناد',
+        `${reversed.docNumber} عطف به ${original.docNumber}`
+      );
+      recordOfflineMutationAndBroadcast(
+        'journals',
+        `سند برگشتی ${reversed.docNumber}`,
+        reversed.description,
+        STORAGE_KEYS.journals,
+        nextJ
+      );
+      playAudioCue('success', audioEnabled);
+      showToast(
+        durableResult.mirrorPendingKeys.includes(STORAGE_KEYS.journals)
+          ? `سند معکوس ${reversed.docNumber} پایدار ثبت شد؛ آینهٔ محلی در صف ترمیم قرار گرفت.`
+          : `سند معکوس ${reversed.docNumber} عطف به ${original.docNumber} صادر شد.`,
+        undoSnap
+      );
+    } catch {
+      showToast('ثبت پایدار سند معکوس ناموفق بود؛ هیچ تغییری اعمال نشد. دوباره تلاش کنید.');
+    }
   };
 
   const issueInvoiceWithAccounting = async (inv: InvoiceRecord, customToast?: string): Promise<boolean> => {
