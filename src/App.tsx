@@ -3586,7 +3586,7 @@ function HesabApp() {
 
       {/* Modals & Drawers */}
       <Suspense fallback={null}>
-      <AiAssistantModal
+      {aiAssistantOpen && <AiAssistantModal
         open={aiAssistantOpen}
         onClose={() => setAiAssistantOpen(false)}
         journals={journals}
@@ -3654,7 +3654,7 @@ function HesabApp() {
           showToast(`سند ${entry.docNumber} توسط دستیار هوشمند ثبت شد.`);
         }}
         onNotify={showToast}
-      />
+      />}
       </Suspense>
 
       <QuickSearchModal
@@ -3990,8 +3990,8 @@ function HesabApp() {
       />
 
       <Suspense fallback={null}>
-      <PrintPreviewModal
-        invoice={printTarget?.invoice}
+      {printTarget && <PrintPreviewModal
+        invoice={printTarget.invoice}
         journal={printTarget?.journal}
         company={company}
         invoiceSettings={invoiceSettings}
@@ -4002,7 +4002,7 @@ function HesabApp() {
           setSendCustomerInvoice(inv);
         }}
         onNotify={showToast}
-      />
+      />}
       </Suspense>
 
       <SendToCustomerModal
