@@ -39,7 +39,7 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(p_operation_id::text, 1));
 
   if exists (select 1 from public.hesab_operation_receipts where operation_id = p_operation_id and device_id <> p_device_id) then
-    raise exception 'Operation ID belongs to another device';
+    raise exception 'HESAB_OPERATION_DEVICE_MISMATCH' using errcode = 'P0001';
   end if;
 
   select result, payload_hash into v_existing, v_existing_hash
@@ -47,10 +47,10 @@ begin
   where operation_id = p_operation_id and device_id = p_device_id;
   if found then
     if v_existing_hash is null then
-      raise exception 'Legacy operation receipt has no payload hash; submit this batch with a new operation ID';
+      raise exception 'HESAB_LEGACY_RECEIPT_UNVERIFIABLE' using errcode = 'P0001';
     end if;
     if v_existing_hash <> v_payload_hash then
-      raise exception 'Idempotency key reused with a different payload';
+      raise exception 'HESAB_IDEMPOTENCY_KEY_REUSED' using errcode = 'P0001';
     end if;
     return v_existing;
   end if;
