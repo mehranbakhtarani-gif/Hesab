@@ -617,6 +617,7 @@ function HesabApp() {
   const [lastUndo, setLastUndo] = useState<UndoPayload | null>(null);
   const [idbReady, setIdbReady] = useState(false);
   const [storageRecoveryConflicts, setStorageRecoveryConflicts] = useState<string[]>([]);
+  const [storageRecoveryError, setStorageRecoveryError] = useState<string | null>(null);
   const [sharedSyncConflicts, setSharedSyncConflicts] = useState<LocalSyncConflict[]>([]);
   const [sharedSyncError, setSharedSyncError] = useState<string | null>(null);
   const [cashShiftCloseOpen, setCashShiftCloseOpen] = useState(false);
@@ -752,6 +753,9 @@ function HesabApp() {
             `${toPersianDigits(recoveredKeys.length)} کلید اطلاعاتی پس از پاک شدن کش مرورگر، به‌صورت خودکار از مخزن پایدار IndexedDB بازیابی شد.`
           );
         }
+      })
+      .catch(() => {
+        if (active) setStorageRecoveryError('بررسی مخزن پایدار IndexedDB انجام نشد. تا رفع مشکل، از ثبت اطلاعات مهم خودداری کنید و پیش از ادامه نسخهٔ پشتیبان تهیه کنید.');
       })
       .finally(() => {
         if (active) setIdbReady(true);
@@ -2120,6 +2124,19 @@ function HesabApp() {
 
   const selectedModelId = userPrefs.selectedLocalModelId ?? aiModels[0]?.id ?? 'qwen-2.5-7b-fin';
 
+  // Do not expose editable accounting workspaces until IndexedDB recovery has
+  // compared the local copies and registered any unresolved conflicts.
+  if (!idbReady) {
+    return (
+      <div dir="rtl" role="status" aria-live="polite" className="min-h-screen grid place-items-center bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface p-6">
+        <div className="text-center">
+          <div className="text-sm font-bold">در حال بررسی و بازیابی اطلاعات محلی…</div>
+          <p className="mt-2 text-xs opacity-70">تا پایان بررسی نسخه‌های localStorage و IndexedDB، فضای ثبت اطلاعات غیرفعال است.</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       dir="rtl"
@@ -2254,6 +2271,12 @@ function HesabApp() {
           />
         )}
       <main className={`relative flex-1 ${!zenTableMode && navLayoutMode === 'rail' ? 'px-3 sm:px-4 lg:px-0' : 'px-3 sm:px-4'} pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] md:pb-24 pt-1 ${fullWidthMode ? 'max-w-none' : 'max-w-[1600px]'} w-full mx-auto min-w-0 no-print`}>
+        {storageRecoveryError && (
+          <section role="alert" aria-live="assertive" className="mb-3 rounded-xl border border-red-500/50 bg-red-50 dark:bg-red-950/30 p-3 text-red-950 dark:text-red-100">
+            <p className="font-bold text-sm">بررسی مخزن پایدار ناموفق بود</p>
+            <p className="text-xs mt-1 leading-6">{storageRecoveryError}</p>
+          </section>
+        )}
         {storageRecoveryConflicts.length > 0 && (
           <section role="alert" className="mb-3 rounded-xl border border-amber-500/50 bg-amber-50 dark:bg-amber-950/30 p-3 text-amber-950 dark:text-amber-100">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
