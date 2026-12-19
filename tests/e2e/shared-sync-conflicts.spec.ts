@@ -148,19 +148,19 @@ test('sync conflict panel applies the selected remote tombstone and marks the co
   await expect(panel).toContainText('این رکورد در نسخه مشترک حذف شده است.');
 
   await panel.getByRole('button', { name: 'استفاده از نسخه مشترک' }).click();
-  // Accepting a remote tombstone may reload the app shell; wait for the new document before reading browser state.
-  await page.waitForLoadState('load');
-  await expect.poll(async () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), JOURNALS_KEY)).toEqual([]);
-
-  // A second shell navigation can overlap the first post-delete read. Retry the
-  // IndexedDB assertion across transient destroyed execution contexts.
+  // The remote tombstone can trigger more than one shell navigation. Poll
+  // both persistence layers together and treat transient destroyed contexts as
+  // an incomplete observation rather than a test failure.
   await expect.poll(async () => {
     try {
-      return await readConflictState(page, 'e2e-accept-remote-delete');
+      const journals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), JOURNALS_KEY);
+      const state = await readConflictState(page, 'e2e-accept-remote-delete');
+      return { journals, ...state };
     } catch {
       return null;
     }
-  }, { timeout: 15_000, intervals: [100, 250, 500, 1000] }).toMatchObject({
+  }, { timeout: 20_000, intervals: [100, 250, 500, 1000] }).toMatchObject({
+    journals: [],
     conflict: { status: 'resolved' },
     record: { data: null, deleted: true, remoteVersion: 2 },
   });
