@@ -1871,49 +1871,96 @@ function HesabApp() {
     return true;
   };
 
-  const handleImportBackup = (jsonText: string) => {
-    try {
-      const snap = JSON.parse(jsonText) as Partial<FullBackupSnapshot>;
-      if (snap.journals) setJournals(snap.journals);
-      if (snap.invoices) setInvoices(snap.invoices);
-      if (snap.cheques) setCheques(snap.cheques);
-      if (snap.assets) setAssets(snap.assets);
-      if (snap.inventory) setInventory(snap.inventory);
-      if (snap.purchaseOrders) setPurchaseOrders(snap.purchaseOrders);
-      if (snap.movements) setMovements(snap.movements);
-      if (snap.fifoLayers) setFifoLayers(snap.fifoLayers);
-      if (snap.bankTxs) setBankTxs(snap.bankTxs);
-      if (snap.currencies) setCurrencies(snap.currencies);
-      if (snap.parties) setParties(snap.parties);
-      if (snap.accounts) setAccounts(snap.accounts);
-      if (snap.employees) setEmployees(snap.employees);
-      if (snap.costCenters) setCostCenters(snap.costCenters);
-      if (snap.subcontractJobs) setSubcontractJobs(snap.subcontractJobs);
-      if (snap.importDossiers) setImportDossiers(snap.importDossiers);
-      if (snap.operators) setOperators(snap.operators);
-      if (snap.voucherTemplates) setVoucherTemplates(snap.voucherTemplates);
-      if (snap.pettyCash) setPettyCash(snap.pettyCash);
-      if (snap.recurringVouchers) setRecurringVouchers(snap.recurringVouchers);
-      if (snap.bankLoans) setBankLoans(snap.bankLoans);
-      if (snap.dyeLots) setDyeLots(snap.dyeLots);
-      if (snap.warehouseSlips) setWarehouseSlips(snap.warehouseSlips);
-      if (snap.bomFormulas) setBomFormulas(snap.bomFormulas);
-      if (snap.installments) setInstallments(snap.installments);
-      if (snap.pinnedInvoices) setPinnedInvoices(snap.pinnedInvoices);
-      if (snap.auditLogs) setAuditLogs(snap.auditLogs);
-      if (snap.notifications) setNotifications(snap.notifications);
-      if (snap.company) setCompany(snap.company);
-      if (snap.lockedFiscalYears) setLockedFiscalYears(snap.lockedFiscalYears);
-      if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
-      if (snap.userPrefs) setUserPrefs(snap.userPrefs);
-      if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
-      appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل شامل لایه‌های FIFO از فایل پشتیبان بازیابی شد.');
-      playAudioCue('success', audioEnabled);
-      showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
-    } catch {
+  const handleImportBackup = async (jsonText: string): Promise<boolean> => {
+    let snap: Partial<FullBackupSnapshot>;
+    try { snap = JSON.parse(jsonText) as Partial<FullBackupSnapshot>; }
+    catch {
       playAudioCue('warning', audioEnabled);
       showToast('فایل JSON معتبر نیست.');
+      return false;
     }
+
+    // Canonical business records are restored in one IndexedDB transaction.
+    // Device-local preferences and operator configuration remain local-only.
+    const durableValues: Record<string, unknown> = {};
+    if (snap.journals) durableValues[STORAGE_KEYS.journals] = snap.journals;
+    if (snap.invoices) durableValues[STORAGE_KEYS.invoices] = snap.invoices;
+    if (snap.cheques) durableValues[STORAGE_KEYS.cheques] = snap.cheques;
+    if (snap.assets) durableValues[STORAGE_KEYS.assets] = snap.assets;
+    if (snap.inventory) durableValues[STORAGE_KEYS.inventory] = snap.inventory;
+    if (snap.purchaseOrders) durableValues[STORAGE_KEYS.purchaseOrders] = snap.purchaseOrders;
+    if (snap.movements) durableValues[STORAGE_KEYS.movements] = snap.movements;
+    if (snap.fifoLayers) durableValues[STORAGE_KEYS.fifoLayers] = snap.fifoLayers;
+    if (snap.bankTxs) durableValues[STORAGE_KEYS.bankTxs] = snap.bankTxs;
+    if (snap.currencies) durableValues[STORAGE_KEYS.currencies] = snap.currencies;
+    if (snap.parties) durableValues[STORAGE_KEYS.parties] = snap.parties;
+    if (snap.accounts) durableValues[STORAGE_KEYS.accounts] = snap.accounts;
+    if (snap.employees) durableValues[STORAGE_KEYS.employees] = snap.employees;
+    if (snap.costCenters) durableValues[STORAGE_KEYS.costCenters] = snap.costCenters;
+    if (snap.subcontractJobs) durableValues[STORAGE_KEYS.subcontractJobs] = snap.subcontractJobs;
+    if (snap.importDossiers) durableValues[STORAGE_KEYS.importDossiers] = snap.importDossiers;
+    if (snap.voucherTemplates) durableValues[STORAGE_KEYS.voucherTemplates] = snap.voucherTemplates;
+    if (snap.pettyCash) durableValues[STORAGE_KEYS.pettyCash] = snap.pettyCash;
+    if (snap.recurringVouchers) durableValues[STORAGE_KEYS.recurringVouchers] = snap.recurringVouchers;
+    if (snap.bankLoans) durableValues[STORAGE_KEYS.bankLoans] = snap.bankLoans;
+    if (snap.dyeLots) durableValues[STORAGE_KEYS.dyeLots] = snap.dyeLots;
+    if (snap.warehouseSlips) durableValues[STORAGE_KEYS.warehouseSlips] = snap.warehouseSlips;
+    if (snap.bomFormulas) durableValues[STORAGE_KEYS.bomFormulas] = snap.bomFormulas;
+    if (snap.installments) durableValues[STORAGE_KEYS.installments] = snap.installments;
+    if (snap.pinnedInvoices) durableValues[STORAGE_KEYS.pinnedInvoices] = snap.pinnedInvoices;
+    if (snap.auditLogs) durableValues[STORAGE_KEYS.auditLogs] = snap.auditLogs;
+    if (snap.notifications) durableValues[STORAGE_KEYS.notifications] = snap.notifications;
+    if (snap.company) durableValues[STORAGE_KEYS.company] = snap.company;
+    if (snap.lockedFiscalYears) durableValues[STORAGE_KEYS.lockedFiscalYears] = snap.lockedFiscalYears;
+    if (snap.invoiceSettings) durableValues[STORAGE_KEYS.invoiceSettings] = snap.invoiceSettings;
+    if (snap.filterPresets) durableValues[STORAGE_KEYS.filterPresets] = snap.filterPresets;
+
+    try { await commitDurableStorageBatch(durableValues); }
+    catch (error) {
+      playAudioCue('warning', audioEnabled);
+      showToast(`بازیابی متوقف شد؛ نسخهٔ فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
+      return false;
+    }
+
+    if (snap.journals) setJournals(snap.journals);
+    if (snap.invoices) setInvoices(snap.invoices);
+    if (snap.cheques) setCheques(snap.cheques);
+    if (snap.assets) setAssets(snap.assets);
+    if (snap.inventory) setInventory(snap.inventory);
+    if (snap.purchaseOrders) setPurchaseOrders(snap.purchaseOrders);
+    if (snap.movements) setMovements(snap.movements);
+    if (snap.fifoLayers) setFifoLayers(snap.fifoLayers);
+    if (snap.bankTxs) setBankTxs(snap.bankTxs);
+    if (snap.currencies) setCurrencies(snap.currencies);
+    if (snap.parties) setParties(snap.parties);
+    if (snap.accounts) setAccounts(snap.accounts);
+    if (snap.employees) setEmployees(snap.employees);
+    if (snap.costCenters) setCostCenters(snap.costCenters);
+    if (snap.subcontractJobs) setSubcontractJobs(snap.subcontractJobs);
+    if (snap.importDossiers) setImportDossiers(snap.importDossiers);
+    if (snap.operators) { saveStored(STORAGE_KEYS.operators, snap.operators); setOperators(snap.operators); }
+    if (snap.voucherTemplates) setVoucherTemplates(snap.voucherTemplates);
+    if (snap.pettyCash) setPettyCash(snap.pettyCash);
+    if (snap.recurringVouchers) setRecurringVouchers(snap.recurringVouchers);
+    if (snap.bankLoans) setBankLoans(snap.bankLoans);
+    if (snap.dyeLots) setDyeLots(snap.dyeLots);
+    if (snap.warehouseSlips) setWarehouseSlips(snap.warehouseSlips);
+    if (snap.bomFormulas) setBomFormulas(snap.bomFormulas);
+    if (snap.installments) setInstallments(snap.installments);
+    if (snap.pinnedInvoices) setPinnedInvoices(snap.pinnedInvoices);
+    if (snap.auditLogs) setAuditLogs(snap.auditLogs);
+    if (snap.notifications) setNotifications(snap.notifications);
+    if (snap.company) setCompany(snap.company);
+    if (snap.lockedFiscalYears) setLockedFiscalYears(snap.lockedFiscalYears);
+    if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
+    if (snap.userPrefs) { saveStored(STORAGE_KEYS.userPrefs, snap.userPrefs); setUserPrefs(snap.userPrefs); }
+    if (snap.role) { saveStored(STORAGE_KEYS.role, snap.role); setRole(snap.role); }
+    if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
+    if (snap.offlineQueue) { saveStored(STORAGE_KEYS.offlineQueue, snap.offlineQueue); setOfflineQueue(snap.offlineQueue); }
+    appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل شامل لایه‌های FIFO از فایل پشتیبان بازیابی شد.');
+    playAudioCue('success', audioEnabled);
+    showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
+    return true;
   };
 
   const handleCreateSnapshot = (label: string) => {
