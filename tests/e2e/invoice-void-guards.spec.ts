@@ -249,10 +249,10 @@ test('bulk invoice settlement fails atomically when one selected invoice belongs
 });
 
 
-test('mixed settlement is blocked when the resulting cheque due date falls in a locked fiscal year', async ({ page }) => {
+test('mixed settlement is blocked in a locked fiscal year without creating a cheque or journal', async ({ page }) => {
   const row = {
     ...invoice('test-mixed-settle-locked-cheque', 'INV-TEST-MIX-LOCK-CHEQUE', false),
-    date: '۱۴۰۵/۰۱/۱۲',
+    date: '۱۴۰۴/۰۹/۱۲',
     dueDate: '۱۴۰۴/۰۹/۳۰',
   };
   await seedIsolatedInvoices(page, [row], ['1404']);
@@ -270,7 +270,7 @@ test('mixed settlement is blocked when the resulting cheque due date falls in a 
   await amounts.nth(2).fill('50000');
   await dialog.getByRole('button', { name: 'ثبت تسویه ترکیبی', exact: true }).click();
 
-  await expect(page.getByText('تسویه ترکیبی متوقف شد: چک، فاکتور یا سند دریافت در دوره مالی قفل‌شده قرار دارد.')).toBeVisible();
+  await expect(page.getByText('تسویه به دلیل قفل بودن دوره مالی متوقف شد.')).toBeVisible();
   const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
   const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
   const persistedCheques = await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_cheques_v2') || '[]'));
