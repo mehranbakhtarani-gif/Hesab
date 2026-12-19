@@ -2595,7 +2595,7 @@ function HesabApp() {
               const settlement = buildInvoiceSettlementJournal({
                 invoice: target, cashIrr, bankIrr, chequeIrr, docNumber: generateNextDocNumber(journals),
               });
-              if (!settlement) { showToast('سند دریافت ساخته نشد؛ تسویه اعمال نشد.'); return; }
+              if (!settlement) { showToast('سند تسویه ساخته نشد؛ تسویه اعمال نشد.'); return; }
               const nextJournals = [settlement, ...journals];
               const nextCheques = chequeIrr > 0 ? [{
                 id: `chk-mix-${Date.now()}`, chequeNumber: `CHK-${String(Date.now()).slice(-5)}`,
