@@ -37,6 +37,7 @@ export function resolveOfflineConflict(
   itemId: string,
   resolution: 'keep_local' | 'keep_server'
 ): OfflineQueueItem[] {
+  if (!queue.some((item) => item.id === itemId)) return queue;
   return queue.map((item) => {
     if (item.id !== itemId) return item;
     return {
