@@ -1598,13 +1598,17 @@ function HesabApp() {
     }
   };
 
-  const handleUpdateJournal = (updated: JournalEntry) => {
+  const handleUpdateJournal = async (updated: JournalEntry) => {
     if (!userPrefs.permissions.canCreateVoucher) {
-      showToast('شما مجوز ویرایش اسناد حسابداری را ندارید.');
-      return;
+      throw new Error('شما مجوز ویرایش اسناد حسابداری را ندارید.');
     }
     const undoSnap: UndoPayload = { label: `ویرایش سند ${updated.docNumber}`, journals, invoices, cheques };
     const nextJ = journals.map((j) => (j.id === updated.id ? updated : j));
+    // Keep the edit form and current UI state intact until IndexedDB confirms
+    // the canonical journal array and eligible sync outbox row are committed.
+    const durableResult = await commitDurableStorageBatch({
+      [STORAGE_KEYS.journals]: nextJ,
+    });
     setJournals(nextJ);
     setEditingJournal(null);
     appendAudit('ویرایش سند حسابداری', 'اسناد', `${updated.docNumber}: ${updated.description}`);
@@ -1616,7 +1620,12 @@ function HesabApp() {
       nextJ
     );
     playAudioCue('success', audioEnabled);
-    showToast(`سند ${updated.docNumber} با موفقیت ویرایش و به‌روزرسانی شد.`, undoSnap);
+    showToast(
+      durableResult.mirrorPendingKeys.includes(STORAGE_KEYS.journals)
+        ? `سند ${updated.docNumber} به‌صورت پایدار ویرایش شد؛ آینهٔ محلی در صف ترمیم قرار گرفت.`
+        : `سند ${updated.docNumber} با موفقیت ویرایش و به‌روزرسانی شد.`,
+      undoSnap
+    );
   };
 
   const handleReverseJournal = (original: JournalEntry) => {
