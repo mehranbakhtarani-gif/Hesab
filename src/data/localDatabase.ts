@@ -91,6 +91,11 @@ function getActiveDeviceId(): SharedDeviceId {
   return deviceId;
 }
 
+/** Device identity is required only when sync has completed its bootstrap. */
+export function shouldQueueLocalSync(enqueueForSync: boolean, syncBootstrapped: boolean): boolean {
+  return enqueueForSync && syncBootstrapped;
+}
+
 /** Persist a local business record atomically with an optional sync outbox item. */
 export async function persistLocalRecord(
   recordKey: SharedRecordKey,
@@ -101,13 +106,15 @@ export async function persistLocalRecord(
   const db = getDatabase();
   const now = new Date().toISOString();
   const enqueueForSync = options.enqueueForSync === true;
-  const deviceId = enqueueForSync ? getActiveDeviceId() : null;
-  const outboxId = enqueueForSync
-    ? (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '')
-    : undefined;
-  if (enqueueForSync && !outboxId) throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
 
   return db.transaction('rw', db.records, db.outbox, db.meta, async () => {
+    const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
+    const shouldQueue = shouldQueueLocalSync(enqueueForSync, syncReady);
+    const deviceId = shouldQueue ? getActiveDeviceId() : null;
+    const outboxId = shouldQueue
+      ? (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '')
+      : undefined;
+    if (shouldQueue && !outboxId) throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
     const existing = await db.records.get(recordKey);
     const currentRevision = await db.meta.get('localRevision');
     const revision = Number(currentRevision?.value ?? 0) + 1;
@@ -119,7 +126,6 @@ export async function persistLocalRecord(
     });
 
     let queuedId: string | undefined;
-    const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
     const pending = enqueueForSync
       ? await db.outbox.where({ recordKey, status: 'pending' }).first()
       : undefined;
@@ -180,16 +186,19 @@ export async function persistLocalRecords(
   const db = getDatabase();
   const now = new Date().toISOString();
   const enqueueRecords = records.filter((record) => record.options?.enqueueForSync === true);
-  const deviceId = enqueueRecords.length ? getActiveDeviceId() : null;
-  const outboxIds = new Map<SharedRecordKey, string>();
-  for (const record of enqueueRecords) {
-    const id = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '';
-    if (!id) throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
-    outboxIds.set(record.recordKey, id);
-  }
 
   return db.transaction('rw', db.records, db.outbox, db.meta, async () => {
     const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
+    const shouldQueue = shouldQueueLocalSync(enqueueRecords.length > 0, syncReady);
+    const deviceId = shouldQueue ? getActiveDeviceId() : null;
+    const outboxIds = new Map<SharedRecordKey, string>();
+    if (shouldQueue) {
+      for (const record of enqueueRecords) {
+        const id = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '';
+        if (!id) throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
+        outboxIds.set(record.recordKey, id);
+      }
+    }
     const results: Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }> = [];
     let revision = Number((await db.meta.get('localRevision'))?.value ?? 0);
     for (const record of records) {
