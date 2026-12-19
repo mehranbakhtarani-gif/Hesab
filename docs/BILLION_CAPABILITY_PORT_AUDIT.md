@@ -25,7 +25,7 @@ Existing Hesab demo data is not an acceptance requirement. No production/demo da
 | Invoice settlement | Sale, purchase, sales return and purchase return use direction-specific journal builders, cash/bank/cheque treatment, safe amount validation and balance limits. Single, bulk and mixed settlement persist atomically. | Implemented and tested for all four invoice types, including locked-period guards and cheque direction. |
 | Invoice void / period controls | Single and bulk void guards prevent reversal after stock/FIFO posting; locked fiscal periods block edits, deletes, date moves, receipts and settlements. | Implemented and covered by unit and Playwright tests. |
 | Fixed-asset depreciation reconciliation | Reconciliation compares active asset subledger against all posted control-account GL movements, including opening balances and disposals; it tracks depreciation journal count separately from all posted control lines. | Implemented. Remaining policy decisions: salvage value and partial-month convention. Do not infer either policy or post invented opening-balance adjustments. |
-| Aging and maturity | Existing Hesab aging calculations and report visualizations are retained. | Baseline exists. Final parity pass still needs explicit tests for due-date boundaries, partial settlements, canceled invoices and Jalali month transitions. |
+| Aging and maturity | Aging buckets now use the outstanding `creditAmount` only and exclude stale-status invoices whose balance is zero; a regression test covers partially paid and zero-balance records. | Zero-balance overstatement fixed and tested. The stored `daysOverdue` field is still used; due-date recalculation and Jalali boundary parity remain follow-up work. |
 | Inventory reorder | Hesab inventory includes reorder points and inventory workspace indicators. | Baseline exists. Lead-time/demand-coverage recommendation parity has not been established; treat as a focused follow-up, not as complete Billion parity. |
 | Offline-first operation | PWA precache/offline shell, local IndexedDB atomic batches, outbox recovery, and conflict resolution preserve pending local work across offline reload/reconnect. | Implemented and tested. Three-device live acceptance is deferred and is not claimed. |
 | Cash shift close and operational modules | Cash-shift close is integrated; operational workspaces and dashboard consume Hesab-native records. | Implemented baseline; remaining low-frequency workflows need individual acceptance checks. |
@@ -40,11 +40,11 @@ Existing Hesab demo data is not an acceptance requirement. No production/demo da
 
 ## Verification evidence
 
-Latest candidate branch head after lockfile PR #21 merge: `875e3a3ca8a383a01f455d21b98e9d53c81a3d6f`.
+Latest candidate branch head after the aging-balance correction and regression test: `959cae5a20d2a6ff10a3a1c0819ea316a7e814fb`. The functional fix is commit `0641bab128ad8542d36ad46e45e096781ea37dfc`; the regression test is in `959cae5a20d2a6ff10a3a1c0819ea316a7e814fb`.
 
-- TypeScript, unit tests and production build passed on the exact candidate merge commit: [run 50497641377](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50497641377).
-- Chromium Playwright candidate suite: 31/31 passed: [run 50497641373](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50497641373).
-- Dependency audit: zero reported vulnerabilities: [run 50497641387](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50497641387).
+- Latest TypeScript validation, unit tests (including the new aging regression), and production build passed: [run 50499348471](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50499348471).
+- Latest Chromium Playwright candidate suite: 31/31 passed: [run 50499348443](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50499348443).
+- Latest dependency audit passed: [run 50499348475](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50499348475). The prior exact post-lockfile candidate validation also passed in runs 50497641377, 50497641373 and 50497641387.
 - Post-lockfile PWA build and GitHub Pages deployment succeeded: [run 50497805481](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50497805481).
 - Earlier public deployed-PWA acceptance: 11/11 passed, including true offline reload and core FIFO/purchasing/sales workflows. A fresh manual Playwright run against the latest post-lockfile public deployment is still outstanding.
 
