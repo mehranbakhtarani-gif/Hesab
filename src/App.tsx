@@ -152,6 +152,7 @@ import {
   createLocalFirstStorageRecoveryBundle,
   commitDurableStorageBatch,
   commitBackupRestoreBatch,
+  recoverPendingBackupRestore,
   STORAGE_KEYS,
 } from './data/storage';
 import { isSupportedMeshDeltaPayload } from './data/meshSync';
@@ -735,8 +736,18 @@ function HesabApp() {
   // IndexedDB cache-wipe recovery on mount (before enabling write-through mirroring)
   useEffect(() => {
     let active = true;
-    recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS))
+    recoverPendingBackupRestore()
+      .then(async (pendingRestore) => {
+        if (!active) return undefined;
+        const restored = pendingRestore.recoveredValues;
+        if (Object.prototype.hasOwnProperty.call(restored, STORAGE_KEYS.operators)) setOperators(restored[STORAGE_KEYS.operators] as RbacOperatorRecord[]);
+        if (Object.prototype.hasOwnProperty.call(restored, STORAGE_KEYS.userPrefs)) setUserPrefs(restored[STORAGE_KEYS.userPrefs] as UserPreferences);
+        if (Object.prototype.hasOwnProperty.call(restored, STORAGE_KEYS.role)) setRole(restored[STORAGE_KEYS.role] as UserRole);
+        if (Object.prototype.hasOwnProperty.call(restored, STORAGE_KEYS.offlineQueue)) setOfflineQueue(restored[STORAGE_KEYS.offlineQueue] as OfflineQueueItem[]);
+        return recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS));
+      })
       .then(async (legacyRecovery) => {
+        if (!legacyRecovery || !active) return;
         const localFirstRecovery = await recoverMissingSharedRecordsFromLocalDatabase(Object.values(STORAGE_KEYS));
         if (!active) return;
         const conflictingKeys = [...new Set([...legacyRecovery.conflictingKeys, ...localFirstRecovery.conflictingKeys])];
