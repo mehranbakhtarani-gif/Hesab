@@ -3754,7 +3754,7 @@ function HesabApp() {
               return true;
             }}
             onToggleSlipStatus={async (id) => {
-              const nextSlips = warehouseSlips.map((s) =>
+              const nextSlips: WarehouseSlipRecord[] = warehouseSlips.map((s) =>
                 s.id === id
                   ? { ...s, status: s.status === 'صادر شده' ? 'تحویل مشتری' : 'صادر شده' }
                   : s
