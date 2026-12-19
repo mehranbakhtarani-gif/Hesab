@@ -454,9 +454,12 @@ export async function clearLocalStorageMirrorPending(keys: string[]): Promise<vo
   const db = getDatabase();
   await db.transaction('rw', db.meta, async () => {
     const current = await db.meta.get('localStorageMirrorPending');
-    const pending = Array.isArray(current?.value) ? current.value.filter((key): key is string => typeof key === 'string') : [];
+    const pending = Array.isArray(current?.value)
+      ? current.value.filter((item): item is LocalStorageMirrorPending =>
+          Boolean(item) && typeof item === 'object' && typeof (item as LocalStorageMirrorPending).key === 'string')
+      : [];
     const cleared = new Set(keys);
-    const remaining = pending.filter((key) => !cleared.has(key));
+    const remaining = pending.filter((item) => !cleared.has(item.key));
     if (remaining.length) await db.meta.put({ key: 'localStorageMirrorPending', value: remaining });
     else await db.meta.delete('localStorageMirrorPending');
   });
