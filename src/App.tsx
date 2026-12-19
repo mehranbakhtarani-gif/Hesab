@@ -148,6 +148,7 @@ import {
   resetAllDemoData,
   saveStored,
   saveStoredBatch,
+  setStorageConflictKeys,
   STORAGE_KEYS,
 } from './data/storage';
 import {
@@ -718,6 +719,7 @@ function HesabApp() {
     recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS))
       .then(({ recoveredKeys, recoveredValues, conflictingKeys }) => {
         if (!active) return;
+        setStorageConflictKeys(conflictingKeys);
         if (conflictingKeys.length > 0) {
           setStorageRecoveryConflicts(conflictingKeys);
           showToast(`${toPersianDigits(conflictingKeys.length)} کلید بین localStorage و IndexedDB اختلاف دارد؛ برای جلوگیری از حذف اطلاعات، نسخه‌ها خودکار جایگزین نمی‌شوند.`);
