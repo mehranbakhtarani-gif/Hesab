@@ -78,7 +78,7 @@ interface SettingsModalProps {
   onCreateSnapshot: (label: string) => void;
   onRestoreSnapshot: (snap: LocalSnapshotRecord) => void;
   onDeleteSnapshot: (id: string) => void;
-  onImportBackup: (jsonText: string) => void;
+  onImportBackup: (jsonText: string) => Promise<boolean>;
   onSelectiveReset: (scope: 'invoices' | 'journals' | 'settings') => void;
   onResetDemo: () => void;
   canInstallPwa?: boolean;
@@ -1482,16 +1482,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           if (isEncryptedBackupEnvelope(parsed)) {
                             if (restorePassphrase.trim().length >= 4) {
                               const plain = await decryptBackupPayload(parsed, restorePassphrase);
-                              onImportBackup(filterSnapshotJson(plain));
-                              setPendingEncryptedRaw(null);
-                              setBackupNotice('فایل رمزگذاری‌شده رمزگشایی و بخش‌های انتخابی بازیابی شدند.');
+                              const restored = await onImportBackup(filterSnapshotJson(plain));
+                              if (restored) {
+                                setPendingEncryptedRaw(null);
+                                setBackupNotice('فایل رمزگذاری‌شده رمزگشایی و بازیابی شد.');
+                              } else {
+                                setBackupNotice('بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
+                              }
                             } else {
                               setPendingEncryptedRaw(reader.result);
                               setBackupNotice('فایل رمزگذاری‌شده شناسایی شد؛ لطفاً رمز عبور فایل را وارد و تایید کنید.');
                             }
                           } else {
-                            onImportBackup(filterSnapshotJson(reader.result));
-                            setPendingEncryptedRaw(null);
+                            const restored = await onImportBackup(filterSnapshotJson(reader.result));
+                            setBackupNotice(restored
+                              ? 'فایل پشتیبان با موفقیت بازیابی شد.'
+                              : 'بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
                           }
                         } catch (err) {
                           const msg = err instanceof Error ? err.message : 'فایل JSON معتبر نیست یا رمز عبور نادرست است.';
@@ -1542,10 +1548,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       try {
                         const env = JSON.parse(pendingEncryptedRaw);
                         const plain = await decryptBackupPayload(env, restorePassphrase);
-                        onImportBackup(plain);
-                        setPendingEncryptedRaw(null);
-                        setRestorePassphrase('');
-                        setBackupNotice('بکاپ رمزگذاری‌شده با موفقیت رمزگشایی و بازیابی شد.');
+                        const restored = await onImportBackup(plain);
+                        if (restored) {
+                          setPendingEncryptedRaw(null);
+                          setRestorePassphrase('');
+                          setBackupNotice('بکاپ رمزگذاری‌شده با موفقیت بازیابی شد.');
+                        } else {
+                          setBackupNotice('بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
+                        }
                       } catch (err) {
                         const msg = err instanceof Error ? err.message : 'رمز عبور اشتباه است.';
                         setBackupNotice(msg);
