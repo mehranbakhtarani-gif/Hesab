@@ -192,7 +192,7 @@ import {
 
 
 /** Load rarely used modal bundles on first use, then keep them mounted to preserve local UI state. */
-function lazyAfterFirstOpen<P>(
+function lazyAfterFirstOpen<P extends object>(
   loader: () => Promise<{ default: import('react').ComponentType<P> }>,
   shouldOpen: (props: P) => boolean
 ): import('react').FC<P> {
@@ -213,71 +213,71 @@ function lazyAfterFirstOpen<P>(
   return DeferredComponent;
 }
 
-const QuickSearchModal = lazyAfterFirstOpen(
+const QuickSearchModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').QuickSearchModal>>(
   () => import('./components/GlobalModals').then(({ QuickSearchModal }) => ({ default: QuickSearchModal })),
   (props) => props.open
 );
-const AccountDrawer = lazyAfterFirstOpen(
+const AccountDrawer = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').AccountDrawer>>(
   () => import('./components/GlobalModals').then(({ AccountDrawer }) => ({ default: AccountDrawer })),
   (props) => Boolean(props.account)
 );
-const NewJournalModal = lazyAfterFirstOpen(
+const NewJournalModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').NewJournalModal>>(
   () => import('./components/GlobalModals').then(({ NewJournalModal }) => ({ default: NewJournalModal })),
   (props) => props.open
 );
-const BankReconcileModal = lazyAfterFirstOpen(
+const BankReconcileModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').BankReconcileModal>>(
   () => import('./components/GlobalModals').then(({ BankReconcileModal }) => ({ default: BankReconcileModal })),
   (props) => props.open
 );
-const AuditLogModal = lazyAfterFirstOpen(
+const AuditLogModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').AuditLogModal>>(
   () => import('./components/GlobalModals').then(({ AuditLogModal }) => ({ default: AuditLogModal })),
   (props) => props.open
 );
-const CalculatorModal = lazyAfterFirstOpen(
+const CalculatorModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').CalculatorModal>>(
   () => import('./components/GlobalModals').then(({ CalculatorModal }) => ({ default: CalculatorModal })),
   (props) => props.open
 );
-const SessionLockModal = lazyAfterFirstOpen(
+const SessionLockModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').SessionLockModal>>(
   () => import('./components/GlobalModals').then(({ SessionLockModal }) => ({ default: SessionLockModal })),
   (props) => props.locked
 );
-const AccountingActionPaletteModal = lazyAfterFirstOpen(
+const AccountingActionPaletteModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/ParityOverlays').AccountingActionPaletteModal>>(
   () => import('./components/ParityOverlays').then(({ AccountingActionPaletteModal }) => ({ default: AccountingActionPaletteModal })),
   (props) => props.open
 );
-const OfflineSmartGuideDrawer = lazyAfterFirstOpen(
+const OfflineSmartGuideDrawer = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/ParityOverlays').OfflineSmartGuideDrawer>>(
   () => import('./components/ParityOverlays').then(({ OfflineSmartGuideDrawer }) => ({ default: OfflineSmartGuideDrawer })),
   (props) => props.open
 );
-const OfflineQueueMonitorDrawer = lazyAfterFirstOpen(
+const OfflineQueueMonitorDrawer = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/ParityOverlays').OfflineQueueMonitorDrawer>>(
   () => import('./components/ParityOverlays').then(({ OfflineQueueMonitorDrawer }) => ({ default: OfflineQueueMonitorDrawer })),
   (props) => props.open
 );
-const SyncConflictResolutionModal = lazyAfterFirstOpen(
+const SyncConflictResolutionModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/ParityOverlays').SyncConflictResolutionModal>>(
   () => import('./components/ParityOverlays').then(({ SyncConflictResolutionModal }) => ({ default: SyncConflictResolutionModal })),
   (props) => Boolean(props.item)
 );
-const TimeMachineModal = lazyAfterFirstOpen(
+const TimeMachineModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/UtilityModals').TimeMachineModal>>(
   () => import('./components/UtilityModals').then(({ TimeMachineModal }) => ({ default: TimeMachineModal })),
   (props) => props.open
 );
-const SystemHealthModal = lazyAfterFirstOpen(
+const SystemHealthModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/UtilityModals').SystemHealthModal>>(
   () => import('./components/UtilityModals').then(({ SystemHealthModal }) => ({ default: SystemHealthModal })),
   (props) => props.open
 );
-const ShortcutHelpModal = lazyAfterFirstOpen(
+const ShortcutHelpModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/UtilityModals').ShortcutHelpModal>>(
   () => import('./components/UtilityModals').then(({ ShortcutHelpModal }) => ({ default: ShortcutHelpModal })),
   (props) => props.open
 );
-const OnboardingTourModal = lazyAfterFirstOpen(
+const OnboardingTourModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/UtilityModals').OnboardingTourModal>>(
   () => import('./components/UtilityModals').then(({ OnboardingTourModal }) => ({ default: OnboardingTourModal })),
   (props) => props.open
 );
-const MobileQuickEntryModal = lazyAfterFirstOpen(
+const MobileQuickEntryModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/UtilityModals').MobileQuickEntryModal>>(
   () => import('./components/UtilityModals').then(({ MobileQuickEntryModal }) => ({ default: MobileQuickEntryModal })),
   (props) => props.open
 );
-const SendToCustomerModal = lazyAfterFirstOpen(
+const SendToCustomerModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/SendToCustomerModal').SendToCustomerModal>>(
   () => import('./components/SendToCustomerModal').then(({ SendToCustomerModal }) => ({ default: SendToCustomerModal })),
   (props) => Boolean(props.invoice)
 );
