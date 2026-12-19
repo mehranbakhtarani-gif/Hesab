@@ -2104,12 +2104,12 @@ function HesabApp() {
     }
     if (purchaseOrders.some((order) => order.orderNumber.trim().toLocaleLowerCase() === input.orderNumber.trim().toLocaleLowerCase())) {
       showToast('شماره سفارش خرید تکراری است.');
-      return;
+      return false;
     }
     const supplier = parties.find((party) => party.id === input.supplierPartyId);
     if (!supplier) {
       showToast('تأمین‌کننده انتخاب‌شده پیدا نشد.');
-      return;
+      return false;
     }
     try {
       const order = buildPurchaseOrder(inventory, input.lines, {
