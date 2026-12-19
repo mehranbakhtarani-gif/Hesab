@@ -743,13 +743,16 @@ test('Smart Reorder copies and prints the current requisition without posting da
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toContain('SKU');
 
-  await page.emulateMedia({ media: 'print' });
-  await expect(panel.locator('#smart-reorder-print-area')).toBeVisible();
-  await page.emulateMedia({ media: 'screen' });
   await panel.getByRole('button', { name: 'چاپ فهرست سفارش' }).click();
   await expect.poll(() => page.evaluate(() =>
     Boolean((window as unknown as { __smartReorderPrintCalled?: boolean }).__smartReorderPrintCalled)
   )).toBe(true);
+  await page.emulateMedia({ media: 'print' });
+  const printArea = page.locator('#smart-reorder-print-area');
+  await expect(printArea).toHaveCount(1);
+  await expect(printArea).toBeVisible();
+  await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() => document.body.classList.remove('smart-reorder-printing'));
 
   const after = await page.evaluate(() => ({
     inventory: localStorage.getItem('billion_hesab_inventory_v2'),
