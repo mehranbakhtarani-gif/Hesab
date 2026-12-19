@@ -1807,7 +1807,7 @@ function HesabApp() {
 
     // Persist the canonical invoice, journal and all affected stock slices as one batch.
     try {
-      await saveStoredBatch({
+      await commitDurableStorageBatch({
         [STORAGE_KEYS.invoices]: nextInvoices,
         [STORAGE_KEYS.inventory]: fifoRes.nextInventory,
         [STORAGE_KEYS.fifoLayers]: fifoRes.nextFifoLayers,
