@@ -765,3 +765,77 @@ test('Smart Reorder copies and prints the current requisition without posting da
   }));
   expect(after).toEqual(before);
 });
+
+
+test('storage conflict warning exports both copies without mutating either', async ({ page }) => {
+  test.setTimeout(90_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  await enterOfflineDashboard(page);
+  await page.evaluate(async () => {
+    const key = 'billion_hesab_journals_v2';
+    localStorage.setItem(key, JSON.stringify([{ id: 'local-copy', amount: 110 }]));
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('billion_hesab_vault_v1', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('state_kv', 'readwrite');
+      tx.objectStore('state_kv').put({
+        key,
+        value: [{ id: 'vault-copy', amount: 220 }],
+        updatedAt: '2026-12-19T12:00:00.000Z',
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+  });
+
+  await page.reload();
+  const offlineEntry = page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' });
+  if (await offlineEntry.isVisible().catch(() => false)) await offlineEntry.click();
+
+  const warning = page.getByRole('alert').filter({ hasText: 'اختلاف در نسخه‌های ذخیره‌سازی شناسایی شد' });
+  await expect(warning).toBeVisible({ timeout: 30_000 });
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'دریافت بستهٔ بازیابی' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^hesab-storage-recovery-.*[.]json$/);
+
+  const stream = await download.createReadStream();
+  if (!stream) throw new Error('Recovery bundle download stream is unavailable');
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  const bundle = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  expect(bundle.format).toBe('hesab-storage-recovery-v1');
+  expect(bundle.conflicts).toHaveLength(1);
+  expect(bundle.conflicts[0].localStorageRaw).toBe('[{"id":"local-copy","amount":110}]');
+  expect(bundle.conflicts[0].indexedDbValue).toEqual([{ id: 'vault-copy', amount: 220 }]);
+
+  const afterExport = await page.evaluate(async () => {
+    const key = 'billion_hesab_journals_v2';
+    const localStorageRaw = localStorage.getItem(key);
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('billion_hesab_vault_v1', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const indexedDbValue = await new Promise<unknown>((resolve, reject) => {
+      const tx = db.transaction('state_kv', 'readonly');
+      const request = tx.objectStore('state_kv').get(key);
+      request.onsuccess = () => resolve(request.result?.value);
+      request.onerror = () => reject(request.error);
+      tx.oncomplete = () => db.close();
+    });
+    return { localStorageRaw, indexedDbValue };
+  });
+  expect(afterExport.localStorageRaw).toBe('[{"id":"local-copy","amount":110}]');
+  expect(afterExport.indexedDbValue).toEqual([{ id: 'vault-copy', amount: 220 }]);
+  expect(pageErrors).toEqual([]);
+});
