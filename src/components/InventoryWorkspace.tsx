@@ -13,6 +13,7 @@ import { useHardwareBarcodeScanner } from '../hooks/useAccountingShortcuts';
 import { ColumnPreferenceMap, CurrencyUnit, FifoCostLayer, InventoryItem, InvoiceRecord, RbacPermissions, WarehouseMovement } from '../types';
 import { LiveTableTotalsBar, TableColumnCustomizer } from './ParityOverlays';
 import { MoreActionsMenu } from './MoreActionsMenu';
+import { SmartReorderPanel } from './SmartReorderPanel';
 
 interface InventoryWorkspaceProps {
   items: InventoryItem[];
@@ -321,6 +322,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             </button>
           </div>
         </div>
+
+        <SmartReorderPanel items={items} invoices={invoices} currencyUnit={currencyUnit} />
 
         {/* Mobile Sticky Search & Filter Bar */}
         <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-low/92 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">

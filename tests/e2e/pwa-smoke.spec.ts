@@ -672,3 +672,43 @@ test('sales return restores exact source FIFO cost and blocks cumulative over-re
   await rejectedDialog.getByRole('button', { name: /بستن|انصراف/ }).first().click().catch(() => undefined);
   expect(pageErrors).toEqual([]);
 });
+
+test('Smart Reorder panel filters and quantity overrides do not post inventory or accounting data', async ({ page }) => {
+  test.setTimeout(90_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await enterOfflineDashboard(page);
+  await page.getByRole('button', { name: 'انبار و کالا', exact: true }).click();
+
+  const panel = page.locator('section').filter({
+    has: page.getByRole('heading', { name: 'هوشمندی سفارش مجدد · الگوی Billion' }),
+  }).first();
+  await expect(panel).toBeVisible();
+
+  const before = await page.evaluate(() => ({
+    inventory: localStorage.getItem('billion_hesab_inventory_v2'),
+    fifo: localStorage.getItem('billion_hesab_fifo_layers_v2'),
+    journals: localStorage.getItem('billion_hesab_journals_v2'),
+    invoices: localStorage.getItem('billion_hesab_invoices_v2'),
+  }));
+
+  await panel.getByLabel('سیاست پوشش سفارش').selectOption('3x');
+  await panel.getByLabel('فوریت').selectOption('all');
+  const quantityOverride = panel.locator('input[aria-label^="مقدار سفارش"]').first();
+  await expect(quantityOverride).toBeVisible();
+  await quantityOverride.fill('7');
+  await expect(quantityOverride).toHaveValue('7');
+
+  await panel.getByLabel('جستجوی کالا').fill('no-such-inventory-item');
+  await expect(panel.getByText('موردی با فیلتر فعلی پیدا نشد.')).toBeVisible();
+  await panel.getByLabel('جستجوی کالا').fill('');
+
+  const after = await page.evaluate(() => ({
+    inventory: localStorage.getItem('billion_hesab_inventory_v2'),
+    fifo: localStorage.getItem('billion_hesab_fifo_layers_v2'),
+    journals: localStorage.getItem('billion_hesab_journals_v2'),
+    invoices: localStorage.getItem('billion_hesab_invoices_v2'),
+  }));
+  expect(after).toEqual(before);
+  expect(pageErrors).toEqual([]);
+});
