@@ -1,20 +1,64 @@
 services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hesab
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_AUTHENTICATOR_PASSWORD: ${POSTGRES_AUTHENTICATOR_PASSWORD:?Set POSTGRES_AUTHENTICATOR_PASSWORD}
+      HESAB_BOOTSTRAP_TOKEN: ${HESAB_BOOTSTRAP_TOKEN:?Set HESAB_BOOTSTRAP_TOKEN}
+    volumes:
+      - hesab-postgres:/var/lib/postgresql/data
+      - ./deploy/lan/postgres-init:/docker-entrypoint-initdb.d:ro
+      - ./supabase/migrations:/migrations:ro
+    healthcheck:
+      test: ["CMD-SHELL", "psql -U postgres -d hesab -Atqc \"SELECT count(*) = 13 FROM hesab_private.schema_migrations\" | grep -qx t"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  postgrest:
+    image: postgrest/postgrest:v12.2.3
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_AUTHENTICATOR_PASSWORD:?Set POSTGRES_AUTHENTICATOR_PASSWORD}@db:5432/hesab
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_DB_EXTRA_SEARCH_PATH: extensions
+      PGRST_JWT_SECRET: ${HESAB_JWT_SECRET:?Set HESAB_JWT_SECRET}
+      PGRST_SERVER_PORT: 3000
+    expose:
+      - "3000"
   hesab:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        VITE_SHARED_API_URL: /api/shared-sync
     restart: unless-stopped
+    depends_on:
+      postgrest:
+        condition: service_started
     environment:
       NODE_ENV: production
       HESAB_MESH_SPOOL_FILE: /data/mesh-spool.json
-      # Optional. Gemini features remain unavailable when unset; local accounting still works.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      HESAB_SHARED_DATABASE_REST_URL: http://postgrest:3000
+      HESAB_JWT_SECRET: ${HESAB_JWT_SECRET:?Set HESAB_JWT_SECRET}
+      HESAB_SESSION_SECRET: ${HESAB_SESSION_SECRET:?Set HESAB_SESSION_SECRET}
+      HESAB_BOOTSTRAP_TOKEN: ${HESAB_BOOTSTRAP_TOKEN:?Set HESAB_BOOTSTRAP_TOKEN}
+      HESAB_SHARED_ALLOWED_ORIGINS: ${HESAB_SHARED_ALLOWED_ORIGINS:?Set HESAB_SHARED_ALLOWED_ORIGINS}
     volumes:
       - hesab-data:/data
     expose:
       - "3000"
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "Promise.all([fetch('http://127.0.0.1:3000/api/health'),fetch('http://postgrest:3000/')]).then(([a,b])=>process.exit(a.ok&&b.status<500?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -29,14 +73,15 @@ services:
     environment:
       HESAB_HOSTNAME: ${HESAB_HOSTNAME:?Set HESAB_HOSTNAME to a LAN DNS name such as hesab.lan}
     ports:
-      - "443:443"
-      - "443:443/udp"
+      - "${HESAB_HTTPS_PORT:-443}:443"
+      - "${HESAB_HTTPS_PORT:-443}:443/udp"
     volumes:
       - ./deploy/lan/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
 
 volumes:
+  hesab-postgres:
   hesab-data:
   caddy-data:
   caddy-config:

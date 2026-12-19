@@ -10,6 +10,7 @@ on:
       - docker-compose.lan.yml
       - deploy/lan/**
       - server.ts
+      - server/**
       - package.json
       - package-lock.json
       - .github/workflows/lan-container.yml
@@ -72,3 +73,145 @@ jobs:
       - name: Cleanup
         if: always()
         run: docker rm -f hesab-lan-ci || true
+      - name: Prepare isolated PostgreSQL Compose secrets
+        run: |
+          cat > deploy/lan/.env <<EOF
+          POSTGRES_PASSWORD=$(openssl rand -hex 32)
+          POSTGRES_AUTHENTICATOR_PASSWORD=$(openssl rand -hex 32)
+          HESAB_JWT_SECRET=$(openssl rand -hex 32)
+          HESAB_SESSION_SECRET=$(openssl rand -hex 32)
+          HESAB_BOOTSTRAP_TOKEN=$(openssl rand -hex 32)
+          HESAB_HOSTNAME=hesab.lan
+          HESAB_HTTPS_PORT=8443
+          HESAB_SHARED_ALLOWED_ORIGINS=https://hesab.lan:8443
+          EOF
+      - name: Boot the complete local PostgreSQL shared-sync stack
+        run: docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml up -d --build --wait --wait-timeout 180 || { docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml ps; docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml logs --no-color; exit 1; }
+      - name: Verify setup, idempotency, multi-device pull, conflicts and logout
+        run: |
+          docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml exec -T hesab node --input-type=module - <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const url = 'http://127.0.0.1:3000/api/shared-sync';
+          const password = 'Local-CI-Shared-Password-2026';
+          async function call(payload, token, expected = 200) {
+            const response = await fetch(url, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+              body: JSON.stringify(payload),
+            });
+            const body = await response.json();
+            assert.equal(response.status, expected, JSON.stringify(body));
+            return body;
+          }
+          const setup = await call({
+            action: 'setup', device_id: 'mehran_mobile', password,
+            bootstrap_token: process.env.HESAB_BOOTSTRAP_TOKEN,
+          });
+          assert.ok(setup.session_token);
+          const first = setup.session_token;
+          const snapshot = await call({ action: 'snapshot' }, first);
+          assert.equal(snapshot.records.length, 0);
+          const operation = '11111111-1111-4111-8111-111111111111';
+          const firstChange = [{ record_key: 'company', expected_version: 0, data: { ci_probe: 'persisted' } }];
+          const applied = await call({ action: 'apply', operation_id: operation, changes: firstChange }, first);
+          assert.equal(applied.result.status, 'applied');
+          const replay = await call({ action: 'apply', operation_id: operation, changes: firstChange }, first);
+          assert.deepEqual(replay.result, applied.result);
+          const pulled = await call({ action: 'pull', cursor: 0 }, first);
+          assert.equal(pulled.changes.length, 1);
+          assert.equal(pulled.changes[0].record_key, 'company');
+          // Race two logins for the same device. The DB row lock must leave
+          // exactly one active session; the losing token must be rejected.
+          const simultaneousLogins = await Promise.all([
+            call({ action: 'login', device_id: 'ehsan_mobile', password }),
+            call({ action: 'login', device_id: 'ehsan_mobile', password }),
+          ]);
+          const sessionStatuses = await Promise.all(simultaneousLogins.map(async login => {
+            const response = await fetch(url, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', authorization: `Bearer ${login.session_token}` },
+              body: JSON.stringify({ action: 'snapshot' }),
+            });
+            return response.status;
+          }));
+          assert.deepEqual([...sessionStatuses].sort(), [200, 401]);
+          const second = simultaneousLogins[sessionStatuses.indexOf(200)].session_token;
+          await call({ action: 'apply', operation_id: operation, changes: firstChange }, second, 422);
+          const secondSnapshot = await call({ action: 'snapshot' }, second);
+          assert.equal(secondSnapshot.records.length, 1);
+          const secondApply = await call({
+            action: 'apply',
+            operation_id: '22222222-2222-4222-8222-222222222222',
+            changes: [{ record_key: 'accounts', expected_version: 0, data: { ci_probe: true } }],
+          }, second);
+          assert.equal(secondApply.result.status, 'applied');
+          await call({ action: 'apply', operation_id: '22222222-2222-4222-8222-222222222222', changes: [{ record_key: 'accounts', expected_version: 0, data: { changed_payload: true } }] }, second, 422);
+          const thirdLogin = await call({ action: 'login', device_id: 'shop_laptop', password });
+          const thirdSnapshot = await call({ action: 'snapshot' }, thirdLogin.session_token);
+          assert.equal(thirdSnapshot.records.length, 2);
+          const thirdPull = await call({ action: 'pull', cursor: 0 }, thirdLogin.session_token);
+          assert.equal(thirdPull.changes.length, 2);
+          const pullSecondDevice = await call({ action: 'pull', cursor: 1 }, first);
+          assert.equal(pullSecondDevice.changes.length, 1);
+          assert.equal(pullSecondDevice.changes[0].record_key, 'accounts');
+          await call({
+            action: 'apply',
+            operation_id: '33333333-3333-4333-8333-333333333333',
+            changes: [{ record_key: 'company', expected_version: 0, data: { stale: true } }],
+          }, first, 409);
+          await call({ action: 'logout' }, first);
+          await call({ action: 'snapshot' }, first, 401);
+          fs.writeFileSync('/tmp/hesab-ci-session.json', JSON.stringify({ token: second, operationId: '22222222-2222-4222-8222-222222222222', changes: [{ record_key: 'accounts', expected_version: 0, data: { ci_probe: true } }], result: secondApply.result }));
+          console.log('Local shared-sync API acceptance passed.');
+          NODE
+      - name: Dump PostgreSQL and PostgREST diagnostics on acceptance failure
+        if: failure()
+        run: |
+          docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml ps || true
+          docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml logs --no-color db postgrest hesab || true
+      - name: Verify canonical PostgreSQL data survives app restart
+        run: |
+          docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml restart hesab
+          for attempt in $(seq 1 30); do
+            if docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml exec -T hesab node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
+              break
+            fi
+            sleep 2
+          done
+          docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml exec -T hesab node --input-type=module -e "
+            import fs from 'node:fs';
+            import assert from 'node:assert/strict';
+            const saved=JSON.parse(fs.readFileSync('/tmp/hesab-ci-session.json','utf8'));
+            const headers={'content-type':'application/json',authorization:'Bearer '+saved.token};
+            const replay=await fetch('http://127.0.0.1:3000/api/shared-sync',{method:'POST',headers,body:JSON.stringify({action:'apply',operation_id:saved.operationId,changes:saved.changes})});
+            const replayBody=await replay.json(); assert.equal(replay.status,200); assert.deepEqual(replayBody.result,saved.result);
+            const r=await fetch('http://127.0.0.1:3000/api/shared-sync',{method:'POST',headers,body:JSON.stringify({action:'snapshot'})});
+            const b=await r.json(); assert.equal(r.status,200); assert.equal(b.records.length,2);
+            console.log('PostgreSQL records, sessions and idempotency receipts survived Express restart.');
+          "
+      - name: Rehearse PostgreSQL backup and destructive restore
+        run: |
+          BACKUP="$RUNNER_TEMP/hesab-restore-rehearsal.dump"
+          sh deploy/lan/backup.sh "$BACKUP"
+          docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml exec -T db \
+            psql -U postgres -d hesab -v ON_ERROR_STOP=1 -c "DELETE FROM public.hesab_records"
+          docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml exec -T db \
+            psql -U postgres -d hesab -Atqc "SELECT count(*) = 0 FROM public.hesab_records" | grep -qx t
+          HESAB_CONFIRM_RESTORE=YES sh deploy/lan/restore.sh "$BACKUP"
+          docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml exec -T hesab node --input-type=module -e "
+            import fs from 'node:fs';
+            import assert from 'node:assert/strict';
+            const saved=JSON.parse(fs.readFileSync('/tmp/hesab-ci-session.json','utf8'));
+            const headers={'content-type':'application/json',authorization:'Bearer '+saved.token};
+            const replay=await fetch('http://127.0.0.1:3000/api/shared-sync',{method:'POST',headers,body:JSON.stringify({action:'apply',operation_id:saved.operationId,changes:saved.changes})});
+            const replayBody=await replay.json(); assert.equal(replay.status,200); assert.deepEqual(replayBody.result,saved.result);
+            const r=await fetch('http://127.0.0.1:3000/api/shared-sync',{method:'POST',headers,body:JSON.stringify({action:'snapshot'})});
+            const b=await r.json(); assert.equal(r.status,200); assert.equal(b.records.length,2);
+            assert.ok(b.records.some(record=>record.record_key==='company'));
+            assert.ok(b.records.some(record=>record.record_key==='accounts'));
+            console.log('Backup restore preserved records, sessions and idempotency receipts.');
+          "
+      - name: Stop Compose stack
+        if: always()
+        run: docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml down -v || true
