@@ -13,7 +13,7 @@ services:
       - ./deploy/lan/postgres-init:/docker-entrypoint-initdb.d:ro
       - ./supabase/migrations:/migrations:ro
     healthcheck:
-      test: ["CMD-SHELL", "psql -U postgres -d hesab -Atqc \"SELECT count(*) = 12 FROM hesab_private.schema_migrations\" | grep -qx t"]
+      test: ["CMD-SHELL", "psql -U postgres -d hesab -Atqc \"SELECT count(*) = 13 FROM hesab_private.schema_migrations\" | grep -qx t"]
       interval: 10s
       timeout: 5s
       retries: 10
