@@ -247,6 +247,33 @@ test('a local edit made while the sync request is in flight is captured in the r
   await expect(panel).toContainText('latest-edit-during-flight');
   await expect(panel).not.toContainText('queued-before-flight');
 
-  const state = await readConflictState(page, 'placeholder');
-  expect(state).toBeTruthy();
+  const state = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const result = await new Promise<{ conflict: any; outbox: any; record: any }>((resolve, reject) => {
+      const tx = db.transaction(['records', 'outbox', 'meta'], 'readonly');
+      const metaRequest = tx.objectStore('meta').getAll();
+      const outboxRequest = tx.objectStore('outbox').get('e2e-outbox-race');
+      const recordRequest = tx.objectStore('records').get('journals');
+      tx.oncomplete = () => {
+        const conflictRow = metaRequest.result.find((row: { key: string }) => row.key.startsWith('syncConflict:'));
+        resolve({
+          conflict: conflictRow?.value,
+          outbox: outboxRequest.result,
+          record: recordRequest.result,
+        });
+      };
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return result;
+  });
+  expect(state.conflict.status).toBe('open');
+  expect(state.conflict.localData).toEqual(latestData);
+  expect(state.conflict.remoteData).toEqual([{ id: 'journal-race', marker: 'remote-version' }]);
+  expect(state.outbox.status).toBe('conflict');
+  expect(state.record.data).toEqual(latestData);
 });
