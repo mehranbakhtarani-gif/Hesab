@@ -3,7 +3,7 @@ import React from 'react';
 export const BackgroundScene: React.FC = () => {
   return (
     <div
-      className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden no-print"
+      className="fixed inset-0 -z-10 pointer-events-none select-none overflow-hidden no-print"
       aria-hidden="true"
     >
       <img
