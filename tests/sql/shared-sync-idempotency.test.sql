@@ -77,6 +77,7 @@ create table public.hesab_audit_events (
 \ir ../../supabase/migrations/20261219173000_hesab_shared_record_key_allowlist.sql
 \ir ../../supabase/migrations/20261219180000_hesab_atomic_shared_snapshot.sql
 \ir ../../supabase/migrations/20261219183000_hesab_atomic_device_session.sql
+\ir ../../supabase/migrations/20261219190000_hesab_order_shared_event_commits.sql
 
 do $$
 declare
@@ -193,5 +194,5 @@ begin
     raise exception 'session creation audit events missing';
   end if;
 
-  raise notice 'PASS: apply, identical retry, payload mismatch, cross-device guard, legacy receipt guard, record-key allowlist, durable receipts, atomic snapshot, atomic device session replacement';
+  raise notice 'PASS: idempotency, record allowlist, durable receipts, atomic snapshot, atomic sessions, ordered event commits';
 end $$;
