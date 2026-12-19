@@ -135,11 +135,15 @@ test('sales-return composer exposes the return document type without purchase-so
 
   await documentType.selectOption('sale_return');
   await expect(documentType).toHaveValue('sale_return');
-  await expect(dialog.getByLabel('فاکتور خرید مبدأ (الزامی)')).toHaveCount(0);
+  const sourceInvoice = dialog.getByLabel('فاکتور فروش مبدأ');
+  await expect(sourceInvoice).toBeVisible();
+  await expect(sourceInvoice).toHaveAttribute('required', '');
+  await expect(sourceInvoice.locator('option').first()).toContainText('انتخاب فاکتور فروش ثبت‌شده');
 
-  // Exercise the return-type UI only; never submit or persist a sales return.
+  // Switching away from a sales return removes its source-invoice requirement.
   await documentType.selectOption('sale');
   await expect(documentType).toHaveValue('sale');
+  await expect(dialog.getByLabel('فاکتور فروش مبدأ')).toHaveCount(0);
   await expect(dialog.getByLabel('فاکتور خرید مبدأ (الزامی)')).toHaveCount(0);
   await dialog.getByRole('button', { name: /بستن|انصراف/ }).first().click().catch(() => undefined);
   expect(pageErrors).toEqual([]);
