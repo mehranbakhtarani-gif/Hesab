@@ -1,0 +1,46 @@
+name: Hesab dependency security audit
+
+on:
+  push:
+    branches:
+      - integration/final-main-merge-v2
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout candidate
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generate temporary lockfile
+        run: npm install --package-lock-only --ignore-scripts --legacy-peer-deps --no-audit
+      - name: Install exact temporary dependency graph
+        run: npm ci --ignore-scripts --legacy-peer-deps --no-audit
+      - name: Run npm audit (report-only)
+        shell: bash
+        run: |
+          set +e
+          npm audit --json > npm-audit.json
+          audit_exit_code=$?
+          set -e
+          node -e "const fs=require('node:fs');const a=JSON.parse(fs.readFileSync('npm-audit.json','utf8'));const v=a.metadata?.vulnerabilities||{};const summary=['## Dependency audit','',`Temporary dependency graph generated from package.json (no lockfile committed).`,'',`- Critical: ${v.critical ?? 0}`,`- High: ${v.high ?? 0}`,`- Moderate: ${v.moderate ?? 0}`,`- Low: ${v.low ?? 0}`,`- npm audit exit code: ${process.env.AUDIT_EXIT_CODE ?? 'see log'}`].join('\n');fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary+'\n');console.log(summary);"
+        env:
+          AUDIT_EXIT_CODE: ${{ steps.audit.outputs.exit_code }}
+      - name: Upload audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hesab-npm-audit-report
+          path: npm-audit.json
+          if-no-files-found: warn
+          retention-days: 14
