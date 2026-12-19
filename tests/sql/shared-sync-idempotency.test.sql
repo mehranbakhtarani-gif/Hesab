@@ -13,10 +13,22 @@ create extension if not exists pgcrypto with schema extensions;
 
 create table public.hesab_devices (
   device_id text primary key,
-  active boolean not null default true
+  active boolean not null default true,
+  enrolled_at timestamptz,
+  last_seen_at timestamptz
 );
 insert into public.hesab_devices(device_id, active) values
   ('mehran_mobile', true), ('ehsan_mobile', true), ('shop_laptop', true);
+
+create table public.hesab_device_sessions (
+  session_id uuid primary key,
+  device_id text not null references public.hesab_devices(device_id),
+  token_hash text not null unique,
+  created_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  revoked_at timestamptz
+);
 
 create table public.hesab_records (
   record_key text primary key,
@@ -64,6 +76,7 @@ create table public.hesab_audit_events (
 \ir ../../supabase/migrations/20261219170000_hesab_shared_sync_payload_hash.sql
 \ir ../../supabase/migrations/20261219173000_hesab_shared_record_key_allowlist.sql
 \ir ../../supabase/migrations/20261219180000_hesab_atomic_shared_snapshot.sql
+\ir ../../supabase/migrations/20261219183000_hesab_atomic_device_session.sql
 
 do $$
 declare
@@ -158,5 +171,27 @@ begin
     raise exception 'atomic snapshot record set is incomplete';
   end if;
 
-  raise notice 'PASS: apply, identical retry, payload mismatch, cross-device guard, legacy receipt guard, record-key allowlist, durable receipts, atomic snapshot';
+  if not public.hesab_create_device_session(
+    'mehran_mobile', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', repeat('a',64),
+    now() + interval '30 days'
+  ) then raise exception 'first device session creation failed'; end if;
+  if not public.hesab_create_device_session(
+    'mehran_mobile', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', repeat('b',64),
+    now() + interval '30 days'
+  ) then raise exception 'replacement device session creation failed'; end if;
+  if (select count(*) from public.hesab_device_sessions
+      where device_id = 'mehran_mobile' and revoked_at is null) <> 1 then
+    raise exception 'device session replacement left multiple active sessions';
+  end if;
+  if (select session_id from public.hesab_device_sessions
+      where device_id = 'mehran_mobile' and revoked_at is null) <>
+      'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'::uuid then
+    raise exception 'newest device session is not the active session';
+  end if;
+  if (select count(*) from public.hesab_audit_events
+      where device_id = 'mehran_mobile' and action = 'session_created') <> 2 then
+    raise exception 'session creation audit events missing';
+  end if;
+
+  raise notice 'PASS: apply, identical retry, payload mismatch, cross-device guard, legacy receipt guard, record-key allowlist, durable receipts, atomic snapshot, atomic device session replacement';
 end $$;
