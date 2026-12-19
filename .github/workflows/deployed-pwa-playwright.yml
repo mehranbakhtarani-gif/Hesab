@@ -20,8 +20,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Checkout
+      - name: Checkout deployed preview source and acceptance tests
         uses: actions/checkout@v4
+        with:
+          ref: pwa/preview
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
