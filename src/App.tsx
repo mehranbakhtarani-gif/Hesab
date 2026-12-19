@@ -3367,8 +3367,11 @@ function HesabApp() {
           <ExtraModulesWorkspace
             mode={activeTab}
             accounts={accounts}
-            onAddAccount={(node) => {
-              setAccounts((prev) => [...prev, node]);
+            onAddAccount={async (node) => {
+              const nextAccounts = [...accounts, node];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.accounts]: nextAccounts }); }
+              catch (error) { showToast(`تعریف حساب انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setAccounts(nextAccounts);
               appendAudit('تعریف حساب جدید', 'کدینگ حساب‌ها', `${node.code} - ${node.title}`);
               playAudioCue('success', audioEnabled);
               showToast(`حساب «${node.title}» به کدینگ اضافه شد.`);
@@ -3420,9 +3423,12 @@ function HesabApp() {
               playAudioCue('success', audioEnabled);
               showToast(`مرکز هزینه «${cc.name}» به‌روزرسانی شد.`);
             }}
-            onDeleteCostCenter={(id) => {
+            onDeleteCostCenter={async (id) => {
               const target = costCenters.find((c) => c.id === id);
-              setCostCenters((prev) => prev.filter((item) => item.id !== id));
+              const nextCostCenters = costCenters.filter((item) => item.id !== id);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }); }
+              catch (error) { showToast(`حذف مرکز هزینه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setCostCenters(nextCostCenters);
               if (target) {
                 appendAudit('حذف مرکز هزینه', 'مراکز هزینه و بودجه', `${target.code} — ${target.name}`);
                 showToast(`مرکز هزینه «${target.name}» حذف شد.`);
@@ -3611,8 +3617,11 @@ function HesabApp() {
             invoiceSettings={invoiceSettings}
             onUpdateInvoiceSettings={setInvoiceSettings}
             pettyCash={pettyCash}
-            onAddPettyCash={(fund) => {
-              setPettyCash((prev) => [fund, ...prev]);
+            onAddPettyCash={async (fund) => {
+              const nextPettyCash = [fund, ...pettyCash];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.pettyCash]: nextPettyCash }); }
+              catch (error) { showToast(`ایجاد تنخواه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setPettyCash(nextPettyCash);
               playAudioCue('success', audioEnabled);
               showToast(`تنخواه «${fund.title}» ایجاد شد.`);
             }}
@@ -3634,16 +3643,20 @@ function HesabApp() {
               showToast(`عملیات تنخواه ثبت و سند دوطرفه ${docNum} صادر شد.`, undoSnap);
             }}
             recurringVouchers={recurringVouchers}
-            onAddRecurringVoucher={(rule) => {
-              setRecurringVouchers((prev) => [rule, ...prev]);
+            onAddRecurringVoucher={async (rule) => {
+              const nextRules = [rule, ...recurringVouchers];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }); }
+              catch (error) { showToast(`ذخیره سند تکرارشونده انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setRecurringVouchers(nextRules);
               playAudioCue('success', audioEnabled);
               showToast(`سند تکرارشونده «${rule.title}» ذخیره شد.`);
             }}
-            onToggleRecurringActive={(id) =>
-              setRecurringVouchers((prev) =>
-                prev.map((r) => (r.id === id ? { ...r, active: !r.active } : r))
-              )
-            }
+            onToggleRecurringActive={async (id) => {
+              const nextRules = recurringVouchers.map((r) => r.id === id ? { ...r, active: !r.active } : r);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }); }
+              catch (error) { showToast(`تغییر وضعیت سند تکرارشونده انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setRecurringVouchers(nextRules);
+            }}
             onExecuteRecurringVoucher={async (rule) => {
               const undoSnap: UndoPayload = { label: 'اجرای سند تکرارشونده', journals, invoices, cheques };
               const docNum = generateNextDocNumber(journals);
@@ -3893,8 +3906,11 @@ function HesabApp() {
               return true;
             }}
             installments={installments}
-            onAddInstallmentPlan={(plan) => {
-              setInstallments((prev) => [plan, ...prev]);
+            onAddInstallmentPlan={async (plan) => {
+              const nextInstallments = [plan, ...installments];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.installments]: nextInstallments }); }
+              catch (error) { showToast(`ثبت قرارداد اقساط انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setInstallments(nextInstallments);
               playAudioCue('success', audioEnabled);
               showToast(`قرارداد اقساط ${plan.contractNumber} ثبت شد.`);
             }}
