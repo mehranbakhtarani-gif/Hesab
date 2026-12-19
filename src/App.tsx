@@ -614,6 +614,7 @@ function HesabApp() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [lastUndo, setLastUndo] = useState<UndoPayload | null>(null);
   const [idbReady, setIdbReady] = useState(false);
+  const [storageRecoveryConflicts, setStorageRecoveryConflicts] = useState<string[]>([]);
   const [sharedSyncConflicts, setSharedSyncConflicts] = useState<LocalSyncConflict[]>([]);
   const [sharedSyncError, setSharedSyncError] = useState<string | null>(null);
   const [cashShiftCloseOpen, setCashShiftCloseOpen] = useState(false);
@@ -714,8 +715,12 @@ function HesabApp() {
   useEffect(() => {
     let active = true;
     recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS))
-      .then(({ recoveredKeys, recoveredValues }) => {
+      .then(({ recoveredKeys, recoveredValues, conflictingKeys }) => {
         if (!active) return;
+        if (conflictingKeys.length > 0) {
+          setStorageRecoveryConflicts(conflictingKeys);
+          showToast(`${toPersianDigits(conflictingKeys.length)} کلید بین localStorage و IndexedDB اختلاف دارد؛ برای جلوگیری از حذف اطلاعات، نسخه‌ها خودکار جایگزین نمی‌شوند.`);
+        }
         if (recoveredKeys.length > 0) {
           if (recoveredValues[STORAGE_KEYS.journals]) setJournals(recoveredValues[STORAGE_KEYS.journals] as JournalEntry[]);
           if (recoveredValues[STORAGE_KEYS.invoices]) setInvoices(recoveredValues[STORAGE_KEYS.invoices] as InvoiceRecord[]);
@@ -779,11 +784,13 @@ function HesabApp() {
         return;
       }
       saveStored(key, value);
-      if (idbReady) {
-        void mirrorToIndexedDb(key, value);
+      if (idbReady && !storageRecoveryConflicts.includes(key)) {
+        void mirrorToIndexedDb(key, value).catch(() => {
+          showToast('ذخیره پشتیبان در IndexedDB تأیید نشد؛ فوراً از اطلاعات نسخه پشتیبان تهیه کنید.');
+        });
       }
     },
-    [idbReady, hasClosedPeriodMutation, showToast]
+    [idbReady, storageRecoveryConflicts, hasClosedPeriodMutation, showToast]
   );
 
   // Shared sync starts only after the legacy IndexedDB vault has recovered.
