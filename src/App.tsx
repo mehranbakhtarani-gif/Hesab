@@ -1873,8 +1873,11 @@ function HesabApp() {
 
   const handleImportBackup = async (jsonText: string): Promise<boolean> => {
     let snap: Partial<FullBackupSnapshot>;
-    try { snap = JSON.parse(jsonText) as Partial<FullBackupSnapshot>; }
-    catch {
+    try {
+      const parsed: unknown = JSON.parse(jsonText);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid backup shape');
+      snap = parsed as Partial<FullBackupSnapshot>;
+    } catch {
       playAudioCue('warning', audioEnabled);
       showToast('فایل JSON معتبر نیست.');
       return false;
