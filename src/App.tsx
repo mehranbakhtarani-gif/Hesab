@@ -795,7 +795,7 @@ function HesabApp() {
       })
       .catch(() => {
         if (active) {
-          setStorageRecoveryError('بررسی مخزن پایدار IndexedDB انجام نشد. تا رفع مشکل، از ثبت اطلاعات مهم خودداری کنید و پیش از ادامه نسخهٔ پشتیبان تهیه کنید.');
+          setStorageRecoveryError('بازیابی خودکار اطلاعات محلی ناموفق بود. برای جلوگیری از اعمال ناقص، فضای کاری قفل شده است. داده‌های مرورگر را پاک نکنید؛ ژورنال بازیابی در صورت وجود برای بررسی بعدی حفظ می‌شود.');
           setIdbReady(false);
         }
       });
@@ -2303,8 +2303,18 @@ function HesabApp() {
     return (
       <div dir="rtl" role="status" aria-live="polite" className="min-h-screen grid place-items-center bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface p-6">
         <div className="text-center">
-          <div className="text-sm font-bold">در حال بررسی و بازیابی اطلاعات محلی…</div>
-          <p className="mt-2 text-xs opacity-70">تا پایان بررسی نسخه‌های localStorage و IndexedDB، فضای ثبت اطلاعات غیرفعال است.</p>
+          {storageRecoveryError ? (
+            <section role="alert" aria-live="assertive" className="mt-4 max-w-xl rounded-xl border border-red-500/50 bg-red-50 dark:bg-red-950/30 p-4 text-right text-red-950 dark:text-red-100">
+              <p className="text-sm font-bold">بازیابی اطلاعات متوقف شد</p>
+              <p className="mt-2 text-xs leading-6">{storageRecoveryError}</p>
+              <p className="mt-2 text-xs leading-6">هیچ فضای ثبت اطلاعاتی باز نشده و دادهٔ مشکوک اعمال نشده است. برای جلوگیری از ازدست‌رفتن امکان بازیابی، داده‌های سایت یا حافظهٔ مرورگر را پاک نکنید.</p>
+            </section>
+          ) : (
+            <>
+              <div className="text-sm font-bold">در حال بررسی و بازیابی اطلاعات محلی…</div>
+              <p className="mt-2 text-xs opacity-70">تا پایان بررسی نسخه‌های localStorage و IndexedDB، فضای ثبت اطلاعات غیرفعال است.</p>
+            </>
+          )}
         </div>
       </div>
     );
