@@ -4,6 +4,7 @@ import type { FifoCostLayer, InventoryItem, InvoiceRecord } from '../types';
 import {
   applyInvoiceInventoryAndFifo,
   buildInvoiceAutoJournal,
+  buildInvoiceSettlementJournal,
   buildInvoiceVoidReversalJournal,
 } from './accountingCore';
 
@@ -54,6 +55,49 @@ function totals(journal: NonNullable<ReturnType<typeof buildInvoiceAutoJournal>>
     lines,
   };
 }
+
+test('invoice settlement uses the correct counterparty account and cheque direction for all invoice types', () => {
+  const cases = [
+    {
+      invoiceType: 'sale' as const,
+      expected: [['10101', 10_000, 0], ['10201', 20_000, 0], ['10301', 30_000, 0], ['10401', 0, 60_000]],
+    },
+    {
+      invoiceType: 'purchase' as const,
+      expected: [['30101', 60_000, 0], ['10101', 0, 10_000], ['10201', 0, 20_000], ['30201', 0, 30_000]],
+    },
+    {
+      invoiceType: 'sale_return' as const,
+      expected: [['10401', 60_000, 0], ['10101', 0, 10_000], ['10201', 0, 20_000], ['30201', 0, 30_000]],
+    },
+    {
+      invoiceType: 'purchase_return' as const,
+      expected: [['10101', 10_000, 0], ['10201', 20_000, 0], ['10301', 30_000, 0], ['30101', 0, 60_000]],
+    },
+  ];
+
+  for (const item of cases) {
+    const journal = buildInvoiceSettlementJournal({
+      invoice: purchaseInvoice({ invoiceType: item.invoiceType, creditAmount: 100_000 }),
+      cashIrr: 10_000,
+      bankIrr: 20_000,
+      chequeIrr: 30_000,
+      docNumber: `SETTLE-${item.invoiceType}`,
+    });
+    assert.ok(journal);
+    const result = totals(journal as NonNullable<ReturnType<typeof buildInvoiceAutoJournal>>);
+    assert.equal(result.debit, 60_000);
+    assert.equal(result.credit, 60_000);
+    assert.deepEqual(result.lines.map((line) => [line.accountCode, line.debit, line.credit]), item.expected);
+  }
+});
+
+test('invoice settlement rejects unsupported types, fractional amounts and over-settlement', () => {
+  const base = purchaseInvoice({ creditAmount: 50_000 });
+  assert.equal(buildInvoiceSettlementJournal({ invoice: { ...base, invoiceType: 'proforma' }, cashIrr: 1, bankIrr: 0, chequeIrr: 0, docNumber: 'INVALID-1' }), null);
+  assert.equal(buildInvoiceSettlementJournal({ invoice: base, cashIrr: 1.5, bankIrr: 0, chequeIrr: 0, docNumber: 'INVALID-2' }), null);
+  assert.equal(buildInvoiceSettlementJournal({ invoice: base, cashIrr: 50_001, bankIrr: 0, chequeIrr: 0, docNumber: 'INVALID-3' }), null);
+});
 
 test('invoice void reversal restores the original cash, receivable, payable and VAT accounts', () => {
   const cases = [

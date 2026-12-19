@@ -4,11 +4,11 @@ const invoiceStorageKey = 'billion_hesab_invoices_v2';
 const journalStorageKey = 'billion_hesab_journals_v2';
 const lockedYearsStorageKey = 'hesab_locked_fiscal_years';
 
-function invoice(id: string, invoiceNumber: string, stockPosted: boolean) {
+function invoice(id: string, invoiceNumber: string, stockPosted: boolean, invoiceType: 'sale' | 'purchase' | 'sale_return' | 'purchase_return' = 'sale') {
   return {
     id,
     invoiceNumber,
-    invoiceType: 'sale',
+    invoiceType,
     partyName: 'مشتری آزمایشی',
     partyCode: 'TEST-001',
     partyPhone: '',
@@ -207,6 +207,91 @@ test('mixed invoice settlement persists cheque, invoice balance and balanced jou
   expect(persistedJournals).toHaveLength(1);
   expect(persistedJournals[0].lineItems.reduce((sum: number, line: { debit: number }) => sum + line.debit, 0)).toBe(100000);
   expect(persistedJournals[0].lineItems.reduce((sum: number, line: { credit: number }) => sum + line.credit, 0)).toBe(100000);
+});
+
+
+
+test('supplier payment settlement debits payable and records an issued cheque', async ({ page }) => {
+  const row = invoice('test-purchase-pay', 'INV-TEST-PUR-PAY-001', false, 'purchase');
+  await seedIsolatedInvoices(page, [row]);
+  await page.addInitScript(() => {
+    localStorage.setItem('billion_hesab_cheques_v2', JSON.stringify([]));
+  });
+  await openInvoices(page);
+
+  const invoiceRow = page.getByRole('row').filter({ hasText: 'INV-TEST-PUR-PAY-001' });
+  await invoiceRow.getByRole('button', { name: 'تسویه (F9)' }).click();
+  const dialog = page.getByRole('dialog', { name: 'تسویه ترکیبی فاکتور' });
+  const amounts = dialog.locator('input[type="number"]');
+  await amounts.nth(0).fill('20000');
+  await amounts.nth(1).fill('30000');
+  await amounts.nth(2).fill('50000');
+  await dialog.getByRole('button', { name: 'ثبت تسویه ترکیبی', exact: true }).click();
+
+  const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
+  const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
+  const persistedCheques = await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_cheques_v2') || '[]'));
+  expect(persistedInvoices[0]).toMatchObject({ status: 'تسویه شده', paidAmount: 100000, creditAmount: 0 });
+  expect(persistedCheques[0]).toMatchObject({ amount: 50000, type: 'پرداختنی', status: 'در جریان' });
+  expect(persistedJournals[0].lineItems.map((line: { accountCode: string; debit: number; credit: number }) => [line.accountCode, line.debit, line.credit])).toEqual([
+    ['30101', 100000, 0], ['10101', 0, 20000], ['10201', 0, 30000], ['30201', 0, 50000],
+  ]);
+});
+
+test('customer sales-return refund debits receivables and records an issued cheque', async ({ page }) => {
+  const row = invoice('test-sale-return-refund', 'INV-TEST-SALE-RETURN-001', false, 'sale_return');
+  await seedIsolatedInvoices(page, [row]);
+  await page.addInitScript(() => {
+    localStorage.setItem('billion_hesab_cheques_v2', JSON.stringify([]));
+  });
+  await openInvoices(page);
+
+  const invoiceRow = page.getByRole('row').filter({ hasText: 'INV-TEST-SALE-RETURN-001' });
+  await invoiceRow.getByRole('button', { name: 'تسویه (F9)' }).click();
+  const dialog = page.getByRole('dialog', { name: 'تسویه ترکیبی فاکتور' });
+  const amounts = dialog.locator('input[type="number"]');
+  await amounts.nth(0).fill('20000');
+  await amounts.nth(1).fill('30000');
+  await amounts.nth(2).fill('50000');
+  await dialog.getByRole('button', { name: 'ثبت تسویه ترکیبی', exact: true }).click();
+
+  const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
+  const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
+  const persistedCheques = await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_cheques_v2') || '[]'));
+  expect(persistedInvoices[0]).toMatchObject({ status: 'تسویه شده', paidAmount: 100000, creditAmount: 0 });
+  expect(persistedCheques[0]).toMatchObject({ amount: 50000, type: 'پرداختنی', status: 'در جریان' });
+  expect(persistedJournals[0].lineItems.map((line: { accountCode: string; debit: number; credit: number }) => [line.accountCode, line.debit, line.credit])).toEqual([
+    ['10401', 100000, 0], ['10101', 0, 20000], ['10201', 0, 30000], ['30201', 0, 50000],
+  ]);
+});
+
+
+
+test('supplier purchase-return refund receives a cheque against supplier balance', async ({ page }) => {
+  const row = invoice('test-purchase-return-refund', 'INV-TEST-PUR-RETURN-001', false, 'purchase_return');
+  await seedIsolatedInvoices(page, [row]);
+  await page.addInitScript(() => {
+    localStorage.setItem('billion_hesab_cheques_v2', JSON.stringify([]));
+  });
+  await openInvoices(page);
+
+  const invoiceRow = page.getByRole('row').filter({ hasText: 'INV-TEST-PUR-RETURN-001' });
+  await invoiceRow.getByRole('button', { name: 'تسویه (F9)' }).click();
+  const dialog = page.getByRole('dialog', { name: 'تسویه ترکیبی فاکتور' });
+  const amounts = dialog.locator('input[type="number"]');
+  await amounts.nth(0).fill('20000');
+  await amounts.nth(1).fill('30000');
+  await amounts.nth(2).fill('50000');
+  await dialog.getByRole('button', { name: 'ثبت تسویه ترکیبی', exact: true }).click();
+
+  const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
+  const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
+  const persistedCheques = await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_cheques_v2') || '[]'));
+  expect(persistedInvoices[0]).toMatchObject({ status: 'تسویه شده', paidAmount: 100000, creditAmount: 0 });
+  expect(persistedCheques[0]).toMatchObject({ amount: 50000, type: 'دریافتنی', status: 'در جریان' });
+  expect(persistedJournals[0].lineItems.map((line: { accountCode: string; debit: number; credit: number }) => [line.accountCode, line.debit, line.credit])).toEqual([
+    ['10101', 20000, 0], ['10201', 30000, 0], ['10301', 50000, 0], ['30101', 0, 100000],
+  ]);
 });
 
 

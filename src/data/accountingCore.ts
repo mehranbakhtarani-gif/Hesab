@@ -838,47 +838,40 @@ export function buildInvoiceSettlementJournal(params: {
   docNumber: string;
 }): JournalEntry | null {
   const { invoice, cashIrr, bankIrr, chequeIrr, docNumber } = params;
-  const sum = Math.round(cashIrr + bankIrr + chequeIrr);
-  if (sum <= 0) return null;
+  const amounts = [cashIrr, bankIrr, chequeIrr];
+  if (amounts.some((amount) => !Number.isSafeInteger(amount) || amount < 0)) return null;
+  const sum = cashIrr + bankIrr + chequeIrr;
+  if (!Number.isSafeInteger(sum) || sum <= 0 ||
+      !Number.isSafeInteger(invoice.creditAmount) || sum > invoice.creditAmount) return null;
 
-  const isAp = invoice.invoiceType === 'purchase' || invoice.invoiceType === 'sale_return';
+  // Sales and supplier returns receive funds; purchases and customer returns pay funds.
+  // The control account must match the original invoice/return posting.
+  const isIncoming = invoice.invoiceType === 'sale' || invoice.invoiceType === 'purchase_return';
+  const isOutgoing = invoice.invoiceType === 'purchase' || invoice.invoiceType === 'sale_return';
+  if (!isIncoming && !isOutgoing) return null;
+
   const desc = `تسویه فاکتور ${invoice.invoiceNumber} — ${invoice.partyName}`;
   const rawLines: NonNullable<JournalEntry['lineItems']> = [];
+  const counterAccount = invoice.invoiceType === 'purchase' || invoice.invoiceType === 'purchase_return'
+    ? { code: '30101', name: 'حساب‌های پرداختنی تجاری' }
+    : { code: '10401', name: 'حساب‌های دریافتنی تجاری' };
 
-  if (!isAp) {
-    if (cashIrr > 0) {
-      rawLines.push({
-        accountCode: '10101',
-        accountName: 'صندوق مرکزی',
-        description: `دریافت نقدی ${desc}`,
-        partyName: invoice.partyName,
-        debit: cashIrr,
-        credit: 0,
-      });
-    }
-    if (bankIrr > 0) {
-      rawLines.push({
-        accountCode: '10201',
-        accountName: 'بانک‌ها و خزانه',
-        description: `دریافت کارتخوان/حواله ${desc}`,
-        partyName: invoice.partyName,
-        debit: bankIrr,
-        credit: 0,
-      });
-    }
-    if (chequeIrr > 0) {
-      rawLines.push({
-        accountCode: '10301',
-        accountName: 'اسناد دریافتنی (چک صیادی)',
-        description: `دریافت چک بابت ${desc}`,
-        partyName: invoice.partyName,
-        debit: chequeIrr,
-        credit: 0,
-      });
-    }
+  if (isIncoming) {
+    if (cashIrr > 0) rawLines.push({
+      accountCode: '10101', accountName: 'صندوق مرکزی',
+      description: `دریافت نقدی ${desc}`, partyName: invoice.partyName, debit: cashIrr, credit: 0,
+    });
+    if (bankIrr > 0) rawLines.push({
+      accountCode: '10201', accountName: 'بانک‌ها و خزانه',
+      description: `دریافت کارتخوان/حواله ${desc}`, partyName: invoice.partyName, debit: bankIrr, credit: 0,
+    });
+    if (chequeIrr > 0) rawLines.push({
+      accountCode: '10301', accountName: 'اسناد دریافتنی (چک صیادی)',
+      description: `دریافت چک بابت ${desc}`, partyName: invoice.partyName, debit: chequeIrr, credit: 0,
+    });
     rawLines.push({
-      accountCode: '10401',
-      accountName: 'حساب‌های دریافتنی تجاری',
+      accountCode: counterAccount.code,
+      accountName: counterAccount.name,
       description: desc,
       partyName: invoice.partyName,
       debit: 0,
@@ -886,40 +879,25 @@ export function buildInvoiceSettlementJournal(params: {
     });
   } else {
     rawLines.push({
-      accountCode: '30101',
-      accountName: 'حساب‌های پرداختنی تجاری',
+      accountCode: counterAccount.code,
+      accountName: counterAccount.name,
       description: desc,
       partyName: invoice.partyName,
       debit: sum,
       credit: 0,
     });
-    if (cashIrr > 0) {
-      rawLines.push({
-        accountCode: '10101',
-        accountName: 'صندوق مرکزی',
-        description: `پرداخت نقدی ${desc}`,
-        debit: 0,
-        credit: cashIrr,
-      });
-    }
-    if (bankIrr > 0) {
-      rawLines.push({
-        accountCode: '10201',
-        accountName: 'بانک‌ها و خزانه',
-        description: `پرداخت بانکی ${desc}`,
-        debit: 0,
-        credit: bankIrr,
-      });
-    }
-    if (chequeIrr > 0) {
-      rawLines.push({
-        accountCode: '30201',
-        accountName: 'اسناد پرداختنی (چک‌ها)',
-        description: `صدور چک پرداختنی ${desc}`,
-        debit: 0,
-        credit: chequeIrr,
-      });
-    }
+    if (cashIrr > 0) rawLines.push({
+      accountCode: '10101', accountName: 'صندوق مرکزی',
+      description: `پرداخت نقدی ${desc}`, partyName: invoice.partyName, debit: 0, credit: cashIrr,
+    });
+    if (bankIrr > 0) rawLines.push({
+      accountCode: '10201', accountName: 'بانک‌ها و خزانه',
+      description: `پرداخت بانکی ${desc}`, partyName: invoice.partyName, debit: 0, credit: bankIrr,
+    });
+    if (chequeIrr > 0) rawLines.push({
+      accountCode: '30201', accountName: 'اسناد پرداختنی (چک‌ها)',
+      description: `صدور چک پرداختنی ${desc}`, partyName: invoice.partyName, debit: 0, credit: chequeIrr,
+    });
   }
 
   const { lines, total } = normalizeBalancedLines(rawLines);

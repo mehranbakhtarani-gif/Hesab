@@ -1396,7 +1396,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                         <span className="material-symbols-outlined text-[15px]">send</span>
                         <span>ارسال</span>
                       </button>
-                      {inv.status !== 'تسویه شده' && permissions.canIssueInvoice && (
+                      {inv.status !== 'تسویه شده' && permissions.canIssueInvoice && ['sale', 'purchase', 'sale_return', 'purchase_return'].includes(inv.invoiceType) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1585,7 +1585,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                             تبدیل به فروش
                           </button>
                         )}
-                        {inv.status !== 'تسویه شده' && permissions.canIssueInvoice && (
+                        {inv.status !== 'تسویه شده' && permissions.canIssueInvoice && ['sale', 'purchase', 'sale_return', 'purchase_return'].includes(inv.invoiceType) && (
                           <button
                             type="button"
                             onClick={() => {
@@ -2491,15 +2491,15 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               <strong className="sensitive-money">{formatMoney(mixedSettleTarget.creditAmount, currencyUnit)}</strong>
             </div>
             <label className="flex flex-col gap-1">
-              <span className="font-semibold">دریافت نقدی صندوق (ریال)</span>
+              <span className="font-semibold">{mixedSettleTarget.invoiceType === 'purchase' ? 'پرداخت نقدی صندوق (ریال)' : mixedSettleTarget.invoiceType === 'sale_return' ? 'استرداد نقدی به مشتری (ریال)' : mixedSettleTarget.invoiceType === 'purchase_return' ? 'دریافت نقدی از تامین‌کننده (ریال)' : 'دریافت نقدی صندوق (ریال)'}</span>
               <input type="number" min={0} value={mixCash} onChange={(e) => setMixCash(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="font-semibold">کارتخوان POS / حواله پایا بانکی (ریال)</span>
+              <span className="font-semibold">{mixedSettleTarget.invoiceType === 'purchase' ? 'پرداخت بانکی به تامین‌کننده (ریال)' : mixedSettleTarget.invoiceType === 'sale_return' ? 'استرداد بانکی به مشتری (ریال)' : mixedSettleTarget.invoiceType === 'purchase_return' ? 'دریافت بانکی از تامین‌کننده (ریال)' : 'دریافت کارتخوان POS / حواله بانکی (ریال)'}</span>
               <input type="number" min={0} value={mixBank} onChange={(e) => setMixBank(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="font-semibold">چک صیادی دریافتی (ریال)</span>
+              <span className="font-semibold">{mixedSettleTarget.invoiceType === 'purchase' || mixedSettleTarget.invoiceType === 'sale_return' ? 'چک پرداختنی (ریال)' : 'چک صیادی دریافتی (ریال)'}</span>
               <input type="number" min={0} value={mixCheque} onChange={(e) => setMixCheque(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono" />
             </label>
             <div className="flex justify-end gap-2 pt-2">
