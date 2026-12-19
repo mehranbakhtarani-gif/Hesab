@@ -2061,7 +2061,7 @@ function HesabApp() {
   const handleRestoreSnapshot = async (snap: LocalSnapshotRecord) => {
     const restored = await handleImportBackup(snap.payloadJson);
     if (restored === true) appendAudit('بازیابی اسنپ‌شات محلی', 'تنظیمات', `بازگشت به نسخه ${snap.label}`);
-    else if (restored === 'partial') appendAudit('بازیابی ناقص اسنپ‌شات محلی', 'تنظیمات', `داده‌های پایدار نسخه ${snap.label} بازیابی شدند؛ تنظیمات محلی در انتظار تکمیل‌اند.`);
+    else if (restored === 'partial') appendAudit('بازیابی ناقص اسنپ‌شات محلی', 'تنظیمات', `داده‌های پایدار نسخه ${snap.label} بازیابی شدند؛ تکمیل آینهٔ مرورگر نیازمند بررسی است.`);
   };
 
   const handleDeleteSnapshot = (id: string) => {
