@@ -780,7 +780,9 @@ function HesabApp() {
       }
       saveStored(key, value);
       if (idbReady) {
-        void mirrorToIndexedDb(key, value);
+        void mirrorToIndexedDb(key, value).catch(() => {
+          showToast('ذخیره پشتیبان در IndexedDB تأیید نشد؛ فوراً از اطلاعات نسخه پشتیبان تهیه کنید.');
+        });
       }
     },
     [idbReady, hasClosedPeriodMutation, showToast]
