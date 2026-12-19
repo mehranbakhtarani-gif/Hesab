@@ -26,7 +26,7 @@ jobs:
         run: npm install --package-lock-only --ignore-scripts --legacy-peer-deps --no-audit
       - name: Install exact temporary dependency graph
         run: npm ci --ignore-scripts --legacy-peer-deps --no-audit
-      - name: Run npm audit (report-only)
+      - name: Run npm audit and enforce a clean result
         id: audit
         shell: bash
         run: |
@@ -36,25 +36,28 @@ jobs:
           set -e
           echo "exit_code=$audit_exit_code" >> "$GITHUB_OUTPUT"
           echo "npm audit exit code: $audit_exit_code" >> "$GITHUB_STEP_SUMMARY"
-          node <<'NODE'
+          AUDIT_EXIT_CODE="$audit_exit_code" node <<'NODE'
           const fs = require('node:fs');
           const audit = JSON.parse(fs.readFileSync('npm-audit.json', 'utf8'));
           const vulnerabilities = audit.metadata?.vulnerabilities;
           if (!vulnerabilities) {
             throw new Error(audit.error?.summary || 'npm audit returned no vulnerability metadata; inspect the uploaded raw report.');
           }
+          const levels = ['critical', 'high', 'moderate', 'low'];
+          const total = levels.reduce((sum, level) => sum + (vulnerabilities[level] ?? 0), 0);
           const summary = [
             '## Dependency audit',
             '',
             'Dependency graph generated from package.json; package-lock.json is uploaded with this report so the exact graph can be committed and reused.',
             '',
-            `- Critical: ${vulnerabilities.critical ?? 0}`,
-            `- High: ${vulnerabilities.high ?? 0}`,
-            `- Moderate: ${vulnerabilities.moderate ?? 0}`,
-            `- Low: ${vulnerabilities.low ?? 0}`,
+            ...levels.map((level) => `- ${level[0].toUpperCase() + level.slice(1)}: ${vulnerabilities[level] ?? 0}`),
+            `- Total: ${total}`,
           ].join('\n');
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\n');
           console.log(summary);
+          if (Number(process.env.AUDIT_EXIT_CODE) !== 0 || total !== 0) {
+            throw new Error(`Dependency security gate failed: npm audit exit code=${process.env.AUDIT_EXIT_CODE}, vulnerabilities=${total}.`);
+          }
           NODE
       - name: Upload audit report
         if: always()
