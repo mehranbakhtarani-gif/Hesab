@@ -176,8 +176,9 @@ export async function persistLocalRecords(
     data: unknown;
     options?: { expectedVersion?: number; enqueueForSync?: boolean; deleted?: boolean; allowConflictQueue?: boolean };
   }>,
+  metaEntries: Array<{ key: string; value: unknown }> = [],
 ): Promise<Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }>> {
-  if (!records.length) return [];
+  if (!records.length && !metaEntries.length) return [];
   const keys = records.map((record) => record.recordKey);
   if (new Set(keys).size !== keys.length) throw new Error('هر کلید مشترک باید فقط یک‌بار در بسته ذخیره‌سازی باشد.');
   if (records.some((record) => !isSharedRecordKey(record.recordKey))) {
@@ -245,9 +246,22 @@ export async function persistLocalRecords(
       }
       results.push({ recordKey, revision, ...(queuedId ? { outboxId: queuedId } : {}) });
     }
-    await db.meta.put({ key: 'localRevision', value: revision });
+    if (records.length) await db.meta.put({ key: 'localRevision', value: revision });
+    for (const entry of metaEntries) {
+      if (!entry.key || entry.key === 'localRevision') throw new Error('کلید فرادادهٔ ذخیره‌سازی معتبر نیست.');
+      await db.meta.put({ key: entry.key, value: entry.value });
+    }
     return results;
   });
+}
+
+/** Read or remove durable metadata used by startup recovery protocols. */
+export async function readLocalMetaValue<T = unknown>(key: string): Promise<T | undefined> {
+  return (await getDatabase().meta.get(key))?.value as T | undefined;
+}
+
+export async function deleteLocalMetaValue(key: string): Promise<void> {
+  await getDatabase().meta.delete(key);
 }
 
 
