@@ -103,3 +103,16 @@ This file is a plan and audit record, not evidence that the above acceptance gat
 - The monthly depreciation action now refuses a second posted depreciation journal for the same month.
 - Unit coverage added for matching balances, duplicate periods, draft exclusion, disposed assets, fully depreciated assets, and disposal-journal exclusion.
 - This is a reconciliation control, not a full depreciation-policy engine: useful-life conventions, salvage value, partial-month proration, and disposal gain/loss policy still need accounting review.
+
+
+## Current candidate integration snapshot — 2026-12-19
+
+- Current candidate: `integration/final-main-merge-v2` at `a67b357c29476f14c75cf447d28a3950749e30bb`.
+- Current main: `47128717e87ddff136f72661333750c337c6bca2`.
+- Compare: candidate is 310 commits ahead and 6 behind main. Do not interpret this as a safe wholesale merge; inspect the exact six main-side commits and final diff before release.
+- Candidate has completed PRs #23/#24 (Jalali aging consistency), #25/#27/#29 (Billion reorder forecast and workspace parity), #26/#28/#30 (capability audit and workflow/acceptance documentation).
+- Candidate CI and Chromium Playwright passed on PR #30: runs 50504688395 and 50504688394.
+- The deployed-PWA workflow now matches main's Node.js 24 and successful-PWA-preview trigger. The public deployed PWA has a manual 11/11 Playwright acceptance result (run 50500895352); an observed automatic post-deployment run is still pending.
+- Main's existing LAN mesh and accounting capabilities remain protected. No app integration has been merged to main; PR #15 remains Draft.
+- Do not transplant the candidate into `pwa/preview`: that branch has a highly divergent history. A reviewed selective promotion is required.
+- Remaining release gates: LAN/domestic endpoint deployment, explicit three-device acceptance, owner-approved fixed-asset depreciation conventions, and final candidate-to-main diff review.
