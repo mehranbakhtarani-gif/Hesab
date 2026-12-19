@@ -371,12 +371,12 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
  */
 /**
  * Restore shared business records and device-local backup settings as one
- * failure-atomic operation. Device-local keys are written first and rolled
- * back if their write or the durable IndexedDB commit fails.
+ * recoverable operation. Shared records and a replayable local-settings journal
+ * are committed together in IndexedDB before the localStorage compatibility
+ * mirror is updated. A failed mirror write leaves the journal for startup replay.
  *
  * IndexedDB and localStorage cannot participate in one browser transaction;
- * this guarantees rollback for reported failures, while a process crash
- * between the two stores remains a recoverable cross-store boundary.
+ * the durable journal makes a process crash between the stores recoverable.
  */
 const PENDING_BACKUP_RESTORE_META_KEY = 'pendingBackupRestoreV1';
 const BACKUP_RESTORE_LOCAL_KEYS = new Set<string>([
