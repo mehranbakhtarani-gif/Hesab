@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+/deploy/lan/.env
+/deploy/lan/caddy-root.crt
