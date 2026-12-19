@@ -26,3 +26,6 @@ Back up first. The initial bootstrap scripts are not rerun for an existing Postg
 - Back up the PostgreSQL volume and test restore procedures before production use.
 - Local accounting data and shared sync use the LAN PostgreSQL service; Gemini and live FX lookups still require external internet and are unavailable during a WAN outage.
 - This package does not yet constitute multi-device acceptance. Test concurrent edits, conflict handling, offline retry, restart recovery, backup restore, and all three approved devices on the actual LAN before relying on it for accounting data.
+## Automated recovery rehearsal
+
+The LAN container acceptance workflow now creates a custom-format backup, deletes the test records, restores the database through the same operator script, and verifies that records, device sessions, and idempotency receipts survive. This validates the scripted recovery path in CI; it does not replace a scheduled restore rehearsal on the physical server.
