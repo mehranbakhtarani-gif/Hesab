@@ -431,7 +431,7 @@ export const NewJournalModal: React.FC<{
   accounts?: AccountNode[];
   onClose: () => void;
   onCreate: (entry: JournalEntry) => void | Promise<void>;
-  onUpdate?: (entry: JournalEntry) => void;
+  onUpdate?: (entry: JournalEntry) => void | Promise<void>;
   nextSeq: number;
 }> = ({
   open,
@@ -639,20 +639,25 @@ export const NewJournalModal: React.FC<{
     }
 
     if (editJournal && onUpdate) {
-      onUpdate({
-        ...editJournal,
-        date: date.trim() || editJournal.date,
-        description: description.trim(),
-        accountCode: cleanLines[0].accountCode,
-        accountName: cleanLines[0].accountName,
-        partyName: cleanLines[0].partyName ?? editJournal.partyName,
-        costCenter,
-        voucherType,
-        debit: sumDr,
-        credit: sumCr,
-        status,
-        lineItems: cleanLines,
-      });
+      try {
+        await onUpdate({
+          ...editJournal,
+          date: date.trim() || editJournal.date,
+          description: description.trim(),
+          accountCode: cleanLines[0].accountCode,
+          accountName: cleanLines[0].accountName,
+          partyName: cleanLines[0].partyName ?? editJournal.partyName,
+          costCenter,
+          voucherType,
+          debit: sumDr,
+          credit: sumCr,
+          status,
+          lineItems: cleanLines,
+        });
+      } catch (saveError) {
+        setError(saveError instanceof Error ? saveError.message : 'ذخیره پایدار ویرایش سند انجام نشد؛ اطلاعات فرم حفظ شد.');
+        return;
+      }
       setError('');
       setConfirmDiscard(false);
       onClose();
