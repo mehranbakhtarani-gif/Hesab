@@ -1986,7 +1986,7 @@ function HesabApp() {
   return (
     <div
       dir="rtl"
-      className={`relative min-h-screen w-full overflow-x-clip flex flex-col justify-between bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface ${
+      className={`relative isolate min-h-screen w-full overflow-x-clip flex flex-col justify-between text-light-on-surface dark:text-dark-on-surface ${
         userPrefs.privacyBlur ? 'privacy-blur-active' : ''
       } ${userPrefs.tableDensity === 'compact' ? 'density-compact' : ''} ${
         userPrefs.renderQuality === 'max_performance' ? 'render-performance' : ''
