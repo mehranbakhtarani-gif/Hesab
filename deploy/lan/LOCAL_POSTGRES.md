@@ -24,4 +24,5 @@ Back up first. The initial bootstrap scripts are not rerun for an existing Postg
 - Use distinct values for PostgreSQL, authenticator, PostgREST JWT, session signing, and one-time bootstrap secrets.
 - Keep the bootstrap token out of screenshots, logs, source control, and shared device notes. It is consumed by the first successful setup.
 - Back up the PostgreSQL volume and test restore procedures before production use.
+- Local accounting data and shared sync use the LAN PostgreSQL service; Gemini and live FX lookups still require external internet and are unavailable during a WAN outage.
 - This package does not yet constitute multi-device acceptance. Test concurrent edits, conflict handling, offline retry, restart recovery, backup restore, and all three approved devices on the actual LAN before relying on it for accounting data.
