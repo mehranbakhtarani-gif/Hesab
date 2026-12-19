@@ -19,7 +19,14 @@ for migration in /migrations/*.sql; do
     continue
   fi
   echo "Applying Hesab migration: $name"
-  psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --set=ON_ERROR_STOP=1 --set=migration_name="$name" --single-transaction --file "$migration" --command="INSERT INTO hesab_private.schema_migrations(filename) VALUES (:'migration_name')"
+  combined=$(mktemp)
+  trap 'rm -f "$combined"' EXIT HUP INT TERM
+  cat "$migration" > "$combined"
+  printf "\\nINSERT INTO hesab_private.schema_migrations(filename) VALUES (:'migration_name');\\n" >> "$combined"
+  psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --set=ON_ERROR_STOP=1 \\
+    --set=migration_name="$name" --single-transaction --file "$combined"
+  rm -f "$combined"
+  trap - EXIT HUP INT TERM
 done
 
 : "${HESAB_BOOTSTRAP_TOKEN:?HESAB_BOOTSTRAP_TOKEN is required for first-time workspace setup}"
