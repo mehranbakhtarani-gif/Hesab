@@ -1,0 +1,26 @@
+# Local PostgreSQL shared workspace
+
+The LAN deployment uses PostgreSQL as the canonical shared record store and PostgREST as an internal-only database HTTP gateway. The browser talks to the existing Hesab shared-sync contract at `/api/shared-sync`; the Express server authenticates requests and accesses PostgREST using a short-lived service-role JWT. PostgreSQL is not published to the LAN.
+
+## First installation
+
+1. Copy `.env.example` to `.env` in the repository root (or set the same variables in the Compose environment).
+2. Generate independent random values for all five secrets. Keep `HESAB_BOOTSTRAP_TOKEN` available only to the operator performing the first setup. Do not commit `.env`.
+3. Set `HESAB_HOSTNAME` to a LAN DNS name resolving to the server and make the browser trust Caddy's local certificate authority.
+4. Start with `docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml up -d --build`.
+5. Open `https://<HESAB_HOSTNAME>`. Complete the one-time shared-workspace setup using the bootstrap token and shared password. Then sign in on the other approved device slots.
+
+The PostgreSQL volume is durable. Initialization scripts and the ordered Supabase-compatible migrations run only when the database volume is first created. Do not delete the volume to apply updates.
+
+## Updating an existing installation
+
+Back up first. Apply only migrations not already applied, in timestamp order, using the documented SQL migration files. The initial bootstrap scripts are not rerun for an existing PostgreSQL volume. Record the applied migration filenames in the deployment change log.
+
+## Security and operations
+
+- PostgreSQL and PostgREST are on the private Compose network; only Caddy's HTTPS listener is published.
+- The PostgREST service-role credential is generated per request by the Express adapter and is never sent to the browser.
+- Use distinct values for PostgreSQL, authenticator, PostgREST JWT, session signing, and one-time bootstrap secrets.
+- Keep the bootstrap token out of screenshots, logs, source control, and shared device notes. It is consumed by the first successful setup.
+- Back up the PostgreSQL volume and test restore procedures before production use.
+- This package does not yet constitute multi-device acceptance. Test concurrent edits, conflict handling, offline retry, restart recovery, backup restore, and all three approved devices on the actual LAN before relying on it for accounting data.
