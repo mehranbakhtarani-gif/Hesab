@@ -208,3 +208,73 @@ test('mixed invoice settlement persists cheque, invoice balance and balanced jou
   expect(persistedJournals[0].lineItems.reduce((sum: number, line: { debit: number }) => sum + line.debit, 0)).toBe(100000);
   expect(persistedJournals[0].lineItems.reduce((sum: number, line: { credit: number }) => sum + line.credit, 0)).toBe(100000);
 });
+
+
+test('single invoice settlement is blocked in a locked fiscal year without changing invoice or journal', async ({ page }) => {
+  const row = invoice('test-single-settle-locked', 'INV-TEST-SETTLE-LOCK-001', false);
+  await seedIsolatedInvoices(page, [row], ['1404']);
+  await openInvoices(page);
+
+  await page.getByRole('button', { name: 'INV-TEST-SETTLE-LOCK-001 فاکتور فروش رسمی', exact: true }).click();
+  await page.getByRole('button', { name: 'تسویه یکجا نقدی', exact: true }).click();
+
+  await expect(page.getByText('تسویه فاکتور به دلیل قفل بودن دوره مالی متوقف شد.')).toBeVisible();
+  const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
+  const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
+  expect(persistedInvoices[0]).toMatchObject({ status: 'نیازمند اقدام', paidAmount: 0, creditAmount: 100000 });
+  expect(persistedJournals).toHaveLength(0);
+});
+
+test('bulk invoice settlement fails atomically when one selected invoice belongs to a locked fiscal year', async ({ page }) => {
+  const rows = [
+    { ...invoice('test-bulk-settle-open', 'INV-TEST-SETTLE-OPEN-001', false), date: '۱۴۰۵/۰۱/۱۲' },
+    invoice('test-bulk-settle-locked', 'INV-TEST-SETTLE-LOCK-002', false),
+  ];
+  await seedIsolatedInvoices(page, rows, ['1404']);
+  await openInvoices(page);
+
+  await page.locator('table input[aria-label="انتخاب فاکتور INV-TEST-SETTLE-OPEN-001"]').check();
+  await page.locator('table input[aria-label="انتخاب فاکتور INV-TEST-SETTLE-LOCK-002"]').check();
+  await page.getByRole('button', { name: 'ثبت تسویه گروهی', exact: true }).click();
+
+  await expect(page.getByText('تسویه گروهی به دلیل قفل بودن دوره مالی متوقف شد.')).toBeVisible();
+  const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
+  const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
+  expect(persistedInvoices.map((item: { status: string; paidAmount: number; creditAmount: number }) => item))
+    .toEqual(expect.arrayContaining([
+      expect.objectContaining({ status: 'نیازمند اقدام', paidAmount: 0, creditAmount: 100000 }),
+      expect.objectContaining({ status: 'نیازمند اقدام', paidAmount: 0, creditAmount: 100000 }),
+    ]));
+  expect(persistedJournals).toHaveLength(0);
+});
+
+
+test('mixed settlement is blocked in a locked fiscal year without creating a cheque or journal', async ({ page }) => {
+  const row = {
+    ...invoice('test-mixed-settle-locked-cheque', 'INV-TEST-MIX-LOCK-CHEQUE', false),
+    date: '۱۴۰۴/۰۹/۱۲',
+    dueDate: '۱۴۰۴/۰۹/۳۰',
+  };
+  await seedIsolatedInvoices(page, [row], ['1404']);
+  await page.addInitScript(() => {
+    localStorage.setItem('billion_hesab_cheques_v2', JSON.stringify([]));
+  });
+  await openInvoices(page);
+
+  await page.getByRole('button', { name: 'INV-TEST-MIX-LOCK-CHEQUE فاکتور فروش رسمی', exact: true }).click();
+  await page.getByRole('button', { name: 'تسویه (F9)', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'تسویه ترکیبی فاکتور' });
+  const amounts = dialog.locator('input[type="number"]');
+  await amounts.nth(0).fill('20000');
+  await amounts.nth(1).fill('30000');
+  await amounts.nth(2).fill('50000');
+  await dialog.getByRole('button', { name: 'ثبت تسویه ترکیبی', exact: true }).click();
+
+  await expect(page.getByText('تسویه به دلیل قفل بودن دوره مالی متوقف شد.')).toBeVisible();
+  const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
+  const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
+  const persistedCheques = await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_cheques_v2') || '[]'));
+  expect(persistedInvoices[0]).toMatchObject({ status: 'نیازمند اقدام', paidAmount: 0, creditAmount: 100000 });
+  expect(persistedJournals).toHaveLength(0);
+  expect(persistedCheques).toHaveLength(0);
+});

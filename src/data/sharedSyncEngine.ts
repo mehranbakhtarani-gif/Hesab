@@ -26,7 +26,7 @@ import {
   type LocalSyncConflict,
 } from './localDatabase';
 import { applyRemoteSharedRecord, applyResolvedSharedRecord, migrateLegacyStorageToIndexedDB } from './storage';
-import { areSharedValuesEqual, planSnapshotReconciliation } from './sharedSyncPlanner';
+import { areSharedValuesEqual, planSnapshotReconciliation, selectConflictLocalValue } from './sharedSyncPlanner';
 import { createSingleFlight } from './singleFlight';
 
 export interface SharedSyncResult {
@@ -48,7 +48,12 @@ async function saveConflict(
   remote: SharedRecord | null,
   localDeleted = false,
 ): Promise<void> {
-  const id = `${recordKey}:${remote?.version ?? 0}:${Date.now()}`;
+  const id = `${recordKey}:${remote?.version ?? 0}:${operationId()}`;
+  const latestLocal = (await listLocalRecords()).find((row) => row.key === recordKey);
+  const capturedLocal = selectConflictLocalValue(
+    { data: localData, deleted: localDeleted },
+    latestLocal,
+  );
   const pendingForRecord = (await listPendingLocalChanges(100))
     .filter((row) => row.recordKey === recordKey);
   for (const row of pendingForRecord) {
@@ -60,8 +65,8 @@ async function saveConflict(
   await saveLocalSyncConflict({
     id,
     recordKey,
-    localData,
-    localDeleted,
+    localData: capturedLocal.data,
+    localDeleted: capturedLocal.deleted,
     remoteData: remote?.record_data ?? null,
     remoteVersion: remote?.version ?? 0,
     remoteDeleted: Boolean(remote?.deleted_at),

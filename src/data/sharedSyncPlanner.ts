@@ -42,3 +42,13 @@ export function planSnapshotReconciliation(
     return { kind: 'preserve_local_conflict', local, remote };
   });
 }
+
+
+/** Prefer the current durable local row over an older outbox payload when opening a conflict. */
+export function selectConflictLocalValue(
+  fallback: { data: unknown; deleted?: boolean },
+  latest?: Pick<LocalRecordRow, 'data' | 'deleted'>,
+): { data: unknown; deleted: boolean } {
+  const selected = latest ?? fallback;
+  return { data: selected.data, deleted: selected.deleted === true };
+}
