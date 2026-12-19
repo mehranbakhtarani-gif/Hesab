@@ -10,7 +10,7 @@ test('warehouse backgrounds are visible in the global shell and overview card on
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
 
-  const appShell = page.locator('#root > div').first();
+  const appShell = page.locator('#root .relative.isolate.min-h-screen').first();
   const globalDayImage = page.locator('.warehouse-day-img').first();
   const globalNightImage = page.locator('.warehouse-night-img').first();
   const cardDayImage = page.locator('.warehouse-day-img').nth(1);
