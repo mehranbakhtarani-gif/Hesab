@@ -3,6 +3,7 @@ name: Playwright browser checks
 on:
   push:
     branches:
+      - test/backup-restore-quota-retry
       - fix/recover-interrupted-backup-restore
       - integration/final-main-merge-v2
   pull_request:
