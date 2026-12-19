@@ -39,12 +39,12 @@ test('Billion reorder forecast uses net posted sales, excluding drafts and cance
 test('forecast is warehouse-and-SKU scoped and nets posted sales returns', () => {
   const result = computeInventoryReorderForecast([item], [
     invoice({}),
-    invoice({ id: 'return-1', invoiceType: 'sale_return' }),
+    invoice({ id: 'return-1', invoiceType: 'sale_return', items: [{ id: 'return-line', sku: 'SKU-1', productName: 'کالا', quantity: 60, unit: 'عدد', unitPrice: 1, discountPct: 0, vatPct: 0, lineTotal: 60 }] }),
     invoice({ id: 'other-warehouse', warehouse: 'انبار دیگر' }),
   ])['item-1'];
-  assert.equal(result.netSoldQuantity, 120);
-  assert.equal(result.averageDailyDemand, 2);
-  assert.equal(result.daysUntilStockout, 50);
+  assert.equal(result.netSoldQuantity, 60);
+  assert.equal(result.averageDailyDemand, 1);
+  assert.equal(result.daysUntilStockout, 100);
   assert.equal(result.suggestedReorderQuantity, 0);
 });
 
@@ -52,7 +52,7 @@ test('forecast recommends a 45-day buffer when demand threatens stockout', () =>
   const lowStock = { ...item, qtyOnHand: 20, reorderPoint: 50 };
   const result = computeInventoryReorderForecast([lowStock], [invoice({})])['item-1'];
   assert.equal(result.daysUntilStockout, 10);
-  assert.equal(result.suggestedReorderQuantity, 70);
+  assert.equal(result.suggestedReorderQuantity, 90);
   assert.equal(result.urgency, 'reorder');
 });
 
