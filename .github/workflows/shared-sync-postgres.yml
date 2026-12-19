@@ -8,6 +8,7 @@ on:
       - perf/ci-cache-and-cancel-stale-runs
   push:
     branches:
+      - test/backup-restore-quota-retry
       - fix/recover-interrupted-backup-restore
       - integration/final-main-merge-v2
       - feature/shared-sync-terminal-errors
