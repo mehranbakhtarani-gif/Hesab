@@ -33,6 +33,7 @@ import { computeLiveTrialBalance } from './accountingCore';
 import {
   formatCompactRial,
   formatMoney,
+  getInvoiceDaysOverdue,
   getTodayShamsi,
   isDateInShamsiRange,
   normalizeDigitsToAscii,
@@ -1088,7 +1089,7 @@ export function runEnterpriseAuditChecks(params: {
   });
   const lowStock = inventory.filter((i) => i.qtyOnHand <= i.reorderPoint);
   const dueCheques = cheques.filter((c) => c.status === 'سررسید نزدیک');
-  const overdueInvoices = invoices.filter((i) => i.daysOverdue > 30 && i.creditAmount > 0);
+  const overdueInvoices = invoices.filter((i) => (getInvoiceDaysOverdue(i.dueDate) ?? 0) > 30 && i.creditAmount > 0);
   const missingTaxSerial = invoices.filter(
     (i) => i.invoiceType === 'sale' && i.status !== 'پیش‌نویس' && !i.moadianTaxId
   );
