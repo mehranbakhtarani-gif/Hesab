@@ -73,8 +73,8 @@ services:
     environment:
       HESAB_HOSTNAME: ${HESAB_HOSTNAME:?Set HESAB_HOSTNAME to a LAN DNS name such as hesab.lan}
     ports:
-      - "443:443"
-      - "443:443/udp"
+      - "${HESAB_HTTPS_PORT:-443}:443"
+      - "${HESAB_HTTPS_PORT:-443}:443/udp"
     volumes:
       - ./deploy/lan/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
