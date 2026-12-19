@@ -155,6 +155,45 @@ export function findDivergentStorageKeys(
   });
 }
 
+export interface StorageRecoveryBundle {
+  format: 'hesab-storage-recovery-v1';
+  exportedAt: string;
+  conflicts: Array<{
+    key: string;
+    localStorageRaw: string | null;
+    indexedDbPresent: boolean;
+    indexedDbValue?: unknown;
+  }>;
+}
+
+export function buildStorageRecoveryBundle(
+  expectedKeys: string[],
+  localValues: Record<string, string | null>,
+  indexedDbValues: Record<string, unknown>,
+  exportedAt = new Date().toISOString(),
+): StorageRecoveryBundle {
+  const conflictingKeys = findDivergentStorageKeys(expectedKeys, localValues, indexedDbValues);
+  return {
+    format: 'hesab-storage-recovery-v1',
+    exportedAt,
+    conflicts: conflictingKeys.map((key) => ({
+      key,
+      localStorageRaw: localValues[key],
+      indexedDbPresent: Object.prototype.hasOwnProperty.call(indexedDbValues, key),
+      indexedDbValue: indexedDbValues[key],
+    })),
+  };
+}
+
+/** Reads both sides of each conflict without modifying either copy. */
+export async function createStorageRecoveryBundle(expectedKeys: string[]): Promise<StorageRecoveryBundle> {
+  if (typeof window === 'undefined') throw new Error('بازیابی فقط در محیط مرورگر قابل اجرا است.');
+  const indexedDbValues = await loadAllIndexedDbKv();
+  const localValues: Record<string, string | null> = {};
+  for (const key of expectedKeys) localValues[key] = window.localStorage.getItem(key);
+  return buildStorageRecoveryBundle(expectedKeys, localValues, indexedDbValues);
+}
+
 export async function recoverMissingKeysFromIndexedDb(
   expectedKeys: string[]
 ): Promise<{ recoveredKeys: string[]; recoveredValues: Record<string, unknown>; conflictingKeys: string[] }> {
