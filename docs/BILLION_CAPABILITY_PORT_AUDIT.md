@@ -3,7 +3,7 @@
 Date: 2026-12-19
 Target branch: `integration/final-main-merge-v2`
 Source branch: `billion-stable-2`
-Status: implementation audit updated after aging and initial inventory-reorder parity ports.
+Status: implementation audit updated after aging and Smart Reorder workspace parity ports.
 
 ## Decision and integration method
 
@@ -26,7 +26,7 @@ Existing Hesab demo data is not an acceptance requirement. No production/demo da
 | Invoice void / period controls | Single and bulk void guards prevent reversal after stock/FIFO posting; locked fiscal periods block edits, deletes, date moves, receipts and settlements. | Implemented and covered by unit and Playwright tests. |
 | Fixed-asset depreciation reconciliation | Reconciliation compares active asset subledger against all posted control-account GL movements, including opening balances and disposals; it tracks depreciation journal count separately from all posted control lines. | Implemented. Remaining policy decisions: salvage value and partial-month convention. Do not infer either policy or post invented opening-balance adjustments. |
 | Aging and maturity | Aging buckets, invoice filters, dashboard risk and enterprise risk derive days overdue from Jalali due dates through the shared `getInvoiceDaysOverdue` helper; outstanding balance still uses `creditAmount`. | Due-date recalculation and Jalali boundary parity implemented in PRs #23 and #24; unit tests, TypeScript, build and Playwright passed. |
-| Inventory reorder | Hesab now calculates net posted sale/return quantity by SKU and warehouse, 60-day daily velocity, stockout horizon, Billion's 2.2x reorder-point / 45-day target buffer, and critical/reorder/watchlist states. Inventory workspace surfaces critical count and aggregate suggested quantity. | Core forecast port merged in PR #25; TypeScript, unit tests, production build and Chromium Playwright passed. Full SmartReorderDashboard parity remains: user-selectable coverage policies (1.5x/2x/3x/45-day), product-level overrides, warehouse/category/urgency filters, estimated purchase budget, requisition export/print/copy, and slow-moving status. Billion does not model supplier lead-time in this engine; do not invent a lead-time input. |
+| Inventory reorder | Hesab calculates net posted sale/return quantity by SKU and warehouse, 60-day daily velocity, stockout horizon, Billion's 2.2x reorder-point / 45-day target buffer, and critical/reorder/watchlist states. The interactive Smart Reorder panel adds 1.5x/2x/3x/45-day coverage policies, urgency/warehouse/category/product filters, editable per-item proposed quantities, estimated purchase budget and CSV requisition export. | Core forecast and interactive workspace implemented in PRs #25 and #27. PR #27 Playwright acceptance passed for policy selection, filters, quantity overrides, empty search state and unchanged inventory/FIFO/journals/invoices. Remaining UI parity: copy/print requisition and slow-moving status. Billion does not model supplier lead-time in this engine; do not invent a lead-time input. |
 | Offline-first operation | PWA precache/offline shell, local IndexedDB atomic batches, outbox recovery, and conflict resolution preserve pending local work across offline reload/reconnect. | Implemented and tested. Three-device live acceptance is deferred and is not claimed. |
 | Cash shift close and operational modules | Cash-shift close is integrated; operational workspaces and dashboard consume Hesab-native records. | Implemented baseline; remaining low-frequency workflows need individual acceptance checks. |
 
@@ -40,10 +40,12 @@ Existing Hesab demo data is not an acceptance requirement. No production/demo da
 
 ## Verification evidence
 
-Latest candidate branch includes PR #23 (Jalali aging recalculation), PR #24 (shared due-date helper alignment), and PR #25 (initial Billion reorder intelligence). PR #25 merge commit: `e87a6e8f8bee53b2968b3c1876c6e396cdbdee83`.
+Candidate branch includes PR #23 (Jalali aging recalculation), PR #24 (shared due-date helper alignment), PR #25 (Billion reorder intelligence), PR #27 (interactive Smart Reorder workspace), and this audit update.
 
 - PR #25 integration validation (TypeScript, unit tests and production build) passed: [run 50502336243](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50502336243).
 - PR #25 Chromium Playwright browser suite passed: [run 50502336153](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50502336153).
+- PR #27 integration validation passed: [run 50503094310](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50503094310).
+- PR #27 Chromium Playwright browser suite passed: [run 50503094247](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50503094247).
 - PR #23 and #24 candidate CI/Playwright checks passed before their merges.
 - Latest dependency audit passed: [run 50499348475](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50499348475). The prior exact post-lockfile candidate validation also passed in runs 50497641377, 50497641373 and 50497641387.
 - Latest known PWA Preview build and GitHub Pages deployment succeeded: [run 50499647414](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50499647414).
@@ -52,11 +54,11 @@ Latest candidate branch includes PR #23 (Jalali aging recalculation), PR #24 (sh
 ## Remaining acceptance gates
 
 1. Confirm deployed-PWA Playwright acceptance against the newest public deployment; automation exists, but its run after deployment 50499647414 is not yet verified.
-2. Complete remaining SmartReorderDashboard UI parity and acceptance tests; supplier lead-time is not part of Billion's current forecast engine.
+2. Complete remaining SmartReorderDashboard parity (copy/print requisition and slow-moving status); supplier lead-time is not part of Billion's current forecast engine.
 3. Resolve demo fixed-asset opening-balance fixtures only from source documents or reset disposable demo data; never create a balancing adjustment from assumption.
 4. Obtain owner-approved salvage-value and partial-month depreciation conventions before changing those accounting policies.
 5. Perform real three-device acceptance only after explicit authorization.
-6. Continue performance optimization. The latest build's main application chunk is 691.50 kB (199.99 kB gzip), above Vite's 500 kB advisory threshold; this is a performance warning, not a build failure.
+6. Continue performance optimization. The last measured main application chunk was 691.50 kB (199.99 kB gzip), above Vite's 500 kB advisory threshold; this is a performance warning, not a build failure.
 
 ## Release safety
 
