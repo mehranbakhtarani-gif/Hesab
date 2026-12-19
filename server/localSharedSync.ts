@@ -153,8 +153,10 @@ function validBody(value: unknown): value is JsonObject {
 }
 function clientIp(req: Request): string {
   const forwarded = req.headers['x-forwarded-for'];
-  // Caddy appends the actual peer address to X-Forwarded-For. Use the last
-  // hop so a client-supplied leading value cannot evade the per-IP auth limit.
+  // This deployment puts Caddy directly in front of this service and does
+  // not configure trusted_proxies. Caddy therefore replaces any client-supplied
+  // X-Forwarded-For value with the actual connecting peer address. Keep the
+  // final-hop parsing defensive if a trusted proxy is introduced in the future.
   const chain = typeof forwarded === 'string' ? forwarded.split(',').map((value) => value.trim()).filter(Boolean) : [];
   const raw = chain.length ? chain[chain.length - 1] : req.ip || req.socket.remoteAddress || '';
   return raw.slice(0, 128);
