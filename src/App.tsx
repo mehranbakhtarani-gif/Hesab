@@ -3719,7 +3719,7 @@ function HesabApp() {
                   fifoApplied = true;
                 }
               }
-              const nextSlips = [{ ...slip, fifoDeducted: fifoApplied }, ...warehouseSlips];
+              const nextSlips: WarehouseSlipRecord[] = [{ ...slip, fifoDeducted: fifoApplied }, ...warehouseSlips];
               try {
                 await commitDurableStorageBatch({
                   [STORAGE_KEYS.warehouseSlips]: nextSlips,
