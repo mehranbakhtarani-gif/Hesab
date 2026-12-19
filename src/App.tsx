@@ -1923,7 +1923,7 @@ function HesabApp() {
     return true;
   };
 
-  const handleImportBackup = async (jsonText: string): Promise<boolean> => {
+  const handleImportBackup = async (jsonText: string): Promise<boolean | 'partial'> => {
     let snap: Partial<FullBackupSnapshot>;
     try {
       const parsed = parseBackupRootSafely(jsonText);
@@ -2037,7 +2037,7 @@ function HesabApp() {
       playAudioCue('success', audioEnabled);
       showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
     }
-    return true;
+    return restoreResult.localPendingKeys.length > 0 ? 'partial' : true;
   };
 
   const handleCreateSnapshot = (label: string) => {
@@ -2058,7 +2058,8 @@ function HesabApp() {
 
   const handleRestoreSnapshot = async (snap: LocalSnapshotRecord) => {
     const restored = await handleImportBackup(snap.payloadJson);
-    if (restored) appendAudit('بازیابی اسنپ‌شات محلی', 'تنظیمات', `بازگشت به نسخه ${snap.label}`);
+    if (restored === true) appendAudit('بازیابی اسنپ‌شات محلی', 'تنظیمات', `بازگشت به نسخه ${snap.label}`);
+    else if (restored === 'partial') appendAudit('بازیابی ناقص اسنپ‌شات محلی', 'تنظیمات', `داده‌های پایدار نسخه ${snap.label} بازیابی شدند؛ تنظیمات محلی در انتظار تکمیل‌اند.`);
   };
 
   const handleDeleteSnapshot = (id: string) => {
