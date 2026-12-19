@@ -465,3 +465,47 @@ test('local-first IndexedDB divergence blocks startup writes and exports the dur
   expect(conflict.store).toBe('hesab-local-first-v1');
   expect(await page.evaluate(() => localStorage.getItem('billion_hesab_journals_v2'))).toBe('[]');
 });
+
+test('journal reversals wait for durable commit and do not publish on IndexedDB failure', async ({ page }) => {
+  test.setTimeout(90_000);
+  await seedAndInstallIndexedDbFailure(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  await page.keyboard.press('F3');
+  const createDialog = page.getByRole('dialog');
+  await createDialog.getByRole('button', { name: /اجاره دفتر/ }).click();
+  await createDialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
+  await expect(createDialog).toBeHidden({ timeout: 15_000 });
+
+  await page.getByRole('button', { name: 'اسناد حسابداری', exact: true }).click();
+  const originalJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
+  expect(originalJournals).toHaveLength(1);
+  const original = originalJournals[0];
+  const reversalButton = page.getByRole('button', { name: `سند معکوس ${original.docNumber}`, exact: true });
+  await reversalButton.click();
+
+  await expect.poll(async () => {
+    const db = await readLocalDatabase(page);
+    const row = db.records.find((item: { key: string }) => item.key === 'journals');
+    return Array.isArray(row?.data) ? row.data.length : -1;
+  }).toBe(2);
+  const afterSuccess = await readLocalDatabase(page);
+  const durableJournals = afterSuccess.records.find((item: { key: string }) => item.key === 'journals').data;
+  expect(durableJournals).toHaveLength(2);
+  expect(durableJournals[0].id).not.toBe(original.id);
+  expect(durableJournals[0].description).toContain(original.docNumber);
+  expect(durableJournals[0].debit).toBe(durableJournals[0].credit);
+  expect(durableJournals[1].id).toBe(original.id);
+
+  await page.evaluate((flag) => localStorage.setItem(flag, '1'), abortFlag);
+  await page.getByRole('button', { name: `سند معکوس ${original.docNumber}`, exact: true }).click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_idb_abort_count'))).toBe('1');
+  await expect(page.getByText('ثبت پایدار سند معکوس ناموفق بود؛ هیچ تغییری اعمال نشد. دوباره تلاش کنید.')).toBeVisible();
+  const afterFailure = await readLocalDatabase(page);
+  const finalJournals = afterFailure.records.find((item: { key: string }) => item.key === 'journals').data;
+  expect(finalJournals).toHaveLength(2);
+  expect(finalJournals.filter((entry: { id: string }) => entry.id === original.id)).toHaveLength(1);
+});
