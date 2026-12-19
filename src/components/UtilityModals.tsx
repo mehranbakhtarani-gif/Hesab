@@ -154,7 +154,7 @@ export const TimeMachineModal: React.FC<{
   currentInvoicesCount: number;
   onCreateSnapshot: (label: string) => void;
   onRestoreSnapshot: (snap: LocalSnapshotRecord) => void;
-  onRestoreAutoSnapshot?: (jsonText: string) => void;
+  onRestoreAutoSnapshot?: (jsonText: string) => Promise<boolean>;
   onDeleteSnapshot: (id: string) => void;
   onClose: () => void;
 }> = ({
@@ -258,9 +258,10 @@ export const TimeMachineModal: React.FC<{
 
         {onRestoreAutoSnapshot && (
           <AutoSnapshotsPanel
-            onRestoreJson={(jsonText) => {
-              onRestoreAutoSnapshot(jsonText);
-              onClose();
+            onRestoreJson={async (jsonText) => {
+              const restored = await onRestoreAutoSnapshot(jsonText);
+              if (restored) onClose();
+              return restored;
             }}
           />
         )}
