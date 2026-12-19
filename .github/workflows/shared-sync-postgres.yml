@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - integration/final-main-merge-v2
+      - fix/await-backup-restore-result
   push:
     branches:
       - integration/final-main-merge-v2
