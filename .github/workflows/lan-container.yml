@@ -122,6 +122,7 @@ jobs:
           assert.equal(pulled.changes[0].record_key, 'company');
           const secondLogin = await call({ action: 'login', device_id: 'ehsan_mobile', password });
           const second = secondLogin.session_token;
+          await call({ action: 'apply', operation_id: operation, changes: firstChange }, second, 422);
           const secondSnapshot = await call({ action: 'snapshot' }, second);
           assert.equal(secondSnapshot.records.length, 1);
           const secondApply = await call({
@@ -130,6 +131,12 @@ jobs:
             changes: [{ record_key: 'accounts', expected_version: 0, data: { ci_probe: true } }],
           }, second);
           assert.equal(secondApply.result.status, 'applied');
+          await call({ action: 'apply', operation_id: '22222222-2222-4222-8222-222222222222', changes: [{ record_key: 'accounts', expected_version: 0, data: { changed_payload: true } }] }, second, 422);
+          const thirdLogin = await call({ action: 'login', device_id: 'shop_laptop', password });
+          const thirdSnapshot = await call({ action: 'snapshot' }, thirdLogin.session_token);
+          assert.equal(thirdSnapshot.records.length, 2);
+          const thirdPull = await call({ action: 'pull', cursor: 0 }, thirdLogin.session_token);
+          assert.equal(thirdPull.changes.length, 2);
           const pullSecondDevice = await call({ action: 'pull', cursor: 1 }, first);
           assert.equal(pullSecondDevice.changes.length, 1);
           assert.equal(pullSecondDevice.changes[0].record_key, 'accounts');
@@ -140,7 +147,7 @@ jobs:
           }, first, 409);
           await call({ action: 'logout' }, first);
           await call({ action: 'snapshot' }, first, 401);
-          fs.writeFileSync('/tmp/hesab-ci-session.json', JSON.stringify({ token: second }));
+          fs.writeFileSync('/tmp/hesab-ci-session.json', JSON.stringify({ token: second, operationId: '22222222-2222-4222-8222-222222222222', changes: [{ record_key: 'accounts', expected_version: 0, data: { ci_probe: true } }], result: secondApply.result }));
           console.log('Local shared-sync API acceptance passed.');
           NODE
       - name: Verify canonical PostgreSQL data survives app restart
@@ -155,10 +162,13 @@ jobs:
           docker compose --env-file deploy/lan/.env -f docker-compose.lan.yml exec -T hesab node --input-type=module -e "
             import fs from 'node:fs';
             import assert from 'node:assert/strict';
-            const {token}=JSON.parse(fs.readFileSync('/tmp/hesab-ci-session.json','utf8'));
-            const r=await fetch('http://127.0.0.1:3000/api/shared-sync',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({action:'snapshot'})});
+            const saved=JSON.parse(fs.readFileSync('/tmp/hesab-ci-session.json','utf8'));
+            const headers={'content-type':'application/json',authorization:'Bearer '+saved.token};
+            const replay=await fetch('http://127.0.0.1:3000/api/shared-sync',{method:'POST',headers,body:JSON.stringify({action:'apply',operation_id:saved.operationId,changes:saved.changes})});
+            const replayBody=await replay.json(); assert.equal(replay.status,200); assert.deepEqual(replayBody.result,saved.result);
+            const r=await fetch('http://127.0.0.1:3000/api/shared-sync',{method:'POST',headers,body:JSON.stringify({action:'snapshot'})});
             const b=await r.json(); assert.equal(r.status,200); assert.equal(b.records.length,2);
-            console.log('PostgreSQL records and sessions survived Express restart.');
+            console.log('PostgreSQL records, sessions and idempotency receipts survived Express restart.');
           "
       - name: Stop Compose stack
         if: always()
