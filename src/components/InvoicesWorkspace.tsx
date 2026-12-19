@@ -62,7 +62,7 @@ interface InvoicesWorkspaceProps {
   pinnedIds: string[];
   onTogglePin: (id: string) => void;
   onAddInvoice: (invoice: InvoiceRecord) => boolean | Promise<boolean>;
-  onLinkPurchaseInvoiceToOrder: (invoiceId: string, orderId: string) => boolean;
+  onLinkPurchaseInvoiceToOrder: (invoiceId: string, orderId: string) => boolean | Promise<boolean>;
   onUpdateInvoiceStatus: (id: string, status: InvoiceStatus) => void;
   onBulkUpdateStatus: (ids: string[], status: InvoiceStatus) => void;
   onMixedSettleInvoice: (id: string, cashIrr: number, bankIrr: number, chequeIrr: number) => void;
@@ -1710,8 +1710,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 <button
                   type="button"
                   disabled={!purchaseOrderToLink || !permissions.canEditInventory || Boolean(inspectedInvoice.purchaseOrderId)}
-                  onClick={() => {
-                    if (onLinkPurchaseInvoiceToOrder(inspectedInvoice.id, purchaseOrderToLink)) {
+                  onClick={async () => {
+                    if (await onLinkPurchaseInvoiceToOrder(inspectedInvoice.id, purchaseOrderToLink)) {
                       setInspectedInvoice({ ...inspectedInvoice, purchaseOrderId: purchaseOrderToLink });
                     }
                   }}
