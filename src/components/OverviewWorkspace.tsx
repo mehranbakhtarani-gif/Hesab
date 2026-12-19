@@ -766,7 +766,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         <div className="warehouse-card-stage flex-1 min-h-[240px] sm:min-h-[300px] lg:min-h-[280px] relative isolate flex items-center justify-center p-3 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant glass-bento shadow-sm lg:border-0 lg:outline-none lg:shadow-none lg:bg-transparent lg:dark:bg-transparent lg:backdrop-blur-none lg:rounded-none">
           {/* Card's Own Day / Night / Aura Background (Mobile Only) */}
           <div
-            className="warehouse-card-bg lg:hidden absolute inset-0 z-0 rounded-2xl overflow-hidden pointer-events-none select-none"
+            className="warehouse-card-bg lg:hidden absolute inset-0 -z-10 rounded-2xl overflow-hidden pointer-events-none select-none"
             aria-hidden="true"
           >
             <img
