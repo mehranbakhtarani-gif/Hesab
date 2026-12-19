@@ -789,12 +789,15 @@ function HesabApp() {
             `${toPersianDigits(recoveredKeys.length)} کلید اطلاعاتی پس از پاک شدن کش مرورگر، به‌صورت خودکار از مخزن پایدار IndexedDB بازیابی شد.`
           );
         }
+        // Fail closed: no write-through effects are enabled until every startup
+        // recovery stage has completed successfully.
+        setIdbReady(true);
       })
       .catch(() => {
-        if (active) setStorageRecoveryError('بررسی مخزن پایدار IndexedDB انجام نشد. تا رفع مشکل، از ثبت اطلاعات مهم خودداری کنید و پیش از ادامه نسخهٔ پشتیبان تهیه کنید.');
-      })
-      .finally(() => {
-        if (active) setIdbReady(true);
+        if (active) {
+          setStorageRecoveryError('بررسی مخزن پایدار IndexedDB انجام نشد. تا رفع مشکل، از ثبت اطلاعات مهم خودداری کنید و پیش از ادامه نسخهٔ پشتیبان تهیه کنید.');
+          setIdbReady(false);
+        }
       });
     return () => {
       active = false;
