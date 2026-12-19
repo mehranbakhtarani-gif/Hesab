@@ -308,7 +308,7 @@ async function startServer() {
   /* ============================================================================
    * AUTHENTICATED LAN / NETWORK MESH RELAY (/api/mesh/*)
    * ============================================================================ */
-  const MESH_SPOOL_FILE = '/tmp/billion-hesab-mesh-spool.json';
+  const MESH_SPOOL_FILE = process.env.HESAB_MESH_SPOOL_FILE?.trim() || '/tmp/billion-hesab-mesh-spool.json';
   const MAX_QUEUE_PER_DEVICE = 100;
   const MAX_SEEN_NONCES = 2000;
   const MAX_ENVELOPE_BYTES = 512 * 1024;
