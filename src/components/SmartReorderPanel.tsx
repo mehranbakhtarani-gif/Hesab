@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { formatMoney, toPersianDigits } from '../data/accountingData';
 import { downloadCsvFile } from '../data/exportUtils';
 import { computeInventoryReorderForecast, InventoryReorderUrgency } from '../data/inventoryReorderForecast';
@@ -92,6 +93,7 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
   };
 
   return (
+    <>
     <section className="rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 p-4 flex flex-col gap-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -147,13 +149,17 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
           </tbody>
         </table>
       </div>
+      <p className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">مقدار سفارش قابل ویرایش است و فقط در برنامه خرید پیشنهادی اثر دارد؛ موجودی، FIFO و اسناد حسابداری را تغییر نمی‌دهد. برآورد مبلغ بر اساس بهای خرید ثبت‌شده یا بهای واحد FIFO محاسبه می‌شود.</p>
+    </section>
+    {createPortal(
       <div id="smart-reorder-print-area" aria-hidden="true" className="print-reorder-sheet">
         <h1>فهرست سفارش پیشنهادی</h1><p>بر اساس فیلترهای فعلی برنامه سفارش مجدد</p>
         <table><thead><tr>{['SKU','کالا','انبار','موجودی','نقطه سفارش','فروش خالص ۶۰روزه','روز تا اتمام','وضعیت','مقدار سفارش','برآورد خرید'].map(x => <th key={x}>{x}</th>)}</tr></thead>
           <tbody>{exportRows.map(row => <tr key={row.item.id}><td>{row.item.sku}</td><td>{row.item.name}</td><td>{row.item.warehouse}</td><td>{row.item.qtyOnHand} {row.item.unit}</td><td>{row.item.reorderPoint}</td><td>{row.sold}</td><td>{row.days ?? '—'}</td><td>{row.slowMoving ? 'کم‌گردش' : urgencyLabel[row.urgency]}</td><td>{row.quantity}</td><td>{formatMoney(row.estimatedCost,currencyUnit)}</td></tr>)}</tbody>
         </table>
-      </div>
-      <p className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">مقدار سفارش قابل ویرایش است و فقط در برنامه خرید پیشنهادی اثر دارد؛ موجودی، FIFO و اسناد حسابداری را تغییر نمی‌دهد. برآورد مبلغ بر اساس بهای خرید ثبت‌شده یا بهای واحد FIFO محاسبه می‌شود.</p>
-    </section>
+      </div>,
+      document.body
+    )}
+    </>
   );
 };
