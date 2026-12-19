@@ -149,6 +149,7 @@ import {
   saveStored,
   saveStoredBatch,
   setStorageConflictKeys,
+  recoverMissingSharedRecordsFromLocalDatabase,
   STORAGE_KEYS,
 } from './data/storage';
 import {
@@ -718,8 +719,15 @@ function HesabApp() {
   useEffect(() => {
     let active = true;
     recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS))
-      .then(({ recoveredKeys, recoveredValues, conflictingKeys }) => {
+      .then(async (legacyRecovery) => {
+        const localFirstRecovery = await recoverMissingSharedRecordsFromLocalDatabase(Object.values(STORAGE_KEYS));
         if (!active) return;
+        const conflictingKeys = [...new Set([...legacyRecovery.conflictingKeys, ...localFirstRecovery.conflictingKeys])];
+        const recoveredValues = { ...legacyRecovery.recoveredValues, ...localFirstRecovery.recoveredValues };
+        // If either durable store disagrees with localStorage, do not hydrate
+        // a competing copy into React state.
+        for (const key of conflictingKeys) delete recoveredValues[key];
+        const recoveredKeys = Object.keys(recoveredValues);
         setStorageConflictKeys(conflictingKeys);
         if (conflictingKeys.length > 0) {
           setStorageRecoveryConflicts(conflictingKeys);
