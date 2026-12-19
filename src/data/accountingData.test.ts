@@ -35,6 +35,7 @@ import {
   buildMessengerShareUrls,
   calculateInvoiceTotals,
   computeAgingBreakdown,
+  getInvoiceDaysOverdue,
   DEFAULT_COMPANY_SETTINGS,
   filterAndSortInvoices,
   generateNextInvoiceNumber,
@@ -152,6 +153,13 @@ test('computeAgingBreakdown uses only the outstanding balance and excludes stale
   assert.equal(aging.reduce((sum, bucket) => sum + bucket.count, 0), 1);
   assert.equal(aging.reduce((sum, bucket) => sum + bucket.amount, 0), 25_000);
   assert.equal(aging.reduce((sum, bucket) => sum + bucket.percent, 0), 100);
+});
+
+test('shared invoice aging helper validates dates and clamps future due dates to zero', () => {
+  assert.equal(getInvoiceDaysOverdue('۱۴۰۴/۰۱/۰۱', '۱۴۰۴/۰۲/۰۱'), 31);
+  assert.equal(getInvoiceDaysOverdue('۱۴۰۴/۰۲/۰۲', '۱۴۰۴/۰۲/۰۱'), 0);
+  assert.equal(getInvoiceDaysOverdue('۱۴۰۴/۱۲/۳۰', '۱۴۰۴/۰۲/۰۱'), null);
+  assert.equal(getInvoiceDaysOverdue('۱۴۰۴/۰۱/۰۱', 'bad-date'), null);
 });
 
 test('computeAgingBreakdown derives aging from Jalali dueDate, not stale daysOverdue', () => {
