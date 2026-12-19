@@ -1980,7 +1980,8 @@ function HesabApp() {
     if (snap.role) localBackupValues[STORAGE_KEYS.role] = snap.role;
     if (snap.offlineQueue) localBackupValues[STORAGE_KEYS.offlineQueue] = snap.offlineQueue;
 
-    try { await commitBackupRestoreBatch(durableValues, localBackupValues); }
+    let restoreResult: Awaited<ReturnType<typeof commitBackupRestoreBatch>>;
+    try { restoreResult = await commitBackupRestoreBatch(durableValues, localBackupValues); }
     catch (error) {
       playAudioCue('warning', audioEnabled);
       showToast(`بازیابی متوقف شد؛ نسخهٔ فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
@@ -2022,9 +2023,20 @@ function HesabApp() {
     if (snap.role) setRole(snap.role);
     if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
     if (snap.offlineQueue) setOfflineQueue(snap.offlineQueue);
-    appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل شامل لایه‌های FIFO از فایل پشتیبان بازیابی شد.');
-    playAudioCue('success', audioEnabled);
-    showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
+    appendAudit(
+      'بازیابی پشتیبان JSON',
+      'تنظیمات',
+      restoreResult.localPendingKeys.length > 0
+        ? 'داده‌های پایدار و لایه‌های FIFO بازیابی شدند؛ ثبت آینهٔ تنظیمات محلی در ژورنال بازیابی باقی ماند.'
+        : 'داده‌های کامل شامل لایه‌های FIFO و تنظیمات از فایل پشتیبان بازیابی شد.'
+    );
+    if (restoreResult.localPendingKeys.length > 0) {
+      playAudioCue('warning', audioEnabled);
+      showToast('داده‌های اصلی و FIFO بازیابی شدند؛ تکمیل تنظیمات محلی در ژورنال پایدار نگه داشته شد و در شروع بعدی دوباره تلاش می‌شود.');
+    } else {
+      playAudioCue('success', audioEnabled);
+      showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
+    }
     return true;
   };
 
