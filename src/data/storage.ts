@@ -195,9 +195,6 @@ export async function applyResolvedSharedRecord(
 ): Promise<void> {
   const storageKey = Object.entries(SHARED_STORAGE_KEY_MAP).find(([, key]) => key === recordKey)?.[0];
   if (!storageKey) throw new Error(`کلید ذخیره‌سازی ${recordKey} شناخته‌شده نیست.`);
-  if (isStorageKeyWriteBlocked(storageKey)) {
-    throw new Error(`ذخیره‌سازی ${recordKey} به‌دلیل اختلاف نسخه‌های محلی متوقف شده است.`);
-  }
   await replaceLocalRecordWithRemote(recordKey, data, version, deleted);
   if (typeof window !== 'undefined') {
     const fallback = recordKey === 'company' ? DEFAULT_COMPANY_SETTINGS
