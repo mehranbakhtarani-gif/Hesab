@@ -83,6 +83,7 @@ import {
   ackMeshRelayMessages,
   broadcastMeshPacket,
   clearIndexedDbVault,
+  createStorageRecoveryBundle,
   ensureLocalMeshIdentity,
   fetchMeshRelayAcks,
   loadPairedPeersFromIdb,
@@ -774,6 +775,28 @@ function HesabApp() {
       (row) => key === STORAGE_KEYS.cheques ? (row as { dueDate?: string }).dueDate ?? '' : row.date ?? '',
     );
   }, [isFiscalYearLocked]);
+
+  const handleExportStorageRecoveryBundle = useCallback(async () => {
+    try {
+      const bundle = await createStorageRecoveryBundle(storageRecoveryConflicts);
+      if (bundle.conflicts.length === 0) {
+        showToast('اختلاف فعالی برای خروجی گرفتن باقی نمانده است.');
+        return;
+      }
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json;charset=utf-8' });
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = `hesab-storage-recovery-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      showToast('بستهٔ بازیابی شامل هر دو نسخه ساخته شد؛ فایل را در محل امن نگه دارید.');
+    } catch {
+      showToast('ساخت بستهٔ بازیابی ناموفق بود؛ هیچ نسخه‌ای تغییر نکرد.');
+    }
+  }, [storageRecoveryConflicts, showToast]);
 
   const persistDomainKey = useCallback(
     <T,>(key: string, value: T) => {
@@ -2220,6 +2243,25 @@ function HesabApp() {
           />
         )}
       <main className={`relative flex-1 ${!zenTableMode && navLayoutMode === 'rail' ? 'px-3 sm:px-4 lg:px-0' : 'px-3 sm:px-4'} pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] md:pb-24 pt-1 ${fullWidthMode ? 'max-w-none' : 'max-w-[1600px]'} w-full mx-auto min-w-0 no-print`}>
+        {storageRecoveryConflicts.length > 0 && (
+          <section role="alert" className="mb-3 rounded-xl border border-amber-500/50 bg-amber-50 dark:bg-amber-950/30 p-3 text-amber-950 dark:text-amber-100">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="font-bold text-sm">اختلاف در نسخه‌های ذخیره‌سازی شناسایی شد</p>
+                <p className="text-xs mt-1 leading-6">
+                  برای {toPersianDigits(storageRecoveryConflicts.length)} بخش، نسخهٔ مرورگر و نسخهٔ پشتیبان متفاوت‌اند.
+                  هیچ‌کدام خودکار جایگزین نشده‌اند. تا تهیه و بررسی بستهٔ بازیابی، داده‌های این بخش‌ها را ویرایش نکنید.
+                </p>
+                <p className="text-[11px] mt-1 opacity-80 break-words">
+                  کلیدها: {storageRecoveryConflicts.map((key) => Object.entries(STORAGE_KEYS).find(([, value]) => value === key)?.[0] ?? key).join('، ')}
+                </p>
+              </div>
+              <button type="button" onClick={handleExportStorageRecoveryBundle} className="shrink-0 rounded-lg bg-amber-700 px-3 py-2 text-xs font-bold text-white hover:bg-amber-800">
+                دریافت بستهٔ بازیابی
+              </button>
+            </div>
+          </section>
+        )}
         {/* Desktop Recent Workspace Tabs Strip (with Alt+1..5 & Pin toggle) */}
         {!zenTableMode && recentTabs.length > 1 && (
           <div className="hidden lg:flex items-center gap-1.5 mb-2.5 text-[11px] no-print flex-wrap">
