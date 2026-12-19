@@ -176,6 +176,16 @@ export function isStorageKeyWriteBlocked(key: string): boolean {
   return unresolvedStorageConflicts.has(key);
 }
 
+function stableLocalRecordJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableLocalRecordJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stableLocalRecordJson(item)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? String(value);
+}
+
 /** Compare canonical local-first records with the legacy localStorage UI copy.
  * Missing legacy copies are returned for React hydration; divergent copies are
  * never overwritten automatically. Existing legacy data seeds an empty local
@@ -209,7 +219,7 @@ export async function recoverMissingSharedRecordsFromLocalDatabase(
       continue;
     }
     try {
-      if (stableStorageJson(JSON.parse(raw)) !== stableStorageJson(durableValue)) conflictingKeys.push(storageKey);
+      if (stableLocalRecordJson(JSON.parse(raw)) !== stableLocalRecordJson(durableValue)) conflictingKeys.push(storageKey);
     } catch {
       conflictingKeys.push(storageKey);
     }
@@ -233,7 +243,7 @@ export async function createLocalFirstStorageRecoveryBundle(expectedKeys: string
     const raw = window.localStorage.getItem(storageKey);
     if (raw === null) continue;
     try {
-      if (stableStorageJson(JSON.parse(raw)) !== stableStorageJson(byKey.get(recordKey))) {
+      if (stableLocalRecordJson(JSON.parse(raw)) !== stableLocalRecordJson(byKey.get(recordKey))) {
         conflicts.push({ key: storageKey, localStorageRaw: raw, indexedDbPresent: true, indexedDbValue: byKey.get(recordKey), store: 'hesab-local-first-v1' });
       }
     } catch {
