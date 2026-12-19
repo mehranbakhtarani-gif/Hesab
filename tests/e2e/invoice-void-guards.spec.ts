@@ -227,6 +227,7 @@ test('supplier payment settlement debits payable and records an issued cheque', 
   await amounts.nth(1).fill('30000');
   await amounts.nth(2).fill('50000');
   await dialog.getByRole('button', { name: 'ثبت تسویه ترکیبی', exact: true }).click();
+  await expect(page.getByText('تسویه ترکیبی فاکتور INV-TEST-PUR-PAY-001 به‌صورت اتمی ثبت شد.')).toBeVisible();
 
   const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
   const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
@@ -254,6 +255,7 @@ test('customer sales-return refund debits receivables and records an issued cheq
   await amounts.nth(1).fill('30000');
   await amounts.nth(2).fill('50000');
   await dialog.getByRole('button', { name: 'ثبت تسویه ترکیبی', exact: true }).click();
+  await expect(page.getByText('تسویه ترکیبی فاکتور INV-TEST-SALE-RETURN-001 به‌صورت اتمی ثبت شد.')).toBeVisible();
 
   const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
   const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
@@ -283,6 +285,7 @@ test('supplier purchase-return refund receives a cheque against supplier balance
   await amounts.nth(1).fill('30000');
   await amounts.nth(2).fill('50000');
   await dialog.getByRole('button', { name: 'ثبت تسویه ترکیبی', exact: true }).click();
+  await expect(page.getByText('تسویه ترکیبی فاکتور INV-TEST-PUR-RETURN-001 به‌صورت اتمی ثبت شد.')).toBeVisible();
 
   const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
   const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
