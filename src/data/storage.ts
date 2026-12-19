@@ -157,9 +157,26 @@ export const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, SharedRecordKey>> =
   [STORAGE_KEYS.lockedFiscalYears]: 'lockedFiscalYears',
 };
 
+/**
+ * Process-wide guard for legacy direct writers. A conflicted key must not be
+ * overwritten by saveStored, batch writes, or remote hydration until reviewed.
+ */
+let unresolvedStorageConflicts = new Set<string>();
+
+export function setStorageConflictKeys(keys: string[]): void {
+  unresolvedStorageConflicts = new Set(keys);
+}
+
+export function isStorageKeyWriteBlocked(key: string): boolean {
+  return unresolvedStorageConflicts.has(key);
+}
+
 export async function applyRemoteSharedRecord(record: SharedRecord): Promise<void> {
   const storageKey = Object.entries(SHARED_STORAGE_KEY_MAP).find(([, key]) => key === record.record_key)?.[0];
   if (!storageKey) throw new Error(`کلید ذخیره‌سازی ${record.record_key} شناخته‌شده نیست.`);
+  if (isStorageKeyWriteBlocked(storageKey)) {
+    throw new Error(`ذخیره‌سازی ${record.record_key} به‌دلیل اختلاف نسخه‌های محلی متوقف شده است.`);
+  }
   if (record.deleted_at) {
     await writeRemoteTombstone(record.record_key, record.version);
     if (typeof window !== 'undefined') {
@@ -178,6 +195,9 @@ export async function applyResolvedSharedRecord(
 ): Promise<void> {
   const storageKey = Object.entries(SHARED_STORAGE_KEY_MAP).find(([, key]) => key === recordKey)?.[0];
   if (!storageKey) throw new Error(`کلید ذخیره‌سازی ${recordKey} شناخته‌شده نیست.`);
+  if (isStorageKeyWriteBlocked(storageKey)) {
+    throw new Error(`ذخیره‌سازی ${recordKey} به‌دلیل اختلاف نسخه‌های محلی متوقف شده است.`);
+  }
   await replaceLocalRecordWithRemote(recordKey, data, version, deleted);
   if (typeof window !== 'undefined') {
     const fallback = recordKey === 'company' ? DEFAULT_COMPANY_SETTINGS
@@ -207,7 +227,7 @@ export function loadStored<T>(key: string, fallback: T): T {
 }
 
 export function saveStored<T>(key: string, value: T): void {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || isStorageKeyWriteBlocked(key)) return;
   const storedValue = key === STORAGE_KEYS.snapshots && Array.isArray(value)
     ? value.slice(0, MAX_BACKUP_SNAPSHOTS) : value;
   const serialized = JSON.stringify(storedValue);
@@ -226,6 +246,10 @@ export function saveStored<T>(key: string, value: T): void {
 /** Atomically mirror a group of related UI writes to IndexedDB/outbox. */
 export async function saveStoredBatch(values: Record<string, unknown>): Promise<void> {
   if (typeof window === 'undefined') return;
+  const blockedKeys = Object.keys(values).filter(isStorageKeyWriteBlocked);
+  if (blockedKeys.length > 0) {
+    throw new Error(`ثبت گروهی متوقف شد؛ ابتدا اختلاف نسخه‌های ذخیره‌سازی این کلیدها را بررسی کنید: ${blockedKeys.join(', ')}`);
+  }
   const previous = new Map<string, string | null>();
   const serialized = new Map<string, string>();
   const shared: Array<{ recordKey: SharedRecordKey; data: unknown; options: { enqueueForSync: true } }> = [];
