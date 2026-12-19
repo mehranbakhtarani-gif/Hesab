@@ -216,6 +216,8 @@ test('offline interruption preserves pending work and online recovery acknowledg
 test('a newer local edit made during an in-flight batch survives acknowledgement and uses the acknowledged server version', async ({ page }) => {
   test.setTimeout(120_000);
   await enterOfflineDashboard(page);
+  // Force a real offline -> online transition so the app's online listener starts sync.
+  await page.context().setOffline(true);
   await seedPendingSyncChange(page);
 
   let applyStarted!: () => void;
