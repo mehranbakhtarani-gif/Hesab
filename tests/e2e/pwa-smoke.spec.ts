@@ -779,7 +779,7 @@ test('storage conflict warning exports both copies without mutating either', asy
   // to settle so the startup effect cannot overwrite the deliberate conflict
   // fixture after it is seeded.
   await expect.poll(() => page.evaluate(async () => {
-    const key = 'billion_hesab_journals_v2';
+    const key = 'billion_hesab_company_v2';
     const localRaw = localStorage.getItem(key);
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('billion_hesab_vault_v1', 1);
@@ -803,8 +803,15 @@ test('storage conflict warning exports both copies without mutating either', asy
   }), { timeout: 30_000 }).toBe(true);
 
   await page.evaluate(async () => {
-    const key = 'billion_hesab_journals_v2';
-    localStorage.setItem(key, JSON.stringify([{ id: 'local-copy', amount: 110 }]));
+    const key = 'billion_hesab_company_v2';
+    const originalRaw = localStorage.getItem(key);
+    if (!originalRaw) throw new Error('Company settings fixture is missing');
+    const original = JSON.parse(originalRaw) as Record<string, unknown>;
+    const localCopy = { ...original, __recoveryTestMarker: 'local-copy' };
+    const vaultCopy = { ...original, __recoveryTestMarker: 'vault-copy' };
+    const localRaw = JSON.stringify(localCopy);
+    const vaultValue = vaultCopy;
+    localStorage.setItem(key, localRaw);
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('billion_hesab_vault_v1', 1);
       request.onsuccess = () => resolve(request.result);
@@ -814,7 +821,7 @@ test('storage conflict warning exports both copies without mutating either', asy
       const tx = db.transaction('state_kv', 'readwrite');
       tx.objectStore('state_kv').put({
         key,
-        value: [{ id: 'vault-copy', amount: 220 }],
+        value: vaultValue,
         updatedAt: '2026-12-19T12:00:00.000Z',
       });
       tx.oncomplete = () => resolve();
@@ -823,14 +830,14 @@ test('storage conflict warning exports both copies without mutating either', asy
     });
     db.close();
     const localRaw = localStorage.getItem(key);
-    if (localRaw !== JSON.stringify([{ id: 'local-copy', amount: 110 }])) {
+    if (localRaw !== JSON.stringify(localCopy)) {
       throw new Error('localStorage conflict fixture was not written');
     }
   });
 
   // Confirm the two deliberately divergent copies exist before the reload.
   await expect.poll(() => page.evaluate(async () => {
-    const key = 'billion_hesab_journals_v2';
+    const key = 'billion_hesab_company_v2';
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('billion_hesab_vault_v1', 1);
       request.onsuccess = () => resolve(request.result);
@@ -841,8 +848,8 @@ test('storage conflict warning exports both copies without mutating either', asy
         const tx = db.transaction('state_kv', 'readonly');
         const request = tx.objectStore('state_kv').get(key);
         request.onsuccess = () => resolve(
-          localStorage.getItem(key) === '[{"id":"local-copy","amount":110}]' &&
-          JSON.stringify(request.result?.value) === '[{"id":"vault-copy","amount":220}]'
+          localStorage.getItem(key) === localRaw &&
+          JSON.stringify(request.result?.value) === JSON.stringify(vaultValue)
         );
         request.onerror = () => reject(request.error);
         tx.oncomplete = () => db.close();
@@ -873,11 +880,11 @@ test('storage conflict warning exports both copies without mutating either', asy
   const bundle = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   expect(bundle.format).toBe('hesab-storage-recovery-v1');
   expect(bundle.conflicts).toHaveLength(1);
-  expect(bundle.conflicts[0].localStorageRaw).toBe('[{"id":"local-copy","amount":110}]');
-  expect(bundle.conflicts[0].indexedDbValue).toEqual([{ id: 'vault-copy', amount: 220 }]);
+  expect(JSON.parse(bundle.conflicts[0].localStorageRaw).__recoveryTestMarker).toBe('local-copy');
+  expect(bundle.conflicts[0].indexedDbValue.__recoveryTestMarker).toBe('vault-copy');
 
   const afterExport = await page.evaluate(async () => {
-    const key = 'billion_hesab_journals_v2';
+    const key = 'billion_hesab_company_v2';
     const localStorageRaw = localStorage.getItem(key);
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('billion_hesab_vault_v1', 1);
@@ -893,7 +900,7 @@ test('storage conflict warning exports both copies without mutating either', asy
     });
     return { localStorageRaw, indexedDbValue };
   });
-  expect(afterExport.localStorageRaw).toBe('[{"id":"local-copy","amount":110}]');
-  expect(afterExport.indexedDbValue).toEqual([{ id: 'vault-copy', amount: 220 }]);
+  expect(afterExport.localStorageRaw).toBe(localRaw);
+  expect(afterExport.indexedDbValue).toEqual(vaultValue);
   expect(pageErrors).toEqual([]);
 });
