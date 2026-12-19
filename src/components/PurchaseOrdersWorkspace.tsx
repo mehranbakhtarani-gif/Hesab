@@ -50,7 +50,7 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
   const selectedOrder = receivingOrders.find((order) => order.id === selectedOrderId) ?? receivingOrders[0];
   const receivableLines = selectedOrder?.lines.filter((line) => line.receivedQuantity < line.quantity) ?? [];
 
-  const createOrder = () => {
+  const createOrder = async () => {
     const supplier = vendors.find((party) => party.id === supplierPartyId);
     if (!supplier || !orderLines.length || orderLines.some((line) => !line.inventoryItemId)) {
       setError('تأمین‌کننده و حداقل یک قلم کالا را انتخاب کنید.'); return;
