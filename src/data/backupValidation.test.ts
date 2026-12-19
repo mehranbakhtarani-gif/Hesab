@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseBackupRootSafely } from './backupValidation';
+import { parseBackupRootSafely, validateBackupPayload } from './backupValidation';
 
 test('Backup parser removes prototype-sensitive keys recursively', () => {
   const parsed = parseBackupRootSafely(
@@ -14,4 +14,26 @@ test('Backup parser rejects invalid JSON and non-object roots', () => {
   assert.throws(() => parseBackupRootSafely('{broken'));
   assert.throws(() => parseBackupRootSafely('[]'));
   assert.throws(() => parseBackupRootSafely('null'));
+});
+
+test('Backup validation accepts partial legacy backups and valid supplied fields', () => {
+  assert.equal(validateBackupPayload({ journals: [], invoices: [], version: 5 }), true);
+  assert.equal(validateBackupPayload({ company: { name: 'Company' }, userPrefs: {}, exportedAt: '2026-12-20' }), true);
+  assert.equal(validateBackupPayload({}), true);
+});
+
+test('Backup validation rejects malformed supplied collections and settings', () => {
+  assert.equal(validateBackupPayload({ journals: {} }), false);
+  assert.equal(validateBackupPayload({ invoices: null }), false);
+  assert.equal(validateBackupPayload({ fifoLayers: '[]' }), false);
+  assert.equal(validateBackupPayload({ company: [] }), false);
+  assert.equal(validateBackupPayload({ userPrefs: null }), false);
+});
+
+test('Backup validation rejects malformed metadata but accepts omitted legacy metadata', () => {
+  assert.equal(validateBackupPayload({ version: 0 }), false);
+  assert.equal(validateBackupPayload({ version: 5.5 }), false);
+  assert.equal(validateBackupPayload({ exportedAt: 123 }), false);
+  assert.equal(validateBackupPayload({ role: {} }), false);
+  assert.equal(validateBackupPayload({ journals: [] }), true);
 });
