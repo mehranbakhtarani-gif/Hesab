@@ -62,6 +62,8 @@ import {
   listLocalStorageMirrorPending,
   readLocalRecord,
   listLocalRecords,
+  readLocalMetaValue,
+  deleteLocalMetaValue,
 } from './localDatabase';
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 import type { PurchaseOrderRecord } from './purchaseOrders';
@@ -376,49 +378,106 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
  * this guarantees rollback for reported failures, while a process crash
  * between the two stores remains a recoverable cross-store boundary.
  */
+const PENDING_BACKUP_RESTORE_META_KEY = 'pendingBackupRestoreV1';
+const BACKUP_RESTORE_LOCAL_KEYS = new Set<string>([
+  STORAGE_KEYS.operators, STORAGE_KEYS.userPrefs, STORAGE_KEYS.role, STORAGE_KEYS.offlineQueue,
+]);
+
+interface PendingBackupRestoreJournal {
+  version: 1;
+  createdAt: string;
+  values: Record<string, unknown>;
+}
+
+/**
+ * Commit canonical records and a replayable local-settings journal in the same
+ * IndexedDB transaction. localStorage is then updated as a compatibility
+ * mirror; a crash at any point leaves the journal available for startup replay.
+ */
 export async function commitBackupRestoreBatch(
   sharedValues: Record<string, unknown>,
   localValues: Record<string, unknown>,
-): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean; localKeys: string[] }> {
+): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean; localKeys: string[]; localPendingKeys: string[] }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
   const localEntries = Object.entries(localValues);
+  const unsupportedKeys = localEntries.map(([key]) => key).filter((key) => !BACKUP_RESTORE_LOCAL_KEYS.has(key));
+  if (unsupportedKeys.length) throw new Error(`کلیدهای محلی بازیابی پشتیبانی نمی‌شوند: ${unsupportedKeys.join(', ')}`);
   const blockedLocalKeys = localEntries.map(([key]) => key).filter(isStorageKeyWriteBlocked);
   if (blockedLocalKeys.length) {
     throw new Error(`بازیابی تنظیمات محلی متوقف شد؛ ابتدا اختلاف نسخه‌های این کلیدها را بررسی کنید: ${blockedLocalKeys.join(', ')}`);
   }
 
-  const prepared = localEntries.map(([key, value]) => {
-    const serialized = JSON.stringify(value);
-    if (serialized === undefined) throw new Error(`مقدار کلید ${key} قابل تبدیل به JSON نیست.`);
-    return { key, serialized, previous: window.localStorage.getItem(key) };
-  });
-  const written: string[] = [];
-  try {
-    for (const item of prepared) {
-      window.localStorage.setItem(item.key, item.serialized);
-      written.push(item.key);
+  const values = Object.fromEntries(localEntries);
+  const journal: PendingBackupRestoreJournal = {
+    version: 1,
+    createdAt: new Date().toISOString(),
+    values,
+  };
+  // The journal and shared records are committed atomically in IndexedDB.
+  const result = await commitDurableStorageBatch(sharedValues, localEntries.length
+    ? [{ key: PENDING_BACKUP_RESTORE_META_KEY, value: journal }]
+    : []);
+
+  const localPendingKeys: string[] = [];
+  for (const [key, value] of localEntries) {
+    try {
+      const serialized = JSON.stringify(value);
+      if (serialized === undefined) throw new Error('مقدار قابل تبدیل به JSON نیست.');
+      window.localStorage.setItem(key, serialized);
+    } catch {
+      localPendingKeys.push(key);
     }
-    const result = await commitDurableStorageBatch(sharedValues);
-    return { ...result, localKeys: prepared.map((item) => item.key) };
-  } catch (error) {
-    for (const key of written.reverse()) {
-      try {
-        const item = prepared.find((entry) => entry.key === key);
-        if (!item || window.localStorage.getItem(key) !== item.serialized) continue;
-        if (item.previous === null) window.localStorage.removeItem(key);
-        else window.localStorage.setItem(key, item.previous);
-      } catch { /* preserve the original restore failure */ }
-    }
-    throw error;
   }
+
+  if (localEntries.length && localPendingKeys.length === 0) {
+    try {
+      await deleteLocalMetaValue(PENDING_BACKUP_RESTORE_META_KEY);
+    } catch {
+      // Replaying the same values on next startup is safe and idempotent.
+      localPendingKeys.push(...localEntries.map(([key]) => key));
+    }
+  }
+
+  return {
+    ...result,
+    localKeys: localEntries.map(([key]) => key),
+    localPendingKeys: [...new Set(localPendingKeys)],
+  };
+}
+
+/**
+ * Replay a backup-restore journal before React hydrates localStorage-backed
+ * state. The journal is cleared only after every local key is written.
+ */
+export async function recoverPendingBackupRestore(): Promise<{ recoveredKeys: string[]; recoveredValues: Record<string, unknown> }> {
+  if (typeof window === 'undefined') return { recoveredKeys: [], recoveredValues: {} };
+  const journal = await readLocalMetaValue<PendingBackupRestoreJournal>(PENDING_BACKUP_RESTORE_META_KEY);
+  if (journal === undefined) return { recoveredKeys: [], recoveredValues: {} };
+  if (!journal || journal.version !== 1 || !journal.values ||
+      typeof journal.values !== 'object' || Array.isArray(journal.values)) {
+    throw new Error('نشانگر بازیابی پشتیبان معتبر نیست؛ برای جلوگیری از بازنویسی داده‌ها حفظ شد.');
+  }
+
+  const entries = Object.entries(journal.values);
+  if (entries.some(([key]) => !BACKUP_RESTORE_LOCAL_KEYS.has(key))) {
+    throw new Error('نشانگر بازیابی شامل کلید محلی پشتیبانی‌نشده است؛ هیچ داده‌ای بازنویسی نشد.');
+  }
+  for (const [key, value] of entries) {
+    const serialized = JSON.stringify(value);
+    if (serialized === undefined) throw new Error(`مقدار بازیابی کلید ${key} معتبر نیست.`);
+    window.localStorage.setItem(key, serialized);
+  }
+  await deleteLocalMetaValue(PENDING_BACKUP_RESTORE_META_KEY);
+  return { recoveredKeys: entries.map(([key]) => key), recoveredValues: journal.values };
 }
 
 export async function commitDurableStorageBatch(
   values: Record<string, unknown>,
+  metaEntries: Array<{ key: string; value: unknown }> = [],
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
   const entries = Object.entries(values);
-  if (!entries.length) return { durableKeys: [], mirrorPendingKeys: [], repairMarkerSaved: true };
+  if (!entries.length && !metaEntries.length) return { durableKeys: [], mirrorPendingKeys: [], repairMarkerSaved: true };
 
   const blockedKeys = entries.map(([key]) => key).filter(isStorageKeyWriteBlocked);
   if (blockedKeys.length) {
@@ -440,7 +499,7 @@ export async function commitDurableStorageBatch(
   // One Dexie transaction commits all canonical records and any eligible outbox rows.
   await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
     recordKey, data: storedValue, options: { enqueueForSync: true as const },
-  })));
+  })), metaEntries);
 
   const mirrorPendingKeys: string[] = [];
   for (const item of prepared) {
