@@ -55,7 +55,7 @@ async function dbRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   headers.set('Accept', 'application/json');
   if (init.body) headers.set('Content-Type', 'application/json');
   if (!headers.has('Prefer')) headers.set('Prefer', 'return=representation');
-  const response = await fetch(REST_URL + path, { ...init, headers, cache: 'no-store' });
+  const response = await fetch(REST_URL + path, { ...init, headers, cache: 'no-store', signal: AbortSignal.timeout(10_000) });
   const raw = await response.text();
   let value: unknown = null;
   try { value = raw ? JSON.parse(raw) : null; } catch { value = raw; }
@@ -178,6 +178,7 @@ export function mountLocalSharedSyncApi(app: Express): void {
     }
     if (!validBody(req.body)) return send(req, res, { error: 'درخواست نامعتبر است.' }, 400);
     const body = req.body;
+    if (Buffer.byteLength(JSON.stringify(body)) > 2_500_000) return send(req, res, { error: 'حجم درخواست بیش از حد مجاز است.' }, 413);
     const action = String(body.action || '');
     try {
       if (action === 'setup' || action === 'login') {
