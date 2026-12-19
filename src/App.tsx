@@ -964,8 +964,8 @@ function HesabApp() {
   }, [idbReady, journals.length, invoices.length, cheques.length, inventory.length, assets.length]);
 
   const applyIncomingMeshPacket = useCallback(
-    (pkt: MeshDeltaPacket) => {
-      if (!pkt || pkt.fromDeviceId === localTabIdRef.current) return;
+    async (pkt: MeshDeltaPacket): Promise<boolean> => {
+      if (!pkt || pkt.fromDeviceId === localTabIdRef.current) return true;
       if (pkt.type === 'PING') {
         showToast(`پالس همگام‌سازی P2P از «${pkt.fromName || 'تب دیگر'}» دریافت شد.`);
       } else if (pkt.type === 'HEALTH_PING') {
@@ -978,7 +978,7 @@ function HesabApp() {
       } else if (pkt.type === 'HEALTH_ACK') {
         showToast(`ایستگاه همتا «${pkt.fromName}» آنلاین و آماده همگام‌سازی است.`);
       } else if (pkt.type === 'REVOKE_PEER' && pkt.targetDeviceId) {
-        void revokePairedPeerInIdb(pkt.targetDeviceId, false);
+        await revokePairedPeerInIdb(pkt.targetDeviceId, false);
         showToast('دسترسی دستگاه همتا لغو و همگام شد.');
       } else if (pkt.type === 'STATE_DELTA' && pkt.storageKey && pkt.payload !== undefined) {
         const policy = userPrefs.p2pConflictPolicy ?? 'lww';
@@ -998,35 +998,66 @@ function HesabApp() {
             ...prev,
           ]);
           showToast(`تداخل همگام‌سازی P2P از «${pkt.fromName}» برای بررسی دستی ثبت شد.`);
-          return;
+          return true;
         }
+
+        let nextValue: unknown;
+        let applyState: (() => void) | null = null;
         if (pkt.storageKey === STORAGE_KEYS.journals) {
-          setJournals((prev) => mergeRecordsByKey(prev, pkt.payload as JournalEntry[], (r) => r.id));
+          nextValue = mergeRecordsByKey(journals, pkt.payload as JournalEntry[], (r) => r.id);
+          applyState = () => setJournals(nextValue as JournalEntry[]);
         } else if (pkt.storageKey === STORAGE_KEYS.invoices) {
-          setInvoices((prev) => mergeRecordsByKey(prev, pkt.payload as InvoiceRecord[], (r) => r.id));
+          nextValue = mergeRecordsByKey(invoices, pkt.payload as InvoiceRecord[], (r) => r.id);
+          applyState = () => setInvoices(nextValue as InvoiceRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.cheques) {
-          setCheques((prev) => mergeRecordsByKey(prev, pkt.payload as ChequeItem[], (r) => r.id));
+          nextValue = mergeRecordsByKey(cheques, pkt.payload as ChequeItem[], (r) => r.id);
+          applyState = () => setCheques(nextValue as ChequeItem[]);
         } else if (pkt.storageKey === STORAGE_KEYS.inventory) {
-          setInventory((prev) => mergeRecordsByKey(prev, pkt.payload as InventoryItem[], (r) => r.id));
+          nextValue = mergeRecordsByKey(inventory, pkt.payload as InventoryItem[], (r) => r.id);
+          applyState = () => setInventory(nextValue as InventoryItem[]);
         } else if (pkt.storageKey === STORAGE_KEYS.fifoLayers) {
-          setFifoLayers((prev) => mergeRecordsByKey(prev, pkt.payload as FifoCostLayer[], (r) => r.id));
+          nextValue = mergeRecordsByKey(fifoLayers, pkt.payload as FifoCostLayer[], (r) => r.id);
+          applyState = () => setFifoLayers(nextValue as FifoCostLayer[]);
         } else if (pkt.storageKey === STORAGE_KEYS.parties) {
-          setParties((prev) => mergeRecordsByKey(prev, pkt.payload as PartyRecord[], (r) => r.id));
+          nextValue = mergeRecordsByKey(parties, pkt.payload as PartyRecord[], (r) => r.id);
+          applyState = () => setParties(nextValue as PartyRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.movements) {
-          setMovements((prev) => mergeRecordsByKey(prev, pkt.payload as WarehouseMovement[], (r) => r.id));
+          nextValue = mergeRecordsByKey(movements, pkt.payload as WarehouseMovement[], (r) => r.id);
+          applyState = () => setMovements(nextValue as WarehouseMovement[]);
         } else if (pkt.storageKey === STORAGE_KEYS.bankTxs) {
-          setBankTxs((prev) => mergeRecordsByKey(prev, pkt.payload as BankTransaction[], (r) => r.id));
+          nextValue = mergeRecordsByKey(bankTxs, pkt.payload as BankTransaction[], (r) => r.id);
+          applyState = () => setBankTxs(nextValue as BankTransaction[]);
         } else if (pkt.storageKey === STORAGE_KEYS.assets) {
-          setAssets((prev) => mergeRecordsByKey(prev, pkt.payload as FixedAsset[], (r) => r.id));
+          nextValue = mergeRecordsByKey(assets, pkt.payload as FixedAsset[], (r) => r.id);
+          applyState = () => setAssets(nextValue as FixedAsset[]);
         } else if (pkt.storageKey === STORAGE_KEYS.accounts) {
-          setAccounts((prev) => mergeRecordsByKey(prev, pkt.payload as AccountNode[], (r) => r.code));
+          nextValue = mergeRecordsByKey(accounts, pkt.payload as AccountNode[], (r) => r.code);
+          applyState = () => setAccounts(nextValue as AccountNode[]);
         } else if (pkt.storageKey === STORAGE_KEYS.currencies) {
-          setCurrencies((prev) => mergeRecordsByKey(prev, pkt.payload as CurrencyRate[], (r) => r.code));
+          nextValue = mergeRecordsByKey(currencies, pkt.payload as CurrencyRate[], (r) => r.code);
+          applyState = () => setCurrencies(nextValue as CurrencyRate[]);
         }
-        showToast(`دلتای جدید P2P از «${pkt.fromName}» بدون حذف رکوردهای محلی ادغام شد.`);
+
+        if (applyState && nextValue !== undefined) {
+          try {
+            await commitDurableStorageBatch({ [pkt.storageKey]: nextValue });
+            applyState();
+          } catch (error) {
+            showToast(error instanceof Error
+              ? `دلتای همتا ذخیره نشد و اعمال نشد: ${error.message}`
+              : 'دلتای همتا ذخیره نشد و اعمال نشد.');
+            return false;
+          }
+        }
+        showToast(`دلتای جدید P2P از «${pkt.fromName}» پس از ذخیرهٔ پایدار ادغام شد.`);
       }
+      return true;
     },
-    [showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy]
+    [
+      showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy,
+      journals, invoices, cheques, inventory, fifoLayers, parties, movements, bankTxs,
+      assets, accounts, currencies,
+    ]
   );
 
   // P2P Mesh BroadcastChannel multi-tab delta sync + conflict tracking
