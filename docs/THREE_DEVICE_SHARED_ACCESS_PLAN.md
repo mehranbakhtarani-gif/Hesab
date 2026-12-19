@@ -112,3 +112,14 @@ The application must remain usable without any external network. The browser/PWA
 - Supabase's `rls_enabled_no_policy` advisor still reports ten informational findings because these tables intentionally have no client-facing RLS policies. The absence of table grants is part of the service-role-only access design; re-check grants and function privileges whenever new tables or RPCs are added.
 - Live workspace state at verification: setup complete, bootstrap hash cleared, exactly three active device slots, one active session (`mehran_mobile`), and zero shared business records, operation receipts, change events, or conflicts. This confirms infrastructure readiness only—not successful cross-device synchronization.
 
+
+
+## وضعیت اجرای فعلی — ۲۰۲۶/۱۲/۱۹
+
+- فضای کاری اختصاصی Hesab در Supabase آماده شده و Edge Function و migrationهای دستگاه/رسید عملیات مستقر هستند.
+- سه شناسه مجاز فعلی: `mehran_mobile`، `ehsan_mobile` و `shop_laptop`. فقط نشست `mehran_mobile` قبلاً فعال مشاهده شده است؛ این وضعیت به معنی آزمون سه‌دستگاهی نیست.
+- تعداد رکوردهای تجاری مشترک، operation receiptها، change eventها و تعارض‌ها در آخرین بررسی صفر بوده است؛ بنابراین همگام‌سازی واقعی داده بین دستگاه‌ها اثبات نشده است.
+- مسیر محلی/آفلاین PWA و بازیابی outbox تست خودکار دارد و برای شروع به Supabase نیازمند نیست.
+- میزبان API داخلی فروشگاه یا میزبان داخلی/ملی هنوز پیکربندی نشده است. در صورت قطع اینترنت بین‌المللی، نصب اولیه و همگام‌سازی مشترک از طریق آدرس عمومی تضمین نمی‌شود.
+- آزمون سه‌دستگاهی بنا به درخواست مالک صراحتاً به تعویق افتاده است؛ تا دریافت اجازه و اجرای سناریوهای تبادل/تعارض روی هر سه دستگاه، نباید قابلیت sync سه‌دستگاهی تأییدشده اعلام شود.
+- قبل از پذیرش نهایی باید یک سرور LAN یا میزبان داخلی با TLS/شبکه امن، API سازگار، پشتیبان‌گیری و آزمون بازیابی مستقل آماده شود. راه‌اندازی واقعی روی شبکه فروشگاه از محیط توسعه ابری قابل انجام نیست.
