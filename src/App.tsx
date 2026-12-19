@@ -2501,13 +2501,19 @@ function HesabApp() {
             currencyUnit={userPrefs.currencyUnit}
             permissions={userPrefs.permissions}
             templates={voucherTemplates}
-            onAddTemplate={(tpl) => {
-              setVoucherTemplates((prev) => [tpl, ...prev]);
+            onAddTemplate={async (tpl) => {
+              const nextTemplates = [tpl, ...voucherTemplates];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }); }
+              catch (error) { showToast(`ذخیره الگوی سند انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setVoucherTemplates(nextTemplates);
               playAudioCue('success', audioEnabled);
               showToast(`الگوی سند «${tpl.label}» ذخیره شد.`);
             }}
-            onDeleteTemplate={(id) => {
-              setVoucherTemplates((prev) => prev.filter((t) => t.id !== id));
+            onDeleteTemplate={async (id) => {
+              const nextTemplates = voucherTemplates.filter((t) => t.id !== id);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }); }
+              catch (error) { showToast(`حذف الگوی سند انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setVoucherTemplates(nextTemplates);
               showToast('الگوی سند حذف شد.');
             }}
             onFinalizeJournal={async (id) => {
@@ -2566,10 +2572,11 @@ function HesabApp() {
             savedPresets={savedFilterPresets}
             onSavePresets={setSavedFilterPresets}
             pinnedIds={pinnedInvoices}
-            onTogglePin={(id) => {
-              setPinnedInvoices((prev) =>
-                prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]
-              );
+            onTogglePin={async (id) => {
+              const nextPinned = pinnedInvoices.includes(id) ? pinnedInvoices.filter((p) => p !== id) : [...pinnedInvoices, id];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.pinnedInvoices]: nextPinned }); }
+              catch (error) { showToast(`تغییر سنجاق فاکتور ذخیره نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              setPinnedInvoices(nextPinned);
             }}
             openComposerSignal={invoiceComposerSignal}
             composerSignalType={invoiceComposerTypeSignal}
