@@ -239,11 +239,12 @@ export function mountLocalSharedSyncApi(app: Express): void {
         return send(req, res, { success: true });
       }
       if (action === 'snapshot') {
-        const [records, events] = await Promise.all([
-          dbRequest<unknown[]>('/hesab_records?select=record_key,record_data,version,updated_by_device,updated_at,deleted_at&order=record_key.asc'),
-          dbRequest<Array<{ event_id: number }>>('/hesab_change_events?select=event_id&order=event_id.desc&limit=1'),
-        ]);
-        return send(req, res, { success: true, records, latest_event_id: events[0]?.event_id ?? 0 });
+        const snapshot = await dbRpc<{ records: unknown[]; latest_event_id: number }>('hesab_shared_snapshot', {});
+        return send(req, res, {
+          success: true,
+          records: snapshot.records,
+          latest_event_id: snapshot.latest_event_id,
+        });
       }
       if (action === 'pull') {
         const cursor = Number(body.cursor ?? 0);
@@ -255,12 +256,24 @@ export function mountLocalSharedSyncApi(app: Express): void {
         const oldest = oldestRows[0]?.event_id ?? 0;
         const latest = latestRows[0]?.event_id ?? 0;
         if (oldest > 0 && cursor < oldest - 1) {
-          const records = await dbRequest<unknown[]>('/hesab_records?select=record_key,record_data,version,updated_by_device,updated_at,deleted_at&order=record_key.asc');
+          const snapshot = await dbRpc<{ records: unknown[]; latest_event_id: number }>('hesab_shared_snapshot', {});
           await dbRequest('/hesab_sync_cursors?on_conflict=device_id', {
-            method: 'POST', body: JSON.stringify({ device_id: session.deviceId, last_event_id: latest, updated_at: new Date().toISOString() }),
+            method: 'POST',
+            body: JSON.stringify({
+              device_id: session.deviceId,
+              last_event_id: snapshot.latest_event_id,
+              updated_at: new Date().toISOString(),
+            }),
             headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
           });
-          return send(req, res, { success: true, reset_required: true, records, changes: [], cursor: latest, has_more: false });
+          return send(req, res, {
+            success: true,
+            reset_required: true,
+            records: snapshot.records,
+            changes: [],
+            cursor: snapshot.latest_event_id,
+            has_more: false,
+          });
         }
         const changes = await dbRequest<Array<{ event_id: number }>>(
           '/hesab_change_events?select=event_id,operation_id,record_key,record_version,device_id,event_type,record_data,created_at&event_id=gt.' +
