@@ -4,6 +4,7 @@ import type { FifoCostLayer, InventoryItem, InvoiceRecord } from '../types';
 import {
   applyInvoiceInventoryAndFifo,
   buildInvoiceAutoJournal,
+  buildInvoiceSettlementJournal,
   buildInvoiceVoidReversalJournal,
 } from './accountingCore';
 
