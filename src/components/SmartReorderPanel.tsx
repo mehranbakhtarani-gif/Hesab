@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { formatMoney, toPersianDigits } from '../data/accountingData';
 import { downloadCsvFile } from '../data/exportUtils';
 import { computeInventoryReorderForecast, InventoryReorderUrgency } from '../data/inventoryReorderForecast';
 import { CurrencyUnit, InventoryItem, InvoiceRecord } from '../types';
 
 type CoveragePolicy = '1.5x' | '2x' | '3x' | 'days45';
-type UrgencyFilter = 'actionable' | 'critical' | 'watchlist' | 'all';
+type UrgencyFilter = 'actionable' | 'critical' | 'watchlist' | 'slow_moving' | 'all';
 
 interface SmartReorderPanelProps {
   items: InventoryItem[];
@@ -31,6 +32,7 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
   const [categoryFilter, setCategoryFilter] = useState('همه');
   const [search, setSearch] = useState('');
   const [overrides, setOverrides] = useState<Record<string, number>>({});
+  const [copyFeedback, setCopyFeedback] = useState('');
   const forecast = useMemo(() => computeInventoryReorderForecast(items, invoices), [items, invoices]);
   const warehouses = useMemo(() => ['همه', ...Array.from(new Set(items.map(x => x.warehouse)))], [items]);
   const categories = useMemo(() => ['همه', ...Array.from(new Set(items.map(x => x.category)))], [items]);
@@ -56,7 +58,7 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
     const quantity = overrides[item.id] ?? recommended;
     const unitCost = Math.max(0, item.purchasePrice ?? item.fifoUnitCost ?? 0);
     return {
-      item, urgency, sold: f?.netSoldQuantity ?? 0, averageDaily: f?.averageDailyDemand ?? 0,
+      item, urgency, slowMoving: f?.slowMoving ?? false, sold: f?.netSoldQuantity ?? 0, averageDaily: f?.averageDailyDemand ?? 0,
       days, recommended, quantity, unitCost, estimatedCost: quantity * unitCost,
     };
   }).sort((a,b) => urgencyRank[a.urgency] - urgencyRank[b.urgency] || b.estimatedCost - a.estimatedCost),
@@ -66,6 +68,7 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
     if (urgencyFilter === 'actionable' && !['out_of_stock','critical','reorder'].includes(row.urgency)) return false;
     if (urgencyFilter === 'critical' && !['out_of_stock','critical'].includes(row.urgency)) return false;
     if (urgencyFilter === 'watchlist' && row.urgency !== 'watchlist') return false;
+    if (urgencyFilter === 'slow_moving' && !row.slowMoving) return false;
     if (warehouseFilter !== 'همه' && row.item.warehouse !== warehouseFilter) return false;
     if (categoryFilter !== 'همه' && row.item.category !== categoryFilter) return false;
     if (search.trim() && !`${row.item.sku} ${row.item.name} ${row.item.warehouse} ${row.item.lotNumber}`.toLowerCase().includes(search.trim().toLowerCase())) return false;
@@ -75,26 +78,41 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
   const totalQty = actionable.reduce((sum,r) => sum + r.quantity, 0);
   const totalBudget = actionable.reduce((sum,r) => sum + r.estimatedCost, 0);
   const criticalCount = rows.filter(r => r.urgency === 'out_of_stock' || r.urgency === 'critical').length;
+  const slowMovingCount = rows.filter(r => r.slowMoving).length;
   const exportRows = filtered.filter(r => r.quantity > 0);
+  const requisitionHeaders = ['SKU','کالا','انبار','موجودی','نقطه سفارش','فروش خالص ۶۰روزه','میانگین مصرف روزانه','روز تا اتمام','وضعیت','مقدار پیشنهادی','بهای واحد','برآورد خرید'];
+  const requisitionText = [requisitionHeaders.join('\t'), ...exportRows.map(r => [r.item.sku,r.item.name,r.item.warehouse,r.item.qtyOnHand,r.item.reorderPoint,r.sold,r.averageDaily,r.days ?? '',r.slowMoving ? 'کم‌گردش' : urgencyLabel[r.urgency],r.quantity,r.unitCost,r.estimatedCost].join('\t'))].join('\n');
+  const copyRequisition = async () => {
+    try { await navigator.clipboard.writeText(requisitionText); setCopyFeedback('فهرست سفارش کپی شد.'); }
+    catch { setCopyFeedback('دسترسی کپی در این مرورگر فراهم نیست؛ از CSV استفاده کنید.'); }
+  };
+  const printRequisition = () => {
+    document.body.classList.add('smart-reorder-printing');
+    window.addEventListener('afterprint', () => document.body.classList.remove('smart-reorder-printing'), { once: true });
+    window.print();
+  };
 
   return (
+    <>
     <section className="rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 p-4 flex flex-col gap-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-title text-[14px] font-bold">هوشمندی سفارش مجدد · الگوی Billion</h2>
           <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">تقاضای خالص ۶۰روزه، پیش‌بینی اتمام موجودی و پوشش هدف خرید</p>
         </div>
-        <button type="button" disabled={exportRows.length === 0} onClick={() => downloadCsvFile(
-          'hesab-smart-reorder.csv',
-          ['SKU','کالا','انبار','موجودی','نقطه سفارش','فروش خالص ۶۰روزه','میانگین مصرف روزانه','روز تا اتمام','وضعیت','مقدار پیشنهادی','بهای واحد','برآورد خرید'],
-          exportRows.map(r => [r.item.sku,r.item.name,r.item.warehouse,r.item.qtyOnHand,r.item.reorderPoint,r.sold,r.averageDaily,r.days ?? '',urgencyLabel[r.urgency],r.quantity,r.unitCost,r.estimatedCost])
-        )} className="px-3 py-2 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[11px] font-semibold disabled:opacity-40">خروجی CSV برنامه خرید</button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={exportRows.length === 0} onClick={() => downloadCsvFile('hesab-smart-reorder.csv', requisitionHeaders, exportRows.map(r => [r.item.sku,r.item.name,r.item.warehouse,r.item.qtyOnHand,r.item.reorderPoint,r.sold,r.averageDaily,r.days ?? '',r.slowMoving ? 'کم‌گردش' : urgencyLabel[r.urgency],r.quantity,r.unitCost,r.estimatedCost]))} className="px-3 py-2 rounded-lg bg-light-primary dark:bg-dark-primary-container text-white text-[11px] font-semibold disabled:opacity-40">خروجی CSV</button>
+          <button type="button" disabled={exportRows.length === 0} onClick={copyRequisition} className="px-3 py-2 rounded-lg border border-light-outline-variant text-[11px] font-semibold disabled:opacity-40">کپی فهرست سفارش</button>
+          <button type="button" disabled={exportRows.length === 0} onClick={printRequisition} className="px-3 py-2 rounded-lg border border-light-outline-variant text-[11px] font-semibold disabled:opacity-40">چاپ فهرست سفارش</button>
+        </div>
       </div>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+      {copyFeedback && <p role="status" className="text-[10px] text-light-on-surface-variant">{copyFeedback}</p>}
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
         <div className="rounded-xl p-3 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-[10px] text-light-on-surface-variant">اقلام بحرانی</div><div className="text-lg font-bold tabular-nums">{toPersianDigits(criticalCount)}</div></div>
         <div className="rounded-xl p-3 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-[10px] text-light-on-surface-variant">اقلام نیازمند سفارش</div><div className="text-lg font-bold tabular-nums">{toPersianDigits(actionable.length)}</div></div>
         <div className="rounded-xl p-3 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-[10px] text-light-on-surface-variant">جمع مقدار سفارش</div><div className="text-lg font-bold tabular-nums">{toPersianDigits(totalQty)}</div></div>
         <div className="rounded-xl p-3 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-[10px] text-light-on-surface-variant">برآورد بودجه خرید</div><div className="text-sm font-bold sensitive-money">{formatMoney(totalBudget,currencyUnit)}</div></div>
+        <div className="rounded-xl p-3 bg-light-surface-container-low dark:bg-dark-surface-container"><div className="text-[10px] text-light-on-surface-variant">اقلام کم‌گردش</div><div className="text-lg font-bold tabular-nums">{toPersianDigits(slowMovingCount)}</div></div>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2">
         <label className="text-[10px] flex flex-col gap-1">سیاست پوشش سفارش
@@ -104,7 +122,7 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
         </label>
         <label className="text-[10px] flex flex-col gap-1">فوریت
           <select value={urgencyFilter} onChange={e => setUrgencyFilter(e.target.value as UrgencyFilter)} className="rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-transparent p-2 text-[11px]">
-            <option value="actionable">نیازمند سفارش</option><option value="critical">فقط بحرانی</option><option value="watchlist">نزدیک هشدار</option><option value="all">همه کالاها</option>
+            <option value="actionable">نیازمند سفارش</option><option value="critical">فقط بحرانی</option><option value="watchlist">نزدیک هشدار</option><option value="slow_moving">کم‌گردش</option><option value="all">همه کالاها</option>
           </select>
         </label>
         <label className="text-[10px] flex flex-col gap-1">انبار
@@ -123,7 +141,7 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
           <tbody>
             {filtered.map(row => <tr key={row.item.id} className="border-t border-light-outline-variant/70 dark:border-dark-outline-variant/70">
               <td className="p-2.5"><div className="font-semibold">{row.item.name}</div><div className="font-mono text-[9px] text-light-on-surface-variant">{row.item.sku}</div></td>
-              <td className="p-2.5">{row.item.warehouse}</td><td className="p-2.5 tabular-nums">{toPersianDigits(row.item.qtyOnHand)} {row.item.unit}</td><td className="p-2.5 tabular-nums">{toPersianDigits(row.item.reorderPoint)}</td><td className="p-2.5 tabular-nums">{toPersianDigits(row.sold)}</td><td className="p-2.5 tabular-nums">{row.days === null ? '—' : toPersianDigits(row.days)}</td><td className="p-2.5"><span className="rounded-full px-2 py-1 bg-light-surface-container-high dark:bg-dark-surface-container-high">{urgencyLabel[row.urgency]}</span></td>
+              <td className="p-2.5">{row.item.warehouse}</td><td className="p-2.5 tabular-nums">{toPersianDigits(row.item.qtyOnHand)} {row.item.unit}</td><td className="p-2.5 tabular-nums">{toPersianDigits(row.item.reorderPoint)}</td><td className="p-2.5 tabular-nums">{toPersianDigits(row.sold)}</td><td className="p-2.5 tabular-nums">{row.days === null ? '—' : toPersianDigits(row.days)}</td><td className="p-2.5"><span className="rounded-full px-2 py-1 bg-light-surface-container-high dark:bg-dark-surface-container-high">{row.slowMoving ? 'کم‌گردش' : urgencyLabel[row.urgency]}</span></td>
               <td className="p-2.5"><input type="number" min="0" step="any" aria-label={`مقدار سفارش ${row.item.name}`} value={row.quantity} onChange={e => setOverrides(prev => ({...prev,[row.item.id]:Math.max(0,Number(e.target.value)||0)}))} className="w-24 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-transparent p-1.5 tabular-nums"/></td>
               <td className="p-2.5 tabular-nums sensitive-money">{formatMoney(row.estimatedCost,currencyUnit)}</td>
             </tr>)}
@@ -133,5 +151,15 @@ export const SmartReorderPanel: React.FC<SmartReorderPanelProps> = ({ items, inv
       </div>
       <p className="text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">مقدار سفارش قابل ویرایش است و فقط در برنامه خرید پیشنهادی اثر دارد؛ موجودی، FIFO و اسناد حسابداری را تغییر نمی‌دهد. برآورد مبلغ بر اساس بهای خرید ثبت‌شده یا بهای واحد FIFO محاسبه می‌شود.</p>
     </section>
+    {createPortal(
+      <div id="smart-reorder-print-area" aria-hidden="true" className="print-reorder-sheet">
+        <h1>فهرست سفارش پیشنهادی</h1><p>بر اساس فیلترهای فعلی برنامه سفارش مجدد</p>
+        <table><thead><tr>{['SKU','کالا','انبار','موجودی','نقطه سفارش','فروش خالص ۶۰روزه','روز تا اتمام','وضعیت','مقدار سفارش','برآورد خرید'].map(x => <th key={x}>{x}</th>)}</tr></thead>
+          <tbody>{exportRows.map(row => <tr key={row.item.id}><td>{row.item.sku}</td><td>{row.item.name}</td><td>{row.item.warehouse}</td><td>{row.item.qtyOnHand} {row.item.unit}</td><td>{row.item.reorderPoint}</td><td>{row.sold}</td><td>{row.days ?? '—'}</td><td>{row.slowMoving ? 'کم‌گردش' : urgencyLabel[row.urgency]}</td><td>{row.quantity}</td><td>{formatMoney(row.estimatedCost,currencyUnit)}</td></tr>)}</tbody>
+        </table>
+      </div>,
+      document.body
+    )}
+    </>
   );
 };

@@ -712,3 +712,56 @@ test('Smart Reorder panel filters and quantity overrides do not post inventory o
   expect(after).toEqual(before);
   expect(pageErrors).toEqual([]);
 });
+
+
+test('Smart Reorder copies and prints the current requisition without posting data', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await enterOfflineDashboard(page);
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'print', {
+      configurable: true,
+      value: () => {
+        (window as unknown as { __smartReorderPrintCalled?: boolean }).__smartReorderPrintCalled = true;
+      },
+    });
+  });
+  await page.getByRole('button', { name: 'انبار و کالا', exact: true }).click();
+
+  const panel = page.locator('section').filter({
+    has: page.getByRole('heading', { name: 'هوشمندی سفارش مجدد · الگوی Billion' }),
+  }).first();
+  await expect(panel).toBeVisible();
+  const before = await page.evaluate(() => ({
+    inventory: localStorage.getItem('billion_hesab_inventory_v2'),
+    fifo: localStorage.getItem('billion_hesab_fifo_layers_v2'),
+    journals: localStorage.getItem('billion_hesab_journals_v2'),
+    invoices: localStorage.getItem('billion_hesab_invoices_v2'),
+  }));
+
+  const quantityOverride = panel.locator('input[aria-label^="مقدار سفارش"]').first();
+  await quantityOverride.fill('9');
+  await panel.getByRole('button', { name: 'کپی فهرست سفارش' }).click();
+  await expect(panel.getByRole('status')).toContainText('کپی شد');
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toContain('SKU');
+
+  await panel.getByRole('button', { name: 'چاپ فهرست سفارش' }).click();
+  await expect.poll(() => page.evaluate(() =>
+    Boolean((window as unknown as { __smartReorderPrintCalled?: boolean }).__smartReorderPrintCalled)
+  )).toBe(true);
+  await page.emulateMedia({ media: 'print' });
+  const printArea = page.locator('#smart-reorder-print-area');
+  await expect(printArea).toHaveCount(1);
+  await expect(printArea).toBeVisible();
+  await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() => document.body.classList.remove('smart-reorder-printing'));
+
+  const after = await page.evaluate(() => ({
+    inventory: localStorage.getItem('billion_hesab_inventory_v2'),
+    fifo: localStorage.getItem('billion_hesab_fifo_layers_v2'),
+    journals: localStorage.getItem('billion_hesab_journals_v2'),
+    invoices: localStorage.getItem('billion_hesab_invoices_v2'),
+  }));
+  expect(after).toEqual(before);
+});
