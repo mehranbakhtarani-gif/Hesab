@@ -6,16 +6,18 @@ import {
   toPersianDigits,
 } from '../data/accountingData';
 import { PRICE_TIER_LABELS, parseBulkCsvProducts } from '../data/enterpriseEngines';
+import { computeInventoryReorderForecast } from '../data/inventoryReorderForecast';
 import { downloadCsvFile, parseSpreadsheetOrCsvRows } from '../data/exportUtils';
 import { loadStored, saveStored, STORAGE_KEYS } from '../data/storage';
 import { useHardwareBarcodeScanner } from '../hooks/useAccountingShortcuts';
-import { ColumnPreferenceMap, CurrencyUnit, FifoCostLayer, InventoryItem, RbacPermissions, WarehouseMovement } from '../types';
+import { ColumnPreferenceMap, CurrencyUnit, FifoCostLayer, InventoryItem, InvoiceRecord, RbacPermissions, WarehouseMovement } from '../types';
 import { LiveTableTotalsBar, TableColumnCustomizer } from './ParityOverlays';
 import { MoreActionsMenu } from './MoreActionsMenu';
 
 interface InventoryWorkspaceProps {
   items: InventoryItem[];
   movements: WarehouseMovement[];
+  invoices: InvoiceRecord[];
   fifoLayers?: FifoCostLayer[];
   currencyUnit: CurrencyUnit;
   permissions: RbacPermissions;
@@ -38,6 +40,7 @@ interface InventoryWorkspaceProps {
 export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   items,
   movements,
+  invoices,
   fifoLayers = [],
   currencyUnit,
   permissions,
@@ -146,6 +149,9 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
 
   const totalInventoryValue = filteredItems.reduce((s, i) => s + i.totalValue, 0);
   const lowStockCount = items.filter((i) => i.qtyOnHand <= i.reorderPoint).length;
+  const reorderForecast = useMemo(() => computeInventoryReorderForecast(items, invoices), [items, invoices]);
+  const criticalReorderCount = Object.values(reorderForecast).filter((row) => row.urgency === 'critical').length;
+  const suggestedReorderTotal = Object.values(reorderForecast).reduce((sum, row) => sum + row.suggestedReorderQuantity, 0);
   const hasFilters =
     Boolean(search.trim()) ||
     categoryFilter !== 'همه' ||
@@ -198,7 +204,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
               ارزش موجودی فیلترشده:{' '}
               <span className="font-bold sensitive-money">{formatMoney(totalInventoryValue, currencyUnit)}</span> ·{' '}
-              {toPersianDigits(lowStockCount)} قلم کالا در آستانه نقطه سفارش
+              {toPersianDigits(lowStockCount)} قلم کالا در آستانه نقطه سفارش · {toPersianDigits(criticalReorderCount)} قلم بحرانی · پیشنهاد خرید: {toPersianDigits(suggestedReorderTotal)}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
