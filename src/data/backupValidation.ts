@@ -13,7 +13,7 @@ export function parseBackupRootSafely(jsonText: string): Record<string, unknown>
 const RECORD_ARRAY_FIELDS = [
   'currencies', 'journals', 'invoices', 'purchaseOrders', 'cheques', 'assets',
   'inventory', 'movements', 'fifoLayers', 'bankTxs', 'auditLogs', 'notifications',
-  'filterPresets', 'accounts', 'parties', 'employees', 'costCenters', 'importDossiers',
+  'filterPresets', 'accounts', 'parties', 'followupNotes', 'employees', 'costCenters', 'importDossiers',
   'bomFormulas', 'subcontractJobs', 'operators', 'bankLoans', 'dyeLots',
   'warehouseSlips', 'voucherTemplates', 'pettyCash', 'recurringVouchers', 'installments',
   'offlineQueue',
