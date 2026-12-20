@@ -6,7 +6,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
-import { mountSharedApi } from './server/sharedApi.ts';
+import { mountSharedApi, sharedBackendReady } from './server/sharedApi.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -68,13 +68,19 @@ async function startServer() {
   mountSharedApi(app);
 
   // Health & API Capabilities Check
-  app.get('/api/health', (_req: Request, res: Response) => {
+  app.get('/api/health', async (_req: Request, res: Response) => {
     const hasGemini = Boolean(
       (process.env.GEMINI_API_KEY || '').trim() &&
         process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'
     );
+    const sharedReady = await sharedBackendReady();
+    if (!sharedReady) {
+      res.status(503).json({ ok: false, code: 'SHARED_BACKEND_NOT_READY' });
+      return;
+    }
     res.json({
       ok: true,
+      sharedBackendReady: sharedReady,
       service: 'billion-hesab-erp-server',
       geminiConfigured: hasGemini,
       model: 'gemini-4-hydrogen',
