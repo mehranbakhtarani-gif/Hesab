@@ -1530,6 +1530,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             if (!restoreScope.cheques) {
                               delete cloned.cheques;
                               delete cloned.bankTxs;
+                              delete cloned.bankReconciliation;
                             }
                             if (!restoreScope.parties) delete cloned.parties;
                             if (!restoreScope.settings) {
