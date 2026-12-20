@@ -43,7 +43,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
     const linkedVoucherId = choices[rowId] || row.suggestedMatch?.voucherId;
     try {
       const next = applyReconciliationDecision(report, { statementRowId: rowId, reviewStatus: status, linkedVoucherId: status === 'confirmed' ? linkedVoucherId : undefined, reviewedBy: reviewer, reviewedAt: new Date().toISOString(), reviewNote: notes[rowId] });
-      setReport(next); setMessage(status === 'confirmed' ? 'تطبیق به‌صورت دستی تأیید شد.' : 'وضعیت بررسی ثبت شد.');
+      setReport(next); setMessage(status === 'confirmed' ? 'تطبیق در نشست آزمایشی تأیید شد؛ هنوز ذخیره دائمی نشده است.' : 'وضعیت در نشست آزمایشی ثبت شد؛ هنوز ذخیره دائمی نشده است.');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'ثبت تصمیم ناموفق بود.'); }
   };
 
@@ -64,6 +64,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
             <label className="text-xs font-semibold space-y-1"><span>حساب بانکی دفتر</span><select value={accountCode} onChange={e=>{setAccountCode(e.target.value);setReport(null);}} className="w-full rounded-lg border border-light-outline-variant bg-transparent p-2"><option value="">انتخاب حساب</option>{bankAccounts.map(a=><option key={a.code} value={a.code}>{a.code} · {a.title}</option>)}</select></label>
             <label className="text-xs font-semibold space-y-1"><span>نام بازبین</span><input value={reviewer} onChange={e=>setReviewer(e.target.value)} className="w-full rounded-lg border border-light-outline-variant bg-transparent p-2"/></label>
           </div>
+          <div role="note" className="rounded-lg border border-amber-500/40 bg-amber-50 dark:bg-amber-950/20 p-2 text-xs text-amber-900 dark:text-amber-100">نسخهٔ فعلی رابط برای بازبینی و آزمون است؛ تصمیم‌های این نشست هنوز در مخزن پایدار ذخیره نمی‌شوند و با بستن پنجره از بین می‌روند. تا تکمیل ذخیره‌سازی دائمی، از آن برای ثبت نهایی حسابداری استفاده نکنید.</div>
           {message && <div role="status" aria-live="polite" className="rounded-lg border border-light-outline-variant p-2 text-xs">{message}</div>}
           {summary && <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
             {[
