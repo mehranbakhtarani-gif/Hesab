@@ -58,7 +58,6 @@ The adapter must validate request size, JSON shape, action, device ID, bearer se
 ## Acceptance gates before calling LAN sync ready
 
 1. Clean-volume install applies every migration on PostgreSQL 16.
-2. A verified custom-format `pg_dump` backup can be restored with a pre-restore safety snapshot and migration reconciliation.
 2. A second boot preserves records, sessions and receipts.
 3. Setup can occur only once with the generated bootstrap secret; wrong secrets and rate-limit overflow are rejected.
 4. Login/logout/session revocation work, including expired and revoked sessions.
@@ -66,8 +65,9 @@ The adapter must validate request size, JSON shape, action, device ID, bearer se
 6. Replaying the same operation ID and payload returns the original receipt; changed payload or another device is rejected.
 7. Stale versions return a conflict without partial writes.
 8. Pull paging, cursor restart and snapshot recovery work after event retention.
-9. Backup and restore reproduce records, event cursor and operation receipts.
-10. Three actual devices on the same LAN can create, edit, delete, disconnect, reconnect and converge without public internet access.
-11. Playwright verifies the deployed LAN PWA and the API flows; unit and PostgreSQL integration tests run in CI.
+9. A verified custom-format `pg_dump` backup can be restored with a pre-restore safety snapshot and migration reconciliation.
+10. Backup and restore reproduce records, event cursor and operation receipts.
+11. Three actual devices on the same LAN can create, edit, delete, disconnect, reconnect and converge without public internet access.
+12. Playwright verifies the deployed LAN PWA and the API flows; unit and PostgreSQL integration tests run in CI.
 
 Until all gates pass, the LAN package is a deployment scaffold, not a production-ready shared accounting server.
