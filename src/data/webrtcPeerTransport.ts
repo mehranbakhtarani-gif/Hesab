@@ -246,7 +246,12 @@ function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
         return;
       }
       const index = value.chunkIndex as number;
-      if (partial.chunks[index] === undefined) partial.receivedBytes += value.chunk.length;
+      const previousChunk = partial.chunks[index];
+      if (previousChunk !== undefined && previousChunk !== value.chunk) {
+        incomingOperationChunks.delete(key);
+        return;
+      }
+      if (previousChunk === undefined) partial.receivedBytes += value.chunk.length;
       partial.chunks[index] = value.chunk;
       if (partial.receivedBytes > MAX_OPERATION_BYTES) {
         incomingOperationChunks.delete(key);
