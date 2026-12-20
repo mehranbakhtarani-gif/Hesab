@@ -29,6 +29,24 @@ export async function saveBankReconciliationSession(
     sourceFileName,
     savedAt: new Date().toISOString(),
   };
+  const existingSessions = await listLocalMetaEntries(SESSION_PREFIX);
+  const confirmedVoucherIds = new Set(
+    report.rows.filter((row) => row.reviewStatus === 'confirmed' && row.linkedVoucherId)
+      .map((row) => row.linkedVoucherId as string),
+  );
+  for (const { key, value } of existingSessions) {
+    const existingId = key.slice(SESSION_PREFIX.length);
+    if (existingId === report.sessionId) continue;
+    if (!isStoredBankReconciliationSession(value)) {
+      throw new Error('یکی از گزارش‌های قبلی تطبیق بانکی معتبر نیست؛ ذخیرهٔ گزارش جدید متوقف شد.');
+    }
+    const conflict = value.report.rows.find((row) =>
+      row.reviewStatus === 'confirmed' && row.linkedVoucherId && confirmedVoucherIds.has(row.linkedVoucherId),
+    );
+    if (conflict) {
+      throw new Error(`سند ${conflict.linkedVoucherId} قبلاً در گزارش دیگری تأیید شده است؛ تخصیص تکراری مجاز نیست.`);
+    }
+  }
   await persistLocalRecords([], [
     { key: SESSION_PREFIX + report.sessionId, value: session },
     { key: LAST_SESSION_KEY, value: report.sessionId },
@@ -61,6 +79,14 @@ export function isBankReconciliationBackupPayload(value: unknown): value is Bank
       !payload.sessions.every(isStoredBankReconciliationSession)) return false;
   const ids = payload.sessions.map((session) => session.report.sessionId);
   if (new Set(ids).size !== ids.length) return false;
+  const confirmedVoucherIds = new Set<string>();
+  for (const session of payload.sessions) {
+    for (const row of session.report.rows) {
+      if (row.reviewStatus !== 'confirmed' || !row.linkedVoucherId) continue;
+      if (confirmedVoucherIds.has(row.linkedVoucherId)) return false;
+      confirmedVoucherIds.add(row.linkedVoucherId);
+    }
+  }
   if (payload.lastSessionId === null) return true;
   return typeof payload.lastSessionId === 'string' && ids.includes(payload.lastSessionId);
 }
