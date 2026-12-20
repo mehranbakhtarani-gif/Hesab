@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFullBackupSnapshot, saveStoredBatch, SHARED_STORAGE_KEY_MAP, STORAGE_KEYS } from './storage';
+import { createFullBackupSnapshot, isStorageKeyWriteBlocked, saveStored, saveStoredBatch, commitDurableStorageBatch, setStorageConflictKeys, SHARED_STORAGE_KEY_MAP, STORAGE_KEYS } from './storage';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
 
 test('version 5 backup includes purchase orders and enterprise collections, excluding device PIN credentials', () => {
@@ -155,5 +155,98 @@ test('batch storage restores earlier localStorage writes when a later key write 
   } finally {
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
     else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
+
+
+test('direct and batch writers refuse to overwrite keys with unresolved storage conflicts', async () => {
+  const values = new Map<string, string>([
+    [STORAGE_KEYS.journals, '[{"id":"local-copy"}]'],
+  ]);
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      localStorage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+        removeItem: (key: string) => values.delete(key),
+      },
+    },
+  });
+  setStorageConflictKeys([STORAGE_KEYS.journals]);
+  try {
+    assert.equal(isStorageKeyWriteBlocked(STORAGE_KEYS.journals), true);
+    saveStored(STORAGE_KEYS.journals, [{ id: 'attempted-overwrite' }]);
+    assert.equal(values.get(STORAGE_KEYS.journals), '[{"id":"local-copy"}]');
+    await assert.rejects(
+      () => saveStoredBatch({
+        [STORAGE_KEYS.journals]: [{ id: 'batch-overwrite' }],
+        [STORAGE_KEYS.invoices]: [{ id: 'new-invoice' }],
+      }),
+      /اختلاف نسخه‌های ذخیره‌سازی/,
+    );
+    assert.equal(values.has(STORAGE_KEYS.invoices), false);
+  } finally {
+    setStorageConflictKeys([]);
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
+
+
+test('IndexedDB-first batch does not touch the compatibility mirror when the durable transaction cannot open', async () => {
+  const values = new Map<string, string>([
+    [STORAGE_KEYS.journals, '[{"id":"before"}]'],
+  ]);
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    } },
+  });
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined });
+  try {
+    await assert.rejects(
+      () => commitDurableStorageBatch({ [STORAGE_KEYS.journals]: [{ id: 'after' }] }),
+      /ذخیره‌سازی پایدار مرورگر/,
+    );
+    assert.equal(values.get(STORAGE_KEYS.journals), '[{"id":"before"}]');
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (previousIndexedDb) Object.defineProperty(globalThis, 'indexedDB', previousIndexedDb);
+    else Reflect.deleteProperty(globalThis, 'indexedDB');
+  }
+});
+
+test('IndexedDB-first batch rejects unclassified keys before attempting any write', async () => {
+  const values = new Map<string, string>();
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    } },
+  });
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined });
+  try {
+    await assert.rejects(
+      () => commitDurableStorageBatch({ 'unclassified-device-setting': { enabled: true } }),
+      /هنوز در مسیر ذخیره‌سازی پایدار دسته‌بندی نشده/,
+    );
+    assert.equal(values.size, 0);
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (previousIndexedDb) Object.defineProperty(globalThis, 'indexedDB', previousIndexedDb);
+    else Reflect.deleteProperty(globalThis, 'indexedDB');
   }
 });

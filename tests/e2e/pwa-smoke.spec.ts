@@ -765,3 +765,142 @@ test('Smart Reorder copies and prints the current requisition without posting da
   }));
   expect(after).toEqual(before);
 });
+
+
+test('storage conflict warning exports both copies without mutating either', async ({ page }) => {
+  test.setTimeout(90_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  await enterOfflineDashboard(page);
+
+  // The dashboard becomes interactive before the asynchronous legacy-vault
+  // bootstrap finishes. Wait for the initial localStorage -> IndexedDB mirror
+  // to settle so the startup effect cannot overwrite the deliberate conflict
+  // fixture after it is seeded.
+  await expect.poll(() => page.evaluate(async () => {
+    const key = 'billion_hesab_company_v2';
+    const localRaw = localStorage.getItem(key);
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('billion_hesab_vault_v1', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction('state_kv', 'readonly');
+        const request = tx.objectStore('state_kv').get(key);
+        request.onsuccess = () => resolve(
+          localRaw !== null && JSON.stringify(request.result?.value) === localRaw
+        );
+        request.onerror = () => reject(request.error);
+        tx.oncomplete = () => db.close();
+      });
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+  }), { timeout: 30_000 }).toBe(true);
+
+  const fixture = await page.evaluate(async () => {
+    const key = 'billion_hesab_company_v2';
+    const originalRaw = localStorage.getItem(key);
+    if (!originalRaw) throw new Error('Company settings fixture is missing');
+    const original = JSON.parse(originalRaw) as Record<string, unknown>;
+    const localCopy = { ...original, __recoveryTestMarker: 'local-copy' };
+    const vaultCopy = { ...original, __recoveryTestMarker: 'vault-copy' };
+    const localRaw = JSON.stringify(localCopy);
+    const vaultValue = vaultCopy;
+    localStorage.setItem(key, localRaw);
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('billion_hesab_vault_v1', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('state_kv', 'readwrite');
+      tx.objectStore('state_kv').put({
+        key,
+        value: vaultValue,
+        updatedAt: '2026-12-19T12:00:00.000Z',
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    if (localStorage.getItem(key) !== localRaw) {
+      throw new Error('localStorage conflict fixture was not written');
+    }
+    return { localRaw, vaultValue };
+  });
+
+  // Confirm the two deliberately divergent copies exist before the reload.
+  await expect.poll(() => page.evaluate(async () => {
+    const key = 'billion_hesab_company_v2';
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('billion_hesab_vault_v1', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction('state_kv', 'readonly');
+        const request = tx.objectStore('state_kv').get(key);
+        request.onsuccess = () => resolve(
+          JSON.parse(localStorage.getItem(key) ?? 'null')?.__recoveryTestMarker === 'local-copy' &&
+          request.result?.value?.__recoveryTestMarker === 'vault-copy'
+        );
+        request.onerror = () => reject(request.error);
+        tx.oncomplete = () => db.close();
+      });
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+  })).toBe(true);
+
+  await page.reload();
+  const offlineEntry = page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' });
+  if (await offlineEntry.isVisible().catch(() => false)) await offlineEntry.click();
+
+  const warning = page.getByRole('alert').filter({ hasText: 'اختلاف در نسخه‌های ذخیره‌سازی شناسایی شد' });
+  await expect(warning).toBeVisible({ timeout: 30_000 });
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'دریافت بستهٔ بازیابی' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^hesab-storage-recovery-.*[.]json$/);
+
+  const stream = await download.createReadStream();
+  if (!stream) throw new Error('Recovery bundle download stream is unavailable');
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  const bundle = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  expect(bundle.format).toBe('hesab-storage-recovery-v1');
+  expect(bundle.conflicts).toHaveLength(1);
+  expect(JSON.parse(bundle.conflicts[0].localStorageRaw).__recoveryTestMarker).toBe('local-copy');
+  expect(bundle.conflicts[0].indexedDbValue.__recoveryTestMarker).toBe('vault-copy');
+
+  const afterExport = await page.evaluate(async () => {
+    const key = 'billion_hesab_company_v2';
+    const localStorageRaw = localStorage.getItem(key);
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('billion_hesab_vault_v1', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const indexedDbValue = await new Promise<unknown>((resolve, reject) => {
+      const tx = db.transaction('state_kv', 'readonly');
+      const request = tx.objectStore('state_kv').get(key);
+      request.onsuccess = () => resolve(request.result?.value);
+      request.onerror = () => reject(request.error);
+      tx.oncomplete = () => db.close();
+    });
+    return { localStorageRaw, indexedDbValue };
+  });
+  expect(afterExport.localStorageRaw).toBe(fixture.localRaw);
+  expect(afterExport.indexedDbValue).toEqual(fixture.vaultValue);
+  expect(pageErrors).toEqual([]);
+});

@@ -47,16 +47,16 @@ interface OperationsWorkspacesProps {
   onCycleDyeLotStatus: (id: string, status: DyeLotRecord['qualityStatus']) => void;
   onPostDyeLotRework?: (id: string, reworkCostIrr: number) => void;
   warehouseSlips: WarehouseSlipRecord[];
-  onAddWarehouseSlip: (slip: WarehouseSlipRecord) => void;
+  onAddWarehouseSlip: (slip: WarehouseSlipRecord) => Promise<boolean>;
   onToggleSlipStatus: (id: string) => void;
   bomFormulas: BomFormulaRecord[];
-  onAddBomFormula: (bom: BomFormulaRecord) => void;
+  onAddBomFormula: (bom: BomFormulaRecord) => Promise<boolean>;
   inventory?: InventoryItem[];
   onExecuteBomProduction?: (payload: {
     formula: BomFormulaRecord;
     batches: number;
     targetWarehouse: string;
-  }) => void;
+  }) => Promise<boolean>;
   installments: InstallmentPlanRecord[];
   onAddInstallmentPlan: (plan: InstallmentPlanRecord) => void;
   onCollectInstallment: (id: string) => void;
@@ -742,12 +742,12 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               ))}
             </div>
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 if (!slipParty.trim()) return;
                 const matchedItem = inventory?.find((it) => it.sku === slipSku);
                 const weightVal = Math.max(1, Number(slipWeight) || 100);
-                onAddWarehouseSlip({
+                const committed = await onAddWarehouseSlip({
                   id: `slp-${Date.now()}`,
                   slipNumber: `SLP-1404-${301 + warehouseSlips.length}`,
                   date: getTodayShamsi(),
@@ -761,6 +761,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   linkedQty: matchedItem ? weightVal : undefined,
                   unitCostIrr: matchedItem?.fifoUnitCost,
                 });
+                if (!committed) return;
                 setSlipParty('');
                 setSlipDriver('');
                 setSlipSku('');
@@ -871,13 +872,13 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                         />
                         <button
                           type="button"
-                          onClick={() =>
-                            onExecuteBomProduction({
+                          onClick={async () => {
+                            await onExecuteBomProduction({
                               formula: bm,
                               batches: batchesVal,
                               targetWarehouse: bomRunWarehouse,
-                            })
-                          }
+                            });
+                          }}
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
                         >
                           <span className="material-symbols-outlined text-[15px]" aria-hidden="true">factory</span>
@@ -890,10 +891,10 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               })}
             </div>
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 if (!bomName.trim()) return;
-                onAddBomFormula({
+                const committed = await onAddBomFormula({
                   id: `bom-${Date.now()}`,
                   outputSku: `PRD-${100 + bomFormulas.length}`,
                   outputName: bomName.trim(),
@@ -901,7 +902,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   wastePct: Math.max(0, Number(bomWastePct) || 0),
                   components: [{ sku: 'RAW-01', name: bomCompName, qtyPerBatch: Number(bomCompQty) || 95 }],
                 });
-                setBomName('');
+                if (committed) setBomName('');
               }}
               className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >

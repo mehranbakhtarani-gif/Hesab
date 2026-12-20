@@ -91,6 +91,11 @@ function getActiveDeviceId(): SharedDeviceId {
   return deviceId;
 }
 
+/** Device identity is required only when sync has completed its bootstrap. */
+export function shouldQueueLocalSync(enqueueForSync: boolean, syncBootstrapped: boolean): boolean {
+  return enqueueForSync && syncBootstrapped;
+}
+
 /** Persist a local business record atomically with an optional sync outbox item. */
 export async function persistLocalRecord(
   recordKey: SharedRecordKey,
@@ -101,13 +106,15 @@ export async function persistLocalRecord(
   const db = getDatabase();
   const now = new Date().toISOString();
   const enqueueForSync = options.enqueueForSync === true;
-  const deviceId = enqueueForSync ? getActiveDeviceId() : null;
-  const outboxId = enqueueForSync
-    ? (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '')
-    : undefined;
-  if (enqueueForSync && !outboxId) throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
 
   return db.transaction('rw', db.records, db.outbox, db.meta, async () => {
+    const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
+    const shouldQueue = shouldQueueLocalSync(enqueueForSync, syncReady);
+    const deviceId = shouldQueue ? getActiveDeviceId() : null;
+    const outboxId = shouldQueue
+      ? (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '')
+      : undefined;
+    if (shouldQueue && !outboxId) throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
     const existing = await db.records.get(recordKey);
     const currentRevision = await db.meta.get('localRevision');
     const revision = Number(currentRevision?.value ?? 0) + 1;
@@ -119,7 +126,6 @@ export async function persistLocalRecord(
     });
 
     let queuedId: string | undefined;
-    const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
     const pending = enqueueForSync
       ? await db.outbox.where({ recordKey, status: 'pending' }).first()
       : undefined;
@@ -180,16 +186,19 @@ export async function persistLocalRecords(
   const db = getDatabase();
   const now = new Date().toISOString();
   const enqueueRecords = records.filter((record) => record.options?.enqueueForSync === true);
-  const deviceId = enqueueRecords.length ? getActiveDeviceId() : null;
-  const outboxIds = new Map<SharedRecordKey, string>();
-  for (const record of enqueueRecords) {
-    const id = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '';
-    if (!id) throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
-    outboxIds.set(record.recordKey, id);
-  }
 
   return db.transaction('rw', db.records, db.outbox, db.meta, async () => {
     const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
+    const shouldQueue = shouldQueueLocalSync(enqueueRecords.length > 0, syncReady);
+    const deviceId = shouldQueue ? getActiveDeviceId() : null;
+    const outboxIds = new Map<SharedRecordKey, string>();
+    if (shouldQueue) {
+      for (const record of enqueueRecords) {
+        const id = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '';
+        if (!id) throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
+        outboxIds.set(record.recordKey, id);
+      }
+    }
     const results: Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }> = [];
     let revision = Number((await db.meta.get('localRevision'))?.value ?? 0);
     for (const record of records) {
@@ -406,6 +415,62 @@ export async function setLocalSyncCursor(cursor: number): Promise<void> {
 export async function isLocalSyncBootstrapped(): Promise<boolean> {
   const row = await getDatabase().meta.get('syncBootstrapped');
   return row?.value === true;
+}
+
+export interface LocalStorageMirrorPending {
+  key: string;
+  /** Exact legacy value observed before the durable commit; undefined means unsafe to auto-repair. */
+  expectedLocalStorageRaw?: string | null;
+  createdAt: string;
+}
+
+/** Track compatibility-mirror repair in IndexedDB, never in the quota-constrained mirror. */
+export async function markLocalStorageMirrorPending(
+  entries: Array<{ key: string; expectedLocalStorageRaw?: string | null }>,
+): Promise<void> {
+  const unique = entries.filter((entry) => typeof entry.key === 'string' && entry.key.length > 0);
+  if (!unique.length) return;
+  const db = getDatabase();
+  await db.transaction('rw', db.meta, async () => {
+    const current = await db.meta.get('localStorageMirrorPending');
+    const pending = Array.isArray(current?.value)
+      ? current.value.filter((item): item is LocalStorageMirrorPending =>
+          Boolean(item) && typeof item === 'object' && typeof (item as LocalStorageMirrorPending).key === 'string')
+      : [];
+    const byKey = new Map(pending.map((item) => [item.key, item]));
+    for (const entry of unique) {
+      // Preserve the first known legacy baseline. A subsequent failed write
+      // must not make an already divergent key appear safe to overwrite.
+      if (!byKey.has(entry.key)) {
+        byKey.set(entry.key, { ...entry, createdAt: new Date().toISOString() });
+      }
+    }
+    await db.meta.put({ key: 'localStorageMirrorPending', value: [...byKey.values()] });
+  });
+}
+
+export async function clearLocalStorageMirrorPending(keys: string[]): Promise<void> {
+  if (!keys.length) return;
+  const db = getDatabase();
+  await db.transaction('rw', db.meta, async () => {
+    const current = await db.meta.get('localStorageMirrorPending');
+    const pending = Array.isArray(current?.value)
+      ? current.value.filter((item): item is LocalStorageMirrorPending =>
+          Boolean(item) && typeof item === 'object' && typeof (item as LocalStorageMirrorPending).key === 'string')
+      : [];
+    const cleared = new Set(keys);
+    const remaining = pending.filter((item) => !cleared.has(item.key));
+    if (remaining.length) await db.meta.put({ key: 'localStorageMirrorPending', value: remaining });
+    else await db.meta.delete('localStorageMirrorPending');
+  });
+}
+
+export async function listLocalStorageMirrorPending(): Promise<LocalStorageMirrorPending[]> {
+  const row = await getDatabase().meta.get('localStorageMirrorPending');
+  return Array.isArray(row?.value)
+    ? row.value.filter((item): item is LocalStorageMirrorPending =>
+        Boolean(item) && typeof item === 'object' && typeof (item as LocalStorageMirrorPending).key === 'string')
+    : [];
 }
 
 export async function markLocalSyncBootstrapped(): Promise<void> {

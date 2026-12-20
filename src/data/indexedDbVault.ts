@@ -86,17 +86,20 @@ function idbReq<T>(req: IDBRequest<T>): Promise<T> {
 
 export async function mirrorToIndexedDb<T>(key: string, value: T): Promise<void> {
   const db = await openVaultDb();
-  if (!db) return;
-  try {
-    const tx = db.transaction(STORE_KV, 'readwrite');
-    tx.objectStore(STORE_KV).put({
-      key,
-      value,
-      updatedAt: new Date().toISOString(),
-    });
-  } catch {
-    // ignore background IDB write failure
-  }
+  if (!db) throw new Error('مخزن پایدار IndexedDB در دسترس نیست؛ ذخیره‌سازی پشتیبان تأیید نشد.');
+
+  const tx = db.transaction(STORE_KV, 'readwrite');
+  tx.objectStore(STORE_KV).put({
+    key,
+    value,
+    updatedAt: new Date().toISOString(),
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('ثبت پشتیبان IndexedDB ناموفق بود.'));
+    tx.onabort = () => reject(tx.error ?? new Error('تراکنش پشتیبان IndexedDB لغو شد.'));
+  });
 }
 
 export async function loadAllIndexedDbKv(): Promise<Record<string, unknown>> {
@@ -121,19 +124,92 @@ export async function loadAllIndexedDbKv(): Promise<Record<string, unknown>> {
  * Checks if any localStorage keys are missing (e.g. cache wiped) while IndexedDB still retains them.
  * Restores recovered entries back into localStorage and returns their parsed payloads for React hydration.
  */
+function stableStorageJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableStorageJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stableStorageJson(item)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? String(value);
+}
+
+/**
+ * Finds keys whose non-empty localStorage and IndexedDB copies disagree.
+ * Divergent copies are deliberately not auto-resolved: legacy data has no
+ * comparable revision, so choosing either side could destroy newer records.
+ */
+export function findDivergentStorageKeys(
+  expectedKeys: string[],
+  localValues: Record<string, string | null>,
+  indexedDbValues: Record<string, unknown>,
+): string[] {
+  return expectedKeys.filter((key) => {
+    const raw = localValues[key];
+    if (raw === null || !(key in indexedDbValues)) return false;
+    try {
+      return stableStorageJson(JSON.parse(raw)) !== stableStorageJson(indexedDbValues[key]);
+    } catch {
+      return true;
+    }
+  });
+}
+
+export interface StorageRecoveryBundle {
+  format: 'hesab-storage-recovery-v1';
+  exportedAt: string;
+  conflicts: Array<{
+    key: string;
+    localStorageRaw: string | null;
+    indexedDbPresent: boolean;
+    indexedDbValue?: unknown;
+  }>;
+}
+
+export function buildStorageRecoveryBundle(
+  expectedKeys: string[],
+  localValues: Record<string, string | null>,
+  indexedDbValues: Record<string, unknown>,
+  exportedAt = new Date().toISOString(),
+): StorageRecoveryBundle {
+  const conflictingKeys = findDivergentStorageKeys(expectedKeys, localValues, indexedDbValues);
+  return {
+    format: 'hesab-storage-recovery-v1',
+    exportedAt,
+    conflicts: conflictingKeys.map((key) => ({
+      key,
+      localStorageRaw: localValues[key],
+      indexedDbPresent: Object.prototype.hasOwnProperty.call(indexedDbValues, key),
+      indexedDbValue: indexedDbValues[key],
+    })),
+  };
+}
+
+/** Reads both sides of each conflict without modifying either copy. */
+export async function createStorageRecoveryBundle(expectedKeys: string[]): Promise<StorageRecoveryBundle> {
+  if (typeof window === 'undefined') throw new Error('بازیابی فقط در محیط مرورگر قابل اجرا است.');
+  const indexedDbValues = await loadAllIndexedDbKv();
+  const localValues: Record<string, string | null> = {};
+  for (const key of expectedKeys) localValues[key] = window.localStorage.getItem(key);
+  return buildStorageRecoveryBundle(expectedKeys, localValues, indexedDbValues);
+}
+
 export async function recoverMissingKeysFromIndexedDb(
   expectedKeys: string[]
-): Promise<{ recoveredKeys: string[]; recoveredValues: Record<string, unknown> }> {
+): Promise<{ recoveredKeys: string[]; recoveredValues: Record<string, unknown>; conflictingKeys: string[] }> {
   if (typeof window === 'undefined') {
-    return { recoveredKeys: [], recoveredValues: {} };
+    return { recoveredKeys: [], recoveredValues: {}, conflictingKeys: [] };
   }
   const allIdb = await loadAllIndexedDbKv();
   const recoveredKeys: string[] = [];
   const recoveredValues: Record<string, unknown> = {};
+  const localValues: Record<string, string | null> = {};
+  for (const key of expectedKeys) localValues[key] = window.localStorage.getItem(key);
+  const conflictingKeys = findDivergentStorageKeys(expectedKeys, localValues, allIdb);
 
   for (const k of expectedKeys) {
-    const inLs = window.localStorage.getItem(k);
-    if (!inLs && k in allIdb && allIdb[k] !== undefined) {
+    const inLs = localValues[k];
+    if (inLs === null && k in allIdb && allIdb[k] !== undefined) {
       recoveredKeys.push(k);
       recoveredValues[k] = allIdb[k];
       try {
@@ -144,7 +220,7 @@ export async function recoverMissingKeysFromIndexedDb(
     }
   }
 
-  return { recoveredKeys, recoveredValues };
+  return { recoveredKeys, recoveredValues, conflictingKeys };
 }
 
 export async function clearIndexedDbVault(): Promise<void> {

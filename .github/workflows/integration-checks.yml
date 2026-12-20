@@ -13,10 +13,17 @@ on:
       - integration/main-compatible
       - integration/final-main-merge
       - integration/final-main-merge-v2
+      - fix/await-backup-restore-result
+      - perf/ci-cache-and-cancel-stale-runs
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# Keep only the newest validation for a given PR/ref; stale commits are superseded.
+concurrency:
+  group: hesab-integration-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   validate:
@@ -28,7 +35,8 @@ jobs:
         uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
-          package-manager-cache: false
+          cache: npm
+          cache-dependency-path: package-lock.json
       - name: Resolve this run's dependency graph
         run: npm install --package-lock-only --ignore-scripts --legacy-peer-deps --no-audit
       - name: Install exact resolved dependency graph

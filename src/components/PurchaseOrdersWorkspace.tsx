@@ -14,10 +14,10 @@ interface PurchaseOrdersWorkspaceProps {
     supplierPartyId: string;
     lines: Array<{ inventoryItemId: string; quantity: number; estimatedUnitCost: number }>;
     notes: string;
-  }) => void;
-  onApprove: (orderId: string) => void;
-  onOrder: (orderId: string, expectedDate: string) => void;
-  onCancel: (orderId: string) => void;
+  }) => void | boolean | Promise<void | boolean>;
+  onApprove: (orderId: string) => void | Promise<void>;
+  onOrder: (orderId: string, expectedDate: string) => void | Promise<void>;
+  onCancel: (orderId: string) => void | Promise<void>;
   onReceive: (input: {
     orderId: string;
     inventoryItemId: string;
@@ -50,7 +50,7 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
   const selectedOrder = receivingOrders.find((order) => order.id === selectedOrderId) ?? receivingOrders[0];
   const receivableLines = selectedOrder?.lines.filter((line) => line.receivedQuantity < line.quantity) ?? [];
 
-  const createOrder = () => {
+  const createOrder = async () => {
     const supplier = vendors.find((party) => party.id === supplierPartyId);
     if (!supplier || !orderLines.length || orderLines.some((line) => !line.inventoryItemId)) {
       setError('تأمین‌کننده و حداقل یک قلم کالا را انتخاب کنید.'); return;
@@ -67,12 +67,13 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
       }
       lines.push({ inventoryItemId: line.inventoryItemId, quantity: qty, estimatedUnitCost: cost });
     }
-    onCreate({
+    const committed = await onCreate({
       orderNumber: orderNumber.trim() || `PO-${Date.now()}`,
       supplierPartyId,
       lines,
       notes,
     });
+    if (committed === false) return;
     setError('');
     setOrderNumber('');
     setNotes('');
@@ -155,18 +156,18 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
                 </div>
               ))}
               <div className="flex flex-wrap gap-2">
-                {order.status === 'پیش‌نویس' && permissions.canEditInventory && <button type="button" onClick={() => onApprove(order.id)} className="rounded-lg border border-light-outline-variant px-2 py-1 text-[11px]">تأیید سفارش</button>}
+                {order.status === 'پیش‌نویس' && permissions.canEditInventory && <button type="button" onClick={async () => await onApprove(order.id)} className="rounded-lg border border-light-outline-variant px-2 py-1 text-[11px]">تأیید سفارش</button>}
                 {order.status === 'تأییدشده' && permissions.canEditInventory && (
                   <div className="flex flex-wrap gap-1">
                     <input type="date" value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} placeholder="تاریخ تحویل YYYY/MM/DD" className="min-w-0 rounded-lg border border-light-outline-variant bg-transparent px-2 py-1 text-[10px]" />
-                    <button type="button" onClick={() => onOrder(order.id, expectedDate)} className="rounded-lg border border-light-outline-variant px-2 py-1 text-[11px]">ثبت سفارش نزد فروشنده</button>
+                    <button type="button" onClick={async () => await onOrder(order.id, expectedDate)} className="rounded-lg border border-light-outline-variant px-2 py-1 text-[11px]">ثبت سفارش نزد فروشنده</button>
                   </div>
                 )}
                 {(order.status === 'سفارش‌گذاری‌شده' || order.status === 'دریافت ناقص') && (
                   <button type="button" onClick={() => { setSelectedOrderId(order.id); setReceiptItemId(''); }} className="rounded-lg border border-light-outline-variant px-2 py-1 text-[11px]">انتخاب برای دریافت</button>
                 )}
                 {['پیش‌نویس', 'تأییدشده', 'سفارش‌گذاری‌شده'].includes(order.status) && order.lines.every((line) => line.receivedQuantity === 0) && permissions.canEditInventory && (
-                  <button type="button" onClick={() => onCancel(order.id)} className="rounded-lg border border-rose-300 px-2 py-1 text-[11px] text-rose-700">لغو سفارش</button>
+                  <button type="button" onClick={async () => await onCancel(order.id)} className="rounded-lg border border-rose-300 px-2 py-1 text-[11px] text-rose-700">لغو سفارش</button>
                 )}
               </div>
             </article>

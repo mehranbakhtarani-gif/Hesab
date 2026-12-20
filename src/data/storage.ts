@@ -57,6 +57,11 @@ import {
   seedLocalRecordIfMissing,
   writeRemoteLocalRecord,
   writeRemoteTombstone,
+  markLocalStorageMirrorPending,
+  clearLocalStorageMirrorPending,
+  listLocalStorageMirrorPending,
+  readLocalRecord,
+  listLocalRecords,
 } from './localDatabase';
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 import type { PurchaseOrderRecord } from './purchaseOrders';
@@ -157,9 +162,103 @@ export const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, SharedRecordKey>> =
   [STORAGE_KEYS.lockedFiscalYears]: 'lockedFiscalYears',
 };
 
+/**
+ * Process-wide guard for legacy direct writers. A conflicted key must not be
+ * overwritten by saveStored, batch writes, or remote hydration until reviewed.
+ */
+let unresolvedStorageConflicts = new Set<string>();
+
+export function setStorageConflictKeys(keys: string[]): void {
+  unresolvedStorageConflicts = new Set(keys);
+}
+
+export function isStorageKeyWriteBlocked(key: string): boolean {
+  return unresolvedStorageConflicts.has(key);
+}
+
+function stableLocalRecordJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableLocalRecordJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stableLocalRecordJson(item)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? String(value);
+}
+
+/** Compare canonical local-first records with the legacy localStorage UI copy.
+ * Missing legacy copies are returned for React hydration; divergent copies are
+ * never overwritten automatically. Existing legacy data seeds an empty local
+ * first record once, preserving the original migration path.
+ */
+export async function recoverMissingSharedRecordsFromLocalDatabase(
+  expectedKeys: string[],
+): Promise<{ recoveredKeys: string[]; recoveredValues: Record<string, unknown>; conflictingKeys: string[]; seededKeys: string[] }> {
+  if (typeof window === 'undefined') {
+    return { recoveredKeys: [], recoveredValues: {}, conflictingKeys: [], seededKeys: [] };
+  }
+  const recoveredKeys: string[] = [];
+  const recoveredValues: Record<string, unknown> = {};
+  const conflictingKeys: string[] = [];
+  const seededKeys: string[] = [];
+  for (const storageKey of expectedKeys) {
+    const recordKey = SHARED_STORAGE_KEY_MAP[storageKey];
+    if (!recordKey) continue;
+    const raw = window.localStorage.getItem(storageKey);
+    const durableValue = await readLocalRecord(recordKey);
+    if (durableValue === undefined) {
+      if (raw === null) continue;
+      let legacyValue: unknown;
+      try { legacyValue = JSON.parse(raw); } catch { continue; }
+      if (await seedLocalRecordIfMissing(recordKey, legacyValue)) seededKeys.push(storageKey);
+      continue;
+    }
+    if (raw === null) {
+      recoveredKeys.push(storageKey);
+      recoveredValues[storageKey] = durableValue;
+      continue;
+    }
+    try {
+      if (stableLocalRecordJson(JSON.parse(raw)) !== stableLocalRecordJson(durableValue)) conflictingKeys.push(storageKey);
+    } catch {
+      conflictingKeys.push(storageKey);
+    }
+  }
+  return { recoveredKeys, recoveredValues, conflictingKeys, seededKeys };
+}
+
+/** Export both localStorage and the newer local-first IndexedDB copy for unresolved conflicts. */
+export async function createLocalFirstStorageRecoveryBundle(expectedKeys: string[]): Promise<{
+  format: 'hesab-storage-recovery-v1';
+  exportedAt: string;
+  conflicts: Array<{ key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; store: 'hesab-local-first-v1' }>;
+}> {
+  if (typeof window === 'undefined') throw new Error('بازیابی فقط در محیط مرورگر قابل اجرا است.');
+  const rows = await listLocalRecords();
+  const byKey = new Map(rows.map((row) => [row.key, row.data]));
+  const conflicts: Array<{ key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; store: 'hesab-local-first-v1' }> = [];
+  for (const storageKey of expectedKeys) {
+    const recordKey = SHARED_STORAGE_KEY_MAP[storageKey];
+    if (!recordKey || !byKey.has(recordKey)) continue;
+    const raw = window.localStorage.getItem(storageKey);
+    if (raw === null) continue;
+    try {
+      if (stableLocalRecordJson(JSON.parse(raw)) !== stableLocalRecordJson(byKey.get(recordKey))) {
+        conflicts.push({ key: storageKey, localStorageRaw: raw, indexedDbPresent: true, indexedDbValue: byKey.get(recordKey), store: 'hesab-local-first-v1' });
+      }
+    } catch {
+      conflicts.push({ key: storageKey, localStorageRaw: raw, indexedDbPresent: true, indexedDbValue: byKey.get(recordKey), store: 'hesab-local-first-v1' });
+    }
+  }
+  return { format: 'hesab-storage-recovery-v1', exportedAt: new Date().toISOString(), conflicts };
+}
+
 export async function applyRemoteSharedRecord(record: SharedRecord): Promise<void> {
   const storageKey = Object.entries(SHARED_STORAGE_KEY_MAP).find(([, key]) => key === record.record_key)?.[0];
   if (!storageKey) throw new Error(`کلید ذخیره‌سازی ${record.record_key} شناخته‌شده نیست.`);
+  if (isStorageKeyWriteBlocked(storageKey)) {
+    throw new Error(`ذخیره‌سازی ${record.record_key} به‌دلیل اختلاف نسخه‌های محلی متوقف شده است.`);
+  }
   if (record.deleted_at) {
     await writeRemoteTombstone(record.record_key, record.version);
     if (typeof window !== 'undefined') {
@@ -207,7 +306,7 @@ export function loadStored<T>(key: string, fallback: T): T {
 }
 
 export function saveStored<T>(key: string, value: T): void {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || isStorageKeyWriteBlocked(key)) return;
   const storedValue = key === STORAGE_KEYS.snapshots && Array.isArray(value)
     ? value.slice(0, MAX_BACKUP_SNAPSHOTS) : value;
   const serialized = JSON.stringify(storedValue);
@@ -226,6 +325,10 @@ export function saveStored<T>(key: string, value: T): void {
 /** Atomically mirror a group of related UI writes to IndexedDB/outbox. */
 export async function saveStoredBatch(values: Record<string, unknown>): Promise<void> {
   if (typeof window === 'undefined') return;
+  const blockedKeys = Object.keys(values).filter(isStorageKeyWriteBlocked);
+  if (blockedKeys.length > 0) {
+    throw new Error(`ثبت گروهی متوقف شد؛ ابتدا اختلاف نسخه‌های ذخیره‌سازی این کلیدها را بررسی کنید: ${blockedKeys.join(', ')}`);
+  }
   const previous = new Map<string, string | null>();
   const serialized = new Map<string, string>();
   const shared: Array<{ recordKey: SharedRecordKey; data: unknown; options: { enqueueForSync: true } }> = [];
@@ -253,6 +356,105 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
     }
     throw error;
   }
+}
+
+/**
+ * IndexedDB-first commit boundary for canonical shared business records.
+ *
+ * The IndexedDB records and outbox are committed atomically before the
+ * compatibility localStorage mirror is touched. A mirror quota/error does
+ * not invalidate the durable commit; the failed keys are recorded in
+ * IndexedDB for a later repair pass. Callers must await this function before
+ * reporting success or publishing the corresponding React state.
+ */
+export async function commitDurableStorageBatch(
+  values: Record<string, unknown>,
+): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
+  if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
+  const entries = Object.entries(values);
+  if (!entries.length) return { durableKeys: [], mirrorPendingKeys: [], repairMarkerSaved: true };
+
+  const blockedKeys = entries.map(([key]) => key).filter(isStorageKeyWriteBlocked);
+  if (blockedKeys.length) {
+    throw new Error(`ثبت پایدار متوقف شد؛ ابتدا اختلاف نسخه‌های این کلیدها را بررسی کنید: ${blockedKeys.join(', ')}`);
+  }
+
+  const prepared = entries.map(([key, value]) => {
+    const recordKey = SHARED_STORAGE_KEY_MAP[key];
+    if (!recordKey) throw new Error(`کلید ${key} هنوز در مسیر ذخیره‌سازی پایدار دسته‌بندی نشده است.`);
+    const storedValue = key === STORAGE_KEYS.snapshots && Array.isArray(value)
+      ? value.slice(0, MAX_BACKUP_SNAPSHOTS) : value;
+    const serialized = JSON.stringify(storedValue);
+    if (serialized === undefined) throw new Error(`مقدار کلید ${key} قابل تبدیل به JSON نیست.`);
+    let previousLocalStorageRaw: string | null | undefined;
+    try { previousLocalStorageRaw = window.localStorage.getItem(key); } catch { previousLocalStorageRaw = undefined; }
+    return { key, recordKey, storedValue, serialized, previousLocalStorageRaw };
+  });
+
+  // One Dexie transaction commits all canonical records and any eligible outbox rows.
+  await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
+    recordKey, data: storedValue, options: { enqueueForSync: true as const },
+  })));
+
+  const mirrorPendingKeys: string[] = [];
+  for (const item of prepared) {
+    try {
+      window.localStorage.setItem(item.key, item.serialized);
+    } catch {
+      mirrorPendingKeys.push(item.key);
+    }
+  }
+
+  // Repair metadata lives in IndexedDB so a full localStorage quota cannot erase it.
+  let repairMarkerSaved = true;
+  try {
+    await markLocalStorageMirrorPending(prepared
+      .filter((item) => mirrorPendingKeys.includes(item.key))
+      .map((item) => ({ key: item.key, expectedLocalStorageRaw: item.previousLocalStorageRaw })));
+    await clearLocalStorageMirrorPending(prepared
+      .map((item) => item.key)
+      .filter((key) => !mirrorPendingKeys.includes(key)));
+  } catch {
+    // The business records are already durable. Report marker trouble without
+    // turning a committed mutation into an apparent failed mutation.
+    repairMarkerSaved = false;
+  }
+
+  return { durableKeys: prepared.map((item) => item.key), mirrorPendingKeys, repairMarkerSaved };
+}
+
+/**
+ * Retry compatibility-mirror writes from the durable IndexedDB records.
+ * Missing durable rows are left pending; this routine never guesses a winner
+ * from localStorage and never deletes either copy.
+ */
+export async function repairPendingLocalStorageMirrors(): Promise<{ repairedKeys: string[]; pendingKeys: string[] }> {
+  if (typeof window === 'undefined') return { repairedKeys: [], pendingKeys: [] };
+  const pending = await listLocalStorageMirrorPending();
+  const repairedKeys: string[] = [];
+  for (const marker of pending) {
+    const { key } = marker;
+    const recordKey = SHARED_STORAGE_KEY_MAP[key];
+    if (!recordKey || isStorageKeyWriteBlocked(key) || marker.expectedLocalStorageRaw === undefined) continue;
+    try {
+      // Only repair if the legacy side is byte-for-byte unchanged since the
+      // failed mirror write. A later local edit becomes a manual conflict.
+      if (window.localStorage.getItem(key) !== marker.expectedLocalStorageRaw) continue;
+      const durableValue = await readLocalRecord(recordKey);
+      if (durableValue === undefined) continue;
+      const serialized = JSON.stringify(durableValue);
+      if (serialized === undefined) continue;
+      window.localStorage.setItem(key, serialized);
+      repairedKeys.push(key);
+    } catch {
+      // Keep the durable repair marker for the next startup/retry.
+    }
+  }
+  await clearLocalStorageMirrorPending(repairedKeys);
+  return {
+    repairedKeys,
+    pendingKeys: pending.map((marker) => marker.key).filter((key) => !repairedKeys.includes(key)),
+  };
 }
 
 /** Non-destructive one-time copy of existing localStorage records into IndexedDB. */

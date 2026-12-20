@@ -62,12 +62,12 @@ interface InvoicesWorkspaceProps {
   pinnedIds: string[];
   onTogglePin: (id: string) => void;
   onAddInvoice: (invoice: InvoiceRecord) => boolean | Promise<boolean>;
-  onLinkPurchaseInvoiceToOrder: (invoiceId: string, orderId: string) => boolean;
+  onLinkPurchaseInvoiceToOrder: (invoiceId: string, orderId: string) => boolean | Promise<boolean>;
   onUpdateInvoiceStatus: (id: string, status: InvoiceStatus) => void;
   onBulkUpdateStatus: (ids: string[], status: InvoiceStatus) => void;
   onMixedSettleInvoice: (id: string, cashIrr: number, bankIrr: number, chequeIrr: number) => void;
   onConvertProformaToSale: (inv: InvoiceRecord) => void;
-  onCreateCorrectiveInvoice: (inv: InvoiceRecord) => void;
+  onCreateCorrectiveInvoice: (inv: InvoiceRecord) => void | Promise<void>;
   onPrintInvoice: (invoice: InvoiceRecord) => void;
   onSendToCustomer: (invoice: InvoiceRecord) => void;
   onOpenInvoiceSettings: () => void;
@@ -1710,8 +1710,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
                 <button
                   type="button"
                   disabled={!purchaseOrderToLink || !permissions.canEditInventory || Boolean(inspectedInvoice.purchaseOrderId)}
-                  onClick={() => {
-                    if (onLinkPurchaseInvoiceToOrder(inspectedInvoice.id, purchaseOrderToLink)) {
+                  onClick={async () => {
+                    if (await onLinkPurchaseInvoiceToOrder(inspectedInvoice.id, purchaseOrderToLink)) {
                       setInspectedInvoice({ ...inspectedInvoice, purchaseOrderId: purchaseOrderToLink });
                     }
                   }}
@@ -1743,7 +1743,7 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               {inspectedInvoice.invoiceType === 'sale' && permissions.canIssueInvoice && (
                 <button
                   type="button"
-                  onClick={() => onCreateCorrectiveInvoice(inspectedInvoice)}
+                  onClick={async () => await onCreateCorrectiveInvoice(inspectedInvoice)}
                   className="col-span-2 py-1.5 rounded-xl bg-amber-600/15 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11.5px] font-semibold cursor-pointer"
                 >
                   صدور صورتحساب اصلاحی سامانه مودیان
