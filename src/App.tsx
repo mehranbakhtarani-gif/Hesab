@@ -4699,6 +4699,14 @@ function HesabApp() {
                   showToast('مرجع مرجوعی یا سابقه FIFO حواله اصلی معتبر نیست؛ مرجوعی ثبت نشد.');
                   return false;
                 }
+                const currentSkuLayers = fifoLayers.filter((layer) => layer.sku === targetItem.sku);
+                const currentFifoQty = currentSkuLayers.reduce((sum, layer) => sum + layer.remainingQty, 0);
+                if (currentSkuLayers.some((layer) => !Number.isFinite(layer.remainingQty) || layer.remainingQty < 0 ||
+                    (layer.remainingQty > 0 && layer.warehouse !== targetItem.warehouse)) ||
+                    Math.abs(currentFifoQty - targetItem.qtyOnHand) > 1e-8) {
+                  showToast('موجودی کالا با مجموع لایه‌های FIFO سازگار نیست؛ ابتدا مغایرت موجودی را بررسی کنید.');
+                  return false;
+                }
                 if (originalSlip.fifoAllocations.some((allocation) => allocation.warehouse !== targetItem.warehouse)) {
                   showToast('انبار فعلی کالا با انبار مبدأ حواله اصلی متفاوت است؛ ابتدا کالا را به انبار اصلی بازگردانید.');
                   return false;
