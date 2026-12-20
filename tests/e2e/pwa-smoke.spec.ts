@@ -1021,6 +1021,10 @@ test('full JSON backup restores the complete bank reconciliation session namespa
   const beforeRestore = await readReconciliationMeta();
   expect(beforeRestore).toHaveLength(2);
 
+  // Close the modal before navigating to backup settings; it blocks sidebar pointer events.
+  await dialog.getByRole('button', { name: 'بستن' }).click();
+  await expect(dialog).toHaveCount(0);
+
   const restoreSettings = await openBackupSettings();
   const backupInput = restoreSettings.locator('label').filter({ hasText: 'انتخاب فایل پشتیبان' }).locator('input[type="file"]');
   await backupInput.setInputFiles({
