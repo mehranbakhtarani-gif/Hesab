@@ -149,6 +149,27 @@ test('accepts supported empty collections and structurally valid business record
   }
 });
 
+test('accepts and preserves optional FIFO provenance on P2P warehouse slip records', () => {
+  const outbound = {
+    ...validRecords.find(([key]) => key === STORAGE_KEYS.warehouseSlips)![1],
+    linkedSku: 'SKU-1',
+    linkedQty: 4,
+    fifoDeducted: true,
+    fifoAllocations: [{ layerId: 'fifo-layer-1', qty: 4, unitCost: 125, warehouse: 'Main' }],
+  };
+  const returned = {
+    ...outbound,
+    id: 'ws-return-1',
+    slipNumber: 'WS-RETURN-1',
+    slipType: 'برگه مرجوعی',
+    returnOfSlipId: outbound.id,
+    fifoAllocations: [{ layerId: 'fifo-layer-1', qty: 2, unitCost: 125, warehouse: 'Main' }],
+    linkedQty: 2,
+  };
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.warehouseSlips, [outbound, returned]), true);
+  assert.deepEqual(JSON.parse(JSON.stringify([outbound, returned])), [outbound, returned]);
+});
+
 test('rejects unknown keys, non-array payloads and malformed record elements', () => {
   assert.equal(isSupportedMeshDeltaPayload('unknown-storage-key', []), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.journals, null), false);
