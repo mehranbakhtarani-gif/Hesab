@@ -112,7 +112,7 @@ jobs:
         run: |
           set -euo pipefail
           BASE="https://$HESAB_HOSTNAME"
-          CURL=(curl --silent --show-error --insecure --resolve "$HESAB_HOSTNAME:443:127.0.0.1")
+          CURL=(curl --silent --show-error --insecure --resolve "$HESAB_HOSTNAME:443:127.0.0.1" -H "Origin: https://$HESAB_HOSTNAME")
           SHARED_PASSWORD="ci-shared-password-2026"
           SETUP="$("${CURL[@]}" --fail "$BASE/functions/v1/hesab-shared-api" \
             -H 'Content-Type: application/json' \
