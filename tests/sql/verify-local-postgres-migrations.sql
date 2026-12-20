@@ -21,8 +21,22 @@ begin
   if to_regprocedure('public.hesab_apply_record_batch(text,uuid,jsonb)') is null then
     raise exception 'atomic shared apply RPC is missing';
   end if;
-  if to_regprocedure('public.hesab_initialize_shared_password_once(text,text,text)') is null then
-    raise exception 'one-time shared setup RPC is missing';
+  if to_regprocedure('public.hesab_initialize_shared_password_once(text,text,text,text)') is null then
+    raise exception 'bootstrap-guarded shared setup RPC is missing';
+  end if;
+  if has_function_privilege(
+    'service_role',
+    'public.hesab_initialize_shared_password_once(text,text,text)',
+    'EXECUTE'
+  ) then
+    raise exception 'legacy unguarded setup RPC remains executable by service_role';
+  end if;
+  if not has_function_privilege(
+    'service_role',
+    'public.hesab_initialize_shared_password_once(text,text,text,text)',
+    'EXECUTE'
+  ) then
+    raise exception 'guarded setup RPC is not executable by service_role';
   end if;
 
   select count(*) into v_rls
