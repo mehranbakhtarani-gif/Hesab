@@ -44,3 +44,22 @@ test('filters bank ledger rows by exact account code and posted status', () => {
   const rows = buildBookBankLines([entry(), entry({ id: 'draft', status: 'پیش‌نویس' }), entry({ id: 'cash', accountCode: '10101' })], '10201');
   assert.deepEqual(rows.map(x => x.lineKey), ['j-1']);
 });
+
+test('does not fabricate an ending balance from period movements', () => {
+  const report = reconcileBankStatement({
+    statementLines: [{ id: 's-1', rowIndex: 1, date: '1405/02/10', description: 'واریز', depositIrr: 12_500_000, withdrawalIrr: 0 }],
+    bookLines: buildBookBankLines([entry()], '10201'),
+    bankAccountCode: '10201',
+  });
+  assert.equal(report.summary.bookEndingBalanceIrr, null);
+  assert.equal(report.summary.bankVsBookDifferenceIrr, null);
+});
+
+test('confirmation only accepts a suggested voucher and prevents duplicate allocation', () => {
+  const books = buildBookBankLines([entry()], '10201');
+  const line = { id: 's-1', rowIndex: 1, date: '1405/02/10', description: 'واریز', referenceNumber: 'TRX-7788', depositIrr: 12_500_000, withdrawalIrr: 0 };
+  const report = reconcileBankStatement({ statementLines: [line, { ...line, id: 's-2', rowIndex: 2, date: '1405/02/11' }], bookLines: books, bankAccountCode: '10201', maxDateDiffDays: 3 });
+  assert.throws(() => applyReconciliationDecision(report, { statementRowId: 's-1', reviewStatus: 'confirmed', linkedVoucherId: 'not-a-candidate', reviewedBy: 'auditor', reviewedAt: '2026-12-20T00:00:00Z' }));
+  const first = applyReconciliationDecision(report, { statementRowId: 's-1', reviewStatus: 'confirmed', linkedVoucherId: 'j-1', reviewedBy: 'auditor', reviewedAt: '2026-12-20T00:00:00Z' });
+  assert.throws(() => applyReconciliationDecision(first, { statementRowId: 's-2', reviewStatus: 'confirmed', linkedVoucherId: 'j-1', reviewedBy: 'auditor', reviewedAt: '2026-12-20T00:01:00Z' }));
+});
