@@ -6,6 +6,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import { mountSharedApi } from './server/sharedApi';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -62,7 +63,9 @@ let cachedFxRates: { fetchedAt: number; rates: Record<string, number> } | null =
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '15mb' }));
+  mountSharedApi(app);
 
   // Health & API Capabilities Check
   app.get('/api/health', (_req: Request, res: Response) => {
