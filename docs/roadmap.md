@@ -14,14 +14,14 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Inbound operation markers committed atomically with the accepted business mutation, closing the crash window before ACK.
 - Atomic multi-key `STATE_BATCH` application: validate and conflict-check the whole batch before committing; never partially apply a conflicting batch.
 - Bounded WebRTC fragmentation using conservative DataChannel frame sizes; operations above the configured 16 MiB ceiling fail closed.
-- Conflict detection and review for journals, invoices, cheques, inventory, FIFO, procurement, bank transactions, assets, accounts, currencies, HR, cost centres, imports, subcontracting, audit, notifications, voucher templates, petty cash, loans, dye lots, warehouse slips, BOM formulas, installments, company settings, invoice settings, fiscal-year locks and bank reconciliation.
+- Conflict detection and review for journals, invoices, cheques, inventory, FIFO, procurement, bank transactions, assets, accounts, currencies, HR, cost centres, imports, subcontracting, audit, notifications, voucher templates, petty cash, loans, dye lots, warehouse slips, BOM formulas, installments, receivables follow-up notes, company settings, invoice settings, fiscal-year locks and bank reconciliation.
 - Full bootstrap snapshot sent to a newly paired peer, including bank reconciliation data. Offline paired peers retain their individual pending operations until acknowledged.
 - State-only canonical mutations routed through the durable local commit/outbox path; device preferences and credentials remain local.
 - Supervisor restricted to backup and pairing settings. It cannot open operational dashboards, change business records through conflict controls, revoke peers or rotate manager identity keys.
 - Per-device local backup-folder selection, local snapshots and encrypted file export/import.
 - Client-side AES-256-GCM backup encryption with PBKDF2-SHA-256 (310,000 iterations for new envelopes; legacy AES envelopes remain readable).
 - Private Supabase Storage bucket `hesab-encrypted-backups`; only encrypted AES-GCM envelopes are accepted. The deployed Edge Function (version 9) handles backup upload/download and rejects legacy live-sync actions.
-- Bank reconciliation import, matching, duplicate/ambiguous/unmatched review, durable storage, backup/restore and P2P replication.
+- Bank reconciliation import, matching, duplicate/ambiguous/unmatched review, durable storage, backup/restore and P2P replication. Receivables follow-up notes are included in the shared-record model, durable P2P outbox, and full backup/restore validation.
 - Legacy cloud login gate removed from normal app startup; the workspace opens locally. Supabase credentials are requested only when the user explicitly connects the encrypted-backup feature.
 
 ## Acceptance gates still open
