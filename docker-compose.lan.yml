@@ -1,13 +1,75 @@
 services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hesab
+      POSTGRES_USER: hesab_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a unique POSTGRES_PASSWORD in .env.lan}
+      PGRST_AUTHENTICATOR_PASSWORD: ${PGRST_AUTHENTICATOR_PASSWORD:?Set PGRST_AUTHENTICATOR_PASSWORD in .env.lan}
+    volumes:
+      - hesab-postgres:/var/lib/postgresql/data
+      - ./deploy/lan/postgres-init.sh:/docker-entrypoint-initdb.d/10-hesab-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hesab_admin -d hesab"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  migrate:
+    image: postgres:16-alpine
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: hesab
+      PGUSER: hesab_admin
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.lan}
+      HESAB_BOOTSTRAP_TOKEN: ${HESAB_BOOTSTRAP_TOKEN:?Set a random HESAB_BOOTSTRAP_TOKEN in .env.lan}
+    volumes:
+      - ./supabase/migrations:/migrations:ro
+      - ./deploy/lan/migrate.sh:/usr/local/bin/hesab-migrate:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/hesab-migrate"]
+
+  postgrest:
+    image: postgrest/postgrest:v12.2.12
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${PGRST_AUTHENTICATOR_PASSWORD:?Set PGRST_AUTHENTICATOR_PASSWORD in .env.lan}@db:5432/hesab
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_DB_POOL: 10
+      PGRST_SERVER_PORT: 3001
+      PGRST_JWT_SECRET: ${PGRST_JWT_SECRET:?Set a random PGRST_JWT_SECRET in .env.lan}
+      PGRST_LOG_LEVEL: warn
+    expose:
+      - "3001"
+
   hesab:
     build:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgrest:
+        condition: service_started
     environment:
       NODE_ENV: production
       HESAB_MESH_SPOOL_FILE: /data/mesh-spool.json
-      # Optional. Gemini features remain unavailable when unset; local accounting still works.
+      HESAB_SHARED_BACKEND: postgrest
+      HESAB_POSTGREST_URL: http://postgrest:3001
+      HESAB_POSTGREST_JWT_SECRET: ${PGRST_JWT_SECRET:?Set PGRST_JWT_SECRET in .env.lan}
+      HESAB_BOOTSTRAP_TOKEN: ${HESAB_BOOTSTRAP_TOKEN:?Set HESAB_BOOTSTRAP_TOKEN in .env.lan}
+      HESAB_SESSION_SIGNING_SECRET: ${HESAB_SESSION_SIGNING_SECRET:?Set a separate session signing secret in .env.lan}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     volumes:
       - hesab-data:/data
@@ -38,5 +100,6 @@ services:
 
 volumes:
   hesab-data:
+  hesab-postgres:
   caddy-data:
   caddy-config:
