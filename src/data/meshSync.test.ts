@@ -16,6 +16,21 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.assets, { id: 'a1', code: 'A1', name: 'asset', category: 'تجهیزات IT', acquisitionDate: '1404/01/01', cost: 10, accumulatedDepreciation: 0, usefulLifeYears: 5, method: 'خط مستقیم', status: 'فعال' }],
   [STORAGE_KEYS.accounts, { code: '1000', title: 'cash', level: 'kol', group: 'دارایی', normalSide: 'بد' }],
   [STORAGE_KEYS.currencies, { code: 'IRR', title: 'rial', rateToIrr: 1, changePct: 0, updatedAt: '1404/01/01' }],
+  [STORAGE_KEYS.employees, { id: 'e1', personnelCode: 'E1', fullName: 'Employee', nationalId: 'N1', department: 'Finance', roleTitle: 'Clerk', baseMonthlySalaryIrr: 1, housingAllowanceIrr: 0, groceryBonusIrr: 0, childrenCount: 0, active: true }],
+  [STORAGE_KEYS.costCenters, { id: 'cc1', code: 'CC1', name: 'Center', manager: 'Manager', monthlyBudgetIrr: 100, actualExpenseIrr: 20, status: 'فعال' }],
+  [STORAGE_KEYS.importDossiers, { id: 'd1', cotageNumber: 'C1', supplierName: 'Supplier', customsOffice: 'Customs', goodsDescription: 'Goods', currencyCode: 'USD', foreignTotal: 10, customsDutyIrr: 1, etaDate: '1404/01/01', status: 'در مسیر دریایی' }],
+  [STORAGE_KEYS.subcontractJobs, { id: 'sj1', orderNumber: 'SO-1', contractorName: 'Contractor', processType: 'رنگرزی', inputWeightKg: 10, outputWeightKg: 9, wagePerKgIrr: 1, dueDate: '1404/01/02', status: 'در حال تولید' }],
+  [STORAGE_KEYS.auditLogs, { id: 'log1', timestamp: '2026-12-20T00:00:00.000Z', user: 'user', role: 'chief_accountant', action: 'create', module: 'ledger', details: 'created' }],
+  [STORAGE_KEYS.notifications, { id: 'n1', title: 'Title', subtitle: 'Subtitle', tone: 'info', targetTab: 'overview', read: false }],
+  [STORAGE_KEYS.filterPresets, { id: 'fp1', label: 'Preset', filterType: 'all', quickFilter: 'all', onlyNeedsAction: false, onlyCreditOpen: false, onlyFx: false, agingBucket: 'all' }],
+  [STORAGE_KEYS.voucherTemplates, { id: 'vt1', label: 'Template', accountCode: '1000', accountName: 'Cash', voucherType: 'general', costCenter: '', description: 'description', amount: 10 }],
+  [STORAGE_KEYS.pettyCash, { id: 'pc1', title: 'Fund', custodianName: 'Custodian', accountCode: '1010', ceilingIrr: 100, balanceIrr: 50, lastReplenished: '1404/01/01' }],
+  [STORAGE_KEYS.recurringVouchers, { id: 'rv1', title: 'Rent', dayOfMonth: 1, accountCode: '6000', accountName: 'Rent', amountIrr: 10, costCenter: '', active: true }],
+  [STORAGE_KEYS.bankLoans, { id: 'bl1', bankName: 'Bank', contractNumber: 'L1', principalIrr: 100, interestRatePct: 10, totalInstallments: 12, paidInstallments: 1, monthlyInstallmentIrr: 10, nextDueDate: '1404/01/01' }],
+  [STORAGE_KEYS.dyeLots, { id: 'dl1', lotCode: 'DL1', shadeName: 'Blue', shadeHex: '#0000ff', productName: 'Fabric', dyeHouse: 'Dye', weightKg: 10, cartonCount: 1, qualityStatus: 'تایید QC' }],
+  [STORAGE_KEYS.warehouseSlips, { id: 'ws1', slipNumber: 'WS1', date: '1404/01/01', slipType: 'حواله خروج', partyName: 'Customer', warehouse: 'Main', totalWeightKg: 10, driverName: 'Driver', status: 'صادر شده' }],
+  [STORAGE_KEYS.bomFormulas, { id: 'bom1', outputSku: 'SKU1', outputName: 'Output', batchSizeKg: 10, wastePct: 1, components: [{ sku: 'RAW1', name: 'Raw', qtyPerBatch: 2 }] }],
+  [STORAGE_KEYS.installments, { id: 'ins1', contractNumber: 'I1', customerName: 'Customer', totalAmountIrr: 100, downPaymentIrr: 10, installmentsCount: 9, paidCount: 1, monthlyAmountIrr: 10, nextDueDate: '1404/01/01' }],
 ];
 
 test('accepts supported empty collections and structurally valid business records', () => {
