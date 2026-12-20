@@ -11,7 +11,6 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.inventory, { id: 'inv1', sku: 'SKU-1', name: 'item', category: 'raw', warehouse: 'main', unit: 'kg', qtyOnHand: 1, reorderPoint: 0, fifoUnitCost: 10, totalValue: 10, lastBatchDate: '1404/01/01', lotNumber: 'LOT-1', cartonCount: 1 }],
   [STORAGE_KEYS.fifoLayers, { id: 'f1', sku: 'SKU-1', productName: 'item', warehouse: 'main', date: '1404/01/01', lotNumber: 'LOT-1', initialQty: 1, remainingQty: 1, unitCost: 10, sourceDoc: 'OPENING' }],
   [STORAGE_KEYS.parties, { id: 'p1', code: 'P1', name: 'party', partyType: 'customer', priceTier: 'standard', nationalId: '', economicCode: '', phone: '', email: '', city: '', address: '', creditLimit: 0, discountPct: 0, openingBalance: 0, status: 'فعال' }],
-  [STORAGE_KEYS.followupNotes, { id: 'fn1', partyId: 'p1', date: '1405/09/29', channel: 'تماس', note: 'Follow-up completed' }],
   [STORAGE_KEYS.purchaseOrders, { id: 'po1', orderNumber: 'PO-1', supplierName: 'supplier', createdAt: '2026-01-01T00:00:00.000Z', status: 'پیش‌نویس', notes: '', lines: [], estimatedTotal: 0 }],
   [STORAGE_KEYS.movements, { id: 'm1', date: '1404/01/01', type: 'ورود', sku: 'SKU-1', itemName: 'item', qty: 1, unitCost: 10, referenceDoc: 'PO-1', warehouse: 'main' }],
   [STORAGE_KEYS.bankTxs, { id: 'b1', date: '1404/01/01', bankName: 'bank', description: 'deposit', amount: 10, type: 'واریز', reconciled: false }],
@@ -33,6 +32,7 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.warehouseSlips, { id: 'ws1', slipNumber: 'WS1', date: '1404/01/01', slipType: 'حواله خروج', partyName: 'Customer', warehouse: 'Main', totalWeightKg: 10, driverName: 'Driver', status: 'صادر شده' }],
   [STORAGE_KEYS.bomFormulas, { id: 'bom1', outputSku: 'SKU1', outputName: 'Output', batchSizeKg: 10, wastePct: 1, components: [{ sku: 'RAW1', name: 'Raw', qtyPerBatch: 2 }] }],
   [STORAGE_KEYS.installments, { id: 'ins1', contractNumber: 'I1', customerName: 'Customer', totalAmountIrr: 100, downPaymentIrr: 10, installmentsCount: 9, paidCount: 1, monthlyAmountIrr: 10, nextDueDate: '1404/01/01' }],
+  [STORAGE_KEYS.followupNotes, { id: 'fn1', partyId: 'p1', date: '1405/09/29', channel: 'تماس', note: 'Follow-up completed' }],
 ];
 
 test('clean devices accept initial shared settings and reconciliation snapshots', () => {
