@@ -990,8 +990,8 @@ function HesabApp() {
         showToast('دسترسی دستگاه همتا لغو و همگام شد.');
       } else if (pkt.type === 'STATE_DELTA' && pkt.storageKey && pkt.payload !== undefined) {
         if (!isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload)) {
-          showToast('پیام همگام‌سازی P2P نامعتبر یا مربوط به کلید پشتیبانی‌نشده بود و کنار گذاشته شد.');
-          return true;
+          showToast('پیام P2P نامعتبر یا پشتیبانی‌نشده بود؛ تأیید دریافت صادر نشد تا فرستنده آن را از صف حذف نکند.');
+          return false;
         }
         const localPayloadByKey: Record<string, unknown> = {
           [STORAGE_KEYS.journals]: journals,
@@ -1044,8 +1044,8 @@ function HesabApp() {
             },
             ...prev,
           ]);
-          showToast(`تداخل همگام‌سازی P2P از «${pkt.fromName}» برای بررسی دستی ثبت شد.`);
-          return true;
+          showToast(`تداخل همگام‌سازی P2P از «${pkt.fromName}» نیازمند بررسی دستی است؛ تا ثبت پایدار تعارض، تأیید دریافت صادر نمی‌شود.`);
+          return false;
         }
 
         let nextValue: unknown;
