@@ -39,7 +39,13 @@ end;
 $$;
 
 revoke all on function public.hesab_initialize_shared_password_once(text,text) from public, anon, authenticated;
-revoke all on function public.hesab_initialize_shared_password_once(text,text,text) from public, anon, authenticated;
+do $
+begin
+  if to_regprocedure('public.hesab_initialize_shared_password_once(text,text,text)') is not null then
+    execute 'revoke all on function public.hesab_initialize_shared_password_once(text,text,text) from public, anon, authenticated';
+  end if;
+end;
+$;
 revoke all on function public.hesab_initialize_shared_password_once(text,text,text,text) from public, anon, authenticated;
 grant execute on function public.hesab_initialize_shared_password_once(text,text,text,text) to service_role;
 
