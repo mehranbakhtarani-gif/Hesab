@@ -423,7 +423,7 @@ test('FIFO returns reject over-return, missing source layers, changed cost and w
   }));
 });
 
-test('FIFO returns reject duplicate prior allocations beyond the original issue quantity', () => {
+test('FIFO returns reject prior allocations with altered cost or warehouse provenance', () => {
   const item = INITIAL_INVENTORY[0];
   const layers = seedInitialFifoLayers([item]);
   const issued = applyManualInventoryMovementAndFifo({
@@ -431,6 +431,17 @@ test('FIFO returns reject duplicate prior allocations beyond the original issue 
     unitCost: item.fifoUnitCost, referenceDoc: 'RETURN-ISSUE-03', fifoLayers: layers,
   });
   const source = issued.fifoAllocations[0];
+  for (const prior of [
+    { ...source, unitCost: source.unitCost + 1 },
+    { ...source, warehouse: 'انبار دیگر' },
+  ]) {
+    assert.throws(() => restoreFifoReturnAllocations({
+      fifoLayers: issued.nextFifoLayers, sku: item.sku, warehouse: item.warehouse,
+      originalAllocations: issued.fifoAllocations,
+      priorReturnAllocations: [prior],
+      qty: 1,
+    }));
+  }
   assert.throws(() => restoreFifoReturnAllocations({
     fifoLayers: issued.nextFifoLayers, sku: item.sku, warehouse: item.warehouse,
     originalAllocations: issued.fifoAllocations,
