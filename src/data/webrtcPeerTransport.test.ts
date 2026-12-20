@@ -37,12 +37,12 @@ test('keeps small P2P operations in a single transport frame', () => {
   assert.deepEqual(splitPeerOperationPayload(payload), [payload]);
 });
 
-test('fragments large P2P operations into bounded, lossless frames', () => {
+test('fragments large P2P operations into DataChannel-safe, lossless frames', () => {
   const payload = 'x'.repeat(700_000);
   const chunks = splitPeerOperationPayload(payload);
   assert.ok(chunks);
   assert.ok(chunks.length > 1);
-  assert.ok(chunks.every((chunk) => chunk.length <= 256 * 1024));
+  assert.ok(chunks.every((chunk) => chunk.length <= 10 * 1024));
   assert.equal(chunks.join(''), payload);
 });
 
