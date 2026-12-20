@@ -171,7 +171,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTabKey>(initialTab);
   useEffect(() => {
-    if (role === 'supervisor' && activeTab !== 'backup') setActiveTab('backup');
+    if (role === 'supervisor' && activeTab !== 'backup' && activeTab !== 'p2p') setActiveTab('backup');
   }, [role, activeTab]);
   const [settingsSearch, setSettingsSearch] = useState('');
   const [currentPinInput, setCurrentPinInput] = useState('');
@@ -571,7 +571,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             { id: 'invoice' as const, label: 'طراحی فاکتور و چاپ', icon: 'receipt_long' },
             { id: 'backup' as const, label: 'اسنپ‌شات محلی و پشتیبان', icon: 'backup' },
             { id: 'p2p' as const, label: 'همگام‌سازی P2P، آفلاین و سیستم', icon: 'hub' },
-          ].filter((tab) => role !== 'supervisor' || tab.id === 'backup').map((tab) => (
+          ].filter((tab) => role !== 'supervisor' || tab.id === 'backup' || tab.id === 'p2p').map((tab) => (
             <button
               key={tab.id}
               type="button"
@@ -1991,6 +1991,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     >
                       + ساخت کد دعوت ۱۵ دقیقه‌ای
                     </button>
+                    {role !== 'supervisor' && (
                     <button
                       type="button"
                       onClick={async () => {
@@ -2003,6 +2004,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     >
                       چرخش کلید هویت (Rotate)
                     </button>
+                    )}
                   </div>
                 </div>
 
@@ -2231,6 +2233,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             >
                               تست سلامت
                             </button>
+                            {role !== 'supervisor' && (
                             <button
                               type="button"
                               onClick={async () => {
@@ -2249,6 +2252,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             >
                               لغو اتصال
                             </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -2280,6 +2284,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         {' · '}
                         نسخه همتا: {Array.isArray(conflict.remotePayload) ? `${toPersianDigits(conflict.remotePayload.length)} رکورد` : 'تنظیمات مشترک'}
                       </div>
+                      {role === 'supervisor' ? (
+                        <div className="text-[10px] text-amber-700 dark:text-amber-300">این دستگاه فقط نسخه پشتیبان نگه می‌دارد؛ مدیر باید تعارض را بررسی و حل کند.</div>
+                      ) : (
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
@@ -2323,6 +2330,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           اعمال نسخه همتا
                         </button>
                       </div>
+                      )}
                     </div>
                   ))}
                 </div>
