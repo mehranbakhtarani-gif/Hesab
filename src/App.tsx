@@ -5216,7 +5216,16 @@ function HesabApp() {
               : `موجودی کافی نیست؛ مقدار حواله باید بیشتر از صفر و حداکثر ${toPersianDigits(targetItem.qtyOnHand)} ${targetItem.unit} باشد.`);
             return false;
           }
-          const slipNum = `SLP-1404-${301 + warehouseSlips.length}`;
+          const usedSlipNumbers = new Set(warehouseSlips.map((slip) => slip.slipNumber.trim().toLowerCase()));
+          const lastSlipSequence = warehouseSlips.reduce((max, slip) => {
+            const match = slip.slipNumber.match(/^SLP-1404-(\\d+)$/i);
+            return match ? Math.max(max, Number(match[1])) : max;
+          }, 300);
+          const slipNum = `SLP-1404-${lastSlipSequence + 1}`;
+          if (usedSlipNumbers.has(slipNum.toLowerCase())) {
+            showToast('شماره حواله سریع تکراری است؛ دوباره تلاش کنید.');
+            return false;
+          }
           let nextInventory = inventory;
           let nextFifoLayers = fifoLayers;
           let nextMovements = movements;
@@ -5235,7 +5244,7 @@ function HesabApp() {
           }
           const nextSlips = [
             {
-              id: `slp-mq-${Date.now()}`,
+              id: `slp-mq-${crypto.randomUUID()}`,
               slipNumber: slipNum,
               date: getTodayShamsi(),
               slipType: 'حواله خروج' as const,
