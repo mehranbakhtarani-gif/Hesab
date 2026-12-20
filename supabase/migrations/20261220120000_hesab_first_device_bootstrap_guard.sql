@@ -40,8 +40,8 @@ begin
 end;
 $$;
 
--- Retire the previous three-argument setup RPC and any two-argument
--- predecessor if present. Only the four-argument guarded RPC remains executable.
+-- Retire the previous three-argument setup RPC. Only the four-argument
+-- guarded RPC remains executable.
 do $revoke$
 begin
   if to_regprocedure('public.hesab_initialize_shared_password_once(text,text,text)') is not null then
