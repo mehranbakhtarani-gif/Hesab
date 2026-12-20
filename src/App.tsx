@@ -965,6 +965,7 @@ function HesabApp() {
         showToast('دسترسی دستگاه همتا لغو و همگام شد.');
       } else if (pkt.type === 'STATE_BATCH') {
         if (!isSupportedMeshDeltaBatch(pkt.changes)) return false;
+        const localBankReconciliation = await exportBankReconciliationBackup();
         const changes = pkt.changes;
         if (!changes.length || changes.length > 32) return false;
         const localByKey: Record<string, unknown> = {
@@ -998,6 +999,7 @@ function HesabApp() {
           [STORAGE_KEYS.warehouseSlips]: warehouseSlips,
           [STORAGE_KEYS.bomFormulas]: bomFormulas,
           [STORAGE_KEYS.installments]: installments,
+          [STORAGE_KEYS.bankReconciliation]: localBankReconciliation,
         };
         const mergeByKey: Record<string, (incoming: unknown) => unknown> = {
           [STORAGE_KEYS.journals]: (incoming) => mergeRecordsByKey(journals, incoming as JournalEntry[], (row) => row.id),
@@ -1030,6 +1032,7 @@ function HesabApp() {
           [STORAGE_KEYS.warehouseSlips]: (incoming) => mergeRecordsByKey(warehouseSlips, incoming as WarehouseSlipRecord[], (row) => row.id),
           [STORAGE_KEYS.bomFormulas]: (incoming) => mergeRecordsByKey(bomFormulas, incoming as BomFormulaRecord[], (row) => row.id),
           [STORAGE_KEYS.installments]: (incoming) => mergeRecordsByKey(installments, incoming as InstallmentPlanRecord[], (row) => row.id),
+          [STORAGE_KEYS.bankReconciliation]: (incoming) => incoming,
         };
         const applyByKey: Record<string, (value: unknown) => void> = {
           [STORAGE_KEYS.journals]: (value) => setJournals(value as JournalEntry[]),
@@ -1062,6 +1065,7 @@ function HesabApp() {
           [STORAGE_KEYS.warehouseSlips]: (value) => setWarehouseSlips(value as WarehouseSlipRecord[]),
           [STORAGE_KEYS.bomFormulas]: (value) => setBomFormulas(value as BomFormulaRecord[]),
           [STORAGE_KEYS.installments]: (value) => setInstallments(value as InstallmentPlanRecord[]),
+          [STORAGE_KEYS.bankReconciliation]: () => undefined,
         };
         const seenKeys = new Set<string>();
         const nextValues: Record<string, unknown> = {};
@@ -1102,7 +1106,13 @@ function HesabApp() {
           return true;
         }
         try {
-          await commitDurableStorageBatch(nextValues, [], { queueP2P: false, receivedOperation });
+          const durableValues = Object.fromEntries(
+            Object.entries(nextValues).filter(([key]) => key !== STORAGE_KEYS.bankReconciliation),
+          );
+          const reconciliationMeta = Object.prototype.hasOwnProperty.call(nextValues, STORAGE_KEYS.bankReconciliation)
+            ? prepareBankReconciliationBackupRestore(nextValues[STORAGE_KEYS.bankReconciliation])
+            : [];
+          await commitDurableStorageBatch(durableValues, reconciliationMeta, { queueP2P: false, receivedOperation });
           for (const change of changes) applyByKey[change.storageKey](nextValues[change.storageKey]);
         } catch (error) {
           showToast(error instanceof Error
@@ -1116,7 +1126,9 @@ function HesabApp() {
           showToast('پیام P2P نامعتبر یا پشتیبانی‌نشده بود؛ تأیید دریافت صادر نشد تا فرستنده آن را از صف حذف نکند.');
           return false;
         }
+        const localBankReconciliation = await exportBankReconciliationBackup();
         const localPayloadByKey: Record<string, unknown> = {
+          [STORAGE_KEYS.bankReconciliation]: localBankReconciliation,
           [STORAGE_KEYS.journals]: journals,
           [STORAGE_KEYS.invoices]: invoices,
           [STORAGE_KEYS.cheques]: cheques,
@@ -1281,11 +1293,18 @@ function HesabApp() {
         } else if (pkt.storageKey === STORAGE_KEYS.installments) {
           nextValue = mergeRecordsByKey(installments, pkt.payload as InstallmentPlanRecord[], (r) => r.id);
           applyState = () => setInstallments(nextValue as InstallmentPlanRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.bankReconciliation) {
+          nextValue = pkt.payload;
+          applyState = () => undefined;
         }
 
         if (applyState && nextValue !== undefined) {
           try {
-            await commitDurableStorageBatch({ [pkt.storageKey]: nextValue }, [], { queueP2P: false, receivedOperation });
+            const values = pkt.storageKey === STORAGE_KEYS.bankReconciliation ? {} : { [pkt.storageKey]: nextValue };
+            const meta = pkt.storageKey === STORAGE_KEYS.bankReconciliation
+              ? prepareBankReconciliationBackupRestore(nextValue)
+              : [];
+            await commitDurableStorageBatch(values, meta, { queueP2P: false, receivedOperation });
             applyState();
           } catch (error) {
             showToast(error instanceof Error
@@ -1390,6 +1409,10 @@ function HesabApp() {
   const handleBankReconciliationSaved = useCallback(async () => {
     try {
       const snapshot = await handleGetBackupSnapshot();
+      await commitDurableStorageBatch({}, [], {
+        fromName: userPrefs.deviceName || userPrefs.displayName || 'مدیر',
+        extraP2PChanges: [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: snapshot.bankReconciliation }],
+      });
       await saveAutoSnapshotToIdb({
         id: `auto-${Date.now()}`,
         label: 'پشتیبان خودکار (تطبیق بانکی)',
@@ -1400,10 +1423,10 @@ function HesabApp() {
     } catch {
       // The selected folder is optional; the IndexedDB reconciliation save remains authoritative.
     }
-  }, [handleGetBackupSnapshot]);
+  }, [handleGetBackupSnapshot, userPrefs.deviceName, userPrefs.displayName]);
 
   const handlePeerPaired = useCallback(async (peerDeviceId: string) => {
-    const snapshot = createFullBackupSnapshot();
+    const snapshot = await handleGetBackupSnapshot();
     await commitDurableStorageBatch({
       [STORAGE_KEYS.journals]: snapshot.journals,
       [STORAGE_KEYS.invoices]: snapshot.invoices,
@@ -1438,8 +1461,9 @@ function HesabApp() {
     }, [], {
       targetDeviceIds: [peerDeviceId],
       fromName: userPrefs.deviceName || userPrefs.displayName || 'مدیر',
+      extraP2PChanges: [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: snapshot.bankReconciliation }],
     });
-  }, [userPrefs.deviceName, userPrefs.displayName]);
+  }, [handleGetBackupSnapshot, userPrefs.deviceName, userPrefs.displayName]);
 
   const handleResolvePeerConflict = useCallback(async (
     conflict: DurablePeerConflict,
@@ -1542,9 +1566,16 @@ function HesabApp() {
     } else if (conflict.storageKey === STORAGE_KEYS.installments) {
       nextValue = mergeRecordsByKey(installments, remote as InstallmentPlanRecord[], (row) => row.id);
       applyState = () => setInstallments(nextValue as InstallmentPlanRecord[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.bankReconciliation) {
+      nextValue = remote;
+      applyState = () => undefined;
     }
     if (!applyState || nextValue === undefined) throw new Error('این نوع تعارض در نسخهٔ فعلی قابل حل نیست.');
-    await commitDurableStorageBatch({ [conflict.storageKey]: nextValue }, [], { queueP2P: false });
+    if (conflict.storageKey === STORAGE_KEYS.bankReconciliation) {
+      await commitDurableStorageBatch({}, prepareBankReconciliationBackupRestore(nextValue), { queueP2P: false });
+    } else {
+      await commitDurableStorageBatch({ [conflict.storageKey]: nextValue }, [], { queueP2P: false });
+    }
     applyState();
   }, [
     journals, invoices, cheques, inventory, purchaseOrders, fifoLayers, parties,
