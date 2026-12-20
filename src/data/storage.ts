@@ -544,12 +544,11 @@ const P2P_RECORD_IDENTITY_FIELD: Record<string, string> = {
   [STORAGE_KEYS.currencies]: 'code',
 };
 
-function getDeletedP2PRecords(item: { key: string; storedValue: unknown; previousLocalStorageRaw?: string | null }): unknown[] {
+function getDeletedP2PRecords(item: { key: string; storedValue: unknown; previousDurableValue?: unknown }): unknown[] {
   const identityField = P2P_RECORD_IDENTITY_FIELD[item.key];
-  if (!identityField || !Array.isArray(item.storedValue) || !item.previousLocalStorageRaw) return [];
+  const previous = item.previousDurableValue;
+  if (!identityField || !Array.isArray(item.storedValue) || !Array.isArray(previous)) return [];
   try {
-    const previous = JSON.parse(item.previousLocalStorageRaw);
-    if (!Array.isArray(previous)) return [];
     const currentIds = new Set(
       item.storedValue.map((row) => row && typeof row === 'object' ? (row as Record<string, unknown>)[identityField] : null)
         .filter((id): id is string => typeof id === 'string'),
@@ -599,7 +598,7 @@ export async function commitDurableStorageBatch(
     throw new Error(`ثبت پایدار متوقف شد؛ ابتدا اختلاف نسخه‌های این کلیدها را بررسی کنید: ${blockedKeys.join(', ')}`);
   }
 
-  const prepared = entries.map(([key, value]) => {
+  const prepared = await Promise.all(entries.map(async ([key, value]) => {
     const recordKey = SHARED_STORAGE_KEY_MAP[key];
     if (!recordKey) throw new Error(`کلید ${key} هنوز در مسیر ذخیره‌سازی پایدار دسته‌بندی نشده است.`);
     const storedValue = key === STORAGE_KEYS.snapshots && Array.isArray(value)
@@ -608,8 +607,9 @@ export async function commitDurableStorageBatch(
     if (serialized === undefined) throw new Error(`مقدار کلید ${key} قابل تبدیل به JSON نیست.`);
     let previousLocalStorageRaw: string | null | undefined;
     try { previousLocalStorageRaw = window.localStorage.getItem(key); } catch { previousLocalStorageRaw = undefined; }
-    return { key, recordKey, storedValue, serialized, previousLocalStorageRaw };
-  });
+    const previousDurableValue = await readLocalRecord(recordKey);
+    return { key, recordKey, storedValue, serialized, previousLocalStorageRaw, previousDurableValue };
+  }));
 
   // Prepare immutable P2P envelopes before the Dexie transaction. Their durable
   // outbox markers are inserted in the SAME transaction as canonical records,
