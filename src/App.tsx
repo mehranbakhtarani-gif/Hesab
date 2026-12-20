@@ -58,7 +58,6 @@ import {
   applyInvoiceInventoryAndFifo,
   applyManualInventoryMovementAndFifo,
   buildAssetDisposalJournal,
-  buildBankReconciliationAdjustmentJournal,
   buildChequeLifecycleJournal,
   buildCommissionSettlementJournal,
   buildDepreciationJournal,
