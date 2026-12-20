@@ -27,6 +27,7 @@ import {
   hashOperatorPin,
   matchBankTransactionsToLedger,
   reconcileInventoryValuesFromFifo,
+  restoreFifoReturnAllocations,
   runAccountingIntegrityAudit,
   seedInitialFifoLayers,
   upgradeLegacySingleLineJournals,
@@ -364,6 +365,78 @@ test('manual warehouse issue returns exact FIFO source-layer allocations', () =>
     result.totalValueDeltaIrr,
     Math.round(result.fifoAllocations.reduce((sum, allocation) => sum + allocation.qty * allocation.unitCost, 0)),
   );
+});
+
+test('FIFO returns restore exact original layers and support multiple partial returns', () => {
+  const item = INITIAL_INVENTORY[0];
+  const layers = seedInitialFifoLayers([item]);
+  const issued = applyManualInventoryMovementAndFifo({
+    item, type: 'خروج', qty: Math.min(7, item.qtyOnHand),
+    unitCost: item.fifoUnitCost, referenceDoc: 'RETURN-ISSUE-01', fifoLayers: layers,
+  });
+  const firstQty = Math.min(2, issued.fifoAllocations.reduce((sum, a) => sum + a.qty, 0));
+  const first = restoreFifoReturnAllocations({
+    fifoLayers: issued.nextFifoLayers, sku: item.sku, warehouse: item.warehouse,
+    originalAllocations: issued.fifoAllocations, qty: firstQty,
+  });
+  assert.ok(Math.abs(first.returnAllocations.reduce((sum, a) => sum + a.qty, 0) - firstQty) < 1e-8);
+  const secondQty = Math.min(3, issued.fifoAllocations.reduce((sum, a) => sum + a.qty, 0) - firstQty);
+  const second = restoreFifoReturnAllocations({
+    fifoLayers: first.nextFifoLayers, sku: item.sku, warehouse: item.warehouse,
+    originalAllocations: issued.fifoAllocations, priorReturnAllocations: first.returnAllocations, qty: secondQty,
+  });
+  const allPrior = [...first.returnAllocations, ...second.returnAllocations];
+  assert.ok(Math.abs(allPrior.reduce((sum, a) => sum + a.qty, 0) - firstQty - secondQty) < 1e-8);
+  for (const allocation of allPrior) {
+    const original = issued.fifoAllocations.find((a) => a.layerId === allocation.layerId);
+    assert.equal(allocation.unitCost, original?.unitCost);
+    assert.equal(allocation.warehouse, original?.warehouse);
+  }
+});
+
+test('FIFO returns reject over-return, missing source layers, changed cost and warehouse mismatch', () => {
+  const item = INITIAL_INVENTORY[0];
+  const layers = seedInitialFifoLayers([item]);
+  const issued = applyManualInventoryMovementAndFifo({
+    item, type: 'خروج', qty: Math.min(7, item.qtyOnHand),
+    unitCost: item.fifoUnitCost, referenceDoc: 'RETURN-ISSUE-02', fifoLayers: layers,
+  });
+  const totalIssued = issued.fifoAllocations.reduce((sum, a) => sum + a.qty, 0);
+  assert.throws(() => restoreFifoReturnAllocations({
+    fifoLayers: issued.nextFifoLayers, sku: item.sku, warehouse: item.warehouse,
+    originalAllocations: issued.fifoAllocations, qty: totalIssued + 1,
+  }));
+  assert.throws(() => restoreFifoReturnAllocations({
+    fifoLayers: issued.nextFifoLayers.filter((layer) => layer.id !== issued.fifoAllocations[0].layerId),
+    sku: item.sku, warehouse: item.warehouse, originalAllocations: issued.fifoAllocations, qty: 1,
+  }));
+  const changedCost = issued.nextFifoLayers.map((layer) =>
+    layer.id === issued.fifoAllocations[0].layerId ? { ...layer, unitCost: layer.unitCost + 1 } : layer
+  );
+  assert.throws(() => restoreFifoReturnAllocations({
+    fifoLayers: changedCost, sku: item.sku, warehouse: item.warehouse,
+    originalAllocations: issued.fifoAllocations, qty: 1,
+  }));
+  assert.throws(() => restoreFifoReturnAllocations({
+    fifoLayers: issued.nextFifoLayers, sku: item.sku, warehouse: 'انبار دیگر',
+    originalAllocations: issued.fifoAllocations, qty: 1,
+  }));
+});
+
+test('FIFO returns reject duplicate prior allocations beyond the original issue quantity', () => {
+  const item = INITIAL_INVENTORY[0];
+  const layers = seedInitialFifoLayers([item]);
+  const issued = applyManualInventoryMovementAndFifo({
+    item, type: 'خروج', qty: Math.min(7, item.qtyOnHand),
+    unitCost: item.fifoUnitCost, referenceDoc: 'RETURN-ISSUE-03', fifoLayers: layers,
+  });
+  const source = issued.fifoAllocations[0];
+  assert.throws(() => restoreFifoReturnAllocations({
+    fifoLayers: issued.nextFifoLayers, sku: item.sku, warehouse: item.warehouse,
+    originalAllocations: issued.fifoAllocations,
+    priorReturnAllocations: [{ ...source, qty: source.qty + 1 }],
+    qty: 1,
+  }));
 });
 
 test('buildInvoiceAutoJournal and buildReversalJournalEntry produce balanced compound entries', () => {
