@@ -657,7 +657,7 @@ test('interrupted backup restore keeps its journal after a localStorage quota fa
   });
 
   await page.goto('/');
-  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('alert').filter({ hasText: 'بازیابی خودکار اطلاعات محلی ناموفق بود' })).toBeVisible({ timeout: 30_000 });
   
 
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_restore_quota_once'))).toBe('0');
@@ -761,7 +761,7 @@ test('corrupt backup restore journal with unsupported key is preserved without o
   });
 
   await page.goto('/');
-  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('alert').filter({ hasText: 'بازیابی خودکار اطلاعات محلی ناموفق بود' })).toBeVisible({ timeout: 30_000 });
   
   await expect(page.getByRole('alert').filter({ hasText: 'بازیابی خودکار اطلاعات محلی ناموفق بود' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('نمای کلی مالی و تراز')).toHaveCount(0);
@@ -843,7 +843,7 @@ test('invalid backup restore journal value is rejected before any local setting 
   });
 
   await page.goto('/');
-  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('alert').filter({ hasText: 'بازیابی خودکار اطلاعات محلی ناموفق بود' })).toBeVisible({ timeout: 30_000 });
   
   await expect(page.getByRole('alert').filter({ hasText: 'بازیابی خودکار اطلاعات محلی ناموفق بود' }))
     .toBeVisible({ timeout: 30_000 });
