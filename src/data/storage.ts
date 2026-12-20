@@ -67,6 +67,7 @@ import {
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 import type { PurchaseOrderRecord } from './purchaseOrders';
 import { writeWorkspaceFolderSnapshot } from './workspaceFolder';
+import { exportBankReconciliationBackup } from './bankReconciliationStore';
 import { ensureLocalMeshIdentity, loadPairedPeersFromIdb } from './indexedDbVault';
 import {
   INITIAL_ACCOUNTS,
@@ -174,7 +175,12 @@ let unresolvedStorageConflicts = new Set<string>();
 /** Mirror a committed local workspace snapshot into this device's selected folder, when supported. */
 function mirrorWorkspaceFolderAfterCommit(): void {
   try {
-    void writeWorkspaceFolderSnapshot(createFullBackupSnapshot()).catch(() => undefined);
+    void exportBankReconciliationBackup()
+      .then((bankReconciliation) => writeWorkspaceFolderSnapshot({
+        ...createFullBackupSnapshot(),
+        bankReconciliation,
+      }))
+      .catch(() => undefined);
   } catch {
     // Folder access is optional and must never roll back an already committed local transaction.
   }
