@@ -20,7 +20,7 @@ const RECORD_ARRAY_FIELDS = [
 ] as const;
 
 const STRING_ARRAY_FIELDS = ['pinnedInvoices', 'lockedFiscalYears'] as const;
-const OBJECT_FIELDS = ['company', 'invoiceSettings', 'userPrefs'] as const;
+const OBJECT_FIELDS = ['company', 'invoiceSettings', 'userPrefs', 'bankReconciliation'] as const;
 
 // These are the nested record collections that are part of the persisted accounting model.
 const NESTED_RECORD_ARRAY_FIELDS: Record<string, readonly string[]> = {
@@ -79,6 +79,20 @@ export function validateBackupPayload(value: unknown): value is Record<string, u
     if (field in backup && !isRecord(backup[field])) return false;
     if (field === 'invoiceSettings' && isRecord(backup[field]) &&
       !validateNestedCollections(backup[field] as Record<string, unknown>, NESTED_RECORD_ARRAY_FIELDS.invoiceSettings)) return false;
+    if (field === 'bankReconciliation' && isRecord(backup[field])) {
+      const reconciliation = backup[field] as Record<string, unknown>;
+      if (reconciliation.version !== 1) return false;
+      if (reconciliation.lastSessionId === null && reconciliation.session === null) continue;
+      if (typeof reconciliation.lastSessionId !== 'string' || !isRecord(reconciliation.session)) return false;
+      const session = reconciliation.session;
+      if (session.version !== 1 || typeof session.sourceFileName !== 'string' ||
+          typeof session.savedAt !== 'string' || !isRecord(session.report)) return false;
+      const report = session.report;
+      if (report.sessionId !== reconciliation.lastSessionId || typeof report.sessionId !== 'string' ||
+          !Array.isArray(report.rows) || !report.rows.every(isRecord) ||
+          !Array.isArray(report.unmatchedBookLines) || !report.unmatchedBookLines.every(isRecord) ||
+          !isRecord(report.summary)) return false;
+    }
   }
   return true;
 }
