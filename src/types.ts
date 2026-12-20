@@ -769,8 +769,6 @@ export interface UserPreferences {
   offlineVaultPasswordHint?: string;
   deviceName?: string;
   p2pConflictPolicy?: ConflictPolicy;
-  meshRelayEnabled?: boolean;
-  meshRelayUrl?: string;
   showAllModules?: boolean;
   aiVoiceOutput?: boolean;
   aiEnsembleEnabled?: boolean;
