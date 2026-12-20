@@ -18,12 +18,12 @@ const makeJournal = (id: string, marker: string) => ({
 const baselineLocalData = [makeJournal('local-journal', 'local-version')];
 
 async function enterOfflineDashboard(page: Page) {
-  await page.addInitScript((initialJournals) => {
+  await page.addInitScript(({ key, initialJournals }) => {
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
-    if (localStorage.getItem(JOURNALS_KEY) === null) {
-      localStorage.setItem(JOURNALS_KEY, JSON.stringify(initialJournals));
+    if (localStorage.getItem(key) === null) {
+      localStorage.setItem(key, JSON.stringify(initialJournals));
     }
-  }, baselineLocalData);
+  }, { key: JOURNALS_KEY, initialJournals: baselineLocalData });
   await page.goto('/');
   await expect(page.locator('#root .warehouse-app-shell').first()).toBeVisible({ timeout: 30_000 });
 }
