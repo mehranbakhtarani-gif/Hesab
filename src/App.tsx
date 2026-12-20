@@ -40,6 +40,7 @@ const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { isSupportedMeshDeltaPayload } from './data/meshSync';
+import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
@@ -1910,12 +1911,16 @@ function HesabApp() {
   const handleImportBackup = async (jsonText: string): Promise<boolean> => {
     let snap: Partial<FullBackupSnapshot>;
     try {
-      const parsed: unknown = JSON.parse(jsonText);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid backup shape');
+      const parsed = parseBackupRootSafely(jsonText);
+      if (!validateBackupPayload(parsed)) {
+        playAudioCue('warning', audioEnabled);
+        showToast('ساختار فایل پشتیبان معتبر نیست؛ هیچ داده‌ای بازیابی نشد.');
+        return false;
+      }
       snap = parsed as Partial<FullBackupSnapshot>;
     } catch {
       playAudioCue('warning', audioEnabled);
-      showToast('فایل JSON معتبر نیست.');
+      showToast('فایل JSON معتبر نیست یا ساختار ریشهٔ آن پشتیبانی نمی‌شود.');
       return false;
     }
 
