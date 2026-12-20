@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 
 const JOURNALS_KEY = 'billion_hesab_journals_v2';
-const DATABASE_NAME = 'hesab-local-first-v1';
+const DATABASE_NAME = 'billion_hesab_vault_v1';
 const makeJournal = (id: string, marker: string) => ({
   id,
   docNumber: `E2E-${id}`,
@@ -20,174 +20,144 @@ const baselineLocalData = [makeJournal('local-journal', 'local-version')];
 async function enterOfflineDashboard(page: Page) {
   await page.addInitScript((initialJournals) => {
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
-    if (localStorage.getItem('billion_hesab_journals_v2') === null) {
-      localStorage.setItem('billion_hesab_journals_v2', JSON.stringify(initialJournals));
+    if (localStorage.getItem(JOURNALS_KEY) === null) {
+      localStorage.setItem(JOURNALS_KEY, JSON.stringify(initialJournals));
     }
-    (window as any).__openLocalDatabase = () => new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('hesab-local-first-v1');
+  }, baselineLocalData);
+  await page.goto('/');
+  await expect(page.locator('#root .warehouse-app-shell').first()).toBeVisible({ timeout: 30_000 });
+}
+
+async function seedPeerConflict(page: Page, options: {
+  id: string;
+  localPayload: unknown;
+  remotePayload: unknown;
+}) {
+  await page.evaluate(async ({ id, localPayload, remotePayload }) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('billion_hesab_vault_v1', 2);
       request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains('records')) {
-          const store = db.createObjectStore('records', { keyPath: 'key' });
-          store.createIndex('updatedAt', 'updatedAt');
-          store.createIndex('revision', 'revision');
+        if (!request.result.objectStoreNames.contains('mesh_conflicts')) {
+          request.result.createObjectStore('mesh_conflicts', { keyPath: 'id' });
         }
-        if (!db.objectStoreNames.contains('outbox')) {
-          const store = db.createObjectStore('outbox', { keyPath: 'id' });
-          store.createIndex('deviceId', 'deviceId');
-          store.createIndex('localRevision', 'localRevision');
-          store.createIndex('recordKey', 'recordKey');
-          store.createIndex('status', 'status');
-          store.createIndex('createdAt', 'createdAt');
-          store.createIndex('[status+localRevision]', ['status', 'localRevision']);
-        }
-        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-  }, baselineLocalData);
-  await page.goto('/');
-  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
-  
-  // The dashboard heading differs across app shells; subsequent assertions target the actual conflict UI.
-}
-
-async function seedConflict(page: Page, options: { id: string; localData: unknown; remoteData: unknown; remoteDeleted?: boolean }) {
-  await page.evaluate(async ({ id, localData, remoteData, remoteDeleted }) => {
-    const db = await (window as any).__openLocalDatabase();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(['records', 'meta'], 'readwrite');
-      tx.objectStore('records').put({
-        key: 'journals',
-        data: localData,
-        updatedAt: new Date().toISOString(),
-        revision: 1,
-        remoteVersion: 1,
-        deleted: false,
-      });
-      tx.objectStore('meta').put({
-        key: `syncConflict:${id}`,
-        value: {
-          id,
-          recordKey: 'journals',
-          localData,
-          localDeleted: false,
-          remoteData,
-          remoteVersion: 2,
-          remoteDeleted: Boolean(remoteDeleted),
-          remoteDevice: 'ehsan_mobile',
-          createdAt: new Date().toISOString(),
-          status: 'open',
-        },
+      const tx = db.transaction('mesh_conflicts', 'readwrite');
+      tx.objectStore('mesh_conflicts').put({
+        id,
+        storageKey: 'journals',
+        fromDeviceId: 'ehsan_mobile',
+        fromName: 'ehsan_mobile',
+        sentAt: new Date().toISOString(),
+        detectedAt: new Date().toISOString(),
+        localPayload,
+        remotePayload,
+        status: 'open',
       });
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error ?? new Error('Conflict fixture transaction aborted'));
+      tx.onabort = () => reject(tx.error ?? new Error('P2P conflict fixture transaction aborted'));
     });
     db.close();
   }, options);
 }
 
-async function readConflictState(page: Page, id: string) {
+async function openP2PConflictReview(page: Page) {
+  const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
+  await sidebar.hover();
+  await sidebar.getByRole('button', { name: 'کنترل و سیستم' }).click();
+  await sidebar.getByRole('button', { name: 'تنظیمات سیستم', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: /تنظیمات جامع بیلیون حساب/ });
+  await expect(settings).toBeVisible();
+  await settings.getByRole('button', { name: 'همگام‌سازی P2P، آفلاین و سیستم' }).click();
+  await expect(settings.getByText('تعارض‌های همگام‌سازی P2P')).toBeVisible();
+  return settings;
+}
+
+async function readPeerConflict(page: Page, id: string) {
   return page.evaluate(async (conflictId) => {
-    const db = await (window as any).__openLocalDatabase();
-    const result = await new Promise<{ conflict: any; record: any }>((resolve, reject) => {
-      const tx = db.transaction(['records', 'meta'], 'readonly');
-      const conflictRequest = tx.objectStore('meta').get(`syncConflict:${conflictId}`);
-      const recordRequest = tx.objectStore('records').get('journals');
-      tx.oncomplete = () => resolve({ conflict: conflictRequest.result?.value, record: recordRequest.result });
-      tx.onerror = () => reject(tx.error);
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('billion_hesab_vault_v1', 2);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
     });
-    db.close();
-    return result;
+    const row = await new Promise<any>((resolve, reject) => {
+      const tx = db.transaction('mesh_conflicts', 'readonly');
+      const request = tx.objectStore('mesh_conflicts').get(conflictId);
+      request.onsuccess = () => resolve(request.result ?? null);
+      request.onerror = () => reject(request.error);
+      tx.oncomplete = () => db.close();
+    });
+    return row;
   }, id);
 }
 
-test('sync conflict panel preserves the local journal version when explicitly selected', async ({ page }) => {
+test('P2P conflict review preserves the local journal version when explicitly selected', async ({ page }) => {
   test.setTimeout(90_000);
-  const localData = baselineLocalData;
-  const remoteData = [makeJournal('remote-journal', 'remote-version')];
-
   await enterOfflineDashboard(page);
-  await seedConflict(page, { id: 'e2e-keep-local', localData, remoteData });
+  await seedPeerConflict(page, {
+    id: 'e2e-keep-local',
+    localPayload: baselineLocalData,
+    remotePayload: [makeJournal('remote-journal', 'remote-version')],
+  });
   await page.reload();
 
-  const panel = page.getByRole('region', { name: 'تعارض‌های همگام‌سازی' });
-  await expect(panel).toBeVisible({ timeout: 30_000 });
-  await expect(panel).toContainText('نسخه این دستگاه');
-  await expect(panel).toContainText('نسخه مشترک');
-  await expect(panel).toContainText('local-version');
-  await expect(panel).toContainText('remote-version');
+  const settings = await openP2PConflictReview(page);
+  await expect(settings.getByRole('button', { name: 'حفظ نسخه محلی' })).toBeVisible();
+  await settings.getByRole('button', { name: 'حفظ نسخه محلی' }).click();
+  await expect(settings.getByText('تعارض بازی برای بررسی ثبت نشده است.')).toBeVisible();
 
-  await panel.getByRole('button', { name: 'نگه‌داشتن نسخه این دستگاه' }).click();
-  await expect(panel).toHaveCount(0);
-
-  const state = await readConflictState(page, 'e2e-keep-local');
-  expect(state.conflict.status).toBe('resolved');
-  expect(state.record.data).toEqual(localData);
-  expect(state.record.deleted).toBe(false);
-  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), JOURNALS_KEY)).toEqual(localData);
+  const conflict = await readPeerConflict(page, 'e2e-keep-local');
+  expect(conflict).toMatchObject({ status: 'resolved', resolution: 'local' });
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), JOURNALS_KEY))
+    .toEqual(baselineLocalData);
 });
 
-test('sync conflict panel applies the selected remote tombstone and marks the conflict resolved', async ({ page }) => {
+test('P2P conflict review applies a selected remote tombstone and records the decision', async ({ page }) => {
   test.setTimeout(90_000);
-  const localData = baselineLocalData;
-
   await enterOfflineDashboard(page);
-  await seedConflict(page, {
+  await seedPeerConflict(page, {
     id: 'e2e-accept-remote-delete',
-    localData,
-    remoteData: null,
-    remoteDeleted: true,
+    localPayload: baselineLocalData,
+    remotePayload: { payload: [], deletedRecords: [{ id: 'local-journal' }] },
   });
   await page.reload();
 
-  const panel = page.getByRole('region', { name: 'تعارض‌های همگام‌سازی' });
-  await expect(panel).toBeVisible({ timeout: 30_000 });
-  await expect(panel).toContainText('این رکورد در نسخه مشترک حذف شده است.');
+  const settings = await openP2PConflictReview(page);
+  await expect(settings.getByText(/حذف همتا قطعی است/)).toBeVisible();
+  await settings.getByRole('button', { name: 'اعمال نسخه همتا' }).click();
+  await expect(settings.getByText('تعارض بازی برای بررسی ثبت نشده است.')).toBeVisible();
 
-  await panel.getByRole('button', { name: 'استفاده از نسخه مشترک' }).click();
-  // The remote tombstone can trigger more than one shell navigation. Poll
-  // both persistence layers together and treat transient destroyed contexts as
-  // an incomplete observation rather than a test failure.
-  await expect.poll(async () => {
-    try {
-      const journals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), JOURNALS_KEY);
-      const state = await readConflictState(page, 'e2e-accept-remote-delete');
-      return { journals, ...state };
-    } catch {
-      return null;
-    }
-  }, { timeout: 20_000, intervals: [100, 250, 500, 1000] }).toMatchObject({
-    journals: [],
-    conflict: { status: 'resolved' },
-    record: { data: null, deleted: true, remoteVersion: 2 },
-  });
+  const conflict = await readPeerConflict(page, 'e2e-accept-remote-delete');
+  expect(conflict).toMatchObject({ status: 'resolved', resolution: 'remote' });
+  await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), JOURNALS_KEY))
+    .toEqual([]);
 });
 
-
-test('durable conflict review retains the latest local edit across reload', async ({ page }) => {
+test('durable P2P conflict review retains the latest local edit across reload', async ({ page }) => {
   test.setTimeout(90_000);
   const latestData = [makeJournal('journal-race', 'latest-local-edit')];
   const remoteData = [makeJournal('journal-race', 'remote-version')];
 
   await enterOfflineDashboard(page);
-  await seedConflict(page, {
+  await seedPeerConflict(page, {
     id: 'e2e-latest-local-edit',
-    localData: latestData,
-    remoteData,
+    localPayload: latestData,
+    remotePayload: remoteData,
   });
   await page.reload();
 
-  const panel = page.getByRole('region', { name: 'تعارض‌های همگام‌سازی' });
-  await expect(panel).toBeVisible({ timeout: 30_000 });
-  await expect(panel).toContainText('latest-local-edit');
-  await expect(panel).toContainText('remote-version');
-
-  const state = await readConflictState(page, 'e2e-latest-local-edit');
-  expect(state.conflict.status).toBe('open');
-  expect(state.conflict.localData).toEqual(latestData);
-  expect(state.conflict.remoteData).toEqual(remoteData);
-  expect(state.record.data).toEqual(latestData);
+  const settings = await openP2PConflictReview(page);
+  await expect(settings.getByRole('button', { name: 'حفظ نسخه محلی' })).toBeVisible();
+  const conflict = await readPeerConflict(page, 'e2e-latest-local-edit');
+  expect(conflict).toMatchObject({
+    status: 'open',
+    localPayload: latestData,
+    remotePayload: remoteData,
+  });
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), JOURNALS_KEY))
+    .toEqual(baselineLocalData);
 });
