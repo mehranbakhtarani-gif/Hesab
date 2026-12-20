@@ -40,9 +40,9 @@ jobs:
         run: npm install --legacy-peer-deps
       - name: Install Playwright test runner
         run: npm install --no-save --legacy-peer-deps @playwright/test
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-      - name: Test the deployed PWA with Playwright
+      - name: Install Google Chrome Stable
+        run: npx playwright install --with-deps chrome
+      - name: Test the deployed PWA in Google Chrome Stable
         run: npx playwright test tests/e2e/pwa-smoke.spec.ts
         env:
           CI: 'true'
