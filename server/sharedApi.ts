@@ -261,6 +261,24 @@ async function resolveSession(req: Request): Promise<SessionClaims | null> {
   const parsed = verifySessionToken(token);
   if (!parsed) return null;
 
+  const activeDevices = await dbRequest<Array<{ device_id: string }>>(queryPath('/hesab_devices', {
+    select: 'device_id',
+    device_id: 'eq.' + parsed.deviceId,
+    active: 'eq.true',
+    limit: '1',
+  }));
+  if (!activeDevices.length) {
+    await dbRequest<unknown>(queryPath('/hesab_device_sessions', {
+      device_id: 'eq.' + parsed.deviceId,
+      revoked_at: 'is.null',
+    }), {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({ revoked_at: new Date().toISOString() }),
+    });
+    return null;
+  }
+
   const sessions = await dbRequest<Array<{ session_id: string }>>(queryPath('/hesab_device_sessions', {
     select: 'session_id',
     session_id: 'eq.' + parsed.sessionId,
