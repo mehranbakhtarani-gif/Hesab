@@ -701,3 +701,27 @@ test('sale requires complete FIFO allocations before posting', () => {
   assert.equal(posted.fifoConsumptions?.[0].quantity, 3);
   assert.equal(posted.fifoConsumptions?.[0].totalCost, 300);
 });
+
+
+test('sale return distinguishes missing, invalid and incomplete source FIFO records', () => {
+  const source = purchaseInvoice({
+    id: 'source-diagnostic', invoiceNumber: 'SALE-DIAGNOSTIC', invoiceType: 'sale', stockPosted: true,
+    items: [{ id: 'source-line', sku: 'SKU-TEST', productName: 'کالای آزمایشی',
+      quantity: 3, unit: 'عدد', unitPrice: 200, discountPct: 0, vatPct: 0, lineTotal: 600 }],
+  });
+  const returned = purchaseInvoice({
+    invoiceType: 'sale_return', sourceInvoiceId: source.id, partyName: source.partyName,
+    partyCode: source.partyCode, items: [{ ...source.items[0], id: 'return-line', sourceLineId: 'source-line', quantity: 1 }],
+  });
+  const inventory = [{ id: 'inv-test', sku: 'SKU-TEST', qtyOnHand: 0 }] as InventoryItem[];
+  const allocation = { invoiceLineId: 'source-line', inventoryItemId: 'inv-test', sku: 'SKU-TEST',
+    layerId: 'fifo-a', lotNumber: 'LOT-A', quantity: 2, unitCost: 100, totalCost: 200 };
+  const check = (fifoConsumptions: InvoiceRecord['fifoConsumptions']) =>
+    applyInvoiceInventoryAndFifo({ invoice: returned, inventory, fifoLayers: [], sourceInvoice: { ...source, fifoConsumptions } });
+  assert.match(check(undefined).error ?? '', /هیچ سابقه/);
+  assert.match(check([{ ...allocation, totalCost: Number.NaN }]).error ?? '', /نامعتبر/);
+  const mismatch = check([allocation]);
+  assert.match(mismatch.error ?? '', /برابر نیست/);
+  assert.deepEqual(mismatch.nextInventory, inventory);
+  assert.deepEqual(mismatch.newMovements, []);
+});

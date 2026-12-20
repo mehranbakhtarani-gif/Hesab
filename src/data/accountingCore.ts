@@ -121,13 +121,20 @@ export function applyInvoiceInventoryAndFifo(params: {
       }
       const sourceAllocations = (sourceInvoice.fifoConsumptions ?? [])
         .filter((allocation) => allocation.invoiceLineId === sourceLine.id);
-      if (!sourceAllocations.length ||
-          sourceAllocations.some((allocation) => !allocation.layerId || !Number.isFinite(allocation.quantity) || allocation.quantity <= 0 ||
-            !Number.isFinite(allocation.unitCost) || allocation.unitCost < 0 ||
-            Math.abs(allocation.totalCost - allocation.quantity * allocation.unitCost) > 1) ||
-          Math.abs(sourceAllocations.reduce((sum, allocation) => sum + allocation.quantity, 0) - sourceLine.quantity) > 1e-8) {
+      if (!sourceAllocations.length) {
         return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
-          error: `ردپای FIFO دقیق برای ردیف ${line.sku} در فاکتور فروش مبدأ موجود نیست.` };
+          error: `برای ردیف ${line.sku} در فاکتور ${sourceInvoice.invoiceNumber} هیچ سابقه مصرف FIFO ثبت نشده است. کاردکس فروش مبدأ را بررسی کنید.` };
+      }
+      if (sourceAllocations.some((allocation) => !allocation.layerId || !Number.isFinite(allocation.quantity) || allocation.quantity <= 0 ||
+            !Number.isFinite(allocation.unitCost) || allocation.unitCost < 0 ||
+            !Number.isFinite(allocation.totalCost) ||
+            Math.abs(allocation.totalCost - allocation.quantity * allocation.unitCost) > 1)) {
+        return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
+          error: `سابقه مصرف FIFO ردیف ${line.sku} در فاکتور ${sourceInvoice.invoiceNumber} ناقص یا نامعتبر است. بهای لایه‌های فروش مبدأ باید بررسی شود.` };
+      }
+      if (Math.abs(sourceAllocations.reduce((sum, allocation) => sum + allocation.quantity, 0) - sourceLine.quantity) > 1e-8) {
+        return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
+          error: `مجموع مقدار لایه‌های FIFO ردیف ${line.sku} با مقدار فروش در فاکتور ${sourceInvoice.invoiceNumber} برابر نیست. کاردکس فروش مبدأ را بررسی کنید.` };
       }
       const priorByLayer = new Map<string, number>();
       for (const prior of priorReturns) for (const allocation of prior.fifoConsumptions ?? []) {
