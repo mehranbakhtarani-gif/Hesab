@@ -122,7 +122,7 @@ test('P2P conflict review applies a selected remote tombstone and records the de
   await seedPeerConflict(page, {
     id: 'e2e-accept-remote-delete',
     localPayload: baselineLocalData,
-    remotePayload: { payload: [], deletedRecords: [{ id: 'local-journal' }] },
+    remotePayload: { payload: [], deletedRecords: [makeJournal('local-journal', 'local-version')] },
   });
   await page.reload();
 
