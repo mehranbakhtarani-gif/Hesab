@@ -998,6 +998,8 @@ function HesabApp() {
           [STORAGE_KEYS.fifoLayers]: fifoLayers,
           [STORAGE_KEYS.parties]: parties,
           [STORAGE_KEYS.followupNotes]: loadStored(STORAGE_KEYS.followupNotes, []),
+          [STORAGE_KEYS.pinnedInvoices]: pinnedInvoices,
+          [STORAGE_KEYS.pinnedInvoices]: pinnedInvoices,
           [STORAGE_KEYS.movements]: movements,
           [STORAGE_KEYS.bankTxs]: bankTxs,
           [STORAGE_KEYS.assets]: assets,
@@ -1032,6 +1034,7 @@ function HesabApp() {
           [STORAGE_KEYS.fifoLayers]: (incoming) => mergeRecordsByKey(fifoLayers, incoming as FifoCostLayer[], (row) => row.id),
           [STORAGE_KEYS.parties]: (incoming) => mergeRecordsByKey(parties, incoming as PartyRecord[], (row) => row.id),
           [STORAGE_KEYS.followupNotes]: (incoming) => mergeRecordsByKey(loadStored<Array<{ id: string }>>(STORAGE_KEYS.followupNotes, []), incoming as Array<{ id: string }>, (row) => row.id),
+          [STORAGE_KEYS.pinnedInvoices]: (incoming) => [...new Set([...pinnedInvoices, ...(incoming as string[])])],
           [STORAGE_KEYS.movements]: (incoming) => mergeRecordsByKey(movements, incoming as WarehouseMovement[], (row) => row.id),
           [STORAGE_KEYS.bankTxs]: (incoming) => mergeRecordsByKey(bankTxs, incoming as BankTransaction[], (row) => row.id),
           [STORAGE_KEYS.assets]: (incoming) => mergeRecordsByKey(assets, incoming as FixedAsset[], (row) => row.id),
@@ -1066,6 +1069,7 @@ function HesabApp() {
           [STORAGE_KEYS.fifoLayers]: (value) => setFifoLayers(value as FifoCostLayer[]),
           [STORAGE_KEYS.parties]: (value) => setParties(value as PartyRecord[]),
           [STORAGE_KEYS.followupNotes]: (value) => { window.localStorage.setItem(STORAGE_KEYS.followupNotes, JSON.stringify(value)); window.dispatchEvent(new CustomEvent('hesab:followup-notes-updated', { detail: value })); },
+          [STORAGE_KEYS.pinnedInvoices]: (value) => setPinnedInvoices(value as string[]),
           [STORAGE_KEYS.movements]: (value) => setMovements(value as WarehouseMovement[]),
           [STORAGE_KEYS.bankTxs]: (value) => setBankTxs(value as BankTransaction[]),
           [STORAGE_KEYS.assets]: (value) => setAssets(value as FixedAsset[]),
@@ -1257,6 +1261,9 @@ function HesabApp() {
         } else if (pkt.storageKey === STORAGE_KEYS.parties) {
           nextValue = mergeRecordsByKey(parties, incomingPayload as PartyRecord[], (r) => r.id);
           applyState = () => setParties(nextValue as PartyRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.pinnedInvoices) {
+          nextValue = [...new Set([...pinnedInvoices, ...(incomingPayload as string[])])];
+          applyState = () => setPinnedInvoices(nextValue as string[]);
         } else if (pkt.storageKey === STORAGE_KEYS.followupNotes) {
           nextValue = mergeRecordsByKey(loadStored<Array<{ id: string }>>(STORAGE_KEYS.followupNotes, []), incomingPayload as Array<{ id: string }>, (r) => r.id);
           applyState = () => { window.localStorage.setItem(STORAGE_KEYS.followupNotes, JSON.stringify(nextValue)); window.dispatchEvent(new CustomEvent('hesab:followup-notes-updated', { detail: nextValue })); };
@@ -1685,6 +1692,9 @@ function HesabApp() {
     } else if (conflict.storageKey === STORAGE_KEYS.parties) {
       nextValue = applyMeshRecordTombstones(STORAGE_KEYS.parties, mergeRecordsByKey(parties, remote as PartyRecord[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setParties(nextValue as PartyRecord[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.pinnedInvoices) {
+      nextValue = remote as string[];
+      applyState = () => setPinnedInvoices(nextValue as string[]);
     } else if (conflict.storageKey === STORAGE_KEYS.followupNotes) {
       nextValue = applyMeshRecordTombstones(STORAGE_KEYS.followupNotes, mergeRecordsByKey(loadStored<Array<{ id: string }>>(STORAGE_KEYS.followupNotes, []), remote as Array<{ id: string }>, (row) => row.id), remoteDeletedRecords);
       applyState = () => { window.localStorage.setItem(STORAGE_KEYS.followupNotes, JSON.stringify(nextValue)); window.dispatchEvent(new CustomEvent('hesab:followup-notes-updated', { detail: nextValue })); };
