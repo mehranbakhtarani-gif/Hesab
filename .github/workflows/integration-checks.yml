@@ -7,12 +7,14 @@ on:
       - integration/main-compatible
       - integration/final-main-merge
       - integration/final-main-merge-v2
+      - feat/self-hosted-postgres-lan-foundation
   pull_request:
     branches:
       - main
       - integration/main-compatible
       - integration/final-main-merge
       - integration/final-main-merge-v2
+      - feat/self-hosted-postgres-lan-foundation
       - fix/await-backup-restore-result
       - perf/ci-cache-and-cancel-stale-runs
   workflow_dispatch:
