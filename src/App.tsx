@@ -151,6 +151,7 @@ import {
   SHARED_STORAGE_KEY_MAP,
   STORAGE_KEYS,
 } from './data/storage';
+import { readLocalRecord } from './data/localDatabase';
 import {
   AccountNode,
   AuditLogEntry,
@@ -339,6 +340,7 @@ function mergeRecordsByKey<T>(local: T[], incoming: T[], getKey: (item: T) => st
 
 function HesabApp() {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const domainCommitQueue = useRef(new Map<string, Promise<void>>());
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
     const storedMode = loadStored<ThemeMode | null>(STORAGE_KEYS.themeMode, null);
     if (storedMode === 'light' || storedMode === 'dark' || storedMode === 'aura') {
@@ -853,24 +855,31 @@ function HesabApp() {
         else if (key === STORAGE_KEYS.invoices) setInvoices(loadStored(STORAGE_KEYS.invoices, []));
         return;
       }
-      if (SHARED_STORAGE_KEY_MAP[key]) {
-        // Skip effect replays when a transactional mutation already wrote the
-        // exact canonical value. Otherwise commit local data and its P2P outbox
-        // marker together, before relying on any network delivery.
-        try {
-          const serialized = JSON.stringify(value);
-          if (window.localStorage.getItem(key) === serialized) return;
-        } catch {
+      const recordKey = SHARED_STORAGE_KEY_MAP[key];
+      if (recordKey) {
+        const serialized = JSON.stringify(value);
+        if (serialized === undefined) {
           showToast('مقدار این بخش قابل ذخیره‌سازی امن نیست.');
           return;
         }
-        void commitDurableStorageBatch({ [key]: value }, [], {
-          queueP2P: role !== 'supervisor',
-          fromName: userPrefs.deviceName || userPrefs.displayName || 'دستگاه مدیریت',
-        }).catch((error) => {
+        const previous = domainCommitQueue.current.get(key) ?? Promise.resolve();
+        const current = previous.catch(() => undefined).then(async () => {
+          // Explicit transactional handlers have already committed their value.
+          // Direct state-only handlers are committed here, including tombstones.
+          const durableValue = await readLocalRecord(recordKey);
+          if (JSON.stringify(durableValue) === serialized) return;
+          await commitDurableStorageBatch({ [key]: value }, [], {
+            queueP2P: role !== 'supervisor',
+            fromName: userPrefs.deviceName || userPrefs.displayName || 'دستگاه مدیریت',
+          });
+        });
+        domainCommitQueue.current.set(key, current);
+        void current.catch((error) => {
           showToast(error instanceof Error
             ? `ذخیرهٔ پایدار و صف همگام‌سازی ناموفق بود: ${error.message}`
             : 'ذخیرهٔ پایدار و صف همگام‌سازی ناموفق بود.');
+        }).finally(() => {
+          if (domainCommitQueue.current.get(key) === current) domainCommitQueue.current.delete(key);
         });
         return;
       }
