@@ -1961,11 +1961,12 @@ function HesabApp() {
     if (snap.invoiceSettings) durableValues[STORAGE_KEYS.invoiceSettings] = snap.invoiceSettings;
     if (snap.filterPresets) durableValues[STORAGE_KEYS.filterPresets] = snap.filterPresets;
 
-    const reconciliationMetaEntries = snap.bankReconciliation !== undefined
-      ? prepareBankReconciliationBackupRestore(snap.bankReconciliation)
-      : [];
-    try { await commitDurableStorageBatch(durableValues, reconciliationMetaEntries); }
-    catch (error) {
+    try {
+      const reconciliationMetaEntries = snap.bankReconciliation !== undefined
+        ? prepareBankReconciliationBackupRestore(snap.bankReconciliation)
+        : [];
+      await commitDurableStorageBatch(durableValues, reconciliationMetaEntries);
+    } catch (error) {
       playAudioCue('warning', audioEnabled);
       showToast(`بازیابی متوقف شد؛ نسخهٔ فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
       return false;
