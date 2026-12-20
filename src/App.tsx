@@ -5262,8 +5262,17 @@ function HesabApp() {
         currencyUnit={userPrefs.currencyUnit}
         onCreateJournal={async (entry) => {
           const nextJournals = [entry, ...journals];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
-          catch (error) { showToast(`ثبت سند بستن شیفت صندوق انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); throw error; }
+          try {
+            await commitAuditedStorageBatch(
+              { [STORAGE_KEYS.journals]: nextJournals },
+              'ثبت سند تعدیل بستن شیفت صندوق',
+              'خزانه و صندوق',
+              entry.description,
+            );
+          } catch (error) {
+            showToast(`ثبت سند بستن شیفت صندوق انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
+            throw error;
+          }
           setJournals(nextJournals);
           recordOfflineMutationAndBroadcast('journals', 'ثبت سند تعدیل بستن شیفت صندوق', entry.description, STORAGE_KEYS.journals, nextJournals);
         }}
