@@ -994,6 +994,10 @@ test('full JSON backup restores the complete bank reconciliation session namespa
   expect(firstSessions).toHaveLength(1);
   const firstSessionId = firstSessions[0].key.slice('bankReconciliation:session:'.length);
 
+  // The reconciliation dialog is modal and blocks pointer events on the sidebar.
+  await dialog.getByRole('button', { name: 'بستن' }).click();
+  await expect(dialog).toHaveCount(0);
+
   const settings = await openBackupSettings();
   const [download] = await Promise.all([
     page.waitForEvent('download'),
