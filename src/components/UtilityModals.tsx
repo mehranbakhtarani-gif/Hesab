@@ -155,7 +155,7 @@ export const TimeMachineModal: React.FC<{
   currentJournalsCount: number;
   currentInvoicesCount: number;
   onCreateSnapshot: (label: string) => void;
-  onRestoreSnapshot: (snap: LocalSnapshotRecord) => void;
+  onRestoreSnapshot: (snap: LocalSnapshotRecord) => Promise<boolean>;
   onRestoreAutoSnapshot?: (jsonText: string) => Promise<boolean | 'partial'>;
   onDeleteSnapshot: (id: string) => void;
   onClose: () => void;
@@ -237,9 +237,10 @@ export const TimeMachineModal: React.FC<{
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => {
-                      onRestoreSnapshot(sn);
-                      onClose();
+                    onClick={async () => {
+                      if (!window.confirm(`بازیابی «${sn.label}» اطلاعات حسابداری فعلی را با وضعیت این نقطهٔ بازیابی جایگزین می‌کند. ابتدا از وضعیت فعلی بکاپ دارید؟`)) return;
+                      const restored = await onRestoreSnapshot(sn);
+                      if (restored) onClose();
                     }}
                     className="px-3 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
                   >
@@ -247,7 +248,9 @@ export const TimeMachineModal: React.FC<{
                   </button>
                   <button
                     type="button"
-                    onClick={() => onDeleteSnapshot(sn.id)}
+                    onClick={() => {
+                      if (window.confirm(`اسنپ‌شات «${sn.label}» برای همیشه حذف شود؟ داده‌های حسابداری جاری تغییر نمی‌کنند.`)) onDeleteSnapshot(sn.id);
+                    }}
                     className="px-2.5 py-1 rounded-lg bg-light-error-container text-light-on-error-container text-[11px] cursor-pointer"
                   >
                     حذف
