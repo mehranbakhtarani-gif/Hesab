@@ -1631,6 +1631,19 @@ export function applyManualInventoryMovementAndFifo(params: {
   const moveDate = date || getTodayShamsi();
   const cleanQty = Math.max(0, Number(qty) || 0);
   const cleanCost = Math.max(0, Math.round(Number(unitCost) || item.fifoUnitCost || 0));
+  if (type === 'انتقال') {
+    const destination = targetWarehouse?.trim() ?? '';
+    const sourceLayers = fifoLayers.filter((layer) => layer.sku === item.sku && layer.remainingQty > 0);
+    const sourceQty = sourceLayers.reduce((sum, layer) => sum + layer.remainingQty, 0);
+    if (!destination || destination === item.warehouse.trim()) {
+      throw new Error('انبار مقصد انتقال باید معتبر و متفاوت از انبار مبدأ باشد.');
+    }
+    if (Math.abs(cleanQty - item.qtyOnHand) > 1e-8 ||
+        Math.abs(sourceQty - item.qtyOnHand) > 1e-8 ||
+        sourceLayers.some((layer) => layer.warehouse !== item.warehouse)) {
+      throw new Error('انتقال فقط زمانی مجاز است که کل موجودی کالا و تمام لایه‌های FIFO در انبار مبدأ یکسان و سازگار باشند.');
+    }
+  }
   const nextLayers = fifoLayers.map((l) => ({ ...l }));
   let totalValueDeltaIrr = Math.round(cleanQty * cleanCost);
   let effectiveUnitCost = cleanCost;
