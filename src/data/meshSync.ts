@@ -57,6 +57,9 @@ const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
     lotNumber: 'string', initialQty: 'number', remainingQty: 'number',
     unitCost: 'number', sourceDoc: 'string',
   } }],
+  [STORAGE_KEYS.followupNotes, { identity: 'id', required: {
+    partyId: 'string', date: 'string', channel: 'string', note: 'string',
+  } }],
   [STORAGE_KEYS.parties, { identity: 'id', required: {
     code: 'string', name: 'string', partyType: 'string', nationalId: 'string',
     economicCode: 'string', phone: 'string', email: 'string', city: 'string', priceTier: 'string',
