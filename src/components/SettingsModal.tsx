@@ -2133,7 +2133,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="text-[10px] text-light-on-surface-variant">
                         نسخه محلی: {toPersianDigits(Array.isArray(conflict.localPayload) ? conflict.localPayload.length : 0)} رکورد
                         {' · '}
-                        نسخه همتا: {toPersianDigits(Array.isArray(conflict.remotePayload) ? conflict.remotePayload.length : 0)} رکورد
+                        نسخه همتا: {Array.isArray(conflict.remotePayload) ? `${toPersianDigits(conflict.remotePayload.length)} رکورد` : 'تنظیمات مشترک'}
                       </div>
                       <div className="flex flex-wrap gap-2">
                         <button
