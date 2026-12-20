@@ -801,7 +801,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="font-bold text-[11px]">تعارض‌های همگام‌سازی P2P</div>
-                <span className="text-[10px] text-light-on-surface-variant">{toPersianDigits(peerConflicts.length)} مورد نیازمند بررسی</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] text-light-on-surface-variant">{toPersianDigits(peerConflicts.length)} مورد نیازمند بررسی</span>
+                  <button type="button" onClick={async () => setPeerConflicts(await listDurablePeerConflicts())} className="text-[10px] underline">تازه‌سازی</button>
+                </div>
               </div>
               {peerConflicts.length === 0 ? (
                 <div className="text-[10.5px] text-light-on-surface-variant">تعارض بازی برای بررسی ثبت نشده است.</div>
@@ -825,7 +828,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             setPeerConflictBusyId(conflict.id);
                             try {
                               await onResolvePeerConflict?.(conflict, 'local');
-                              await resolveDurablePeerConflict(conflict.id);
+                              await resolveDurablePeerConflict(conflict.id, 'local');
                               setPeerConflicts(await listDurablePeerConflicts());
                               onNotify('نسخه محلی حفظ شد و تعارض به‌عنوان بررسی‌شده ثبت شد.');
                             } catch (error) {
@@ -846,7 +849,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             try {
                               if (!onResolvePeerConflict) throw new Error('حل تعارض از این نسخه پشتیبانی نمی‌شود.');
                               await onResolvePeerConflict(conflict, 'remote');
-                              await resolveDurablePeerConflict(conflict.id);
+                              await resolveDurablePeerConflict(conflict.id, 'remote');
                               setPeerConflicts(await listDurablePeerConflicts());
                               onNotify('نسخه همتا اعمال شد و تعارض به‌عنوان بررسی‌شده ثبت شد.');
                             } catch (error) {
