@@ -1889,12 +1889,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             setMeshPairingMsg(
                               `چالش دستگاه «${peer.deviceName}» تایید شد! متن پاسخ بالا را در دستگاه اول ثبت کنید.`
                             );
-                            try {
-                              await onPeerPaired?.(peer.deviceId);
-                              setMeshPairingMsg(`جفت‌سازی دستگاه «${peer.deviceName}» آماده شد؛ snapshot اولیه در صف ارسال مستقیم قرار گرفت.`);
-                            } catch (snapshotError) {
-                              setMeshPairingMsg(`جفت‌سازی انجام شد؛ اما snapshot اولیه در صف قرار نگرفت: ${snapshotError instanceof Error ? snapshotError.message : 'خطای نامشخص'}`);
-                            }
+                            setMeshPairingMsg(`پاسخ دستگاه «${peer.deviceName}» آماده شد؛ دستگاه دعوت‌کننده پس از تایید پاسخ، snapshot اولیه را ارسال می‌کند.`);
                           } else if (parsed.kind === 'offer') {
                             const peer = await acceptPairingResponderOffer(incomingHandshakeJson.trim());
                             setPairedPeers(await loadPairedPeersFromIdb());
