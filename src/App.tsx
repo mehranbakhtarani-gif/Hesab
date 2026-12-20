@@ -288,12 +288,17 @@ const SendToCustomerModal = lazyAfterFirstOpen<import('react').ComponentProps<ty
 
 interface UndoPayload {
   label: string;
-  journals: JournalEntry[];
-  invoices: InvoiceRecord[];
-  cheques: ChequeItem[];
+  journals?: JournalEntry[];
+  invoices?: InvoiceRecord[];
+  cheques?: ChequeItem[];
   inventory?: InventoryItem[];
   movements?: WarehouseMovement[];
   fifoLayers?: FifoCostLayer[];
+  pettyCash?: PettyCashFund[];
+  importDossiers?: ImportDossier[];
+  dyeLots?: DyeLotRecord[];
+  warehouseSlips?: WarehouseSlipRecord[];
+  installments?: InstallmentPlanRecord[];
 }
 
 function normalizeAsciiDigits(input: string): string {
@@ -647,25 +652,36 @@ function HesabApp() {
 
   const handlePerformUndo = useCallback(async () => {
     if (!lastUndo) return;
+    const restoreValues: Record<string, unknown> = {};
+    if (lastUndo.journals !== undefined) restoreValues[STORAGE_KEYS.journals] = lastUndo.journals;
+    if (lastUndo.invoices !== undefined) restoreValues[STORAGE_KEYS.invoices] = lastUndo.invoices;
+    if (lastUndo.cheques !== undefined) restoreValues[STORAGE_KEYS.cheques] = lastUndo.cheques;
+    if (lastUndo.inventory !== undefined) restoreValues[STORAGE_KEYS.inventory] = lastUndo.inventory;
+    if (lastUndo.movements !== undefined) restoreValues[STORAGE_KEYS.movements] = lastUndo.movements;
+    if (lastUndo.fifoLayers !== undefined) restoreValues[STORAGE_KEYS.fifoLayers] = lastUndo.fifoLayers;
+    if (lastUndo.pettyCash !== undefined) restoreValues[STORAGE_KEYS.pettyCash] = lastUndo.pettyCash;
+    if (lastUndo.importDossiers !== undefined) restoreValues[STORAGE_KEYS.importDossiers] = lastUndo.importDossiers;
+    if (lastUndo.dyeLots !== undefined) restoreValues[STORAGE_KEYS.dyeLots] = lastUndo.dyeLots;
+    if (lastUndo.warehouseSlips !== undefined) restoreValues[STORAGE_KEYS.warehouseSlips] = lastUndo.warehouseSlips;
+    if (lastUndo.installments !== undefined) restoreValues[STORAGE_KEYS.installments] = lastUndo.installments;
+    if (Object.keys(restoreValues).length === 0) return;
     try {
-      await commitDurableStorageBatch({
-        [STORAGE_KEYS.journals]: lastUndo.journals,
-        [STORAGE_KEYS.invoices]: lastUndo.invoices,
-        [STORAGE_KEYS.cheques]: lastUndo.cheques,
-        ...(lastUndo.inventory ? { [STORAGE_KEYS.inventory]: lastUndo.inventory } : {}),
-        ...(lastUndo.movements ? { [STORAGE_KEYS.movements]: lastUndo.movements } : {}),
-        ...(lastUndo.fifoLayers ? { [STORAGE_KEYS.fifoLayers]: lastUndo.fifoLayers } : {}),
-      });
+      await commitDurableStorageBatch(restoreValues);
     } catch (error) {
       showToast(`بازگردانی پایدار ناموفق بود؛ اطلاعات تغییر نکرد. ${error instanceof Error ? error.message : ''}`);
       return;
     }
-    setJournals(lastUndo.journals);
-    setInvoices(lastUndo.invoices);
-    setCheques(lastUndo.cheques);
-    if (lastUndo.inventory) setInventory(lastUndo.inventory);
-    if (lastUndo.movements) setMovements(lastUndo.movements);
-    if (lastUndo.fifoLayers) setFifoLayers(lastUndo.fifoLayers);
+    if (lastUndo.journals !== undefined) setJournals(lastUndo.journals);
+    if (lastUndo.invoices !== undefined) setInvoices(lastUndo.invoices);
+    if (lastUndo.cheques !== undefined) setCheques(lastUndo.cheques);
+    if (lastUndo.inventory !== undefined) setInventory(lastUndo.inventory);
+    if (lastUndo.movements !== undefined) setMovements(lastUndo.movements);
+    if (lastUndo.fifoLayers !== undefined) setFifoLayers(lastUndo.fifoLayers);
+    if (lastUndo.pettyCash !== undefined) setPettyCash(lastUndo.pettyCash);
+    if (lastUndo.importDossiers !== undefined) setImportDossiers(lastUndo.importDossiers);
+    if (lastUndo.dyeLots !== undefined) setDyeLots(lastUndo.dyeLots);
+    if (lastUndo.warehouseSlips !== undefined) setWarehouseSlips(lastUndo.warehouseSlips);
+    if (lastUndo.installments !== undefined) setInstallments(lastUndo.installments);
     const lbl = lastUndo.label;
     setLastUndo(null);
     playAudioCue('click', audioEnabled);
@@ -2198,7 +2214,7 @@ function HesabApp() {
     if (!userPrefs.permissions.canCreateVoucher) {
       throw new Error('شما مجوز ویرایش اسناد حسابداری را ندارید.');
     }
-    const undoSnap: UndoPayload = { label: `ویرایش سند ${updated.docNumber}`, journals, invoices, cheques };
+    const undoSnap: UndoPayload = { label: `ویرایش سند ${updated.docNumber}`, journals };
     const nextJ = journals.map((j) => (j.id === updated.id ? updated : j));
     // Keep the edit form and current UI state intact until IndexedDB confirms
     // the canonical journal array and eligible sync outbox row are committed.
@@ -2229,7 +2245,7 @@ function HesabApp() {
       showToast('شما مجوز صدور سند برگشتی (معکوس) ندارید.');
       return;
     }
-    const undoSnap: UndoPayload = { label: `صدور سند برگشتی عطف ${original.docNumber}`, journals, invoices, cheques };
+    const undoSnap: UndoPayload = { label: `صدور سند برگشتی عطف ${original.docNumber}`, journals };
     const docNum = generateNextDocNumber(journals);
     const reversed = buildReversalJournalEntry({ original, docNumber: docNum });
     const nextJ = [reversed, ...journals];
@@ -2669,7 +2685,7 @@ function HesabApp() {
     }
     const eligible = journals.filter((j) => j.status === 'پیش‌نویس' && j.debit === j.credit);
     if (eligible.length === 0) return 0;
-    const undoSnap: UndoPayload = { label: 'قطعی‌سازی دسته‌ای اسناد', journals, invoices, cheques };
+    const undoSnap: UndoPayload = { label: 'قطعی‌سازی دسته‌ای اسناد', journals };
     const nextJournals = journals.map((j) =>
       j.status === 'پیش‌نویس' && j.debit === j.credit ? { ...j, status: 'قطعی' as const } : j
     );
@@ -3140,7 +3156,7 @@ function HesabApp() {
               showToast('الگوی سند حذف شد.');
             }}
             onFinalizeJournal={async (id) => {
-              const undoSnap: UndoPayload = { label: 'قطعی‌سازی سند', journals, invoices, cheques };
+              const undoSnap: UndoPayload = { label: 'قطعی‌سازی سند', journals };
               const nextJournals = journals.map((j) => j.id === id ? { ...j, status: 'قطعی' as const } : j);
               try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
               catch (error) { showToast(`قطعی‌سازی سند انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
@@ -3164,7 +3180,7 @@ function HesabApp() {
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
             onBulkImportJournals={async (entries) => {
               if (!userPrefs.permissions.canCreateVoucher) { showToast('شما مجوز ورود گروهی اسناد حسابداری را ندارید.'); return; }
-              const undoSnap: UndoPayload = { label: 'ورود گروهی اسناد', journals, invoices, cheques };
+              const undoSnap: UndoPayload = { label: 'ورود گروهی اسناد', journals };
               const nextJ = [...entries, ...journals];
               try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJ }); }
               catch (error) { showToast(`ورود گروهی اسناد انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
@@ -3319,7 +3335,6 @@ function HesabApp() {
                 appendAudit(`تسویه فاکتور و ثبت سند ${settlementVerb}`, 'فاکتورها', target.invoiceNumber);
                 playAudioCue('success', audioEnabled); showToast(`فاکتور ${target.invoiceNumber} با ثبت اتمی تسویه شد.`); return;
               }
-              const undoSnap: UndoPayload = { label: `تغییر وضعیت فاکتور به ${status}`, journals, invoices, cheques, inventory, movements, fifoLayers };
               const nextInvoices = invoices.map((inv) => inv.id === id ? { ...inv, status, paidAmount: inv.paidAmount, creditAmount: inv.creditAmount } : inv);
               let nextJournals = journals;
               if (target) {
@@ -3332,6 +3347,11 @@ function HesabApp() {
                   if (rev) nextJournals = [rev, ...journals];
                 }
               }
+              const undoSnap: UndoPayload = {
+                label: `تغییر وضعیت فاکتور به ${status}`,
+                invoices,
+                ...(nextJournals !== journals ? { journals } : {}),
+              };
               if (hasClosedPeriodMutation(STORAGE_KEYS.invoices, nextInvoices) ||
                   (nextJournals !== journals && hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals))) {
                 showToast('تغییر وضعیت فاکتور به دلیل قفل بودن دوره مالی متوقف شد.'); return;
@@ -3452,7 +3472,7 @@ function HesabApp() {
                 appendAudit('تسویه گروهی و ثبت اسناد تسویه', 'فاکتورها', `${toPersianDigits(targets.length)} فاکتور — ${toPersianDigits(newEntries.length)} سند`);
                 playAudioCue('success', audioEnabled); showToast(`${toPersianDigits(targets.length)} فاکتور به‌صورت اتمی تسویه شد.`); return;
               }
-              const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, journals, invoices, cheques };
+              const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, invoices };
               const nextInvoices = invoices.map((inv) =>
                 idSet.has(inv.id)
                   ? { ...inv, status, paidAmount: inv.paidAmount, creditAmount: inv.creditAmount }
@@ -3601,15 +3621,6 @@ function HesabApp() {
             onAddMovement={async ({ itemId, type, qty, cartons, bobbins, targetWarehouse, unitCost, referenceDoc, source }) => {
               const target = inventory.find((i) => i.id === itemId);
               if (!target) return false;
-              const undoSnap: UndoPayload = {
-                label: source === 'stocktake' ? `ثبت مغایرت انبارگردانی ${target.name}` : `ثبت ${type} انبار`,
-                journals,
-                invoices,
-                cheques,
-                inventory,
-                movements,
-                fifoLayers,
-              };
               const fifoRes = applyManualInventoryMovementAndFifo({
                 item: target,
                 type,
@@ -3637,6 +3648,13 @@ function HesabApp() {
                 });
               }
               const nextJournals = varJournal ? [varJournal, ...journals] : journals;
+              const undoSnap: UndoPayload = {
+                label: source === 'stocktake' ? `ثبت مغایرت انبارگردانی ${target.name}` : `ثبت ${type} انبار`,
+                inventory,
+                movements,
+                fifoLayers,
+                ...(varJournal ? { journals } : {}),
+              };
 
               try {
                 await commitDurableStorageBatch({
@@ -3755,12 +3773,12 @@ function HesabApp() {
             permissions={userPrefs.permissions}
             onUpdateChequeStatus={async (id, status) => {
               const target = cheques.find((c) => c.id === id);
-              const undoSnap: UndoPayload = { label: `تغییر وضعیت چک به ${status}`, journals, invoices, cheques };
               const nextCheques = cheques.map((c) => (c.id === id ? { ...c, status } : c));
               const chkJournal = target && target.status !== status ? buildChequeLifecycleJournal({
                 cheque: target, nextStatus: status, docNumber: generateNextDocNumber(journals),
               }) : null;
               const nextJournals = chkJournal ? [chkJournal, ...journals] : journals;
+              const undoSnap: UndoPayload = { label: `تغییر وضعیت چک به ${status}`, cheques, ...(chkJournal ? { journals } : {}) };
               try {
                 await commitDurableStorageBatch({
                   [STORAGE_KEYS.cheques]: nextCheques,
@@ -3810,7 +3828,7 @@ function HesabApp() {
               showToast('تراکنش بانکی در لیست تطبیق ثبت شد.');
             }}
             onFundTransfer={async (fromAcc, toAcc, amountIrr, note) => {
-              const undoSnap: UndoPayload = { label: 'انتقال وجه بین‌حسابی', journals, invoices, cheques };
+              const undoSnap: UndoPayload = { label: 'انتقال وجه بین‌حسابی', journals };
               const docNum = generateNextDocNumber(journals);
               const trJournal = buildFundTransferJournal({ fromAccountName: fromAcc, toAccountName: toAcc, amountIrr, note, docNumber: docNum });
               const nextJournals = [trJournal, ...journals];
@@ -4099,8 +4117,7 @@ function HesabApp() {
               const undoSnap: UndoPayload = {
                 label: `ترخیص کوتاژ ${target.cotageNumber}`,
                 journals,
-                invoices,
-                cheques,
+                importDossiers,
                 inventory,
                 movements,
                 fifoLayers,
@@ -4192,7 +4209,7 @@ function HesabApp() {
             currencyUnit={userPrefs.currencyUnit}
             onRenumberJournals={handleRenumberJournals}
             onUpgradeSingleLineJournals={async () => {
-              const undoSnap: UndoPayload = { label: 'دوطرفه کردن اسناد تک‌خطی', journals, invoices, cheques };
+              const undoSnap: UndoPayload = { label: 'دوطرفه کردن اسناد تک‌خطی', journals };
               const { nextJournals, upgradedCount } = upgradeLegacySingleLineJournals(journals);
               if (upgradedCount === 0) {
                 showToast('سند تک‌خطی بدون آرتیکل مقابل یافت نشد.');
@@ -4210,15 +4227,7 @@ function HesabApp() {
               showToast(`${toPersianDigits(upgradedCount)} سند تک‌خطی به سند دوطرفه متوازن ارتقا یافت.`, undoSnap);
             }}
             onSyncFifoValues={async () => {
-              const undoSnap: UndoPayload = {
-                label: 'همگام‌سازی ارزش FIFO',
-                journals,
-                invoices,
-                cheques,
-                inventory,
-                movements,
-                fifoLayers,
-              };
+              const undoSnap: UndoPayload = { label: 'همگام‌سازی ارزش FIFO', inventory };
               const { nextInventory, repairedCount } = reconcileInventoryValuesFromFifo(inventory, fifoLayers);
               if (repairedCount === 0) {
                 showToast('تمام کالاها با لایه‌های FIFO منطبق هستند.');
@@ -4265,7 +4274,7 @@ function HesabApp() {
             }}
             onReplenishOrSpendPettyCash={async (id, deltaIrr, reason) => {
               const targetPc = pettyCash.find((pc) => pc.id === id);
-              const undoSnap: UndoPayload = { label: 'عملیات تنخواه‌گردان', journals, invoices, cheques };
+              const undoSnap: UndoPayload = { label: 'عملیات تنخواه‌گردان', pettyCash, journals };
               const nextPettyCash = pettyCash.map((pc) => pc.id === id ? {
                 ...pc, balanceIrr: Math.max(0, Math.min(pc.ceilingIrr, pc.balanceIrr + deltaIrr)),
                 lastReplenished: deltaIrr > 0 ? getTodayShamsi() : pc.lastReplenished,
@@ -4296,7 +4305,7 @@ function HesabApp() {
               setRecurringVouchers(nextRules);
             }}
             onExecuteRecurringVoucher={async (rule) => {
-              const undoSnap: UndoPayload = { label: 'اجرای سند تکرارشونده', journals, invoices, cheques };
+              const undoSnap: UndoPayload = { label: 'اجرای سند تکرارشونده', journals };
               const docNum = generateNextDocNumber(journals);
               const recJournal = buildRecurringVoucherJournal({
                 title: rule.title,
@@ -4382,7 +4391,7 @@ function HesabApp() {
             onPostDyeLotRework={async (id, reworkCostIrr) => {
               const targetLot = dyeLots.find((d) => d.id === id);
               if (!targetLot) return;
-              const undoSnap: UndoPayload = { label: `سند ضایعات لات ${targetLot.lotCode}`, journals, invoices, cheques };
+              const undoSnap: UndoPayload = { label: `سند ضایعات لات ${targetLot.lotCode}`, journals, dyeLots };
               const docNum = generateNextDocNumber(journals);
               const dyeJournal = buildDyeLotReworkJournal({
                 lotCode: targetLot.lotCode,
@@ -4407,15 +4416,6 @@ function HesabApp() {
               let nextInventory = inventory;
               let nextFifoLayers = fifoLayers;
               let nextMovements = movements;
-              const undoSnap: UndoPayload = {
-                label: `صدور حواله ${slip.slipNumber}`,
-                journals,
-                invoices,
-                cheques,
-                inventory,
-                movements,
-                fifoLayers,
-              };
               if (slip.linkedSku && slip.linkedQty && slip.linkedQty > 0) {
                 const targetItem = inventory.find((it) => it.sku === slip.linkedSku);
                 if (targetItem) {
@@ -4436,6 +4436,11 @@ function HesabApp() {
                 }
               }
               const nextSlips: WarehouseSlipRecord[] = [{ ...slip, fifoDeducted: fifoApplied }, ...warehouseSlips];
+              const undoSnap: UndoPayload = {
+                label: `صدور حواله ${slip.slipNumber}`,
+                warehouseSlips,
+                ...(fifoApplied ? { inventory, movements, fifoLayers } : {}),
+              };
               try {
                 await commitDurableStorageBatch({
                   [STORAGE_KEYS.warehouseSlips]: nextSlips,
@@ -4502,8 +4507,6 @@ function HesabApp() {
               const undoSnap: UndoPayload = {
                 label: `تولید BOM ${formula.outputName}`,
                 journals,
-                invoices,
-                cheques,
                 inventory,
                 movements,
                 fifoLayers,
@@ -4568,8 +4571,7 @@ function HesabApp() {
               const undoSnap: UndoPayload = {
                 label: `وصول قسط ${targetPlan.contractNumber}`,
                 journals,
-                invoices,
-                cheques,
+                installments,
               };
               const nextPaidCount = Math.min(targetPlan.installmentsCount, targetPlan.paidCount + 1);
               const nextInstallments = installments.map((ins) => ins.id === id ? { ...ins, paidCount: nextPaidCount } : ins);
