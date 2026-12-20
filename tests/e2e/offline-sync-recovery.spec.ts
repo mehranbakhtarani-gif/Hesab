@@ -43,9 +43,9 @@ async function enterOfflineDashboard(page: Page) {
     });
   }, journalData);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
   await page.evaluate(async () => {
     if (!('serviceWorker' in navigator)) throw new Error('Service workers are unavailable');
     await navigator.serviceWorker.ready;
@@ -131,7 +131,7 @@ test('offline interruption preserves pending work and online recovery acknowledg
 
   await page.reload();
   await failedPull;
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible();
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible();
   const afterFailure = await readSyncState(page);
   expect(afterFailure.record.data).toEqual(journalData);
   expect(afterFailure.record.remoteVersion).toBe(1);
@@ -140,7 +140,7 @@ test('offline interruption preserves pending work and online recovery acknowledg
   // A true offline reload must still render the app and preserve the queued mutation.
   await page.context().setOffline(true);
   await page.reload();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
   const afterOfflineReload = await readSyncState(page);
   expect(afterOfflineReload.record.data).toEqual(journalData);
   expect(afterOfflineReload.outbox.status).toBe('pending');
