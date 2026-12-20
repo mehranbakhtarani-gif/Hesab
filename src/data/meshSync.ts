@@ -166,7 +166,7 @@ function stableMeshJson(value: unknown): string {
 export function isSupportedMeshDeltaBatch(
   changes: unknown,
 ): changes is Array<{ storageKey: string; payload: unknown }> {
-  if (!Array.isArray(changes) || changes.length < 1 || changes.length > 12) return false;
+  if (!Array.isArray(changes) || changes.length < 1 || changes.length > 32) return false;
   const seen = new Set<string>();
   for (const change of changes) {
     if (!change || typeof change !== 'object' || Array.isArray(change)) return false;
