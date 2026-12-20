@@ -39,7 +39,7 @@ const OverviewWorkspace = lazy(() => import('./components/OverviewWorkspace').th
 const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then((module) => ({ default: module.PartiesWorkspace })));
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
-import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
+import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './data/meshSync';
 import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { acknowledgePeerOperation, hasReceivedPeerOperation, recordReceivedPeerOperation } from './data/peerOperationJournal';
 import { flushDurableMeshOutbox } from './data/peerOperationDelivery';
@@ -988,7 +988,7 @@ function HesabApp() {
       } else if (pkt.type === 'REVOKE_PEER' && pkt.targetDeviceId) {
         await revokePairedPeerInIdb(pkt.targetDeviceId, false);
         showToast('دسترسی دستگاه همتا لغو و همگام شد.');
-      } else if (pkt.type === 'STATE_BATCH' && Array.isArray(pkt.changes)) {
+      } else if (pkt.type === 'STATE_BATCH' && isSupportedMeshDeltaBatch(pkt.changes)) {
         const changes = pkt.changes;
         if (!changes.length || changes.length > 12) return false;
         const localByKey: Record<string, unknown> = {
