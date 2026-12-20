@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 const AiAssistantModal = lazy(() => import('./components/AiAssistantModal').then((module) => ({ default: module.AiAssistantModal })));
-import { CashShiftCloseModal } from './components/CashShiftCloseModal';
+import { CashShiftCloseModal, CASH_SHIFT_LOG_STORAGE_KEY } from './components/CashShiftCloseModal';
 import { PeriodCloseModal } from './components/PeriodCloseModal';
 
 import { BackgroundScene } from './components/BackgroundScene';
@@ -5364,7 +5364,12 @@ function HesabApp() {
           setJournals(nextJournals);
           recordOfflineMutationAndBroadcast('journals', 'ثبت سند تعدیل بستن شیفت صندوق', entry.description, STORAGE_KEYS.journals, nextJournals);
         }}
-        onAudit={(action, details) => appendAudit(action, 'خزانه و صندوق', details)}
+        onAudit={(action, details, shiftLogs) =>
+          commitAuditedStorageBatch(
+            {}, action, 'خزانه و صندوق', details,
+            undefined, [], {}, { [CASH_SHIFT_LOG_STORAGE_KEY]: shiftLogs },
+          ).then(() => undefined)
+        }
         onNotify={showToast}
       />
 
