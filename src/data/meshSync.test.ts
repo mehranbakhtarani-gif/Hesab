@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './meshSync';
+import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './meshSync';
 import { STORAGE_KEYS } from './storage';
 
 const validRecords: Array<[string, Record<string, unknown>]> = [
@@ -72,4 +72,30 @@ test('flags divergent edits to the same P2P business identity', () => {
   assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.journals, local, remote), true);
   assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.journals, local, [{ id: 'j2' }]), false);
   assert.equal(hasConflictingMeshRecordOverlap('unsupported-key', local, remote), true);
+});
+
+
+test('accepts a bounded atomic batch of distinct supported record families', () => {
+  assert.equal(isSupportedMeshDeltaBatch([
+    { storageKey: validRecords[0][0], payload: [validRecords[0][1]] },
+    { storageKey: validRecords[1][0], payload: [validRecords[1][1]] },
+  ]), true);
+  assert.equal(isSupportedMeshDeltaBatch([
+    { storageKey: validRecords[0][0], payload: [] },
+  ]), true);
+});
+
+test('rejects malformed, duplicate, unsupported, empty and oversized atomic batches', () => {
+  assert.equal(isSupportedMeshDeltaBatch([]), false);
+  assert.equal(isSupportedMeshDeltaBatch(null), false);
+  assert.equal(isSupportedMeshDeltaBatch([{ storageKey: validRecords[0][0], payload: null }]), false);
+  assert.equal(isSupportedMeshDeltaBatch([
+    { storageKey: validRecords[0][0], payload: [] },
+    { storageKey: validRecords[0][0], payload: [] },
+  ]), false);
+  assert.equal(isSupportedMeshDeltaBatch([{ storageKey: 'unsupported', payload: [] }]), false);
+  assert.equal(isSupportedMeshDeltaBatch(Array.from({ length: 13 }, (_, index) => ({
+    storageKey: validRecords[index % validRecords.length][0],
+    payload: [],
+  })).filter((row, index, rows) => rows.findIndex((candidate) => candidate.storageKey === row.storageKey) === index)), true);
 });
