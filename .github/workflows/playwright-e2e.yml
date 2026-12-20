@@ -9,6 +9,7 @@ on:
     branches:
       - main
       - integration/final-main-merge-v2
+      - feat/durable-p2p-outbox
       - fix/await-backup-restore-result
       - perf/ci-cache-and-cancel-stale-runs
   workflow_dispatch:
