@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parsePeerSignal } from './webrtcPeerTransport';
+import { parsePeerSignal, splitPeerOperationPayload } from './webrtcPeerTransport';
 
 const validSignal = {
   version: 1,
@@ -29,4 +29,23 @@ test('rejects malformed, oversized, and unsupported signaling payloads', () => {
 test('rejects signaling without a valid timestamp or SDP', () => {
   assert.throws(() => parsePeerSignal(JSON.stringify({ ...validSignal, createdAt: 'not-a-date' })), /نامعتبر/);
   assert.throws(() => parsePeerSignal(JSON.stringify({ ...validSignal, sdp: null })), /نامعتبر/);
+});
+
+
+test('keeps small P2P operations in a single transport frame', () => {
+  const payload = JSON.stringify({ kind: 'OPERATION', operationId: 'op-1', packet: { type: 'PING' } });
+  assert.deepEqual(splitPeerOperationPayload(payload), [payload]);
+});
+
+test('fragments large P2P operations into bounded, lossless frames', () => {
+  const payload = 'x'.repeat(700_000);
+  const chunks = splitPeerOperationPayload(payload);
+  assert.ok(chunks);
+  assert.ok(chunks.length > 1);
+  assert.ok(chunks.every((chunk) => chunk.length <= 256 * 1024));
+  assert.equal(chunks.join(''), payload);
+});
+
+test('rejects P2P operations larger than the bounded reassembly limit', () => {
+  assert.equal(splitPeerOperationPayload('x'.repeat(4 * 1024 * 1024 + 1)), null);
 });
