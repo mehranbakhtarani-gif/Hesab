@@ -1264,6 +1264,27 @@ function HesabApp() {
     return () => window.removeEventListener('beforeunload', onUnload);
   }, [userPrefs.autoBackupOnClose, snapshots]);
 
+  const handlePeerPaired = useCallback(async (peerDeviceId: string) => {
+    const snapshot = createFullBackupSnapshot();
+    await commitDurableStorageBatch({
+      [STORAGE_KEYS.journals]: snapshot.journals,
+      [STORAGE_KEYS.invoices]: snapshot.invoices,
+      [STORAGE_KEYS.cheques]: snapshot.cheques,
+      [STORAGE_KEYS.inventory]: snapshot.inventory,
+      [STORAGE_KEYS.purchaseOrders]: snapshot.purchaseOrders,
+      [STORAGE_KEYS.fifoLayers]: snapshot.fifoLayers ?? [],
+      [STORAGE_KEYS.parties]: snapshot.parties ?? [],
+      [STORAGE_KEYS.movements]: snapshot.movements,
+      [STORAGE_KEYS.bankTxs]: snapshot.bankTxs,
+      [STORAGE_KEYS.assets]: snapshot.assets,
+      [STORAGE_KEYS.accounts]: snapshot.accounts ?? [],
+      [STORAGE_KEYS.currencies]: snapshot.currencies,
+    }, [], {
+      targetDeviceIds: [peerDeviceId],
+      fromName: userPrefs.deviceName || userPrefs.displayName || 'مدیر',
+    });
+  }, [userPrefs.deviceName, userPrefs.displayName]);
+
   const handleRunShortcutAction = useCallback(
     (actionId: string) => {
       switch (actionId) {
@@ -4480,6 +4501,7 @@ function HesabApp() {
           playAudioCue('success', audioEnabled);
         }}
         userPrefs={userPrefs}
+        onPeerPaired={handlePeerPaired}
         onUpdateUserPrefs={setUserPrefs}
         company={company}
         onUpdateCompany={setCompany}
