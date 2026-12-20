@@ -4699,6 +4699,14 @@ function HesabApp() {
                   showToast('مرجع مرجوعی یا سابقه FIFO حواله اصلی معتبر نیست؛ مرجوعی ثبت نشد.');
                   return false;
                 }
+                const originalAllocatedQty = originalSlip.fifoAllocations.reduce((sum, allocation) => sum + allocation.qty, 0);
+                if (originalSlip.slipType !== 'حواله خروج' ||
+                    !Number.isFinite(originalSlip.linkedQty) || (originalSlip.linkedQty ?? 0) <= 0 ||
+                    !Number.isFinite(originalAllocatedQty) ||
+                    Math.abs(originalAllocatedQty - (originalSlip.linkedQty ?? 0)) > 1e-8) {
+                  showToast('حواله مرجع باید خروجی قطعی با مقدار و تخصیص FIFO کاملاً منطبق باشد.');
+                  return false;
+                }
                 const currentSkuLayers = fifoLayers.filter((layer) => layer.sku === targetItem.sku);
                 const currentFifoQty = currentSkuLayers.reduce((sum, layer) => sum + layer.remainingQty, 0);
                 if (currentSkuLayers.some((layer) => !Number.isFinite(layer.remainingQty) || layer.remainingQty < 0 ||
