@@ -2,12 +2,13 @@ import { sendPeerPacketToConnectedPeers } from './webrtcPeerTransport';
 import { PairedPeerRecord, PairingChallenge, PairingResponderOffer } from '../types';
 
 const DB_NAME = 'billion_hesab_vault_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_KV = 'state_kv';
 const STORE_SNAPSHOTS = 'auto_snapshots';
 const STORE_IDENTITY = 'mesh_identity';
 const STORE_CHALLENGES = 'mesh_challenges';
 const STORE_PEERS = 'mesh_peers';
+const STORE_CONFLICTS = 'mesh_conflicts';
 
 export const MESH_CHANNEL_NAME = 'billion_hesab_mesh';
 
@@ -68,6 +69,9 @@ function openVaultDb(): Promise<IDBDatabase | null> {
         }
         if (!db.objectStoreNames.contains(STORE_PEERS)) {
           db.createObjectStore(STORE_PEERS, { keyPath: 'deviceId' });
+        }
+        if (!db.objectStoreNames.contains(STORE_CONFLICTS)) {
+          db.createObjectStore(STORE_CONFLICTS, { keyPath: 'id' });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -227,7 +231,7 @@ export async function recoverMissingKeysFromIndexedDb(
 export async function clearIndexedDbVault(): Promise<void> {
   const db = await openVaultDb();
   if (!db) return;
-  const storeNames = [STORE_KV, STORE_SNAPSHOTS, STORE_CHALLENGES, STORE_PEERS];
+  const storeNames = [STORE_KV, STORE_SNAPSHOTS, STORE_CHALLENGES, STORE_PEERS, STORE_CONFLICTS];
   try {
     const tx = db.transaction(storeNames, 'readwrite');
     storeNames.forEach((s) => tx.objectStore(s).clear());
@@ -813,5 +817,50 @@ export function broadcastMeshPacket(packet: MeshDeltaPacket): void {
     ch.close();
   } catch {
     // ignore BroadcastChannel failures
+  }
+}
+
+
+export interface DurablePeerConflict {
+  id: string;
+  storageKey: string;
+  fromDeviceId: string;
+  fromName: string;
+  sentAt: string;
+  detectedAt: string;
+  localPayload: unknown;
+  remotePayload: unknown;
+  status: 'open' | 'resolved';
+}
+
+/** Persist both complete versions before declining an overlapping P2P update. */
+export async function saveDurablePeerConflict(
+  conflict: Omit<DurablePeerConflict, 'detectedAt' | 'status'>,
+): Promise<void> {
+  const db = await openVaultDb();
+  if (!db) throw new Error('ذخیرهٔ پایدار تعارض P2P در دسترس نیست.');
+  const tx = db.transaction(STORE_CONFLICTS, 'readwrite');
+  tx.objectStore(STORE_CONFLICTS).put({
+    ...conflict,
+    detectedAt: new Date().toISOString(),
+    status: 'open',
+  } satisfies DurablePeerConflict);
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('ثبت تعارض P2P ناموفق بود.'));
+    tx.onabort = () => reject(tx.error ?? new Error('ثبت تعارض P2P لغو شد.'));
+  });
+}
+
+export async function listDurablePeerConflicts(): Promise<DurablePeerConflict[]> {
+  const db = await openVaultDb();
+  if (!db) return [];
+  try {
+    const tx = db.transaction(STORE_CONFLICTS, 'readonly');
+    return (await idbReq<DurablePeerConflict[]>(tx.objectStore(STORE_CONFLICTS).getAll()))
+      .filter((row) => row?.status === 'open')
+      .sort((left, right) => right.detectedAt.localeCompare(left.detectedAt));
+  } catch {
+    return [];
   }
 }
