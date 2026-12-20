@@ -11,7 +11,7 @@ interface CashShiftCloseModalProps {
   operatorName: string;
   currencyUnit: CurrencyUnit;
   onCreateJournal: (entry: JournalEntry) => Promise<void>;
-  onAudit: (action: string, details: string) => void;
+  onAudit: (action: string, details: string, shiftLogs: unknown[]) => Promise<void>;
   onNotify: (message: string) => void;
 }
 
@@ -28,7 +28,8 @@ interface ShiftCloseRecord {
   voucherPosted: boolean;
 }
 
-const SHIFT_LOG_KEY = 'hesab_cash_shift_z_reports_v1';
+export const CASH_SHIFT_LOG_STORAGE_KEY = 'hesab_cash_shift_z_reports_v1';
+const SHIFT_LOG_KEY = CASH_SHIFT_LOG_STORAGE_KEY;
 const DENOMINATIONS = [
   { label: 'چک‌پول ۱,۰۰۰,۰۰۰ ریالی', valueIrr: 1_000_000 },
   { label: 'چک‌پول ۵۰۰,۰۰۰ ریالی', valueIrr: 500_000 },
@@ -134,9 +135,8 @@ export const CashShiftCloseModal: React.FC<CashShiftCloseModalProps> = ({
         expectedPosIrr, countedPosIrr, varianceIrr: totalVarianceIrr, voucherPosted,
       };
       const next = [record, ...history].slice(0, 30);
+      await onAudit('بستن شیفت و ثبت گزارش Z', `صندوقدار: ${operatorName}؛ مغایرت کل: ${totalVarianceIrr}`, next);
       setHistory(next);
-      try { window.localStorage.setItem(SHIFT_LOG_KEY, JSON.stringify(next)); } catch { /* report remains in current session */ }
-      onAudit('بستن شیفت و ثبت گزارش Z', `صندوقدار: ${operatorName}؛ مغایرت کل: ${totalVarianceIrr}`);
       onNotify(voucherPosted ? 'شیفت صندوق بسته شد و سند تعدیل ثبت گردید.' : 'گزارش Z پایان شیفت صندوق ثبت شد.');
       setCounts({});
       setLooseCashIrr(0);
