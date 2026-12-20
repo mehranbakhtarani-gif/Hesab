@@ -4378,17 +4378,18 @@ function HesabApp() {
                 return;
               }
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory });
+                await commitAuditedStorageBatch(
+                  { [STORAGE_KEYS.inventory]: nextInventory },
+                  'همگام‌سازی ارزش انبار با لایه‌های FIFO',
+                  'حسابرسی و کنترل داخلی',
+                  `${toPersianDigits(repairedCount)} کالا تراز شد.`,
+                );
               } catch (error) {
                 showToast(`همگام‌سازی ارزش FIFO ذخیره نشد؛ وضعیت قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return;
               }
               setInventory(nextInventory);
-              appendAudit(
-                'همگام‌سازی ارزش انبار با لایه‌های FIFO',
-                'حسابرسی و کنترل داخلی',
-                `${toPersianDigits(repairedCount)} کالا تراز شد.`
-              );
+              
               playAudioCue('success', audioEnabled);
               showToast(`ارزش ${toPersianDigits(repairedCount)} کالا با لایه‌های FIFO همگام‌سازی شد.`, undoSnap);
             }}
@@ -4522,15 +4523,18 @@ function HesabApp() {
               });
               const nextCompany = { ...company, fiscalYear: nextYear };
               const nextJournals = [closing.openingNextYearVoucher, closing.closingTempVoucher, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.company]: nextCompany, [STORAGE_KEYS.journals]: nextJournals }); }
+              try {
+                 await commitAuditedStorageBatch(
+                   { [STORAGE_KEYS.company]: nextCompany, [STORAGE_KEYS.journals]: nextJournals },
+                   'بستن حساب‌های موقت و افتتاح سال جدید',
+                   'عملیات پایان سال',
+                   `انتقال از ${company.fiscalYear} به ${nextYear} (${toPersianDigits(closing.summary.tempAccountsClosed)} حساب موقت بسته شد)`,
+                 );
+               }
               catch (error) { showToast(`بستن سال مالی ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setCompany(nextCompany);
               setJournals(nextJournals);
-              appendAudit(
-                'بستن حساب‌های موقت و افتتاح سال جدید',
-                'عملیات پایان سال',
-                `انتقال از ${company.fiscalYear} به ${nextYear} (${toPersianDigits(closing.summary.tempAccountsClosed)} حساب موقت بسته شد)`
-              );
+              
               playAudioCue('success', audioEnabled);
               showToast(
                 `حساب‌های موقت سال ${toPersianDigits(company.fiscalYear)} بسته شد و سند افتتاحیه سال ${toPersianDigits(nextYear)} صادر گردید.`
@@ -4697,12 +4701,17 @@ function HesabApp() {
               const nextMovements = [...res.movements, ...movements];
               const nextJ = [res.journal, ...journals];
               try {
-                await commitDurableStorageBatch({
-                  [STORAGE_KEYS.inventory]: res.nextInventory,
-                  [STORAGE_KEYS.fifoLayers]: res.nextFifoLayers,
-                  [STORAGE_KEYS.movements]: nextMovements,
-                  [STORAGE_KEYS.journals]: nextJ,
-                });
+                await commitAuditedStorageBatch(
+                  {
+                    [STORAGE_KEYS.inventory]: res.nextInventory,
+                    [STORAGE_KEYS.fifoLayers]: res.nextFifoLayers,
+                    [STORAGE_KEYS.movements]: nextMovements,
+                    [STORAGE_KEYS.journals]: nextJ,
+                  },
+                  'اجرای دستور تولید BOM',
+                  'انبار و تولید',
+                  `${formula.outputName} (${toPersianDigits(batches)} بچ) · سند ${res.journal.docNumber}`,
+                );
               } catch (error) {
                 showToast(`اجرای تولید ثبت نشد؛ موجودی قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return false;
@@ -4711,11 +4720,7 @@ function HesabApp() {
               setFifoLayers(res.nextFifoLayers);
               setMovements(nextMovements);
               setJournals(nextJ);
-              appendAudit(
-                'اجرای دستور تولید BOM',
-                'انبار و تولید',
-                `${formula.outputName} (${toPersianDigits(batches)} بچ) · سند ${res.journal.docNumber}`
-              );
+              
               recordOfflineMutationAndBroadcast(
                 'inventory',
                 `تولید BOM ${formula.outputName}`,
