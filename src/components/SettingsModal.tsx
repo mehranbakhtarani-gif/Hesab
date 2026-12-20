@@ -241,17 +241,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const sectionOrder = invoiceSettings.sectionOrder ?? ['header', 'parties', 'items', 'totals', 'footer'];
 
   const handleDownloadJsonBackup = async () => {
-    const snap = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
-    const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `billion-hesab-backup-${company.fiscalYear}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    onNotify('فایل پشتیبان کامل JSON با موفقیت دانلود شد.');
+    try {
+      const snap = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
+      const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `billion-hesab-backup-${company.fiscalYear}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      onNotify('فایل پشتیبان کامل JSON با گزارش تطبیق بانکی دانلود شد.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'خطا در تهیه پشتیبان.';
+      setBackupNotice(message);
+      onNotify(message);
+    }
   };
 
   const handleDownloadEncryptedBackup = async () => {
