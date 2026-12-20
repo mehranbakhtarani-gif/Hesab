@@ -512,7 +512,7 @@ const P2P_SYNC_STORAGE_KEYS = new Set<string>([
 
 export async function commitDurableStorageBatch(
   values: Record<string, unknown>,
-  metaEntries: Array<{ key: string; value: unknown }> = [],
+  metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }> = [],
   options: { queueP2P?: boolean; fromName?: string; targetDeviceIds?: string[] } = {},
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
@@ -699,6 +699,7 @@ export interface FullBackupSnapshot {
   installments: InstallmentPlanRecord[];
   offlineQueue: OfflineQueueItem[];
   lockedFiscalYears: string[];
+  bankReconciliation?: unknown;
 }
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {
