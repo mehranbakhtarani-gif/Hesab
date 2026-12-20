@@ -1,3 +1,4 @@
+import { sendPeerPacketToConnectedPeers } from './webrtcPeerTransport';
 import { PairedPeerRecord, PairingChallenge, PairingResponderOffer } from '../types';
 
 const DB_NAME = 'billion_hesab_vault_v1';
@@ -804,6 +805,7 @@ export interface MeshDeltaPacket {
 }
 
 export function broadcastMeshPacket(packet: MeshDeltaPacket): void {
+  sendPeerPacketToConnectedPeers(packet);
   if (typeof BroadcastChannel === 'undefined') return;
   try {
     const ch = new BroadcastChannel(MESH_CHANNEL_NAME);
