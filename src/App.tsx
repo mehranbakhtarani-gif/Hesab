@@ -150,6 +150,7 @@ import {
   createLocalFirstStorageRecoveryBundle,
   commitDurableStorageBatch,
   recoverPendingBackupRestore,
+  SHARED_STORAGE_KEY_MAP,
   STORAGE_KEYS,
 } from './data/storage';
 import {
@@ -843,10 +844,6 @@ function HesabApp() {
 
   const persistDomainKey = useCallback(
     <T,>(key: string, value: T) => {
-      // Do not let mount-time React effects write their localStorage snapshot
-      // back into IndexedDB before the async recovery comparison has inspected
-      // both copies. The callback identity changes when idbReady flips, so the
-      // latest state is persisted after recovery has registered conflict keys.
       if (!idbReady || !storagePersistenceEnabled) return;
       if (storageRecoveryConflicts.includes(key)) {
         showToast('این بخش تا بررسی اختلاف نسخه‌های ذخیره‌سازی موقتاً قابل ثبت نیست.');
@@ -858,15 +855,38 @@ function HesabApp() {
         else if (key === STORAGE_KEYS.invoices) setInvoices(loadStored(STORAGE_KEYS.invoices, []));
         return;
       }
-      // mirrorToIndexedDb owns the localStorage write so it can compare the
-      // previous value and stage a P2P outbox operation for state-only mutations.
-      if (idbReady && !storageRecoveryConflicts.includes(key)) {
-        void mirrorToIndexedDb(key, value).catch(() => {
-          showToast('ذخیره پشتیبان در IndexedDB تأیید نشد؛ فوراً از اطلاعات نسخه پشتیبان تهیه کنید.');
+      if (SHARED_STORAGE_KEY_MAP[key]) {
+        // Skip effect replays when a transactional mutation already wrote the
+        // exact canonical value. Otherwise commit local data and its P2P outbox
+        // marker together, before relying on any network delivery.
+        try {
+          const serialized = JSON.stringify(value);
+          if (window.localStorage.getItem(key) === serialized) return;
+        } catch {
+          showToast('مقدار این بخش قابل ذخیره‌سازی امن نیست.');
+          return;
+        }
+        void commitDurableStorageBatch({ [key]: value }, [], {
+          queueP2P: role !== 'supervisor',
+          fromName: userPrefs.deviceName || userPrefs.displayName || 'دستگاه مدیریت',
+        }).catch((error) => {
+          showToast(error instanceof Error
+            ? `ذخیرهٔ پایدار و صف همگام‌سازی ناموفق بود: ${error.message}`
+            : 'ذخیرهٔ پایدار و صف همگام‌سازی ناموفق بود.');
         });
+        return;
       }
+      // Device-local preferences and credentials remain local to this device.
+      saveStored(key, value);
+      void mirrorToIndexedDb(key, value).catch(() => {
+        showToast('ذخیره پشتیبان در IndexedDB تأیید نشد؛ فوراً از اطلاعات نسخه پشتیبان تهیه کنید.');
+      });
     },
-    [idbReady, storagePersistenceEnabled, storageRecoveryConflicts, hasClosedPeriodMutation, showToast]
+    [
+      idbReady, storagePersistenceEnabled, storageRecoveryConflicts,
+      hasClosedPeriodMutation, showToast, role, userPrefs.deviceName,
+      userPrefs.displayName,
+    ]
   );
 
   // Persist domain states cleanly to localStorage + IndexedDB vault
