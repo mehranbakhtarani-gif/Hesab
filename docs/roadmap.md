@@ -1,56 +1,43 @@
 # Hesab × Billion capability integration roadmap
 
-Working branch: `integration/billion-capabilities`
-Scope: bring the required Billion capabilities into Hesab. Existing Hesab business data is not a migration constraint.
+Working branch: `feat/atomic-p2p-commit`  
+Integration PR: #94  
+Scope: bring the required Billion accounting capabilities into Hesab. Existing Hesab business data is not a migration constraint and is not deleted.
 
-## Progress snapshot
+## Implemented in the candidate
 
-25 of 31 tracked milestones are complete (81%). This is engineering milestone progress, not a production-readiness score.
+- Local-first business persistence with Dexie transactions and per-device IndexedDB storage.
+- Symmetric three-device topology: two manager devices and one optional backup-only Supervisor; no mandatory laptop.
+- Authenticated device identity, signed pairing challenge, manual offer/answer exchange and WebRTC DataChannel transport.
+- Durable per-peer operation journal, immutable operation IDs, retry/ACK tracking and duplicate receive protection.
+- Outbound P2P markers committed in the same Dexie transaction as canonical business records.
+- Inbound operation markers committed atomically with the accepted business mutation, closing the crash window before ACK.
+- Atomic multi-key `STATE_BATCH` application: validate and conflict-check the whole batch before committing; never partially apply a conflicting batch.
+- Bounded WebRTC fragmentation using conservative DataChannel frame sizes; operations above the configured 16 MiB ceiling fail closed.
+- Conflict detection and review for journals, invoices, cheques, inventory, FIFO, procurement, bank transactions, assets, accounts, currencies, HR, cost centres, imports, subcontracting, audit, notifications, voucher templates, petty cash, loans, dye lots, warehouse slips, BOM formulas, installments, company settings, invoice settings, fiscal-year locks and bank reconciliation.
+- Full bootstrap snapshot sent to a newly paired peer, including bank reconciliation data. Offline paired peers retain their individual pending operations until acknowledged.
+- State-only canonical mutations routed through the durable local commit/outbox path; device preferences and credentials remain local.
+- Supervisor restricted to backup and pairing settings. It cannot open operational dashboards, change business records through conflict controls, revoke peers or rotate manager identity keys.
+- Per-device local backup-folder selection, local snapshots and encrypted file export/import.
+- Client-side AES-256-GCM backup encryption with PBKDF2-SHA-256 (310,000 iterations for new envelopes; legacy AES envelopes remain readable).
+- Private Supabase Storage bucket `hesab-encrypted-backups`; only encrypted AES-GCM envelopes are accepted. The deployed Edge Function (version 9) handles backup upload/download and rejects legacy live-sync actions.
+- Bank reconciliation import, matching, duplicate/ambiguous/unmatched review, durable storage, backup/restore and P2P replication.
+- Legacy cloud login gate removed from normal app startup; the workspace opens locally. Supabase credentials are requested only when the user explicitly connects the encrypted-backup feature.
 
-## Completed
+## Acceptance gates still open
 
-- [x] Inspect the existing Hesab local-first data and sync architecture.
-- [x] Define a symmetric three-device topology; no permanent master and no mandatory Cloudflare/Supabase dependency.
-- [x] Reuse encrypted sync batches and acknowledgement cryptography.
-- [x] Stage received batches in the durable local sync inbox before acknowledging them.
-- [x] Process encrypted acknowledgements and update sender outbox receipts.
-- [x] Add an encrypted outbound sender for pending outbox operations.
-- [x] Add a symmetric sync-round orchestrator for multiple peers.
-- [x] Add direct endpoint routing: send to a peer node, poll and acknowledge the local node.
-- [x] Add the three-device configuration and manual sync controls to SyncWorkspace.
-- [x] Add foreground-only automatic sync every 30 seconds while the PWA page is visible; avoid overlapping rounds.
-- [x] Pass CI for TypeScript, repository tests, production build and PWA artifact validation on the preceding integration commits.
-- [x] Enforce each prototype node's `MESH_DEVICE_ID` on inbox, enqueue and ACK routes; add isolation tests and include them in CI.
-- [x] Add per-peer bearer allowlists for enqueue, sender-device headers, token rotation/revocation through node configuration, and tests; validate with green CI.
-- [x] Add per-device Ed25519 key generation, non-extractable IndexedDB private-key storage, signed enqueue requests and an in-process nonce replay guard; validate signature binding and PWA build in CI.
-- [x] Add PWA-mediated one-intermediary forwarding for three-node paths, preserve the original encrypted envelope, verify authenticated origin/relay/final target, and route final ACKs back through the same intermediary; add tests and pass CI.
-- [x] Add atomic spool writes with file/directory fsync, immutable idempotent message IDs, durable deletion, startup cleanup of orphaned temp files, per-device message/byte quotas and per-sender enqueue rate limits; test and pass CI.
-- [x] Persist accepted request nonces with exclusive file creation, fsync, bounded retention and restart tests; CI validates duplicate rejection after process recreation.
-- [x] Add local spool backup/restore CLI with per-file checksums, path-traversal validation, immutable snapshots and idempotent atomic restore of mailbox and replay records.
-- [x] Display a SHA-256 device-key fingerprint and support safe local Ed25519 key rotation while retaining the old key until the replacement is generated; verify rotation and fingerprint changes in CI.
-- [x] Add a one-tap health check for the local node and both peer nodes, with independent per-device availability and HTTP error reporting; cover healthy and unavailable endpoints in tests.
-- [x] Port the Billion-style financial due-date heatmap into Hesab's overview, with receivable/payable modes, Jalali date grouping, open-item filtering and per-day document details; add aggregation tests.
-- [x] Replace the static cheque date list with an interactive Jalali cashflow calendar, monthly receivable/payable/net totals, per-day cheque details and settlement actions; validate date boundaries and aggregation with tests.
-- [x] Replace seeded AR/AP dashboard balances and static aging percentages with totals and maturity-bucket distributions calculated from open invoice records; add balance aggregation tests.
-
-- [x] Generate and validate short-lived (15-minute) Ed25519 pairing challenges with single-use random invitation IDs; expose challenge generation in SyncWorkspace. No bearer credential is embedded. This is prototype-only; reciprocal installation and coordinated revocation remain open.
-
-## Remaining
-
-- [x] Add opt-in spool retention/compaction with a disabled-by-default retention window, mailbox count cap and durable deletion; add automated tests. Crash-recovery acceptance testing remains open.
-- [ ] Validate all three pairwise links and fallback behavior on the intended Iranian mobile carriers and during international connectivity disruption.
-- [ ] Complete accounting conflict, duplicate delivery, missing-event, restart/retry and recovery acceptance tests.
-- [ ] Publish and verify a standalone PWA release after real-device acceptance tests.
+- Latest CI quality gates and Playwright browser checks must complete successfully on the final candidate commit.
+- Verify cloud backup upload and restore in the deployed PWA with the workspace password and backup passphrase. The Supabase bucket is private; browser clients do not receive direct Storage permissions.
+- Test on the two manager Android phones and the Supervisor device: initial pairing, full bootstrap, concurrent edits, offline edits, reconnect, duplicate delivery, restart/retry, conflict review and restore.
+- Validate domestic-only network behavior on the actual mobile carriers. No ICE server is bundled by default: host candidates may work on the same LAN, while separate NATs require a domestically reachable STUN service. Some restrictive/symmetric NAT pairs require TURN, which is intentionally not deployed in this serverless direct-P2P design.
+- Complete an exhaustive audit of every business mutation path to ensure no canonical record family bypasses the durable transaction/outbox.
+- Verify that large real-world datasets remain below the current 16 MiB per-operation transport ceiling.
+- Verify the deployed PWA startup and navigation on real Android browsers; do not treat a successful build as device acceptance.
 
 ## Architecture constraints
 
-- Each peer endpoint must be reachable over trusted HTTPS for direct transport.
-- Carrier CGNAT, firewalls, DNS and certificate trust can prevent inbound reachability; three independent nodes do not by themselves guarantee a network path.
-- A green CI validates the tested code paths, not real-world carrier connectivity, mobile background behavior or production security.
-
-
-## Current synchronization direction
-
-The self-hosted mesh-node and HTTP spool-relay approach has been removed from the product direction. The two manager phones are equal peers in one workspace; a laptop is optional. The current code now contains an initial authenticated WebRTC DataChannel transport and manual offer/answer exchange for paired peers. This is a transport foundation only: durable operation replication, automatic discovery/signaling, domestic STUN/TURN reachability, domain-safe conflict resolution, encrypted Supabase Storage backup/restore and real-device acceptance remain required before production use.
-
-Supabase must not be used for live records, signaling, or relay. It is reserved for encrypted backup and restore.
+- No Docker, Caddy, LAN HTTP spool host, permanent master device, always-on computer, NAS or self-hosted database.
+- P2P is direct WebRTC DataChannel after manual QR/JSON signaling. No server is used for live records, signaling or relay.
+- Supabase is reserved for client-encrypted backup and restore. Legacy shared-record tables are left intact for data preservation, but live-sync endpoints return `410 LIVE_SYNC_DISABLED`.
+- Delivery retries run while the PWA is active/online. A closed or suspended browser cannot keep a WebRTC DataChannel alive; queued operations resume when the app is opened and peers reconnect.
+- CI verifies code paths and browser smoke behavior; it does not prove carrier NAT reachability, domestic outage behavior or background delivery.
