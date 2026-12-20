@@ -85,6 +85,7 @@ interface SettingsModalProps {
   onToggleCompactHeaderNav?: () => void;
   onClose: () => void;
   onNotify: (msg: string) => void;
+  onPeerPaired?: (peerDeviceId: string) => Promise<void>;
 }
 
 const TEMPLATE_OPTIONS: { id: InvoiceTemplateStyle; title: string }[] = [
@@ -1887,6 +1888,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             setMeshPairingMsg(
                               `چالش دستگاه «${peer.deviceName}» تایید شد! متن پاسخ بالا را در دستگاه اول ثبت کنید.`
                             );
+                            try {
+                              await onPeerPaired?.(peer.deviceId);
+                              setMeshPairingMsg(`جفت‌سازی دستگاه «${peer.deviceName}» آماده شد؛ snapshot اولیه در صف ارسال مستقیم قرار گرفت.`);
+                            } catch (snapshotError) {
+                              setMeshPairingMsg(`جفت‌سازی انجام شد؛ اما snapshot اولیه در صف قرار نگرفت: ${snapshotError instanceof Error ? snapshotError.message : 'خطای نامشخص'}`);
+                            }
                           } else if (parsed.kind === 'offer') {
                             const peer = await acceptPairingResponderOffer(incomingHandshakeJson.trim());
                             setPairedPeers(await loadPairedPeersFromIdb());
@@ -1894,6 +1901,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             setGeneratedChallengeJson('');
                             setMeshPairingMsg(`جفت‌سازی متقابل با دستگاه «${peer.deviceName}» تکمیل شد.`);
                             onNotify(`دستگاه ${peer.deviceName} به شبکه مش متصل شد.`);
+                            try {
+                              await onPeerPaired?.(peer.deviceId);
+                              setMeshPairingMsg(`جفت‌سازی با «${peer.deviceName}» تکمیل شد؛ snapshot اولیه در صف ارسال مستقیم قرار گرفت.`);
+                            } catch (snapshotError) {
+                              setMeshPairingMsg(`جفت‌سازی انجام شد؛ اما snapshot اولیه در صف قرار نگرفت: ${snapshotError instanceof Error ? snapshotError.message : 'خطای نامشخص'}`);
+                            }
                           } else {
                             setMeshPairingMsg('نوع بسته ناشناخته است؛ کد challenge یا offer معتبر وارد کنید.');
                           }
