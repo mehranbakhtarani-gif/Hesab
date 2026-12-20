@@ -17,6 +17,8 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Conflict detection and review for journals, invoices, cheques, inventory, FIFO, procurement, bank transactions, assets, accounts, currencies, HR, cost centres, imports, subcontracting, audit, notifications, voucher templates, petty cash, loans, dye lots, warehouse slips, BOM formulas, installments, receivables follow-up notes, pinned invoice references, company settings, invoice settings, fiscal-year locks and bank reconciliation.
 - Full bootstrap snapshot sent to a newly paired peer, including bank reconciliation data. Offline paired peers retain their individual pending operations until acknowledged.
 - State-only canonical mutations routed through the durable local commit/outbox path; device preferences and credentials remain local.
+- Undo snapshots are scoped to only the canonical storage slices changed by the action. Undo commits only those slices atomically, avoiding accidental rollback of unrelated or newer peer changes; snapshots now include petty cash, import dossiers, dye lots, warehouse slips and installments where applicable.
+- Fiscal-year closing now waits for the pre-close local snapshot export before posting the closing/opening journal batch.
 - Supervisor restricted to backup and pairing settings. It cannot open operational dashboards, change business records through conflict controls, revoke peers or rotate manager identity keys.
 - Per-device local backup-folder selection, local snapshots and encrypted file export/import.
 - Client-side AES-256-GCM backup encryption with PBKDF2-SHA-256 (310,000 iterations for new envelopes). New exports fail closed if WebCrypto is unavailable; legacy XOR envelopes remain import-readable only and are never generated.
@@ -26,7 +28,10 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 
 ## Acceptance gates still open
 
-- **CI passed on candidate `49c75746dd6555e2e10a0d2d364f914a46159579`:** TypeScript validation, 225/225 unit tests, production PWA build, and 48/48 Playwright Chromium browser checks. These automated checks do not replace device/network acceptance.
+- **Latest code candidate CI passed on `f6e975cb48dc0079a69e0aea12b7d343515ebf35`:** TypeScript validation, 229/229 unit tests, production PWA build, and 48/48 Playwright Chromium browser checks. These automated checks do not replace device/network acceptance.
+- **Mutation-handler audit is in progress:** multi-record commits are verified for invoice posting/status and settlement, purchase-order receipts, manual inventory/FIFO movements, cheque lifecycle journals, asset disposal/depreciation, import dossier clearance, petty cash, loan instalments, dye-lot rework, warehouse slips, BOM production, and installment receipts. Several single-record handlers were moved from state-effect persistence to awaited durable commits.
+- **Undo regression fixed:** previous undo payloads could restore unrelated journal/invoice/cheque arrays and omit operational records. Snapshots now carry only changed slices, and a tested helper builds an exact durable restore batch. This prevents a local undo from replacing newer unrelated peer data.
+- Fiscal-year close now awaits creation of the pre-close snapshot before committing the closing and opening entries.
 - Verify cloud backup upload and restore in the deployed HTTPS PWA with the workspace password and backup passphrase. New exports must be AES-GCM only; the Supabase bucket is private and browser clients do not receive direct Storage permissions.
 - Test on the two manager Android phones and the Supervisor device: initial pairing, full bootstrap, concurrent edits, offline edits, reconnect, duplicate delivery, restart/retry, conflict review and restore.
 - Validate domestic-only network behavior on the actual mobile carriers. No ICE server is bundled by default: host candidates may work on the same LAN, while separate NATs require a domestically reachable STUN service. Some restrictive/symmetric NAT pairs require TURN, which is intentionally not deployed in this serverless direct-P2P design.
