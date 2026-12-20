@@ -67,7 +67,7 @@ import {
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 import type { PurchaseOrderRecord } from './purchaseOrders';
 import { writeWorkspaceFolderSnapshot } from './workspaceFolder';
-import { exportBankReconciliationBackup } from './bankReconciliationStore';
+import { exportBankReconciliationBackup, isBankReconciliationBackupPayload } from './bankReconciliationStore';
 import { ensureLocalMeshIdentity, loadPairedPeersFromIdb } from './indexedDbVault';
 import {
   INITIAL_ACCOUNTS,
@@ -536,7 +536,9 @@ export async function commitDurableStorageBatch(
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
   const entries = Object.entries(values);
-  if (!entries.length && !metaEntries.length) return { durableKeys: [], mirrorPendingKeys: [], repairMarkerSaved: true };
+  if (!entries.length && !metaEntries.length && !options.extraP2PChanges?.length) {
+    return { durableKeys: [], mirrorPendingKeys: [], repairMarkerSaved: true };
+  }
 
   const blockedKeys = entries.map(([key]) => key).filter(isStorageKeyWriteBlocked);
   if (blockedKeys.length) {
@@ -566,7 +568,7 @@ export async function commitDurableStorageBatch(
       (item.key === STORAGE_KEYS.lockedFiscalYears && Array.isArray(item.storedValue)));
   const extraP2PChanges = options.extraP2PChanges ?? [];
   if (extraP2PChanges.some((change) => change.storageKey !== STORAGE_KEYS.bankReconciliation ||
-      !change.payload || typeof change.payload !== 'object' || Array.isArray(change.payload))) {
+      !isBankReconciliationBackupPayload(change.payload))) {
     throw new Error('بستهٔ اضافی P2P ساختار پشتیبانی‌شده‌ای ندارد.');
   }
   if (options.queueP2P !== false && (p2pEligible.length || extraP2PChanges.length)) {
