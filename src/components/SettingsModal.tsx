@@ -30,7 +30,7 @@ import {
   encryptBackupPayload,
   isEncryptedBackupEnvelope,
 } from '../data/parityEngines';
-import type { FullBackupSnapshot } from '../data/storage';
+import { STORAGE_KEYS, type FullBackupSnapshot } from '../data/storage';
 import { chooseWorkspaceFolder, disconnectWorkspaceFolder, getWorkspaceFolderStatus, WorkspaceFolderStatus, watchWorkspaceFolder, writeWorkspaceFolderSnapshot } from '../data/workspaceFolder';
 import {
   getSavedSharedDevice,
