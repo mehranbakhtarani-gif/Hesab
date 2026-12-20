@@ -4,10 +4,10 @@ import { formatMoney, toPersianDigits } from '../data/accountingData';
 import type { JournalEntry } from '../types';
 import { loadLastBankReconciliationSession, saveBankReconciliationSession } from '../data/bankReconciliationStore';
 
-interface Props { open: boolean; journals: JournalEntry[]; currencyUnit: 'IRR' | 'IRT'; onClose: () => void; }
+interface Props { open: boolean; journals: JournalEntry[]; currencyUnit: 'IRR' | 'IRT'; onClose: () => void; onSaved?: () => Promise<void>; }
 const money = (value: number | null, unit: 'IRR' | 'IRT') => value === null ? '—' : formatMoney(value, unit);
 
-export const BankReconciliationModal: React.FC<Props> = ({ open, journals, currencyUnit, onClose }) => {
+export const BankReconciliationModal: React.FC<Props> = ({ open, journals, currencyUnit, onClose, onSaved }) => {
   const fileRef = useRef<HTMLInputElement>(null);
   const [accountCode, setAccountCode] = useState('');
   const [report, setReport] = useState<BankReconciliationReport | null>(null);
@@ -55,6 +55,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
       if (!code) { setMessage('ابتدا یک حساب بانکی دارای گردش در دفتر روزنامه انتخاب کنید.'); return; }
       const next = reconcileBankStatement({ statementLines: lines, bookLines: buildBookBankLines(journals, code), bankAccountCode: code });
       await saveBankReconciliationSession(next, file.name);
+      await onSaved?.();
       setAccountCode(code);
       setReport(next);
       setSourceFileName(file.name);
@@ -74,6 +75,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
     try {
       const next = applyReconciliationDecision(report, { statementRowId: rowId, reviewStatus: status, linkedVoucherId: status === 'confirmed' ? linkedVoucherId : undefined, reviewedBy: reviewer, reviewedAt: new Date().toISOString(), reviewNote: notes[rowId] });
       await saveBankReconciliationSession(next, sourceFileName);
+      await onSaved?.();
       setReport(next);
       setMessage(status === 'confirmed' ? 'تطبیق تأیید و در IndexedDB همین دستگاه ذخیره شد.' : 'رد تطبیق و مشخصات بازبین در IndexedDB همین دستگاه ذخیره شد.');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'ذخیره تصمیم ناموفق بود.'); }
