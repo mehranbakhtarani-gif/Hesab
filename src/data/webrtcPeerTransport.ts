@@ -32,11 +32,24 @@ const operationListeners = new Set<(operationId: string, packet: MeshDeltaPacket
 const operationAckListeners = new Set<(operationId: string, fromDeviceId: string) => void>();
 const MAX_SIGNAL_BYTES = 96 * 1024;
 const MAX_PACKET_BYTES = 512 * 1024;
-const MAX_OPERATION_BYTES = 8 * 1024 * 1024;
+const MAX_OPERATION_BYTES = 4 * 1024 * 1024;
 const OPERATION_CHUNK_BYTES = 256 * 1024;
-const MAX_OPERATION_CHUNKS = 32;
+const MAX_OPERATION_CHUNKS = 16;
 interface IncomingOperationChunks { totalChunks: number; chunks: string[]; receivedBytes: number; }
 const incomingOperationChunks = new Map<string, IncomingOperationChunks>();
+
+/** Split a serialized operation into bounded transport frames. */
+export function splitPeerOperationPayload(encoded: string): string[] | null {
+  if (typeof encoded !== 'string' || encoded.length > MAX_OPERATION_BYTES) return null;
+  if (encoded.length <= MAX_PACKET_BYTES) return [encoded];
+  const totalChunks = Math.ceil(encoded.length / OPERATION_CHUNK_BYTES);
+  if (totalChunks > MAX_OPERATION_CHUNKS) return null;
+  const chunks: string[] = [];
+  for (let offset = 0; offset < encoded.length; offset += OPERATION_CHUNK_BYTES) {
+    chunks.push(encoded.slice(offset, offset + OPERATION_CHUNK_BYTES));
+  }
+  return chunks;
+}
 
 function getIceServers(): RTCIceServer[] {
   const raw = (import.meta as ImportMeta & { env?: Record<string, string | undefined> })
@@ -221,7 +234,7 @@ function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
       const key = `${session.sessionId}:${value.operationId}`;
       let partial = incomingOperationChunks.get(key);
       if (!partial) {
-        if (incomingOperationChunks.size >= 16) {
+        if (incomingOperationChunks.size >= 4) {
           const oldest = incomingOperationChunks.keys().next().value;
           if (oldest) incomingOperationChunks.delete(oldest);
         }
@@ -407,17 +420,15 @@ export function sendPeerOperationToDevice(deviceId: string, operationId: string,
   const session = sessionsByDevice.get(deviceId);
   if (!session?.authenticated || session.channel?.readyState !== 'open') return false;
   const encoded = JSON.stringify({ kind: 'OPERATION', operationId, packet });
+  const chunks = splitPeerOperationPayload(encoded);
+  if (!chunks) return false;
   try {
-    if (encoded.length <= MAX_PACKET_BYTES) {
-      session.channel.send(encoded);
+    if (chunks.length === 1) {
+      session.channel.send(chunks[0]);
       return true;
     }
-    if (encoded.length > MAX_OPERATION_BYTES) return false;
-    const totalChunks = Math.ceil(encoded.length / OPERATION_CHUNK_BYTES);
-    if (totalChunks > MAX_OPERATION_CHUNKS) return false;
-    for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex += 1) {
-      const chunk = encoded.slice(chunkIndex * OPERATION_CHUNK_BYTES, (chunkIndex + 1) * OPERATION_CHUNK_BYTES);
-      const message = JSON.stringify({ kind: 'OPERATION_CHUNK', operationId, chunkIndex, totalChunks, chunk });
+    for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
+      const message = JSON.stringify({ kind: 'OPERATION_CHUNK', operationId, chunkIndex, totalChunks: chunks.length, chunk: chunks[chunkIndex] });
       if (message.length > MAX_PACKET_BYTES) return false;
       session.channel.send(message);
     }
