@@ -3301,10 +3301,15 @@ function HesabApp() {
                     return;
                   }
                   try {
-                    await commitDurableStorageBatch({
-                      [STORAGE_KEYS.invoices]: nextInvoices,
-                      [STORAGE_KEYS.journals]: nextJournals,
-                    });
+                    await commitAuditedStorageBatch(
+                      {
+                        [STORAGE_KEYS.invoices]: nextInvoices,
+                        [STORAGE_KEYS.journals]: nextJournals,
+                      },
+                      'ابطال فاکتور و ثبت سند معکوس',
+                      'فاکتورها',
+                      `فاکتور ${target.invoiceNumber} — سند معکوس ${reversal?.docNumber || 'بدون سند'}`,
+                    );
                   } catch (error) {
                     showToast(error instanceof Error
                       ? `ابطال فاکتور ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}`
@@ -3321,7 +3326,6 @@ function HesabApp() {
                     nextInvoices
                   );
                   if (reversal) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
-                  appendAudit('ابطال فاکتور و ثبت سند معکوس', 'فاکتورها', `فاکتور ${target.invoiceNumber} — سند معکوس ${reversal?.docNumber || 'بدون سند'}`);
                   playAudioCue('success', audioEnabled);
                   showToast(`فاکتور ${target.invoiceNumber} با ثبت اتمی ابطال شد.`);
                   return;
@@ -3341,14 +3345,18 @@ function HesabApp() {
                   showToast('تسویه فاکتور به دلیل قفل بودن دوره مالی متوقف شد.'); return;
                 }
                 try {
-                  await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals });
+                  await commitAuditedStorageBatch(
+                    { [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals },
+                    `تسویه فاکتور و ثبت سند ${settlementVerb}`,
+                    'فاکتورها',
+                    target.invoiceNumber,
+                  );
                 } catch (error) {
                   showToast(error instanceof Error ? `تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
                 }
                 setInvoices(nextInvoices); if (settlement) setJournals(nextJournals);
                 recordOfflineMutationAndBroadcast('invoices', `تسویه فاکتور ${target.invoiceNumber}`, target.partyName, STORAGE_KEYS.invoices, nextInvoices);
                 if (settlement) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
-                appendAudit(`تسویه فاکتور و ثبت سند ${settlementVerb}`, 'فاکتورها', target.invoiceNumber);
                 playAudioCue('success', audioEnabled); showToast(`فاکتور ${target.invoiceNumber} با ثبت اتمی تسویه شد.`); return;
               }
               const nextInvoices = invoices.map((inv) => inv.id === id ? { ...inv, status, paidAmount: inv.paidAmount, creditAmount: inv.creditAmount } : inv);
@@ -3372,13 +3380,17 @@ function HesabApp() {
                   (nextJournals !== journals && hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals))) {
                 showToast('تغییر وضعیت فاکتور به دلیل قفل بودن دوره مالی متوقف شد.'); return;
               }
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, ...(nextJournals !== journals ? { [STORAGE_KEYS.journals]: nextJournals } : {}) }); }
+              try { await commitAuditedStorageBatch(
+                { [STORAGE_KEYS.invoices]: nextInvoices, ...(nextJournals !== journals ? { [STORAGE_KEYS.journals]: nextJournals } : {}) },
+                'تغییر وضعیت فاکتور',
+                'فاکتورها',
+                `وضعیت فاکتور ${id} به ${status} تغییر یافت.`,
+              ); }
               catch (error) { showToast(`تغییر وضعیت فاکتور ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setInvoices(nextInvoices);
               if (nextJournals !== journals) setJournals(nextJournals);
               recordOfflineMutationAndBroadcast('invoices', `تغییر وضعیت فاکتور ${id}`, status, STORAGE_KEYS.invoices, nextInvoices);
               if (nextJournals !== journals) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
-              appendAudit('تغییر وضعیت فاکتور', 'فاکتورها', `وضعیت فاکتور ${id} به ${status} تغییر یافت.`);
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
             }}
