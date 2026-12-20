@@ -19,7 +19,7 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - State-only canonical mutations routed through the durable local commit/outbox path; device preferences and credentials remain local.
 - Supervisor restricted to backup and pairing settings. It cannot open operational dashboards, change business records through conflict controls, revoke peers or rotate manager identity keys.
 - Per-device local backup-folder selection, local snapshots and encrypted file export/import.
-- Client-side AES-256-GCM backup encryption with PBKDF2-SHA-256 (310,000 iterations for new envelopes; legacy AES envelopes remain readable).
+- Client-side AES-256-GCM backup encryption with PBKDF2-SHA-256 (310,000 iterations for new envelopes). New exports fail closed if WebCrypto is unavailable; legacy XOR envelopes remain import-readable only and are never generated.
 - Private Supabase Storage bucket `hesab-encrypted-backups`; only encrypted AES-GCM envelopes are accepted. The deployed Edge Function (version 9) handles backup upload/download and rejects legacy live-sync actions.
 - Bank reconciliation import, matching, duplicate/ambiguous/unmatched review, durable storage, backup/restore and P2P replication. Receivables follow-up notes are included in the shared-record model, durable P2P outbox, and full backup/restore validation.
 - Legacy cloud login gate removed from normal app startup; the workspace opens locally. Supabase credentials are requested only when the user explicitly connects the encrypted-backup feature.
@@ -27,7 +27,7 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 ## Acceptance gates still open
 
 - Latest CI quality gates and Playwright browser checks must complete successfully on the final candidate commit.
-- Verify cloud backup upload and restore in the deployed PWA with the workspace password and backup passphrase. The Supabase bucket is private; browser clients do not receive direct Storage permissions.
+- Verify cloud backup upload and restore in the deployed HTTPS PWA with the workspace password and backup passphrase. New exports must be AES-GCM only; the Supabase bucket is private and browser clients do not receive direct Storage permissions.
 - Test on the two manager Android phones and the Supervisor device: initial pairing, full bootstrap, concurrent edits, offline edits, reconnect, duplicate delivery, restart/retry, conflict review and restore.
 - Validate domestic-only network behavior on the actual mobile carriers. No ICE server is bundled by default: host candidates may work on the same LAN, while separate NATs require a domestically reachable STUN service. Some restrictive/symmetric NAT pairs require TURN, which is intentionally not deployed in this serverless direct-P2P design.
 - Complete an exhaustive audit of every business mutation path to ensure no canonical record family bypasses the durable transaction/outbox.
