@@ -1564,7 +1564,7 @@ function HesabApp() {
         storageKey,
         payload,
         sentAt: new Date().toISOString(),
-      }, localTabIdRef.current).catch((error) => {
+      }).catch((error) => {
         showToast(error instanceof Error ? 'ثبت تغییر در صف همگام‌سازی ناموفق بود: ' + error.message : 'ثبت تغییر در صف همگام‌سازی ناموفق بود.');
       });
     }
@@ -1579,7 +1579,7 @@ function HesabApp() {
       storageKey,
       payload,
       sentAt: new Date().toISOString(),
-    }, localTabIdRef.current).catch((error) => {
+    }).catch((error) => {
       showToast(error instanceof Error ? 'ثبت تغییر در صف همگام‌سازی ناموفق بود: ' + error.message : 'ثبت تغییر در صف همگام‌سازی ناموفق بود.');
     });
   };
