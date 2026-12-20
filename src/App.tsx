@@ -988,7 +988,8 @@ function HesabApp() {
       } else if (pkt.type === 'REVOKE_PEER' && pkt.targetDeviceId) {
         await revokePairedPeerInIdb(pkt.targetDeviceId, false);
         showToast('دسترسی دستگاه همتا لغو و همگام شد.');
-      } else if (pkt.type === 'STATE_BATCH' && isSupportedMeshDeltaBatch(pkt.changes)) {
+      } else if (pkt.type === 'STATE_BATCH') {
+        if (!isSupportedMeshDeltaBatch(pkt.changes)) return false;
         const changes = pkt.changes;
         if (!changes.length || changes.length > 12) return false;
         const localByKey: Record<string, unknown> = {
