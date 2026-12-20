@@ -4589,14 +4589,19 @@ function HesabApp() {
                 ...(fifoApplied ? { inventory, movements, fifoLayers } : {}),
               };
               try {
-                await commitDurableStorageBatch({
-                  [STORAGE_KEYS.warehouseSlips]: nextSlips,
-                  ...(fifoApplied ? {
-                    [STORAGE_KEYS.inventory]: nextInventory,
-                    [STORAGE_KEYS.fifoLayers]: nextFifoLayers,
-                    [STORAGE_KEYS.movements]: nextMovements,
-                  } : {}),
-                });
+                await commitAuditedStorageBatch(
+                  {
+                    [STORAGE_KEYS.warehouseSlips]: nextSlips,
+                    ...(fifoApplied ? {
+                      [STORAGE_KEYS.inventory]: nextInventory,
+                      [STORAGE_KEYS.fifoLayers]: nextFifoLayers,
+                      [STORAGE_KEYS.movements]: nextMovements,
+                    } : {}),
+                  },
+                  'صدور حواله انبار',
+                  'انبار و لجستیک',
+                  `${slip.slipNumber} — ${slip.partyName}${fifoApplied ? ` (FIFO: ${slip.linkedSku})` : ''}`,
+                );
               } catch (error) {
                 showToast(`صدور حواله ثبت نشد؛ وضعیت قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return false;
@@ -4607,11 +4612,7 @@ function HesabApp() {
                 setMovements(nextMovements);
               }
               setWarehouseSlips(nextSlips);
-              appendAudit(
-                'صدور حواله انبار',
-                'انبار و لجستیک',
-                `${slip.slipNumber} — ${slip.partyName}${fifoApplied ? ` (FIFO: ${slip.linkedSku})` : ''}`
-              );
+              
               playAudioCue('success', audioEnabled);
               showToast(
                 fifoApplied
