@@ -2144,7 +2144,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               await onResolvePeerConflict?.(conflict, 'local');
                               await resolveDurablePeerConflict(conflict.id, 'local');
                               setPeerConflicts(await listDurablePeerConflicts());
-                              onNotify('نسخه محلی حفظ شد و تعارض به‌عنوان بررسی‌شده ثبت شد.');
+                              onNotify('نسخه محلی همین دستگاه حفظ شد و تعارض به‌عنوان بررسی‌شده ثبت شد.');
                             } catch (error) {
                               onNotify(error instanceof Error ? error.message : 'ثبت تصمیم تعارض ناموفق بود.');
                             } finally {
