@@ -234,7 +234,8 @@ Deno.serve(async (req: Request) => {
         typeof value.iv !== "string" || value.iv.length > 64 ||
         typeof value.ciphertext !== "string" || value.ciphertext.length < 32 ||
         value.ciphertext.length > 24_000_000 ||
-        typeof value.createdAt !== "string" || !Number.isFinite(Date.parse(value.createdAt))) {
+        typeof value.createdAt !== "string" || !Number.isFinite(Date.parse(value.createdAt)) ||
+        !Number.isInteger(value.iterations) || Number(value.iterations) < 60_000 || Number(value.iterations) > 1_000_000) {
       return json(req, { error: "فقط envelope معتبر AES-GCM برای ذخیره ابری پذیرفته می‌شود." }, 400);
     }
     const serialized = JSON.stringify(value);
@@ -273,7 +274,10 @@ Deno.serve(async (req: Request) => {
         typeof (envelope as Record<string, unknown>).iv !== "string" ||
         typeof (envelope as Record<string, unknown>).ciphertext !== "string" ||
         ((envelope as Record<string, unknown>).ciphertext as string).length > 24_000_000 ||
-        typeof (envelope as Record<string, unknown>).createdAt !== "string") {
+        typeof (envelope as Record<string, unknown>).createdAt !== "string" ||
+        !Number.isInteger((envelope as Record<string, unknown>).iterations) ||
+        Number((envelope as Record<string, unknown>).iterations) < 60_000 ||
+        Number((envelope as Record<string, unknown>).iterations) > 1_000_000) {
       return json(req, { error: "فایل ذخیره‌شده پشتیبان رمزگذاری‌شده معتبر نیست." }, 500);
     }
     await admin.from("hesab_audit_events").insert({
