@@ -43,7 +43,7 @@ chmod 600 "$SAFETY_BACKUP" "$SAFETY_BACKUP.sha256"
 
 if ! docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T db \
   pg_restore --exit-on-error --clean --if-exists --no-owner --role=hesab_admin \
-  --dbname=hesab < "$BACKUP_FILE"; then
+  --username=hesab_admin --dbname=hesab < "$BACKUP_FILE"; then
   echo "Restore failed. Services remain stopped. Safety backup: $SAFETY_BACKUP" >&2
   exit 1
 fi
