@@ -5,9 +5,9 @@ export const SHARED_API_URL = runtimeEnv?.VITE_SHARED_API_URL?.trim() || `${SHAR
 const SHARED_API_KEY = runtimeEnv?.VITE_SHARED_PUBLISHABLE_KEY?.trim() || SHARED_SUPABASE_PUBLISHABLE_KEY;
 
 export const SHARED_DEVICE_OPTIONS = [
-  { id: 'mehran_mobile', label: 'موبایل مهران', platform: 'android' },
-  { id: 'ehsan_mobile', label: 'موبایل احسان', platform: 'android' },
-  { id: 'shop_laptop', label: 'لپ‌تاپ مغازه', platform: 'web' },
+  { id: 'mehran_mobile', label: 'دستگاه مدیر اول', platform: 'android' },
+  { id: 'ehsan_mobile', label: 'دستگاه مدیر دوم', platform: 'android' },
+  { id: 'shop_laptop', label: 'دستگاه ناظر پشتیبان', platform: 'android' },
 ] as const;
 
 export type SharedDeviceId = (typeof SHARED_DEVICE_OPTIONS)[number]['id'];
@@ -236,4 +236,28 @@ export async function logoutSharedDevice(session = getSavedSharedSession()): Pro
   } finally {
     clearSavedSharedSession();
   }
+}
+
+
+/** Upload only a client-encrypted AES-GCM backup envelope to private Supabase Storage. */
+export async function uploadEncryptedBackupToSupabase(envelope: unknown): Promise<{ storedAt: string; sizeBytes: number }> {
+  const session = getSavedSharedSession();
+  if (!session) throw new Error('برای پشتیبان ابری ابتدا اتصال امن را برقرار کنید.');
+  if (!envelope || typeof envelope !== 'object' ||
+      (envelope as Record<string, unknown>).format !== 'BILLION_HESAB_ENC_V1' ||
+      (envelope as Record<string, unknown>).alg !== 'AES-GCM-PBKDF2') {
+    throw new Error('فقط فایل پشتیبان AES-GCM رمزگذاری‌شده مجاز است.');
+  }
+  const result = await sharedRequest<{ stored_at: string; size_bytes: number }>(
+    'backup_upload', { envelope }, session.token,
+  );
+  return { storedAt: result.stored_at, sizeBytes: Number(result.size_bytes ?? 0) };
+}
+
+/** Download the opaque encrypted envelope; decryption always happens on this device. */
+export async function downloadEncryptedBackupFromSupabase(): Promise<unknown> {
+  const session = getSavedSharedSession();
+  if (!session) throw new Error('برای بازیابی پشتیبان ابری ابتدا اتصال امن را برقرار کنید.');
+  const result = await sharedRequest<{ envelope: unknown }>('backup_download', {}, session.token);
+  return result.envelope;
 }
