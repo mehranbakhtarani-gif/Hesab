@@ -41,7 +41,7 @@ interface AssetsWorkspaceProps {
   onUpdateChequeStatus: (id: string, status: ChequeItem['status']) => void;
   onUpdateCheque?: (cheque: ChequeItem) => void;
   onAddCheque: (cheque: ChequeItem) => void;
-  onBatchAddCheques: (cheques: ChequeItem[]) => void;
+  onBatchAddCheques: (cheques: ChequeItem[]) => boolean | void | Promise<boolean | void>;
   onAddBankTx: (tx: BankTransaction) => void;
   onFundTransfer: (fromAcc: string, toAcc: string, amountIrr: number, note: string) => void;
   onRunMonthlyDepreciation: () => void;
@@ -1140,10 +1140,18 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
               <button type="button" onClick={() => setBatchChequeOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
               <button
                 type="button"
-                onClick={() => {
-                  const parsed = parseBatchChequesText(batchText).map((c, idx) => ({ ...c, id: `chk-b-${Date.now()}-${idx}` }));
-                  if (parsed.length > 0) onBatchAddCheques(parsed);
-                  setBatchChequeOpen(false);
+                onClick={async () => {
+                  const parsedRows = parseBatchChequesText(batchText);
+                  if (parsedRows.length === 0) return;
+                  const batchId = Date.now();
+                  const parsed = parsedRows.map((cheque, idx) => ({ ...cheque, id: `chk-b-${batchId}-${idx}` }));
+                  try {
+                    const committed = await onBatchAddCheques(parsed);
+                    if (committed === false) return;
+                    setBatchChequeOpen(false);
+                  } catch {
+                    // Keep the parsed batch visible so the user can retry.
+                  }
                 }}
                 className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
               >
