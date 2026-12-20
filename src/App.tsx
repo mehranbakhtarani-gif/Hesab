@@ -1374,7 +1374,7 @@ function HesabApp() {
     },
     [
       showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy,
-      journals, invoices, cheques, inventory, fifoLayers, parties, movements, bankTxs,
+      journals, invoices, cheques, inventory, fifoLayers, parties, pinnedInvoices, movements, bankTxs,
       assets, accounts, currencies, company, invoiceSettings, lockedFiscalYears, purchaseOrders, auditLogs, notifications, savedFilterPresets,
       employees, costCenters, importDossiers, subcontractJobs, voucherTemplates, pettyCash,
       recurringVouchers, bankLoans, dyeLots, warehouseSlips, bomFormulas, installments,
@@ -1787,7 +1787,7 @@ function HesabApp() {
     }
     applyState();
   }, [
-    journals, invoices, cheques, inventory, purchaseOrders, fifoLayers, parties,
+    journals, invoices, cheques, inventory, purchaseOrders, fifoLayers, parties, pinnedInvoices,
     movements, bankTxs, assets, accounts, currencies, company, invoiceSettings, lockedFiscalYears, role,
     auditLogs, notifications, savedFilterPresets, employees, costCenters,
     importDossiers, subcontractJobs, voucherTemplates, pettyCash, recurringVouchers,
