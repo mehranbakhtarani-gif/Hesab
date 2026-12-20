@@ -348,7 +348,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const session = await loginSharedDevice(cloudDeviceId, cloudAccessPassword);
       setCloudSession(session);
       setCloudAccessPassword('');
-      setCloudNotice('اتصال امن پشتیبان برقرار شد؛ هیچ دادهٔ عملیاتی برای همگام‌سازی ابری ارسال نمی‌شود.');
+      // The third backup slot is always the restricted Supervisor; the two
+      // manager slots receive the manager role on this device.
+      onChangeRole(cloudDeviceId === 'shop_laptop' ? 'supervisor' : 'chief_accountant');
+      setCloudNotice(cloudDeviceId === 'shop_laptop'
+        ? 'اتصال پشتیبان برقرار شد؛ نقش این دستگاه به ناظر فقط‌پشتیبان محدود شد.'
+        : 'اتصال پشتیبان برقرار شد؛ نقش این دستگاه مدیر شد. همگام‌سازی زنده همچنان فقط P2P است.');
     } catch (error) {
       setCloudNotice(error instanceof Error ? error.message : 'اتصال پشتیبان ابری ناموفق بود.');
     } finally {
