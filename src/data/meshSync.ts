@@ -241,9 +241,14 @@ export function hasConflictingMeshRecordOverlap(
   }
   if (MESH_STRING_ARRAY_KEYS.has(storageKey)) {
     if (!Array.isArray(localPayload) || !Array.isArray(incomingPayload)) return true;
+    if (storageKey === STORAGE_KEYS.pinnedInvoices) {
+      // Pin/unpin is a user choice, not a monotonic set operation. Any divergent
+      // list requires explicit review so a stale peer cannot resurrect a pin.
+      return stableMeshJson(localPayload) !== stableMeshJson(incomingPayload);
+    }
     const incoming = new Set(incomingPayload.filter((item): item is string => typeof item === 'string'));
-    // A remote payload may add locks, but it may not silently remove a lock
-    // already present locally. Unlocks require explicit conflict review.
+    // Fiscal-year locks are monotonic: a remote payload may add locks, but it
+    // may not silently remove a lock already present locally.
     return localPayload.some((item) => typeof item !== 'string' || !incoming.has(item));
   }
   if (MESH_OBJECT_SCHEMAS.has(storageKey)) {
