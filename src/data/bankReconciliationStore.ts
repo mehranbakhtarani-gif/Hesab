@@ -92,14 +92,17 @@ export async function exportBankReconciliationBackup(): Promise<BankReconciliati
 /** Prepare metadata writes so backup restore can commit them with accounting records in one IndexedDB transaction. */
 export function prepareBankReconciliationBackupRestore(
   value: unknown,
-): Array<{ key: string; value: unknown }> {
+): Array<{ key: string; value?: unknown; deletePrefix?: boolean }> {
   if (!isBankReconciliationBackupPayload(value)) {
     throw new Error('بخش تطبیق بانکی در فایل پشتیبان نامعتبر است.');
   }
-  const entries: Array<{ key: string; value: unknown }> = value.sessions.map((session) => ({
+  const entries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }> = [
+    { key: SESSION_PREFIX, deletePrefix: true },
+    ...value.sessions.map((session) => ({
     key: SESSION_PREFIX + session.report.sessionId,
     value: session,
-  }));
+  })),
+  ];
   entries.push({ key: LAST_SESSION_KEY, value: value.lastSessionId });
   return entries;
 }
