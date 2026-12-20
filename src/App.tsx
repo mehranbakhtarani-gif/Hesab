@@ -1816,6 +1816,12 @@ function HesabApp() {
       return false;
     }
 
+    // A user-approved folder/JSON restore is also offered to currently connected
+    // peers for the record families supported by the live WebRTC delta protocol.
+    for (const [storageKey, payload] of Object.entries(durableValues)) {
+      if (isSupportedMeshDeltaPayload(storageKey, payload)) broadcastDeltaSilently(storageKey, payload);
+    }
+
     if (snap.journals) setJournals(snap.journals);
     if (snap.invoices) setInvoices(snap.invoices);
     if (snap.cheques) setCheques(snap.cheques);
