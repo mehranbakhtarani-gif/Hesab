@@ -33,6 +33,25 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.installments, { id: 'ins1', contractNumber: 'I1', customerName: 'Customer', totalAmountIrr: 100, downPaymentIrr: 10, installmentsCount: 9, paidCount: 1, monthlyAmountIrr: 10, nextDueDate: '1404/01/01' }],
 ];
 
+test('validates bank reconciliation backup payloads as conflict-safe P2P data', () => {
+  const empty = { version: 1, lastSessionId: null, sessions: [] };
+  const report = {
+    sessionId: 'session-1', createdAt: '2026-12-20T00:00:00.000Z',
+    bankAccountCode: '101', rows: [], summary: {}, unmatchedBookLines: [],
+  };
+  const withSession = {
+    version: 1, lastSessionId: 'session-1',
+    sessions: [{
+      version: 1, report, sourceFileName: 'statement.csv',
+      savedAt: '2026-12-20T00:00:00.000Z',
+    }],
+  };
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.bankReconciliation, empty), true);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.bankReconciliation, withSession), true);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.bankReconciliation, empty, withSession), true);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.bankReconciliation, withSession, withSession), false);
+});
+
 test('validates fiscal-year locks and never silently accepts a remote unlock', () => {
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.lockedFiscalYears, ['1404', '1405']), true);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.lockedFiscalYears, ['1404', '1404']), false);
