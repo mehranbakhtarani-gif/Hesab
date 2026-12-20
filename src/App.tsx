@@ -85,8 +85,6 @@ import {
   broadcastMeshPacket,
   clearIndexedDbVault,
   createStorageRecoveryBundle,
-  ensureLocalMeshIdentity,
-  loadPairedPeersFromIdb,
   MESH_CHANNEL_NAME,
   MeshDeltaPacket,
   mirrorToIndexedDb,
@@ -4314,7 +4312,6 @@ function HesabApp() {
         }}
         compactHeaderNav={compactHeaderNav}
         onToggleCompactHeaderNav={() => setCompactHeaderNav((v) => !v)}
-        onSyncRelayNow={runMeshRelaySyncRound}
         onClose={() => setSettingsModalOpen(false)}
         onNotify={showToast}
       />}
