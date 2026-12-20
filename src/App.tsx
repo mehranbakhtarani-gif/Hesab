@@ -1471,7 +1471,25 @@ function HesabApp() {
     conflict: DurablePeerConflict,
     choice: 'local' | 'remote',
   ) => {
-    if (choice === 'local') return;
+    const local = conflict.localPayload;
+    if (choice === 'local') {
+      if (!isSupportedMeshDeltaPayload(conflict.storageKey, local)) {
+        throw new Error('نسخهٔ محلی تعارض ساختار معتبری ندارد.');
+      }
+      if (conflict.storageKey === STORAGE_KEYS.bankReconciliation) {
+        await commitDurableStorageBatch(
+          {},
+          prepareBankReconciliationBackupRestore(local),
+          {
+            queueP2P: role !== 'supervisor',
+            extraP2PChanges: [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: local }],
+          },
+        );
+      } else {
+        await commitDurableStorageBatch({ [conflict.storageKey]: local }, [], { queueP2P: role !== 'supervisor' });
+      }
+      return;
+    }
     const remote = conflict.remotePayload;
     if (!isSupportedMeshDeltaPayload(conflict.storageKey, remote)) {
       throw new Error('نسخهٔ دریافتی تعارض ساختار معتبری ندارد.');
@@ -1574,14 +1592,17 @@ function HesabApp() {
     }
     if (!applyState || nextValue === undefined) throw new Error('این نوع تعارض در نسخهٔ فعلی قابل حل نیست.');
     if (conflict.storageKey === STORAGE_KEYS.bankReconciliation) {
-      await commitDurableStorageBatch({}, prepareBankReconciliationBackupRestore(nextValue), { queueP2P: false });
+      await commitDurableStorageBatch({}, prepareBankReconciliationBackupRestore(nextValue), {
+        queueP2P: role !== 'supervisor',
+        extraP2PChanges: [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: nextValue }],
+      });
     } else {
-      await commitDurableStorageBatch({ [conflict.storageKey]: nextValue }, [], { queueP2P: false });
+      await commitDurableStorageBatch({ [conflict.storageKey]: nextValue }, [], { queueP2P: role !== 'supervisor' });
     }
     applyState();
   }, [
     journals, invoices, cheques, inventory, purchaseOrders, fifoLayers, parties,
-    movements, bankTxs, assets, accounts, currencies, company, invoiceSettings, lockedFiscalYears,
+    movements, bankTxs, assets, accounts, currencies, company, invoiceSettings, lockedFiscalYears, role,
     auditLogs, notifications, savedFilterPresets, employees, costCenters,
     importDossiers, subcontractJobs, voucherTemplates, pettyCash, recurringVouchers,
     bankLoans, dyeLots, warehouseSlips, bomFormulas, installments,
