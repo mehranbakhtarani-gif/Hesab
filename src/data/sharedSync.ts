@@ -1,11 +1,10 @@
-const runtimeEnv = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
-const isLanBuild = runtimeEnv?.VITE_LAN_MODE === 'true';
+const isLanBuild = import.meta.env?.VITE_LAN_MODE === 'true';
 export const SHARED_SUPABASE_URL = isLanBuild ? '' : 'https://uqoswufsvvpgmlsktwpp.supabase.co';
 export const SHARED_SUPABASE_PUBLISHABLE_KEY = isLanBuild ? '' : 'sb_publishable_TVI9tGdi_jZR-wxY31ARDQ_vdsYY_PP';
-const configuredSharedApiUrl = runtimeEnv?.VITE_SHARED_API_URL?.trim();
+const configuredSharedApiUrl = import.meta.env?.VITE_SHARED_API_URL?.trim();
 export const SHARED_API_URL = configuredSharedApiUrl || `${SHARED_SUPABASE_URL}/functions/v1/hesab-shared-api`;
 const SHARED_API_KEY = configuredSharedApiUrl
-  ? runtimeEnv?.VITE_SHARED_PUBLISHABLE_KEY?.trim() || ''
+  ? import.meta.env?.VITE_SHARED_PUBLISHABLE_KEY?.trim() || ''
   : runtimeEnv?.VITE_SHARED_PUBLISHABLE_KEY?.trim() || SHARED_SUPABASE_PUBLISHABLE_KEY;
 
 export const SHARED_DEVICE_OPTIONS = [
