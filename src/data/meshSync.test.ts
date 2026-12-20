@@ -118,8 +118,9 @@ test('receivables follow-up notes merge independent IDs and surface same-note ed
 test('pinned invoice references are bounded shared IDs and cannot be silently removed', () => {
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.pinnedInvoices, ['INV-1', 'INV-2']), true);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.pinnedInvoices, ['INV-1', 'INV-1']), false);
-  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.pinnedInvoices, ['INV-1'], ['INV-1', 'INV-2']), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.pinnedInvoices, ['INV-1'], ['INV-1', 'INV-2']), true);
   assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.pinnedInvoices, ['INV-1'], []), true);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.pinnedInvoices, [], ['INV-1']), true);
 });
 
 test('validates fiscal-year locks and never silently accepts a remote unlock', () => {
