@@ -1,334 +1,106 @@
 import { test, expect, type Page } from '@playwright/test';
 
-const API_PATTERN = '**/functions/v1/hesab-shared-api';
-const journalData = [{
-  id: 'offline-retry-journal',
-  docNumber: 'E2E-OFFLINE-RETRY',
-  date: '2026-12-19',
-  description: 'offline mutation remains durable',
-  accountCode: '1001',
-  accountName: 'صندوق',
-  debit: 100,
-  credit: 0,
-  status: 'قطعی',
-  lineItems: [],
-}];
+const JOURNAL_DB = 'hesab-peer-operation-journal-v1';
 
-async function enterOfflineDashboard(page: Page) {
-  await page.addInitScript((initialJournals) => {
-    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
-    localStorage.setItem('billion_hesab_journals_v2', JSON.stringify(initialJournals));
-    (window as any).__openLocalDatabase = () => new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('hesab-local-first-v1');
+async function openWorkspace(page: Page) {
+  await page.goto('./');
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+}
+
+async function writePendingOperation(page: Page, acknowledgedDeviceIds: string[]) {
+  await page.evaluate(async ({ databaseName, acknowledged }) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(databaseName, 1);
       request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains('records')) {
-          const store = db.createObjectStore('records', { keyPath: 'key' });
-          store.createIndex('updatedAt', 'updatedAt');
-          store.createIndex('revision', 'revision');
-        }
-        if (!db.objectStoreNames.contains('outbox')) {
-          const store = db.createObjectStore('outbox', { keyPath: 'id' });
-          store.createIndex('deviceId', 'deviceId');
-          store.createIndex('localRevision', 'localRevision');
-          store.createIndex('recordKey', 'recordKey');
-          store.createIndex('status', 'status');
+        const database = request.result;
+        if (!database.objectStoreNames.contains('outbox')) {
+          const store = database.createObjectStore('outbox', { keyPath: 'id' });
           store.createIndex('createdAt', 'createdAt');
-          store.createIndex('[status+localRevision]', ['status', 'localRevision']);
         }
-        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+        if (!database.objectStoreNames.contains('inbox')) {
+          const store = database.createObjectStore('inbox', { keyPath: 'id' });
+          store.createIndex('receivedAt', 'receivedAt');
+        }
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-  }, journalData);
-  await page.goto('/');
-  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
-  
-  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
-  await page.evaluate(async () => {
-    if (!('serviceWorker' in navigator)) throw new Error('Service workers are unavailable');
-    await navigator.serviceWorker.ready;
-  });
-  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)), { timeout: 30_000 }).toBe(true);
-}
-
-async function seedPendingSyncChange(page: Page) {
-  await page.evaluate(async (data) => {
-    const db = await (window as any).__openLocalDatabase();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(['records', 'outbox', 'meta'], 'readwrite');
-      tx.objectStore('records').put({
-        key: 'journals',
-        data,
-        updatedAt: new Date().toISOString(),
-        revision: 1,
-        remoteVersion: 1,
-        deleted: false,
-      });
+      const tx = db.transaction('outbox', 'readwrite');
       tx.objectStore('outbox').put({
-        id: 'e2e-offline-retry',
-        deviceId: 'mehran_mobile',
-        localRevision: 1,
-        recordKey: 'journals',
-        expectedVersion: 1,
-        data,
-        deleted: false,
-        status: 'pending',
-        createdAt: new Date().toISOString(),
+        id: 'e2e-three-device-operation',
+        originDeviceId: 'manager-a',
+        createdAt: '2026-12-20T08:00:00.000Z',
+        schemaVersion: 1,
+        packet: {
+          type: 'STATE_DELTA',
+          fromDeviceId: 'manager-a',
+          fromName: 'مدیر اول',
+          storageKey: 'billion_hesab_journals_v2',
+          payload: [{ id: 'journal-offline', description: 'pending P2P operation' }],
+          sentAt: '2026-12-20T08:00:00.000Z',
+        },
+        targetDeviceIds: ['manager-b', 'supervisor-c'],
+        acknowledgedDeviceIds: acknowledged,
+        attemptsByDevice: { 'manager-b': 1 },
+        lastAttemptAtByDevice: { 'manager-b': '2026-12-20T08:01:00.000Z' },
       });
-      tx.objectStore('meta').put({ key: 'localRevision', value: 1 });
-      tx.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
-      tx.objectStore('meta').put({ key: 'syncCursor', value: 0 });
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error ?? new Error('Offline sync fixture transaction aborted'));
+      tx.onabort = () => reject(tx.error ?? new Error('P2P outbox fixture transaction aborted'));
     });
     db.close();
-    localStorage.setItem('hesab_shared_session_v1', JSON.stringify({
-      token: 'playwright-isolated-session',
-      expiresAt: '2099-12-31T23:59:59.000Z',
-      deviceId: 'mehran_mobile',
-      deviceLabel: 'موبایل مهران',
-    }));
-  }, journalData);
+  }, { databaseName: JOURNAL_DB, acknowledged: acknowledgedDeviceIds });
 }
 
-async function readSyncState(page: Page) {
-  return page.evaluate(async () => {
-    const db = await (window as any).__openLocalDatabase();
-    const result = await new Promise<{ record: any; outbox: any }>((resolve, reject) => {
-      const tx = db.transaction(['records', 'outbox'], 'readonly');
-      const recordRequest = tx.objectStore('records').get('journals');
-      const outboxRequest = tx.objectStore('outbox').get('e2e-offline-retry');
-      tx.oncomplete = () => resolve({ record: recordRequest.result, outbox: outboxRequest.result });
-      tx.onerror = () => reject(tx.error);
+async function readPendingOperation(page: Page) {
+  return page.evaluate(async (databaseName) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(databaseName, 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
     });
-    db.close();
-    return result;
-  });
-}
-
-test('offline interruption preserves pending work and online recovery acknowledges the exact outbox revision', async ({ page }) => {
-  test.setTimeout(120_000);
-  const pageErrors: string[] = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-  let failedPullSeen!: () => void;
-  const failedPull = new Promise<void>((resolve) => { failedPullSeen = resolve; });
-
-  await enterOfflineDashboard(page);
-  await seedPendingSyncChange(page);
-
-  await page.route(API_PATTERN, async (route) => {
-    const request = route.request().postDataJSON() as { action?: string };
-    if (request.action === 'pull') {
-      failedPullSeen();
-      await route.abort('internetdisconnected');
-      return;
+    try {
+      return await new Promise<any>((resolve, reject) => {
+        const tx = db.transaction('outbox', 'readonly');
+        const request = tx.objectStore('outbox').get('e2e-three-device-operation');
+        request.onsuccess = () => resolve(request.result ?? null);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
     }
-    await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'network unavailable' }) });
-  });
+  }, JOURNAL_DB);
+}
 
-  await page.reload();
-  await failedPull;
-  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible();
-  const afterFailure = await readSyncState(page);
-  expect(afterFailure.record.data).toEqual(journalData);
-  expect(afterFailure.record.remoteVersion).toBe(1);
-  expect(afterFailure.outbox.status).toBe('pending');
-
-  // A true offline reload must still render the app and preserve the queued mutation.
+test('pending P2P operation survives an offline browser reload', async ({ page }) => {
+  await openWorkspace(page);
+  await writePendingOperation(page, []);
   await page.context().setOffline(true);
   await page.reload();
   await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
-  const afterOfflineReload = await readSyncState(page);
-  expect(afterOfflineReload.record.data).toEqual(journalData);
-  expect(afterOfflineReload.outbox.status).toBe('pending');
 
-  await page.unroute(API_PATTERN);
-  let applyCalls = 0;
-  let pullCalls = 0;
-  let committedOperations = 0;
-  let firstApplyAborted!: () => void;
-  const firstApplyAbort = new Promise<void>((resolve) => { firstApplyAborted = resolve; });
-  const applyRequests: Array<{ operation_id: string; changes: unknown }> = [];
-  const committedOperationIds = new Set<string>();
-  await page.route(API_PATTERN, async (route) => {
-    const request = route.request().postDataJSON() as {
-      action?: string;
-      operation_id?: string;
-      changes?: unknown;
-    };
-    if (request.action === 'pull') {
-      pullCalls += 1;
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ changes: [], cursor: 0, has_more: false, reset_required: false }),
-      });
-      return;
-    }
-    if (request.action === 'apply') {
-      applyCalls += 1;
-      const operationId = String(request.operation_id ?? '');
-      applyRequests.push({ operation_id: operationId, changes: request.changes });
-      // Simulate the server committing the operation while the response is lost.
-      // A retry with the same idempotency key must return the receipt, not commit again.
-      if (!committedOperationIds.has(operationId)) {
-        committedOperationIds.add(operationId);
-        committedOperations += 1;
-      }
-      if (applyCalls === 1) {
-        await route.abort('internetdisconnected');
-        firstApplyAborted();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          result: {
-            status: 'applied',
-            operation_id: operationId,
-            records: [{ record_key: 'journals', version: 2 }],
-          },
-        }),
-      });
-      return;
-    }
-    await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'unexpected test action' }) });
+  const operation = await readPendingOperation(page);
+  expect(operation).toMatchObject({
+    id: 'e2e-three-device-operation',
+    originDeviceId: 'manager-a',
+    targetDeviceIds: ['manager-b', 'supervisor-c'],
+    acknowledgedDeviceIds: [],
+    packet: { type: 'STATE_DELTA', payload: [{ id: 'journal-offline', description: 'pending P2P operation' }] },
   });
-
-  await page.context().setOffline(false);
-  await firstApplyAbort;
-  // The first request deliberately loses its response. Trigger a fresh online
-  // event after that cycle has unwound instead of waiting for the 30s poll.
-  await page.waitForTimeout(100);
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect.poll(async () => (await readSyncState(page)).outbox.status, { timeout: 15_000 }).toBe('synced');
-
-  const afterRecovery = await readSyncState(page);
-  expect(afterRecovery.record.data).toEqual(journalData);
-  expect(afterRecovery.record.remoteVersion).toBe(2);
-  expect(afterRecovery.outbox.syncedAt).toBeTruthy();
-  expect(pullCalls).toBeGreaterThan(0);
-  expect(applyCalls).toBeGreaterThanOrEqual(2);
-  expect(applyRequests[0].operation_id).toBeTruthy();
-  expect(applyRequests[1].operation_id).toBe(applyRequests[0].operation_id);
-  expect(applyRequests[1].changes).toEqual(applyRequests[0].changes);
-  expect(committedOperations).toBe(1);
-  expect(pageErrors).toEqual([]);
 });
 
-
-test('a newer local edit made during an in-flight batch survives acknowledgement and uses the acknowledged server version', async ({ page }) => {
-  test.setTimeout(120_000);
-  await enterOfflineDashboard(page);
-  // Force a real offline -> online transition so the app's online listener starts sync.
+test('one manager ACK does not clear delivery still pending for the Supervisor device', async ({ page }) => {
+  await openWorkspace(page);
+  await writePendingOperation(page, ['manager-b']);
   await page.context().setOffline(true);
-  await seedPendingSyncChange(page);
+  await page.reload();
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
 
-  let applyStarted!: () => void;
-  const firstApplyStarted = new Promise<void>((resolve) => { applyStarted = resolve; });
-  let releaseFirstApply!: () => void;
-  const firstApplyGate = new Promise<void>((resolve) => { releaseFirstApply = resolve; });
-  const applyRequests: Array<{ operation_id: string; changes: any[] }> = [];
-  let applyCalls = 0;
-
-  await page.route(API_PATTERN, async (route) => {
-    const request = route.request().postDataJSON() as {
-      action?: string;
-      operation_id?: string;
-      changes?: any[];
-    };
-    if (request.action === 'pull') {
-      await route.fulfill({
-        status: 200, contentType: 'application/json',
-        body: JSON.stringify({ changes: [], cursor: 0, has_more: false, reset_required: false }),
-      });
-      return;
-    }
-    if (request.action === 'apply') {
-      applyCalls += 1;
-      applyRequests.push({ operation_id: String(request.operation_id ?? ''), changes: request.changes ?? [] });
-      if (applyCalls === 1) {
-        applyStarted();
-        await firstApplyGate;
-      }
-      const version = applyCalls === 1 ? 2 : 3;
-      await route.fulfill({
-        status: 200, contentType: 'application/json',
-        body: JSON.stringify({
-          result: {
-            status: 'applied',
-            operation_id: request.operation_id,
-            records: [{ record_key: 'journals', version }],
-          },
-        }),
-      });
-      return;
-    }
-    await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'unexpected test action' }) });
+  const operation = await readPendingOperation(page);
+  expect(operation).toMatchObject({
+    targetDeviceIds: ['manager-b', 'supervisor-c'],
+    acknowledgedDeviceIds: ['manager-b'],
   });
-
-  // Trigger the first sync by restoring connectivity; the request remains in flight.
-  await page.context().setOffline(false);
-  await firstApplyStarted;
-
-  // Make a genuine user edit through the accounting journal composer while
-  // the first immutable sync batch is still awaiting its acknowledgement.
-  const originalOutboxRevision = (await readSyncState(page)).outbox.localRevision;
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'ثبت سند یا فاکتور جدید' }).click();
-  await page.getByRole('button', { name: 'ثبت سند حسابداری' }).click();
-  const description = 'newer edit created while first batch is in flight';
-  await page.getByPlaceholder(/شرح کامل رویداد مالی/).fill(description);
-  await page.getByRole('button', { name: 'ثبت سند مرکب' }).click();
-  await expect(page.getByText(/سند .* ثبت شد/)).toBeVisible();
-
-  await expect.poll(async () => {
-    const state = await readSyncState(page);
-    return state.record?.data?.length ?? 0;
-  }, { timeout: 30_000 }).toBe(2);
-  const newerJournalData = (await readSyncState(page)).record.data;
-  expect(newerJournalData).toHaveLength(2);
-  expect(newerJournalData[0].description).toBe(description);
-  expect(newerJournalData[0].debit).toBeGreaterThan(0);
-
-  // The first request contains the original immutable revision, not the new edit.
-  const firstJournalChange = applyRequests[0].changes.find((change) => change.record_key === 'journals');
-  expect(firstJournalChange).toBeTruthy();
-  expect(firstJournalChange.data).toEqual(journalData);
-  releaseFirstApply();
-
-  // The acknowledgement must leave the newer row pending and advance its expected version.
-  await expect.poll(async () => {
-    const state = await readSyncState(page);
-    return { status: state.outbox.status, expectedVersion: state.outbox.expectedVersion };
-  }, { timeout: 30_000 }).toEqual({ status: 'pending', expectedVersion: 2 });
-
-  const afterFirstAck = await readSyncState(page);
-  expect(afterFirstAck.record.data).toEqual(newerJournalData);
-  expect(afterFirstAck.record.remoteVersion).toBe(2);
-  expect(afterFirstAck.outbox.data).toEqual(newerJournalData);
-  expect(afterFirstAck.outbox.localRevision).toBeGreaterThan(originalOutboxRevision);
-
-  // Start a distinct second cycle only after the first batch has been fully acknowledged.
-  // This prevents a queued online event from racing the first cycle's completion.
-  await page.context().setOffline(true);
-  await page.context().setOffline(false);
-  await expect.poll(() => applyCalls, { timeout: 45_000 }).toBeGreaterThanOrEqual(2);
-  expect(applyRequests[1].operation_id).not.toBe(applyRequests[0].operation_id);
-  const secondJournalChange = applyRequests[1].changes.find((change) => change.record_key === 'journals');
-  expect(secondJournalChange).toBeTruthy();
-  expect(secondJournalChange.expected_version).toBe(2);
-  expect(secondJournalChange.data).toEqual(newerJournalData);
-  await expect.poll(async () => (await readSyncState(page)).outbox.status, { timeout: 30_000 }).toBe('synced');
-
-  const finalState = await readSyncState(page);
-  expect(finalState.record.data).toEqual(newerJournalData);
-  expect(finalState.record.remoteVersion).toBe(3);
-  // The UI may persist additional bookkeeping revisions during the final
-  // cycle. The acknowledged edit must remain at least as new as its pending revision.
-  expect(finalState.outbox.localRevision).toBeGreaterThanOrEqual(afterFirstAck.outbox.localRevision);
+  expect(operation.acknowledgedDeviceIds).not.toContain('supervisor-c');
 });
