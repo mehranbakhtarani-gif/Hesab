@@ -315,6 +315,15 @@ export const ROLE_OVERVIEW_FOCUS: Record<
     metricLabel: 'اسناد حسابرسی‌شده',
     metricValue: '۵۲۸ سند',
   },
+  supervisor: {
+    badge: 'نقش پشتیبان‌گیر',
+    title: 'پشتیبان‌گیری و بازیابی فضای کاری',
+    summary: 'ثبت نسخهٔ پشتیبان و بازیابی کنترل‌شده؛ بدون دسترسی به ثبت اسناد یا تنظیمات حسابداری.',
+    ctaLabel: 'مدیریت نسخه‌های پشتیبان',
+    targetTab: 'settings',
+    metricLabel: 'سطح دسترسی',
+    metricValue: 'فقط پشتیبان‌گیری',
+  },
 };
 
 export const LEDGER_STATUS_CARDS: LedgerStatus[] = [
