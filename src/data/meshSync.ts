@@ -204,7 +204,7 @@ function stableMeshJson(value: unknown): string {
 /** Validate an atomic multi-key P2P operation before touching local state. */
 export function isSupportedMeshDeltaBatch(
   changes: unknown,
-): changes is Array<{ storageKey: string; payload: unknown }> {
+): changes is Array<{ storageKey: string; payload: unknown; deletedRecords?: unknown[] }> {
   if (!Array.isArray(changes) || changes.length < 1 || changes.length > 32) return false;
   const seen = new Set<string>();
   for (const change of changes) {
@@ -212,6 +212,9 @@ export function isSupportedMeshDeltaBatch(
     const candidate = change as Record<string, unknown>;
     if (typeof candidate.storageKey !== 'string' || seen.has(candidate.storageKey) ||
         !isSupportedMeshDeltaPayload(candidate.storageKey, candidate.payload)) return false;
+    if (candidate.deletedRecords !== undefined &&
+        (!Array.isArray(candidate.deletedRecords) ||
+          !isSupportedMeshDeltaPayload(candidate.storageKey, candidate.deletedRecords))) return false;
     seen.add(candidate.storageKey);
   }
   return true;
@@ -226,6 +229,7 @@ export function hasConflictingMeshRecordOverlap(
   storageKey: string,
   localPayload: unknown,
   incomingPayload: unknown,
+  deletedRecords: unknown[] = [],
 ): boolean {
   if (storageKey === STORAGE_KEYS.bankReconciliation) {
     const local = localPayload as { sessions?: unknown[]; lastSessionId?: unknown } | null;
@@ -252,6 +256,12 @@ export function hasConflictingMeshRecordOverlap(
     const id = (row as Record<string, unknown>)[schema.identity];
     if (typeof id === 'string') localById.set(id, row);
   }
+  for (const deleted of deletedRecords) {
+    if (!deleted || typeof deleted !== 'object' || Array.isArray(deleted)) return true;
+    const id = (deleted as Record<string, unknown>)[schema.identity];
+    if (typeof id !== 'string') return true;
+    if (localById.has(id) && stableMeshJson(localById.get(id)) !== stableMeshJson(deleted)) return true;
+  }
   for (const row of incomingPayload) {
     if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
     const id = (row as Record<string, unknown>)[schema.identity];
@@ -259,4 +269,25 @@ export function hasConflictingMeshRecordOverlap(
     if (stableMeshJson(localById.get(id)) !== stableMeshJson(row)) return true;
   }
   return false;
+}
+
+
+/** Apply only tombstones whose prior record was validated by the conflict guard. */
+export function applyMeshRecordTombstones(
+  storageKey: string,
+  mergedPayload: unknown,
+  deletedRecords: unknown[] = [],
+): unknown {
+  const schema = MESH_DELTA_SCHEMAS.get(storageKey);
+  if (!schema || !Array.isArray(mergedPayload) || !deletedRecords.length) return mergedPayload;
+  const ids = new Set(
+    deletedRecords
+      .filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object' && !Array.isArray(row))
+      .map((row) => row[schema.identity])
+      .filter((id): id is string => typeof id === 'string'),
+  );
+  return mergedPayload.filter((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return true;
+    return !ids.has((row as Record<string, unknown>)[schema.identity] as string);
+  });
 }
