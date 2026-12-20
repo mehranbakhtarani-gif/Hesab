@@ -1,4 +1,4 @@
-import { listLocalMetaEntries, readLocalMetaValue, persistLocalRecords } from './localDatabase';
+import { readLocalMetaValue, persistLocalRecords } from './localDatabase';
 import type { BankReconciliationReport } from './bankReconciliation';
 
 const SESSION_PREFIX = 'bankReconciliation:session:';
