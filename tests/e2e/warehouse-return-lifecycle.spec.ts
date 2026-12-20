@@ -37,7 +37,7 @@ test('warehouse outbound and staged returns preserve the exact original FIFO lay
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
     localStorage.setItem('billion_hesab_inventory_v2', JSON.stringify(inventory));
     localStorage.setItem('billion_hesab_fifo_layers_v2', JSON.stringify(fifoLayers));
-    localStorage.setItem('billion_hesab_warehouse_slips_v1', JSON.stringify([]));
+    localStorage.setItem('billion_hesab_slips_v2', JSON.stringify([]));
     localStorage.setItem('billion_hesab_movements_v2', JSON.stringify([]));
   }, { inventory: [item], fifoLayers: [layer] });
 
@@ -56,11 +56,11 @@ test('warehouse outbound and staged returns preserve the exact original FIFO lay
   await form.getByRole('button', { name: 'صدور حواله و به‌روزرسانی FIFO' }).click();
   await expect(page.getByText(/صادر و موجودی FIFO به‌روزرسانی شد/)).toBeVisible();
 
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_warehouse_slips_v1') || '[]').length)).toBe(1);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_slips_v2') || '[]').length)).toBe(1);
   const afterIssue = await page.evaluate(() => ({
     inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
     fifoLayers: JSON.parse(localStorage.getItem('billion_hesab_fifo_layers_v2') || '[]'),
-    slips: JSON.parse(localStorage.getItem('billion_hesab_warehouse_slips_v1') || '[]'),
+    slips: JSON.parse(localStorage.getItem('billion_hesab_slips_v2') || '[]'),
     movements: JSON.parse(localStorage.getItem('billion_hesab_movements_v2') || '[]'),
   }));
   const issuedSlip = afterIssue.slips.find((slip: { slipType: string }) => slip.slipType === 'حواله خروج');
@@ -82,11 +82,11 @@ test('warehouse outbound and staged returns preserve the exact original FIFO lay
   };
 
   await submitReturn('2');
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_warehouse_slips_v1') || '[]').length)).toBe(2);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_slips_v2') || '[]').length)).toBe(2);
   const afterPartialReturn = await page.evaluate(() => ({
     inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
     fifoLayers: JSON.parse(localStorage.getItem('billion_hesab_fifo_layers_v2') || '[]'),
-    slips: JSON.parse(localStorage.getItem('billion_hesab_warehouse_slips_v1') || '[]'),
+    slips: JSON.parse(localStorage.getItem('billion_hesab_slips_v2') || '[]'),
   }));
   const partialReturn = afterPartialReturn.slips.find((slip: { slipType: string; returnOfSlipId?: string }) =>
     slip.slipType === 'برگه مرجوعی' && slip.returnOfSlipId === issuedSlip.id);
@@ -98,11 +98,11 @@ test('warehouse outbound and staged returns preserve the exact original FIFO lay
   expect(afterPartialReturn.fifoLayers[0].remainingQty).toBe(8);
 
   await submitReturn('2');
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_warehouse_slips_v1') || '[]').length)).toBe(3);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_slips_v2') || '[]').length)).toBe(3);
   const finalState = await page.evaluate(() => ({
     inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
     fifoLayers: JSON.parse(localStorage.getItem('billion_hesab_fifo_layers_v2') || '[]'),
-    slips: JSON.parse(localStorage.getItem('billion_hesab_warehouse_slips_v1') || '[]'),
+    slips: JSON.parse(localStorage.getItem('billion_hesab_slips_v2') || '[]'),
     movements: JSON.parse(localStorage.getItem('billion_hesab_movements_v2') || '[]'),
   }));
   const linkedReturns = finalState.slips.filter((slip: { slipType: string; returnOfSlipId?: string }) =>
