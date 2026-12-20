@@ -56,6 +56,7 @@ test('warehouse outbound and staged returns preserve the exact original FIFO lay
   await form.getByRole('button', { name: 'صدور حواله و به‌روزرسانی FIFO' }).click();
   await expect(page.getByText(/صادر و موجودی FIFO به‌روزرسانی شد/)).toBeVisible();
 
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_warehouse_slips_v1') || '[]').length)).toBe(1);
   const afterIssue = await page.evaluate(() => ({
     inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
     fifoLayers: JSON.parse(localStorage.getItem('billion_hesab_fifo_layers_v2') || '[]'),
@@ -81,6 +82,7 @@ test('warehouse outbound and staged returns preserve the exact original FIFO lay
   };
 
   await submitReturn('2');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_warehouse_slips_v1') || '[]').length)).toBe(2);
   const afterPartialReturn = await page.evaluate(() => ({
     inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
     fifoLayers: JSON.parse(localStorage.getItem('billion_hesab_fifo_layers_v2') || '[]'),
@@ -96,6 +98,7 @@ test('warehouse outbound and staged returns preserve the exact original FIFO lay
   expect(afterPartialReturn.fifoLayers[0].remainingQty).toBe(8);
 
   await submitReturn('2');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_warehouse_slips_v1') || '[]').length)).toBe(3);
   const finalState = await page.evaluate(() => ({
     inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
     fifoLayers: JSON.parse(localStorage.getItem('billion_hesab_fifo_layers_v2') || '[]'),
