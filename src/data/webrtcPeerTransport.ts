@@ -32,9 +32,9 @@ const operationListeners = new Set<(operationId: string, packet: MeshDeltaPacket
 const operationAckListeners = new Set<(operationId: string, fromDeviceId: string) => void>();
 const MAX_SIGNAL_BYTES = 96 * 1024;
 const MAX_PACKET_BYTES = 512 * 1024;
-const MAX_OPERATION_BYTES = 4 * 1024 * 1024;
+const MAX_OPERATION_BYTES = 16 * 1024 * 1024;
 const OPERATION_CHUNK_BYTES = 256 * 1024;
-const MAX_OPERATION_CHUNKS = 16;
+const MAX_OPERATION_CHUNKS = 64;
 interface IncomingOperationChunks { totalChunks: number; chunks: string[]; receivedBytes: number; }
 const incomingOperationChunks = new Map<string, IncomingOperationChunks>();
 
