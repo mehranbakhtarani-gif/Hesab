@@ -120,6 +120,11 @@ jobs:
               '{action:"setup",device_id:"mehran_mobile",password:$password,bootstrap_token:$token}')")"
           TOKEN="$(echo "$SETUP" | jq -er '.session_token')"
           echo "LAN_SESSION_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          SETUP_AGAIN_STATUS="$("${CURL[@]}" -o "$RUNNER_TEMP/setup-again.json" -w '%{http_code}' \
+            "$BASE/functions/v1/hesab-shared-api" -H 'Content-Type: application/json' \
+            --data "$(jq -nc --arg token "$HESAB_BOOTSTRAP_TOKEN" --arg password "$SHARED_PASSWORD" \
+              '{action:"setup",device_id:"shop_laptop",password:$password,bootstrap_token:$token}')")"
+          test "$SETUP_AGAIN_STATUS" = "409"
           LOGIN="$("${CURL[@]}" --fail "$BASE/functions/v1/hesab-shared-api" \
             -H 'Content-Type: application/json' \
             --data "$(jq -nc --arg password "$SHARED_PASSWORD" \
@@ -135,6 +140,23 @@ jobs:
           REPLAY="$("${CURL[@]}" --fail "$BASE/functions/v1/hesab-shared-api" \
             -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" --data "$APPLY_BODY")"
           echo "$REPLAY" | jq -e '.result.status == "applied"'
+
+          CROSS_DEVICE_STATUS="$("${CURL[@]}" -o "$RUNNER_TEMP/cross-device.json" -w '%{http_code}' \
+            "$BASE/functions/v1/hesab-shared-api" -H 'Content-Type: application/json' \
+            -H "Authorization: Bearer $SECOND_TOKEN" --data "$APPLY_BODY")"
+          test "$CROSS_DEVICE_STATUS" = "422"
+          jq -e '.code == "OPERATION_DEVICE_MISMATCH"' "$RUNNER_TEMP/cross-device.json"
+
+          ATOMIC_BODY='{"action":"apply","operation_id":"44444444-4444-4444-8444-444444444444","changes":[{"record_key":"company","expected_version":1,"data":{"name":"must-not-partially-commit"},"deleted":false},{"record_key":"inventory","expected_version":7,"data":[{"id":"atomic-probe"}],"deleted":false}]}'
+          ATOMIC_STATUS="$("${CURL[@]}" -o "$RUNNER_TEMP/atomic.json" -w '%{http_code}' \
+            "$BASE/functions/v1/hesab-shared-api" -H 'Content-Type: application/json' \
+            -H "Authorization: Bearer $TOKEN" --data "$ATOMIC_BODY")"
+          test "$ATOMIC_STATUS" = "409"
+          jq -e '.conflict.status == "conflict" and .conflict.record_key == "inventory"' "$RUNNER_TEMP/atomic.json"
+          ATOMIC_SNAPSHOT="$("${CURL[@]}" --fail "$BASE/functions/v1/hesab-shared-api" \
+            -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" --data '{"action":"snapshot"}')"
+          echo "$ATOMIC_SNAPSHOT" | jq -e '.records[] | select(.record_key == "company" and .record_data.name == "LAN CI workspace" and .version == 1)'
+          echo "$ATOMIC_SNAPSHOT" | jq -e '[.records[] | select(.record_key == "inventory")] | length == 0'
 
           MISMATCH_BODY='{"action":"apply","operation_id":"11111111-1111-4111-8111-111111111111","changes":[{"record_key":"company","expected_version":0,"data":{"name":"tampered"},"deleted":false}]}'
           MISMATCH_STATUS="$("${CURL[@]}" -o "$RUNNER_TEMP/mismatch.json" -w '%{http_code}' \
