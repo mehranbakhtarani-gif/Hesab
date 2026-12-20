@@ -33,9 +33,8 @@ for migration in /migrations/*.sql; do
     continue
   fi
   echo "Applying: $name"
-  psql --set=ON_ERROR_STOP=1 --single-transaction --file "$migration"
-  psql --set=ON_ERROR_STOP=1 \
-    -c "insert into hesab_internal.schema_migrations(migration_name, checksum) values ('$name', '$checksum')"
+  psql --set=ON_ERROR_STOP=1 --single-transaction --file "$migration" \
+    --command "insert into hesab_internal.schema_migrations(migration_name, checksum) values ('$name', '$checksum')"
 done
 
 bootstrap_hash="$(printf '%s' "$HESAB_BOOTSTRAP_TOKEN" | sha256sum | awk '{print $1}')"
