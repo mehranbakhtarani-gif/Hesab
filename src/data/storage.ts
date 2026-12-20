@@ -339,8 +339,12 @@ export function saveStored<T>(key: string, value: T): void {
   // Persist every changed canonical key locally. Core shared collections use
   // the atomic P2P path after their first local seed has been established.
   if (saved && recordKey && previous !== serialized) {
-    if (P2P_SYNC_STORAGE_KEYS.has(key) && Array.isArray(storedValue) && previous !== null) {
-      // State-only UI mutations still enter the same atomic P2P commit path.
+    const isP2PBusinessValue = Array.isArray(storedValue) ||
+      ((key === STORAGE_KEYS.company || key === STORAGE_KEYS.invoiceSettings) &&
+        Boolean(storedValue) && typeof storedValue === 'object' && !Array.isArray(storedValue));
+    if (P2P_SYNC_STORAGE_KEYS.has(key) && isP2PBusinessValue && previous !== null) {
+      // State-only UI mutations, including object-valued company and invoice
+      // settings, use the same atomic P2P commit path as explicit workflows.
       // First-run defaults are local seed data, not user-authored operations.
       // Explicit commits have already mirrored localStorage, so they do not
       // enqueue a duplicate operation when their React effects run.
