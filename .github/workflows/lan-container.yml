@@ -112,6 +112,7 @@ jobs:
             --data "$(jq -nc --arg token "$HESAB_BOOTSTRAP_TOKEN" --arg password "$SHARED_PASSWORD" \
               '{action:"setup",device_id:"mehran_mobile",password:$password,bootstrap_token:$token}')")"
           TOKEN="$(echo "$SETUP" | jq -er '.session_token')"
+          echo "LAN_SESSION_TOKEN=$TOKEN" >> "$GITHUB_ENV"
           LOGIN="$("${CURL[@]}" --fail "$BASE/functions/v1/hesab-shared-api" \
             -H 'Content-Type: application/json' \
             --data "$(jq -nc --arg password "$SHARED_PASSWORD" \
@@ -176,7 +177,7 @@ jobs:
           curl --fail --silent --show-error --insecure --resolve "$HESAB_HOSTNAME:443:127.0.0.1" \
             "https://$HESAB_HOSTNAME/functions/v1/hesab-shared-api" \
             -H 'Content-Type: application/json' \
-            -H "Authorization: Bearer $(jq -r '.session_token' <<< "$SETUP")" \
+            -H "Authorization: Bearer $LAN_SESSION_TOKEN" \
             --data '{"action":"snapshot"}' | jq -e '.records[] | select(.record_key == "company" and .record_data.name == "LAN CI workspace")'
 
       - name: Cleanup
