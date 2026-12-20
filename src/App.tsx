@@ -1626,6 +1626,10 @@ function HesabApp() {
       if (!isSupportedMeshDeltaPayload(conflict.storageKey, local)) {
         throw new Error('نسخهٔ محلی تعارض ساختار معتبری ندارد.');
       }
+      const localChoiceRemote = conflict.remotePayload as { deletedRecords?: unknown[] } | null;
+      if ((localChoiceRemote?.deletedRecords?.length ?? 0) > 0) {
+        throw new Error('حذف همتا قطعی است؛ برای نگه‌داشتن اطلاعات، نسخهٔ محلی را با شناسهٔ جدید بازسازی کنید.');
+      }
       if (conflict.storageKey === STORAGE_KEYS.bankReconciliation) {
         await commitDurableStorageBatch(
           {},
@@ -1647,9 +1651,6 @@ function HesabApp() {
       : null;
     const remote = await filterP2PTombstonedRecords(conflict.storageKey, remoteBundle?.payload ?? remoteRaw);
     const remoteDeletedRecords = remoteBundle?.deletedRecords ?? [];
-    if (choice === 'local' && remoteDeletedRecords.length > 0) {
-      throw new Error('حذف همتا قطعی است؛ برای نگه‌داشتن اطلاعات، نسخهٔ محلی را با شناسهٔ جدید بازسازی کنید.');
-    }
     if (!isSupportedMeshDeltaPayload(conflict.storageKey, remote) ||
         (remoteDeletedRecords.length > 0 && !isSupportedMeshDeltaPayload(conflict.storageKey, remoteDeletedRecords))) {
       throw new Error('نسخهٔ دریافتی تعارض ساختار معتبری ندارد.');
