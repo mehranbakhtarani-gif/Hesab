@@ -61,3 +61,24 @@ test('new backups never export device pairing credentials and legacy peer data i
   // legacy field as an ignored extension rather than restoring credentials.
   assert.equal(validateBackupPayload({ version: 5, pairedPeers: [{ outboundToken: 'secret', inboundToken: 'secret' }] }), true);
 });
+
+
+test('Backup validation accepts a well-formed bank reconciliation session and rejects broken pointers', () => {
+  const session = {
+    version: 1,
+    sourceFileName: 'statement.csv',
+    savedAt: '2026-12-20T00:00:00.000Z',
+    report: {
+      sessionId: 'bank-recon-1',
+      createdAt: '2026-12-20T00:00:00.000Z',
+      bankAccountCode: '10201',
+      rows: [{ statementLine: { id: 's-1' }, reviewStatus: 'confirmed', reviewedBy: 'auditor', reviewedAt: '2026-12-20T00:00:00.000Z' }],
+      unmatchedBookLines: [],
+      summary: { statementLineCount: 1, pendingReviewCount: 0 },
+    },
+  };
+  assert.equal(validateBackupPayload({ bankReconciliation: { version: 1, lastSessionId: 'bank-recon-1', session } }), true);
+  assert.equal(validateBackupPayload({ bankReconciliation: { version: 1, lastSessionId: 'different-id', session } }), false);
+  assert.equal(validateBackupPayload({ bankReconciliation: { version: 1, lastSessionId: 'bank-recon-1', session: { ...session, report: { ...session.report, rows: {} } } } }), false);
+  assert.equal(validateBackupPayload({ bankReconciliation: { version: 1, lastSessionId: null, session: null } }), true);
+});
