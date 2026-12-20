@@ -96,7 +96,7 @@ export function prepareBankReconciliationBackupRestore(
   if (!isBankReconciliationBackupPayload(value)) {
     throw new Error('بخش تطبیق بانکی در فایل پشتیبان نامعتبر است.');
   }
-  const entries = value.sessions.map((session) => ({
+  const entries: Array<{ key: string; value: unknown }> = value.sessions.map((session) => ({
     key: SESSION_PREFIX + session.report.sessionId,
     value: session,
   }));
