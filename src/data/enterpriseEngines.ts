@@ -1861,7 +1861,7 @@ export function parseBatchChequesText(rawText: string): Omit<ChequeItem, 'id'>[]
     const chequeNumber = cols[0];
     const second = cols[1] || '';
     const hasSayadi = cols.length >= 6 && /^\d{12,16}$/.test(second);
-    const sayadiId = hasSayadi ? second : `1404${String(100000000000 + i)}`;
+    const sayadiId = hasSayadi ? second : undefined;
     const party = hasSayadi ? cols[2] : cols[1];
     const bank = hasSayadi ? cols[3] : cols[2];
     const dueDate = hasSayadi ? cols[4] : cols[3];
