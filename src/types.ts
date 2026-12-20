@@ -18,7 +18,7 @@ export type NavTab =
 
 export type ThemeMode = 'light' | 'dark' | 'aura';
 
-export type UserRole = 'chief_accountant' | 'cfo' | 'warehouse' | 'auditor';
+export type UserRole = 'chief_accountant' | 'cfo' | 'warehouse' | 'auditor' | 'supervisor';
 
 export type CurrencyUnit = 'IRR' | 'IRT';
 export type ForeignCurrencyCode = 'IRR' | 'USD' | 'EUR' | 'AED' | 'CNY' | 'TRY' | 'USDT';
@@ -48,6 +48,7 @@ export interface RbacPermissions {
   canManageTreasury: boolean;
   canManageCurrencies: boolean;
   canManageSettings: boolean;
+  canManageBackups: boolean;
   canDeleteRecords: boolean;
 }
 
