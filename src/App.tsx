@@ -1132,7 +1132,9 @@ function HesabApp() {
         }
         showToast(`بستهٔ چندبخشی P2P از «${pkt.fromName}» به‌صورت اتمیک ادغام شد.`);
       } else if (pkt.type === 'STATE_DELTA') {
-        if (!pkt.storageKey || pkt.payload === undefined || !isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload)) {
+        if (!pkt.storageKey || pkt.payload === undefined || !isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload) ||
+            (pkt.deletedRecords !== undefined &&
+              (!Array.isArray(pkt.deletedRecords) || !isSupportedMeshDeltaPayload(pkt.storageKey, pkt.deletedRecords)))) {
           showToast('پیام P2P نامعتبر یا پشتیبانی‌نشده بود؛ تأیید دریافت صادر نشد تا فرستنده آن را از صف حذف نکند.');
           return false;
         }
@@ -1503,8 +1505,15 @@ function HesabApp() {
       }
       return;
     }
-    const remote = conflict.remotePayload;
-    if (!isSupportedMeshDeltaPayload(conflict.storageKey, remote)) {
+    const remoteRaw = conflict.remotePayload;
+    const remoteBundle = remoteRaw && typeof remoteRaw === 'object' && !Array.isArray(remoteRaw) &&
+      Object.prototype.hasOwnProperty.call(remoteRaw, 'payload')
+      ? remoteRaw as { payload: unknown; deletedRecords?: unknown[] }
+      : null;
+    const remote = remoteBundle?.payload ?? remoteRaw;
+    const remoteDeletedRecords = remoteBundle?.deletedRecords ?? [];
+    if (!isSupportedMeshDeltaPayload(conflict.storageKey, remote) ||
+        (remoteDeletedRecords.length > 0 && !isSupportedMeshDeltaPayload(conflict.storageKey, remoteDeletedRecords))) {
       throw new Error('نسخهٔ دریافتی تعارض ساختار معتبری ندارد.');
     }
     let nextValue: unknown;
