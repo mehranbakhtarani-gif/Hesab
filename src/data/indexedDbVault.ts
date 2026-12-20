@@ -842,11 +842,16 @@ export async function saveDurablePeerConflict(
   const db = await openVaultDb();
   if (!db) throw new Error('ذخیرهٔ پایدار تعارض P2P در دسترس نیست.');
   const tx = db.transaction(STORE_CONFLICTS, 'readwrite');
-  tx.objectStore(STORE_CONFLICTS).put({
-    ...conflict,
-    detectedAt: new Date().toISOString(),
-    status: 'open',
-  } satisfies DurablePeerConflict);
+  const store = tx.objectStore(STORE_CONFLICTS);
+  const existing = await idbReq<DurablePeerConflict | undefined>(store.get(conflict.id));
+  // A retried operation must not reopen a conflict already reviewed by the user.
+  if (!existing) {
+    store.put({
+      ...conflict,
+      detectedAt: new Date().toISOString(),
+      status: 'open',
+    } satisfies DurablePeerConflict);
+  }
   await new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error ?? new Error('ثبت تعارض P2P ناموفق بود.'));
