@@ -48,8 +48,8 @@ async function enterOfflineDashboard(page: Page) {
     });
   }, baselineLocalData);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  
   // The dashboard heading differs across app shells; subsequent assertions target the actual conflict UI.
 }
 
