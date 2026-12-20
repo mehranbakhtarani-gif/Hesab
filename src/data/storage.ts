@@ -578,6 +578,7 @@ const P2P_SYNC_STORAGE_KEYS = new Set<string>([
   STORAGE_KEYS.recurringVouchers, STORAGE_KEYS.bankLoans, STORAGE_KEYS.dyeLots,
   STORAGE_KEYS.warehouseSlips, STORAGE_KEYS.bomFormulas, STORAGE_KEYS.installments,
   STORAGE_KEYS.company, STORAGE_KEYS.invoiceSettings, STORAGE_KEYS.lockedFiscalYears,
+  STORAGE_KEYS.pinnedInvoices,
 ]);
 
 export async function filterP2PTombstonedRecords(storageKey: string, payload: unknown): Promise<unknown> {
