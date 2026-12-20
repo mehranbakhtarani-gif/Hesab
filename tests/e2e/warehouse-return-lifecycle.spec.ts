@@ -44,7 +44,7 @@ test('warehouse outbound and staged returns preserve the exact original FIFO lay
   await page.goto('./');
   await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'تولید، لات رنگ و اقساط', exact: true }).click();
-  await page.getByRole('button', { name: 'حواله و برگه امانی', exact: true }).click();
+  await page.getByText('حواله و برگه امانی', { exact: true }).click();
 
   const form = page.locator('form').filter({ has: page.getByPlaceholder('نام طرف‌حساب...') });
   await expect(form).toBeVisible();
