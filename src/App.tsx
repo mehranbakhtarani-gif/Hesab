@@ -5059,7 +5059,14 @@ function HesabApp() {
         }
         onQuickCreateJournal={async (entry) => {
           const nextJournals = [entry, ...journals];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+          try {
+            await commitAuditedStorageBatch(
+              { [STORAGE_KEYS.journals]: nextJournals },
+              'ثبت سند از ورود سریع',
+              'اسناد',
+              `${entry.docNumber} - ${entry.description}`,
+            );
+          }
           catch (error) { showToast(`ثبت سند سریع انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setJournals(nextJournals);
           playAudioCue('success', audioEnabled);
@@ -5067,7 +5074,14 @@ function HesabApp() {
         }}
         onQuickCreateCheque={async (chk) => {
           const nextCheques = [chk, ...cheques];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.cheques]: nextCheques }); }
+          try {
+            await commitAuditedStorageBatch(
+              { [STORAGE_KEYS.cheques]: nextCheques },
+              'ثبت چک از ورود سریع',
+              'خزانه و چک‌ها',
+              `${chk.chequeNumber} - ${chk.party}`,
+            );
+          }
           catch (error) { showToast(`ثبت چک سریع انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setCheques(nextCheques);
           playAudioCue('success', audioEnabled);
@@ -5220,10 +5234,17 @@ function HesabApp() {
             sentAt: getTodayShamsi(),
             sentVia: channelLabel,
           } : inv);
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices }); }
+          try {
+            await commitAuditedStorageBatch(
+              { [STORAGE_KEYS.invoices]: nextInvoices },
+              'ارسال فاکتور به مشتری',
+              'فاکتورها',
+              `فاکتور از طریق ${channelLabel} ارسال شد.`,
+            );
+          }
           catch (error) { showToast(`ثبت ارسال فاکتور ناموفق بود: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
           setInvoices(nextInvoices);
-          appendAudit('ارسال فاکتور به مشتری', 'فاکتورها', `فاکتور از طریق ${channelLabel} ارسال شد.`);
+          
           playAudioCue('success', audioEnabled);
         }}
         onNotify={showToast}
@@ -5244,10 +5265,17 @@ function HesabApp() {
         onLockPeriod={async () => {
           const year = normalizeFiscalYear(company.fiscalYear);
           const nextLockedYears = lockedFiscalYears.some((item) => normalizeFiscalYear(item) === year) ? lockedFiscalYears : [...lockedFiscalYears, year];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.lockedFiscalYears]: nextLockedYears }); }
+          try {
+            await commitAuditedStorageBatch(
+              { [STORAGE_KEYS.lockedFiscalYears]: nextLockedYears },
+              'قفل دوره مالی',
+              'عملیات پایان دوره',
+              `سال مالی ${company.fiscalYear}`,
+            );
+          }
           catch (error) { showToast(`قفل دوره مالی ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setLockedFiscalYears(nextLockedYears);
-          appendAudit('قفل دوره مالی', 'عملیات پایان دوره', `سال مالی ${company.fiscalYear}`);
+          
           showToast(`دوره مالی ${toPersianDigits(company.fiscalYear)} قفل شد؛ تغییر یا حذف اسناد این سال مسدود است.`);
         }}
       />
