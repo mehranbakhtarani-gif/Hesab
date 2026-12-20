@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { applyReconciliationDecision, buildBookBankLines, parseBankStatementInput, reconcileBankStatement } from './bankReconciliation';
+import type { JournalEntry } from '../types';
+
+const entry = (overrides: Partial<JournalEntry> = {}): JournalEntry => ({
+  id: 'j-1', docNumber: '1001', date: '1405/02/10', description: 'واریز مشتری', accountCode: '10201', accountName: 'بانک ملت',
+  debit: 12_500_000, credit: 0, status: 'قطعی', reference: 'TRX-7788', ...overrides,
+});
+
+test('parses Persian CSV and JSON bank statements with safe non-negative amounts', () => {
+  const csv = parseBankStatementInput('تاریخ,شرح,واریز,برداشت,مانده,مرجع\n۱۴۰۵/۰۲/۱۰,واریز مشتری,۱۲,۵۰۰,۰۰۰,۰,۱۲,۵۰۰,۰۰۰,TRX-7788');
+  assert.equal(csv.length, 0); // comma-grouped amounts must be quoted in CSV
+  const quoted = parseBankStatementInput('۱۴۰۵/۰۲/۱۰,"واریز، مشتری",12500000,0,12500000,TRX-7788');
+  assert.equal(quoted.length, 1);
+  assert.equal(quoted[0].depositIrr, 12_500_000);
+  const json = parseBankStatementInput(JSON.stringify([{ date: '۱۴۰۵/۰۲/۱۰', deposit: '۱۲,۵۰۰,۰۰۰', ref: 'TRX-7788' }]));
+  assert.equal(json[0].depositIrr, 12_500_000);
+  assert.equal(parseBankStatementInput('garbage').length, 0);
+});
+
+test('suggests exact reference/date matches but requires reviewer confirmation', () => {
+  const books = buildBookBankLines([entry()], '10201');
+  assert.equal(books.length, 1);
+  const report = reconcileBankStatement({ statementLines: [{ id: 's-1', rowIndex: 1, date: '1405/02/10', description: 'واریز', referenceNumber: 'TRX-7788', depositIrr: 12_500_000, withdrawalIrr: 0 }], bookLines: books, bankAccountCode: '10201' });
+  assert.equal(report.rows[0].confidence, 'exact_ref_amount');
+  assert.equal(report.rows[0].reviewStatus, 'pending_review');
+  assert.equal(report.summary.matchedAutoCount, 1);
+  const reviewed = applyReconciliationDecision(report, { statementRowId: 's-1', reviewStatus: 'confirmed', linkedVoucherId: 'j-1', reviewedBy: 'auditor', reviewedAt: '2026-12-20T00:00:00Z' });
+  assert.equal(reviewed.summary.confirmedCount, 1);
+  assert.equal(reviewed.summary.isFullyReviewed, true);
+});
+
+test('does not auto-match duplicate statement rows or reserve one book line twice', () => {
+  const books = buildBookBankLines([entry()], '10201');
+  const line = { id: 's-1', rowIndex: 1, date: '1405/02/10', description: 'واریز', referenceNumber: 'TRX-7788', depositIrr: 12_500_000, withdrawalIrr: 0 };
+  const report = reconcileBankStatement({ statementLines: [line, { ...line, id: 's-2', rowIndex: 2 }], bookLines: books, bankAccountCode: '10201' });
+  assert.equal(report.summary.matchedAutoCount, 1);
+  assert.equal(report.summary.duplicateStatementCount, 1);
+  assert.equal(report.rows[1].isDuplicateInStatement, true);
+});
+
+test('filters bank ledger rows by exact account code and posted status', () => {
+  const rows = buildBookBankLines([entry(), entry({ id: 'draft', status: 'پیش‌نویس' }), entry({ id: 'cash', accountCode: '10101' })], '10201');
+  assert.deepEqual(rows.map(x => x.lineKey), ['j-1']);
+});
