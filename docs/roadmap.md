@@ -68,10 +68,10 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - The external live-browser automation could not start because its separate wallet balance was negative; no claim of interactive browser verification is made.
 
 
-## Device-local audit path review (2026-12-20)
+## Device-local audit path review — superseding update (2026-12-21)
 
-- Traced all seven remaining `appendAudit` call sites in `src/App.tsx`: active-operator switch; local snapshot creation; local snapshot restore; offline-queue conflict resolution; RBAC operator creation; operator PIN update; and the cash-shift event callback.
-- These are local-only state and are correctly excluded from the canonical shared-record registry. Do not route them through `commitDurableStorageBatch`, because that helper's contract is the shared business-record transaction and P2P outbox.
-- Their current local persistence path is `persistDomainKey`: write localStorage, then asynchronously mirror to the IndexedDB `state_kv` store. The audit log is separately persisted by its React effect. Therefore, a crash can still occur between the local mutation and audit persistence; these seven paths are not transactionally audited yet.
-- A safe follow-up requires a local-only transaction API that commits the local value and audit log together in IndexedDB, plus handler changes that await that commit before reporting success. It must not publish local preferences, credentials, operator secrets or offline-queue metadata to peers. No unsafe shortcut or code change was made in this review.
-- The 71 shared audited commit call sites and backup-restore atomic audit behavior remain as previously validated. Full audit integrity is still an open acceptance gate.
+- The earlier review below is superseded by the atomic local-journal implementation documented in the latest audit-log integrity update above.
+- The seven device-local audit routes now commit their local-only journal entry and shared audit event together in one IndexedDB transaction, with startup replay for interrupted localStorage mirroring.
+- Local values, credentials, operator secrets and offline-queue metadata remain excluded from P2P payloads.
+- The standalone non-transactional `appendAudit` writer has been removed.
+- The exhaustive trace of every UI mutation handler remains an open acceptance gate. Do not treat the seven-site migration as proof that all UI mutation paths have been audited.
