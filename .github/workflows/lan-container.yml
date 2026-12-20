@@ -89,6 +89,11 @@ jobs:
             "https://$HESAB_HOSTNAME/" -o "$RUNNER_TEMP/index.html"
           grep -qi '<html' "$RUNNER_TEMP/index.html"
           grep -q 'assets/' "$RUNNER_TEMP/index.html"
+          if docker compose --env-file .env.lan -f docker-compose.lan.yml exec -T hesab \
+            sh -c "grep -R -E 'uqoswufsvvpgmlsktwpp\\.supabase\\.co|sb_publishable_' /app/dist/assets"; then
+            echo "Hosted Supabase endpoint or publishable key leaked into the LAN PWA bundle." >&2
+            exit 1
+          fi
           DB_PORTS="$(docker inspect "$(docker compose --env-file .env.lan -f docker-compose.lan.yml ps -q db)" --format '{{json .NetworkSettings.Ports}}')"
           REST_PORTS="$(docker inspect "$(docker compose --env-file .env.lan -f docker-compose.lan.yml ps -q postgrest)" --format '{{json .NetworkSettings.Ports}}')"
           echo "$DB_PORTS"
