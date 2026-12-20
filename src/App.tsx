@@ -986,7 +986,8 @@ function HesabApp() {
         });
       } else if (pkt.type === 'HEALTH_ACK') {
         showToast(`ایستگاه همتا «${pkt.fromName}» آنلاین و آماده همگام‌سازی است.`);
-      } else if (pkt.type === 'REVOKE_PEER' && pkt.targetDeviceId) {
+      } else if (pkt.type === 'REVOKE_PEER') {
+        if (!pkt.targetDeviceId) return false;
         await revokePairedPeerInIdb(pkt.targetDeviceId, false);
         showToast('دسترسی دستگاه همتا لغو و همگام شد.');
       } else if (pkt.type === 'STATE_BATCH') {
@@ -1083,8 +1084,8 @@ function HesabApp() {
           return false;
         }
         showToast(`بستهٔ چندبخشی P2P از «${pkt.fromName}» به‌صورت اتمیک ادغام شد.`);
-      } else if (pkt.type === 'STATE_DELTA' && pkt.storageKey && pkt.payload !== undefined) {
-        if (!isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload)) {
+      } else if (pkt.type === 'STATE_DELTA') {
+        if (!pkt.storageKey || pkt.payload === undefined || !isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload)) {
           showToast('پیام P2P نامعتبر یا پشتیبانی‌نشده بود؛ تأیید دریافت صادر نشد تا فرستنده آن را از صف حذف نکند.');
           return false;
         }
@@ -1195,6 +1196,8 @@ function HesabApp() {
           }
         }
         showToast(`دلتای جدید P2P از «${pkt.fromName}» پس از ذخیرهٔ پایدار ادغام شد.`);
+      } else {
+        return false;
       }
       return true;
     },
