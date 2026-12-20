@@ -67,6 +67,7 @@ import {
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 import type { PurchaseOrderRecord } from './purchaseOrders';
 import { writeWorkspaceFolderSnapshot } from './workspaceFolder';
+import { ensureLocalMeshIdentity, loadPairedPeersFromIdb } from './indexedDbVault';
 import {
   INITIAL_ACCOUNTS,
   INITIAL_BANK_LOANS,
@@ -493,6 +494,7 @@ export async function recoverPendingBackupRestore(): Promise<{ recoveredKeys: st
 export async function commitDurableStorageBatch(
   values: Record<string, unknown>,
   metaEntries: Array<{ key: string; value: unknown }> = [],
+  options: { queueP2P?: boolean; fromName?: string } = {},
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
   const entries = Object.entries(values);
@@ -515,10 +517,40 @@ export async function commitDurableStorageBatch(
     return { key, recordKey, storedValue, serialized, previousLocalStorageRaw };
   });
 
-  // One Dexie transaction commits all canonical records and any eligible outbox rows.
+  // Prepare immutable P2P envelopes before the Dexie transaction. Their durable
+  // outbox markers are inserted in the SAME transaction as canonical records,
+  // closing the crash window between a business commit and a later queue call.
+  const p2pMetaEntries: Array<{ key: string; value: unknown }> = [];
+  if (options.queueP2P !== false && prepared.length) {
+    const peers = (await loadPairedPeersFromIdb()).filter((peer) => peer.status === 'paired');
+    if (peers.length > 2) throw new Error('سقف فضای کاری سه دستگاه است؛ ابتدا دستگاه اضافی را لغو کنید.');
+    if (peers.length) {
+      const identity = await ensureLocalMeshIdentity();
+      if (!globalThis.crypto?.randomUUID) throw new Error('ساخت شناسه یکتای عملیات P2P ممکن نشد.');
+      const targets = peers.map((peer) => peer.deviceId);
+      if (targets.includes(identity.deviceId) || new Set(targets).size !== targets.length) {
+        throw new Error('فهرست دستگاه‌های همتا معتبر نیست؛ ثبت تغییر متوقف شد.');
+      }
+      const fromName = options.fromName || 'دستگاه مدیریت';
+      for (const item of prepared) {
+        const id = crypto.randomUUID();
+        p2pMetaEntries.push({
+          key: `peerOutbox:${id}`,
+          value: {
+            id, originDeviceId: identity.deviceId, createdAt: new Date().toISOString(),
+            schemaVersion: 1,
+            packet: { type: 'STATE_DELTA', fromDeviceId: identity.deviceId, fromName,
+              storageKey: item.key, payload: item.storedValue, sentAt: new Date().toISOString() },
+            targetDeviceIds: targets, acknowledgedDeviceIds: [], attemptsByDevice: {}, lastAttemptAtByDevice: {},
+          },
+        });
+      }
+    }
+  }
+  // One Dexie transaction commits canonical records, sync rows and P2P envelopes.
   await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
     recordKey, data: storedValue, options: { enqueueForSync: true as const },
-  })), metaEntries);
+  })), [...metaEntries, ...p2pMetaEntries]);
 
   const mirrorPendingKeys: string[] = [];
   for (const item of prepared) {
