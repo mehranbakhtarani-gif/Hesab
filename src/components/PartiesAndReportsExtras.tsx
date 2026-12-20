@@ -8,7 +8,7 @@ import {
   computeBrokerCommissionSettlements,
   computeVatReadinessMetrics,
 } from '../data/parityEngines';
-import { loadStored, saveStored, STORAGE_KEYS } from '../data/storage';
+import { commitDurableStorageBatch, loadStored, STORAGE_KEYS } from '../data/storage';
 import {
   CurrencyUnit,
   InvoiceRecord,
@@ -48,7 +48,7 @@ export const ReceivablesFollowupDrawer: React.FC<{
 
   const debtors = summaries.filter((s) => s.openReceivableIrr > 0 || s.netBalanceIrr > 0);
 
-  const saveFollowupNote = (partyId: string) => {
+  const saveFollowupNote = async (partyId: string) => {
     if (!noteText.trim()) return;
     const entry: PartyFollowupNote = {
       id: `fn-${Date.now()}`,
@@ -58,10 +58,14 @@ export const ReceivablesFollowupDrawer: React.FC<{
       note: noteText.trim(),
     };
     const next = [entry, ...notes];
-    setNotes(next);
-    saveStored(STORAGE_KEYS.followupNotes, next);
-    setNoteText('');
-    onNotify('یادداشت پیگیری وصول مطالبه ثبت شد.');
+    try {
+      await commitDurableStorageBatch({ [STORAGE_KEYS.followupNotes]: next });
+      setNotes(next);
+      setNoteText('');
+      onNotify('یادداشت پیگیری وصول مطالبه ثبت شد.');
+    } catch (error) {
+      onNotify(error instanceof Error ? `یادداشت ذخیره نشد: ${error.message}` : 'یادداشت ذخیره نشد.');
+    }
   };
 
   return (
