@@ -349,7 +349,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const result = await onImportBackup(externalFolderSnapshot);
       if (result) {
         setExternalFolderSnapshot(null);
-        await writeWorkspaceFolderSnapshot(createFullBackupSnapshot());
+        await writeWorkspaceFolderSnapshot(await onGetBackupSnapshot());
         setBackupNotice('نسخهٔ پوشه بازیابی شد و فایل با وضعیت فعلی برنامه به‌روزرسانی شد.');
       } else setBackupNotice('بازیابی انجام نشد؛ داده‌های فعلی حفظ شدند.');
     } catch (error) { setBackupNotice(error instanceof Error ? error.message : 'بازیابی نسخهٔ پوشه ناموفق بود.'); }
