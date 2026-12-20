@@ -1100,6 +1100,21 @@ function HesabApp() {
           [STORAGE_KEYS.assets]: assets,
           [STORAGE_KEYS.accounts]: accounts,
           [STORAGE_KEYS.currencies]: currencies,
+          [STORAGE_KEYS.auditLogs]: auditLogs,
+          [STORAGE_KEYS.notifications]: notifications,
+          [STORAGE_KEYS.filterPresets]: savedFilterPresets,
+          [STORAGE_KEYS.employees]: employees,
+          [STORAGE_KEYS.costCenters]: costCenters,
+          [STORAGE_KEYS.importDossiers]: importDossiers,
+          [STORAGE_KEYS.subcontractJobs]: subcontractJobs,
+          [STORAGE_KEYS.voucherTemplates]: voucherTemplates,
+          [STORAGE_KEYS.pettyCash]: pettyCash,
+          [STORAGE_KEYS.recurringVouchers]: recurringVouchers,
+          [STORAGE_KEYS.bankLoans]: bankLoans,
+          [STORAGE_KEYS.dyeLots]: dyeLots,
+          [STORAGE_KEYS.warehouseSlips]: warehouseSlips,
+          [STORAGE_KEYS.bomFormulas]: bomFormulas,
+          [STORAGE_KEYS.installments]: installments,
         };
         if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload)) {
           try {
@@ -1180,6 +1195,51 @@ function HesabApp() {
         } else if (pkt.storageKey === STORAGE_KEYS.currencies) {
           nextValue = mergeRecordsByKey(currencies, pkt.payload as CurrencyRate[], (r) => r.code);
           applyState = () => setCurrencies(nextValue as CurrencyRate[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.auditLogs) {
+          nextValue = mergeRecordsByKey(auditLogs, pkt.payload as AuditLogEntry[], (r) => r.id);
+          applyState = () => setAuditLogs(nextValue as AuditLogEntry[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.notifications) {
+          nextValue = mergeRecordsByKey(notifications, pkt.payload as NotificationItem[], (r) => r.id);
+          applyState = () => setNotifications(nextValue as NotificationItem[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.filterPresets) {
+          nextValue = mergeRecordsByKey(savedFilterPresets, pkt.payload as SavedInvoiceFilterPreset[], (r) => r.id);
+          applyState = () => setSavedFilterPresets(nextValue as SavedInvoiceFilterPreset[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.employees) {
+          nextValue = mergeRecordsByKey(employees, pkt.payload as EmployeeRecord[], (r) => r.id);
+          applyState = () => setEmployees(nextValue as EmployeeRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.costCenters) {
+          nextValue = mergeRecordsByKey(costCenters, pkt.payload as CostCenterRecord[], (r) => r.id);
+          applyState = () => setCostCenters(nextValue as CostCenterRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.importDossiers) {
+          nextValue = mergeRecordsByKey(importDossiers, pkt.payload as ImportDossier[], (r) => r.id);
+          applyState = () => setImportDossiers(nextValue as ImportDossier[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.subcontractJobs) {
+          nextValue = mergeRecordsByKey(subcontractJobs, pkt.payload as SubcontractJob[], (r) => r.id);
+          applyState = () => setSubcontractJobs(nextValue as SubcontractJob[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.voucherTemplates) {
+          nextValue = mergeRecordsByKey(voucherTemplates, pkt.payload as VoucherTemplateRecord[], (r) => r.id);
+          applyState = () => setVoucherTemplates(nextValue as VoucherTemplateRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.pettyCash) {
+          nextValue = mergeRecordsByKey(pettyCash, pkt.payload as PettyCashFund[], (r) => r.id);
+          applyState = () => setPettyCash(nextValue as PettyCashFund[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.recurringVouchers) {
+          nextValue = mergeRecordsByKey(recurringVouchers, pkt.payload as RecurringVoucherRule[], (r) => r.id);
+          applyState = () => setRecurringVouchers(nextValue as RecurringVoucherRule[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.bankLoans) {
+          nextValue = mergeRecordsByKey(bankLoans, pkt.payload as BankLoanRecord[], (r) => r.id);
+          applyState = () => setBankLoans(nextValue as BankLoanRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.dyeLots) {
+          nextValue = mergeRecordsByKey(dyeLots, pkt.payload as DyeLotRecord[], (r) => r.id);
+          applyState = () => setDyeLots(nextValue as DyeLotRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.warehouseSlips) {
+          nextValue = mergeRecordsByKey(warehouseSlips, pkt.payload as WarehouseSlipRecord[], (r) => r.id);
+          applyState = () => setWarehouseSlips(nextValue as WarehouseSlipRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.bomFormulas) {
+          nextValue = mergeRecordsByKey(bomFormulas, pkt.payload as BomFormulaRecord[], (r) => r.id);
+          applyState = () => setBomFormulas(nextValue as BomFormulaRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.installments) {
+          nextValue = mergeRecordsByKey(installments, pkt.payload as InstallmentPlanRecord[], (r) => r.id);
+          applyState = () => setInstallments(nextValue as InstallmentPlanRecord[]);
         }
 
         if (applyState && nextValue !== undefined) {
@@ -1202,7 +1262,9 @@ function HesabApp() {
     [
       showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy,
       journals, invoices, cheques, inventory, fifoLayers, parties, movements, bankTxs,
-      assets, accounts, currencies, purchaseOrders,
+      assets, accounts, currencies, purchaseOrders, auditLogs, notifications, savedFilterPresets,
+      employees, costCenters, importDossiers, subcontractJobs, voucherTemplates, pettyCash,
+      recurringVouchers, bankLoans, dyeLots, warehouseSlips, bomFormulas, installments,
     ]
   );
 
