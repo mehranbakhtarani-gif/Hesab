@@ -28,6 +28,8 @@ interface PeerSession {
 const sessionsById = new Map<string, PeerSession>();
 const sessionsByDevice = new Map<string, PeerSession>();
 const packetListeners = new Set<(packet: MeshDeltaPacket) => void>();
+const operationListeners = new Set<(operationId: string, packet: MeshDeltaPacket, fromDeviceId: string) => Promise<boolean>>();
+const operationAckListeners = new Set<(operationId: string, fromDeviceId: string) => void>();
 const MAX_SIGNAL_BYTES = 96 * 1024;
 const MAX_PACKET_BYTES = 512 * 1024;
 
@@ -169,7 +171,28 @@ function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
       return;
     }
     if (value.kind === 'AUTH_ACK') return;
-    if (!session.authenticated || !value.packet || typeof value.packet !== 'object') return;
+    if (!session.authenticated) return;
+    if (value.kind === 'OPERATION_ACK') {
+      if (typeof value.operationId === 'string' && value.fromDeviceId === session.credentials.remoteDeviceId) {
+        for (const listener of operationAckListeners) listener(value.operationId, session.credentials.remoteDeviceId);
+      }
+      return;
+    }
+    if (value.kind === 'OPERATION') {
+      if (typeof value.operationId !== 'string' || !value.packet || typeof value.packet !== 'object') return;
+      void (async () => {
+        let applied = false;
+        for (const listener of operationListeners) {
+          try { applied = (await listener(value.operationId as string, value.packet as MeshDeltaPacket, session.credentials.remoteDeviceId)) || applied; }
+          catch { /* Do not ACK a packet whose durable apply failed. */ }
+        }
+        if (applied && channel.readyState === 'open') {
+          channel.send(JSON.stringify({ kind: 'OPERATION_ACK', operationId: value.operationId, fromDeviceId: session.credentials.localDeviceId }));
+        }
+      })();
+      return;
+    }
+    if (!value.packet || typeof value.packet !== 'object') return;
     for (const listener of packetListeners) {
       try {
         listener(value.packet as MeshDeltaPacket);
@@ -307,4 +330,23 @@ export function closePeerConnection(deviceId: string): void {
   session.connection.close();
   sessionsByDevice.delete(deviceId);
   for (const [id, value] of sessionsById) if (value === session) sessionsById.delete(id);
+}
+
+
+export function subscribeToPeerOperations(listener: (operationId: string, packet: MeshDeltaPacket, fromDeviceId: string) => Promise<boolean>): () => void {
+  operationListeners.add(listener);
+  return () => operationListeners.delete(listener);
+}
+
+export function subscribeToPeerOperationAcks(listener: (operationId: string, fromDeviceId: string) => void): () => void {
+  operationAckListeners.add(listener);
+  return () => operationAckListeners.delete(listener);
+}
+
+export function sendPeerOperationToDevice(deviceId: string, operationId: string, packet: MeshDeltaPacket): boolean {
+  const session = sessionsByDevice.get(deviceId);
+  if (!session?.authenticated || session.channel?.readyState !== 'open') return false;
+  const encoded = JSON.stringify({ kind: 'OPERATION', operationId, packet });
+  if (encoded.length > MAX_PACKET_BYTES) return false;
+  try { session.channel.send(encoded); return true; } catch { return false; }
 }
