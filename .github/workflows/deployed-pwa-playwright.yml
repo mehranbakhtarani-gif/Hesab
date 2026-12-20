@@ -43,7 +43,7 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Test the deployed PWA with Playwright
-        run: npx playwright test tests/e2e/pwa-smoke.spec.ts
+        run: npx playwright test tests/e2e/pwa-smoke.spec.ts tests/e2e/persian-typography.spec.ts
         env:
           CI: 'true'
           PLAYWRIGHT_BASE_URL: ${{ inputs.base_url || 'https://mehranbakhtarani-gif.github.io/Hesab/' }}
