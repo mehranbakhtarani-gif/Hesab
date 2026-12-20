@@ -126,3 +126,24 @@ test('rejects malformed, duplicate, unsupported, empty and oversized atomic batc
     payload: [],
   }))), false);
 });
+
+test('accepts a complete bootstrap batch with both shared settings objects', () => {
+  const company = {
+    companyName: 'Hesab', nationalId: '1', economicCode: '2', registrationNumber: '3',
+    fiscalYear: '1405', taxRate: 10, invoicePrefix: 'INV', moadianMemoryId: '',
+    address: 'Tehran', phone: '021', bankInfo: 'Bank',
+  };
+  const invoiceSettings = {
+    template: 'standard', paperSize: 'A4', unitDisplayMode: 'both', accentColor: 'blue',
+    logoDataUrl: '', logoPosition: 'right', logoSizePx: 120, columnOrder: [],
+    customTitle: '', sellerAddress: '', sellerPhone: '', bankInfo: '', footerTerms: '',
+    defaultPaymentTerms: 'cash', defaultVatRate: 10, defaultDiscountPct: 0,
+    defaultCurrency: 'IRR', invoicePrefix: 'INV', nextInvoiceSeq: 1,
+    showSku: true, showLotAndOrigin: true, showDiscountColumn: true, showVatColumn: true,
+    showPartyBalance: true, showAmountInWords: true, showSignatures: true, showTaxQrBox: true,
+  };
+  assert.equal(isSupportedMeshDeltaBatch([
+    { storageKey: STORAGE_KEYS.company, payload: company },
+    { storageKey: STORAGE_KEYS.invoiceSettings, payload: invoiceSettings },
+  ]), true);
+});
