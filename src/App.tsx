@@ -147,6 +147,7 @@ import {
   recoverMissingSharedRecordsFromLocalDatabase,
   createLocalFirstStorageRecoveryBundle,
   commitDurableStorageBatch,
+  commitBackupRestoreBatch,
   filterP2PTombstonedRecords,
   recoverPendingBackupRestore,
   SHARED_STORAGE_KEY_MAP,
@@ -688,6 +689,7 @@ function HesabApp() {
     auditBase?: AuditLogEntry[],
     metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }> = [],
     options: Parameters<typeof commitDurableStorageBatch>[2] = {},
+    localValues: Record<string, unknown> = {},
   ) => {
     const run = auditCommitQueueRef.current.then(async () => {
       const entry: AuditLogEntry = {
@@ -700,17 +702,25 @@ function HesabApp() {
         details,
       };
       const nextAuditLogs = [entry, ...(auditBase ?? auditLogsRef.current)];
-      const result = await commitDurableStorageBatch({
-        ...values,
-        [STORAGE_KEYS.auditLogs]: nextAuditLogs,
-      }, metaEntries, options);
+      if (Object.keys(localValues).length && (metaEntries.length || Object.keys(options).length)) {
+        throw new Error('ثبت هم‌زمان داده محلی با گزینه‌های تراکنش اضافی پشتیبانی نمی‌شود.');
+      }
+      const result = Object.keys(localValues).length
+        ? await commitBackupRestoreBatch({
+            ...values,
+            [STORAGE_KEYS.auditLogs]: nextAuditLogs,
+          }, localValues)
+        : await commitDurableStorageBatch({
+            ...values,
+            [STORAGE_KEYS.auditLogs]: nextAuditLogs,
+          }, metaEntries, options);
       auditLogsRef.current = nextAuditLogs;
       setAuditLogs(nextAuditLogs);
       return result;
     });
     auditCommitQueueRef.current = run.then(() => undefined, () => undefined);
     return run;
-  };
+  };;
 
   // Sync themeMode with <html class="dark" / "aura"> and primary accent CSS var
   useEffect(() => {
@@ -2178,18 +2188,26 @@ function HesabApp() {
     showToast(`نقش فعال به «${USER_ROLE_LABELS[nextRole]}» تغییر یافت.`);
   };
 
-  const handleSwitchOperator = (op: RbacOperatorRecord) => {
-    setRole(op.role);
-    setUserPrefs((prev) => ({
-      ...prev,
+  const handleSwitchOperator = async (op: RbacOperatorRecord) => {
+    const nextPrefs = {
+      ...userPrefs,
       displayName: op.fullName,
       email: op.email,
       permissions: { ...op.permissions },
-    }));
-    if (!isTabAllowedForRole(activeTab, op.role, Boolean(userPrefs.showAllModules))) {
-      setActiveTab('overview');
+    };
+    try {
+      await commitAuditedStorageBatch(
+        {}, 'تغییر اپراتور فعال', 'تنظیمات RBAC',
+        `نشست به ${op.fullName} منتقل شد.`, undefined, [], {},
+        { [STORAGE_KEYS.role]: op.role, [STORAGE_KEYS.userPrefs]: nextPrefs },
+      );
+    } catch (error) {
+      showToast(error instanceof Error ? `تغییر اپراتور ثبت نشد: ${error.message}` : 'تغییر اپراتور ثبت نشد.');
+      return;
     }
-    appendAudit('تغییر اپراتور فعال', 'تنظیمات RBAC', `نشست به ${op.fullName} منتقل شد.`);
+    setRole(op.role);
+    setUserPrefs(nextPrefs);
+    if (!isTabAllowedForRole(activeTab, op.role, Boolean(userPrefs.showAllModules))) setActiveTab('overview');
     playAudioCue('success', audioEnabled);
     showToast(`اپراتور فعال به «${op.fullName}» تغییر یافت.`);
   };
@@ -2617,9 +2635,11 @@ function HesabApp() {
       const nextSnapshots = [record, ...snapshots].slice(0, 12);
       // A fiscal-year close must not proceed until its pre-close recovery point
       // is durably mirrored to IndexedDB, rather than merely queued in React state.
-      await mirrorToIndexedDb(STORAGE_KEYS.snapshots, nextSnapshots);
+      await commitAuditedStorageBatch(
+        {}, 'ثبت اسنپ‌شات محلی', 'تنظیمات', label,
+        undefined, [], {}, { [STORAGE_KEYS.snapshots]: nextSnapshots },
+      );
       setSnapshots(nextSnapshots);
-      appendAudit('ثبت اسنپ‌شات محلی', 'تنظیمات', label);
       playAudioCue('success', audioEnabled);
       showToast(`نقطه بازیابی «${label}» با موفقیت ذخیره شد.`);
       return true;
@@ -2630,9 +2650,8 @@ function HesabApp() {
   };
 
   const handleRestoreSnapshot = async (snap: LocalSnapshotRecord): Promise<boolean> => {
-    const restored = await handleImportBackup(snap.payloadJson);
-    if (restored) appendAudit('بازیابی اسنپ‌شات محلی', 'تنظیمات', `بازگشت به نسخه ${snap.label}`);
-    return restored;
+    // handleImportBackup commits the restore audit event atomically with the restored records.
+    return handleImportBackup(snap.payloadJson);
   };
 
   const handleDeleteSnapshot = (id: string) => {
@@ -5041,12 +5060,21 @@ function HesabApp() {
 
       <SyncConflictResolutionModal
         item={conflictItemTarget}
-        onResolve={(id, resolution) => {
-          setOfflineQueue((prev) => resolveOfflineConflict(prev, id, resolution));
-          setConflictItemTarget(null);
-          appendAudit('رفع تداخل همگام‌سازی آفلاین', 'P2P / آفلاین', `آیتم ${id} (${resolution})`);
-          playAudioCue('success', audioEnabled);
-          showToast('تداخل نسخه برطرف و وضعیت به همگام‌شده تغییر یافت.');
+        onResolve={async (id, resolution) => {
+          const nextQueue = resolveOfflineConflict(offlineQueue, id, resolution);
+          try {
+            await commitAuditedStorageBatch(
+              {}, 'رفع تداخل همگام‌سازی آفلاین', 'P2P / آفلاین',
+              `آیتم ${id} (${resolution})`, undefined, [], {},
+              { [STORAGE_KEYS.offlineQueue]: nextQueue },
+            );
+            setOfflineQueue(nextQueue);
+            setConflictItemTarget(null);
+            playAudioCue('success', audioEnabled);
+            showToast('تداخل نسخه برطرف و وضعیت به همگام‌شده تغییر یافت.');
+          } catch (error) {
+            showToast(error instanceof Error ? `رفع تداخل ثبت نشد: ${error.message}` : 'رفع تداخل ثبت نشد.');
+          }
         }}
         onClose={() => setConflictItemTarget(null)}
       />
@@ -5178,19 +5206,36 @@ function HesabApp() {
         role={role}
         onChangeRole={handleChangeRole}
         operators={operators}
-        onAddOperator={(op) => {
-          setOperators((prev) => [op, ...prev]);
-          appendAudit('تعریف کاربر RBAC جدید', 'تنظیمات', `${op.fullName} (${op.role})`);
-          playAudioCue('success', audioEnabled);
+        onAddOperator={async (op) => {
+          const nextOperators = [op, ...operators];
+          try {
+            await commitAuditedStorageBatch(
+              {}, 'تعریف کاربر RBAC جدید', 'تنظیمات', `${op.fullName} (${op.role})`,
+              undefined, [], {}, { [STORAGE_KEYS.operators]: nextOperators },
+            );
+            setOperators(nextOperators);
+            playAudioCue('success', audioEnabled);
+          } catch (error) {
+            showToast(error instanceof Error ? `تعریف اپراتور ثبت نشد: ${error.message}` : 'تعریف اپراتور ثبت نشد.');
+          }
         }}
         onSwitchOperator={handleSwitchOperator}
         onToggleOperatorActive={(id) =>
           setOperators((prev) => prev.map((o) => (o.id === id ? { ...o, active: !o.active } : o)))
         }
-        onUpdateOperatorPin={(id, pinHash) => {
-          setOperators((prev) => prev.map((o) => (o.id === id ? { ...o, pinHash } : o)));
-          appendAudit('به‌روزرسانی رمز PIN اپراتور', 'تنظیمات', pinHash ? 'تعیین / تغییر رمز PIN اختصاصی' : 'حذف رمز PIN اختصاصی');
-          playAudioCue('success', audioEnabled);
+        onUpdateOperatorPin={async (id, pinHash) => {
+          const nextOperators = operators.map((o) => (o.id === id ? { ...o, pinHash } : o));
+          try {
+            await commitAuditedStorageBatch(
+              {}, 'به‌روزرسانی رمز PIN اپراتور', 'تنظیمات',
+              pinHash ? 'تعیین / تغییر رمز PIN اختصاصی' : 'حذف رمز PIN اختصاصی',
+              undefined, [], {}, { [STORAGE_KEYS.operators]: nextOperators },
+            );
+            setOperators(nextOperators);
+            playAudioCue('success', audioEnabled);
+          } catch (error) {
+            showToast(error instanceof Error ? `تغییر PIN ثبت نشد: ${error.message}` : 'تغییر PIN ثبت نشد.');
+          }
         }}
         userPrefs={userPrefs}
         onPeerPaired={handlePeerPaired}
