@@ -13,7 +13,7 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Outbound P2P markers committed in the same Dexie transaction as canonical business records.
 - Inbound operation markers committed atomically with the accepted business mutation, closing the crash window before ACK.
 - Atomic multi-key `STATE_BATCH` application: validate and conflict-check the whole batch before committing; never partially apply a conflicting batch.
-- Bounded WebRTC fragmentation using conservative DataChannel frame sizes; operations above the configured 16 MiB ceiling fail closed.
+- Bounded WebRTC fragmentation using conservative DataChannel frame sizes; operations above the configured 16 MiB ceiling fail closed. The ceiling is measured in actual UTF-8 bytes and chunk boundaries preserve Unicode code points.
 - Conflict detection and review for journals, invoices, cheques, inventory, FIFO, procurement, bank transactions, assets, accounts, currencies, HR, cost centres, imports, subcontracting, audit, notifications, voucher templates, petty cash, loans, dye lots, warehouse slips, BOM formulas, installments, receivables follow-up notes, pinned invoice references, company settings, invoice settings, fiscal-year locks and bank reconciliation.
 - Full bootstrap snapshot sent to a newly paired peer, including bank reconciliation data. Offline paired peers retain their individual pending operations until acknowledged.
 - State-only canonical mutations routed through the durable local commit/outbox path; device preferences and credentials remain local.
@@ -26,7 +26,7 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 
 ## Acceptance gates still open
 
-- Latest CI quality gates and Playwright browser checks must complete successfully on the final candidate commit.
+- **CI passed on candidate `49c75746dd6555e2e10a0d2d364f914a46159579`:** TypeScript validation, 225/225 unit tests, production PWA build, and 48/48 Playwright Chromium browser checks. These automated checks do not replace device/network acceptance.
 - Verify cloud backup upload and restore in the deployed HTTPS PWA with the workspace password and backup passphrase. New exports must be AES-GCM only; the Supabase bucket is private and browser clients do not receive direct Storage permissions.
 - Test on the two manager Android phones and the Supervisor device: initial pairing, full bootstrap, concurrent edits, offline edits, reconnect, duplicate delivery, restart/retry, conflict review and restore.
 - Validate domestic-only network behavior on the actual mobile carriers. No ICE server is bundled by default: host candidates may work on the same LAN, while separate NATs require a domestically reachable STUN service. Some restrictive/symmetric NAT pairs require TURN, which is intentionally not deployed in this serverless direct-P2P design.
