@@ -1,4 +1,4 @@
-import { listLocalMetaEntries, readLocalMetaValue, persistLocalRecords } from './localDatabase';
+import { listLocalMetaEntries, readLocalMetaValue, persistLocalMetaEntriesAtomically } from './localDatabase';
 import type { BankReconciliationReport } from './bankReconciliation';
 
 const SESSION_PREFIX = 'bankReconciliation:session:';
@@ -29,28 +29,29 @@ export async function saveBankReconciliationSession(
     sourceFileName,
     savedAt: new Date().toISOString(),
   };
-  const existingSessions = await listLocalMetaEntries(SESSION_PREFIX);
   const confirmedVoucherIds = new Set(
     report.rows.filter((row) => row.reviewStatus === 'confirmed' && row.linkedVoucherId)
       .map((row) => row.linkedVoucherId as string),
   );
-  for (const { key, value } of existingSessions) {
-    const existingId = key.slice(SESSION_PREFIX.length);
-    if (existingId === report.sessionId) continue;
-    if (!isStoredBankReconciliationSession(value)) {
-      throw new Error('یکی از گزارش‌های قبلی تطبیق بانکی معتبر نیست؛ ذخیرهٔ گزارش جدید متوقف شد.');
-    }
-    const conflict = value.report.rows.find((row) =>
-      row.reviewStatus === 'confirmed' && row.linkedVoucherId && confirmedVoucherIds.has(row.linkedVoucherId),
-    );
-    if (conflict) {
-      throw new Error(`سند ${conflict.linkedVoucherId} قبلاً در گزارش دیگری تأیید شده است؛ تخصیص تکراری مجاز نیست.`);
-    }
-  }
-  await persistLocalRecords([], [
+  await persistLocalMetaEntriesAtomically([
     { key: SESSION_PREFIX + report.sessionId, value: session },
     { key: LAST_SESSION_KEY, value: report.sessionId },
-  ]);
+  ], (existingEntries) => {
+    for (const { key, value } of existingEntries) {
+      if (!key.startsWith(SESSION_PREFIX)) continue;
+      const existingId = key.slice(SESSION_PREFIX.length);
+      if (existingId === report.sessionId) continue;
+      if (!isStoredBankReconciliationSession(value)) {
+        throw new Error('یکی از گزارش‌های قبلی تطبیق بانکی معتبر نیست؛ ذخیرهٔ گزارش جدید متوقف شد.');
+      }
+      const conflict = value.report.rows.find((row) =>
+        row.reviewStatus === 'confirmed' && row.linkedVoucherId && confirmedVoucherIds.has(row.linkedVoucherId),
+      );
+      if (conflict) {
+        throw new Error(`سند ${conflict.linkedVoucherId} قبلاً در گزارش دیگری تأیید شده است؛ تخصیص تکراری مجاز نیست.`);
+      }
+    }
+  });
   return session;
 }
 
