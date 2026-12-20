@@ -22,7 +22,7 @@ docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T db \
   pg_dump --format=custom --no-owner -U hesab_admin -d hesab > "$OUTPUT"
 
 if ! docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T db \
-  pg_restore --list - < "$OUTPUT" > /dev/null; then
+  pg_restore --list < "$OUTPUT" > /dev/null; then
   rm -f "$OUTPUT"
   echo "Backup archive validation failed." >&2
   exit 1
