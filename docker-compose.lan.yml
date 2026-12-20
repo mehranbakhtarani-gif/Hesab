@@ -59,6 +59,7 @@ services:
       args:
         VITE_SHARED_API_URL: /functions/v1/hesab-shared-api
         VITE_SHARED_PUBLISHABLE_KEY: ""
+        VITE_LAN_MODE: "true"
     restart: unless-stopped
     depends_on:
       migrate:
