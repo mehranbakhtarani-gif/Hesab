@@ -48,7 +48,7 @@ interface AiAssistantModalProps {
   onToggleVoiceOutput: (enabled: boolean) => void;
   onOpenTimeMachine: () => void;
   onNavigateTab: (tab: NavTab) => void;
-  onFinalizeAllDrafts: () => number;
+  onFinalizeAllDrafts: () => Promise<number>;
   onCreateInvoiceFromAi: (inv: InvoiceRecord) => void;
   onCreateJournalFromAi: (entry: JournalEntry) => void;
   onNotify: (msg: string) => void;
@@ -350,8 +350,9 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
       return;
     }
     if (action.type === 'finalize_clean_drafts') {
-      const count = onFinalizeAllDrafts();
-      onNotify(`${toPersianDigits(count)} سند پیش‌نویس با تایید دستیار هوشمند قطعی شد.`);
+      void onFinalizeAllDrafts().then((count) => {
+        if (count > 0) onNotify(`${toPersianDigits(count)} سند پیش‌نویس با تایید دستیار هوشمند قطعی شد.`);
+      });
       return;
     }
     if (action.type === 'generate_debtor_reminders') {
