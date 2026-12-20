@@ -3725,6 +3725,26 @@ function HesabApp() {
             onAddMovement={async ({ itemId, type, qty, cartons, bobbins, targetWarehouse, unitCost, referenceDoc, source }) => {
               const target = inventory.find((i) => i.id === itemId);
               if (!target) return false;
+              if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(unitCost) || unitCost < 0) {
+                showToast('مقدار و بهای حرکت انبار معتبر نیست؛ هیچ تغییری ثبت نشد.');
+                return false;
+              }
+              if (type === 'خروج' && qty > target.qtyOnHand) {
+                showToast('موجودی کالا برای این حواله کافی نیست.');
+                return false;
+              }
+              if (type === 'انتقال' && (!targetWarehouse?.trim() || Math.abs(qty - target.qtyOnHand) > 1e-8)) {
+                showToast('انتقال بین انبارها در این نسخه فقط برای کل موجودی یک قلم کالا انجام می‌شود.');
+                return false;
+              }
+              if (type === 'خروج' || type === 'انتقال') {
+                const fifoAvailable = fifoLayers.filter((layer) => layer.sku === target.sku && layer.remainingQty > 0)
+                  .reduce((sum, layer) => sum + layer.remainingQty, 0);
+                if (fifoAvailable + 1e-8 < qty) {
+                  showToast('لایه‌های FIFO با موجودی کالا هم‌خوان نیستند؛ ابتدا مغایرت FIFO را بررسی کنید.');
+                  return false;
+                }
+              }
               const fifoRes = applyManualInventoryMovementAndFifo({
                 item: target,
                 type,
@@ -4649,10 +4669,26 @@ function HesabApp() {
               let nextInventory = inventory;
               let nextFifoLayers = fifoLayers;
               let nextMovements = movements;
-              if (slip.linkedSku && slip.linkedQty && slip.linkedQty > 0) {
+              if (warehouseSlips.some((existing) => existing.id === slip.id || existing.slipNumber.trim().toLowerCase() === slip.slipNumber.trim().toLowerCase())) {
+                showToast('شماره یا شناسه این حواله قبلاً ثبت شده است.');
+                return false;
+              }
+              if (slip.linkedSku) {
                 const targetItem = inventory.find((it) => it.sku === slip.linkedSku);
-                if (targetItem) {
-                  const moveType = slip.slipType === 'برگه مرجوعی' ? 'ورود' : 'خروج';
+                if (!targetItem || !Number.isFinite(slip.linkedQty) || (slip.linkedQty ?? 0) <= 0) {
+                  showToast('کالای متصل به حواله یا مقدار آن معتبر نیست؛ حواله ثبت نشد.');
+                  return false;
+                }
+                const moveType = slip.slipType === 'برگه مرجوعی' ? 'ورود' : 'خروج';
+                if (moveType === 'خروج') {
+                  const fifoAvailable = fifoLayers.filter((layer) => layer.sku === targetItem.sku && layer.remainingQty > 0)
+                    .reduce((sum, layer) => sum + layer.remainingQty, 0);
+                  if ((slip.linkedQty ?? 0) > targetItem.qtyOnHand || fifoAvailable + 1e-8 < (slip.linkedQty ?? 0)) {
+                    showToast('موجودی یا لایه‌های FIFO برای صدور این حواله کافی و سازگار نیست.');
+                    return false;
+                  }
+                }
+                {
                   const res = applyManualInventoryMovementAndFifo({
                     item: targetItem,
                     type: moveType,
@@ -4746,6 +4782,20 @@ function HesabApp() {
                 fifoLayers,
               };
               const docNum = generateNextDocNumber(journals);
+              for (const component of formula.components) {
+                const consumeQty = Number((component.qtyPerBatch * batches).toFixed(3));
+                const componentItem = inventory.find((item) => item.sku === component.sku ||
+                  item.name.includes(component.name.slice(0, 12)));
+                if (componentItem) {
+                  const fifoAvailable = fifoLayers.filter((layer) => layer.sku === componentItem.sku && layer.remainingQty > 0)
+                    .reduce((sum, layer) => sum + layer.remainingQty, 0);
+                  if (!Number.isFinite(consumeQty) || consumeQty <= 0 || consumeQty > componentItem.qtyOnHand ||
+                      fifoAvailable + 1e-8 < consumeQty) {
+                    showToast(`موجودی یا لایه‌های FIFO ماده اولیه «${componentItem.name}» کافی نیست؛ تولید متوقف شد.`);
+                    return false;
+                  }
+                }
+              }
               const res = executeBomProductionRun({
                 formula,
                 batches,
@@ -5156,7 +5206,11 @@ function HesabApp() {
         }}
         onQuickCreateSlip={async ({ sku, qty, partyName, driverName }) => {
           const targetItem = inventory.find((it) => it.sku === sku);
-          if (!targetItem || !Number.isFinite(qty) || qty <= 0 || qty > targetItem.qtyOnHand) {
+          const fifoAvailable = targetItem
+            ? fifoLayers.filter((layer) => layer.sku === targetItem.sku && layer.remainingQty > 0)
+                .reduce((sum, layer) => sum + layer.remainingQty, 0)
+            : 0;
+          if (!targetItem || !Number.isFinite(qty) || qty <= 0 || qty > targetItem.qtyOnHand || fifoAvailable + 1e-8 < qty) {
             showToast(!targetItem
               ? 'کالای انتخاب‌شده در موجودی پیدا نشد؛ حواله ثبت نشد.'
               : `موجودی کافی نیست؛ مقدار حواله باید بیشتر از صفر و حداکثر ${toPersianDigits(targetItem.qtyOnHand)} ${targetItem.unit} باشد.`);
