@@ -1,4 +1,4 @@
-import { loadPairedPeersFromIdb } from './indexedDbVault';
+import { ensureLocalMeshIdentity, loadPairedPeersFromIdb } from './indexedDbVault';
 import type { MeshDeltaPacket } from './indexedDbVault';
 import {
   enqueuePeerOperation,
@@ -13,8 +13,10 @@ import {
 /** Persist the packet before any network send; offline paired peers remain targets. */
 export async function queueDurableMeshPacket(
   packet: MeshDeltaPacket,
-  originDeviceId: string,
 ): Promise<string | null> {
+  const identity = await ensureLocalMeshIdentity();
+  const originDeviceId = identity.deviceId;
+  const durablePacket = { ...packet, fromDeviceId: originDeviceId };
   const peers = (await loadPairedPeersFromIdb()).filter((peer) => peer.status === 'paired');
   if (peers.length === 0) return null;
   if (peers.length > 2) {
@@ -25,7 +27,7 @@ export async function queueDurableMeshPacket(
   await enqueuePeerOperation({
     id: operationId,
     originDeviceId,
-    packet,
+    packet: durablePacket,
     targetDeviceIds: peers.map((peer) => peer.deviceId),
   });
   await flushDurableMeshOutbox();
