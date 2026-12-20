@@ -621,6 +621,7 @@ export interface FullBackupSnapshot {
   installments: InstallmentPlanRecord[];
   offlineQueue: OfflineQueueItem[];
   lockedFiscalYears: string[];
+  bankReconciliation?: unknown;
 }
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {
