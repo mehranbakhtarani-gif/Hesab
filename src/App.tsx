@@ -5360,6 +5360,7 @@ function HesabApp() {
           let nextInventory = inventory;
           let nextFifoLayers = fifoLayers;
           let nextMovements = movements;
+          let appliedFifoAllocations: { layerId: string; qty: number; unitCost: number; warehouse: string }[] = [];
           if (targetItem) {
             const res = applyManualInventoryMovementAndFifo({
               item: targetItem,
@@ -5372,6 +5373,7 @@ function HesabApp() {
             nextInventory = inventory.map((it) => (it.id === targetItem.id ? res.updatedItem : it));
             nextFifoLayers = res.nextFifoLayers;
             nextMovements = [res.movement, ...movements];
+            appliedFifoAllocations = res.fifoAllocations;
           }
           const nextSlips = [
             {
@@ -5388,6 +5390,7 @@ function HesabApp() {
               linkedQty: qty,
               unitCostIrr: targetItem?.fifoUnitCost,
               fifoDeducted: Boolean(targetItem),
+              ...(targetItem ? { fifoAllocations: appliedFifoAllocations } : {}),
             },
             ...warehouseSlips,
           ];
