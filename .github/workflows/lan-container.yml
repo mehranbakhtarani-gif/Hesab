@@ -162,6 +162,27 @@ jobs:
             -H "Authorization: Bearer $SECOND_TOKEN" --data '{"action":"snapshot"}')"
           test "$REVOKED_STATUS" = "401"
 
+          BACKUP_FILE="$RUNNER_TEMP/hesab-lan-before-restore.dump"
+          sh deploy/lan/backup.sh "$BACKUP_FILE"
+          echo "LAN_BACKUP_FILE=$BACKUP_FILE" >> "$GITHUB_ENV"
+
+      - name: Verify guarded PostgreSQL backup and restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://$HESAB_HOSTNAME"
+          CURL=(curl --silent --show-error --insecure --resolve "$HESAB_HOSTNAME:443:127.0.0.1")
+          CHANGE_BODY='{"action":"apply","operation_id":"33333333-3333-4333-8333-333333333333","changes":[{"record_key":"company","expected_version":1,"data":{"name":"changed-after-backup"},"deleted":false}]}'
+          CHANGED="$("${CURL[@]}" --fail "$BASE/functions/v1/hesab-shared-api" \
+            -H 'Content-Type: application/json' -H "Authorization: Bearer $LAN_SESSION_TOKEN" \
+            --data "$CHANGE_BODY")"
+          echo "$CHANGED" | jq -e '.result.status == "applied"'
+          HESAB_RESTORE_CONFIRM=YES sh deploy/lan/restore.sh "$LAN_BACKUP_FILE"
+          RESTORED="$("${CURL[@]}" --fail "$BASE/functions/v1/hesab-shared-api" \
+            -H 'Content-Type: application/json' -H "Authorization: Bearer $LAN_SESSION_TOKEN" \
+            --data '{"action":"snapshot"}')"
+          echo "$RESTORED" | jq -e '.records[] | select(.record_key == "company" and .record_data.name == "LAN CI workspace" and .version == 1)'
+
       - name: Verify migration runner is repeatable and database survives restart
         shell: bash
         run: |
@@ -191,4 +212,6 @@ jobs:
 
       - name: Cleanup
         if: always()
-        run: docker compose --env-file .env.lan -f docker-compose.lan.yml down -v || true
+        run: |
+          docker compose --env-file .env.lan -f docker-compose.lan.yml down -v || true
+          rm -rf backups
