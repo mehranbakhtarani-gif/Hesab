@@ -132,7 +132,8 @@ export function parseBankStatementInput(rawText: string): BankStatementLine[] {
       });
     } catch { return []; }
   }
-  return raw.split(/\r?\n/).flatMap((line, index) => {
+  return raw.split(/\r?
+/).flatMap((line, index) => {
     const cols = split(line); const date = cleanDate(cols[0] ?? '');
     if (![4, 5, 6].includes(cols.length) || !parseDate(date)) return [];
     const depositIrr = amount(cols[2]), withdrawalIrr = amount(cols[3]);
@@ -195,7 +196,8 @@ export function reconcileBankStatement(params: {
     };
   });
   const unmatchedBookLines = params.bookLines.filter(x => !usedBook.has(x.lineKey));
-  const trialBalanceRows = params.trialBalance?.filter(x => x.code === params.bankAccountCode) ?? [];\n  const bookEndingBalanceIrr = params.trialBalance ? trialBalanceRows.reduce((s,x)=>s+x.closingDebit-x.closingCredit,0) : null;
+  const trialBalanceRows = params.trialBalance?.filter(x => x.code === params.bankAccountCode) ?? [];
+  const bookEndingBalanceIrr = params.trialBalance ? trialBalanceRows.reduce((s,x)=>s+x.closingDebit-x.closingCredit,0) : null;
   const statementNetMovementIrr = params.statementLines.reduce((s,x)=>s+x.depositIrr-x.withdrawalIrr,0);
   const statementEndingBalanceIrr = [...params.statementLines].reverse().find(x=>x.reportedBalanceIrr !== undefined)?.reportedBalanceIrr ?? null;
   const unmatchedBookNetIrr = unmatchedBookLines.reduce((s,x)=>s+x.debitIrr-x.creditIrr,0);
@@ -214,7 +216,12 @@ export function applyReconciliationDecision(report: BankReconciliationReport, de
   if (!decision.reviewedBy.trim() || !decision.reviewedAt.trim()) throw new Error('نام بازبین و زمان بررسی الزامی است.');
   const target = report.rows.find(row => row.statementLine.id === decision.statementRowId);
   if (!target) throw new Error('ردیف گردش بانکی پیدا نشد.');
-  if (decision.reviewStatus === 'confirmed' && !decision.linkedVoucherId) throw new Error('برای تأیید تطبیق، سند حسابداری باید انتخاب شود.');\n  if (decision.reviewStatus === 'confirmed') {\n    const allowed = [target.suggestedMatch, ...target.alternativeCandidates].some(candidate => candidate?.voucherId === decision.linkedVoucherId);\n    if (!allowed) throw new Error('سند انتخاب‌شده جزو گزینه‌های تطبیق این گردش نیست.');\n    if (report.rows.some(row => row.statementLine.id !== decision.statementRowId && row.reviewStatus === 'confirmed' && row.linkedVoucherId === decision.linkedVoucherId)) throw new Error('این سند قبلاً به گردش دیگری تخصیص یافته است.');\n  }
+  if (decision.reviewStatus === 'confirmed' && !decision.linkedVoucherId) throw new Error('برای تأیید تطبیق، سند حسابداری باید انتخاب شود.');
+  if (decision.reviewStatus === 'confirmed') {
+    const allowed = [target.suggestedMatch, ...target.alternativeCandidates].some(candidate => candidate?.voucherId === decision.linkedVoucherId);
+    if (!allowed) throw new Error('سند انتخاب‌شده جزو گزینه‌های تطبیق این گردش نیست.');
+    if (report.rows.some(row => row.statementLine.id !== decision.statementRowId && row.reviewStatus === 'confirmed' && row.linkedVoucherId === decision.linkedVoucherId)) throw new Error('این سند قبلاً به گردش دیگری تخصیص یافته است.');
+  }
   const rows = report.rows.map(row => row.statementLine.id === decision.statementRowId ? { ...row, reviewStatus: decision.reviewStatus, linkedVoucherId: decision.linkedVoucherId, reviewNote: decision.reviewNote } : row);
   const confirmedCount = rows.filter(x => x.reviewStatus === 'confirmed').length;
   const pendingReviewCount = rows.filter(x => x.reviewStatus === 'pending_review').length;
