@@ -29,6 +29,19 @@ test('Encrypted backup round-trip succeeds with right passphrase and rejects wro
   await assert.rejects(() => decryptBackupPayload(envelope, 'wrong-pass'));
 });
 
+test('encrypted backup envelope validation rejects unknown algorithms but keeps legacy XOR imports readable', () => {
+  const base = {
+    format: 'BILLION_HESAB_ENC_V1',
+    salt: 'c2FsdA==',
+    iv: 'aXY=',
+    ciphertext: 'Y2lwaGVy',
+    createdAt: '2026-12-20T00:00:00.000Z',
+  };
+  assert.equal(isEncryptedBackupEnvelope({ ...base, alg: 'AES-GCM-PBKDF2', iterations: 310_000 }), true);
+  assert.equal(isEncryptedBackupEnvelope({ ...base, alg: 'XOR-UTF8-B64' }), true);
+  assert.equal(isEncryptedBackupEnvelope({ ...base, alg: 'PLAINTEXT' }), false);
+});
+
 test('Cheque advanced filtering, calendar grouping, and maturity buckets behave accurately', () => {
   const nearDue = filterChequesAdvanced(INITIAL_CHEQUES, { preset: 'needs_action' });
   assert.equal(nearDue.some((c) => c.status === 'سررسید نزدیک'), true);
