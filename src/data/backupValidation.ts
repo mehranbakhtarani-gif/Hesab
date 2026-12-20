@@ -29,6 +29,7 @@ const NESTED_RECORD_ARRAY_FIELDS: Record<string, readonly string[]> = {
   inventory: ['fifoLayers'],
   bomFormulas: ['components'],
   invoiceSettings: ['columnOrder'],
+  warehouseSlips: ['fifoAllocations'],
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
