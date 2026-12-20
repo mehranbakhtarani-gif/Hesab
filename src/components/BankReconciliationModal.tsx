@@ -1,7 +1,8 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { applyReconciliationDecision, buildBookBankLines, parseBankStatementInput, reconcileBankStatement, type BankReconciliationReport, type BankReviewStatus } from '../data/bankReconciliation';
 import { formatMoney, toPersianDigits } from '../data/accountingData';
 import type { JournalEntry } from '../types';
+import { loadLastBankReconciliationSession, saveBankReconciliationSession } from '../data/bankReconciliationStore';
 
 interface Props { open: boolean; journals: JournalEntry[]; currencyUnit: 'IRR' | 'IRT'; onClose: () => void; }
 const money = (value: number | null, unit: 'IRR' | 'IRT') => value === null ? '—' : formatMoney(value, unit);
@@ -14,6 +15,28 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
   const [reviewer, setReviewer] = useState('مدیر مالی');
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [choices, setChoices] = useState<Record<string, string>>({});
+  const [sourceFileName, setSourceFileName] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setMessage('در حال بازیابی آخرین تطبیق ذخیره‌شده…');
+    void loadLastBankReconciliationSession().then((saved) => {
+      if (!active) return;
+      if (saved) {
+        setReport(saved.report);
+        setAccountCode(saved.report.bankAccountCode);
+        setSourceFileName(saved.sourceFileName);
+        setChoices(Object.fromEntries(saved.report.rows.filter(row => row.linkedVoucherId).map(row => [row.statementLine.id, row.linkedVoucherId as string])));
+        setNotes(Object.fromEntries(saved.report.rows.filter(row => row.reviewNote).map(row => [row.statementLine.id, row.reviewNote as string])));
+        setMessage('آخرین تطبیق از IndexedDB همین دستگاه بازیابی شد.');
+      } else setMessage('هنوز گزارشی ذخیره نشده است.');
+    }).catch((error) => {
+      if (active) setMessage(error instanceof Error ? error.message : 'بازیابی تطبیق ذخیره‌شده ناموفق بود.');
+    });
+    return () => { active = false; };
+  }, [open]);
   const bankAccounts = useMemo(() => {
     const byCode = new Map<string, string>();
     journals.filter(j => j.accountCode && (j.accountCode.startsWith('102') || /بانک/i.test(j.accountName))).forEach(j => byCode.set(j.accountCode, j.accountName));
@@ -23,28 +46,38 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
 
   const importFile = async (file?: File) => {
     if (!file) return;
+    setSaving(true);
     try {
       const text = await file.text();
       const lines = parseBankStatementInput(text);
       if (!lines.length) { setMessage('ردیف معتبری پیدا نشد. فایل باید CSV، TSV یا JSON با تاریخ شمسی و ستون‌های واریز/برداشت باشد.'); return; }
       const code = accountCode || bankAccounts[0]?.code || '';
       if (!code) { setMessage('ابتدا یک حساب بانکی دارای گردش در دفتر روزنامه انتخاب کنید.'); return; }
+      const next = reconcileBankStatement({ statementLines: lines, bookLines: buildBookBankLines(journals, code), bankAccountCode: code });
+      await saveBankReconciliationSession(next, file.name);
       setAccountCode(code);
-      setReport(reconcileBankStatement({ statementLines: lines, bookLines: buildBookBankLines(journals, code), bankAccountCode: code }));
+      setReport(next);
+      setSourceFileName(file.name);
       setChoices({}); setNotes({});
-      setMessage(toPersianDigits(lines.length) + ' ردیف صورت‌حساب بارگذاری و برای بررسی آماده شد.');
-    } catch { setMessage('خواندن فایل ناموفق بود. لطفاً فایل متنی UTF-8 یا JSON انتخاب کنید.'); }
+      setMessage(toPersianDigits(lines.length) + ' ردیف وارد و گزارش در IndexedDB همین دستگاه ذخیره شد.');
+    } catch (error) {
+      setMessage(error instanceof Error ? 'ذخیره گزارش ناموفق بود: ' + error.message : 'خواندن یا ذخیره فایل ناموفق بود.');
+    } finally { setSaving(false); }
   };
 
-  const decide = (rowId: string, status: BankReviewStatus) => {
-    if (!report) return;
+  const decide = async (rowId: string, status: BankReviewStatus) => {
+    if (!report || saving) return;
     const row = report.rows.find(x => x.statementLine.id === rowId);
     if (!row) return;
     const linkedVoucherId = choices[rowId] || row.suggestedMatch?.voucherId;
+    setSaving(true);
     try {
       const next = applyReconciliationDecision(report, { statementRowId: rowId, reviewStatus: status, linkedVoucherId: status === 'confirmed' ? linkedVoucherId : undefined, reviewedBy: reviewer, reviewedAt: new Date().toISOString(), reviewNote: notes[rowId] });
-      setReport(next); setMessage(status === 'confirmed' ? 'تطبیق در نشست آزمایشی تأیید شد؛ هنوز ذخیره دائمی نشده است.' : 'وضعیت در نشست آزمایشی ثبت شد؛ هنوز ذخیره دائمی نشده است.');
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'ثبت تصمیم ناموفق بود.'); }
+      await saveBankReconciliationSession(next, sourceFileName);
+      setReport(next);
+      setMessage(status === 'confirmed' ? 'تطبیق تأیید و در IndexedDB همین دستگاه ذخیره شد.' : 'رد تطبیق و مشخصات بازبین در IndexedDB همین دستگاه ذخیره شد.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'ذخیره تصمیم ناموفق بود.'); }
+    finally { setSaving(false); }
   };
 
   const summary = report?.summary;
@@ -55,7 +88,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
           <div><h2 className="font-bold text-base">تطبیق صورت‌حساب بانکی</h2><p className="text-xs text-light-on-surface-variant mt-1">پیشنهاد تطبیق خودکار است؛ ثبت نهایی فقط با تأیید بازبین انجام می‌شود.</p></div>
           <div className="flex items-center gap-2">
             <input ref={fileRef} type="file" accept=".csv,.tsv,.txt,.json,text/*,application/json" className="hidden" onChange={e => { const f=e.target.files?.[0]; e.target.value=''; void importFile(f); }} />
-            <button type="button" onClick={() => fileRef.current?.click()} className="px-3 py-2 rounded-lg bg-light-primary text-white text-xs font-bold">بارگذاری صورت‌حساب</button>
+            <button type="button" disabled={saving} onClick={() => fileRef.current?.click()} className="px-3 py-2 rounded-lg bg-light-primary text-white text-xs font-bold disabled:opacity-50">{saving ? 'در حال ذخیره…' : 'بارگذاری صورت‌حساب'}</button>
             <button type="button" onClick={onClose} aria-label="بستن" className="p-2 rounded-lg hover:bg-light-surface-container"><span className="material-symbols-outlined">close</span></button>
           </div>
         </header>
@@ -64,7 +97,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
             <label className="text-xs font-semibold space-y-1"><span>حساب بانکی دفتر</span><select value={accountCode} onChange={e=>{setAccountCode(e.target.value);setReport(null);}} className="w-full rounded-lg border border-light-outline-variant bg-transparent p-2"><option value="">انتخاب حساب</option>{bankAccounts.map(a=><option key={a.code} value={a.code}>{a.code} · {a.title}</option>)}</select></label>
             <label className="text-xs font-semibold space-y-1"><span>نام بازبین</span><input value={reviewer} onChange={e=>setReviewer(e.target.value)} className="w-full rounded-lg border border-light-outline-variant bg-transparent p-2"/></label>
           </div>
-          <div role="note" className="rounded-lg border border-amber-500/40 bg-amber-50 dark:bg-amber-950/20 p-2 text-xs text-amber-900 dark:text-amber-100">نسخهٔ فعلی رابط برای بازبینی و آزمون است؛ تصمیم‌های این نشست هنوز در مخزن پایدار ذخیره نمی‌شوند و با بستن پنجره از بین می‌روند. تا تکمیل ذخیره‌سازی دائمی، از آن برای ثبت نهایی حسابداری استفاده نکنید.</div>
+          <div role="note" className="rounded-lg border border-amber-500/40 bg-amber-50 dark:bg-amber-950/20 p-2 text-xs text-amber-900 dark:text-amber-100">گزارش و تصمیم‌های بازبین در IndexedDB همین دستگاه ذخیره می‌شوند و پس از Refresh قابل بازیابی‌اند. این داده‌ها هنوز با دستگاه‌های دیگر همگام یا در فایل پشتیبان عمومی صادر نمی‌شوند؛ پیش از استفادهٔ عملیاتی، خروجی پشتیبان اختصاصی لازم است.</div>
           {message && <div role="status" aria-live="polite" className="rounded-lg border border-light-outline-variant p-2 text-xs">{message}</div>}
           {summary && <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
             {[
@@ -88,7 +121,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
               {candidateList.length>0&&<label className="block text-xs space-y-1"><span>سند پیشنهادی / گزینه‌های جایگزین</span><select value={selected} onChange={e=>setChoices(prev=>({...prev,[line.id]:e.target.value}))} className="w-full rounded-lg border border-light-outline-variant bg-transparent p-2">{candidateList.map(c=><option key={c.voucherId} value={c.voucherId}>{c.voucherNumber} · {c.date} · {c.description} · {money(c.amountIrr,currencyUnit)} · امتیاز {c.score}</option>)}</select></label>}
               <input value={notes[line.id]??row.reviewNote??''} onChange={e=>setNotes(prev=>({...prev,[line.id]:e.target.value}))} placeholder="یادداشت بازبین (اختیاری)" className="w-full rounded-lg border border-light-outline-variant bg-transparent p-2 text-xs"/>
               <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-light-on-surface-variant">وضعیت: {row.reviewStatus==='pending_review'?'در انتظار بررسی':row.reviewStatus==='confirmed'?'تأییدشده':row.reviewStatus==='rejected'?'ردشده':'اصلاح‌شده'}</span>
-                <div className="flex gap-2"><button type="button" disabled={!candidateList.length||row.isDuplicateInStatement||row.reviewStatus==='confirmed'} onClick={()=>decide(line.id,'confirmed')} className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs disabled:opacity-40">تأیید تطبیق</button><button type="button" disabled={row.reviewStatus!=='pending_review'} onClick={()=>decide(line.id,'rejected')} className="px-3 py-1.5 rounded-lg border border-light-outline-variant text-xs disabled:opacity-40">رد تطبیق</button></div>
+                <div className="flex gap-2"><button type="button" disabled={saving||!candidateList.length||row.isDuplicateInStatement||row.reviewStatus==='confirmed'} onClick={()=>{void decide(line.id,'confirmed');}} className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs disabled:opacity-40">تأیید تطبیق</button><button type="button" disabled={saving||row.reviewStatus!=='pending_review'} onClick={()=>{void decide(line.id,'rejected');}} className="px-3 py-1.5 rounded-lg border border-light-outline-variant text-xs disabled:opacity-40">رد تطبیق</button></div>
               </div>
             </article>;
           })}
