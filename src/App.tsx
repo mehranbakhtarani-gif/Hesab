@@ -77,6 +77,7 @@ import {
   computeFiscalYearClosing,
   executeBomProductionRun,
   reconcileInventoryValuesFromFifo,
+  restoreFifoReturnAllocations,
   seedInitialFifoLayers,
   upgradeLegacySingleLineJournals,
 } from './data/accountingCore';
@@ -4705,46 +4706,21 @@ function HesabApp() {
                 const priorReturns = warehouseSlips.filter((candidate) =>
                   candidate.slipType === 'برگه مرجوعی' && candidate.returnOfSlipId === originalSlip.id
                 );
-                const alreadyReturned = new Map<string, number>();
-                for (const prior of priorReturns) {
-                  for (const allocation of prior.fifoAllocations ?? []) {
-                    alreadyReturned.set(allocation.layerId, (alreadyReturned.get(allocation.layerId) ?? 0) + allocation.qty);
-                  }
-                }
-                const remainingByLayer = originalSlip.fifoAllocations.map((allocation) => ({
-                  ...allocation,
-                  remainingQty: Math.max(0, allocation.qty - (alreadyReturned.get(allocation.layerId) ?? 0)),
-                }));
-                const totalRemaining = remainingByLayer.reduce((sum, allocation) => sum + allocation.remainingQty, 0);
-                if ((slip.linkedQty ?? 0) > totalRemaining + 1e-8) {
-                  showToast('مقدار مرجوعی از مانده قابل‌مرجوعی حواله اصلی بیشتر است.');
-                  return false;
-                }
-                let qtyToRestore = slip.linkedQty ?? 0;
-                const returnAllocations: { layerId: string; qty: number; unitCost: number; warehouse: string }[] = [];
-                const restoredLayers = fifoLayers.map((layer) => ({ ...layer }));
-                for (const allocation of remainingByLayer) {
-                  if (qtyToRestore <= 1e-8) break;
-                  const restoreQty = Math.min(qtyToRestore, allocation.remainingQty);
-                  if (restoreQty <= 0) continue;
-                  const sourceLayer = restoredLayers.find((layer) => layer.id === allocation.layerId);
-                  if (!sourceLayer || sourceLayer.sku !== slip.linkedSku ||
-                      Math.abs(sourceLayer.unitCost - allocation.unitCost) > 1e-8 ||
-                      sourceLayer.warehouse !== allocation.warehouse) {
-                    showToast('لایه اصلی FIFO پیدا نشد یا بهای تمام‌شده آن تغییر کرده است؛ مرجوعی متوقف شد.');
-                    return false;
-                  }
-                  sourceLayer.remainingQty += restoreQty;
-                  returnAllocations.push({
-                    layerId: allocation.layerId,
-                    qty: restoreQty,
-                    unitCost: allocation.unitCost,
-                    warehouse: allocation.warehouse,
+                let restoredLayers: typeof fifoLayers;
+                let returnAllocations: { layerId: string; qty: number; unitCost: number; warehouse: string }[];
+                try {
+                  const restored = restoreFifoReturnAllocations({
+                    fifoLayers,
+                    sku: targetItem.sku,
+                    warehouse: targetItem.warehouse,
+                    originalAllocations: originalSlip.fifoAllocations,
+                    priorReturnAllocations: priorReturns.flatMap((prior) => prior.fifoAllocations ?? []),
+                    qty: slip.linkedQty ?? 0,
                   });
-                  qtyToRestore -= restoreQty;
-                }
-                if (qtyToRestore > 1e-8) {
-                  showToast('تخصیص FIFO مرجوعی کامل نشد؛ هیچ تغییری ثبت نشد.');
+                  restoredLayers = restored.nextFifoLayers;
+                  returnAllocations = restored.returnAllocations;
+                } catch (error) {
+                  showToast(error instanceof Error ? error.message : 'بازیابی لایه‌های FIFO مرجوعی ناموفق بود.');
                   return false;
                 }
                 const newQty = targetItem.qtyOnHand + (slip.linkedQty ?? 0);
