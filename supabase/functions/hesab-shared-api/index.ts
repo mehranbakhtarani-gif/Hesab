@@ -87,7 +87,9 @@ async function readJson(req: Request): Promise<Record<string, unknown> | null> {
   if (len > 30_000_000) return null;
   try {
     const value = await req.json();
-    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    if (JSON.stringify(value).length > 30_000_000) return null;
+    return value as Record<string, unknown>;
   } catch {
     return null;
   }
@@ -231,7 +233,7 @@ Deno.serve(async (req: Request) => {
         typeof value.salt !== "string" || value.salt.length > 128 ||
         typeof value.iv !== "string" || value.iv.length > 64 ||
         typeof value.ciphertext !== "string" || value.ciphertext.length < 32 ||
-        value.ciphertext.length > 28_000_000 ||
+        value.ciphertext.length > 24_000_000 ||
         typeof value.createdAt !== "string" || !Number.isFinite(Date.parse(value.createdAt))) {
       return json(req, { error: "فقط envelope معتبر AES-GCM برای ذخیره ابری پذیرفته می‌شود." }, 400);
     }
@@ -266,7 +268,12 @@ Deno.serve(async (req: Request) => {
     try { envelope = JSON.parse(raw); } catch { return json(req, { error: "فایل پشتیبان ابری مخدوش است." }, 500); }
     if (!envelope || typeof envelope !== "object" ||
         (envelope as Record<string, unknown>).format !== "BILLION_HESAB_ENC_V1" ||
-        (envelope as Record<string, unknown>).alg !== "AES-GCM-PBKDF2") {
+        (envelope as Record<string, unknown>).alg !== "AES-GCM-PBKDF2" ||
+        typeof (envelope as Record<string, unknown>).salt !== "string" ||
+        typeof (envelope as Record<string, unknown>).iv !== "string" ||
+        typeof (envelope as Record<string, unknown>).ciphertext !== "string" ||
+        ((envelope as Record<string, unknown>).ciphertext as string).length > 24_000_000 ||
+        typeof (envelope as Record<string, unknown>).createdAt !== "string") {
       return json(req, { error: "فایل ذخیره‌شده پشتیبان رمزگذاری‌شده معتبر نیست." }, 500);
     }
     await admin.from("hesab_audit_events").insert({
@@ -280,102 +287,6 @@ Deno.serve(async (req: Request) => {
 
   if (action === "snapshot" || action === "pull" || action === "apply") {
     return json(req, { error: "همگام‌سازی زندهٔ ابری غیرفعال است؛ همگام‌سازی فقط مستقیم P2P انجام می‌شود.", code: "LIVE_SYNC_DISABLED" }, 410);
-  }
-
-  if (action === "snapshot") {
-    const records = await admin.from("hesab_records")
-      .select("record_key,record_data,version,updated_by_device,updated_at,deleted_at")
-      ;
-    if (records.error) return json(req, { error: "دریافت اطلاعات مشترک انجام نشد." }, 500);
-    const events = await admin.from("hesab_change_events").select("event_id").order("event_id", { ascending: false }).limit(1);
-    return json(req, { success: true, records: records.data ?? [], latest_event_id: events.data?.[0]?.event_id ?? 0 });
-  }
-
-  if (action === "pull") {
-    const cursor = Math.max(0, Number(body.cursor ?? 0));
-    if (!Number.isSafeInteger(cursor)) return json(req, { error: "نشانگر همگام‌سازی نامعتبر است." }, 400);
-
-    const [oldestResult, latestResult] = await Promise.all([
-      admin.from("hesab_change_events").select("event_id").order("event_id", { ascending: true }).limit(1),
-      admin.from("hesab_change_events").select("event_id").order("event_id", { ascending: false }).limit(1),
-    ]);
-    if (oldestResult.error || latestResult.error) return json(req, { error: "بررسی تاریخچه همگام‌سازی انجام نشد." }, 500);
-    const oldest = Number(oldestResult.data?.[0]?.event_id ?? 0);
-    const latestRetained = Number(latestResult.data?.[0]?.event_id ?? 0);
-
-    // A device behind the retention window receives a full snapshot, never a partial history.
-    if (oldest > 0 && cursor < oldest - 1) {
-      const snapshot = await admin.from("hesab_records")
-        .select("record_key,record_data,version,updated_by_device,updated_at,deleted_at")
-        ;
-      if (snapshot.error) return json(req, { error: "بازیابی تصویر جدید اطلاعات مشترک انجام نشد." }, 500);
-      await admin.from("hesab_sync_cursors").upsert({
-        device_id: session.deviceId,
-        last_event_id: latestRetained,
-        updated_at: new Date().toISOString(),
-      });
-      return json(req, {
-        success: true,
-        reset_required: true,
-        records: snapshot.data ?? [],
-        changes: [],
-        cursor: latestRetained,
-        has_more: false,
-      });
-    }
-
-    const changes = await admin.from("hesab_change_events")
-      .select("event_id,operation_id,record_key,record_version,device_id,event_type,record_data,created_at")
-      .gt("event_id", cursor).order("event_id", { ascending: true }).limit(500);
-    if (changes.error) return json(req, { error: "دریافت تغییرات جدید انجام نشد." }, 500);
-    const latest = changes.data?.length ? Number(changes.data[changes.data.length - 1].event_id) : Math.max(cursor, latestRetained);
-    await admin.from("hesab_sync_cursors").upsert({ device_id: session.deviceId, last_event_id: latest, updated_at: new Date().toISOString() });
-    return json(req, { success: true, reset_required: false, changes: changes.data ?? [], cursor: latest, has_more: (changes.data?.length ?? 0) === 500 });
-  }
-
-  if (action === "apply") {
-    const operationId = String(body.operation_id ?? "");
-    const changes = body.changes;
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(operationId) ||
-        !Array.isArray(changes) || changes.length < 1 || changes.length > 100) {
-      return json(req, { error: "بسته تغییرات نامعتبر است." }, 400);
-    }
-    const result = await admin.rpc("hesab_apply_record_batch", {
-      p_device_id: session.deviceId,
-      p_operation_id: operationId,
-      p_changes: changes,
-    });
-    if (result.error) {
-      const databaseMessage = String(result.error.message ?? "");
-      const terminalErrors: Record<string, { message: string; code: string }> = {
-        HESAB_LEGACY_RECEIPT_UNVERIFIABLE: {
-          message: "رسید قدیمی این عملیات قابل راستی‌آزمایی نیست. بستهٔ محلی حفظ شده و برای بازیابی امن به رسیدگی نیاز دارد.",
-          code: "LEGACY_RECEIPT_UNVERIFIABLE",
-        },
-        HESAB_IDEMPOTENCY_KEY_REUSED: {
-          message: "شناسهٔ عملیات قبلاً با محتوای متفاوت استفاده شده است. بستهٔ محلی حفظ شده و همگام‌سازی متوقف شد.",
-          code: "IDEMPOTENCY_KEY_REUSED",
-        },
-        HESAB_OPERATION_DEVICE_MISMATCH: {
-          message: "شناسهٔ عملیات به دستگاه دیگری تعلق دارد. بستهٔ محلی حفظ شده و همگام‌سازی متوقف شد.",
-          code: "OPERATION_DEVICE_MISMATCH",
-        },
-      };
-      const terminal = terminalErrors[databaseMessage];
-      if (terminal) return json(req, { error: terminal.message, code: terminal.code }, 422);
-      return json(req, { error: "ثبت تغییرات در پایگاه داده انجام نشد." }, 500);
-    }
-    if (result.data?.status === "conflict") {
-      await admin.from("hesab_sync_conflicts").insert({
-        operation_id: operationId,
-        device_id: session.deviceId,
-        record_key: result.data.record_key,
-        expected_version: result.data.expected_version,
-        actual_version: result.data.actual_version,
-      });
-      return json(req, { success: false, conflict: result.data }, 409);
-    }
-    return json(req, { success: true, result: result.data });
   }
 
   return json(req, { error: "عملیات پشتیبانی نمی‌شود." }, 400);
