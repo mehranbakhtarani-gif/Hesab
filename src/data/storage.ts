@@ -501,7 +501,7 @@ const P2P_SYNC_STORAGE_KEYS = new Set<string>([
 export async function commitDurableStorageBatch(
   values: Record<string, unknown>,
   metaEntries: Array<{ key: string; value: unknown }> = [],
-  options: { queueP2P?: boolean; fromName?: string } = {},
+  options: { queueP2P?: boolean; fromName?: string; targetDeviceIds?: string[] } = {},
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
   const entries = Object.entries(values);
@@ -532,10 +532,18 @@ export async function commitDurableStorageBatch(
   if (options.queueP2P !== false && p2pEligible.length) {
     const peers = (await loadPairedPeersFromIdb()).filter((peer) => peer.status === 'paired');
     if (peers.length > 2) throw new Error('سقف فضای کاری سه دستگاه است؛ ابتدا دستگاه اضافی را لغو کنید.');
-    if (peers.length) {
+    const availableTargets = peers.map((peer) => peer.deviceId);
+    const targets = options.targetDeviceIds ? [...options.targetDeviceIds] : availableTargets;
+    if (options.targetDeviceIds && (
+      targets.length < 1 || targets.length > 2 ||
+      new Set(targets).size !== targets.length ||
+      targets.some((id) => !availableTargets.includes(id))
+    )) {
+      throw new Error('دستگاه مقصد برای ارسال snapshot جفت‌شده یا معتبر نیست.');
+    }
+    if (targets.length) {
       const identity = await ensureLocalMeshIdentity();
       if (!globalThis.crypto?.randomUUID) throw new Error('ساخت شناسه یکتای عملیات P2P ممکن نشد.');
-      const targets = peers.map((peer) => peer.deviceId);
       if (targets.includes(identity.deviceId) || new Set(targets).size !== targets.length) {
         throw new Error('فهرست دستگاه‌های همتا معتبر نیست؛ ثبت تغییر متوقف شد.');
       }
