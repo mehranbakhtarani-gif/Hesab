@@ -153,6 +153,7 @@ import {
   recoverMissingSharedRecordsFromLocalDatabase,
   createLocalFirstStorageRecoveryBundle,
   commitDurableStorageBatch,
+  recoverPendingBackupRestore,
   STORAGE_KEYS,
 } from './data/storage';
 import {
@@ -734,12 +735,17 @@ function HesabApp() {
   // IndexedDB cache-wipe recovery on mount (before enabling write-through mirroring)
   useEffect(() => {
     let active = true;
-    recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS))
-      .then(async (legacyRecovery) => {
+    recoverPendingBackupRestore()
+      .then(async (backupRestoreRecovery) => {
+        const legacyRecovery = await recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS));
         const localFirstRecovery = await recoverMissingSharedRecordsFromLocalDatabase(Object.values(STORAGE_KEYS));
         if (!active) return;
         const conflictingKeys = [...new Set([...legacyRecovery.conflictingKeys, ...localFirstRecovery.conflictingKeys])];
-        const recoveredValues = { ...legacyRecovery.recoveredValues, ...localFirstRecovery.recoveredValues };
+        const recoveredValues = {
+          ...backupRestoreRecovery.recoveredValues,
+          ...legacyRecovery.recoveredValues,
+          ...localFirstRecovery.recoveredValues,
+        };
         // If either durable store disagrees with localStorage, do not hydrate
         // a competing copy into React state.
         for (const key of conflictingKeys) delete recoveredValues[key];
@@ -773,16 +779,16 @@ function HesabApp() {
           if (recoveredValues[STORAGE_KEYS.invoiceSettings]) setInvoiceSettings(recoveredValues[STORAGE_KEYS.invoiceSettings] as InvoicePrintSettings);
           if (recoveredValues[STORAGE_KEYS.userPrefs]) setUserPrefs(recoveredValues[STORAGE_KEYS.userPrefs] as UserPreferences);
           if (recoveredValues[STORAGE_KEYS.role]) setRole(recoveredValues[STORAGE_KEYS.role] as UserRole);
+          if (recoveredValues[STORAGE_KEYS.offlineQueue]) setOfflineQueue(recoveredValues[STORAGE_KEYS.offlineQueue] as OfflineQueueItem[]);
           showToast(
             `${toPersianDigits(recoveredKeys.length)} کلید اطلاعاتی پس از پاک شدن کش مرورگر، به‌صورت خودکار از مخزن پایدار IndexedDB بازیابی شد.`
           );
         }
       })
-      .catch(() => {
-        if (active) setStorageRecoveryError('بررسی مخزن پایدار IndexedDB انجام نشد. تا رفع مشکل، از ثبت اطلاعات مهم خودداری کنید و پیش از ادامه نسخهٔ پشتیبان تهیه کنید.');
+        setIdbReady(true);
       })
-      .finally(() => {
-        if (active) setIdbReady(true);
+      .catch(() => {
+        if (active) setStorageRecoveryError('بازیابی خودکار اطلاعات محلی ناموفق بود؛ نشانگر بازیابی حفظ شده و برای جلوگیری از بازنویسی داده‌ها، فضای کاری تا رفع مشکل قفل می‌ماند.');
       });
     return () => {
       active = false;
@@ -2280,10 +2286,11 @@ function HesabApp() {
   // compared the local copies and registered any unresolved conflicts.
   if (!idbReady) {
     return (
-      <div dir="rtl" role="status" aria-live="polite" className="min-h-screen grid place-items-center bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface p-6">
+      <div dir="rtl" role={storageRecoveryError ? "alert" : "status"} aria-live="assertive" className="min-h-screen grid place-items-center bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface p-6">
         <div className="text-center">
-          <div className="text-sm font-bold">در حال بررسی و بازیابی اطلاعات محلی…</div>
-          <p className="mt-2 text-xs opacity-70">تا پایان بررسی نسخه‌های localStorage و IndexedDB، فضای ثبت اطلاعات غیرفعال است.</p>
+          <div className="text-sm font-bold">{storageRecoveryError ? 'بازیابی اطلاعات متوقف شد' : 'در حال بررسی و بازیابی اطلاعات محلی…'}</div>
+          <p className="mt-2 text-xs opacity-70">{storageRecoveryError ?? 'تا پایان بررسی نسخه‌های localStorage و IndexedDB، فضای ثبت اطلاعات غیرفعال است.'}</p>
+          {storageRecoveryError ? <p className="mt-2 text-xs font-semibold text-red-600">هیچ نسخه‌ای خودکار جایگزین نمی‌شود. نشانگر بازیابی حفظ شده است؛ برنامه را نبندید و برای بازیابی امن اقدام کنید.</p> : null}
         </div>
       </div>
     );
