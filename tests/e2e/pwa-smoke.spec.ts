@@ -904,3 +904,39 @@ test('storage conflict warning exports both copies without mutating either', asy
   expect(afterExport.indexedDbValue).toEqual(fixture.vaultValue);
   expect(pageErrors).toEqual([]);
 });
+
+
+test('bank reconciliation review survives a browser reload through IndexedDB', async ({ page }) => {
+  test.setTimeout(120_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await enterOfflineDashboard(page);
+
+  const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
+  await sidebar.hover();
+  await sidebar.getByRole('button', { name: 'ثبت سریع' }).click();
+  await page.getByRole('button', { name: 'تطبیق بانکی فوری' }).click();
+  const dialog = page.getByRole('dialog', { name: 'تطبیق صورت‌حساب بانکی' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('هنوز گزارشی ذخیره نشده است.')).toBeVisible();
+
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: 'bank-statement.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('1404/09/27,واریز پایا,42800000,0,SH-88412', 'utf8'),
+  });
+  await expect(dialog.getByText(/ردیف وارد و گزارش در IndexedDB همین دستگاه ذخیره شد/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'تأیید تطبیق' }).click();
+  await expect(dialog.getByText('تطبیق تأیید و در IndexedDB همین دستگاه ذخیره شد.')).toBeVisible();
+  await expect(dialog.getByText('وضعیت: تأییدشده')).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await sidebar.hover();
+  await page.getByRole('button', { name: 'ثبت سریع' }).click();
+  await page.getByRole('button', { name: 'تطبیق بانکی فوری' }).click();
+  const recoveredDialog = page.getByRole('dialog', { name: 'تطبیق صورت‌حساب بانکی' });
+  await expect(recoveredDialog.getByText('آخرین تطبیق از IndexedDB همین دستگاه بازیابی شد.')).toBeVisible();
+  await expect(recoveredDialog.getByText('وضعیت: تأییدشده')).toBeVisible();
+  expect(pageErrors).toEqual([]);
+});
