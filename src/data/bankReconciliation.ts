@@ -132,8 +132,7 @@ export function parseBankStatementInput(rawText: string): BankStatementLine[] {
       });
     } catch { return []; }
   }
-  return raw.split(/\r?
-/).flatMap((line, index) => {
+  return raw.split(/\r?\n/).flatMap((line, index) => {
     const cols = split(line); const date = cleanDate(cols[0] ?? '');
     if (![4, 5, 6].includes(cols.length) || !parseDate(date)) return [];
     const depositIrr = amount(cols[2]), withdrawalIrr = amount(cols[3]);
