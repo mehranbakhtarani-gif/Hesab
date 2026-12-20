@@ -2587,9 +2587,10 @@ function HesabApp() {
     }
   };
 
-  const handleRestoreSnapshot = async (snap: LocalSnapshotRecord) => {
+  const handleRestoreSnapshot = async (snap: LocalSnapshotRecord): Promise<boolean> => {
     const restored = await handleImportBackup(snap.payloadJson);
     if (restored) appendAudit('بازیابی اسنپ‌شات محلی', 'تنظیمات', `بازگشت به نسخه ${snap.label}`);
+    return restored;
   };
 
   const handleDeleteSnapshot = (id: string) => {
