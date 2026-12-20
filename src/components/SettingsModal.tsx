@@ -1960,7 +1960,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="p-3 rounded-xl bg-white/85 dark:bg-dark-surface-container-low border border-light-outline-variant space-y-2.5">
                   <div className="font-bold text-[11px]">اتصال مستقیم رمزگذاری‌شده بین دستگاه‌ها (WebRTC)</div>
                   <div className="text-[10.5px] text-light-on-surface-variant">
-                    پیشنهاد و پاسخ اتصال را بین دو دستگاه جفت‌شده جابه‌جا کنید. پس از برقراری DataChannel، تغییرات از مسیر مستقیم دستگاه‌به‌دستگاه ارسال می‌شوند؛ هیچ صف یا پایگاه داده رله‌ای استفاده نمی‌شود.
+                    پیشنهاد و پاسخ اتصال را بین دو دستگاه جفت‌شده جابه‌جا کنید. پس از برقراری DataChannel، تغییرات مستقیم ارسال می‌شوند. برای شبکه‌های جدا یا NAT، ICE/STUN قابل‌دسترسی در همان شبکهٔ داخلی باید در VITE_P2P_ICE_SERVERS تنظیم شود؛ بدون آن معمولاً فقط مسیر LAN یا IP عمومیِ قابل‌دسترسی کار می‌کند. TURN رله‌ای لازم برای بعضی NATهاست و در این معماری فعال نشده است.
                   </div>
                   <textarea value={peerSignalInput} onChange={(e) => setPeerSignalInput(e.target.value)} rows={3} dir="ltr"
                     placeholder="کد اتصال دستگاه مقابل را اینجا وارد کنید"
