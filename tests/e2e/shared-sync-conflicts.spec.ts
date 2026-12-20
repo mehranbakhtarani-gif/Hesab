@@ -70,7 +70,7 @@ async function openP2PConflictReview(page: Page) {
   await sidebar.hover();
   await sidebar.getByRole('button', { name: 'کنترل و سیستم' }).click();
   await sidebar.getByRole('button', { name: 'تنظیمات سیستم', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: /تنظیمات جامع بیلیون حساب/ });
+  const settings = page.getByRole('dialog', { name: 'تنظیمات کاربری، شرکت و فاکتور' });
   await expect(settings).toBeVisible();
   await settings.getByRole('button', { name: 'همگام‌سازی P2P، آفلاین و سیستم' }).click();
   await expect(settings.getByText('تعارض‌های همگام‌سازی P2P')).toBeVisible();
