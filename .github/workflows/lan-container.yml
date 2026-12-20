@@ -10,6 +10,9 @@ on:
       - docker-compose.lan.yml
       - deploy/lan/**
       - server.ts
+      - server/**
+      - src/data/sharedSync.ts
+      - supabase/migrations/**
       - package.json
       - package-lock.json
       - .github/workflows/lan-container.yml
@@ -23,52 +26,159 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  docker-build-and-smoke:
+  docker-build-and-shared-sync-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
-      - name: Build LAN image
-        run: docker build --pull -t hesab-lan-ci:${{ github.sha }} .
-      - name: Start container with persistent spool volume
+
+      - name: Generate isolated LAN test secrets
+        shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/hesab-mesh-data"
-          chmod 0777 "$RUNNER_TEMP/hesab-mesh-data"
-          docker run -d --name hesab-lan-ci \
-            -p 3000:3000 \
-            -e NODE_ENV=production \
-            -e HESAB_MESH_SPOOL_FILE=/data/mesh-spool.json \
-            -v "$RUNNER_TEMP/hesab-mesh-data:/data" \
-            hesab-lan-ci:${{ github.sha }}
-      - name: Wait for health endpoint
+          set -euo pipefail
+          POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          PGRST_AUTHENTICATOR_PASSWORD="$(openssl rand -hex 32)"
+          PGRST_JWT_SECRET="$(openssl rand -hex 32)"
+          HESAB_BOOTSTRAP_TOKEN="$(openssl rand -hex 32)"
+          HESAB_SESSION_SIGNING_SECRET="$(openssl rand -hex 32)"
+          cat > .env.lan <<EOF
+          HESAB_HOSTNAME=hesab.lan
+          POSTGRES_PASSWORD=$POSTGRES_PASSWORD
+          PGRST_AUTHENTICATOR_PASSWORD=$PGRST_AUTHENTICATOR_PASSWORD
+          PGRST_JWT_SECRET=$PGRST_JWT_SECRET
+          HESAB_BOOTSTRAP_TOKEN=$HESAB_BOOTSTRAP_TOKEN
+          HESAB_SESSION_SIGNING_SECRET=$HESAB_SESSION_SIGNING_SECRET
+          GEMINI_API_KEY=
+          EOF
+          echo "HESAB_BOOTSTRAP_TOKEN=$HESAB_BOOTSTRAP_TOKEN" >> "$GITHUB_ENV"
+          echo "HESAB_HOSTNAME=hesab.lan" >> "$GITHUB_ENV"
+
+      - name: Build and start complete LAN stack
+        run: docker compose --env-file .env.lan -f docker-compose.lan.yml up --build -d
+
+      - name: Wait for HTTPS application
+        shell: bash
         run: |
-          for attempt in $(seq 1 40); do
-            if curl --fail --silent http://127.0.0.1:3000/api/health > "$RUNNER_TEMP/health.json"; then
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --show-error --insecure \
+              --resolve "$HESAB_HOSTNAME:443:127.0.0.1" \
+              "https://$HESAB_HOSTNAME/api/health" > "$RUNNER_TEMP/health.json"; then
               cat "$RUNNER_TEMP/health.json"
               exit 0
             fi
             sleep 3
           done
-          docker logs hesab-lan-ci
+          docker compose --env-file .env.lan -f docker-compose.lan.yml ps
+          docker compose --env-file .env.lan -f docker-compose.lan.yml logs --no-color
           exit 1
-      - name: Verify PWA shell is served
+
+      - name: Verify PWA shell and isolated database services
+        shell: bash
         run: |
-          curl --fail --silent http://127.0.0.1:3000/ -o "$RUNNER_TEMP/index.html"
+          set -euo pipefail
+          curl --fail --silent --insecure --resolve "$HESAB_HOSTNAME:443:127.0.0.1" \
+            "https://$HESAB_HOSTNAME/" -o "$RUNNER_TEMP/index.html"
           grep -qi '<html' "$RUNNER_TEMP/index.html"
           grep -q 'assets/' "$RUNNER_TEMP/index.html"
-      - name: Verify mesh spool persistence across container restart
+          DB_PORTS="$(docker inspect "$(docker compose --env-file .env.lan -f docker-compose.lan.yml ps -q db)" --format '{{json .NetworkSettings.Ports}}')"
+          REST_PORTS="$(docker inspect "$(docker compose --env-file .env.lan -f docker-compose.lan.yml ps -q postgrest)" --format '{{json .NetworkSettings.Ports}}')"
+          echo "$DB_PORTS"
+          echo "$REST_PORTS"
+          ! echo "$DB_PORTS" | grep -q '"5432/tcp":\['
+          ! echo "$REST_PORTS" | grep -q '"3001/tcp":\['
+
+      - name: Verify clean PostgreSQL migrations
+        shell: bash
         run: |
-          docker exec hesab-lan-ci node -e "require('fs').writeFileSync('/data/mesh-spool.json', JSON.stringify({probe:'persisted'}))"
-          docker restart hesab-lan-ci
-          for attempt in $(seq 1 30); do
-            if docker exec hesab-lan-ci node -e "const x=JSON.parse(require('fs').readFileSync('/data/mesh-spool.json','utf8')); if(x.probe!=='persisted') process.exit(1)"; then
-              exit 0
+          set -euo pipefail
+          COUNT="$(docker compose --env-file .env.lan -f docker-compose.lan.yml exec -T db \
+            psql -U hesab_admin -d hesab -Atc 'select count(*) from hesab_internal.schema_migrations')"
+          test "$COUNT" = "10"
+          docker compose --env-file .env.lan -f docker-compose.lan.yml exec -T db \
+            psql -U hesab_admin -d hesab -v ON_ERROR_STOP=1 \
+            -c "select extname from pg_extension where extname='pgcrypto'" | grep -q pgcrypto
+
+      - name: Verify setup, login, atomic apply, idempotency, conflict, pull and logout
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://$HESAB_HOSTNAME"
+          CURL=(curl --silent --show-error --insecure --resolve "$HESAB_HOSTNAME:443:127.0.0.1")
+          SHARED_PASSWORD="ci-shared-password-2026"
+          SETUP="$("${CURL[@]}" --fail "$BASE/functions/v1/hesab-shared-api" \
+            -H 'Content-Type: application/json' \
+            --data "$(jq -nc --arg token "$HESAB_BOOTSTRAP_TOKEN" --arg password "$SHARED_PASSWORD" \
+              '{action:"setup",device_id:"mehran_mobile",password:$password,bootstrap_token:$token}')")"
+          TOKEN="$(echo "$SETUP" | jq -er '.session_token')"
+          LOGIN="$("${CURL[@]}" --fail "$BASE/functions/v1/hesab-shared-api" \
+            -H 'Content-Type: application/json' \
+            --data "$(jq -nc --arg password "$SHARED_PASSWORD" \
+              '{action:"login",device_id:"ehsan_mobile",password:$password}')")"
+          SECOND_TOKEN="$(echo "$LOGIN" | jq -er '.session_token')"
+
+          OPERATION_ID="11111111-1111-4111-8111-111111111111"
+          APPLY_BODY='{"action":"apply","operation_id":"11111111-1111-4111-8111-111111111111","changes":[{"record_key":"company","expected_version":0,"data":{"name":"LAN CI workspace"},"deleted":false}]}'
+          APPLIED="$("${CURL[@]}" --fail "$BASE/functions/v1/hesab-shared-api" \
+            -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" --data "$APPLY_BODY")"
+          echo "$APPLIED" | jq -e '.success == true and .result.status == "applied"'
+
+          REPLAY="$("${CURL[@]}" --fail "$BASE/functions/v1/hesab-shared-api" \
+            -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" --data "$APPLY_BODY")"
+          echo "$REPLAY" | jq -e '.result.status == "applied"'
+
+          MISMATCH_BODY='{"action":"apply","operation_id":"11111111-1111-4111-8111-111111111111","changes":[{"record_key":"company","expected_version":0,"data":{"name":"tampered"},"deleted":false}]}'
+          MISMATCH_STATUS="$("${CURL[@]}" -o "$RUNNER_TEMP/mismatch.json" -w '%{http_code}' \
+            "$BASE/functions/v1/hesab-shared-api" -H 'Content-Type: application/json' \
+            -H "Authorization: Bearer $TOKEN" --data "$MISMATCH_BODY")"
+          test "$MISMATCH_STATUS" = "422"
+          jq -e '.code == "IDEMPOTENCY_KEY_REUSED"' "$RUNNER_TEMP/mismatch.json"
+
+          CONFLICT_BODY='{"action":"apply","operation_id":"22222222-2222-4222-8222-222222222222","changes":[{"record_key":"company","expected_version":0,"data":{"name":"stale"},"deleted":false}]}'
+          CONFLICT_STATUS="$("${CURL[@]}" -o "$RUNNER_TEMP/conflict.json" -w '%{http_code}' \
+            "$BASE/functions/v1/hesab-shared-api" -H 'Content-Type: application/json' \
+            -H "Authorization: Bearer $TOKEN" --data "$CONFLICT_BODY")"
+          test "$CONFLICT_STATUS" = "409"
+          jq -e '.conflict.status == "conflict" and .conflict.actual_version == 1' "$RUNNER_TEMP/conflict.json"
+
+          SNAPSHOT="$("${CURL[@]}" --fail "$BASE/functions/v1/hesab-shared-api" \
+            -H 'Content-Type: application/json' -H "Authorization: Bearer $SECOND_TOKEN" \
+            --data '{"action":"snapshot"}')"
+          echo "$SNAPSHOT" | jq -e '.records[] | select(.record_key == "company" and .record_data.name == "LAN CI workspace")'
+
+          PULL="$("${CURL[@]}" --fail "$BASE/functions/v1/hesab-shared-api" \
+            -H 'Content-Type: application/json' -H "Authorization: Bearer $SECOND_TOKEN" \
+            --data '{"action":"pull","cursor":0}')"
+          echo "$PULL" | jq -e '.changes | length == 1'
+
+          LOGOUT="$("${CURL[@]}" --fail "$BASE/functions/v1/hesab-shared-api" \
+            -H 'Content-Type: application/json' -H "Authorization: Bearer $SECOND_TOKEN" \
+            --data '{"action":"logout"}')"
+          echo "$LOGOUT" | jq -e '.success == true'
+          REVOKED_STATUS="$("${CURL[@]}" -o "$RUNNER_TEMP/revoked.json" -w '%{http_code}' \
+            "$BASE/functions/v1/hesab-shared-api" -H 'Content-Type: application/json' \
+            -H "Authorization: Bearer $SECOND_TOKEN" --data '{"action":"snapshot"}')"
+          test "$REVOKED_STATUS" = "401"
+
+      - name: Verify migration runner is repeatable and database survives restart
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose --env-file .env.lan -f docker-compose.lan.yml run --rm migrate
+          docker compose --env-file .env.lan -f docker-compose.lan.yml restart db
+          for attempt in $(seq 1 40); do
+            if docker compose --env-file .env.lan -f docker-compose.lan.yml exec -T db pg_isready -U hesab_admin -d hesab; then
+              break
             fi
             sleep 2
           done
-          docker logs hesab-lan-ci
-          exit 1
+          curl --fail --silent --show-error --insecure --resolve "$HESAB_HOSTNAME:443:127.0.0.1" \
+            "https://$HESAB_HOSTNAME/functions/v1/hesab-shared-api" \
+            -H 'Content-Type: application/json' \
+            -H "Authorization: Bearer $(jq -r '.session_token' <<< "$SETUP")" \
+            --data '{"action":"snapshot"}' | jq -e '.records[] | select(.record_key == "company" and .record_data.name == "LAN CI workspace")'
+
       - name: Cleanup
         if: always()
-        run: docker rm -f hesab-lan-ci || true
+        run: docker compose --env-file .env.lan -f docker-compose.lan.yml down -v || true
