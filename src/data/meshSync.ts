@@ -27,6 +27,8 @@ const MESH_OBJECT_SCHEMAS = new Map<string, Record<string, FieldType>>([
   }],
 ]);
 
+const MESH_STRING_ARRAY_KEYS = new Set<string>([STORAGE_KEYS.lockedFiscalYears]);
+
 const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
   [STORAGE_KEYS.journals, { identity: 'id', required: {
     docNumber: 'string', date: 'string', description: 'string', accountCode: 'string',
@@ -154,6 +156,11 @@ function hasValidField(value: unknown, type: FieldType): boolean {
  * durable local storage. Empty arrays are valid (for an empty collection).
  */
 export function isSupportedMeshDeltaPayload(storageKey: string, payload: unknown): boolean {
+  if (MESH_STRING_ARRAY_KEYS.has(storageKey)) {
+    return Array.isArray(payload) && payload.length <= 100 &&
+      payload.every((item) => typeof item === 'string' && item.trim().length > 0) &&
+      new Set(payload).size === payload.length;
+  }
   const objectSchema = MESH_OBJECT_SCHEMAS.get(storageKey);
   if (objectSchema) {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
@@ -215,6 +222,13 @@ export function hasConflictingMeshRecordOverlap(
   localPayload: unknown,
   incomingPayload: unknown,
 ): boolean {
+  if (MESH_STRING_ARRAY_KEYS.has(storageKey)) {
+    if (!Array.isArray(localPayload) || !Array.isArray(incomingPayload)) return true;
+    const incoming = new Set(incomingPayload.filter((item): item is string => typeof item === 'string'));
+    // A remote payload may add locks, but it may not silently remove a lock
+    // already present locally. Unlocks require explicit conflict review.
+    return localPayload.some((item) => typeof item !== 'string' || !incoming.has(item));
+  }
   if (MESH_OBJECT_SCHEMAS.has(storageKey)) {
     return stableMeshJson(localPayload) !== stableMeshJson(incomingPayload);
   }
