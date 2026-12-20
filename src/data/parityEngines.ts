@@ -26,6 +26,7 @@ export interface EncryptedBackupEnvelope {
   iv: string;
   ciphertext: string;
   createdAt: string;
+  iterations?: number;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -52,11 +53,12 @@ export function isEncryptedBackupEnvelope(obj: unknown): obj is EncryptedBackupE
     rec.format === 'BILLION_HESAB_ENC_V1' &&
     typeof rec.ciphertext === 'string' &&
     typeof rec.salt === 'string' &&
-    typeof rec.iv === 'string'
+    typeof rec.iv === 'string' &&
+    (rec.iterations === undefined || (Number.isInteger(rec.iterations) && Number(rec.iterations) >= 60_000 && Number(rec.iterations) <= 1_000_000))
   );
 }
 
-async function deriveAesKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
+async function deriveAesKey(password: string, salt: Uint8Array, iterations = 60_000): Promise<CryptoKey> {
   const enc = new TextEncoder();
   const baseKey = await globalThis.crypto.subtle.importKey(
     'raw',
@@ -69,7 +71,7 @@ async function deriveAesKey(password: string, salt: Uint8Array): Promise<CryptoK
     {
       name: 'PBKDF2',
       salt: salt as BufferSource,
-      iterations: 60000,
+      iterations,
       hash: 'SHA-256',
     },
     baseKey,
@@ -84,8 +86,8 @@ export async function encryptBackupPayload(
   passphrase: string
 ): Promise<EncryptedBackupEnvelope> {
   const cleanPass = passphrase.trim();
-  if (cleanPass.length < 4) {
-    throw new Error('رمز عبور پشتیبان‌گیری باید حداقل ۴ کاراکتر باشد.');
+  if (cleanPass.length < 8) {
+    throw new Error('رمز عبور پشتیبان‌گیری باید حداقل ۸ کاراکتر باشد.');
   }
   const encoder = new TextEncoder();
   const data = encoder.encode(plainJson);
@@ -93,7 +95,8 @@ export async function encryptBackupPayload(
   if (globalThis.crypto?.subtle && typeof globalThis.crypto.getRandomValues === 'function') {
     const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
     const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
-    const key = await deriveAesKey(cleanPass, salt);
+    const iterations = 310_000;
+    const key = await deriveAesKey(cleanPass, salt, iterations);
     const cipherBuf = await globalThis.crypto.subtle.encrypt(
       { name: 'AES-GCM', iv: iv as BufferSource },
       key,
@@ -106,6 +109,7 @@ export async function encryptBackupPayload(
       iv: bytesToBase64(iv),
       ciphertext: bytesToBase64(new Uint8Array(cipherBuf)),
       createdAt: new Date().toISOString(),
+      iterations,
     };
   }
 
@@ -144,7 +148,11 @@ export async function decryptBackupPayload(
       const salt = base64ToBytes(envelope.salt);
       const iv = base64ToBytes(envelope.iv);
       const cipherBytes = base64ToBytes(envelope.ciphertext);
-      const key = await deriveAesKey(cleanPass, salt);
+      const iterations = envelope.iterations ?? 60_000;
+      if (!Number.isInteger(iterations) || iterations < 60_000 || iterations > 1_000_000) {
+        throw new Error('پارامترهای رمزگذاری فایل پشتیبان معتبر نیستند.');
+      }
+      const key = await deriveAesKey(cleanPass, salt, iterations);
       const plainBuf = await globalThis.crypto.subtle.decrypt(
         { name: 'AES-GCM', iv: iv as BufferSource },
         key,
