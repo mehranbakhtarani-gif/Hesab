@@ -2,6 +2,7 @@ import type { Express, Request, Response } from 'express';
 import {
   createHash,
   createHmac,
+  randomBytes,
   randomUUID,
   scryptSync,
   timingSafeEqual,
@@ -42,7 +43,7 @@ function sha256(value: string): string {
 }
 
 function safeEqualHex(leftHex: string, rightHex: string): boolean {
-  if (!/^[0-9a-f]{64}$/i.test(leftHex) || !/^[0-9a-f]{64}$/i.test(rightHex)) return false;
+  if (!/^(?:[0-9a-f]{2})+$/i.test(leftHex) || !/^(?:[0-9a-f]{2})+$/i.test(rightHex)) return false;
   const left = Buffer.from(leftHex, 'hex');
   const right = Buffer.from(rightHex, 'hex');
   return left.length === right.length && timingSafeEqual(left, right);
@@ -361,7 +362,7 @@ async function handleSharedApi(req: Request, res: Response): Promise<void> {
           sendError(res, 403, 'مجوز راه‌اندازی اولیه معتبر نیست.');
           return;
         }
-        const salt = randomUUID().replace(/-/g, '').slice(0, 32);
+        const salt = randomBytes(16).toString('hex');
         const passwordHash = scryptSync(password, salt, 64).toString('hex');
         const initialized = await rpc<boolean>('hesab_initialize_shared_password_once', {
           p_bootstrap_token_hash: sha256(suppliedToken),
