@@ -998,7 +998,6 @@ function HesabApp() {
           [STORAGE_KEYS.fifoLayers]: fifoLayers,
           [STORAGE_KEYS.parties]: parties,
           [STORAGE_KEYS.followupNotes]: loadStored(STORAGE_KEYS.followupNotes, []),
-          [STORAGE_KEYS.followupNotes]: loadStored(STORAGE_KEYS.followupNotes, []),
           [STORAGE_KEYS.movements]: movements,
           [STORAGE_KEYS.bankTxs]: bankTxs,
           [STORAGE_KEYS.assets]: assets,
@@ -1170,6 +1169,7 @@ function HesabApp() {
           [STORAGE_KEYS.purchaseOrders]: purchaseOrders,
           [STORAGE_KEYS.fifoLayers]: fifoLayers,
           [STORAGE_KEYS.parties]: parties,
+          [STORAGE_KEYS.followupNotes]: loadStored(STORAGE_KEYS.followupNotes, []),
           [STORAGE_KEYS.movements]: movements,
           [STORAGE_KEYS.bankTxs]: bankTxs,
           [STORAGE_KEYS.assets]: assets,
@@ -1685,6 +1685,9 @@ function HesabApp() {
     } else if (conflict.storageKey === STORAGE_KEYS.parties) {
       nextValue = applyMeshRecordTombstones(STORAGE_KEYS.parties, mergeRecordsByKey(parties, remote as PartyRecord[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setParties(nextValue as PartyRecord[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.followupNotes) {
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.followupNotes, mergeRecordsByKey(loadStored<Array<{ id: string }>>(STORAGE_KEYS.followupNotes, []), remote as Array<{ id: string }>, (row) => row.id), remoteDeletedRecords);
+      applyState = () => { window.localStorage.setItem(STORAGE_KEYS.followupNotes, JSON.stringify(nextValue)); window.dispatchEvent(new CustomEvent('hesab:followup-notes-updated', { detail: nextValue })); };
     } else if (conflict.storageKey === STORAGE_KEYS.movements) {
       nextValue = applyMeshRecordTombstones(STORAGE_KEYS.movements, mergeRecordsByKey(movements, remote as WarehouseMovement[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setMovements(nextValue as WarehouseMovement[]);
