@@ -41,6 +41,7 @@ const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWo
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { isSupportedMeshDeltaPayload } from './data/meshSync';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
+import { exportBankReconciliationBackup, prepareBankReconciliationBackupRestore } from './data/bankReconciliationStore';
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
@@ -953,13 +954,15 @@ function HesabApp() {
   useEffect(() => {
     if (!idbReady) return;
     const t = window.setTimeout(() => {
-      const snapObj = createFullBackupSnapshot();
-      void saveAutoSnapshotToIdb({
+      void (async () => {
+      const snapObj = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
+      await saveAutoSnapshotToIdb({
         id: `auto-${Date.now()}`,
         label: `پشتیبان خودکار (${toPersianDigits(journals.length)} سند، ${toPersianDigits(invoices.length)} فاکتور، ${toPersianDigits(inventory.length)} کالا)`,
         createdAt: new Date().toISOString(),
         payloadJson: JSON.stringify(snapObj),
       });
+      })().catch((error) => showToast(error instanceof Error ? `پشتیبان خودکار ایجاد نشد: ${error.message}` : 'پشتیبان خودکار ایجاد نشد.'));
     }, 3500);
     return () => window.clearTimeout(t);
   }, [idbReady, journals.length, invoices.length, cheques.length, inventory.length, assets.length]);
@@ -1958,7 +1961,10 @@ function HesabApp() {
     if (snap.invoiceSettings) durableValues[STORAGE_KEYS.invoiceSettings] = snap.invoiceSettings;
     if (snap.filterPresets) durableValues[STORAGE_KEYS.filterPresets] = snap.filterPresets;
 
-    try { await commitDurableStorageBatch(durableValues); }
+    const reconciliationMetaEntries = snap.bankReconciliation !== undefined
+      ? prepareBankReconciliationBackupRestore(snap.bankReconciliation)
+      : [];
+    try { await commitDurableStorageBatch(durableValues, reconciliationMetaEntries); }
     catch (error) {
       playAudioCue('warning', audioEnabled);
       showToast(`بازیابی متوقف شد؛ نسخهٔ فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
@@ -2006,8 +2012,8 @@ function HesabApp() {
     return true;
   };
 
-  const handleCreateSnapshot = (label: string) => {
-    const snapObj = createFullBackupSnapshot();
+  const handleCreateSnapshot = async (label: string) => {
+    const snapObj = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
     const record: LocalSnapshotRecord = {
       id: `snap-${Date.now()}`,
       createdAt: getTodayShamsi(),
