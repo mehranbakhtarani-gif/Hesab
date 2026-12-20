@@ -722,6 +722,7 @@ test('sale return distinguishes missing, invalid and incomplete source FIFO reco
   assert.match(check([{ ...allocation, totalCost: Number.NaN }]).error ?? '', /نامعتبر/);
   const mismatch = check([allocation]);
   assert.match(mismatch.error ?? '', /برابر نیست/);
+  assert.match(mismatch.error ?? '', /مقدار فروش: ۳، مجموع لایه‌ها: ۲/);
   assert.deepEqual(mismatch.nextInventory, inventory);
   assert.deepEqual(mismatch.newMovements, []);
 });

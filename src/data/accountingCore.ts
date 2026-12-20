@@ -133,8 +133,10 @@ export function applyInvoiceInventoryAndFifo(params: {
           error: `سابقه مصرف FIFO ردیف ${line.sku} در فاکتور ${sourceInvoice.invoiceNumber} ناقص یا نامعتبر است. بهای لایه‌های فروش مبدأ باید بررسی شود.` };
       }
       if (Math.abs(sourceAllocations.reduce((sum, allocation) => sum + allocation.quantity, 0) - sourceLine.quantity) > 1e-8) {
+        const allocatedQty = sourceAllocations.reduce((sum, allocation) => sum + allocation.quantity, 0);
+        const formatQty = (quantity: number) => quantity.toLocaleString('fa-IR', { maximumFractionDigits: 8 });
         return { nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
-          error: `مجموع مقدار لایه‌های FIFO ردیف ${line.sku} با مقدار فروش در فاکتور ${sourceInvoice.invoiceNumber} برابر نیست. کاردکس فروش مبدأ را بررسی کنید.` };
+          error: `مجموع مقدار لایه‌های FIFO ردیف ${line.sku} با مقدار فروش در فاکتور ${sourceInvoice.invoiceNumber} برابر نیست. مقدار فروش: ${formatQty(sourceLine.quantity)}، مجموع لایه‌ها: ${formatQty(allocatedQty)}. کاردکس فروش مبدأ را بررسی کنید.` };
       }
       const priorByLayer = new Map<string, number>();
       for (const prior of priorReturns) for (const allocation of prior.fifoConsumptions ?? []) {
