@@ -4214,6 +4214,7 @@ function HesabApp() {
             }}
             onDeleteCostCenter={async (id) => {
               const target = costCenters.find((c) => c.id === id);
+              if (!target) return;
               const nextCostCenters = costCenters.filter((item) => item.id !== id);
               try { await commitAuditedStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }, 'حذف مرکز هزینه', 'مراکز هزینه و بودجه', `${target.code} — ${target.name}`); }
               catch (error) { showToast(`حذف مرکز هزینه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
