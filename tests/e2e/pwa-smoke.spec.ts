@@ -910,6 +910,14 @@ test('Persian typography and Material Symbols remain readable and available offl
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await enterOfflineDashboard(page);
+  await page.evaluate(async () => {
+    if (!('serviceWorker' in navigator)) throw new Error('Service workers are unavailable');
+    await navigator.serviceWorker.ready;
+  });
+  await expect.poll(
+    () => page.evaluate(() => Boolean(navigator.serviceWorker.controller)),
+    { timeout: 30_000 },
+  ).toBe(true);
 
   const online = await page.evaluate(async () => {
     const loadedFaces = await document.fonts.load('400 16px "Material Symbols Outlined"', 'home');
