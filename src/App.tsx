@@ -3535,17 +3535,18 @@ function HesabApp() {
                   : inv
               );
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices });
+                await commitAuditedStorageBatch(
+                  { [STORAGE_KEYS.invoices]: nextInvoices },
+                  'تغییر وضعیت گروهی فاکتورها',
+                  'فاکتورها',
+                  `${toPersianDigits(ids.length)} فاکتور به ${status}`,
+                );
               } catch (error) {
                 showToast(`تغییر گروهی وضعیت فاکتورها ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
                 return;
               }
               setInvoices(nextInvoices);
-              appendAudit(
-                'تغییر وضعیت گروهی فاکتورها',
-                'فاکتورها',
-                `${toPersianDigits(ids.length)} فاکتور به ${status}`
-              );
+              
               playAudioCue('success', audioEnabled);
               showToast(`وضعیت ${toPersianDigits(ids.length)} فاکتور به «${status}» تغییر یافت.`, undoSnap);
             }}
@@ -3636,14 +3637,19 @@ function HesabApp() {
               const nextInvoices = [corrective, ...invoices];
               const nextSettings = { ...invoiceSettings, nextInvoiceSeq: invoiceSettings.nextInvoiceSeq + 1 };
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.invoiceSettings]: nextSettings });
+                await commitAuditedStorageBatch(
+                  { [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.invoiceSettings]: nextSettings },
+                  'صدور صورتحساب اصلاحی مودیان',
+                  'فاکتورها',
+                  `${nextNum} عطف به ${inv.invoiceNumber}`,
+                );
               } catch (error) {
                 showToast(`صدور صورتحساب اصلاحی ذخیره نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`);
                 return;
               }
               setInvoices(nextInvoices);
               setInvoiceSettings(nextSettings);
-              appendAudit('صدور صورتحساب اصلاحی مودیان', 'فاکتورها', `${nextNum} عطف به ${inv.invoiceNumber}`);
+              
               playAudioCue('success', audioEnabled);
               showToast(`فاکتور اصلاحی ${nextNum} صادر شد.`);
             }}
@@ -3717,12 +3723,17 @@ function HesabApp() {
               };
 
               try {
-                await commitDurableStorageBatch({
-                  [STORAGE_KEYS.inventory]: nextInv,
-                  [STORAGE_KEYS.fifoLayers]: fifoRes.nextFifoLayers,
-                  [STORAGE_KEYS.movements]: nextMovements,
-                  ...(varJournal ? { [STORAGE_KEYS.journals]: nextJournals } : {}),
-                });
+                await commitAuditedStorageBatch(
+                  {
+                    [STORAGE_KEYS.inventory]: nextInv,
+                    [STORAGE_KEYS.fifoLayers]: fifoRes.nextFifoLayers,
+                    [STORAGE_KEYS.movements]: nextMovements,
+                    ...(varJournal ? { [STORAGE_KEYS.journals]: nextJournals } : {}),
+                  },
+                  source === 'stocktake' ? 'تعدیل انبارگردانی فیزیکی FIFO' : `ثبت ${type} انبار`,
+                  'انبار FIFO',
+                  `${toPersianDigits(qty)} ${target.unit} از ${target.name}${varJournal ? ` · سند ${varJournal.docNumber}` : ''}`,
+                );
               } catch (error) {
                 showToast(`ثبت حرکت انبار انجام نشد؛ وضعیت قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return false;
@@ -3733,11 +3744,7 @@ function HesabApp() {
               setMovements(nextMovements);
               if (varJournal) setJournals(nextJournals);
 
-              appendAudit(
-                source === 'stocktake' ? 'تعدیل انبارگردانی فیزیکی FIFO' : `ثبت ${type} انبار`,
-                'انبار FIFO',
-                `${toPersianDigits(qty)} ${target.unit} از ${target.name}${varJournal ? ` · سند ${varJournal.docNumber}` : ''}`
-              );
+              
               recordOfflineMutationAndBroadcast(
                 'inventory',
                 source === 'stocktake' ? `انبارگردانی ${target.name}` : `${type} انبار ${target.name}`,
@@ -4266,13 +4273,18 @@ function HesabApp() {
               const nextMovements = [res.movement, ...movements];
               const nextJ = [res.journal, ...journals];
               try {
-                await commitDurableStorageBatch({
-                  [STORAGE_KEYS.importDossiers]: nextImportDossiers,
-                  [STORAGE_KEYS.inventory]: res.nextInventory,
-                  [STORAGE_KEYS.fifoLayers]: res.nextFifoLayers,
-                  [STORAGE_KEYS.movements]: nextMovements,
-                  [STORAGE_KEYS.journals]: nextJ,
-                });
+                await commitAuditedStorageBatch(
+                  {
+                    [STORAGE_KEYS.importDossiers]: nextImportDossiers,
+                    [STORAGE_KEYS.inventory]: res.nextInventory,
+                    [STORAGE_KEYS.fifoLayers]: res.nextFifoLayers,
+                    [STORAGE_KEYS.movements]: nextMovements,
+                    [STORAGE_KEYS.journals]: nextJ,
+                  },
+                  'ترخیص کوتاژ گمرکی و ورود FIFO',
+                  'بازرگانی',
+                  `${target.cotageNumber} · سند ${res.journal.docNumber} · ${toPersianDigits(qty)} ${unit}`,
+                );
               } catch (error) {
                 showToast(`ترخیص کوتاژ ثبت نشد؛ هیچ تغییری اعمال نشد. ${error instanceof Error ? error.message : ''}`);
                 return;
@@ -4282,11 +4294,7 @@ function HesabApp() {
               setFifoLayers(res.nextFifoLayers);
               setMovements(nextMovements);
               setJournals(nextJ);
-              appendAudit(
-                'ترخیص کوتاژ گمرکی و ورود FIFO',
-                'بازرگانی',
-                `${target.cotageNumber} · سند ${res.journal.docNumber} · ${toPersianDigits(qty)} ${unit}`
-              );
+              
               recordOfflineMutationAndBroadcast(
                 'inventory',
                 `ترخیص کوتاژ ${target.cotageNumber}`,
@@ -4749,14 +4757,17 @@ function HesabApp() {
                 docNumber: generateNextDocNumber(journals),
               });
               const nextJournals = [instJournal, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.installments]: nextInstallments, [STORAGE_KEYS.journals]: nextJournals }); }
+              try {
+                 await commitAuditedStorageBatch(
+                   { [STORAGE_KEYS.installments]: nextInstallments, [STORAGE_KEYS.journals]: nextJournals },
+                   'وصول قسط فروش مشتری',
+                   'اقساط و خزانه',
+                   `${targetPlan.contractNumber} — قسط ${toPersianDigits(nextPaidCount)} · سند ${instJournal.docNumber}`,
+                 );
+               }
               catch (error) { showToast(`وصول قسط ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setInstallments(nextInstallments); setJournals(nextJournals);
-              appendAudit(
-                'وصول قسط فروش مشتری',
-                'اقساط و خزانه',
-                `${targetPlan.contractNumber} — قسط ${toPersianDigits(nextPaidCount)} · سند ${instJournal.docNumber}`
-              );
+              
               playAudioCue('success', audioEnabled);
               showToast(`قسط فروش مشتری وصول و سند دریافت ${instJournal.docNumber} ثبت شد.`, undoSnap);
             }}
