@@ -2297,6 +2297,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <div className="text-[10px] text-amber-700 dark:text-amber-300">این دستگاه فقط نسخه پشتیبان نگه می‌دارد؛ مدیر باید تعارض را بررسی و حل کند.</div>
                       ) : (
                       <div className="flex flex-wrap gap-2">
+                        {(
+                          conflict.storageKey === '__batch__'
+                            ? (((conflict.remotePayload as { changes?: Array<{ deletedRecords?: unknown[] }> } | null)?.changes ?? [])
+                                .some((change) => (change.deletedRecords?.length ?? 0) > 0))
+                            : ((conflict.remotePayload as { deletedRecords?: unknown[] } | null)?.deletedRecords?.length ?? 0) > 0
+                        ) ? (
+                          <div className="text-[10px] text-amber-700 dark:text-amber-300 self-center">
+                            حذف همتا قطعی است؛ برای جلوگیری از بازگشت ناخواستهٔ رکورد، نسخهٔ محلی با همین شناسه قابل اعمال نیست.
+                          </div>
+                        ) : (
                         <button
                           type="button"
                           disabled={peerConflictBusyId === conflict.id}
@@ -2317,6 +2327,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         >
                           حفظ نسخه محلی
                         </button>
+                        )}
                         <button
                           type="button"
                           disabled={peerConflictBusyId === conflict.id}
