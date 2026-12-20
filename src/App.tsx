@@ -1093,19 +1093,15 @@ function HesabApp() {
           try {
             // Preserve every member of the transaction as one review unit; do
             // not partially apply its otherwise non-conflicting members.
-            for (const change of changes) {
-              await saveDurablePeerConflict({
-                id: `p2p-${pkt.fromDeviceId || 'unknown'}-${change.storageKey}-${pkt.sentAt}`,
-                storageKey: change.storageKey,
-                fromDeviceId: pkt.fromDeviceId || 'unknown',
-                fromName: pkt.fromName || 'دستگاه همتا',
-                sentAt: pkt.sentAt,
-                localPayload: localByKey[change.storageKey],
-                remotePayload: change.deletedRecords?.length
-                  ? { payload: change.payload, deletedRecords: change.deletedRecords }
-                  : change.payload,
-              });
-            }
+            await saveDurablePeerConflict({
+              id: `p2p-${pkt.fromDeviceId || 'unknown'}-batch-${pkt.sentAt}`,
+              storageKey: '__batch__',
+              fromDeviceId: pkt.fromDeviceId || 'unknown',
+              fromName: pkt.fromName || 'دستگاه همتا',
+              sentAt: pkt.sentAt,
+              localPayload: Object.fromEntries(changes.map((change) => [change.storageKey, localByKey[change.storageKey]])),
+              remotePayload: { changes },
+            });
           } catch (error) {
             showToast(error instanceof Error
               ? `تعارض بستهٔ چندبخشی شناسایی شد اما ذخیرهٔ امن آن ناموفق بود؛ هیچ بخشی اعمال نشد: ${error.message}`
