@@ -88,3 +88,41 @@ export function isSupportedMeshDeltaPayload(storageKey: string, payload: unknown
   }
   return true;
 }
+
+
+function stableMeshJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableMeshJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stableMeshJson(item)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'undefined';
+}
+
+/**
+ * Detects divergent edits to the same business identity. Independent records
+ * can be unioned; an overlapping identity must be reviewed rather than using
+ * arrival order as an implicit last-write-wins policy.
+ */
+export function hasConflictingMeshRecordOverlap(
+  storageKey: string,
+  localPayload: unknown,
+  incomingPayload: unknown,
+): boolean {
+  const schema = MESH_DELTA_SCHEMAS.get(storageKey);
+  if (!schema || !Array.isArray(localPayload) || !Array.isArray(incomingPayload)) return true;
+  const localById = new Map<string, unknown>();
+  for (const row of localPayload) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+    const id = (row as Record<string, unknown>)[schema.identity];
+    if (typeof id === 'string') localById.set(id, row);
+  }
+  for (const row of incomingPayload) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+    const id = (row as Record<string, unknown>)[schema.identity];
+    if (typeof id !== 'string' || !localById.has(id)) continue;
+    if (stableMeshJson(localById.get(id)) !== stableMeshJson(row)) return true;
+  }
+  return false;
+}
