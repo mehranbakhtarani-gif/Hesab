@@ -2317,7 +2317,12 @@ function HesabApp() {
       const reconciliationMetaEntries = snap.bankReconciliation !== undefined
         ? prepareBankReconciliationBackupRestore(snap.bankReconciliation)
         : [];
-      await commitDurableStorageBatch(durableValues, reconciliationMetaEntries, { queueP2P: role !== 'supervisor' });
+      await commitDurableStorageBatch(durableValues, reconciliationMetaEntries, {
+        queueP2P: role !== 'supervisor',
+        extraP2PChanges: snap.bankReconciliation !== undefined
+          ? [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: snap.bankReconciliation }]
+          : [],
+      });
     } catch (error) {
       playAudioCue('warning', audioEnabled);
       showToast(`بازیابی متوقف شد؛ نسخهٔ فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
