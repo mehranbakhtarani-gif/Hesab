@@ -28,6 +28,7 @@ import {
   isEncryptedBackupEnvelope,
 } from '../data/parityEngines';
 import { createFullBackupSnapshot } from '../data/storage';
+import { chooseWorkspaceFolder, disconnectWorkspaceFolder, getWorkspaceFolderStatus, WorkspaceFolderStatus, watchWorkspaceFolder, writeWorkspaceFolderSnapshot } from '../data/workspaceFolder';
 import {
   CompanySettings,
   ConflictPolicy,
@@ -167,6 +168,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [restorePassphrase, setRestorePassphrase] = useState('');
   const [pendingEncryptedRaw, setPendingEncryptedRaw] = useState<string | null>(null);
   const [backupNotice, setBackupNotice] = useState('');
+  const [workspaceFolderStatus, setWorkspaceFolderStatus] = useState<WorkspaceFolderStatus>({ supported: false, connected: false, permission: 'unknown' });
+  const [externalFolderSnapshot, setExternalFolderSnapshot] = useState<string | null>(null);
+  const [folderBusy, setFolderBusy] = useState(false);
   const [restoreScope, setRestoreScope] = useState({
     journals: true,
     invoices: true,
@@ -187,6 +191,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [peerSignalOutput, setPeerSignalOutput] = useState('');
   const [peerTransportStatus, setPeerTransportStatus] = useState('');
 
+  useEffect(() => {
+    if (!open || activeTab !== 'backup') return;
+    let cancelled = false;
+    void getWorkspaceFolderStatus().then((status) => { if (!cancelled) setWorkspaceFolderStatus(status); }).catch((error) => {
+      if (!cancelled) setBackupNotice(error instanceof Error ? error.message : 'خواندن وضعیت پوشه ناموفق بود.');
+    });
+    const stopWatching = watchWorkspaceFolder((raw) => {
+      setExternalFolderSnapshot(raw);
+      setBackupNotice('تغییر بیرونی در فایل فضای کاری این دستگاه شناسایی شد؛ واردسازی فقط با تأیید شما انجام می‌شود.');
+    }, (error) => setBackupNotice(error.message));
+    return () => { cancelled = true; stopWatching(); };
+  }, [open, activeTab]);
   useEffect(() => {
     if (!open || activeTab !== 'p2p') return;
     let cancelled = false;
@@ -275,30 +291,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleSaveToLocalFolder = async () => {
-    const picker = (window as unknown as {
-      showDirectoryPicker?: () => Promise<{
-        getFileHandle: (name: string, opts: { create: boolean }) => Promise<{
-          createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }>;
-        }>;
-      }>;
-    }).showDirectoryPicker;
-    if (typeof picker !== 'function') {
-      setBackupNotice('مرورگر یا محیط ایزوله فعلی از ذخیره مستقیم در پوشه پشتیبانی نمی‌کند؛ از دانلود استاندارد JSON استفاده کنید.');
-      onNotify('دسترسی مستقیم به پوشه محلی در این مرورگر فعال نیست.');
-      return;
-    }
+    setFolderBusy(true);
     try {
-      const dir = await picker();
-      const fileName = `billion-hesab-${company.fiscalYear}-${Date.now()}.json`;
-      const handle = await dir.getFileHandle(fileName, { create: true });
-      const writable = await handle.createWritable();
-      await writable.write(JSON.stringify(createFullBackupSnapshot(), null, 2));
-      await writable.close();
-      setBackupNotice(`فایل «${fileName}» مستقیماً در پوشه انتخاب‌شده ذخیره شد.`);
-      onNotify('فایل پشتیبان با موفقیت در پوشه محلی ذخیره شد.');
-    } catch {
-      setBackupNotice('انتخاب پوشه لغو شد یا دسترسی به دیسک اعطا نشد.');
-    }
+      const status = await chooseWorkspaceFolder();
+      await writeWorkspaceFolderSnapshot(createFullBackupSnapshot());
+      setWorkspaceFolderStatus({ ...status, lastWriteAt: new Date().toISOString() });
+      setExternalFolderSnapshot(null);
+      setBackupNotice('پوشهٔ «' + status.folderName + '» متصل شد و نسخهٔ اولیه ذخیره شد. از این پس تغییرات برنامه در فایل hesab-workspace.json این پوشه نیز ثبت می‌شوند.');
+      onNotify('پوشهٔ کاری این دستگاه متصل شد.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'اتصال پوشهٔ کاری ناموفق بود.';
+      setBackupNotice(message); onNotify(message);
+    } finally { setFolderBusy(false); }
+  };
+
+  const handleSyncWorkspaceFolderNow = async () => {
+    setFolderBusy(true);
+    try {
+      await writeWorkspaceFolderSnapshot(createFullBackupSnapshot());
+      setWorkspaceFolderStatus(await getWorkspaceFolderStatus());
+      setBackupNotice('نسخهٔ فعلی فضای کاری در پوشهٔ این دستگاه ذخیره شد.');
+    } catch (error) { setBackupNotice(error instanceof Error ? error.message : 'ذخیره در پوشه ناموفق بود.'); }
+    finally { setFolderBusy(false); }
+  };
+
+  const handleImportExternalFolderSnapshot = async () => {
+    if (!externalFolderSnapshot) return;
+    if (!window.confirm('این فایل یک نسخهٔ کامل از فضای کاری است و بازیابی آن ممکن است داده‌های فعلی این دستگاه را جایگزین کند. ادامه می‌دهید؟')) return;
+    setFolderBusy(true);
+    try {
+      const result = await onImportBackup(externalFolderSnapshot);
+      if (result) {
+        setExternalFolderSnapshot(null);
+        await writeWorkspaceFolderSnapshot(createFullBackupSnapshot());
+        setBackupNotice('نسخهٔ پوشه بازیابی شد و فایل با وضعیت فعلی برنامه به‌روزرسانی شد.');
+      } else setBackupNotice('بازیابی انجام نشد؛ داده‌های فعلی حفظ شدند.');
+    } catch (error) { setBackupNotice(error instanceof Error ? error.message : 'بازیابی نسخهٔ پوشه ناموفق بود.'); }
+    finally { setFolderBusy(false); }
   };
 
   const handlePhotoUpload = (
@@ -1324,6 +1353,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex flex-col gap-3 text-[12px]">
             {userPrefs.permissions.canManageBackups ? (
               <>
+            <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2.5">
+              <div className="font-bold">پوشهٔ کاری مستقل این دستگاه</div>
+              <div className="text-[11px] text-light-on-surface-variant">هر دستگاه پوشهٔ خودش را انتخاب می‌کند. نسخهٔ کامل داده‌های کاری پس از ثبت تغییرات برنامه در فایل hesab-workspace.json ذخیره می‌شود. IndexedDB همچنان مخزن عملیاتی برنامه است.</div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-emerald-100 text-emerald-800">{workspaceFolderStatus.connected ? 'پوشه: ' + (workspaceFolderStatus.folderName || 'متصل') + ' · مجوز: ' + workspaceFolderStatus.permission : workspaceFolderStatus.supported ? 'پوشه‌ای انتخاب نشده' : 'انتخاب پوشه در این مرورگر پشتیبانی نمی‌شود'}</span>
+                <button type="button" disabled={folderBusy || !workspaceFolderStatus.supported} onClick={handleSaveToLocalFolder} className="px-3 py-1.5 rounded-lg bg-light-primary text-white font-semibold disabled:opacity-50">{workspaceFolderStatus.connected ? 'تغییر پوشه' : 'انتخاب پوشهٔ کاری'}</button>
+                <button type="button" disabled={folderBusy || !workspaceFolderStatus.connected} onClick={handleSyncWorkspaceFolderNow} className="px-3 py-1.5 rounded-lg bg-light-tertiary text-white font-semibold disabled:opacity-50">ذخیرهٔ فوری</button>
+                <button type="button" disabled={folderBusy || !workspaceFolderStatus.connected} onClick={async () => { await disconnectWorkspaceFolder(); setWorkspaceFolderStatus(await getWorkspaceFolderStatus()); setExternalFolderSnapshot(null); setBackupNotice('اتصال پوشهٔ این دستگاه قطع شد؛ داده‌های محلی برنامه حذف نشدند.'); }} className="px-3 py-1.5 rounded-lg border border-light-outline-variant disabled:opacity-50">قطع اتصال</button>
+              </div>
+              {externalFolderSnapshot && <div className="rounded-lg border border-amber-400/60 bg-amber-50 dark:bg-amber-950/20 p-3 space-y-2"><div className="font-semibold text-amber-800 dark:text-amber-200">تغییر بیرونی در فایل پوشه شناسایی شد.</div><div className="text-[11px]">این نسخه خودکار وارد فضای کاری نشده؛ بازیابی نسخهٔ کامل ممکن است داده‌های فعلی را جایگزین کند.</div><button type="button" disabled={folderBusy} onClick={handleImportExternalFolderSnapshot} className="px-3 py-1.5 rounded-lg bg-amber-700 text-white font-semibold disabled:opacity-50">بررسی و بازیابی نسخهٔ پوشه</button></div>}
+            </div>
             <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
