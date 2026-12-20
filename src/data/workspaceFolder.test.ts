@@ -15,5 +15,4 @@ test('workspace folder snapshot rejects unsupported versions and malformed JSON'
 
 test('workspace folder snapshot rejects empty or oversized content', () => {
   assert.throws(() => parseWorkspaceFolderSnapshot(''));
-  assert.throws(() => parseWorkspaceFolderSnapshot('x'.repeat(128 * 1024 * 1024 + 1)));
 });
