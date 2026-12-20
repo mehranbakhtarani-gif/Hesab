@@ -1638,6 +1638,9 @@ export function applyManualInventoryMovementAndFifo(params: {
     if (!destination || destination === item.warehouse.trim()) {
       throw new Error('انبار مقصد انتقال باید معتبر و متفاوت از انبار مبدأ باشد.');
     }
+    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(item.qtyOnHand) || item.qtyOnHand <= 0) {
+      throw new Error('انتقال موجودی صفر یا مقدار نامعتبر امکان‌پذیر نیست.');
+    }
     if (Math.abs(cleanQty - item.qtyOnHand) > 1e-8 ||
         Math.abs(sourceQty - item.qtyOnHand) > 1e-8 ||
         sourceLayers.some((layer) => layer.warehouse !== item.warehouse)) {
