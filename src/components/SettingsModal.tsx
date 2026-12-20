@@ -150,6 +150,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onNotify,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTabKey>(initialTab);
+  useEffect(() => {
+    if (role === 'supervisor' && activeTab !== 'backup') setActiveTab('backup');
+  }, [role, activeTab]);
   const [settingsSearch, setSettingsSearch] = useState('');
   const [currentPinInput, setCurrentPinInput] = useState('');
   const [newPinInput, setNewPinInput] = useState('');
@@ -231,6 +234,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         (h) => h.kw.includes(settingsSearch.trim().toLowerCase()) || h.label.includes(settingsSearch.trim())
       )
     : [];
+  const visibleHints = role === 'supervisor' ? matchingHints.filter((hint) => hint.tab === 'backup') : matchingHints;
 
   const sectionOrder = invoiceSettings.sectionOrder ?? ['header', 'parties', 'items', 'totals', 'footer'];
 
@@ -411,7 +415,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             { id: 'invoice' as const, label: 'طراحی فاکتور و چاپ', icon: 'receipt_long' },
             { id: 'backup' as const, label: 'اسنپ‌شات محلی و پشتیبان', icon: 'backup' },
             { id: 'p2p' as const, label: 'همگام‌سازی P2P، آفلاین و سیستم', icon: 'hub' },
-          ].map((tab) => (
+          ].filter((tab) => role !== 'supervisor' || tab.id === 'backup').map((tab) => (
             <button
               key={tab.id}
               type="button"
