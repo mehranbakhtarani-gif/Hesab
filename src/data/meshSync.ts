@@ -104,6 +104,22 @@ function stableMeshJson(value: unknown): string {
   return JSON.stringify(value) ?? 'undefined';
 }
 
+/** Validate an atomic multi-key P2P operation before touching local state. */
+export function isSupportedMeshDeltaBatch(
+  changes: unknown,
+): changes is Array<{ storageKey: string; payload: unknown }> {
+  if (!Array.isArray(changes) || changes.length < 1 || changes.length > 12) return false;
+  const seen = new Set<string>();
+  for (const change of changes) {
+    if (!change || typeof change !== 'object' || Array.isArray(change)) return false;
+    const candidate = change as Record<string, unknown>;
+    if (typeof candidate.storageKey !== 'string' || seen.has(candidate.storageKey) ||
+        !isSupportedMeshDeltaPayload(candidate.storageKey, candidate.payload)) return false;
+    seen.add(candidate.storageKey);
+  }
+  return true;
+}
+
 /**
  * Detects divergent edits to the same business identity. Independent records
  * can be unioned; an overlapping identity must be reviewed rather than using
