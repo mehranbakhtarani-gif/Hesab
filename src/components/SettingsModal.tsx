@@ -1463,7 +1463,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             const allSelected = Object.values(restoreScope).every(Boolean);
                             if (allSelected) return rawText;
                             const cloned = { ...obj };
-                            if (!restoreScope.journals) delete cloned.journals;
+                            if (!restoreScope.journals) { delete cloned.journals; delete cloned.bankReconciliation; }
                             if (!restoreScope.invoices) delete cloned.invoices;
                             if (!restoreScope.inventory) {
                               delete cloned.inventory;
