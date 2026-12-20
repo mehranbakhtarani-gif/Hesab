@@ -1240,7 +1240,14 @@ function HesabApp() {
 
   const handleBankReconciliationSaved = useCallback(async () => {
     try {
-      await writeWorkspaceFolderSnapshot(await handleGetBackupSnapshot());
+      const snapshot = await handleGetBackupSnapshot();
+      await saveAutoSnapshotToIdb({
+        id: `auto-${Date.now()}`,
+        label: 'پشتیبان خودکار (تطبیق بانکی)',
+        createdAt: new Date().toISOString(),
+        payloadJson: JSON.stringify(snapshot),
+      });
+      await writeWorkspaceFolderSnapshot(snapshot);
     } catch {
       // The selected folder is optional; the IndexedDB reconciliation save remains authoritative.
     }
