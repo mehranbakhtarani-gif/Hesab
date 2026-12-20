@@ -2617,13 +2617,9 @@ function HesabApp() {
       const nextSnapshots = [record, ...snapshots].slice(0, 12);
       // A fiscal-year close must not proceed until its pre-close recovery point
       // is durably mirrored to IndexedDB, rather than merely queued in React state.
-      await commitAuditedStorageBatch(
-        { [STORAGE_KEYS.snapshots]: nextSnapshots },
-        'ثبت اسنپ‌شات محلی',
-        'تنظیمات',
-        label,
-      );
+      await mirrorToIndexedDb(STORAGE_KEYS.snapshots, nextSnapshots);
       setSnapshots(nextSnapshots);
+      appendAudit('ثبت اسنپ‌شات محلی', 'تنظیمات', label);
       playAudioCue('success', audioEnabled);
       showToast(`نقطه بازیابی «${label}» با موفقیت ذخیره شد.`);
       return true;
@@ -5045,21 +5041,10 @@ function HesabApp() {
 
       <SyncConflictResolutionModal
         item={conflictItemTarget}
-        onResolve={async (id, resolution) => {
-          const nextQueue = resolveOfflineConflict(offlineQueue, id, resolution);
-          try {
-            await commitAuditedStorageBatch(
-              { [STORAGE_KEYS.offlineQueue]: nextQueue },
-              'رفع تداخل همگام‌سازی آفلاین',
-              'P2P / آفلاین',
-              `آیتم ${id} (${resolution})`,
-            );
-          } catch (error) {
-            showToast(`رفع تداخل ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
-            return;
-          }
-          setOfflineQueue(nextQueue);
+        onResolve={(id, resolution) => {
+          setOfflineQueue((prev) => resolveOfflineConflict(prev, id, resolution));
           setConflictItemTarget(null);
+          appendAudit('رفع تداخل همگام‌سازی آفلاین', 'P2P / آفلاین', `آیتم ${id} (${resolution})`);
           playAudioCue('success', audioEnabled);
           showToast('تداخل نسخه برطرف و وضعیت به همگام‌شده تغییر یافت.');
         }}
