@@ -10,7 +10,7 @@ interface CashShiftCloseModalProps {
   invoices: InvoiceRecord[];
   operatorName: string;
   currencyUnit: CurrencyUnit;
-  onCreateJournal: (entry: JournalEntry) => void;
+  onCreateJournal: (entry: JournalEntry) => Promise<void>;
   onAudit: (action: string, details: string) => void;
   onNotify: (message: string) => void;
 }
@@ -85,7 +85,7 @@ export const CashShiftCloseModal: React.FC<CashShiftCloseModalProps> = ({
 
   const money = (value: number) => formatMoney(value, currencyUnit);
 
-  const handleCloseShift = () => {
+  const handleCloseShift = async () => {
     if (saving) return;
     setSaving(true);
     try {
@@ -109,7 +109,7 @@ export const CashShiftCloseModal: React.FC<CashShiftCloseModalProps> = ({
               ];
           const sequence = journals.length + 1;
           const docNumber = `Z-${today.replace(/[^0-9]/g, '')}-${String(sequence).padStart(3, '0')}`;
-          onCreateJournal({
+          await onCreateJournal({
             id: `j-cash-z-${Date.now()}`,
             docNumber,
             date: today,
