@@ -1,6 +1,10 @@
 # Build the complete PWA and Express relay in a reproducible Node 24 image.
 FROM node:24-alpine AS build
 WORKDIR /app
+ARG VITE_SHARED_API_URL=
+ARG VITE_SHARED_PUBLISHABLE_KEY=
+ENV VITE_SHARED_API_URL=$VITE_SHARED_API_URL
+ENV VITE_SHARED_PUBLISHABLE_KEY=$VITE_SHARED_PUBLISHABLE_KEY
 COPY package*.json ./
 RUN npm ci --legacy-peer-deps
 COPY . .
