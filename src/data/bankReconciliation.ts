@@ -57,10 +57,10 @@ export interface BankReconciliationSummary {
   duplicateStatementCount: number;
   confirmedCount: number;
   pendingReviewCount: number;
-  bookEndingBalanceIrr: number;
+  bookEndingBalanceIrr: number | null;
   statementNetMovementIrr: number;
   statementEndingBalanceIrr: number | null;
-  bankVsBookDifferenceIrr: number;
+  bankVsBookDifferenceIrr: number | null;
   unmatchedBankNetIrr: number;
   unmatchedBookNetIrr: number;
   isFullyReviewed: boolean;
@@ -195,7 +195,7 @@ export function reconcileBankStatement(params: {
     };
   });
   const unmatchedBookLines = params.bookLines.filter(x => !usedBook.has(x.lineKey));
-  const bookNet = params.trialBalance?.filter(x => x.code === params.bankAccountCode).reduce((s,x)=>s+x.closingDebit-x.closingCredit,0) ?? params.bookLines.reduce((s,x)=>s+x.debitIrr-x.creditIrr,0);
+  const trialBalanceRows = params.trialBalance?.filter(x => x.code === params.bankAccountCode) ?? [];\n  const bookEndingBalanceIrr = params.trialBalance ? trialBalanceRows.reduce((s,x)=>s+x.closingDebit-x.closingCredit,0) : null;
   const statementNetMovementIrr = params.statementLines.reduce((s,x)=>s+x.depositIrr-x.withdrawalIrr,0);
   const statementEndingBalanceIrr = [...params.statementLines].reverse().find(x=>x.reportedBalanceIrr !== undefined)?.reportedBalanceIrr ?? null;
   const unmatchedBookNetIrr = unmatchedBookLines.reduce((s,x)=>s+x.debitIrr-x.creditIrr,0);
@@ -204,7 +204,7 @@ export function reconcileBankStatement(params: {
     sessionId: params.sessionId ?? `bank-recon-${Date.now()}`, createdAt: params.createdAt ?? new Date().toISOString(), bankAccountCode: params.bankAccountCode, rows, unmatchedBookLines,
     summary: {
       bankAccountCode: params.bankAccountCode, statementLineCount: rows.length, bookLineCount: params.bookLines.length, matchedAutoCount, ambiguousCount, unmatchedBankCount, unmatchedBookCount: unmatchedBookLines.length, duplicateStatementCount, confirmedCount, pendingReviewCount: rows.length,
-      bookEndingBalanceIrr: bookNet, statementNetMovementIrr, statementEndingBalanceIrr, bankVsBookDifferenceIrr: statementEndingBalanceIrr === null ? -statementNetMovementIrr + bookNet : statementEndingBalanceIrr - bookNet,
+      bookEndingBalanceIrr, statementNetMovementIrr, statementEndingBalanceIrr, bankVsBookDifferenceIrr: statementEndingBalanceIrr === null || bookEndingBalanceIrr === null ? null : statementEndingBalanceIrr - bookEndingBalanceIrr,
       unmatchedBankNetIrr, unmatchedBookNetIrr, isFullyReviewed: false,
     },
   };
@@ -214,9 +214,9 @@ export function applyReconciliationDecision(report: BankReconciliationReport, de
   if (!decision.reviewedBy.trim() || !decision.reviewedAt.trim()) throw new Error('نام بازبین و زمان بررسی الزامی است.');
   const target = report.rows.find(row => row.statementLine.id === decision.statementRowId);
   if (!target) throw new Error('ردیف گردش بانکی پیدا نشد.');
-  if (decision.reviewStatus === 'confirmed' && !decision.linkedVoucherId) throw new Error('برای تأیید تطبیق، سند حسابداری باید انتخاب شود.');
+  if (decision.reviewStatus === 'confirmed' && !decision.linkedVoucherId) throw new Error('برای تأیید تطبیق، سند حسابداری باید انتخاب شود.');\n  if (decision.reviewStatus === 'confirmed') {\n    const allowed = [target.suggestedMatch, ...target.alternativeCandidates].some(candidate => candidate?.voucherId === decision.linkedVoucherId);\n    if (!allowed) throw new Error('سند انتخاب‌شده جزو گزینه‌های تطبیق این گردش نیست.');\n    if (report.rows.some(row => row.statementLine.id !== decision.statementRowId && row.reviewStatus === 'confirmed' && row.linkedVoucherId === decision.linkedVoucherId)) throw new Error('این سند قبلاً به گردش دیگری تخصیص یافته است.');\n  }
   const rows = report.rows.map(row => row.statementLine.id === decision.statementRowId ? { ...row, reviewStatus: decision.reviewStatus, linkedVoucherId: decision.linkedVoucherId, reviewNote: decision.reviewNote } : row);
   const confirmedCount = rows.filter(x => x.reviewStatus === 'confirmed').length;
   const pendingReviewCount = rows.filter(x => x.reviewStatus === 'pending_review').length;
-  return { ...report, rows, summary: { ...report.summary, confirmedCount, pendingReviewCount, isFullyReviewed: pendingReviewCount === 0 && rows.every(x => x.reviewStatus !== 'rejected') } };
+  return { ...report, rows, summary: { ...report.summary, confirmedCount, pendingReviewCount, isFullyReviewed: pendingReviewCount === 0 } };
 }
