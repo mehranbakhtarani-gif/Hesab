@@ -52,7 +52,7 @@ async function seedPeerConflict(page: Page, options: {
       const tx = db.transaction('mesh_conflicts', 'readwrite');
       tx.objectStore('mesh_conflicts').put({
         id,
-        storageKey: 'journals',
+        storageKey: JOURNALS_KEY,
         fromDeviceId: 'ehsan_mobile',
         fromName: 'ehsan_mobile',
         sentAt: new Date().toISOString(),
