@@ -4680,6 +4680,7 @@ function HesabApp() {
             warehouseSlips={warehouseSlips}
             onAddWarehouseSlip={async (slip) => {
               let fifoApplied = false;
+              let appliedFifoAllocations: { layerId: string; qty: number; unitCost: number; warehouse: string }[] = [];
               let nextInventory = inventory;
               let nextFifoLayers = fifoLayers;
               let nextMovements = movements;
@@ -4721,10 +4722,17 @@ function HesabApp() {
                   nextInventory = inventory.map((it) => (it.id === targetItem.id ? res.updatedItem : it));
                   nextFifoLayers = res.nextFifoLayers;
                   nextMovements = [res.movement, ...movements];
+                  appliedFifoAllocations = res.fifoAllocations;
                   fifoApplied = true;
                 }
               }
-              const nextSlips: WarehouseSlipRecord[] = [{ ...slip, fifoDeducted: fifoApplied }, ...warehouseSlips];
+              const nextSlips: WarehouseSlipRecord[] = [{
+                ...slip,
+                fifoDeducted: fifoApplied,
+                ...(slip.slipType !== 'برگه مرجوعی' && fifoApplied
+                  ? { fifoAllocations: appliedFifoAllocations }
+                  : {}),
+              }, ...warehouseSlips];
               const undoSnap: UndoPayload = {
                 label: `صدور حواله ${slip.slipNumber}`,
                 warehouseSlips,
