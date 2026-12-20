@@ -250,7 +250,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         (h) => h.kw.includes(settingsSearch.trim().toLowerCase()) || h.label.includes(settingsSearch.trim())
       )
     : [];
-  const visibleHints = role === 'supervisor' ? matchingHints.filter((hint) => hint.tab === 'backup') : matchingHints;
+  const visibleHints = role === 'supervisor' ? matchedHints.filter((hint) => hint.tab === 'backup') : matchedHints;
 
   const sectionOrder = invoiceSettings.sectionOrder ?? ['header', 'parties', 'items', 'totals', 'footer'];
 
@@ -417,9 +417,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             )}
           </div>
-          {matchedHints.length > 0 && (
+          {visibleHints.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
-              {matchedHints.map((h) => (
+              {visibleHints.map((h) => (
                 <button
                   key={h.label}
                   type="button"
