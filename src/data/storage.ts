@@ -477,7 +477,7 @@ export async function recoverPendingBackupRestore(): Promise<{ recoveredKeys: st
 
 export async function commitDurableStorageBatch(
   values: Record<string, unknown>,
-  metaEntries: Array<{ key: string; value: unknown }> = [],
+  metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }> = [],
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
   const entries = Object.entries(values);
