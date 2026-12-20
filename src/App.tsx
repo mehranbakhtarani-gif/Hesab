@@ -1560,20 +1560,21 @@ function HesabApp() {
           if (!Object.prototype.hasOwnProperty.call(localByKey, change.storageKey)) {
             throw new Error('بستهٔ تعارض شامل کلید ناشناخته است.');
           }
+          const incomingPayload = await filterP2PTombstonedRecords(change.storageKey, change.payload);
           if (change.storageKey === STORAGE_KEYS.lockedFiscalYears) {
-            nextValues[change.storageKey] = change.payload;
+            nextValues[change.storageKey] = incomingPayload;
             continue;
           }
           const identityField = getMeshRecordIdentityField(change.storageKey);
-          if (identityField && Array.isArray(localByKey[change.storageKey]) && Array.isArray(change.payload)) {
+          if (identityField && Array.isArray(localByKey[change.storageKey]) && Array.isArray(incomingPayload)) {
             const merged = mergeRecordsByKey(
               localByKey[change.storageKey] as unknown[],
-              change.payload as unknown[],
+              incomingPayload as unknown[],
               (row) => String((row as Record<string, unknown>)[identityField]),
             );
             nextValues[change.storageKey] = applyMeshRecordTombstones(change.storageKey, merged, change.deletedRecords ?? []);
           } else {
-            nextValues[change.storageKey] = change.payload;
+            nextValues[change.storageKey] = incomingPayload;
           }
         }
       }
@@ -1627,7 +1628,7 @@ function HesabApp() {
       Object.prototype.hasOwnProperty.call(remoteRaw, 'payload')
       ? remoteRaw as { payload: unknown; deletedRecords?: unknown[] }
       : null;
-    const remote = remoteBundle?.payload ?? remoteRaw;
+    const remote = await filterP2PTombstonedRecords(conflict.storageKey, remoteBundle?.payload ?? remoteRaw);
     const remoteDeletedRecords = remoteBundle?.deletedRecords ?? [];
     if (!isSupportedMeshDeltaPayload(conflict.storageKey, remote) ||
         (remoteDeletedRecords.length > 0 && !isSupportedMeshDeltaPayload(conflict.storageKey, remoteDeletedRecords))) {
