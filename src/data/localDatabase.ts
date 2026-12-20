@@ -264,6 +264,14 @@ export async function deleteLocalMetaValue(key: string): Promise<void> {
   await getDatabase().meta.delete(key);
 }
 
+/** List durable metadata entries by namespace for crash-safe protocol recovery. */
+export async function listLocalMetaEntries<T = unknown>(prefix: string): Promise<Array<{ key: string; value: T }>> {
+  if (!prefix) return [];
+  return (await getDatabase().meta.toArray())
+    .filter((row) => row.key.startsWith(prefix))
+    .map((row) => ({ key: row.key, value: row.value as T }));
+}
+
 
 function stableLocalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableLocalJson).join(',')}]`;
