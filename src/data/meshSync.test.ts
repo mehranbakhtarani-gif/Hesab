@@ -33,6 +33,18 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.installments, { id: 'ins1', contractNumber: 'I1', customerName: 'Customer', totalAmountIrr: 100, downPaymentIrr: 10, installmentsCount: 9, paidCount: 1, monthlyAmountIrr: 10, nextDueDate: '1404/01/01' }],
 ];
 
+test('validates company and invoice settings as shared object payloads', () => {
+  const company = {
+    companyName: 'Hesab', nationalId: '1', economicCode: '2', registrationNumber: '3',
+    fiscalYear: '1405', taxRate: 10, invoicePrefix: 'INV', moadianMemoryId: '',
+    address: 'Tehran', phone: '021', bankInfo: 'Bank',
+  };
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.company, company), true);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.company, { ...company, taxRate: '10' }), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.company, company, { ...company }), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.company, company, { ...company, fiscalYear: '1406' }), true);
+});
+
 test('accepts supported empty collections and structurally valid business records', () => {
   for (const [key, record] of validRecords) {
     assert.equal(isSupportedMeshDeltaPayload(key, []), true, key);
