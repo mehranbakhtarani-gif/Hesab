@@ -1,4 +1,3 @@
-import { ensureLocalMeshIdentity, loadPairedPeersFromIdb } from './indexedDbVault';
 import type { MeshDeltaPacket } from './indexedDbVault';
 import { deleteLocalMetaValue, listLocalMetaEntries } from './localDatabase';
 import {
@@ -10,30 +9,6 @@ import {
   getConnectedPeerDeviceIds,
   sendPeerOperationToDevice,
 } from './webrtcPeerTransport';
-
-/** Persist the packet before any network send; offline paired peers remain targets. */
-export async function queueDurableMeshPacket(
-  packet: MeshDeltaPacket,
-): Promise<string | null> {
-  const identity = await ensureLocalMeshIdentity();
-  const originDeviceId = identity.deviceId;
-  const durablePacket = { ...packet, fromDeviceId: originDeviceId };
-  const peers = (await loadPairedPeersFromIdb()).filter((peer) => peer.status === 'paired');
-  if (peers.length === 0) return null;
-  if (peers.length > 2) {
-    throw new Error('بیش از دو دستگاه همتای فعال ثبت شده است؛ سقف کل دستگاه‌های فضای کاری سه دستگاه است.');
-  }
-  if (!globalThis.crypto?.randomUUID) throw new Error('ساخت شناسه یکتای عملیات ممکن نشد.');
-  const operationId = crypto.randomUUID();
-  await enqueuePeerOperation({
-    id: operationId,
-    originDeviceId,
-    packet: durablePacket,
-    targetDeviceIds: peers.map((peer) => peer.deviceId),
-  });
-  await flushDurableMeshOutbox();
-  return operationId;
-}
 
 /** Recover envelopes committed atomically with business records into the transport journal.
  * If the app crashes during this copy, the source marker remains and replay is idempotent.
