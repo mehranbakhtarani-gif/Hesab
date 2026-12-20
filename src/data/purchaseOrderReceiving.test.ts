@@ -64,6 +64,20 @@ test('receipt plan updates order, FIFO layer, stock movement and value together'
   assert.equal('creditAmount' in result.order, false);
 });
 
+test('duplicate receipt reference is rejected within the same purchase order', () => {
+  const first = plan();
+  assert.equal(first.ok, true);
+  if (!first.ok) return;
+  const repeatedReference = buildPurchaseOrderFifoReceiptPlan({
+    order: first.order, inventory: first.inventory, fifoLayers: first.fifoLayers,
+    receiptId: 'rcpt-new-id', inventoryItemId: 'item-1', quantity: 1, unitCost: 650,
+    receivedDate: '2026/09/28', referenceDoc: ' grn-001 ',
+    isFiscalYearLocked: () => false,
+  });
+  assert.equal(repeatedReference.ok, false);
+  if (!repeatedReference.ok) assert.match(repeatedReference.message, /شماره مرجع قبلاً/);
+});
+
 test('receipt ID is idempotent and duplicate FIFO layer cannot be posted', () => {
   const first = plan();
   assert.equal(first.ok, true);
