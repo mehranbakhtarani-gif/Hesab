@@ -1090,7 +1090,7 @@ function HesabApp() {
 
         if (applyState && nextValue !== undefined) {
           try {
-            await commitDurableStorageBatch({ [pkt.storageKey]: nextValue });
+            await commitDurableStorageBatch({ [pkt.storageKey]: nextValue }, [], { queueP2P: false });
             applyState();
           } catch (error) {
             showToast(error instanceof Error
