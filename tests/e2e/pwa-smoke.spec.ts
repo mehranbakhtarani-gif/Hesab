@@ -940,6 +940,7 @@ test('full JSON backup restores the complete bank reconciliation session namespa
   test.setTimeout(180_000);
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
+  page.on('dialog', (dialog) => dialog.accept());
   // Expand the system group deterministically before React hydrates the sidebar.
   await page.addInitScript(() => {
     localStorage.setItem('bh_sidebar_groups', JSON.stringify({
