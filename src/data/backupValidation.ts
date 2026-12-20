@@ -81,17 +81,21 @@ export function validateBackupPayload(value: unknown): value is Record<string, u
       !validateNestedCollections(backup[field] as Record<string, unknown>, NESTED_RECORD_ARRAY_FIELDS.invoiceSettings)) return false;
     if (field === 'bankReconciliation' && isRecord(backup[field])) {
       const reconciliation = backup[field] as Record<string, unknown>;
-      if (reconciliation.version !== 1) return false;
-      if (reconciliation.lastSessionId === null && reconciliation.session === null) continue;
-      if (typeof reconciliation.lastSessionId !== 'string' || !isRecord(reconciliation.session)) return false;
-      const session = reconciliation.session;
-      if (session.version !== 1 || typeof session.sourceFileName !== 'string' ||
-          typeof session.savedAt !== 'string' || !isRecord(session.report)) return false;
-      const report = session.report;
-      if (report.sessionId !== reconciliation.lastSessionId || typeof report.sessionId !== 'string' ||
-          !Array.isArray(report.rows) || !report.rows.every(isRecord) ||
-          !Array.isArray(report.unmatchedBookLines) || !report.unmatchedBookLines.every(isRecord) ||
-          !isRecord(report.summary)) return false;
+      if (reconciliation.version !== 1 || !Array.isArray(reconciliation.sessions)) return false;
+      const sessionIds = new Set<string>();
+      for (const candidate of reconciliation.sessions) {
+        if (!isRecord(candidate) || candidate.version !== 1 ||
+            typeof candidate.sourceFileName !== 'string' || typeof candidate.savedAt !== 'string' ||
+            !isRecord(candidate.report)) return false;
+        const report = candidate.report;
+        if (typeof report.sessionId !== 'string' || sessionIds.has(report.sessionId) ||
+            !Array.isArray(report.rows) || !report.rows.every(isRecord) ||
+            !Array.isArray(report.unmatchedBookLines) || !report.unmatchedBookLines.every(isRecord) ||
+            !isRecord(report.summary)) return false;
+        sessionIds.add(report.sessionId);
+      }
+      if (reconciliation.lastSessionId !== null &&
+          (typeof reconciliation.lastSessionId !== 'string' || !sessionIds.has(reconciliation.lastSessionId))) return false;
     }
   }
   return true;
