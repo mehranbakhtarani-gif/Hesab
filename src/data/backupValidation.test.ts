@@ -33,6 +33,14 @@ test('Backup validation rejects malformed supplied collections and settings', ()
   assert.equal(validateBackupPayload({ fifoLayers: [[{ id: 'nested' }]] }), false);
   assert.equal(validateBackupPayload({ company: [] }), false);
   assert.equal(validateBackupPayload({ userPrefs: null }), false);
+  assert.equal(validateBackupPayload({ invoices: [{ items: [null] }] }), false);
+  assert.equal(validateBackupPayload({ invoices: [{ items: 'not-an-array' }] }), false);
+  assert.equal(validateBackupPayload({ journals: [{ lineItems: [{ debit: Infinity }] }] }), false);
+  assert.equal(validateBackupPayload({ inventory: [{ fifoLayers: [{ id: 'layer' }] }] }), true);
+  assert.equal(validateBackupPayload({ inventory: [{ fifoLayers: [[{ id: 'nested' }]] }] }), false);
+  assert.equal(validateBackupPayload({ bomFormulas: [{ components: [{ sku: 'A' }] }] }), true);
+  assert.equal(validateBackupPayload({ invoiceSettings: { columnOrder: [null] } }), false);
+  assert.equal(validateBackupPayload({ invoices: [{ items: [{ value: 1 }] }] }), true);
 });
 
 test('Backup validation rejects malformed primitive arrays and metadata', () => {
