@@ -112,7 +112,7 @@ test('receivables follow-up notes merge independent IDs and surface same-note ed
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.followupNotes, independent), true);
   assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.followupNotes, local, independent), false);
   assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.followupNotes, local, edited), true);
-  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.followupNotes, local, [], local), true);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.followupNotes, edited, [], local), true);
 });
 
 test('pinned invoice references are bounded shared IDs and cannot be silently removed', () => {
