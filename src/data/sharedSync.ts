@@ -27,7 +27,7 @@ export const SHARED_RECORD_KEYS: readonly SharedRecordKey[] = [
   'employees', 'importDossiers', 'voucherTemplates', 'pettyCash',
   'recurringVouchers', 'bankLoans', 'dyeLots', 'warehouseSlips',
   'bomFormulas', 'installments', 'pinnedInvoices', 'lockedFiscalYears', 'purchaseOrders',
-  'fifoLayers', 'subcontractJobs', 'followupNotes',
+  'fifoLayers', 'subcontractJobs',
 ];
 
 export interface SharedSession {
@@ -62,7 +62,9 @@ export function isSharedDeviceId(value: string): value is SharedDeviceId {
 }
 
 export function isSharedRecordKey(value: string): value is SharedRecordKey {
-  return (SHARED_RECORD_KEYS as readonly string[]).includes(value);
+  // Receivables follow-up notes are P2P/local-first only; they are deliberately
+  // excluded from SHARED_RECORD_KEYS, the legacy Supabase live-sync allowlist.
+  return value === 'followupNotes' || (SHARED_RECORD_KEYS as readonly string[]).includes(value);
 }
 
 /** Never attribute malformed remote metadata to a real device. */
