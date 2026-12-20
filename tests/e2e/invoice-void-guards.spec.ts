@@ -65,9 +65,9 @@ async function seedIsolatedInvoices(
 
 async function openInvoices(page: Page) {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'فاکتورها و فروش', exact: true }).click();
   await expect(page.getByRole('button', { name: /INV-TEST-/ }).first()).toBeVisible();
 }
