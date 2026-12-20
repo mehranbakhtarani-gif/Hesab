@@ -174,11 +174,20 @@ jobs:
             fi
             sleep 2
           done
-          curl --fail --silent --show-error --insecure --resolve "$HESAB_HOSTNAME:443:127.0.0.1" \
-            "https://$HESAB_HOSTNAME/functions/v1/hesab-shared-api" \
-            -H 'Content-Type: application/json' \
-            -H "Authorization: Bearer $LAN_SESSION_TOKEN" \
-            --data '{"action":"snapshot"}' | jq -e '.records[] | select(.record_key == "company" and .record_data.name == "LAN CI workspace")'
+          for attempt in $(seq 1 40); do
+            STATUS="$(curl --silent --show-error --insecure --resolve "$HESAB_HOSTNAME:443:127.0.0.1" \
+              -o "$RUNNER_TEMP/restarted-snapshot.json" -w '%{http_code}' \
+              "https://$HESAB_HOSTNAME/functions/v1/hesab-shared-api" \
+              -H 'Content-Type: application/json' \
+              -H "Authorization: Bearer $LAN_SESSION_TOKEN" \
+              --data '{"action":"snapshot"}' || true)"
+            if [ "$STATUS" = "200" ] && jq -e '.records[] | select(.record_key == "company" and .record_data.name == "LAN CI workspace")' "$RUNNER_TEMP/restarted-snapshot.json"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose --env-file .env.lan -f docker-compose.lan.yml logs --no-color db postgrest hesab
+          exit 1
 
       - name: Cleanup
         if: always()
