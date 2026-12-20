@@ -45,6 +45,7 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
   const [receiptReference, setReceiptReference] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
 
   const receivingOrders = orders.filter((order) => order.status === 'سفارش‌گذاری‌شده' || order.status === 'دریافت ناقص');
   const selectedOrder = receivingOrders.find((order) => order.id === selectedOrderId) ?? receivingOrders[0];
@@ -67,17 +68,25 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
       }
       lines.push({ inventoryItemId: line.inventoryItemId, quantity: qty, estimatedUnitCost: cost });
     }
-    const committed = await onCreate({
-      orderNumber: orderNumber.trim() || `PO-${Date.now()}`,
-      supplierPartyId,
-      lines,
-      notes,
-    });
-    if (committed === false) return;
-    setError('');
-    setOrderNumber('');
-    setNotes('');
-    setOrderLines([{ inventoryItemId: inventory[0]?.id ?? '', quantity: '1', estimatedUnitCost: '0' }]);
+    if (creating) return;
+    setCreating(true);
+    try {
+      const committed = await onCreate({
+        orderNumber: orderNumber.trim() || `PO-${Date.now()}`,
+        supplierPartyId,
+        lines,
+        notes,
+      });
+      if (committed === false) return;
+      setError('');
+      setOrderNumber('');
+      setNotes('');
+      setOrderLines([{ inventoryItemId: inventory[0]?.id ?? '', quantity: '1', estimatedUnitCost: '0' }]);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'ثبت پایدار سفارش خرید ناموفق بود؛ اطلاعات فرم حفظ شد.');
+    } finally {
+      setCreating(false);
+    }
   };
 
   const receive = async () => {
@@ -135,7 +144,7 @@ export const PurchaseOrdersWorkspace: React.FC<PurchaseOrdersWorkspaceProps> = (
             <button type="button" disabled={orderLines.length >= inventory.length} onClick={() => setOrderLines((prev) => [...prev, { inventoryItemId: inventory.find((item) => !prev.some((row) => row.inventoryItemId === item.id))?.id ?? '', quantity: '1', estimatedUnitCost: '0' }])} className="self-start rounded-lg border border-light-outline-variant px-3 py-2">افزودن قلم سفارش</button>
           </div>
           <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="توضیحات" className="min-w-0 rounded-lg border border-light-outline-variant bg-transparent px-2 py-2 sm:col-span-2" />
-          <button type="button" onClick={createOrder} className="rounded-lg bg-cyan-700 px-3 py-2 font-semibold text-white">ایجاد پیش‌نویس سفارش</button>
+          <button type="button" onClick={createOrder} disabled={creating} className="rounded-lg bg-cyan-700 px-3 py-2 font-semibold text-white disabled:opacity-50">{creating ? "در حال ذخیره…" : "ایجاد پیش‌نویس سفارش"}</button>
         </div>
       )}
 
