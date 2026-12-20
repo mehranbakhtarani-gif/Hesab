@@ -37,9 +37,13 @@ async function seedPeerConflict(page: Page, options: {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('billion_hesab_vault_v1', 2);
       request.onupgradeneeded = () => {
-        if (!request.result.objectStoreNames.contains('mesh_conflicts')) {
-          request.result.createObjectStore('mesh_conflicts', { keyPath: 'id' });
-        }
+        const db = request.result;
+        if (!db.objectStoreNames.contains('state_kv')) db.createObjectStore('state_kv', { keyPath: 'key' });
+        if (!db.objectStoreNames.contains('auto_snapshots')) db.createObjectStore('auto_snapshots', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('mesh_identity')) db.createObjectStore('mesh_identity', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('mesh_challenges')) db.createObjectStore('mesh_challenges', { keyPath: 'challengeId' });
+        if (!db.objectStoreNames.contains('mesh_peers')) db.createObjectStore('mesh_peers', { keyPath: 'deviceId' });
+        if (!db.objectStoreNames.contains('mesh_conflicts')) db.createObjectStore('mesh_conflicts', { keyPath: 'id' });
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
