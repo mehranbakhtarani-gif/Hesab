@@ -582,3 +582,14 @@ export function mountSharedApi(app: Express): void {
     res.status(204).end();
   });
 }
+
+/** Used by the container health check so Caddy is not exposed before PostgREST is ready. */
+export async function sharedBackendReady(): Promise<boolean> {
+  if (process.env.HESAB_SHARED_BACKEND !== 'postgrest') return true;
+  try {
+    await dbRequest<unknown>('/');
+    return true;
+  } catch {
+    return false;
+  }
+}
