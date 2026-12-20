@@ -112,3 +112,12 @@ Browser PWA constraints:
 - Private signing keys, pairing tokens, session tokens, device secrets and local unlock credentials must never be included in the backup.
 - Restore validates ciphertext digest, decryption, schema compatibility, all accounting invariants and cross-record references before changing local data. It first creates a safety snapshot and only then performs an atomic local replacement.
 - Supervisor backup permission does not imply permission to alter accounting records or revoke manager devices. Manager approval is required for destructive restore or replacement.
+
+
+## Per-device workspace folders
+
+Each enrolled device may select its own local folder. The browser stores the granted directory handle in IndexedDB and writes a complete workspace snapshot to `hesab-workspace.json` in that folder after successful local commits. The selected folder is a per-device durable mirror; it is not a shared network mount and it does not replace IndexedDB as the transactional runtime database.
+
+When the browser remains open and foregrounded, the app polls the selected file for external edits. An external edit is surfaced for explicit review and restore; it is not silently imported because replacing a complete accounting snapshot could overwrite concurrent manager edits. The folder mirror is optional and its write failure must never roll back a successfully committed local transaction.
+
+The File System Access API is not consistently available to Android PWA browsers, and a PWA cannot guarantee background folder watching while suspended. Devices without the API need a native Android/Desktop filesystem adapter for true user-selected folders and background observation. Folder selection and mirroring do not by themselves implement peer-to-peer replication: the P2P operation log, acknowledgements, offline catch-up and domain conflict resolution remain separate required work.
