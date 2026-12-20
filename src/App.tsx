@@ -858,7 +858,8 @@ function HesabApp() {
         else if (key === STORAGE_KEYS.invoices) setInvoices(loadStored(STORAGE_KEYS.invoices, []));
         return;
       }
-      saveStored(key, value);
+      // mirrorToIndexedDb owns the localStorage write so it can compare the
+      // previous value and stage a P2P outbox operation for state-only mutations.
       if (idbReady && !storageRecoveryConflicts.includes(key)) {
         void mirrorToIndexedDb(key, value).catch(() => {
           showToast('ذخیره پشتیبان در IndexedDB تأیید نشد؛ فوراً از اطلاعات نسخه پشتیبان تهیه کنید.');
