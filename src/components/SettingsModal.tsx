@@ -371,7 +371,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleUploadCloudBackup = async () => {
     if (!cloudSession) { setCloudNotice('ابتدا اتصال امن پشتیبان را برقرار کنید.'); return; }
-    if (backupPassphrase.trim().length < 4) { setCloudNotice('رمزگذاری فایل پشتیبان را وارد کنید.'); return; }
+    if (backupPassphrase.trim().length < 8) { setCloudNotice('رمز پشتیبان ابری باید حداقل ۸ نویسه باشد.'); return; }
     setCloudBusy(true);
     try {
       const snapshot = await onGetBackupSnapshot();
@@ -391,7 +391,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleRestoreCloudBackup = async () => {
     if (!cloudSession) { setCloudNotice('ابتدا اتصال امن پشتیبان را برقرار کنید.'); return; }
-    if (backupPassphrase.trim().length < 4) { setCloudNotice('برای رمزگشایی، همان رمز پشتیبان را وارد کنید.'); return; }
+    if (backupPassphrase.trim().length < 8) { setCloudNotice('برای رمزگشایی، رمز پشتیبان حداقل ۸ نویسه را وارد کنید.'); return; }
     if (!window.confirm('بازیابی پشتیبان ابری، داده‌های فعلی این دستگاه را با نسخهٔ ذخیره‌شده جایگزین می‌کند. ابتدا یک اسنپ‌شات محلی ساخته می‌شود. ادامه می‌دهید؟')) return;
     setCloudBusy(true);
     try {
@@ -1627,7 +1627,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               )}
               <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={cloudBusy || !cloudSession || backupPassphrase.trim().length < 4} onClick={handleUploadCloudBackup} className="px-3.5 py-1.5 rounded-lg bg-sky-700 text-white font-semibold disabled:opacity-50">
+                <button type="button" disabled={cloudBusy || !cloudSession || backupPassphrase.trim().length < 8} onClick={handleUploadCloudBackup} className="px-3.5 py-1.5 rounded-lg bg-sky-700 text-white font-semibold disabled:opacity-50">
                   ذخیرهٔ بکاپ رمزگذاری‌شده
                 </button>
                 <button type="button" disabled={cloudBusy || !cloudSession || backupPassphrase.trim().length < 4} onClick={handleRestoreCloudBackup} className="px-3.5 py-1.5 rounded-lg border border-sky-700 text-sky-800 dark:text-sky-200 font-semibold disabled:opacity-50">
