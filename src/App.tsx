@@ -5125,14 +5125,19 @@ function HesabApp() {
             ...warehouseSlips,
           ];
           try {
-            await commitDurableStorageBatch({
-              [STORAGE_KEYS.warehouseSlips]: nextSlips,
-              ...(targetItem ? {
-                [STORAGE_KEYS.inventory]: nextInventory,
-                [STORAGE_KEYS.fifoLayers]: nextFifoLayers,
-                [STORAGE_KEYS.movements]: nextMovements,
-              } : {}),
-            });
+            await commitAuditedStorageBatch(
+              {
+                [STORAGE_KEYS.warehouseSlips]: nextSlips,
+                ...(targetItem ? {
+                  [STORAGE_KEYS.inventory]: nextInventory,
+                  [STORAGE_KEYS.fifoLayers]: nextFifoLayers,
+                  [STORAGE_KEYS.movements]: nextMovements,
+                } : {}),
+              },
+              'صدور حواله از ورود سریع',
+              'انبار و لجستیک',
+              `${slipNum} — ${partyName}${targetItem ? ` (FIFO: ${sku})` : ''}`,
+            );
           } catch (error) {
             showToast(`ثبت حواله سریع ناموفق بود؛ موجودی قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
             return;
