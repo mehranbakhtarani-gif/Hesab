@@ -150,6 +150,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToggleCompactHeaderNav,
   onClose,
   onNotify,
+  onPeerPaired,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTabKey>(initialTab);
   useEffect(() => {
