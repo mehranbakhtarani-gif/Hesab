@@ -1682,7 +1682,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               delete cloned.bankTxs;
                               delete cloned.bankReconciliation;
                             }
-                            if (!restoreScope.parties) delete cloned.parties;
+                            if (!restoreScope.parties) { delete cloned.parties; delete cloned.followupNotes; }
                             if (!restoreScope.settings) {
                               delete cloned.company;
                               delete cloned.invoiceSettings;
