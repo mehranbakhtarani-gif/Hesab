@@ -116,6 +116,9 @@ export function isTabAllowedForRole(
   role: UserRole,
   showAllModules?: boolean
 ): boolean {
+  // Supervisor is a device-level backup-only role; module expansion must
+  // never override its restricted navigation surface.
+  if (role === 'supervisor') return ROLE_ALLOWED_TABS.supervisor.includes(tab);
   if (showAllModules) return true;
   return ROLE_ALLOWED_TABS[role].includes(tab);
 }
