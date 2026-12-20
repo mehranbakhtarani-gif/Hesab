@@ -4286,7 +4286,6 @@ function HesabApp() {
         currentJournalsCount={journals.length}
         currentInvoicesCount={invoices.length}
         onCreateSnapshot={handleCreateSnapshot}
-        onGetBackupSnapshot={handleGetBackupSnapshot}
         onRestoreSnapshot={handleRestoreSnapshot}
         onRestoreAutoSnapshot={handleImportBackup}
         onDeleteSnapshot={handleDeleteSnapshot}
@@ -4482,6 +4481,7 @@ function HesabApp() {
         userPrefs={userPrefs}
         onPeerPaired={handlePeerPaired}
         onResolvePeerConflict={handleResolvePeerConflict}
+        onGetBackupSnapshot={handleGetBackupSnapshot}
         onUpdateUserPrefs={setUserPrefs}
         company={company}
         onUpdateCompany={setCompany}
