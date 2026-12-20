@@ -33,7 +33,7 @@ const DB_NAME = 'hesab-peer-operation-journal-v1';
 const DB_VERSION = 1;
 const OUTBOX = 'outbox';
 const INBOX = 'inbox';
-const MAX_PEERS = 3;
+const MAX_REMOTE_TARGETS = 2;
 
 function openJournal(): Promise<IDBDatabase> {
   if (typeof indexedDB === 'undefined') {
@@ -73,11 +73,14 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
-function uniquePeerIds(ids: string[]): string[] {
-  const unique = [...new Set(ids.filter((id) => typeof id === 'string' && id.trim()))];
-  if (!unique.length || unique.length > MAX_PEERS) {
-    throw new Error('هر عملیات باید یک تا سه دستگاه مقصد معتبر داشته باشد.');
+export function normalizePeerOperationTargets(ids: string[], originDeviceId: string): string[] {
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_REMOTE_TARGETS ||
+      ids.some((id) => typeof id !== 'string' || id.trim().length === 0)) {
+    throw new Error('هر عملیات باید دقیقاً یک یا دو دستگاه مقصد معتبر داشته باشد؛ مجموع دستگاه‌ها حداکثر سه دستگاه است.');
   }
+  const unique = [...new Set(ids)];
+  if (unique.length !== ids.length) throw new Error('شناسهٔ دستگاه مقصد تکراری است.');
+  if (unique.includes(originDeviceId)) throw new Error('دستگاه مبدأ نمی‌تواند مقصد عملیات خودش باشد.');
   return unique;
 }
 
@@ -89,8 +92,7 @@ export async function enqueuePeerOperation(input: {
   targetDeviceIds: string[];
 }): Promise<PeerOperationEnvelope> {
   if (!input.id || !input.originDeviceId) throw new Error('شناسهٔ عملیات یا دستگاه مبدأ خالی است.');
-  const targets = uniquePeerIds(input.targetDeviceIds);
-  if (targets.includes(input.originDeviceId)) throw new Error('دستگاه مبدأ نمی‌تواند مقصد عملیات خودش باشد.');
+  const targets = normalizePeerOperationTargets(input.targetDeviceIds, input.originDeviceId);
   const db = await openJournal();
   const tx = db.transaction(OUTBOX, 'readwrite');
   const store = tx.objectStore(OUTBOX);
