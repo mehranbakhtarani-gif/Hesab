@@ -39,6 +39,10 @@ const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
     address: 'string', creditLimit: 'number', discountPct: 'number',
     openingBalance: 'number', status: 'string',
   } }],
+  [STORAGE_KEYS.purchaseOrders, { identity: 'id', required: {
+    orderNumber: 'string', supplierName: 'string', createdAt: 'string', status: 'string',
+    notes: 'string', lines: 'array', estimatedTotal: 'number',
+  } }],
   [STORAGE_KEYS.movements, { identity: 'id', required: {
     date: 'string', type: 'string', sku: 'string', itemName: 'string',
     qty: 'number', unitCost: 'number', referenceDoc: 'string', warehouse: 'string',
