@@ -3692,12 +3692,13 @@ function HesabApp() {
                 await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory });
               } catch (error) {
                 showToast(`ورود گروهی کالا ناموفق بود؛ اطلاعات قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
-                return;
+                return false;
               }
               setInventory(nextInventory);
               appendAudit('ورود گروهی CSV انبار', 'انبار FIFO', `${toPersianDigits(newItems.length)} کالا وارد شد.`);
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(newItems.length)} کالا از فایل CSV به انبار اضافه شد.`);
+              return true;
             }}
             onBulkAdjustPrices={async (pctDelta, category) => {
               const factor = 1 + pctDelta / 100;
