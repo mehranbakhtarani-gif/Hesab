@@ -151,12 +151,8 @@ import {
   recoverMissingSharedRecordsFromLocalDatabase,
   createLocalFirstStorageRecoveryBundle,
   commitDurableStorageBatch,
-  commitBackupRestoreBatch,
-  recoverPendingBackupRestore,
   STORAGE_KEYS,
 } from './data/storage';
-import { isSupportedMeshDeltaPayload } from './data/meshSync';
-import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import {
   AccountNode,
   AuditLogEntry,
@@ -736,18 +732,8 @@ function HesabApp() {
   // IndexedDB cache-wipe recovery on mount (before enabling write-through mirroring)
   useEffect(() => {
     let active = true;
-    recoverPendingBackupRestore()
-      .then(async (pendingRestore) => {
-        if (!active) return undefined;
-        const restored = pendingRestore.recoveredValues;
-        if (Object.prototype.hasOwnProperty.call(restored, STORAGE_KEYS.operators)) setOperators(restored[STORAGE_KEYS.operators] as RbacOperatorRecord[]);
-        if (Object.prototype.hasOwnProperty.call(restored, STORAGE_KEYS.userPrefs)) setUserPrefs(restored[STORAGE_KEYS.userPrefs] as UserPreferences);
-        if (Object.prototype.hasOwnProperty.call(restored, STORAGE_KEYS.role)) setRole(restored[STORAGE_KEYS.role] as UserRole);
-        if (Object.prototype.hasOwnProperty.call(restored, STORAGE_KEYS.offlineQueue)) setOfflineQueue(restored[STORAGE_KEYS.offlineQueue] as OfflineQueueItem[]);
-        return recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS));
-      })
+    recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS))
       .then(async (legacyRecovery) => {
-        if (!legacyRecovery || !active) return;
         const localFirstRecovery = await recoverMissingSharedRecordsFromLocalDatabase(Object.values(STORAGE_KEYS));
         if (!active) return;
         const conflictingKeys = [...new Set([...legacyRecovery.conflictingKeys, ...localFirstRecovery.conflictingKeys])];
@@ -789,15 +775,12 @@ function HesabApp() {
             `${toPersianDigits(recoveredKeys.length)} کلید اطلاعاتی پس از پاک شدن کش مرورگر، به‌صورت خودکار از مخزن پایدار IndexedDB بازیابی شد.`
           );
         }
-        // Fail closed: no write-through effects are enabled until every startup
-        // recovery stage has completed successfully.
-        setIdbReady(true);
       })
       .catch(() => {
-        if (active) {
-          setStorageRecoveryError('بازیابی خودکار اطلاعات محلی ناموفق بود. برای جلوگیری از اعمال ناقص، فضای کاری قفل شده است. داده‌های مرورگر را پاک نکنید؛ ژورنال بازیابی در صورت وجود برای بررسی بعدی حفظ می‌شود.');
-          setIdbReady(false);
-        }
+        if (active) setStorageRecoveryError('بررسی مخزن پایدار IndexedDB انجام نشد. تا رفع مشکل، از ثبت اطلاعات مهم خودداری کنید و پیش از ادامه نسخهٔ پشتیبان تهیه کنید.');
+      })
+      .finally(() => {
+        if (active) setIdbReady(true);
       });
     return () => {
       active = false;
@@ -981,8 +964,8 @@ function HesabApp() {
   }, [idbReady, journals.length, invoices.length, cheques.length, inventory.length, assets.length]);
 
   const applyIncomingMeshPacket = useCallback(
-    async (pkt: MeshDeltaPacket): Promise<boolean> => {
-      if (!pkt || pkt.fromDeviceId === localTabIdRef.current) return true;
+    (pkt: MeshDeltaPacket) => {
+      if (!pkt || pkt.fromDeviceId === localTabIdRef.current) return;
       if (pkt.type === 'PING') {
         showToast(`پالس همگام‌سازی P2P از «${pkt.fromName || 'تب دیگر'}» دریافت شد.`);
       } else if (pkt.type === 'HEALTH_PING') {
@@ -995,13 +978,9 @@ function HesabApp() {
       } else if (pkt.type === 'HEALTH_ACK') {
         showToast(`ایستگاه همتا «${pkt.fromName}» آنلاین و آماده همگام‌سازی است.`);
       } else if (pkt.type === 'REVOKE_PEER' && pkt.targetDeviceId) {
-        await revokePairedPeerInIdb(pkt.targetDeviceId, false);
+        void revokePairedPeerInIdb(pkt.targetDeviceId, false);
         showToast('دسترسی دستگاه همتا لغو و همگام شد.');
       } else if (pkt.type === 'STATE_DELTA' && pkt.storageKey && pkt.payload !== undefined) {
-        if (!isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload)) {
-          showToast('پیام همگام‌سازی P2P نامعتبر یا مربوط به کلید پشتیبانی‌نشده بود و کنار گذاشته شد.');
-          return true;
-        }
         const policy = userPrefs.p2pConflictPolicy ?? 'lww';
         if (policy === 'manual') {
           setOfflineQueue((prev) => [
@@ -1019,66 +998,35 @@ function HesabApp() {
             ...prev,
           ]);
           showToast(`تداخل همگام‌سازی P2P از «${pkt.fromName}» برای بررسی دستی ثبت شد.`);
-          return true;
+          return;
         }
-
-        let nextValue: unknown;
-        let applyState: (() => void) | null = null;
         if (pkt.storageKey === STORAGE_KEYS.journals) {
-          nextValue = mergeRecordsByKey(journals, pkt.payload as JournalEntry[], (r) => r.id);
-          applyState = () => setJournals(nextValue as JournalEntry[]);
+          setJournals((prev) => mergeRecordsByKey(prev, pkt.payload as JournalEntry[], (r) => r.id));
         } else if (pkt.storageKey === STORAGE_KEYS.invoices) {
-          nextValue = mergeRecordsByKey(invoices, pkt.payload as InvoiceRecord[], (r) => r.id);
-          applyState = () => setInvoices(nextValue as InvoiceRecord[]);
+          setInvoices((prev) => mergeRecordsByKey(prev, pkt.payload as InvoiceRecord[], (r) => r.id));
         } else if (pkt.storageKey === STORAGE_KEYS.cheques) {
-          nextValue = mergeRecordsByKey(cheques, pkt.payload as ChequeItem[], (r) => r.id);
-          applyState = () => setCheques(nextValue as ChequeItem[]);
+          setCheques((prev) => mergeRecordsByKey(prev, pkt.payload as ChequeItem[], (r) => r.id));
         } else if (pkt.storageKey === STORAGE_KEYS.inventory) {
-          nextValue = mergeRecordsByKey(inventory, pkt.payload as InventoryItem[], (r) => r.id);
-          applyState = () => setInventory(nextValue as InventoryItem[]);
+          setInventory((prev) => mergeRecordsByKey(prev, pkt.payload as InventoryItem[], (r) => r.id));
         } else if (pkt.storageKey === STORAGE_KEYS.fifoLayers) {
-          nextValue = mergeRecordsByKey(fifoLayers, pkt.payload as FifoCostLayer[], (r) => r.id);
-          applyState = () => setFifoLayers(nextValue as FifoCostLayer[]);
+          setFifoLayers((prev) => mergeRecordsByKey(prev, pkt.payload as FifoCostLayer[], (r) => r.id));
         } else if (pkt.storageKey === STORAGE_KEYS.parties) {
-          nextValue = mergeRecordsByKey(parties, pkt.payload as PartyRecord[], (r) => r.id);
-          applyState = () => setParties(nextValue as PartyRecord[]);
+          setParties((prev) => mergeRecordsByKey(prev, pkt.payload as PartyRecord[], (r) => r.id));
         } else if (pkt.storageKey === STORAGE_KEYS.movements) {
-          nextValue = mergeRecordsByKey(movements, pkt.payload as WarehouseMovement[], (r) => r.id);
-          applyState = () => setMovements(nextValue as WarehouseMovement[]);
+          setMovements((prev) => mergeRecordsByKey(prev, pkt.payload as WarehouseMovement[], (r) => r.id));
         } else if (pkt.storageKey === STORAGE_KEYS.bankTxs) {
-          nextValue = mergeRecordsByKey(bankTxs, pkt.payload as BankTransaction[], (r) => r.id);
-          applyState = () => setBankTxs(nextValue as BankTransaction[]);
+          setBankTxs((prev) => mergeRecordsByKey(prev, pkt.payload as BankTransaction[], (r) => r.id));
         } else if (pkt.storageKey === STORAGE_KEYS.assets) {
-          nextValue = mergeRecordsByKey(assets, pkt.payload as FixedAsset[], (r) => r.id);
-          applyState = () => setAssets(nextValue as FixedAsset[]);
+          setAssets((prev) => mergeRecordsByKey(prev, pkt.payload as FixedAsset[], (r) => r.id));
         } else if (pkt.storageKey === STORAGE_KEYS.accounts) {
-          nextValue = mergeRecordsByKey(accounts, pkt.payload as AccountNode[], (r) => r.code);
-          applyState = () => setAccounts(nextValue as AccountNode[]);
+          setAccounts((prev) => mergeRecordsByKey(prev, pkt.payload as AccountNode[], (r) => r.code));
         } else if (pkt.storageKey === STORAGE_KEYS.currencies) {
-          nextValue = mergeRecordsByKey(currencies, pkt.payload as CurrencyRate[], (r) => r.code);
-          applyState = () => setCurrencies(nextValue as CurrencyRate[]);
+          setCurrencies((prev) => mergeRecordsByKey(prev, pkt.payload as CurrencyRate[], (r) => r.code));
         }
-
-        if (applyState && nextValue !== undefined) {
-          try {
-            await commitDurableStorageBatch({ [pkt.storageKey]: nextValue });
-            applyState();
-          } catch (error) {
-            showToast(error instanceof Error
-              ? `دلتای همتا ذخیره نشد و اعمال نشد: ${error.message}`
-              : 'دلتای همتا ذخیره نشد و اعمال نشد.');
-            return false;
-          }
-        }
-        showToast(`دلتای جدید P2P از «${pkt.fromName}» پس از ذخیرهٔ پایدار ادغام شد.`);
+        showToast(`دلتای جدید P2P از «${pkt.fromName}» بدون حذف رکوردهای محلی ادغام شد.`);
       }
-      return true;
     },
-    [
-      showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy,
-      journals, invoices, cheques, inventory, fifoLayers, parties, movements, bankTxs,
-      assets, accounts, currencies,
-    ]
+    [showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy]
   );
 
   // P2P Mesh BroadcastChannel multi-tab delta sync + conflict tracking
@@ -1122,7 +1070,7 @@ function HesabApp() {
           ackIds.push(env.messageId);
           continue;
         }
-        const applied = await applyIncomingMeshPacket({
+        applyIncomingMeshPacket({
           type: env.type,
           fromDeviceId: env.fromDeviceId,
           fromName: env.fromName,
@@ -1131,7 +1079,7 @@ function HesabApp() {
           targetDeviceId: env.targetDeviceId,
           sentAt: env.sentAt,
         });
-        if (applied) ackIds.push(env.messageId);
+        ackIds.push(env.messageId);
       }
 
       if (ackIds.length > 0) {
@@ -1923,19 +1871,15 @@ function HesabApp() {
     return true;
   };
 
-  const handleImportBackup = async (jsonText: string): Promise<boolean | 'partial'> => {
+  const handleImportBackup = async (jsonText: string): Promise<boolean> => {
     let snap: Partial<FullBackupSnapshot>;
     try {
-      const parsed = parseBackupRootSafely(jsonText);
-      if (!validateBackupPayload(parsed)) {
-        playAudioCue('warning', audioEnabled);
-        showToast('ساختار فایل پشتیبان معتبر نیست؛ هیچ داده‌ای بازیابی نشد.');
-        return false;
-      }
+      const parsed: unknown = JSON.parse(jsonText);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid backup shape');
       snap = parsed as Partial<FullBackupSnapshot>;
     } catch {
       playAudioCue('warning', audioEnabled);
-      showToast('فایل JSON معتبر نیست یا ساختار ریشهٔ آن پشتیبانی نمی‌شود.');
+      showToast('فایل JSON معتبر نیست.');
       return false;
     }
 
@@ -1974,21 +1918,12 @@ function HesabApp() {
     if (snap.invoiceSettings) durableValues[STORAGE_KEYS.invoiceSettings] = snap.invoiceSettings;
     if (snap.filterPresets) durableValues[STORAGE_KEYS.filterPresets] = snap.filterPresets;
 
-    const localBackupValues: Record<string, unknown> = {};
-    if (snap.operators) localBackupValues[STORAGE_KEYS.operators] = snap.operators;
-    if (snap.userPrefs) localBackupValues[STORAGE_KEYS.userPrefs] = snap.userPrefs;
-    if (snap.role) localBackupValues[STORAGE_KEYS.role] = snap.role;
-    if (snap.offlineQueue) localBackupValues[STORAGE_KEYS.offlineQueue] = snap.offlineQueue;
-
-    let restoreResult: Awaited<ReturnType<typeof commitBackupRestoreBatch>>;
-    try { restoreResult = await commitBackupRestoreBatch(durableValues, localBackupValues); }
+    try { await commitDurableStorageBatch(durableValues); }
     catch (error) {
       playAudioCue('warning', audioEnabled);
       showToast(`بازیابی متوقف شد؛ نسخهٔ فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
       return false;
     }
-    const restoreNeedsRecovery = restoreResult.localPendingKeys.length > 0 ||
-      restoreResult.mirrorPendingKeys.length > 0 || !restoreResult.repairMarkerSaved;
 
     if (snap.journals) setJournals(snap.journals);
     if (snap.invoices) setInvoices(snap.invoices);
@@ -2006,7 +1941,7 @@ function HesabApp() {
     if (snap.costCenters) setCostCenters(snap.costCenters);
     if (snap.subcontractJobs) setSubcontractJobs(snap.subcontractJobs);
     if (snap.importDossiers) setImportDossiers(snap.importDossiers);
-    if (snap.operators) setOperators(snap.operators);
+    if (snap.operators) { saveStored(STORAGE_KEYS.operators, snap.operators); setOperators(snap.operators); }
     if (snap.voucherTemplates) setVoucherTemplates(snap.voucherTemplates);
     if (snap.pettyCash) setPettyCash(snap.pettyCash);
     if (snap.recurringVouchers) setRecurringVouchers(snap.recurringVouchers);
@@ -2021,25 +1956,14 @@ function HesabApp() {
     if (snap.company) setCompany(snap.company);
     if (snap.lockedFiscalYears) setLockedFiscalYears(snap.lockedFiscalYears);
     if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
-    if (snap.userPrefs) setUserPrefs(snap.userPrefs);
-    if (snap.role) setRole(snap.role);
+    if (snap.userPrefs) { saveStored(STORAGE_KEYS.userPrefs, snap.userPrefs); setUserPrefs(snap.userPrefs); }
+    if (snap.role) { saveStored(STORAGE_KEYS.role, snap.role); setRole(snap.role); }
     if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
-    if (snap.offlineQueue) setOfflineQueue(snap.offlineQueue);
-    appendAudit(
-      'بازیابی پشتیبان JSON',
-      'تنظیمات',
-      restoreNeedsRecovery
-        ? 'داده‌های پایدار و لایه‌های FIFO بازیابی شدند؛ تکمیل آینهٔ مرورگر یا ژورنال بازیابی نیازمند بررسی است.'
-        : 'داده‌های کامل شامل لایه‌های FIFO و تنظیمات از فایل پشتیبان بازیابی شد.'
-    );
-    if (restoreNeedsRecovery) {
-      playAudioCue('warning', audioEnabled);
-      showToast('داده‌های اصلی و FIFO در مخزن پایدار ثبت شدند، اما همگام‌سازی نسخهٔ مرورگر کامل نشد؛ داده‌های سایت را پاک نکنید.');
-    } else {
-      playAudioCue('success', audioEnabled);
-      showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
-    }
-    return restoreNeedsRecovery ? 'partial' : true;
+    if (snap.offlineQueue) { saveStored(STORAGE_KEYS.offlineQueue, snap.offlineQueue); setOfflineQueue(snap.offlineQueue); }
+    appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل شامل لایه‌های FIFO از فایل پشتیبان بازیابی شد.');
+    playAudioCue('success', audioEnabled);
+    showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
+    return true;
   };
 
   const handleCreateSnapshot = (label: string) => {
@@ -2060,8 +1984,7 @@ function HesabApp() {
 
   const handleRestoreSnapshot = async (snap: LocalSnapshotRecord) => {
     const restored = await handleImportBackup(snap.payloadJson);
-    if (restored === true) appendAudit('بازیابی اسنپ‌شات محلی', 'تنظیمات', `بازگشت به نسخه ${snap.label}`);
-    else if (restored === 'partial') appendAudit('بازیابی ناقص اسنپ‌شات محلی', 'تنظیمات', `داده‌های پایدار نسخه ${snap.label} بازیابی شدند؛ تکمیل آینهٔ مرورگر نیازمند بررسی است.`);
+    if (restored) appendAudit('بازیابی اسنپ‌شات محلی', 'تنظیمات', `بازگشت به نسخه ${snap.label}`);
   };
 
   const handleDeleteSnapshot = (id: string) => {
@@ -2181,12 +2104,12 @@ function HesabApp() {
     }
     if (purchaseOrders.some((order) => order.orderNumber.trim().toLocaleLowerCase() === input.orderNumber.trim().toLocaleLowerCase())) {
       showToast('شماره سفارش خرید تکراری است.');
-      return;
+      return false;
     }
     const supplier = parties.find((party) => party.id === input.supplierPartyId);
     if (!supplier) {
       showToast('تأمین‌کننده انتخاب‌شده پیدا نشد.');
-      return;
+      return false;
     }
     try {
       const order = buildPurchaseOrder(inventory, input.lines, {
@@ -2318,18 +2241,8 @@ function HesabApp() {
     return (
       <div dir="rtl" role="status" aria-live="polite" className="min-h-screen grid place-items-center bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface p-6">
         <div className="text-center">
-          {storageRecoveryError ? (
-            <section role="alert" aria-live="assertive" className="mt-4 max-w-xl rounded-xl border border-red-500/50 bg-red-50 dark:bg-red-950/30 p-4 text-right text-red-950 dark:text-red-100">
-              <p className="text-sm font-bold">بازیابی اطلاعات متوقف شد</p>
-              <p className="mt-2 text-xs leading-6">{storageRecoveryError}</p>
-              <p className="mt-2 text-xs leading-6">هیچ فضای ثبت اطلاعاتی باز نشده و دادهٔ مشکوک اعمال نشده است. برای جلوگیری از ازدست‌رفتن امکان بازیابی، داده‌های سایت یا حافظهٔ مرورگر را پاک نکنید.</p>
-            </section>
-          ) : (
-            <>
-              <div className="text-sm font-bold">در حال بررسی و بازیابی اطلاعات محلی…</div>
-              <p className="mt-2 text-xs opacity-70">تا پایان بررسی نسخه‌های localStorage و IndexedDB، فضای ثبت اطلاعات غیرفعال است.</p>
-            </>
-          )}
+          <div className="text-sm font-bold">در حال بررسی و بازیابی اطلاعات محلی…</div>
+          <p className="mt-2 text-xs opacity-70">تا پایان بررسی نسخه‌های localStorage و IndexedDB، فضای ثبت اطلاعات غیرفعال است.</p>
         </div>
       </div>
     );
