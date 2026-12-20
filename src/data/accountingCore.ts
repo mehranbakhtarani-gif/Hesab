@@ -1646,7 +1646,13 @@ export function restoreFifoReturnAllocations(params: {
     returnedByLayer.set(allocation.layerId, (returnedByLayer.get(allocation.layerId) ?? 0) + allocation.qty);
   }
 
-  const layersById = new Map(fifoLayers.map((layer) => [layer.id, layer]));
+  const layersById = new Map<string, FifoCostLayer>();
+  for (const layer of fifoLayers) {
+    if (!layer.id || layersById.has(layer.id)) {
+      throw new Error('شناسه لایه‌های FIFO خالی یا تکراری است؛ مرجوعی متوقف شد.');
+    }
+    layersById.set(layer.id, layer);
+  }
   const pending = [...originalByLayer.values()].map((allocation) => {
     const layer = layersById.get(allocation.layerId);
     if (!layer || layer.sku !== sku || layer.unitCost !== allocation.unitCost ||
