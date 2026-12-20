@@ -39,7 +39,7 @@ const OverviewWorkspace = lazy(() => import('./components/OverviewWorkspace').th
 const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then((module) => ({ default: module.PartiesWorkspace })));
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
-import { isSupportedMeshDeltaPayload } from './data/meshSync';
+import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
 import { subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
@@ -92,6 +92,7 @@ import {
   recoverMissingKeysFromIndexedDb,
   revokePairedPeerInIdb,
   saveAutoSnapshotToIdb,
+  saveDurablePeerConflict,
 } from './data/indexedDbVault';
 import {
   DEFAULT_COMPANY_SETTINGS,
@@ -990,7 +991,41 @@ function HesabApp() {
           showToast('پیام همگام‌سازی P2P نامعتبر یا مربوط به کلید پشتیبانی‌نشده بود و کنار گذاشته شد.');
           return true;
         }
-        const policy = userPrefs.p2pConflictPolicy ?? 'lww';
+        const localPayloadByKey: Record<string, unknown> = {
+          [STORAGE_KEYS.journals]: journals,
+          [STORAGE_KEYS.invoices]: invoices,
+          [STORAGE_KEYS.cheques]: cheques,
+          [STORAGE_KEYS.inventory]: inventory,
+          [STORAGE_KEYS.fifoLayers]: fifoLayers,
+          [STORAGE_KEYS.parties]: parties,
+          [STORAGE_KEYS.movements]: movements,
+          [STORAGE_KEYS.bankTxs]: bankTxs,
+          [STORAGE_KEYS.assets]: assets,
+          [STORAGE_KEYS.accounts]: accounts,
+          [STORAGE_KEYS.currencies]: currencies,
+        };
+        if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload)) {
+          try {
+            await saveDurablePeerConflict({
+              id: `p2p-${pkt.fromDeviceId || 'unknown'}-${pkt.storageKey}-${pkt.sentAt}`,
+              storageKey: pkt.storageKey,
+              fromDeviceId: pkt.fromDeviceId || 'unknown',
+              fromName: pkt.fromName || 'دستگاه همتا',
+              sentAt: pkt.sentAt,
+              localPayload: localPayloadByKey[pkt.storageKey],
+              remotePayload: pkt.payload,
+            });
+          } catch (error) {
+            showToast(error instanceof Error
+              ? `تعارض شناسایی شد اما ذخیرهٔ امن آن ناموفق بود؛ تغییر اعمال نشد: ${error.message}`
+              : 'تعارض شناسایی شد اما ذخیرهٔ امن آن ناموفق بود؛ تغییر اعمال نشد.');
+            return false;
+          }
+          showToast(`تغییر همزمان روی «${pkt.storageKey}» ذخیره و برای بررسی نگه داشته شد؛ هیچ نسخه‌ای جایگزین نشد.`);
+          return true;
+        }
+
+        const policy = userPrefs.p2pConflictPolicy ?? 'manual';
         if (policy === 'manual') {
           setOfflineQueue((prev) => [
             {
