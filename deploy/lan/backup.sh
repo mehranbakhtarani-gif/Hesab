@@ -30,4 +30,5 @@ fi
 
 sha256sum "$OUTPUT" > "$OUTPUT.sha256"
 chmod 600 "$OUTPUT" "$OUTPUT.sha256"
+trap - EXIT HUP INT TERM
 printf 'Backup verified: %s\nChecksum: %s\n' "$OUTPUT" "$OUTPUT.sha256"
