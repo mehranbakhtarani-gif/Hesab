@@ -96,27 +96,24 @@ export async function encryptBackupPayload(
   if (!globalThis.crypto?.subtle || typeof globalThis.crypto.getRandomValues !== 'function') {
     throw new Error('رمزگذاری امن پشتیبان فقط در محیط امن HTTPS با WebCrypto امکان‌پذیر است؛ از خروجی رمزگذاری‌شدهٔ ضعیف استفاده نکنید.');
   }
-if (globalThis.crypto?.subtle && typeof globalThis.crypto.getRandomValues === 'function') {
-    const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
-    const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
-    const iterations = 310_000;
-    const key = await deriveAesKey(cleanPass, salt, iterations);
-    const cipherBuf = await globalThis.crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv: iv as BufferSource },
-      key,
-      data as BufferSource
-    );
-    return {
-      format: 'BILLION_HESAB_ENC_V1',
-      alg: 'AES-GCM-PBKDF2',
-      salt: bytesToBase64(salt),
-      iv: bytesToBase64(iv),
-      ciphertext: bytesToBase64(new Uint8Array(cipherBuf)),
-      createdAt: new Date().toISOString(),
-      iterations,
-    };
-  }
-
+const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const iterations = 310_000;
+  const key = await deriveAesKey(cleanPass, salt, iterations);
+  const cipherBuf = await globalThis.crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: iv as BufferSource },
+    key,
+    data as BufferSource
+  );
+  return {
+    format: 'BILLION_HESAB_ENC_V1',
+    alg: 'AES-GCM-PBKDF2',
+    salt: bytesToBase64(salt),
+    iv: bytesToBase64(iv),
+    ciphertext: bytesToBase64(new Uint8Array(cipherBuf)),
+    createdAt: new Date().toISOString(),
+    iterations,
+  };
 }
 
 export async function decryptBackupPayload(
