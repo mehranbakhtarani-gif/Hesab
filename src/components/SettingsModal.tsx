@@ -33,6 +33,16 @@ import {
 import type { FullBackupSnapshot } from '../data/storage';
 import { chooseWorkspaceFolder, disconnectWorkspaceFolder, getWorkspaceFolderStatus, WorkspaceFolderStatus, watchWorkspaceFolder, writeWorkspaceFolderSnapshot } from '../data/workspaceFolder';
 import {
+  getSavedSharedDevice,
+  getSavedSharedSession,
+  loginSharedDevice,
+  logoutSharedDevice,
+  SHARED_DEVICE_OPTIONS,
+  uploadEncryptedBackupToSupabase,
+  downloadEncryptedBackupFromSupabase,
+  type SharedDeviceId,
+} from '../data/sharedSync';
+import {
   CompanySettings,
   ConflictPolicy,
   CustomThemeColors,
@@ -177,6 +187,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [restorePassphrase, setRestorePassphrase] = useState('');
   const [pendingEncryptedRaw, setPendingEncryptedRaw] = useState<string | null>(null);
   const [backupNotice, setBackupNotice] = useState('');
+  const [cloudDeviceId, setCloudDeviceId] = useState<SharedDeviceId>(() => getSavedSharedDevice() ?? SHARED_DEVICE_OPTIONS[0].id);
+  const [cloudAccessPassword, setCloudAccessPassword] = useState('');
+  const [cloudSession, setCloudSession] = useState(() => getSavedSharedSession());
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudNotice, setCloudNotice] = useState('');
   const [workspaceFolderStatus, setWorkspaceFolderStatus] = useState<WorkspaceFolderStatus>({ supported: false, connected: false, permission: 'unknown' });
   const [externalFolderSnapshot, setExternalFolderSnapshot] = useState<string | null>(null);
   const [folderBusy, setFolderBusy] = useState(false);
@@ -219,6 +234,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   useEffect(() => {
     if (!open || activeTab !== 'backup') return;
+    setCloudSession(getSavedSharedSession());
     let cancelled = false;
     void getWorkspaceFolderStatus().then((status) => { if (!cancelled) setWorkspaceFolderStatus(status); }).catch((error) => {
       if (!cancelled) setBackupNotice(error instanceof Error ? error.message : 'خواندن وضعیت پوشه ناموفق بود.');
@@ -319,6 +335,85 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const msg = err instanceof Error ? err.message : 'خطا در رمزگذاری پشتیبان.';
       setBackupNotice(msg);
       onNotify(msg);
+    }
+  };
+
+  const handleConnectCloudBackup = async () => {
+    if (cloudAccessPassword.trim().length < 8) {
+      setCloudNotice('رمز اتصال پشتیبان ابری باید حداقل ۸ نویسه باشد.');
+      return;
+    }
+    setCloudBusy(true);
+    try {
+      const session = await loginSharedDevice(cloudDeviceId, cloudAccessPassword);
+      setCloudSession(session);
+      setCloudAccessPassword('');
+      setCloudNotice('اتصال امن پشتیبان برقرار شد؛ هیچ دادهٔ عملیاتی برای همگام‌سازی ابری ارسال نمی‌شود.');
+    } catch (error) {
+      setCloudNotice(error instanceof Error ? error.message : 'اتصال پشتیبان ابری ناموفق بود.');
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleDisconnectCloudBackup = async () => {
+    setCloudBusy(true);
+    try {
+      await logoutSharedDevice(cloudSession);
+      setCloudSession(null);
+      setCloudNotice('نشست پشتیبان ابری این دستگاه بسته شد.');
+    } catch (error) {
+      setCloudNotice(error instanceof Error ? error.message : 'قطع نشست پشتیبان ابری ناموفق بود.');
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleUploadCloudBackup = async () => {
+    if (!cloudSession) { setCloudNotice('ابتدا اتصال امن پشتیبان را برقرار کنید.'); return; }
+    if (backupPassphrase.trim().length < 4) { setCloudNotice('رمزگذاری فایل پشتیبان را وارد کنید.'); return; }
+    setCloudBusy(true);
+    try {
+      const snapshot = await onGetBackupSnapshot();
+      const envelope = await encryptBackupPayload(JSON.stringify(snapshot), backupPassphrase);
+      if (envelope.alg !== 'AES-GCM-PBKDF2') {
+        throw new Error('رمزگذاری AES-GCM در این مرورگر در دسترس نیست؛ بارگذاری ابری متوقف شد.');
+      }
+      const result = await uploadEncryptedBackupToSupabase(envelope);
+      setCloudNotice(`پشتیبان رمزگذاری‌شده روی فضای خصوصی ذخیره شد · ${toPersianDigits(Math.round(result.sizeBytes / 1024))} کیلوبایت`);
+      onNotify('پشتیبان رمزگذاری‌شده در فضای ابری ذخیره شد.');
+    } catch (error) {
+      setCloudNotice(error instanceof Error ? error.message : 'بارگذاری پشتیبان ابری ناموفق بود.');
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleRestoreCloudBackup = async () => {
+    if (!cloudSession) { setCloudNotice('ابتدا اتصال امن پشتیبان را برقرار کنید.'); return; }
+    if (backupPassphrase.trim().length < 4) { setCloudNotice('برای رمزگشایی، همان رمز پشتیبان را وارد کنید.'); return; }
+    if (!window.confirm('بازیابی پشتیبان ابری، داده‌های فعلی این دستگاه را با نسخهٔ ذخیره‌شده جایگزین می‌کند. ابتدا یک اسنپ‌شات محلی ساخته می‌شود. ادامه می‌دهید؟')) return;
+    setCloudBusy(true);
+    try {
+      await onCreateSnapshot('قبل از بازیابی پشتیبان ابری');
+      const envelope = await downloadEncryptedBackupFromSupabase();
+      if (!isEncryptedBackupEnvelope(envelope) || envelope.alg !== 'AES-GCM-PBKDF2') {
+        throw new Error('نسخهٔ ابری یک envelope معتبر AES-GCM نیست.');
+      }
+      const plain = await decryptBackupPayload(envelope, backupPassphrase);
+      const restored = await onImportBackup(plain);
+      if (restored === true) {
+        setCloudNotice('پشتیبان ابری رمزگشایی و بازیابی شد.');
+        onNotify('بازیابی پشتیبان ابری کامل شد.');
+      } else if (restored === 'partial') {
+        setCloudNotice('بازیابی اصلی ثبت شد؛ بخشی از بازسازی نمای مرورگر نیاز به بررسی دارد.');
+      } else {
+        setCloudNotice('بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
+      }
+    } catch (error) {
+      setCloudNotice(error instanceof Error ? error.message : 'بازیابی پشتیبان ابری ناموفق بود.');
+    } finally {
+      setCloudBusy(false);
     }
   };
 
@@ -1491,6 +1586,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   دانلود بکاپ رمزگذاری‌شده
                 </button>
               </div>
+            </div>
+
+            <div className="p-4 rounded-xl bg-sky-600/10 border border-sky-500/25 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold">پشتیبان ابری رمزگذاری‌شدهٔ Supabase</div>
+                  <div className="text-[11px] text-light-on-surface-variant">فقط envelope رمزگذاری‌شدهٔ AES-GCM ذخیره می‌شود؛ Supabase در همگام‌سازی زنده یا نگهداری دادهٔ عملیاتی نقشی ندارد.</div>
+                </div>
+                <span className={`px-2 py-1 rounded-lg text-[10px] font-semibold ${cloudSession ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                  {cloudSession ? 'اتصال امن فعال' : 'متصل نیست'}
+                </span>
+              </div>
+              {!cloudSession ? (
+                <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
+                  <select
+                    value={cloudDeviceId}
+                    onChange={(event) => setCloudDeviceId(event.target.value as SharedDeviceId)}
+                    className="min-w-0 px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant"
+                    aria-label="جایگاه دستگاه پشتیبان ابری"
+                  >
+                    {SHARED_DEVICE_OPTIONS.map((device) => <option key={device.id} value={device.id}>{device.label}</option>)}
+                  </select>
+                  <input
+                    type="password"
+                    dir="ltr"
+                    value={cloudAccessPassword}
+                    onChange={(event) => setCloudAccessPassword(event.target.value)}
+                    placeholder="رمز اتصال فضای پشتیبان"
+                    className="min-w-0 px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono"
+                  />
+                  <button type="button" disabled={cloudBusy || cloudAccessPassword.trim().length < 8} onClick={handleConnectCloudBackup} className="px-3 py-1.5 rounded-lg bg-sky-700 text-white font-semibold disabled:opacity-50">
+                    اتصال
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-light-on-surface-variant">دستگاه: {SHARED_DEVICE_OPTIONS.find((device) => device.id === cloudSession.deviceId)?.label ?? cloudSession.deviceLabel}</span>
+                  <button type="button" disabled={cloudBusy} onClick={handleDisconnectCloudBackup} className="px-3 py-1.5 rounded-lg border border-light-outline-variant disabled:opacity-50">قطع اتصال</button>
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={cloudBusy || !cloudSession || backupPassphrase.trim().length < 4} onClick={handleUploadCloudBackup} className="px-3.5 py-1.5 rounded-lg bg-sky-700 text-white font-semibold disabled:opacity-50">
+                  ذخیرهٔ بکاپ رمزگذاری‌شده
+                </button>
+                <button type="button" disabled={cloudBusy || !cloudSession || backupPassphrase.trim().length < 4} onClick={handleRestoreCloudBackup} className="px-3.5 py-1.5 rounded-lg border border-sky-700 text-sky-800 dark:text-sky-200 font-semibold disabled:opacity-50">
+                  بازیابی بکاپ ابری
+                </button>
+                {cloudBusy && <span className="text-[11px] self-center">در حال انجام…</span>}
+              </div>
+              {cloudNotice && <div role="status" className="text-[11px] font-semibold text-sky-800 dark:text-sky-200">{cloudNotice}</div>}
             </div>
 
             <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2.5">
