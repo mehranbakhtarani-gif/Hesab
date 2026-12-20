@@ -1503,6 +1503,7 @@ function HesabApp() {
       queueP2P: role !== 'supervisor',
       fromName: userPrefs.deviceName || userPrefs.displayName || 'مدیر',
       extraP2PChanges: [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: snapshot.bankReconciliation }],
+      includeTombstoneSnapshot: true,
     });
   }, [handleGetBackupSnapshot, role, userPrefs.deviceName, userPrefs.displayName]);
 
