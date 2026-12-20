@@ -13,9 +13,13 @@ export function isStoredBankReconciliationSession(value: unknown): value is Stor
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const item = value as Partial<StoredBankReconciliationSession>;
   return item.version === 1 && typeof item.sourceFileName === 'string' &&
-    typeof item.savedAt === 'string' && Boolean(item.report) &&
-    typeof item.report === 'object' && typeof item.report.sessionId === 'string' &&
-    Array.isArray(item.report.rows) && Boolean(item.report.summary);
+    item.sourceFileName.length <= 500 && typeof item.savedAt === 'string' &&
+    Boolean(item.report) && typeof item.report === 'object' &&
+    typeof item.report.sessionId === 'string' && item.report.sessionId.trim().length > 0 &&
+    item.report.sessionId.length <= 200 && typeof item.report.createdAt === 'string' &&
+    typeof item.report.bankAccountCode === 'string' && item.report.bankAccountCode.length <= 128 &&
+    Array.isArray(item.report.rows) && Boolean(item.report.summary) &&
+    typeof item.report.summary === 'object' && Array.isArray(item.report.unmatchedBookLines);
 }
 
 /** Save a device-local reconciliation session and its recovery pointer atomically in IndexedDB. */
