@@ -1318,6 +1318,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* TAB 4: Local Snapshots Manager + JSON Backup & Demo Reset */}
         {activeTab === 'backup' && (
           <div className="flex flex-col gap-3 text-[12px]">
+            {userPrefs.permissions.canManageBackups ? (
+              <>
             <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1583,6 +1585,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
             </div>
 
+              </>
+            ) : (
+              <div className="p-4 rounded-xl bg-light-surface-container-low border border-light-outline-variant text-[12px]">
+                این نقش اجازه ایجاد، بررسی یا بازیابی نسخه پشتیبان را ندارد.
+              </div>
+            )}
+            {userPrefs.permissions.canManageSettings && (
+              <>
             <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2">
               <div className="font-bold">بازنشانی انتخابی بخش‌ها (Selective Reset Center)</div>
               <div className="flex flex-wrap gap-2">
@@ -1620,6 +1630,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button type="button" onClick={onResetDemo} className="px-4 py-2 rounded-xl bg-light-error text-white font-semibold cursor-pointer">
                 بازنشانی کامل برنامه
               </button>
+              </>
+            )}
             </div>
           </div>
         )}
