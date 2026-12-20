@@ -36,7 +36,7 @@ const OverviewWorkspace = lazy(() => import('./components/OverviewWorkspace').th
 const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then((module) => ({ default: module.PartiesWorkspace })));
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
-import { applyMeshRecordTombstones, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './data/meshSync';
+import { applyMeshRecordTombstones, getMeshRecordIdentityField, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './data/meshSync';
 import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { acknowledgePeerOperation, hasReceivedPeerOperation, recordReceivedPeerOperation } from './data/peerOperationJournal';
 import { flushDurableMeshOutbox } from './data/peerOperationDelivery';
@@ -1482,6 +1482,105 @@ function HesabApp() {
     conflict: DurablePeerConflict,
     choice: 'local' | 'remote',
   ) => {
+    if (conflict.storageKey === '__batch__') {
+      const localBankReconciliation = await exportBankReconciliationBackup();
+      const localByKey: Record<string, unknown> = {
+        [STORAGE_KEYS.journals]: journals, [STORAGE_KEYS.invoices]: invoices,
+        [STORAGE_KEYS.cheques]: cheques, [STORAGE_KEYS.inventory]: inventory,
+        [STORAGE_KEYS.purchaseOrders]: purchaseOrders, [STORAGE_KEYS.fifoLayers]: fifoLayers,
+        [STORAGE_KEYS.parties]: parties, [STORAGE_KEYS.movements]: movements,
+        [STORAGE_KEYS.bankTxs]: bankTxs, [STORAGE_KEYS.assets]: assets,
+        [STORAGE_KEYS.accounts]: accounts, [STORAGE_KEYS.currencies]: currencies,
+        [STORAGE_KEYS.company]: company, [STORAGE_KEYS.invoiceSettings]: invoiceSettings,
+        [STORAGE_KEYS.lockedFiscalYears]: lockedFiscalYears,
+        [STORAGE_KEYS.auditLogs]: auditLogs, [STORAGE_KEYS.notifications]: notifications,
+        [STORAGE_KEYS.filterPresets]: savedFilterPresets, [STORAGE_KEYS.employees]: employees,
+        [STORAGE_KEYS.costCenters]: costCenters, [STORAGE_KEYS.importDossiers]: importDossiers,
+        [STORAGE_KEYS.subcontractJobs]: subcontractJobs, [STORAGE_KEYS.voucherTemplates]: voucherTemplates,
+        [STORAGE_KEYS.pettyCash]: pettyCash, [STORAGE_KEYS.recurringVouchers]: recurringVouchers,
+        [STORAGE_KEYS.bankLoans]: bankLoans, [STORAGE_KEYS.dyeLots]: dyeLots,
+        [STORAGE_KEYS.warehouseSlips]: warehouseSlips, [STORAGE_KEYS.bomFormulas]: bomFormulas,
+        [STORAGE_KEYS.installments]: installments, [STORAGE_KEYS.bankReconciliation]: localBankReconciliation,
+      };
+      const applyByKey: Record<string, (value: unknown) => void> = {
+        [STORAGE_KEYS.journals]: (value) => setJournals(value as JournalEntry[]),
+        [STORAGE_KEYS.invoices]: (value) => setInvoices(value as InvoiceRecord[]),
+        [STORAGE_KEYS.cheques]: (value) => setCheques(value as ChequeItem[]),
+        [STORAGE_KEYS.inventory]: (value) => setInventory(value as InventoryItem[]),
+        [STORAGE_KEYS.purchaseOrders]: (value) => setPurchaseOrders(value as PurchaseOrderRecord[]),
+        [STORAGE_KEYS.fifoLayers]: (value) => setFifoLayers(value as FifoCostLayer[]),
+        [STORAGE_KEYS.parties]: (value) => setParties(value as PartyRecord[]),
+        [STORAGE_KEYS.movements]: (value) => setMovements(value as WarehouseMovement[]),
+        [STORAGE_KEYS.bankTxs]: (value) => setBankTxs(value as BankTransaction[]),
+        [STORAGE_KEYS.assets]: (value) => setAssets(value as FixedAsset[]),
+        [STORAGE_KEYS.accounts]: (value) => setAccounts(value as AccountNode[]),
+        [STORAGE_KEYS.currencies]: (value) => setCurrencies(value as CurrencyRate[]),
+        [STORAGE_KEYS.company]: (value) => setCompany(value as CompanySettings),
+        [STORAGE_KEYS.invoiceSettings]: (value) => setInvoiceSettings(value as InvoicePrintSettings),
+        [STORAGE_KEYS.lockedFiscalYears]: (value) => setLockedFiscalYears(value as string[]),
+        [STORAGE_KEYS.auditLogs]: (value) => setAuditLogs(value as AuditLogEntry[]),
+        [STORAGE_KEYS.notifications]: (value) => setNotifications(value as NotificationItem[]),
+        [STORAGE_KEYS.filterPresets]: (value) => setSavedFilterPresets(value as SavedInvoiceFilterPreset[]),
+        [STORAGE_KEYS.employees]: (value) => setEmployees(value as EmployeeRecord[]),
+        [STORAGE_KEYS.costCenters]: (value) => setCostCenters(value as CostCenterRecord[]),
+        [STORAGE_KEYS.importDossiers]: (value) => setImportDossiers(value as ImportDossier[]),
+        [STORAGE_KEYS.subcontractJobs]: (value) => setSubcontractJobs(value as SubcontractJob[]),
+        [STORAGE_KEYS.voucherTemplates]: (value) => setVoucherTemplates(value as VoucherTemplateRecord[]),
+        [STORAGE_KEYS.pettyCash]: (value) => setPettyCash(value as PettyCashFund[]),
+        [STORAGE_KEYS.recurringVouchers]: (value) => setRecurringVouchers(value as RecurringVoucherRule[]),
+        [STORAGE_KEYS.bankLoans]: (value) => setBankLoans(value as BankLoanRecord[]),
+        [STORAGE_KEYS.dyeLots]: (value) => setDyeLots(value as DyeLotRecord[]),
+        [STORAGE_KEYS.warehouseSlips]: (value) => setWarehouseSlips(value as WarehouseSlipRecord[]),
+        [STORAGE_KEYS.bomFormulas]: (value) => setBomFormulas(value as BomFormulaRecord[]),
+        [STORAGE_KEYS.installments]: (value) => setInstallments(value as InstallmentPlanRecord[]),
+        [STORAGE_KEYS.bankReconciliation]: () => undefined,
+      };
+      const nextValues: Record<string, unknown> = { ...localByKey };
+      if (choice === 'remote') {
+        const remoteChanges = (conflict.remotePayload as { changes?: unknown } | null)?.changes;
+        if (!isSupportedMeshDeltaBatch(remoteChanges)) throw new Error('بستهٔ دریافتی برای حل تعارض معتبر نیست.');
+        for (const change of remoteChanges) {
+          if (!Object.prototype.hasOwnProperty.call(localByKey, change.storageKey)) {
+            throw new Error('بستهٔ تعارض شامل کلید ناشناخته است.');
+          }
+          if (change.storageKey === STORAGE_KEYS.lockedFiscalYears) {
+            nextValues[change.storageKey] = change.payload;
+            continue;
+          }
+          const identityField = getMeshRecordIdentityField(change.storageKey);
+          if (identityField && Array.isArray(localByKey[change.storageKey]) && Array.isArray(change.payload)) {
+            const merged = mergeRecordsByKey(
+              localByKey[change.storageKey] as unknown[],
+              change.payload as unknown[],
+              (row) => String((row as Record<string, unknown>)[identityField]),
+            );
+            nextValues[change.storageKey] = applyMeshRecordTombstones(change.storageKey, merged, change.deletedRecords ?? []);
+          } else {
+            nextValues[change.storageKey] = change.payload;
+          }
+        }
+      }
+      const durableValues = Object.fromEntries(
+        Object.entries(nextValues).filter(([key]) => key !== STORAGE_KEYS.bankReconciliation),
+      );
+      const hasBankReconciliation = Object.prototype.hasOwnProperty.call(nextValues, STORAGE_KEYS.bankReconciliation);
+      const reconciliationMeta = hasBankReconciliation
+        ? prepareBankReconciliationBackupRestore(nextValues[STORAGE_KEYS.bankReconciliation])
+        : [];
+      const extraP2PChanges = hasBankReconciliation
+        ? [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: nextValues[STORAGE_KEYS.bankReconciliation] }]
+        : [];
+      await commitDurableStorageBatch(durableValues, reconciliationMeta, {
+        queueP2P: role !== 'supervisor',
+        extraP2PChanges,
+      });
+      if (choice === 'remote') {
+        for (const [key, apply] of Object.entries(applyByKey)) {
+          if (Object.prototype.hasOwnProperty.call(nextValues, key)) apply(nextValues[key]);
+        }
+      }
+      return;
+    }
     const local = conflict.localPayload;
     if (choice === 'local') {
       if (!isSupportedMeshDeltaPayload(conflict.storageKey, local)) {
