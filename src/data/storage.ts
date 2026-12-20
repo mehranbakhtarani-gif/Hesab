@@ -514,6 +514,11 @@ const P2P_SYNC_STORAGE_KEYS = new Set<string>([
   STORAGE_KEYS.inventory, STORAGE_KEYS.purchaseOrders, STORAGE_KEYS.fifoLayers,
   STORAGE_KEYS.parties, STORAGE_KEYS.movements, STORAGE_KEYS.bankTxs,
   STORAGE_KEYS.assets, STORAGE_KEYS.accounts, STORAGE_KEYS.currencies,
+  STORAGE_KEYS.auditLogs, STORAGE_KEYS.notifications, STORAGE_KEYS.filterPresets,
+  STORAGE_KEYS.employees, STORAGE_KEYS.costCenters, STORAGE_KEYS.importDossiers,
+  STORAGE_KEYS.subcontractJobs, STORAGE_KEYS.voucherTemplates, STORAGE_KEYS.pettyCash,
+  STORAGE_KEYS.recurringVouchers, STORAGE_KEYS.bankLoans, STORAGE_KEYS.dyeLots,
+  STORAGE_KEYS.warehouseSlips, STORAGE_KEYS.bomFormulas, STORAGE_KEYS.installments,
 ]);
 
 export async function commitDurableStorageBatch(
