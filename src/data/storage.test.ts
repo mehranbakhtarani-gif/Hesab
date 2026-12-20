@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFullBackupSnapshot, isStorageKeyWriteBlocked, saveStored, saveStoredBatch, commitDurableStorageBatch, commitBackupRestoreBatch, setStorageConflictKeys, SHARED_STORAGE_KEY_MAP, STORAGE_KEYS } from './storage';
+import { createFullBackupSnapshot, isStorageKeyWriteBlocked, saveStored, saveStoredBatch, commitDurableStorageBatch, commitBackupRestoreBatch, setStorageConflictKeys, SHARED_STORAGE_KEY_MAP, STORAGE_KEYS, P2P_SYNC_STORAGE_KEYS } from './storage';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
 
 test('version 5 backup includes purchase orders and enterprise collections, excluding device PIN credentials', () => {
@@ -62,6 +62,14 @@ test('first-run backup retains seeded accounts, employees, and import dossiers',
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
     else Reflect.deleteProperty(globalThis, 'window');
   }
+});
+
+test('every canonical shared storage record is covered by the direct P2P sync allowlist', () => {
+  const sharedKeys = Object.keys(SHARED_STORAGE_KEY_MAP).sort();
+  const p2pKeys = [...P2P_SYNC_STORAGE_KEYS].sort();
+  assert.deepEqual(p2pKeys, sharedKeys);
+  assert.equal(new Set(Object.values(SHARED_STORAGE_KEY_MAP)).size, sharedKeys.length,
+    'each canonical storage key must map to a unique shared record family');
 });
 
 test('purchase orders are stored under the local-first shared record allowlist', () => {
