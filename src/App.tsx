@@ -1,6 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 const AiAssistantModal = lazy(() => import('./components/AiAssistantModal').then((module) => ({ default: module.AiAssistantModal })));
-import { LoginScreen } from './components/LoginScreen';
 import { CashShiftCloseModal } from './components/CashShiftCloseModal';
 import { PeriodCloseModal } from './components/PeriodCloseModal';
 
@@ -26,7 +25,6 @@ const SettingsModal = lazy(() => import('./components/SettingsModal').then((modu
 
 import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './data/offlineQueue';
 import { isEditableTarget } from './hooks/useAccountingShortcuts';
-import { getSavedSharedDevice, getSavedSharedSession, isDeviceActivatedLocally } from './data/sharedSync';
 
 const AssetsWorkspace = lazy(() => import('./components/AssetsWorkspace').then((module) => ({ default: module.AssetsWorkspace })));
 const ExtraModulesWorkspace = lazy(() => import('./components/ExtraModulesWorkspace').then((module) => ({ default: module.ExtraModulesWorkspace })));
@@ -4895,33 +4893,11 @@ function HesabApp() {
 }
 
 
-/** Login gate for shared sessions; offline-first users can still enter locally. */
+/** The workspace opens locally; pairing and backup are managed inside the app. */
 export default function App() {
-  const [unlocked, setUnlocked] = useState(() => {
-    const device = getSavedSharedDevice();
-    return Boolean(getSavedSharedSession() || (device && isDeviceActivatedLocally(device)));
-  });
-
-  if (!unlocked) {
-    return (
-      <LoginScreen
-        isOnline={typeof navigator !== 'undefined' ? navigator.onLine : true}
-        onLoginSuccess={() => setUnlocked(true)}
-        onContinueOffline={() => setUnlocked(true)}
-      />
-    );
-  }
-
-  const session = getSavedSharedSession();
   return (
-    <>
-      <div className="fixed top-2 inset-x-2 z-[120] mx-auto flex max-w-xl items-center justify-between gap-3 rounded-xl border border-slate-200/70 bg-white/90 px-3 py-2 text-[11px] text-slate-700 shadow-lg backdrop-blur dark:border-white/10 dark:bg-slate-950/90 dark:text-slate-200">
-        <span>{session ? 'نشست کاربری ثبت شده؛ همگام‌سازی داده‌ها فقط از مسیر مستقیم P2P انجام می‌شود.' : 'حالت محلی فعال است؛ داده‌ها روی همین دستگاه نگهداری می‌شوند.'}</span>
-        <button type="button" onClick={() => setUnlocked(false)} className="shrink-0 rounded-lg border border-current/20 px-2 py-1 font-semibold">ورود / اتصال</button>
-      </div>
-      <Suspense fallback={<div dir="rtl" className="min-h-screen grid place-items-center text-sm text-slate-600 dark:text-slate-300">در حال بارگذاری فضای کاری…</div>}>
-        <HesabApp />
-      </Suspense>
-    </>
+    <Suspense fallback={<div dir="rtl" className="min-h-screen grid place-items-center text-sm text-slate-600 dark:text-slate-300">در حال بارگذاری فضای کاری…</div>}>
+      <HesabApp />
+    </Suspense>
   );
 }
