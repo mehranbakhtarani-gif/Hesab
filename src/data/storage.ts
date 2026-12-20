@@ -491,6 +491,13 @@ export async function recoverPendingBackupRestore(): Promise<{ recoveredKeys: st
   return { recoveredKeys: entries.map(([key]) => key), recoveredValues: journal.values };
 }
 
+const P2P_SYNC_STORAGE_KEYS = new Set<string>([
+  STORAGE_KEYS.journals, STORAGE_KEYS.invoices, STORAGE_KEYS.cheques,
+  STORAGE_KEYS.inventory, STORAGE_KEYS.purchaseOrders, STORAGE_KEYS.fifoLayers,
+  STORAGE_KEYS.parties, STORAGE_KEYS.movements, STORAGE_KEYS.bankTxs,
+  STORAGE_KEYS.assets, STORAGE_KEYS.accounts, STORAGE_KEYS.currencies,
+]);
+
 export async function commitDurableStorageBatch(
   values: Record<string, unknown>,
   metaEntries: Array<{ key: string; value: unknown }> = [],
@@ -521,7 +528,8 @@ export async function commitDurableStorageBatch(
   // outbox markers are inserted in the SAME transaction as canonical records,
   // closing the crash window between a business commit and a later queue call.
   const p2pMetaEntries: Array<{ key: string; value: unknown }> = [];
-  if (options.queueP2P !== false && prepared.length) {
+  const p2pEligible = prepared.filter((item) => P2P_SYNC_STORAGE_KEYS.has(item.key) && Array.isArray(item.storedValue));
+  if (options.queueP2P !== false && p2pEligible.length) {
     const peers = (await loadPairedPeersFromIdb()).filter((peer) => peer.status === 'paired');
     if (peers.length > 2) throw new Error('سقف فضای کاری سه دستگاه است؛ ابتدا دستگاه اضافی را لغو کنید.');
     if (peers.length) {
@@ -532,7 +540,7 @@ export async function commitDurableStorageBatch(
         throw new Error('فهرست دستگاه‌های همتا معتبر نیست؛ ثبت تغییر متوقف شد.');
       }
       const fromName = options.fromName || 'دستگاه مدیریت';
-      for (const item of prepared) {
+      for (const item of p2pEligible) {
         const id = crypto.randomUUID();
         p2pMetaEntries.push({
           key: `peerOutbox:${id}`,
