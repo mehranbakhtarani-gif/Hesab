@@ -77,8 +77,9 @@ test('Backup validation accepts a well-formed bank reconciliation session and re
       summary: { statementLineCount: 1, pendingReviewCount: 0 },
     },
   };
-  assert.equal(validateBackupPayload({ bankReconciliation: { version: 1, lastSessionId: 'bank-recon-1', session } }), true);
-  assert.equal(validateBackupPayload({ bankReconciliation: { version: 1, lastSessionId: 'different-id', session } }), false);
-  assert.equal(validateBackupPayload({ bankReconciliation: { version: 1, lastSessionId: 'bank-recon-1', session: { ...session, report: { ...session.report, rows: {} } } } }), false);
-  assert.equal(validateBackupPayload({ bankReconciliation: { version: 1, lastSessionId: null, session: null } }), true);
+  assert.equal(validateBackupPayload({ bankReconciliation: { version: 1, lastSessionId: 'bank-recon-1', sessions: [session] } }), true);
+  assert.equal(validateBackupPayload({ bankReconciliation: { version: 1, lastSessionId: 'different-id', sessions: [session] } }), false);
+  assert.equal(validateBackupPayload({ bankReconciliation: { version: 1, lastSessionId: 'bank-recon-1', sessions: [{ ...session, report: { ...session.report, rows: {} } }] } }), false);
+  assert.equal(validateBackupPayload({ bankReconciliation: { version: 1, lastSessionId: null, sessions: [] } }), true);
+  assert.equal(validateBackupPayload({ bankReconciliation: { version: 1, lastSessionId: 'bank-recon-1', sessions: [session, session] } }), false);
 });
