@@ -1418,10 +1418,12 @@ function HesabApp() {
     choice: 'local' | 'remote',
   ) => {
     if (choice === 'local') return;
-    if (!Array.isArray(conflict.remotePayload)) throw new Error('نسخهٔ دریافتی تعارض ساختار معتبری ندارد.');
+    const remote = conflict.remotePayload;
+    if (!isSupportedMeshDeltaPayload(conflict.storageKey, remote)) {
+      throw new Error('نسخهٔ دریافتی تعارض ساختار معتبری ندارد.');
+    }
     let nextValue: unknown;
     let applyState: (() => void) | null = null;
-    const remote = conflict.remotePayload as never[];
     if (conflict.storageKey === STORAGE_KEYS.journals) {
       nextValue = mergeRecordsByKey(journals, remote as JournalEntry[], (row) => row.id);
       applyState = () => setJournals(nextValue as JournalEntry[]);
@@ -1458,13 +1460,67 @@ function HesabApp() {
     } else if (conflict.storageKey === STORAGE_KEYS.currencies) {
       nextValue = mergeRecordsByKey(currencies, remote as CurrencyRate[], (row) => row.code);
       applyState = () => setCurrencies(nextValue as CurrencyRate[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.company) {
+      nextValue = remote as CompanySettings;
+      applyState = () => setCompany(nextValue as CompanySettings);
+    } else if (conflict.storageKey === STORAGE_KEYS.invoiceSettings) {
+      nextValue = remote as InvoicePrintSettings;
+      applyState = () => setInvoiceSettings(nextValue as InvoicePrintSettings);
+    } else if (conflict.storageKey === STORAGE_KEYS.auditLogs) {
+      nextValue = mergeRecordsByKey(auditLogs, remote as AuditLogEntry[], (row) => row.id);
+      applyState = () => setAuditLogs(nextValue as AuditLogEntry[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.notifications) {
+      nextValue = mergeRecordsByKey(notifications, remote as NotificationItem[], (row) => row.id);
+      applyState = () => setNotifications(nextValue as NotificationItem[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.filterPresets) {
+      nextValue = mergeRecordsByKey(savedFilterPresets, remote as SavedInvoiceFilterPreset[], (row) => row.id);
+      applyState = () => setSavedFilterPresets(nextValue as SavedInvoiceFilterPreset[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.employees) {
+      nextValue = mergeRecordsByKey(employees, remote as EmployeeRecord[], (row) => row.id);
+      applyState = () => setEmployees(nextValue as EmployeeRecord[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.costCenters) {
+      nextValue = mergeRecordsByKey(costCenters, remote as CostCenterRecord[], (row) => row.id);
+      applyState = () => setCostCenters(nextValue as CostCenterRecord[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.importDossiers) {
+      nextValue = mergeRecordsByKey(importDossiers, remote as ImportDossier[], (row) => row.id);
+      applyState = () => setImportDossiers(nextValue as ImportDossier[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.subcontractJobs) {
+      nextValue = mergeRecordsByKey(subcontractJobs, remote as SubcontractJob[], (row) => row.id);
+      applyState = () => setSubcontractJobs(nextValue as SubcontractJob[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.voucherTemplates) {
+      nextValue = mergeRecordsByKey(voucherTemplates, remote as VoucherTemplateRecord[], (row) => row.id);
+      applyState = () => setVoucherTemplates(nextValue as VoucherTemplateRecord[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.pettyCash) {
+      nextValue = mergeRecordsByKey(pettyCash, remote as PettyCashFund[], (row) => row.id);
+      applyState = () => setPettyCash(nextValue as PettyCashFund[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.recurringVouchers) {
+      nextValue = mergeRecordsByKey(recurringVouchers, remote as RecurringVoucherRule[], (row) => row.id);
+      applyState = () => setRecurringVouchers(nextValue as RecurringVoucherRule[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.bankLoans) {
+      nextValue = mergeRecordsByKey(bankLoans, remote as BankLoanRecord[], (row) => row.id);
+      applyState = () => setBankLoans(nextValue as BankLoanRecord[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.dyeLots) {
+      nextValue = mergeRecordsByKey(dyeLots, remote as DyeLotRecord[], (row) => row.id);
+      applyState = () => setDyeLots(nextValue as DyeLotRecord[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.warehouseSlips) {
+      nextValue = mergeRecordsByKey(warehouseSlips, remote as WarehouseSlipRecord[], (row) => row.id);
+      applyState = () => setWarehouseSlips(nextValue as WarehouseSlipRecord[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.bomFormulas) {
+      nextValue = mergeRecordsByKey(bomFormulas, remote as BomFormulaRecord[], (row) => row.id);
+      applyState = () => setBomFormulas(nextValue as BomFormulaRecord[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.installments) {
+      nextValue = mergeRecordsByKey(installments, remote as InstallmentPlanRecord[], (row) => row.id);
+      applyState = () => setInstallments(nextValue as InstallmentPlanRecord[]);
     }
     if (!applyState || nextValue === undefined) throw new Error('این نوع تعارض در نسخهٔ فعلی قابل حل نیست.');
     await commitDurableStorageBatch({ [conflict.storageKey]: nextValue }, [], { queueP2P: false });
     applyState();
   }, [
     journals, invoices, cheques, inventory, purchaseOrders, fifoLayers, parties,
-    movements, bankTxs, assets, accounts, currencies,
+    movements, bankTxs, assets, accounts, currencies, company, invoiceSettings,
+    auditLogs, notifications, savedFilterPresets, employees, costCenters,
+    importDossiers, subcontractJobs, voucherTemplates, pettyCash, recurringVouchers,
+    bankLoans, dyeLots, warehouseSlips, bomFormulas, installments,
   ]);
 
   const handleRunShortcutAction = useCallback(
