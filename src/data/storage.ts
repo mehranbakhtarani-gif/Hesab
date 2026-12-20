@@ -18,7 +18,6 @@ import {
   JournalEntry,
   NotificationItem,
   OfflineQueueItem,
-  PairedPeerRecord,
   PartyRecord,
   PettyCashFund,
   RbacOperatorRecord,
@@ -612,7 +611,6 @@ export interface FullBackupSnapshot {
   bomFormulas?: BomFormulaRecord[];
   pinnedInvoices?: string[];
   subcontractJobs?: SubcontractJob[];
-  pairedPeers?: PairedPeerRecord[];
   operators: RbacOperatorRecord[];
   bankLoans: BankLoanRecord[];
   dyeLots: DyeLotRecord[];
@@ -657,7 +655,6 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     costCenters: loadStored<CostCenterRecord[]>(STORAGE_KEYS.costCenters, []),
     importDossiers: loadStored<ImportDossier[]>(STORAGE_KEYS.importDossiers, INITIAL_IMPORT_DOSSIERS),
     subcontractJobs: loadStored<SubcontractJob[]>(STORAGE_KEYS.subcontractJobs, INITIAL_SUBCONTRACT_JOBS),
-    pairedPeers: loadStored<PairedPeerRecord[]>(STORAGE_KEYS.pairedPeers, []),
     operators: loadStored(STORAGE_KEYS.operators, INITIAL_OPERATORS),
     bankLoans: loadStored(STORAGE_KEYS.bankLoans, INITIAL_BANK_LOANS),
     dyeLots: loadStored(STORAGE_KEYS.dyeLots, INITIAL_DYE_LOTS),
