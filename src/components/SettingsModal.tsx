@@ -86,7 +86,7 @@ interface SettingsModalProps {
   invoiceSettings: InvoicePrintSettings;
   onUpdateInvoiceSettings: (next: InvoicePrintSettings) => void;
   snapshots: LocalSnapshotRecord[];
-  onCreateSnapshot: (label: string) => void | Promise<void>;
+  onCreateSnapshot: (label: string) => Promise<boolean>;
   onGetBackupSnapshot: () => Promise<FullBackupSnapshot>;
   onRestoreSnapshot: (snap: LocalSnapshotRecord) => Promise<boolean>;
   onDeleteSnapshot: (id: string) => void;
@@ -400,7 +400,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!window.confirm('بازیابی پشتیبان ابری، داده‌های فعلی این دستگاه را با نسخهٔ ذخیره‌شده جایگزین می‌کند. ابتدا یک اسنپ‌شات محلی ساخته می‌شود. ادامه می‌دهید؟')) return;
     setCloudBusy(true);
     try {
-      await onCreateSnapshot('قبل از بازیابی پشتیبان ابری');
+      const snapshotSaved = await onCreateSnapshot('قبل از بازیابی پشتیبان ابری');
+      if (!snapshotSaved) throw new Error('اسنپ‌شات محافظتی ذخیره نشد؛ بازیابی ابری متوقف شد و داده‌های فعلی دست‌نخورده ماندند.');
       const envelope = await downloadEncryptedBackupFromSupabase();
       if (!isEncryptedBackupEnvelope(envelope) || envelope.alg !== 'AES-GCM-PBKDF2') {
         throw new Error('نسخهٔ ابری یک envelope معتبر AES-GCM نیست.');
@@ -1779,8 +1780,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       try {
                         const env = JSON.parse(pendingEncryptedRaw);
                         const plain = await decryptBackupPayload(env, restorePassphrase);
-                        if (!window.confirm('بازیابی این فایل، داده‌های فعلی را جایگزین می‌کند. قبل از ادامه مطمئن شوید نسخهٔ پشتیبان دارید. ادامه می‌دهید؟')) return;
-                        const restored = await onImportBackup(plain);
+                        if (!window.confirm('بازیابی این فایل، بخش‌های انتخاب‌شده از داده‌های فعلی را جایگزین می‌کند. قبل از ادامه مطمئن شوید نسخهٔ پشتیبان دارید. ادامه می‌دهید؟')) return;
+                        const parsedPlain = JSON.parse(plain) as Record<string, unknown>;
+                        const allSelected = Object.values(restoreScope).every(Boolean);
+                        const selectedPlain = allSelected ? plain : (() => {
+                          const cloned = { ...parsedPlain };
+                          if (!restoreScope.journals) delete cloned.journals;
+                          if (!restoreScope.invoices) delete cloned.invoices;
+                          if (!restoreScope.inventory) { delete cloned.inventory; delete cloned.movements; delete cloned.fifoLayers; }
+                          if (!restoreScope.cheques) { delete cloned.cheques; delete cloned.bankTxs; delete cloned.bankReconciliation; }
+                          if (!restoreScope.parties) { delete cloned.parties; delete cloned.followupNotes; }
+                          if (!restoreScope.settings) { delete cloned.company; delete cloned.invoiceSettings; delete cloned.userPrefs; }
+                          return JSON.stringify(cloned);
+                        })();
+                        const restored = await onImportBackup(selectedPlain);
                         if (restored === true) {
                           setPendingEncryptedRaw(null);
                           setRestorePassphrase('');
