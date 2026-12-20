@@ -3215,10 +3215,16 @@ function HesabApp() {
               if (!userPrefs.permissions.canCreateVoucher) { showToast('شما مجوز ورود گروهی اسناد حسابداری را ندارید.'); return false; }
               const undoSnap: UndoPayload = { label: 'ورود گروهی اسناد', journals };
               const nextJ = [...entries, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJ }); }
+              try {
+                 await commitAuditedStorageBatch(
+                   { [STORAGE_KEYS.journals]: nextJ },
+                   'ورود گروهی اکسل/CSV اسناد',
+                   'اسناد',
+                   `${toPersianDigits(entries.length)} سند وارد شد.`,
+                 );
+               }
               catch (error) { showToast(`ورود گروهی اسناد انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return false; }
               setJournals(nextJ);
-              appendAudit('ورود گروهی اکسل/CSV اسناد', 'اسناد', `${toPersianDigits(entries.length)} سند وارد شد.`);
               recordOfflineMutationAndBroadcast('journals', 'ورود گروهی اسناد حسابداری', `${toPersianDigits(entries.length)} سند`, STORAGE_KEYS.journals, nextJ);
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(entries.length)} سند حسابداری با موفقیت وارد شد.`, undoSnap);
@@ -3852,28 +3858,46 @@ function HesabApp() {
             }}
             onAddCheque={async (chk) => {
               const nextCheques = [chk, ...cheques];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.cheques]: nextCheques }); }
+              try {
+                 await commitAuditedStorageBatch(
+                   { [STORAGE_KEYS.cheques]: nextCheques },
+                   'ثبت چک صیادی',
+                   'خزانه و چک‌ها',
+                   `${chk.chequeNumber} - ${chk.party}`,
+                 );
+               }
               catch (error) { showToast(`ثبت چک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setCheques(nextCheques);
-              appendAudit('ثبت چک صیادی', 'خزانه و چک‌ها', `${chk.chequeNumber} - ${chk.party}`);
               playAudioCue('success', audioEnabled);
               showToast(`چک صیادی ${chk.chequeNumber} ثبت شد.`);
             }}
             onUpdateCheque={async (chk) => {
               const nextCheques = cheques.map((c) => (c.id === chk.id ? chk : c));
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.cheques]: nextCheques }); }
+              try {
+                 await commitAuditedStorageBatch(
+                   { [STORAGE_KEYS.cheques]: nextCheques },
+                   'ویرایش مشخصات چک',
+                   'خزانه و چک‌ها',
+                   `${chk.chequeNumber} - ${chk.party}`,
+                 );
+               }
               catch (error) { showToast(`ویرایش چک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setCheques(nextCheques);
-              appendAudit('ویرایش مشخصات چک', 'خزانه و چک‌ها', `${chk.chequeNumber} - ${chk.party}`);
               playAudioCue('success', audioEnabled);
               showToast(`اطلاعات چک ${chk.chequeNumber} به‌روزرسانی شد.`);
             }}
             onBatchAddCheques={async (list) => {
               const nextCheques = [...list, ...cheques];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.cheques]: nextCheques }); }
+              try {
+                 await commitAuditedStorageBatch(
+                   { [STORAGE_KEYS.cheques]: nextCheques },
+                   'ورود دسته‌ای چک',
+                   'خزانه و چک‌ها',
+                   `${toPersianDigits(list.length)} فقره چک`,
+                 );
+               }
               catch (error) { showToast(`ورود دسته‌ای چک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setCheques(nextCheques);
-              appendAudit('ورود دسته‌ای چک', 'خزانه و چک‌ها', `${toPersianDigits(list.length)} فقره چک`);
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(list.length)} فقره چک به خزانه اضافه شد.`);
             }}
@@ -3994,15 +4018,17 @@ function HesabApp() {
               const nextJournals = [journal, ...journals];
               const nextAssets = assets.map((a) => a.id === assetId
                 ? { ...a, status: 'خارج از رده' as const, accumulatedDepreciation: a.cost } : a);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.assets]: nextAssets }); }
+              try {
+                 await commitAuditedStorageBatch(
+                   { [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.assets]: nextAssets },
+                   disposalKind === 'sale' ? 'فروش دارایی ثابت' : 'اسقاط دارایی ثابت',
+                   'دارایی‌های ثابت',
+                   `${target.code} — ${target.name} · سند ${docNumber}`,
+                 );
+               }
               catch (error) { showToast(`واگذاری دارایی ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
               setAssets(nextAssets);
-              appendAudit(
-                disposalKind === 'sale' ? 'فروش دارایی ثابت' : 'اسقاط دارایی ثابت',
-                'دارایی‌های ثابت',
-                `${target.code} — ${target.name} · سند ${docNumber}`
-              );
               playAudioCue('success', audioEnabled);
               showToast(
                 `دارایی ${target.code} خارج از رده شد و سند ${docNumber} (${gainLossIrr >= 0 ? 'سود' : 'زیان'} ${Math.abs(gainLossIrr).toLocaleString('en-US')} ریال) ثبت گردید.`
