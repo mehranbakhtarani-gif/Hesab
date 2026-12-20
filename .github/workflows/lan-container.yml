@@ -102,7 +102,7 @@ jobs:
           set -euo pipefail
           COUNT="$(docker compose --env-file .env.lan -f docker-compose.lan.yml exec -T db \
             psql -U hesab_admin -d hesab -Atc 'select count(*) from hesab_internal.schema_migrations')"
-          test "$COUNT" = "10"
+          test "$COUNT" = "11"
           docker compose --env-file .env.lan -f docker-compose.lan.yml exec -T db \
             psql -U hesab_admin -d hesab -v ON_ERROR_STOP=1 \
             -c "select extname from pg_extension where extname='pgcrypto'" | grep -q pgcrypto
