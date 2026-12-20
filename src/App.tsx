@@ -44,6 +44,7 @@ import { acknowledgePeerOperation, hasReceivedPeerOperation, recordReceivedPeerO
 import { flushDurableMeshOutbox } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { exportBankReconciliationBackup, prepareBankReconciliationBackupRestore } from './data/bankReconciliationStore';
+import { writeWorkspaceFolderSnapshot } from './data/workspaceFolder';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
 import { hasClosedPeriodMutation as detectClosedPeriodMutation } from './data/closedPeriodMutation';
 import { getBulkInvoiceVoidBlockReason, getSingleInvoiceVoidBlockReason } from './data/invoiceVoidGuards';
@@ -1236,6 +1237,14 @@ function HesabApp() {
     ...createFullBackupSnapshot(),
     bankReconciliation: await exportBankReconciliationBackup(),
   }), []);
+
+  const handleBankReconciliationSaved = useCallback(async () => {
+    try {
+      await writeWorkspaceFolderSnapshot(await handleGetBackupSnapshot());
+    } catch {
+      // The selected folder is optional; the IndexedDB reconciliation save remains authoritative.
+    }
+  }, [handleGetBackupSnapshot]);
 
   const handlePeerPaired = useCallback(async (peerDeviceId: string) => {
     const snapshot = createFullBackupSnapshot();
@@ -4257,6 +4266,7 @@ function HesabApp() {
         journals={journals}
         currencyUnit={userPrefs.currencyUnit}
         onClose={() => setReconcileOpen(false)}
+        onSaved={handleBankReconciliationSaved}
       />
 
       <AuditLogModal open={auditLogOpen} logs={auditLogs} onClose={() => setAuditLogOpen(false)} />
