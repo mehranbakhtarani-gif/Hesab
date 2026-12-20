@@ -666,18 +666,7 @@ function HesabApp() {
     showToast(`عملیات «${lbl}» با موفقیت بازگردانی شد.`);
   }, [lastUndo, audioEnabled, showToast]);
 
-  const appendAudit = (action: string, module: string, details: string) => {
-    const entry: AuditLogEntry = {
-      id: `aud-${Date.now()}`,
-      timestamp: getTodayShamsi(),
-      user: userPrefs.displayName,
-      role,
-      action,
-      module,
-      details,
-    };
-    setAuditLogs((prev) => [entry, ...prev]);
-  };
+
 
   // Commit a business mutation and its audit event in one IndexedDB transaction.
   // The queue prevents concurrent audited actions from building on a stale log list.
