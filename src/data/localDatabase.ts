@@ -260,6 +260,13 @@ export async function readLocalMetaValue<T = unknown>(key: string): Promise<T | 
   return (await getDatabase().meta.get(key))?.value as T | undefined;
 }
 
+/** Read a bounded set of metadata entries by namespace for backup/export workflows. */
+export async function listLocalMetaEntries(prefix: string): Promise<Array<{ key: string; value: unknown }>> {
+  if (!prefix || prefix.length > 200) throw new Error('پیشوند فراداده معتبر نیست.');
+  const rows = await getDatabase().meta.where('key').startsWith(prefix).toArray();
+  return rows.map(({ key, value }) => ({ key, value }));
+}
+
 export async function deleteLocalMetaValue(key: string): Promise<void> {
   await getDatabase().meta.delete(key);
 }
