@@ -48,8 +48,12 @@ export function buildPurchaseOrderFifoReceiptPlan(input: {
     return { ok: false, message: 'مقدار یا بهای واقعی رسید معتبر نیست یا از محدوده عددی مجاز بیشتر است.' };
   }
   const receipts = order.receipts ?? [];
+  const normalizedReference = referenceDoc.trim().toLocaleLowerCase();
   if (receipts.some((receipt) => receipt.id === receiptId)) {
     return { ok: false, message: 'شناسه این رسید قبلاً در سفارش ثبت شده است.' };
+  }
+  if (receipts.some((receipt) => receipt.referenceDoc.trim().toLocaleLowerCase() === normalizedReference)) {
+    return { ok: false, message: 'این شماره مرجع قبلاً در همین سفارش دریافت شده است؛ برای جلوگیری از ثبت تکراری، رسید متوقف شد.' };
   }
   const line = order.lines.find((candidate) => candidate.inventoryItemId === inventoryItemId);
   if (!line) return { ok: false, message: 'قلم کالا در سفارش خرید پیدا نشد.' };
