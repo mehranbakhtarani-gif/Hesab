@@ -4782,7 +4782,7 @@ function HesabApp() {
                   showToast('کالای متصل به حواله یا مقدار آن معتبر نیست؛ حواله ثبت نشد.');
                   return false;
                 }
-                const moveType = slip.slipType === 'برگه مرجوعی' ? 'ورود' : 'خروج';
+                const moveType = 'خروج' as const;
                 if (moveType === 'خروج') {
                   const sourceLayers = fifoLayers.filter((layer) =>
                     layer.sku === targetItem.sku && layer.remainingQty > 0
@@ -4801,7 +4801,7 @@ function HesabApp() {
                   const res = applyManualInventoryMovementAndFifo({
                     item: targetItem,
                     type: moveType,
-                    qty: slip.linkedQty,
+                    qty: slip.linkedQty ?? 0,
                     unitCost: targetItem.fifoUnitCost,
                     referenceDoc: slip.slipNumber,
                     date: slip.date,
