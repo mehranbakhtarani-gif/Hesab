@@ -57,14 +57,20 @@ export function decodeFragmentedPeerOperation(
   }
 }
 
-function utf8ByteLength(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
+function utf8ByteLength(value: string, limit = Number.MAX_SAFE_INTEGER): number {
+  let total = 0;
+  for (const character of value) {
+    const point = character.codePointAt(0) ?? 0;
+    total += point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4;
+    if (total > limit) return total;
+  }
+  return total;
 }
 
 /** Split by Unicode code point so a UTF-8 sequence is never cut between frames. */
 export function splitPeerOperationPayload(encoded: string): string[] | null {
   if (typeof encoded !== 'string') return null;
-  const byteLength = utf8ByteLength(encoded);
+  const byteLength = utf8ByteLength(encoded, MAX_OPERATION_BYTES);
   if (byteLength > MAX_OPERATION_BYTES) return null;
   if (byteLength <= OPERATION_CHUNK_BYTES) return [encoded];
 
@@ -222,7 +228,7 @@ function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
   session.channel = channel;
   channel.onopen = () => sendPeerAuth(session);
   channel.onmessage = (event) => {
-    if (typeof event.data !== 'string' || utf8ByteLength(event.data) > MAX_PACKET_BYTES) return;
+    if (typeof event.data !== 'string' || utf8ByteLength(event.data, MAX_PACKET_BYTES) > MAX_PACKET_BYTES) return;
     let message: unknown;
     try {
       message = JSON.parse(event.data);
@@ -286,7 +292,7 @@ function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
         incomingOperationChunks.delete(key);
         return;
       }
-      if (previousChunk === undefined) partial.receivedBytes += utf8ByteLength(value.chunk);
+      if (previousChunk === undefined) partial.receivedBytes += utf8ByteLength(value.chunk, MAX_OPERATION_BYTES);
       partial.chunks[index] = value.chunk;
       if (partial.receivedBytes > MAX_OPERATION_BYTES) {
         incomingOperationChunks.delete(key);
@@ -417,7 +423,7 @@ export function subscribeToPeerPackets(listener: (packet: MeshDeltaPacket) => vo
 
 export function sendPeerPacketToConnectedPeers(packet: MeshDeltaPacket): number {
   const encoded = JSON.stringify({ kind: 'PACKET', packet });
-  if (utf8ByteLength(encoded) > MAX_PACKET_BYTES) return 0;
+  if (utf8ByteLength(encoded, MAX_PACKET_BYTES) > MAX_PACKET_BYTES) return 0;
   let sent = 0;
   for (const session of sessionsByDevice.values()) {
     if (!session.authenticated || session.channel?.readyState !== 'open') continue;
