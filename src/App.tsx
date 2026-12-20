@@ -4337,7 +4337,7 @@ function HesabApp() {
               showToast('قسط تسهیلات بانکی پرداخت و سند اصل و سود آن ثبت شد.');
             }}
             onCloseFiscalYear={async (nextYear) => {
-              handleCreateSnapshot(`قبل از بستن سال مالی ${company.fiscalYear}`);
+              await handleCreateSnapshot(`قبل از بستن سال مالی ${company.fiscalYear}`);
               const closing = computeFiscalYearClosing({
                 journals,
                 company,
