@@ -63,3 +63,14 @@ test('confirmation only accepts a suggested voucher and prevents duplicate alloc
   const first = applyReconciliationDecision(report, { statementRowId: 's-1', reviewStatus: 'confirmed', linkedVoucherId: 'j-1', reviewedBy: 'auditor', reviewedAt: '2026-12-20T00:00:00Z' });
   assert.throws(() => applyReconciliationDecision(first, { statementRowId: 's-2', reviewStatus: 'confirmed', linkedVoucherId: 'j-1', reviewedBy: 'auditor', reviewedAt: '2026-12-20T00:01:00Z' }));
 });
+
+test('rejects signed, decimal, and mixed-text amounts instead of silently turning them positive', () => {
+  const parsed = parseBankStatementInput(JSON.stringify([
+    { date: '1405/02/10', deposit: '-500' },
+    { date: '1405/02/10', deposit: '12.5' },
+    { date: '1405/02/10', deposit: 'abc123' },
+    { date: '1405/02/10', deposit: '۱۲٬۵۰۰٬۰۰۰' },
+  ]));
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].depositIrr, 12_500_000);
+});
