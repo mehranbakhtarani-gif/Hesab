@@ -61,3 +61,21 @@ test('new backups never export device pairing credentials and legacy peer data i
   // legacy field as an ignored extension rather than restoring credentials.
   assert.equal(validateBackupPayload({ version: 5, pairedPeers: [{ outboundToken: 'secret', inboundToken: 'secret' }] }), true);
 });
+
+
+test('Backup validation checks versioned bank reconciliation sessions and pointers', () => {
+  const valid = {
+    version: 1,
+    lastSessionId: 'session-1',
+    sessions: [{
+      version: 1,
+      sourceFileName: 'statement.csv',
+      savedAt: '2026-12-20T00:00:00.000Z',
+      report: { sessionId: 'session-1', rows: [], unmatchedBookLines: [], summary: {} },
+    }],
+  };
+  assert.equal(validateBackupPayload({ bankReconciliation: valid }), true);
+  assert.equal(validateBackupPayload({ bankReconciliation: { ...valid, lastSessionId: 'missing' } }), false);
+  assert.equal(validateBackupPayload({ bankReconciliation: { ...valid, sessions: [valid.sessions[0], valid.sessions[0]] } }), false);
+  assert.equal(validateBackupPayload({ bankReconciliation: { ...valid, sessions: [{ ...valid.sessions[0], report: { rows: [] } }] } }), false);
+});
