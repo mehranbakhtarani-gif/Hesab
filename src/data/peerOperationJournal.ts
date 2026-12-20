@@ -169,8 +169,18 @@ export async function acknowledgePeerOperation(operationId: string, peerDeviceId
   await transactionDone(tx);
 }
 
+/** Check the durable inbox before applying a retransmitted operation. */
+export async function hasReceivedPeerOperation(operationId: string): Promise<boolean> {
+  if (!operationId) return false;
+  const db = await openJournal();
+  const tx = db.transaction(INBOX, 'readonly');
+  const existing = await complete(tx.objectStore(INBOX).get(operationId));
+  await transactionDone(tx);
+  return Boolean(existing);
+}
+
 /**
- * Persist the receive-side idempotency marker before the transport sends ACK.
+ * Persist the receive-side idempotency marker after the business commit and before the transport sends ACK.
  * Returns false for a retry of an already committed operation.
  */
 export async function recordReceivedPeerOperation(
