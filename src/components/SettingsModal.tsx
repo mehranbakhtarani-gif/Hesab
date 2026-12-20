@@ -88,7 +88,7 @@ interface SettingsModalProps {
   snapshots: LocalSnapshotRecord[];
   onCreateSnapshot: (label: string) => void | Promise<void>;
   onGetBackupSnapshot: () => Promise<FullBackupSnapshot>;
-  onRestoreSnapshot: (snap: LocalSnapshotRecord) => void;
+  onRestoreSnapshot: (snap: LocalSnapshotRecord) => Promise<boolean>;
   onDeleteSnapshot: (id: string) => void;
   onImportBackup: (jsonText: string) => Promise<boolean | 'partial'>;
   onSelectiveReset: (scope: 'invoices' | 'journals' | 'settings') => void;
@@ -1532,10 +1532,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <span className="font-bold">{sn.label}</span> · {sn.createdAt} ({toPersianDigits(sn.journalCount)} سند، {toPersianDigits(sn.invoiceCount)} فاکتور)
                       </div>
                       <div className="flex gap-1.5">
-                        <button type="button" onClick={() => onRestoreSnapshot(sn)} className="px-2 py-0.5 rounded bg-emerald-600 text-white font-semibold cursor-pointer">
+                        <button type="button" onClick={async () => {
+                          if (window.confirm(`بازیابی «${sn.label}» اطلاعات حسابداری فعلی این دستگاه را با وضعیت ثبت‌شده در این اسنپ‌شات جایگزین می‌کند. ابتدا از وضعیت فعلی بکاپ دارید؟`) && await onRestoreSnapshot(sn)) onNotify('اسنپ‌شات با موفقیت بازیابی شد.');
+                        }} className="px-2 py-0.5 rounded bg-emerald-600 text-white font-semibold cursor-pointer">
                           بازیابی
                         </button>
-                        <button type="button" onClick={() => onDeleteSnapshot(sn.id)} className="px-2 py-0.5 rounded bg-light-error-container text-light-on-error-container cursor-pointer">
+                        <button type="button" onClick={() => {
+                          if (window.confirm(`اسنپ‌شات «${sn.label}» برای همیشه از این دستگاه حذف شود؟ این کار داده‌های حسابداری جاری را تغییر نمی‌دهد.`)) onDeleteSnapshot(sn.id);
+                        }} className="px-2 py-0.5 rounded bg-light-error-container text-light-on-error-container cursor-pointer">
                           حذف
                         </button>
                       </div>
