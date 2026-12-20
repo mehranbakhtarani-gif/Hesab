@@ -1410,6 +1410,7 @@ function HesabApp() {
     try {
       const snapshot = await handleGetBackupSnapshot();
       await commitDurableStorageBatch({}, [], {
+        queueP2P: role !== 'supervisor',
         fromName: userPrefs.deviceName || userPrefs.displayName || 'مدیر',
         extraP2PChanges: [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: snapshot.bankReconciliation }],
       });
@@ -1423,7 +1424,7 @@ function HesabApp() {
     } catch {
       // The selected folder is optional; the IndexedDB reconciliation save remains authoritative.
     }
-  }, [handleGetBackupSnapshot, userPrefs.deviceName, userPrefs.displayName]);
+  }, [handleGetBackupSnapshot, role, userPrefs.deviceName, userPrefs.displayName]);
 
   const handlePeerPaired = useCallback(async (peerDeviceId: string) => {
     const snapshot = await handleGetBackupSnapshot();
@@ -1460,10 +1461,11 @@ function HesabApp() {
       [STORAGE_KEYS.installments]: snapshot.installments ?? [],
     }, [], {
       targetDeviceIds: [peerDeviceId],
+      queueP2P: role !== 'supervisor',
       fromName: userPrefs.deviceName || userPrefs.displayName || 'مدیر',
       extraP2PChanges: [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: snapshot.bankReconciliation }],
     });
-  }, [handleGetBackupSnapshot, userPrefs.deviceName, userPrefs.displayName]);
+  }, [handleGetBackupSnapshot, role, userPrefs.deviceName, userPrefs.displayName]);
 
   const handleResolvePeerConflict = useCallback(async (
     conflict: DurablePeerConflict,
