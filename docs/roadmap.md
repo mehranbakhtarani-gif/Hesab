@@ -37,10 +37,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 ## Remaining
 
-- [ ] Complete reciprocal pairing: the public challenge is now registered through an operator-authenticated endpoint; a responder-side signed offer can be generated; the receiver validates the fingerprint/signature, consumes the challenge once, atomically installs credentials and refreshes its live allowlist. Still missing are reverse-direction credential installation, bilateral signed health confirmation, resumable partial-handshake handling and coordinated remote revocation. See [mesh-pairing-protocol.md](./mesh-pairing-protocol.md).
-- [ ] Add relay queue recovery and automated retry/backoff across process restarts; current one-hop forwarding is PWA-mediated and requires the PWA on the intermediary to be active.
 - [x] Add opt-in spool retention/compaction with a disabled-by-default retention window, mailbox count cap and durable deletion; add automated tests. Crash-recovery acceptance testing remains open.
-- [ ] Add background-capable native companion/service integration; a PWA timer cannot guarantee work while the OS suspends the app.
 - [ ] Validate all three pairwise links and fallback behavior on the intended Iranian mobile carriers and during international connectivity disruption.
 - [ ] Complete accounting conflict, duplicate delivery, missing-event, restart/retry and recovery acceptance tests.
 - [ ] Publish and verify a standalone PWA release after real-device acceptance tests.
@@ -49,6 +46,11 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 - Each peer endpoint must be reachable over trusted HTTPS for direct transport.
 - Carrier CGNAT, firewalls, DNS and certificate trust can prevent inbound reachability; three independent nodes do not by themselves guarantee a network path.
-- A PWA-mediated one-hop route through one configured intermediary is implemented for three devices. It requires the origin-to-intermediary and intermediary-to-target links to be reachable; it is not an autonomous background relay.
-- The current Node service is a prototype. Do not expose it publicly or use it for real financial data until the remaining security and durability work is complete.
 - A green CI validates the tested code paths, not real-world carrier connectivity, mobile background behavior or production security.
+
+
+## Current synchronization direction
+
+The self-hosted mesh-node and HTTP spool-relay approach has been removed from the product direction. The two manager phones are equal peers in one workspace; a laptop is optional. The current code now contains an initial authenticated WebRTC DataChannel transport and manual offer/answer exchange for paired peers. This is a transport foundation only: durable operation replication, automatic discovery/signaling, domestic STUN/TURN reachability, domain-safe conflict resolution, encrypted Supabase Storage backup/restore and real-device acceptance remain required before production use.
+
+Supabase must not be used for live records, signaling, or relay. It is reserved for encrypted backup and restore.
