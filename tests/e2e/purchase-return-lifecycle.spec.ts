@@ -14,6 +14,21 @@ test('purchase return consumes only its source purchase FIFO layer and reverses 
 
   await page.addInitScript(() => {
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    localStorage.setItem('billion_hesab_inventory_v2', JSON.stringify([{
+      id: 'e2e-return-item',
+      sku: 'E2E-RETURN-SKU',
+      name: 'کالای آزمایشی برگشت خرید',
+      category: 'مواد اولیه',
+      warehouse: 'انبار مرکزی FIFO',
+      qtyOnHand: 0,
+      unit: 'عدد',
+      reorderPoint: 0,
+      fifoUnitCost: 0,
+      totalValue: 0,
+      lastBatchDate: '۱۴۰۵/۰۱/۰۱',
+      lotNumber: 'E2E-RETURN-LOT',
+      cartonCount: 0,
+    }]));
   });
   await enterOfflineDashboard(page);
 
