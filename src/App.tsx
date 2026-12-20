@@ -36,7 +36,7 @@ const OverviewWorkspace = lazy(() => import('./components/OverviewWorkspace').th
 const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then((module) => ({ default: module.PartiesWorkspace })));
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
-import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './data/meshSync';
+import { applyMeshRecordTombstones, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './data/meshSync';
 import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { acknowledgePeerOperation, hasReceivedPeerOperation, recordReceivedPeerOperation } from './data/peerOperationJournal';
 import { flushDurableMeshOutbox } from './data/peerOperationDelivery';
@@ -1073,10 +1073,11 @@ function HesabApp() {
               seenKeys.has(change.storageKey) || !mergeByKey[change.storageKey] ||
               !isSupportedMeshDeltaPayload(change.storageKey, change.payload)) return false;
           seenKeys.add(change.storageKey);
-          if (hasConflictingMeshRecordOverlap(change.storageKey, localByKey[change.storageKey], change.payload)) {
+          if (hasConflictingMeshRecordOverlap(change.storageKey, localByKey[change.storageKey], change.payload, change.deletedRecords ?? [])) {
             hasConflict = true;
           } else {
-            nextValues[change.storageKey] = mergeByKey[change.storageKey](change.payload);
+            const merged = mergeByKey[change.storageKey](change.payload);
+            nextValues[change.storageKey] = applyMeshRecordTombstones(change.storageKey, merged, change.deletedRecords ?? []);
           }
         }
         if (hasConflict) {
@@ -1091,7 +1092,9 @@ function HesabApp() {
                 fromName: pkt.fromName || 'دستگاه همتا',
                 sentAt: pkt.sentAt,
                 localPayload: localByKey[change.storageKey],
-                remotePayload: change.payload,
+                remotePayload: change.deletedRecords?.length
+                  ? { payload: change.payload, deletedRecords: change.deletedRecords }
+                  : change.payload,
               });
             }
           } catch (error) {
@@ -1158,7 +1161,7 @@ function HesabApp() {
           [STORAGE_KEYS.bomFormulas]: bomFormulas,
           [STORAGE_KEYS.installments]: installments,
         };
-        if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload)) {
+        if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload, pkt.deletedRecords ?? [])) {
           try {
             await saveDurablePeerConflict({
               id: `p2p-${pkt.fromDeviceId || 'unknown'}-${pkt.storageKey}-${pkt.sentAt}`,
@@ -1167,7 +1170,9 @@ function HesabApp() {
               fromName: pkt.fromName || 'دستگاه همتا',
               sentAt: pkt.sentAt,
               localPayload: localPayloadByKey[pkt.storageKey],
-              remotePayload: pkt.payload,
+              remotePayload: pkt.deletedRecords?.length
+                ? { payload: pkt.payload, deletedRecords: pkt.deletedRecords }
+                : pkt.payload,
             });
           } catch (error) {
             showToast(error instanceof Error
@@ -1298,6 +1303,7 @@ function HesabApp() {
 
         if (applyState && nextValue !== undefined) {
           try {
+            nextValue = applyMeshRecordTombstones(pkt.storageKey, nextValue, pkt.deletedRecords ?? []);
             const values = pkt.storageKey === STORAGE_KEYS.bankReconciliation ? {} : { [pkt.storageKey]: nextValue };
             const meta = pkt.storageKey === STORAGE_KEYS.bankReconciliation
               ? prepareBankReconciliationBackupRestore(nextValue)
@@ -1495,40 +1501,40 @@ function HesabApp() {
     let nextValue: unknown;
     let applyState: (() => void) | null = null;
     if (conflict.storageKey === STORAGE_KEYS.journals) {
-      nextValue = mergeRecordsByKey(journals, remote as JournalEntry[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.journals, mergeRecordsByKey(journals, remote as JournalEntry[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setJournals(nextValue as JournalEntry[]);
     } else if (conflict.storageKey === STORAGE_KEYS.invoices) {
-      nextValue = mergeRecordsByKey(invoices, remote as InvoiceRecord[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.invoices, mergeRecordsByKey(invoices, remote as InvoiceRecord[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setInvoices(nextValue as InvoiceRecord[]);
     } else if (conflict.storageKey === STORAGE_KEYS.cheques) {
-      nextValue = mergeRecordsByKey(cheques, remote as ChequeItem[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.cheques, mergeRecordsByKey(cheques, remote as ChequeItem[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setCheques(nextValue as ChequeItem[]);
     } else if (conflict.storageKey === STORAGE_KEYS.inventory) {
-      nextValue = mergeRecordsByKey(inventory, remote as InventoryItem[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.inventory, mergeRecordsByKey(inventory, remote as InventoryItem[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setInventory(nextValue as InventoryItem[]);
     } else if (conflict.storageKey === STORAGE_KEYS.purchaseOrders) {
-      nextValue = mergeRecordsByKey(purchaseOrders, remote as PurchaseOrderRecord[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.purchaseOrders, mergeRecordsByKey(purchaseOrders, remote as PurchaseOrderRecord[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setPurchaseOrders(nextValue as PurchaseOrderRecord[]);
     } else if (conflict.storageKey === STORAGE_KEYS.fifoLayers) {
-      nextValue = mergeRecordsByKey(fifoLayers, remote as FifoCostLayer[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.fifoLayers, mergeRecordsByKey(fifoLayers, remote as FifoCostLayer[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setFifoLayers(nextValue as FifoCostLayer[]);
     } else if (conflict.storageKey === STORAGE_KEYS.parties) {
-      nextValue = mergeRecordsByKey(parties, remote as PartyRecord[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.parties, mergeRecordsByKey(parties, remote as PartyRecord[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setParties(nextValue as PartyRecord[]);
     } else if (conflict.storageKey === STORAGE_KEYS.movements) {
-      nextValue = mergeRecordsByKey(movements, remote as WarehouseMovement[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.movements, mergeRecordsByKey(movements, remote as WarehouseMovement[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setMovements(nextValue as WarehouseMovement[]);
     } else if (conflict.storageKey === STORAGE_KEYS.bankTxs) {
-      nextValue = mergeRecordsByKey(bankTxs, remote as BankTransaction[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.bankTxs, mergeRecordsByKey(bankTxs, remote as BankTransaction[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setBankTxs(nextValue as BankTransaction[]);
     } else if (conflict.storageKey === STORAGE_KEYS.assets) {
-      nextValue = mergeRecordsByKey(assets, remote as FixedAsset[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.assets, mergeRecordsByKey(assets, remote as FixedAsset[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setAssets(nextValue as FixedAsset[]);
     } else if (conflict.storageKey === STORAGE_KEYS.accounts) {
-      nextValue = mergeRecordsByKey(accounts, remote as AccountNode[], (row) => row.code);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.accounts, mergeRecordsByKey(accounts, remote as AccountNode[], (row) => row.code), remoteDeletedRecords);
       applyState = () => setAccounts(nextValue as AccountNode[]);
     } else if (conflict.storageKey === STORAGE_KEYS.currencies) {
-      nextValue = mergeRecordsByKey(currencies, remote as CurrencyRate[], (row) => row.code);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.currencies, mergeRecordsByKey(currencies, remote as CurrencyRate[], (row) => row.code), remoteDeletedRecords);
       applyState = () => setCurrencies(nextValue as CurrencyRate[]);
     } else if (conflict.storageKey === STORAGE_KEYS.company) {
       nextValue = remote as CompanySettings;
@@ -1540,49 +1546,49 @@ function HesabApp() {
       nextValue = remote as string[];
       applyState = () => setLockedFiscalYears(nextValue as string[]);
     } else if (conflict.storageKey === STORAGE_KEYS.auditLogs) {
-      nextValue = mergeRecordsByKey(auditLogs, remote as AuditLogEntry[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.auditLogs, mergeRecordsByKey(auditLogs, remote as AuditLogEntry[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setAuditLogs(nextValue as AuditLogEntry[]);
     } else if (conflict.storageKey === STORAGE_KEYS.notifications) {
-      nextValue = mergeRecordsByKey(notifications, remote as NotificationItem[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.notifications, mergeRecordsByKey(notifications, remote as NotificationItem[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setNotifications(nextValue as NotificationItem[]);
     } else if (conflict.storageKey === STORAGE_KEYS.filterPresets) {
-      nextValue = mergeRecordsByKey(savedFilterPresets, remote as SavedInvoiceFilterPreset[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.filterPresets, mergeRecordsByKey(savedFilterPresets, remote as SavedInvoiceFilterPreset[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setSavedFilterPresets(nextValue as SavedInvoiceFilterPreset[]);
     } else if (conflict.storageKey === STORAGE_KEYS.employees) {
-      nextValue = mergeRecordsByKey(employees, remote as EmployeeRecord[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.employees, mergeRecordsByKey(employees, remote as EmployeeRecord[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setEmployees(nextValue as EmployeeRecord[]);
     } else if (conflict.storageKey === STORAGE_KEYS.costCenters) {
-      nextValue = mergeRecordsByKey(costCenters, remote as CostCenterRecord[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.costCenters, mergeRecordsByKey(costCenters, remote as CostCenterRecord[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setCostCenters(nextValue as CostCenterRecord[]);
     } else if (conflict.storageKey === STORAGE_KEYS.importDossiers) {
-      nextValue = mergeRecordsByKey(importDossiers, remote as ImportDossier[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.importDossiers, mergeRecordsByKey(importDossiers, remote as ImportDossier[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setImportDossiers(nextValue as ImportDossier[]);
     } else if (conflict.storageKey === STORAGE_KEYS.subcontractJobs) {
-      nextValue = mergeRecordsByKey(subcontractJobs, remote as SubcontractJob[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.subcontractJobs, mergeRecordsByKey(subcontractJobs, remote as SubcontractJob[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setSubcontractJobs(nextValue as SubcontractJob[]);
     } else if (conflict.storageKey === STORAGE_KEYS.voucherTemplates) {
-      nextValue = mergeRecordsByKey(voucherTemplates, remote as VoucherTemplateRecord[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.voucherTemplates, mergeRecordsByKey(voucherTemplates, remote as VoucherTemplateRecord[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setVoucherTemplates(nextValue as VoucherTemplateRecord[]);
     } else if (conflict.storageKey === STORAGE_KEYS.pettyCash) {
-      nextValue = mergeRecordsByKey(pettyCash, remote as PettyCashFund[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.pettyCash, mergeRecordsByKey(pettyCash, remote as PettyCashFund[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setPettyCash(nextValue as PettyCashFund[]);
     } else if (conflict.storageKey === STORAGE_KEYS.recurringVouchers) {
-      nextValue = mergeRecordsByKey(recurringVouchers, remote as RecurringVoucherRule[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.recurringVouchers, mergeRecordsByKey(recurringVouchers, remote as RecurringVoucherRule[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setRecurringVouchers(nextValue as RecurringVoucherRule[]);
     } else if (conflict.storageKey === STORAGE_KEYS.bankLoans) {
-      nextValue = mergeRecordsByKey(bankLoans, remote as BankLoanRecord[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.bankLoans, mergeRecordsByKey(bankLoans, remote as BankLoanRecord[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setBankLoans(nextValue as BankLoanRecord[]);
     } else if (conflict.storageKey === STORAGE_KEYS.dyeLots) {
-      nextValue = mergeRecordsByKey(dyeLots, remote as DyeLotRecord[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.dyeLots, mergeRecordsByKey(dyeLots, remote as DyeLotRecord[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setDyeLots(nextValue as DyeLotRecord[]);
     } else if (conflict.storageKey === STORAGE_KEYS.warehouseSlips) {
-      nextValue = mergeRecordsByKey(warehouseSlips, remote as WarehouseSlipRecord[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.warehouseSlips, mergeRecordsByKey(warehouseSlips, remote as WarehouseSlipRecord[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setWarehouseSlips(nextValue as WarehouseSlipRecord[]);
     } else if (conflict.storageKey === STORAGE_KEYS.bomFormulas) {
-      nextValue = mergeRecordsByKey(bomFormulas, remote as BomFormulaRecord[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.bomFormulas, mergeRecordsByKey(bomFormulas, remote as BomFormulaRecord[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setBomFormulas(nextValue as BomFormulaRecord[]);
     } else if (conflict.storageKey === STORAGE_KEYS.installments) {
-      nextValue = mergeRecordsByKey(installments, remote as InstallmentPlanRecord[], (row) => row.id);
+      nextValue = applyMeshRecordTombstones(STORAGE_KEYS.installments, mergeRecordsByKey(installments, remote as InstallmentPlanRecord[], (row) => row.id), remoteDeletedRecords);
       applyState = () => setInstallments(nextValue as InstallmentPlanRecord[]);
     } else if (conflict.storageKey === STORAGE_KEYS.bankReconciliation) {
       nextValue = remote;
