@@ -691,14 +691,19 @@ function HesabApp() {
         details,
       };
       const nextAuditLogs = [entry, ...(auditBase ?? auditLogsRef.current)];
-      if (Object.keys(localValues).length && (metaEntries.length || Object.keys(options).length)) {
-        throw new Error('ثبت هم‌زمان داده محلی با گزینه‌های تراکنش اضافی پشتیبانی نمی‌شود.');
+      if (Object.keys(localValues).length && metaEntries.length) {
+        throw new Error('ثبت هم‌زمان داده محلی با فرادادهٔ تراکنش اضافی پشتیبانی نمی‌شود.');
       }
+      const localCommitOptions = {
+        ...options,
+        queueP2P: options.queueP2P ?? role !== 'supervisor',
+        fromName: options.fromName ?? (userPrefs.deviceName || userPrefs.displayName || 'دستگاه مدیریت'),
+      };
       const result = Object.keys(localValues).length
         ? await commitBackupRestoreBatch({
             ...values,
             [STORAGE_KEYS.auditLogs]: nextAuditLogs,
-          }, localValues)
+          }, localValues, localCommitOptions)
         : await commitDurableStorageBatch({
             ...values,
             [STORAGE_KEYS.auditLogs]: nextAuditLogs,
