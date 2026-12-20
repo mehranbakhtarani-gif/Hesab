@@ -1702,6 +1702,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           if (isEncryptedBackupEnvelope(parsed)) {
                             if (restorePassphrase.trim().length >= 4) {
                               const plain = await decryptBackupPayload(parsed, restorePassphrase);
+                              if (!window.confirm('بازیابی این فایل، بخش‌های انتخاب‌شده از داده‌های فعلی را جایگزین می‌کند. قبل از ادامه مطمئن شوید نسخهٔ پشتیبان دارید. ادامه می‌دهید؟')) return;
                               const restored = await onImportBackup(filterSnapshotJson(plain));
                               if (restored === true) {
                                 setPendingEncryptedRaw(null);
@@ -1717,6 +1718,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               setBackupNotice('فایل رمزگذاری‌شده شناسایی شد؛ لطفاً رمز عبور فایل را وارد و تایید کنید.');
                             }
                           } else {
+                            if (!window.confirm('بازیابی این فایل، بخش‌های انتخاب‌شده از داده‌های فعلی را جایگزین می‌کند. قبل از ادامه مطمئن شوید نسخهٔ پشتیبان دارید. ادامه می‌دهید؟')) return;
                             const restored = await onImportBackup(filterSnapshotJson(reader.result));
                             if (restored === true) {
                               setPendingEncryptedRaw(null);
@@ -1777,6 +1779,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       try {
                         const env = JSON.parse(pendingEncryptedRaw);
                         const plain = await decryptBackupPayload(env, restorePassphrase);
+                        if (!window.confirm('بازیابی این فایل، داده‌های فعلی را جایگزین می‌کند. قبل از ادامه مطمئن شوید نسخهٔ پشتیبان دارید. ادامه می‌دهید؟')) return;
                         const restored = await onImportBackup(plain);
                         if (restored === true) {
                           setPendingEncryptedRaw(null);
