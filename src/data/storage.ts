@@ -329,9 +329,8 @@ export function saveStored<T>(key: string, value: T): void {
   let saved = false;
   try { window.localStorage.setItem(key, serialized); saved = true; } catch { /* local copy is authoritative for the UI */ }
   const recordKey = SHARED_STORAGE_KEY_MAP[key];
-  // Persist every changed canonical key locally. The IndexedDB layer only
-  // enqueues it after sync bootstrap, so first-run defaults stay local while
-  // a genuinely new business record created later is not silently skipped.
+  // Persist every changed canonical key locally. Core shared collections use
+  // the atomic P2P path after their first local seed has been established.
   if (saved && recordKey && previous !== serialized) {
     if (P2P_SYNC_STORAGE_KEYS.has(key) && Array.isArray(storedValue) && previous !== null) {
       // State-only UI mutations still enter the same atomic P2P commit path.
