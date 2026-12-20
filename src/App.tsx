@@ -151,6 +151,8 @@ import {
   recoverMissingSharedRecordsFromLocalDatabase,
   createLocalFirstStorageRecoveryBundle,
   commitDurableStorageBatch,
+  commitBackupRestoreBatch,
+  recoverPendingBackupRestore,
   STORAGE_KEYS,
 } from './data/storage';
 import { isSupportedMeshDeltaPayload } from './data/meshSync';
@@ -734,8 +736,18 @@ function HesabApp() {
   // IndexedDB cache-wipe recovery on mount (before enabling write-through mirroring)
   useEffect(() => {
     let active = true;
-    recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS))
+    recoverPendingBackupRestore()
+      .then(async (pendingRestore) => {
+        if (!active) return undefined;
+        const restored = pendingRestore.recoveredValues;
+        if (Object.prototype.hasOwnProperty.call(restored, STORAGE_KEYS.operators)) setOperators(restored[STORAGE_KEYS.operators] as RbacOperatorRecord[]);
+        if (Object.prototype.hasOwnProperty.call(restored, STORAGE_KEYS.userPrefs)) setUserPrefs(restored[STORAGE_KEYS.userPrefs] as UserPreferences);
+        if (Object.prototype.hasOwnProperty.call(restored, STORAGE_KEYS.role)) setRole(restored[STORAGE_KEYS.role] as UserRole);
+        if (Object.prototype.hasOwnProperty.call(restored, STORAGE_KEYS.offlineQueue)) setOfflineQueue(restored[STORAGE_KEYS.offlineQueue] as OfflineQueueItem[]);
+        return recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS));
+      })
       .then(async (legacyRecovery) => {
+        if (!legacyRecovery || !active) return;
         const localFirstRecovery = await recoverMissingSharedRecordsFromLocalDatabase(Object.values(STORAGE_KEYS));
         if (!active) return;
         const conflictingKeys = [...new Set([...legacyRecovery.conflictingKeys, ...localFirstRecovery.conflictingKeys])];
@@ -777,12 +789,15 @@ function HesabApp() {
             `${toPersianDigits(recoveredKeys.length)} کلید اطلاعاتی پس از پاک شدن کش مرورگر، به‌صورت خودکار از مخزن پایدار IndexedDB بازیابی شد.`
           );
         }
+        // Fail closed: no write-through effects are enabled until every startup
+        // recovery stage has completed successfully.
+        setIdbReady(true);
       })
       .catch(() => {
-        if (active) setStorageRecoveryError('بررسی مخزن پایدار IndexedDB انجام نشد. تا رفع مشکل، از ثبت اطلاعات مهم خودداری کنید و پیش از ادامه نسخهٔ پشتیبان تهیه کنید.');
-      })
-      .finally(() => {
-        if (active) setIdbReady(true);
+        if (active) {
+          setStorageRecoveryError('بازیابی خودکار اطلاعات محلی ناموفق بود. برای جلوگیری از اعمال ناقص، فضای کاری قفل شده است. داده‌های مرورگر را پاک نکنید؛ ژورنال بازیابی در صورت وجود برای بررسی بعدی حفظ می‌شود.');
+          setIdbReady(false);
+        }
       });
     return () => {
       active = false;
@@ -1908,7 +1923,7 @@ function HesabApp() {
     return true;
   };
 
-  const handleImportBackup = async (jsonText: string): Promise<boolean> => {
+  const handleImportBackup = async (jsonText: string): Promise<boolean | 'partial'> => {
     let snap: Partial<FullBackupSnapshot>;
     try {
       const parsed = parseBackupRootSafely(jsonText);
@@ -1959,12 +1974,21 @@ function HesabApp() {
     if (snap.invoiceSettings) durableValues[STORAGE_KEYS.invoiceSettings] = snap.invoiceSettings;
     if (snap.filterPresets) durableValues[STORAGE_KEYS.filterPresets] = snap.filterPresets;
 
-    try { await commitDurableStorageBatch(durableValues); }
+    const localBackupValues: Record<string, unknown> = {};
+    if (snap.operators) localBackupValues[STORAGE_KEYS.operators] = snap.operators;
+    if (snap.userPrefs) localBackupValues[STORAGE_KEYS.userPrefs] = snap.userPrefs;
+    if (snap.role) localBackupValues[STORAGE_KEYS.role] = snap.role;
+    if (snap.offlineQueue) localBackupValues[STORAGE_KEYS.offlineQueue] = snap.offlineQueue;
+
+    let restoreResult: Awaited<ReturnType<typeof commitBackupRestoreBatch>>;
+    try { restoreResult = await commitBackupRestoreBatch(durableValues, localBackupValues); }
     catch (error) {
       playAudioCue('warning', audioEnabled);
       showToast(`بازیابی متوقف شد؛ نسخهٔ فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
       return false;
     }
+    const restoreNeedsRecovery = restoreResult.localPendingKeys.length > 0 ||
+      restoreResult.mirrorPendingKeys.length > 0 || !restoreResult.repairMarkerSaved;
 
     if (snap.journals) setJournals(snap.journals);
     if (snap.invoices) setInvoices(snap.invoices);
@@ -1982,7 +2006,7 @@ function HesabApp() {
     if (snap.costCenters) setCostCenters(snap.costCenters);
     if (snap.subcontractJobs) setSubcontractJobs(snap.subcontractJobs);
     if (snap.importDossiers) setImportDossiers(snap.importDossiers);
-    if (snap.operators) { saveStored(STORAGE_KEYS.operators, snap.operators); setOperators(snap.operators); }
+    if (snap.operators) setOperators(snap.operators);
     if (snap.voucherTemplates) setVoucherTemplates(snap.voucherTemplates);
     if (snap.pettyCash) setPettyCash(snap.pettyCash);
     if (snap.recurringVouchers) setRecurringVouchers(snap.recurringVouchers);
@@ -1997,14 +2021,25 @@ function HesabApp() {
     if (snap.company) setCompany(snap.company);
     if (snap.lockedFiscalYears) setLockedFiscalYears(snap.lockedFiscalYears);
     if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
-    if (snap.userPrefs) { saveStored(STORAGE_KEYS.userPrefs, snap.userPrefs); setUserPrefs(snap.userPrefs); }
-    if (snap.role) { saveStored(STORAGE_KEYS.role, snap.role); setRole(snap.role); }
+    if (snap.userPrefs) setUserPrefs(snap.userPrefs);
+    if (snap.role) setRole(snap.role);
     if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
-    if (snap.offlineQueue) { saveStored(STORAGE_KEYS.offlineQueue, snap.offlineQueue); setOfflineQueue(snap.offlineQueue); }
-    appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل شامل لایه‌های FIFO از فایل پشتیبان بازیابی شد.');
-    playAudioCue('success', audioEnabled);
-    showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
-    return true;
+    if (snap.offlineQueue) setOfflineQueue(snap.offlineQueue);
+    appendAudit(
+      'بازیابی پشتیبان JSON',
+      'تنظیمات',
+      restoreNeedsRecovery
+        ? 'داده‌های پایدار و لایه‌های FIFO بازیابی شدند؛ تکمیل آینهٔ مرورگر یا ژورنال بازیابی نیازمند بررسی است.'
+        : 'داده‌های کامل شامل لایه‌های FIFO و تنظیمات از فایل پشتیبان بازیابی شد.'
+    );
+    if (restoreNeedsRecovery) {
+      playAudioCue('warning', audioEnabled);
+      showToast('داده‌های اصلی و FIFO در مخزن پایدار ثبت شدند، اما همگام‌سازی نسخهٔ مرورگر کامل نشد؛ داده‌های سایت را پاک نکنید.');
+    } else {
+      playAudioCue('success', audioEnabled);
+      showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
+    }
+    return restoreNeedsRecovery ? 'partial' : true;
   };
 
   const handleCreateSnapshot = (label: string) => {
@@ -2025,7 +2060,8 @@ function HesabApp() {
 
   const handleRestoreSnapshot = async (snap: LocalSnapshotRecord) => {
     const restored = await handleImportBackup(snap.payloadJson);
-    if (restored) appendAudit('بازیابی اسنپ‌شات محلی', 'تنظیمات', `بازگشت به نسخه ${snap.label}`);
+    if (restored === true) appendAudit('بازیابی اسنپ‌شات محلی', 'تنظیمات', `بازگشت به نسخه ${snap.label}`);
+    else if (restored === 'partial') appendAudit('بازیابی ناقص اسنپ‌شات محلی', 'تنظیمات', `داده‌های پایدار نسخه ${snap.label} بازیابی شدند؛ تکمیل آینهٔ مرورگر نیازمند بررسی است.`);
   };
 
   const handleDeleteSnapshot = (id: string) => {
@@ -2282,8 +2318,18 @@ function HesabApp() {
     return (
       <div dir="rtl" role="status" aria-live="polite" className="min-h-screen grid place-items-center bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface p-6">
         <div className="text-center">
-          <div className="text-sm font-bold">در حال بررسی و بازیابی اطلاعات محلی…</div>
-          <p className="mt-2 text-xs opacity-70">تا پایان بررسی نسخه‌های localStorage و IndexedDB، فضای ثبت اطلاعات غیرفعال است.</p>
+          {storageRecoveryError ? (
+            <section role="alert" aria-live="assertive" className="mt-4 max-w-xl rounded-xl border border-red-500/50 bg-red-50 dark:bg-red-950/30 p-4 text-right text-red-950 dark:text-red-100">
+              <p className="text-sm font-bold">بازیابی اطلاعات متوقف شد</p>
+              <p className="mt-2 text-xs leading-6">{storageRecoveryError}</p>
+              <p className="mt-2 text-xs leading-6">هیچ فضای ثبت اطلاعاتی باز نشده و دادهٔ مشکوک اعمال نشده است. برای جلوگیری از ازدست‌رفتن امکان بازیابی، داده‌های سایت یا حافظهٔ مرورگر را پاک نکنید.</p>
+            </section>
+          ) : (
+            <>
+              <div className="text-sm font-bold">در حال بررسی و بازیابی اطلاعات محلی…</div>
+              <p className="mt-2 text-xs opacity-70">تا پایان بررسی نسخه‌های localStorage و IndexedDB، فضای ثبت اطلاعات غیرفعال است.</p>
+            </>
+          )}
         </div>
       </div>
     );

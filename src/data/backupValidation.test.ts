@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseBackupRootSafely, validateBackupPayload } from './backupValidation';
+import { createFullBackupSnapshot } from './storage';
 
 test('Backup parser removes prototype-sensitive keys recursively', () => {
   const parsed = parseBackupRootSafely(
@@ -32,6 +33,14 @@ test('Backup validation rejects malformed supplied collections and settings', ()
   assert.equal(validateBackupPayload({ fifoLayers: [[{ id: 'nested' }]] }), false);
   assert.equal(validateBackupPayload({ company: [] }), false);
   assert.equal(validateBackupPayload({ userPrefs: null }), false);
+  assert.equal(validateBackupPayload({ invoices: [{ items: [null] }] }), false);
+  assert.equal(validateBackupPayload({ invoices: [{ items: 'not-an-array' }] }), false);
+  assert.equal(validateBackupPayload({ journals: [{ lineItems: [{ debit: Infinity }] }] }), false);
+  assert.equal(validateBackupPayload({ inventory: [{ fifoLayers: [{ id: 'layer' }] }] }), true);
+  assert.equal(validateBackupPayload({ inventory: [{ fifoLayers: [[{ id: 'nested' }]] }] }), false);
+  assert.equal(validateBackupPayload({ bomFormulas: [{ components: [{ sku: 'A' }] }] }), true);
+  assert.equal(validateBackupPayload({ invoiceSettings: { columnOrder: [null] } }), false);
+  assert.equal(validateBackupPayload({ invoices: [{ items: [{ value: 1 }] }] }), true);
 });
 
 test('Backup validation rejects malformed primitive arrays and metadata', () => {
@@ -42,4 +51,13 @@ test('Backup validation rejects malformed primitive arrays and metadata', () => 
   assert.equal(validateBackupPayload({ exportedAt: 123 }), false);
   assert.equal(validateBackupPayload({ role: {} }), false);
   assert.equal(validateBackupPayload({ journals: [] }), true);
+});
+
+
+test('new backups never export device pairing credentials and legacy peer data is ignored', () => {
+  const snapshot = createFullBackupSnapshot() as unknown as Record<string, unknown>;
+  assert.equal('pairedPeers' in snapshot, false);
+  // Older backups may contain peer tokens; the restore validator treats this
+  // legacy field as an ignored extension rather than restoring credentials.
+  assert.equal(validateBackupPayload({ version: 5, pairedPeers: [{ outboundToken: 'secret', inboundToken: 'secret' }] }), true);
 });

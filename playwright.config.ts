@@ -4,7 +4,9 @@ const deployedBaseURL = process.env.PLAYWRIGHT_BASE_URL;
 
 export default defineConfig({
   testDir: './tests/e2e',
-  fullyParallel: false,
+  // Each test receives an isolated browser context; allow tests within a spec file to run concurrently.
+  fullyParallel: true,
+  workers: process.env.CI ? 4 : undefined,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   reporter: 'list',

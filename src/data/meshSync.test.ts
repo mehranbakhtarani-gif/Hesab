@@ -9,7 +9,7 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.cheques, { id: 'c1', chequeNumber: 'CH-1', party: 'customer', bank: 'bank', dueDate: '1404/01/02', amount: 10, type: 'دریافتنی', status: 'در جریان' }],
   [STORAGE_KEYS.inventory, { id: 'inv1', sku: 'SKU-1', name: 'item', category: 'raw', warehouse: 'main', unit: 'kg', qtyOnHand: 1, reorderPoint: 0, fifoUnitCost: 10, totalValue: 10, lastBatchDate: '1404/01/01', lotNumber: 'LOT-1', cartonCount: 1 }],
   [STORAGE_KEYS.fifoLayers, { id: 'f1', sku: 'SKU-1', productName: 'item', warehouse: 'main', date: '1404/01/01', lotNumber: 'LOT-1', initialQty: 1, remainingQty: 1, unitCost: 10, sourceDoc: 'OPENING' }],
-  [STORAGE_KEYS.parties, { id: 'p1', code: 'P1', name: 'party', partyType: 'customer', nationalId: '', economicCode: '', phone: '', email: '', city: '', address: '', creditLimit: 0, discountPct: 0, openingBalance: 0, status: 'فعال' }],
+  [STORAGE_KEYS.parties, { id: 'p1', code: 'P1', name: 'party', partyType: 'customer', priceTier: 'standard', nationalId: '', economicCode: '', phone: '', email: '', city: '', address: '', creditLimit: 0, discountPct: 0, openingBalance: 0, status: 'فعال' }],
   [STORAGE_KEYS.movements, { id: 'm1', date: '1404/01/01', type: 'ورود', sku: 'SKU-1', itemName: 'item', qty: 1, unitCost: 10, referenceDoc: 'PO-1', warehouse: 'main' }],
   [STORAGE_KEYS.bankTxs, { id: 'b1', date: '1404/01/01', bankName: 'bank', description: 'deposit', amount: 10, type: 'واریز', reconciled: false }],
   [STORAGE_KEYS.assets, { id: 'a1', code: 'A1', name: 'asset', category: 'تجهیزات IT', acquisitionDate: '1404/01/01', cost: 10, accumulatedDepreciation: 0, usefulLifeYears: 5, method: 'خط مستقیم', status: 'فعال' }],
@@ -50,6 +50,9 @@ test('rejects records with missing required fields or invalid primitive values',
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.invoices, [{ ...invoice, items: null }]), false);
   const bankTx = validRecords[7][1];
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.bankTxs, [{ ...bankTx, reconciled: 'false' }]), false);
+  const party = validRecords[5][1];
+  const { priceTier: _priceTier, ...partyWithoutPriceTier } = party;
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.parties, [partyWithoutPriceTier]), false);
   const currency = validRecords[10][1];
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.currencies, [{ ...currency, rateToIrr: Infinity }]), false);
 });

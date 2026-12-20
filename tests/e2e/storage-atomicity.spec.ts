@@ -509,3 +509,350 @@ test('journal reversals wait for durable commit and do not publish on IndexedDB 
   expect(finalJournals).toHaveLength(2);
   expect(finalJournals.filter((entry: { id: string }) => entry.id === original.id)).toHaveLength(1);
 });
+
+test('an interrupted backup restore replays local settings from the durable startup journal', async ({ page }) => {
+  await page.addInitScript(async () => {
+    localStorage.setItem('billion_hesab_operators_v2', JSON.stringify([{ id: 'old-operator' }]));
+    localStorage.setItem('billion_hesab_user_prefs_v2', JSON.stringify({ displayName: 'نسخه قبلی' }));
+    localStorage.setItem('billion_hesab_role_v2', JSON.stringify('chief_accountant'));
+    localStorage.setItem('billion_hesab_offline_queue_v2', JSON.stringify([{ id: 'old-queue' }]));
+
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 2);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        const records = db.createObjectStore('records', { keyPath: 'key' });
+        records.createIndex('updatedAt', 'updatedAt');
+        records.createIndex('revision', 'revision');
+        const outbox = db.createObjectStore('outbox', { keyPath: 'id' });
+        outbox.createIndex('deviceId', 'deviceId');
+        outbox.createIndex('localRevision', 'localRevision');
+        outbox.createIndex('recordKey', 'recordKey');
+        outbox.createIndex('status', 'status');
+        outbox.createIndex('createdAt', 'createdAt');
+        outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        db.createObjectStore('meta', { keyPath: 'key' });
+        const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
+        batches.createIndex('createdAt', 'createdAt');
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const transaction = db.transaction('meta', 'readwrite');
+        transaction.objectStore('meta').put({
+          key: 'pendingBackupRestoreV1',
+          value: {
+            version: 1,
+            createdAt: new Date().toISOString(),
+            values: {
+              billion_hesab_operators_v2: [{ id: 'restored-operator' }],
+              billion_hesab_user_prefs_v2: { displayName: 'نسخه بازیابی‌شده' },
+              billion_hesab_role_v2: 'warehouse',
+              billion_hesab_offline_queue_v2: [{ id: 'restored-queue' }],
+            },
+          },
+        });
+        transaction.oncomplete = () => { db.close(); resolve(); };
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => reject(transaction.error);
+      };
+    });
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+
+  // The application mounts after the offline-session gate is accepted.
+  // Enter it first so its startup recovery effect can replay the journal;
+  // then wait for the durable marker to clear before asserting hydrated data.
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect.poll(async () => {
+    const database = await readLocalDatabase(page);
+    return database.meta.find((entry: { key: string }) => entry.key === 'pendingBackupRestoreV1') ?? null;
+  }, { timeout: 30_000 }).toBeNull();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]'))).toEqual([{ id: 'restored-operator' }]);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}'))).toEqual({ displayName: 'نسخه بازیابی‌شده' });
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_role_v2') || 'null'))).toBe('warehouse');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_offline_queue_v2') || '[]'))).toEqual([{ id: 'restored-queue' }]);
+
+  const marker = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = db.transaction('meta', 'readonly');
+        const request = transaction.objectStore('meta').get('pendingBackupRestoreV1');
+        request.onsuccess = () => resolve(request.result ?? null);
+        request.onerror = () => reject(request.error);
+      });
+    } finally { db.close(); }
+  });
+  expect(marker).toBeNull();
+});
+
+
+
+test('interrupted backup restore keeps its journal after a localStorage quota failure and retries on next startup', async ({ page }) => {
+  await page.addInitScript(async () => {
+    // addInitScript runs on every navigation; seed the interrupted restore only once.
+    if (sessionStorage.getItem('__hesab_restore_quota_fixture_seeded') === '1') return;
+    sessionStorage.setItem('__hesab_restore_quota_fixture_seeded', '1');
+
+    const operatorsKey = 'billion_hesab_operators_v2';
+    const prefsKey = 'billion_hesab_user_prefs_v2';
+    const quotaFlag = '__hesab_restore_quota_once';
+    const nativeSetItem = Storage.prototype.setItem;
+    localStorage.setItem(operatorsKey, JSON.stringify([{ id: 'old-operator' }]));
+    localStorage.setItem(prefsKey, JSON.stringify({ displayName: 'نسخه قبلی' }));
+    localStorage.setItem(quotaFlag, '1');
+    Storage.prototype.setItem = function(key: string, value: string) {
+      if (key === prefsKey && this === localStorage && localStorage.getItem(quotaFlag) === '1') {
+        nativeSetItem.call(localStorage, quotaFlag, '0');
+        throw new DOMException('Simulated restore quota exhaustion', 'QuotaExceededError');
+      }
+      return nativeSetItem.call(this, key, value);
+    };
+
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 2);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        const records = db.createObjectStore('records', { keyPath: 'key' });
+        records.createIndex('updatedAt', 'updatedAt');
+        records.createIndex('revision', 'revision');
+        const outbox = db.createObjectStore('outbox', { keyPath: 'id' });
+        outbox.createIndex('deviceId', 'deviceId');
+        outbox.createIndex('localRevision', 'localRevision');
+        outbox.createIndex('recordKey', 'recordKey');
+        outbox.createIndex('status', 'status');
+        outbox.createIndex('createdAt', 'createdAt');
+        outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        db.createObjectStore('meta', { keyPath: 'key' });
+        const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
+        batches.createIndex('createdAt', 'createdAt');
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('meta', 'readwrite');
+        tx.objectStore('meta').put({
+          key: 'pendingBackupRestoreV1',
+          value: {
+            version: 1,
+            createdAt: new Date().toISOString(),
+            values: {
+              [operatorsKey]: [{ id: 'restored-operator' }],
+              [prefsKey]: { displayName: 'نسخه بازیابی‌شده' },
+            },
+          },
+        });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_restore_quota_once'))).toBe('0');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]')))
+    .toEqual([{ id: 'restored-operator' }]);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}')))
+    .toEqual({ displayName: 'نسخه قبلی' });
+
+  const pendingAfterFailure = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('meta', 'readonly');
+        const request = tx.objectStore('meta').get('pendingBackupRestoreV1');
+        request.onsuccess = () => resolve(request.result ?? null);
+        request.onerror = () => reject(request.error);
+      });
+    } finally { db.close(); }
+  });
+  expect(pendingAfterFailure).toBeTruthy();
+  await expect(page.getByRole('alert').getByText('بازیابی اطلاعات متوقف شد'))
+    .toBeVisible({ timeout: 30_000 });
+  // The durable marker plus the unchanged second setting prove replay stopped safely;
+  // reload below verifies that the preserved journal can complete on the next startup.
+
+  // Offline-entry state is retained in sessionStorage across reloads, so
+  // startup resumes directly into the workspace and replays the pending journal.
+  await page.reload();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]')))
+    .toEqual([{ id: 'restored-operator' }]);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}')))
+    .toEqual({ displayName: 'نسخه بازیابی‌شده' });
+
+  const pendingAfterRetry = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('meta', 'readonly');
+        const request = tx.objectStore('meta').get('pendingBackupRestoreV1');
+        request.onsuccess = () => resolve(request.result ?? null);
+        request.onerror = () => reject(request.error);
+      });
+    } finally { db.close(); }
+  });
+  expect(pendingAfterRetry).toBeNull();
+});
+
+test('corrupt backup restore journal with unsupported key is preserved without overwriting local settings', async ({ page }) => {
+  await page.addInitScript(async () => {
+    const operatorsKey = 'billion_hesab_operators_v2';
+    const prefsKey = 'billion_hesab_user_prefs_v2';
+    localStorage.setItem(operatorsKey, JSON.stringify([{ id: 'keep-operator' }]));
+    localStorage.setItem(prefsKey, JSON.stringify({ displayName: 'نسخه امن محلی' }));
+
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 2);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        const records = db.createObjectStore('records', { keyPath: 'key' });
+        records.createIndex('updatedAt', 'updatedAt');
+        records.createIndex('revision', 'revision');
+        const outbox = db.createObjectStore('outbox', { keyPath: 'id' });
+        outbox.createIndex('deviceId', 'deviceId');
+        outbox.createIndex('localRevision', 'localRevision');
+        outbox.createIndex('recordKey', 'recordKey');
+        outbox.createIndex('status', 'status');
+        outbox.createIndex('createdAt', 'createdAt');
+        outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        db.createObjectStore('meta', { keyPath: 'key' });
+        const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
+        batches.createIndex('createdAt', 'createdAt');
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('meta', 'readwrite');
+        tx.objectStore('meta').put({
+          key: 'pendingBackupRestoreV1',
+          value: {
+            version: 1,
+            createdAt: new Date().toISOString(),
+            values: {
+              [operatorsKey]: [{ id: 'must-not-overwrite' }],
+              'unsupported-device-secret': 'invalid',
+            },
+          },
+        });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'بازیابی خودکار اطلاعات محلی ناموفق بود' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('نمای کلی مالی و تراز')).toHaveCount(0);
+
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]')))
+    .toEqual([{ id: 'keep-operator' }]);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}')))
+    .toEqual({ displayName: 'نسخه امن محلی' });
+
+  const pending = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('meta', 'readonly');
+        const request = tx.objectStore('meta').get('pendingBackupRestoreV1');
+        request.onsuccess = () => resolve(request.result?.value ?? null);
+        request.onerror = () => reject(request.error);
+      });
+    } finally { db.close(); }
+  });
+  expect(pending).toMatchObject({
+    version: 1,
+    values: {
+      'unsupported-device-secret': 'invalid',
+    },
+  });
+});
+
+
+test('invalid backup restore journal value is rejected before any local setting is overwritten', async ({ page }) => {
+  await page.addInitScript(async () => {
+    const operatorsKey = 'billion_hesab_operators_v2';
+    const prefsKey = 'billion_hesab_user_prefs_v2';
+    localStorage.setItem(operatorsKey, JSON.stringify([{ id: 'keep-operator' }]));
+    localStorage.setItem(prefsKey, JSON.stringify({ displayName: 'نسخه امن محلی' }));
+
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 2);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        const records = db.createObjectStore('records', { keyPath: 'key' });
+        records.createIndex('updatedAt', 'updatedAt');
+        records.createIndex('revision', 'revision');
+        const outbox = db.createObjectStore('outbox', { keyPath: 'id' });
+        outbox.createIndex('deviceId', 'deviceId');
+        outbox.createIndex('localRevision', 'localRevision');
+        outbox.createIndex('recordKey', 'recordKey');
+        outbox.createIndex('status', 'status');
+        outbox.createIndex('createdAt', 'createdAt');
+        outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        db.createObjectStore('meta', { keyPath: 'key' });
+        const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
+        batches.createIndex('createdAt', 'createdAt');
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('meta', 'readwrite');
+        tx.objectStore('meta').put({
+          key: 'pendingBackupRestoreV1',
+          value: {
+            version: 1,
+            createdAt: new Date().toISOString(),
+            values: {
+              [operatorsKey]: [{ id: 'must-not-overwrite' }],
+              [prefsKey]: { displayName: BigInt(1) },
+            },
+          },
+        });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'بازیابی خودکار اطلاعات محلی ناموفق بود' }))
+    .toBeVisible({ timeout: 30_000 });
+
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]')))
+    .toEqual([{ id: 'keep-operator' }]);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}')))
+    .toEqual({ displayName: 'نسخه امن محلی' });
+});
