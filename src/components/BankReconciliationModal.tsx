@@ -60,7 +60,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
       setReport(next);
       setSourceFileName(file.name);
       setChoices({}); setNotes({});
-      setMessage(toPersianDigits(lines.length) + ' ردیف وارد شد؛ گزارش در IndexedDB ذخیره و در صورت وجود همتای مدیر جفت‌شده برای P2P صف شد.');
+      setMessage(toPersianDigits(lines.length) + ' ردیف وارد و گزارش در IndexedDB همین دستگاه ذخیره شد. در صورت وجود همتای مدیر جفت‌شده، برای P2P صف شد.');
     } catch (error) {
       setMessage(error instanceof Error ? 'ذخیره گزارش ناموفق بود: ' + error.message : 'خواندن یا ذخیره فایل ناموفق بود.');
     } finally { setSaving(false); }
@@ -77,7 +77,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
       await saveBankReconciliationSession(next, sourceFileName);
       await onSaved?.();
       setReport(next);
-      setMessage(status === 'confirmed' ? 'تطبیق تأیید و در IndexedDB ذخیره شد؛ در صورت وجود همتای مدیر جفت‌شده برای P2P صف شد.' : 'رد تطبیق و مشخصات بازبین در IndexedDB ذخیره شد؛ در صورت وجود همتای مدیر جفت‌شده برای P2P صف شد.');
+      setMessage(status === 'confirmed' ? 'تطبیق تأیید و در IndexedDB همین دستگاه ذخیره شد. در صورت وجود همتای مدیر جفت‌شده، برای P2P صف شد.' : 'رد تطبیق و مشخصات بازبین در IndexedDB همین دستگاه ذخیره شد. در صورت وجود همتای مدیر جفت‌شده، برای P2P صف شد.');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'ذخیره تصمیم ناموفق بود.'); }
     finally { setSaving(false); }
   };
