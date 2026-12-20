@@ -1628,7 +1628,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
             {userPrefs.permissions.canManageSettings && (
-              <>
+              <div className="space-y-3">
             <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2">
               <div className="font-bold">بازنشانی انتخابی بخش‌ها (Selective Reset Center)</div>
               <div className="flex flex-wrap gap-2">
@@ -1666,7 +1666,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button type="button" onClick={onResetDemo} className="px-4 py-2 rounded-xl bg-light-error text-white font-semibold cursor-pointer">
                 بازنشانی کامل برنامه
               </button>
-              </>
+              </div>
             )}
             </div>
           </div>
