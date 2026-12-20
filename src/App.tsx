@@ -2427,14 +2427,19 @@ function HesabApp() {
 
     // Persist the canonical invoice, journal and all affected stock slices as one batch.
     try {
-      await commitDurableStorageBatch({
-        [STORAGE_KEYS.invoices]: nextInvoices,
-        [STORAGE_KEYS.inventory]: fifoRes.nextInventory,
-        [STORAGE_KEYS.fifoLayers]: fifoRes.nextFifoLayers,
-        [STORAGE_KEYS.movements]: nextMovements,
-        [STORAGE_KEYS.journals]: nextJournals,
-        [STORAGE_KEYS.invoiceSettings]: nextInvoiceSettings,
-      });
+      await commitAuditedStorageBatch(
+        {
+          [STORAGE_KEYS.invoices]: nextInvoices,
+          [STORAGE_KEYS.inventory]: fifoRes.nextInventory,
+          [STORAGE_KEYS.fifoLayers]: fifoRes.nextFifoLayers,
+          [STORAGE_KEYS.movements]: nextMovements,
+          [STORAGE_KEYS.journals]: nextJournals,
+          [STORAGE_KEYS.invoiceSettings]: nextInvoiceSettings,
+        },
+        'صدور فاکتور و ثبت FIFO/سند خودکار',
+        'فاکتورها',
+        `فاکتور ${invoiceToPost.invoiceNumber} (${invoiceToPost.partyName})${autoJournal ? ` · سند ${autoJournal.docNumber}` : ''}`,
+      );
     } catch (error) {
       showToast(error instanceof Error
         ? `ذخیره کامل فاکتور ناموفق بود؛ تغییرات اعمال نشد: ${error.message}`
@@ -2448,11 +2453,6 @@ function HesabApp() {
     if (fifoRes.newMovements.length > 0) setMovements(nextMovements);
     if (autoJournal) setJournals(nextJournals);
     setInvoiceSettings(nextInvoiceSettings);
-    appendAudit(
-      'صدور فاکتور و ثبت FIFO/سند خودکار',
-      'فاکتورها',
-      `فاکتور ${invoiceToPost.invoiceNumber} (${invoiceToPost.partyName})${autoJournal ? ` · سند ${autoJournal.docNumber}` : ''}`
-    );
     recordOfflineMutationAndBroadcast(
       'invoices',
       `صدور فاکتور ${invoiceToPost.invoiceNumber}`,
@@ -2705,13 +2705,17 @@ function HesabApp() {
       j.status === 'پیش‌نویس' && j.debit === j.credit ? { ...j, status: 'قطعی' as const } : j
     );
     try {
-      await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals });
+      await commitAuditedStorageBatch(
+        { [STORAGE_KEYS.journals]: nextJournals },
+        'قطعی‌سازی دسته‌ای اسناد',
+        'دستیار هوشمند',
+        `${toPersianDigits(eligible.length)} سند تراز قطعی شد.`,
+      );
     } catch (error) {
       showToast(`قطعی‌سازی اسناد ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
       return 0;
     }
     setJournals(nextJournals);
-    appendAudit('قطعی‌سازی دسته‌ای اسناد', 'دستیار هوشمند', `${toPersianDigits(eligible.length)} سند تراز قطعی شد.`);
     playAudioCue('success', audioEnabled);
     showToast(`${toPersianDigits(eligible.length)} سند تراز قطعی شد.`, undoSnap);
     return eligible.length;
@@ -2723,10 +2727,14 @@ function HesabApp() {
     }
     const sorted = [...journals].sort((a, b) => a.date.localeCompare(b.date));
     const nextJournals = sorted.map((j, idx) => ({ ...j, docNumber: `DOC-1404-${String(501 + idx).padStart(4, '0')}` }));
-    try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+    try { await commitAuditedStorageBatch(
+        { [STORAGE_KEYS.journals]: nextJournals },
+        'مرتب‌سازی و شماره‌گذاری اسناد',
+        'حسابرسی و کنترل',
+        'عطف اسناد بر اساس تاریخ مجدداً شماره‌گذاری شد.',
+      ); }
     catch (error) { showToast(`شماره‌گذاری مجدد اسناد انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
     setJournals(nextJournals);
-    appendAudit('مرتب‌سازی و شماره‌گذاری اسناد', 'حسابرسی و کنترل', 'عطف اسناد بر اساس تاریخ مجدداً شماره‌گذاری شد.');
     playAudioCue('success', audioEnabled);
     showToast('تمام اسناد حسابداری به ترتیب تاریخ مرتب و شماره‌گذاری شد.');
   };
@@ -2858,17 +2866,21 @@ function HesabApp() {
     const nextOrders = purchaseOrders.map((candidate) => candidate.id === order.id ? plan.order : candidate);
     const nextMovements = [plan.movement, ...movements];
     // Commit order, stock, central FIFO layers and warehouse movement together.
-    await commitDurableStorageBatch({
-      [STORAGE_KEYS.purchaseOrders]: nextOrders,
-      [STORAGE_KEYS.inventory]: plan.inventory,
-      [STORAGE_KEYS.fifoLayers]: plan.fifoLayers,
-      [STORAGE_KEYS.movements]: nextMovements,
-    });
+    await commitAuditedStorageBatch(
+      {
+        [STORAGE_KEYS.purchaseOrders]: nextOrders,
+        [STORAGE_KEYS.inventory]: plan.inventory,
+        [STORAGE_KEYS.fifoLayers]: plan.fifoLayers,
+        [STORAGE_KEYS.movements]: nextMovements,
+      },
+      'دریافت مرحله‌ای سفارش خرید و ثبت FIFO',
+      'تدارکات و انبار',
+      `${order.orderNumber} · ${input.referenceDoc} · ${toPersianDigits(input.quantity)} واحد`,
+    );
     setPurchaseOrders(nextOrders);
     setInventory(plan.inventory);
     setFifoLayers(plan.fifoLayers);
     setMovements(nextMovements);
-    appendAudit('دریافت مرحله‌ای سفارش خرید و ثبت FIFO', 'تدارکات و انبار', `${order.orderNumber} · ${input.referenceDoc} · ${toPersianDigits(input.quantity)} واحد`);
     showToast(`رسید ${input.referenceDoc} ثبت شد؛ موجودی و FIFO به‌روزرسانی شدند. بدهی فقط با فاکتور خرید تأییدشده ایجاد می‌شود.`);
   };
 
@@ -3173,10 +3185,16 @@ function HesabApp() {
             onFinalizeJournal={async (id) => {
               const undoSnap: UndoPayload = { label: 'قطعی‌سازی سند', journals };
               const nextJournals = journals.map((j) => j.id === id ? { ...j, status: 'قطعی' as const } : j);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              try {
+                 await commitAuditedStorageBatch(
+                   { [STORAGE_KEYS.journals]: nextJournals },
+                   'قطعی‌سازی سند',
+                   'اسناد',
+                   `سند ${id} قطعی شد.`,
+                 );
+               }
               catch (error) { showToast(`قطعی‌سازی سند انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
-              appendAudit('قطعی‌سازی سند', 'اسناد', `سند ${id} قطعی شد.`);
               playAudioCue('success', audioEnabled);
               showToast('سند حسابداری با موفقیت قطعی شد.', undoSnap);
             }}
@@ -3861,10 +3879,16 @@ function HesabApp() {
             }}
             onAddBankTx={async (tx) => {
               const nextBankTxs = [tx, ...bankTxs];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
+              try {
+                 await commitAuditedStorageBatch(
+                   { [STORAGE_KEYS.bankTxs]: nextBankTxs },
+                   'ثبت گردش بانکی',
+                   'خزانه',
+                   `${tx.bankName} - ${tx.description}`,
+                 );
+               }
               catch (error) { showToast(`ثبت گردش بانکی انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setBankTxs(nextBankTxs);
-              appendAudit('ثبت گردش بانکی', 'خزانه', `${tx.bankName} - ${tx.description}`);
               playAudioCue('success', audioEnabled);
               showToast('تراکنش بانکی در لیست تطبیق ثبت شد.');
             }}
@@ -3873,10 +3897,16 @@ function HesabApp() {
               const docNum = generateNextDocNumber(journals);
               const trJournal = buildFundTransferJournal({ fromAccountName: fromAcc, toAccountName: toAcc, amountIrr, note, docNumber: docNum });
               const nextJournals = [trJournal, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              try {
+                 await commitAuditedStorageBatch(
+                   { [STORAGE_KEYS.journals]: nextJournals },
+                   'انتقال وجه بین‌حسابی',
+                   'خزانه',
+                   `${fromAcc} ← ${toAcc} · سند ${docNum}`,
+                 );
+               }
               catch (error) { showToast(`انتقال وجه ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
-              appendAudit('انتقال وجه بین‌حسابی', 'خزانه', `${fromAcc} ← ${toAcc} · سند ${docNum}`);
               playAudioCue('success', audioEnabled);
               showToast(`انتقال وجه ثبت و سند دوطرفه ${docNum} صادر شد.`, undoSnap);
             }}
