@@ -3154,16 +3154,17 @@ function HesabApp() {
             onPrintJournal={(entry) => setPrintTarget({ journal: entry })}
             onSelectAccount={(code, title) => setSelectedAccount({ code, title })}
             onBulkImportJournals={async (entries) => {
-              if (!userPrefs.permissions.canCreateVoucher) { showToast('شما مجوز ورود گروهی اسناد حسابداری را ندارید.'); return; }
+              if (!userPrefs.permissions.canCreateVoucher) { showToast('شما مجوز ورود گروهی اسناد حسابداری را ندارید.'); return false; }
               const undoSnap: UndoPayload = { label: 'ورود گروهی اسناد', journals };
               const nextJ = [...entries, ...journals];
               try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJ }); }
-              catch (error) { showToast(`ورود گروهی اسناد انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              catch (error) { showToast(`ورود گروهی اسناد انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return false; }
               setJournals(nextJ);
               appendAudit('ورود گروهی اکسل/CSV اسناد', 'اسناد', `${toPersianDigits(entries.length)} سند وارد شد.`);
               recordOfflineMutationAndBroadcast('journals', 'ورود گروهی اسناد حسابداری', `${toPersianDigits(entries.length)} سند`, STORAGE_KEYS.journals, nextJ);
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(entries.length)} سند حسابداری با موفقیت وارد شد.`, undoSnap);
+              return true;
             }}
           />
         )}
