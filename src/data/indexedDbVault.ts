@@ -832,6 +832,7 @@ export interface DurablePeerConflict {
   localPayload: unknown;
   remotePayload: unknown;
   status: 'open' | 'resolved';
+  resolution?: 'local' | 'remote';
 }
 
 /** Persist both complete versions before declining an overlapping P2P update. */
@@ -854,7 +855,7 @@ export async function saveDurablePeerConflict(
 }
 
 /** Mark a reviewed P2P conflict resolved without deleting its audit record. */
-export async function resolveDurablePeerConflict(id: string): Promise<void> {
+export async function resolveDurablePeerConflict(id: string, resolution: 'local' | 'remote'): Promise<void> {
   if (!id) throw new Error('شناسهٔ تعارض P2P معتبر نیست.');
   const db = await openVaultDb();
   if (!db) throw new Error('مخزن تعارض P2P در دسترس نیست.');
@@ -862,7 +863,7 @@ export async function resolveDurablePeerConflict(id: string): Promise<void> {
   const store = tx.objectStore(STORE_CONFLICTS);
   const existing = await idbReq<DurablePeerConflict | undefined>(store.get(id));
   if (!existing) throw new Error('تعارض P2P برای بررسی پیدا نشد.');
-  store.put({ ...existing, status: 'resolved' } satisfies DurablePeerConflict);
+  store.put({ ...existing, status: 'resolved', resolution } satisfies DurablePeerConflict);
   await new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error ?? new Error('ثبت نتیجهٔ بررسی تعارض ناموفق بود.'));
