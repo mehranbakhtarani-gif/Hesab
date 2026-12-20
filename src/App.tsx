@@ -5099,10 +5099,11 @@ function HesabApp() {
               `${entry.docNumber} - ${entry.description}`,
             );
           }
-          catch (error) { showToast(`ثبت سند سریع انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+          catch (error) { showToast(`ثبت سند سریع انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return false; }
           setJournals(nextJournals);
           playAudioCue('success', audioEnabled);
           showToast(`سند سریع ${entry.docNumber} ثبت شد.`);
+          return true;
         }}
         onQuickCreateCheque={async (chk) => {
           const nextCheques = [chk, ...cheques];
@@ -5114,10 +5115,11 @@ function HesabApp() {
               `${chk.chequeNumber} - ${chk.party}`,
             );
           }
-          catch (error) { showToast(`ثبت چک سریع انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+          catch (error) { showToast(`ثبت چک سریع انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return false; }
           setCheques(nextCheques);
           playAudioCue('success', audioEnabled);
           showToast(`چک ${chk.chequeNumber} ثبت شد.`);
+          return true;
         }}
         onQuickCreateSlip={async ({ sku, qty, partyName, driverName }) => {
           const targetItem = inventory.find((it) => it.sku === sku);
