@@ -8,6 +8,7 @@ import {
   USER_ROLE_LABELS,
 } from '../data/accountingData';
 import { hashOperatorPin } from '../data/accountingCore';
+import { acceptPeerAnswer, acceptPeerOffer, createPeerOffer } from '../data/webrtcPeerTransport';
 import { playAudioCue, UI_ACCENT_PRESETS } from '../data/enterpriseEngines';
 import {
   acceptPairingResponderOffer,
@@ -179,6 +180,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [generatedOfferJson, setGeneratedOfferJson] = useState('');
   const [incomingHandshakeJson, setIncomingHandshakeJson] = useState('');
   const [meshPairingMsg, setMeshPairingMsg] = useState('');
+  const [peerSignalInput, setPeerSignalInput] = useState('');
+  const [peerSignalOutput, setPeerSignalOutput] = useState('');
+  const [peerTransportStatus, setPeerTransportStatus] = useState('');
 
   useEffect(() => {
     if (!open || activeTab !== 'p2p') return;
@@ -1865,6 +1869,63 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
+
+                {/* Direct WebRTC connection: exchange offer/answer text over QR, messaging, or local file. */}
+                <div className="p-3 rounded-xl bg-white/85 dark:bg-dark-surface-container-low border border-light-outline-variant space-y-2.5">
+                  <div className="font-bold text-[11px]">اتصال مستقیم رمزگذاری‌شده بین دستگاه‌ها (WebRTC)</div>
+                  <div className="text-[10.5px] text-light-on-surface-variant">
+                    پیشنهاد و پاسخ اتصال را بین دو دستگاه جفت‌شده جابه‌جا کنید. پس از برقراری DataChannel، تغییرات از مسیر مستقیم دستگاه‌به‌دستگاه ارسال می‌شوند؛ هیچ صف یا پایگاه داده رله‌ای استفاده نمی‌شود.
+                  </div>
+                  <textarea value={peerSignalInput} onChange={(e) => setPeerSignalInput(e.target.value)} rows={3} dir="ltr"
+                    placeholder="کد اتصال دستگاه مقابل را اینجا وارد کنید"
+                    className="w-full p-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[10px]" />
+                  <div className="flex flex-wrap gap-1.5">
+                    <button type="button" disabled={!meshIdentity?.deviceId || !peerSignalInput.trim()}
+                      onClick={async () => {
+                        try {
+                          const signal = JSON.parse(peerSignalInput) as { kind?: string; fromDeviceId?: string };
+                          if (signal.kind === 'answer') {
+                            await acceptPeerAnswer(peerSignalInput.trim(), meshIdentity!.deviceId);
+                            setPeerTransportStatus('پاسخ پذیرفته شد؛ در حال برقراری اتصال مستقیم...');
+                          } else if (signal.kind === 'offer') {
+                            const peer = pairedPeers.find((item) => item.deviceId === signal.fromDeviceId && item.status === 'paired');
+                            if (!peer) throw new Error('دستگاه فرستنده در فهرست دستگاه‌های جفت‌شده نیست.');
+                            const answer = await acceptPeerOffer(peerSignalInput.trim(), {
+                              localDeviceId: meshIdentity!.deviceId,
+                              localDeviceName: userPrefs.deviceName || userPrefs.displayName || 'مدیر',
+                              remoteDeviceId: peer.deviceId,
+                              sharedToken: peer.inboundToken,
+                            });
+                            setPeerSignalOutput(answer);
+                            setPeerTransportStatus('پاسخ ساخته شد؛ آن را به دستگاه پیشنهاددهنده برگردانید.');
+                          } else {
+                            throw new Error('کد واردشده پیشنهاد یا پاسخ معتبر WebRTC نیست.');
+                          }
+                        } catch (err) {
+                          setPeerTransportStatus(err instanceof Error ? err.message : 'برقراری اتصال مستقیم ناموفق بود.');
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold disabled:opacity-40">
+                      پردازش پیشنهاد / پاسخ
+                    </button>
+                    <button type="button" disabled={!peerSignalOutput}
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(peerSignalOutput);
+                          setPeerTransportStatus('کد پاسخ در کلیپ‌بورد کپی شد.');
+                        } catch {
+                          setPeerTransportStatus('کپی خودکار ممکن نیست؛ متن پاسخ را دستی انتخاب و کپی کنید.');
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-light-tertiary text-white text-[11px] font-semibold disabled:opacity-40">
+                      کپی پاسخ اتصال
+                    </button>
+                  </div>
+                  {peerSignalOutput && <textarea value={peerSignalOutput} readOnly rows={3} dir="ltr"
+                    className="w-full p-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[10px]" />}
+                  {peerTransportStatus && <div className="text-[10.5px] font-semibold text-indigo-700 dark:text-indigo-300">{peerTransportStatus}</div>}
+                </div>
+
                 {/* Paired Peers List */}
                 {pairedPeers.length > 0 && (
                   <div className="space-y-1.5 pt-2 border-t border-light-outline-variant/60">
@@ -1899,6 +1960,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </div>
                         {peer.status === 'paired' && (
                           <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  if (!meshIdentity?.deviceId) throw new Error('هویت رمزنگاری دستگاه آماده نیست.');
+                                  const offer = await createPeerOffer({
+                                    localDeviceId: meshIdentity.deviceId,
+                                    localDeviceName: userPrefs.deviceName || userPrefs.displayName || 'مدیر',
+                                    remoteDeviceId: peer.deviceId,
+                                    sharedToken: peer.outboundToken,
+                                  });
+                                  setPeerSignalOutput(offer);
+                                  setPeerTransportStatus('پیشنهاد اتصال برای ' + peer.deviceName + ' ساخته شد؛ آن را به دستگاه مقابل منتقل کنید.');
+                                } catch (err) {
+                                  setPeerTransportStatus(err instanceof Error ? err.message : 'ساخت پیشنهاد اتصال ناموفق بود.');
+                                }
+                              }}
+                              className="px-2 py-1 rounded bg-indigo-600 text-white text-[10.5px] font-semibold cursor-pointer"
+                            >
+                              پیشنهاد اتصال مستقیم
+                            </button>
                             <button
                               type="button"
                               onClick={async () => {
