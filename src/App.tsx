@@ -231,8 +231,8 @@ const NewJournalModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof
   () => import('./components/GlobalModals').then(({ NewJournalModal }) => ({ default: NewJournalModal })),
   (props) => props.open
 );
-const BankReconcileModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').BankReconcileModal>>(
-  () => import('./components/GlobalModals').then(({ BankReconcileModal }) => ({ default: BankReconcileModal })),
+const BankReconciliationModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/BankReconciliationModal').BankReconciliationModal>>(
+  () => import('./components/BankReconciliationModal').then(({ BankReconciliationModal }) => ({ default: BankReconciliationModal })),
   (props) => props.open
 );
 const AuditLogModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').AuditLogModal>>(
@@ -4165,84 +4165,10 @@ function HesabApp() {
         onUpdate={handleUpdateJournal}
       />
 
-      <BankReconcileModal
+      <BankReconciliationModal
         open={reconcileOpen}
-        transactions={bankTxs}
         journals={journals}
-        cheques={cheques}
         currencyUnit={userPrefs.currencyUnit}
-        onReconcile={async (id, matchedDocNumber, autoAdjustmentKind) => {
-          const tx = bankTxs.find((b) => b.id === id);
-          if (!tx) return;
-          const undoSnap: UndoPayload = { label: 'تطبیق تراکنش بانکی', journals, invoices, cheques };
-          if (autoAdjustmentKind === 'bank_fee' || autoAdjustmentKind === 'unmatched_clearing') {
-            const adj = buildBankReconciliationAdjustmentJournal({
-              tx,
-              adjustmentKind: autoAdjustmentKind,
-              docNumber: generateNextDocNumber(journals),
-            });
-            const nextJournals = [adj, ...journals];
-            const nextBankTxs = bankTxs.map((bt) => bt.id === id ? { ...bt, reconciled: true, matchedDocNumber: adj.docNumber } : bt);
-            try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
-            catch (error) { showToast(`تطبیق بانکی ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
-            setJournals(nextJournals);
-            setBankTxs(nextBankTxs);
-            appendAudit(
-              autoAdjustmentKind === 'bank_fee' ? 'ثبت سند کارمزد بانکی' : 'تسویه مغایرت بانکی',
-              'خزانه و تطبیق',
-              `${tx.bankName} · سند ${adj.docNumber}`
-            );
-            playAudioCue('success', audioEnabled);
-            showToast(`سند تعدیل ${adj.docNumber} صادر و تراکنش بانکی تطبیق داده شد.`, undoSnap);
-            return;
-          }
-          const resolvedRef = matchedDocNumber || `MATCH-${id.slice(-4).toUpperCase()}`;
-          const nextBankTxs = bankTxs.map((bt) => bt.id === id ? { ...bt, reconciled: true, matchedDocNumber: resolvedRef } : bt);
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
-          catch (error) { showToast(`تطبیق بانکی ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
-          setBankTxs(nextBankTxs);
-          appendAudit('تطبیق تراکنش بانکی', 'خزانه و تطبیق', `${tx.bankName} ← ${resolvedRef}`);
-          playAudioCue('success', audioEnabled);
-          showToast(`تراکنش بانکی با مرجع ${resolvedRef} تطبیق داده شد.`);
-        }}
-        onBatchReconcile={async (pairs) => {
-          if (pairs.length === 0) return;
-          const refById = new Map(pairs.map((p) => [p.id, p.matchedDocNumber]));
-          const nextBankTxs = bankTxs.map((bt) => refById.has(bt.id)
-            ? { ...bt, reconciled: true, matchedDocNumber: refById.get(bt.id) } : bt);
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
-          catch (error) { showToast(`تطبیق گروهی بانکی ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
-          setBankTxs(nextBankTxs);
-          appendAudit(
-            'تطبیق هوشمند گروهی بانک',
-            'خزانه و تطبیق',
-            `${toPersianDigits(pairs.length)} تراکنش به‌صورت خودکار تطبیق داده شد.`
-          );
-          playAudioCue('success', audioEnabled);
-          showToast(`${toPersianDigits(pairs.length)} تراکنش بانکی با موفقیت تطبیق گروهی شد.`);
-        }}
-        onImportBankTxs={async (txs) => {
-          if (txs.length === 0) return;
-          const nextBankTxs = [...txs, ...bankTxs];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
-          catch (error) { showToast(`ورود صورت‌حساب بانکی انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
-          setBankTxs(nextBankTxs);
-          appendAudit(
-            'ورود صورتحساب بانکی CSV/Excel',
-            'خزانه و تطبیق',
-            `${toPersianDigits(txs.length)} ردیف تراکنش وارد شد.`
-          );
-          playAudioCue('success', audioEnabled);
-          showToast(`${toPersianDigits(txs.length)} تراکنش بانکی از فایل وارد شد.`);
-        }}
-        onAddBankTx={async (tx) => {
-          const nextBankTxs = [tx, ...bankTxs];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
-          catch (error) { showToast(`ثبت تراکنش بانکی انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
-          setBankTxs(nextBankTxs);
-          playAudioCue('success', audioEnabled);
-          showToast('تراکنش بانکی دستی به جدول تطبیق اضافه شد.');
-        }}
         onClose={() => setReconcileOpen(false)}
       />
 
