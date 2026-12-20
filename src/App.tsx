@@ -4969,7 +4969,7 @@ function HesabApp() {
         invoiceSettings={invoiceSettings}
         onUpdateInvoiceSettings={setInvoiceSettings}
         snapshots={snapshots}
-        onCreateSnapshot={handleCreateSnapshot}
+        onCreateSnapshot={async (label) => { await handleCreateSnapshot(label); }}
         onRestoreSnapshot={handleRestoreSnapshot}
         onDeleteSnapshot={handleDeleteSnapshot}
         onImportBackup={handleImportBackup}
