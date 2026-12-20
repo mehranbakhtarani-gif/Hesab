@@ -783,7 +783,6 @@ function HesabApp() {
             `${toPersianDigits(recoveredKeys.length)} کلید اطلاعاتی پس از پاک شدن کش مرورگر، به‌صورت خودکار از مخزن پایدار IndexedDB بازیابی شد.`
           );
         }
-      })
         setIdbReady(true);
       })
       .catch(() => {
