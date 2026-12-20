@@ -514,6 +514,56 @@ export async function recoverPendingBackupRestore(): Promise<{ recoveredKeys: st
   return { recoveredKeys: entries.map(([key]) => key), recoveredValues: journal.values };
 }
 
+const P2P_RECORD_IDENTITY_FIELD: Record<string, string> = {
+  [STORAGE_KEYS.journals]: 'id',
+  [STORAGE_KEYS.invoices]: 'id',
+  [STORAGE_KEYS.cheques]: 'id',
+  [STORAGE_KEYS.assets]: 'id',
+  [STORAGE_KEYS.inventory]: 'id',
+  [STORAGE_KEYS.purchaseOrders]: 'id',
+  [STORAGE_KEYS.fifoLayers]: 'id',
+  [STORAGE_KEYS.parties]: 'id',
+  [STORAGE_KEYS.movements]: 'id',
+  [STORAGE_KEYS.bankTxs]: 'id',
+  [STORAGE_KEYS.auditLogs]: 'id',
+  [STORAGE_KEYS.notifications]: 'id',
+  [STORAGE_KEYS.filterPresets]: 'id',
+  [STORAGE_KEYS.employees]: 'id',
+  [STORAGE_KEYS.costCenters]: 'id',
+  [STORAGE_KEYS.importDossiers]: 'id',
+  [STORAGE_KEYS.subcontractJobs]: 'id',
+  [STORAGE_KEYS.voucherTemplates]: 'id',
+  [STORAGE_KEYS.pettyCash]: 'id',
+  [STORAGE_KEYS.recurringVouchers]: 'id',
+  [STORAGE_KEYS.bankLoans]: 'id',
+  [STORAGE_KEYS.dyeLots]: 'id',
+  [STORAGE_KEYS.warehouseSlips]: 'id',
+  [STORAGE_KEYS.bomFormulas]: 'id',
+  [STORAGE_KEYS.installments]: 'id',
+  [STORAGE_KEYS.accounts]: 'code',
+  [STORAGE_KEYS.currencies]: 'code',
+};
+
+function getDeletedP2PRecords(item: { key: string; storedValue: unknown; previousLocalStorageRaw?: string | null }): unknown[] {
+  const identityField = P2P_RECORD_IDENTITY_FIELD[item.key];
+  if (!identityField || !Array.isArray(item.storedValue) || !item.previousLocalStorageRaw) return [];
+  try {
+    const previous = JSON.parse(item.previousLocalStorageRaw);
+    if (!Array.isArray(previous)) return [];
+    const currentIds = new Set(
+      item.storedValue.map((row) => row && typeof row === 'object' ? (row as Record<string, unknown>)[identityField] : null)
+        .filter((id): id is string => typeof id === 'string'),
+    );
+    return previous.filter((row) => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
+      const id = (row as Record<string, unknown>)[identityField];
+      return typeof id === 'string' && !currentIds.has(id);
+    });
+  } catch {
+    return [];
+  }
+}
+
 const P2P_SYNC_STORAGE_KEYS = new Set<string>([
   STORAGE_KEYS.journals, STORAGE_KEYS.invoices, STORAGE_KEYS.cheques,
   STORAGE_KEYS.inventory, STORAGE_KEYS.purchaseOrders, STORAGE_KEYS.fifoLayers,
@@ -596,10 +646,23 @@ export async function commitDurableStorageBatch(
       const fromName = options.fromName || 'دستگاه مدیریت';
       const id = crypto.randomUUID();
       const sentAt = new Date().toISOString();
-      const changes = p2pEligible.map((item) => ({ storageKey: item.key, payload: item.storedValue }));
+      const changes = [
+        ...p2pEligible.map((item) => {
+          const deletedRecords = getDeletedP2PRecords(item);
+          return {
+            storageKey: item.key,
+            payload: item.storedValue,
+            ...(deletedRecords.length ? { deletedRecords } : {}),
+          };
+        }),
+        ...extraP2PChanges,
+      ];
+      if (!changes.length) throw new Error('بستهٔ P2P خالی است؛ صف همگام‌سازی ساخته نشد.');
       const packet = changes.length === 1
         ? { type: 'STATE_DELTA', fromDeviceId: identity.deviceId, fromName,
-            storageKey: changes[0].storageKey, payload: changes[0].payload, sentAt }
+            storageKey: changes[0].storageKey, payload: changes[0].payload,
+            ...('deletedRecords' in changes[0] ? { deletedRecords: changes[0].deletedRecords } : {}),
+            sentAt }
         : { type: 'STATE_BATCH', fromDeviceId: identity.deviceId, fromName, changes, sentAt };
       p2pMetaEntries.push({
         key: `peerOutbox:${id}`,
