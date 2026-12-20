@@ -4714,6 +4714,17 @@ function HesabApp() {
                 const priorReturns = warehouseSlips.filter((candidate) =>
                   candidate.slipType === 'برگه مرجوعی' && candidate.returnOfSlipId === originalSlip.id
                 );
+                const priorReturnsHaveCompleteProvenance = priorReturns.every((prior) => {
+                  const recordedQty = prior.fifoAllocations?.reduce((sum, allocation) => sum + allocation.qty, 0) ?? 0;
+                  return prior.linkedSku === originalSlip.linkedSku &&
+                    Number.isFinite(prior.linkedQty) && (prior.linkedQty ?? 0) > 0 &&
+                    Boolean(prior.fifoAllocations?.length) &&
+                    Math.abs(recordedQty - (prior.linkedQty ?? 0)) <= 1e-8;
+                });
+                if (!priorReturnsHaveCompleteProvenance) {
+                  showToast('سابقه یکی از مرجوعی‌های قبلی ناقص است؛ برای جلوگیری از مرجوعی تکراری، عملیات متوقف شد.');
+                  return false;
+                }
                 let restoredLayers: typeof fifoLayers;
                 let returnAllocations: { layerId: string; qty: number; unitCost: number; warehouse: string }[];
                 try {
