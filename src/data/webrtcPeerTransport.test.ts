@@ -47,7 +47,7 @@ test('fragments large P2P operations into bounded, lossless frames', () => {
 });
 
 test('rejects P2P operations larger than the bounded reassembly limit', () => {
-  assert.equal(splitPeerOperationPayload('x'.repeat(4 * 1024 * 1024 + 1)), null);
+  assert.equal(splitPeerOperationPayload('x'.repeat(16 * 1024 * 1024 + 1)), null);
 });
 
 
