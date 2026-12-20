@@ -997,6 +997,8 @@ function HesabApp() {
           [STORAGE_KEYS.purchaseOrders]: purchaseOrders,
           [STORAGE_KEYS.fifoLayers]: fifoLayers,
           [STORAGE_KEYS.parties]: parties,
+          [STORAGE_KEYS.followupNotes]: loadStored(STORAGE_KEYS.followupNotes, []),
+          [STORAGE_KEYS.followupNotes]: loadStored(STORAGE_KEYS.followupNotes, []),
           [STORAGE_KEYS.movements]: movements,
           [STORAGE_KEYS.bankTxs]: bankTxs,
           [STORAGE_KEYS.assets]: assets,
@@ -1030,6 +1032,7 @@ function HesabApp() {
           [STORAGE_KEYS.purchaseOrders]: (incoming) => mergeRecordsByKey(purchaseOrders, incoming as PurchaseOrderRecord[], (row) => row.id),
           [STORAGE_KEYS.fifoLayers]: (incoming) => mergeRecordsByKey(fifoLayers, incoming as FifoCostLayer[], (row) => row.id),
           [STORAGE_KEYS.parties]: (incoming) => mergeRecordsByKey(parties, incoming as PartyRecord[], (row) => row.id),
+          [STORAGE_KEYS.followupNotes]: (incoming) => mergeRecordsByKey(loadStored<Array<{ id: string }>>(STORAGE_KEYS.followupNotes, []), incoming as Array<{ id: string }>, (row) => row.id),
           [STORAGE_KEYS.movements]: (incoming) => mergeRecordsByKey(movements, incoming as WarehouseMovement[], (row) => row.id),
           [STORAGE_KEYS.bankTxs]: (incoming) => mergeRecordsByKey(bankTxs, incoming as BankTransaction[], (row) => row.id),
           [STORAGE_KEYS.assets]: (incoming) => mergeRecordsByKey(assets, incoming as FixedAsset[], (row) => row.id),
@@ -1063,6 +1066,7 @@ function HesabApp() {
           [STORAGE_KEYS.purchaseOrders]: (value) => setPurchaseOrders(value as PurchaseOrderRecord[]),
           [STORAGE_KEYS.fifoLayers]: (value) => setFifoLayers(value as FifoCostLayer[]),
           [STORAGE_KEYS.parties]: (value) => setParties(value as PartyRecord[]),
+          [STORAGE_KEYS.followupNotes]: (value) => { window.localStorage.setItem(STORAGE_KEYS.followupNotes, JSON.stringify(value)); window.dispatchEvent(new CustomEvent('hesab:followup-notes-updated', { detail: value })); },
           [STORAGE_KEYS.movements]: (value) => setMovements(value as WarehouseMovement[]),
           [STORAGE_KEYS.bankTxs]: (value) => setBankTxs(value as BankTransaction[]),
           [STORAGE_KEYS.assets]: (value) => setAssets(value as FixedAsset[]),
@@ -1253,6 +1257,9 @@ function HesabApp() {
         } else if (pkt.storageKey === STORAGE_KEYS.parties) {
           nextValue = mergeRecordsByKey(parties, incomingPayload as PartyRecord[], (r) => r.id);
           applyState = () => setParties(nextValue as PartyRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.followupNotes) {
+          nextValue = mergeRecordsByKey(loadStored<Array<{ id: string }>>(STORAGE_KEYS.followupNotes, []), incomingPayload as Array<{ id: string }>, (r) => r.id);
+          applyState = () => { window.localStorage.setItem(STORAGE_KEYS.followupNotes, JSON.stringify(nextValue)); window.dispatchEvent(new CustomEvent('hesab:followup-notes-updated', { detail: nextValue })); };
         } else if (pkt.storageKey === STORAGE_KEYS.purchaseOrders) {
           nextValue = mergeRecordsByKey(purchaseOrders, incomingPayload as PurchaseOrderRecord[], (r) => r.id);
           applyState = () => setPurchaseOrders(nextValue as PurchaseOrderRecord[]);
@@ -2460,6 +2467,7 @@ function HesabApp() {
     if (snap.bankTxs) durableValues[STORAGE_KEYS.bankTxs] = snap.bankTxs;
     if (snap.currencies) durableValues[STORAGE_KEYS.currencies] = snap.currencies;
     if (snap.parties) durableValues[STORAGE_KEYS.parties] = snap.parties;
+    if (snap.followupNotes) durableValues[STORAGE_KEYS.followupNotes] = snap.followupNotes;
     if (snap.accounts) durableValues[STORAGE_KEYS.accounts] = snap.accounts;
     if (snap.employees) durableValues[STORAGE_KEYS.employees] = snap.employees;
     if (snap.costCenters) durableValues[STORAGE_KEYS.costCenters] = snap.costCenters;
@@ -2517,6 +2525,7 @@ function HesabApp() {
     if (snap.bankTxs) setBankTxs(snap.bankTxs);
     if (snap.currencies) setCurrencies(snap.currencies);
     if (snap.parties) setParties(snap.parties);
+    if (snap.followupNotes) window.dispatchEvent(new CustomEvent('hesab:followup-notes-updated', { detail: snap.followupNotes }));
     if (snap.accounts) setAccounts(snap.accounts);
     if (snap.employees) setEmployees(snap.employees);
     if (snap.costCenters) setCostCenters(snap.costCenters);
