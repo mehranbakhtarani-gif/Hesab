@@ -1602,6 +1602,7 @@ export interface ManualMovementFifoResult {
   nextFifoLayers: FifoCostLayer[];
   movement: WarehouseMovement;
   totalValueDeltaIrr: number;
+  fifoAllocations: { layerId: string; qty: number; unitCost: number; warehouse: string }[];
 }
 
 export function applyManualInventoryMovementAndFifo(params: {
@@ -1650,6 +1651,7 @@ export function applyManualInventoryMovementAndFifo(params: {
   const nextLayers = fifoLayers.map((l) => ({ ...l }));
   let totalValueDeltaIrr = Math.round(cleanQty * cleanCost);
   let effectiveUnitCost = cleanCost;
+  const fifoAllocations: { layerId: string; qty: number; unitCost: number; warehouse: string }[] = [];
 
   if (type === 'ورود') {
     nextLayers.push({
@@ -1675,6 +1677,14 @@ export function applyManualInventoryMovementAndFifo(params: {
     for (const layer of skuLayers) {
       if (remToDeduct <= 0) break;
       const take = Math.min(layer.remainingQty, remToDeduct);
+      if (take > 0) {
+        fifoAllocations.push({
+          layerId: layer.id,
+          qty: take,
+          unitCost: layer.unitCost,
+          warehouse: layer.warehouse,
+        });
+      }
       layer.remainingQty -= take;
       remToDeduct -= take;
       cogsIrr += take * layer.unitCost;
@@ -1766,6 +1776,7 @@ export function applyManualInventoryMovementAndFifo(params: {
     nextFifoLayers: nextLayers,
     movement,
     totalValueDeltaIrr,
+    fifoAllocations,
   };
 }
 
