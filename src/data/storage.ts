@@ -524,7 +524,12 @@ const P2P_SYNC_STORAGE_KEYS = new Set<string>([
 export async function commitDurableStorageBatch(
   values: Record<string, unknown>,
   metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }> = [],
-  options: { queueP2P?: boolean; fromName?: string; targetDeviceIds?: string[] } = {},
+  options: {
+    queueP2P?: boolean;
+    fromName?: string;
+    targetDeviceIds?: string[];
+    receivedOperation?: { id: string; originDeviceId: string };
+  } = {},
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
   const entries = Object.entries(values);
@@ -588,10 +593,19 @@ export async function commitDurableStorageBatch(
       });
     }
   }
-  // One Dexie transaction commits canonical records, sync rows and P2P envelopes.
+  // The receive marker shares the same transaction as the canonical business
+  // records. A crash after this commit but before the transport ACK is replay-safe.
+  const receivedMetaEntries = options.receivedOperation
+    ? [{
+        key: `peerInbox:${options.receivedOperation.id}`,
+        value: { originDeviceId: options.receivedOperation.originDeviceId, committedAt: new Date().toISOString() },
+      }]
+    : [];
+  // One Dexie transaction commits canonical records, sync rows, P2P envelopes,
+  // and the receive-side idempotency marker.
   await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
     recordKey, data: storedValue, options: { enqueueForSync: false as const },
-  })), [...metaEntries, ...p2pMetaEntries]);
+  })), [...metaEntries, ...p2pMetaEntries, ...receivedMetaEntries]);
 
   const mirrorPendingKeys: string[] = [];
   for (const item of prepared) {
