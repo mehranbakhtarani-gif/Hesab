@@ -775,24 +775,21 @@ test('storage conflict warning exports both copies without mutating either', asy
 
   await enterOfflineDashboard(page);
 
-  // The dashboard becomes interactive before the asynchronous legacy-vault
-  // bootstrap finishes. Wait for the initial localStorage -> IndexedDB mirror
-  // to settle so the startup effect cannot overwrite the deliberate conflict
-  // fixture after it is seeded.
+  // Wait for the app's canonical local-first record to be seeded from localStorage.
   await expect.poll(() => page.evaluate(async () => {
     const key = 'billion_hesab_company_v2';
-    const localRaw = localStorage.getItem(key);
+    const raw = localStorage.getItem(key);
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('billion_hesab_vault_v1', 2);
+      const request = indexedDB.open('hesab-local-first-v1');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
     try {
       return await new Promise<boolean>((resolve, reject) => {
-        const tx = db.transaction('state_kv', 'readonly');
-        const request = tx.objectStore('state_kv').get(key);
+        const tx = db.transaction('records', 'readonly');
+        const request = tx.objectStore('records').get('company');
         request.onsuccess = () => resolve(
-          localRaw !== null && JSON.stringify(request.result?.value) === localRaw
+          raw !== null && JSON.stringify(request.result?.data) === raw
         );
         request.onerror = () => reject(request.error);
         tx.oncomplete = () => db.close();
@@ -811,19 +808,19 @@ test('storage conflict warning exports both copies without mutating either', asy
     const localCopy = { ...original, __recoveryTestMarker: 'local-copy' };
     const vaultCopy = { ...original, __recoveryTestMarker: 'vault-copy' };
     const localRaw = JSON.stringify(localCopy);
-    const vaultValue = vaultCopy;
     localStorage.setItem(key, localRaw);
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('billion_hesab_vault_v1', 2);
+      const request = indexedDB.open('hesab-local-first-v1');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction('state_kv', 'readwrite');
-      tx.objectStore('state_kv').put({
-        key,
-        value: vaultValue,
+      const tx = db.transaction('records', 'readwrite');
+      tx.objectStore('records').put({
+        key: 'company',
+        data: vaultCopy,
         updatedAt: '2026-12-19T12:00:00.000Z',
+        revision: 999,
       });
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -833,24 +830,23 @@ test('storage conflict warning exports both copies without mutating either', asy
     if (localStorage.getItem(key) !== localRaw) {
       throw new Error('localStorage conflict fixture was not written');
     }
-    return { localRaw, vaultValue };
+    return { localRaw, vaultValue: vaultCopy };
   });
 
-  // Confirm the two deliberately divergent copies exist before the reload.
+  // Confirm both divergent copies before the startup recovery guard runs.
   await expect.poll(() => page.evaluate(async () => {
-    const key = 'billion_hesab_company_v2';
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('billion_hesab_vault_v1', 2);
+      const request = indexedDB.open('hesab-local-first-v1');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
     try {
       return await new Promise<boolean>((resolve, reject) => {
-        const tx = db.transaction('state_kv', 'readonly');
-        const request = tx.objectStore('state_kv').get(key);
+        const tx = db.transaction('records', 'readonly');
+        const request = tx.objectStore('records').get('company');
         request.onsuccess = () => resolve(
-          JSON.parse(localStorage.getItem(key) ?? 'null')?.__recoveryTestMarker === 'local-copy' &&
-          request.result?.value?.__recoveryTestMarker === 'vault-copy'
+          JSON.parse(localStorage.getItem('billion_hesab_company_v2') ?? 'null')?.__recoveryTestMarker === 'local-copy' &&
+          request.result?.data?.__recoveryTestMarker === 'vault-copy'
         );
         request.onerror = () => reject(request.error);
         tx.oncomplete = () => db.close();
@@ -886,14 +882,14 @@ test('storage conflict warning exports both copies without mutating either', asy
     const key = 'billion_hesab_company_v2';
     const localStorageRaw = localStorage.getItem(key);
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('billion_hesab_vault_v1', 2);
+      const request = indexedDB.open('hesab-local-first-v1');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
     const indexedDbValue = await new Promise<unknown>((resolve, reject) => {
-      const tx = db.transaction('state_kv', 'readonly');
-      const request = tx.objectStore('state_kv').get(key);
-      request.onsuccess = () => resolve(request.result?.value);
+      const tx = db.transaction('records', 'readonly');
+      const request = tx.objectStore('records').get('company');
+      request.onsuccess = () => resolve(request.result?.data);
       request.onerror = () => reject(request.error);
       tx.oncomplete = () => db.close();
     });
@@ -903,7 +899,6 @@ test('storage conflict warning exports both copies without mutating either', asy
   expect(afterExport.indexedDbValue).toEqual(fixture.vaultValue);
   expect(pageErrors).toEqual([]);
 });
-
 
 test('bank reconciliation review survives a browser reload through IndexedDB', async ({ page }) => {
   test.setTimeout(120_000);
