@@ -36,7 +36,7 @@ services:
     entrypoint: ["/bin/sh", "/usr/local/bin/hesab-migrate"]
 
   postgrest:
-    image: postgrest/postgrest:v12.2.12
+    image: postgrest/postgrest:v16.8
     restart: unless-stopped
     depends_on:
       migrate:
