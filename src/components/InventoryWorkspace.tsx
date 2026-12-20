@@ -34,7 +34,7 @@ interface InventoryWorkspaceProps {
     source?: 'movement' | 'stocktake';
   }) => Promise<boolean>;
   onUpsertItem: (item: InventoryItem) => Promise<boolean>;
-  onBulkImportItems: (items: InventoryItem[]) => void;
+  onBulkImportItems: (items: InventoryItem[]) => Promise<boolean>;
   onBulkAdjustPrices: (pctDelta: number, category: string) => void;
 }
 
@@ -1084,10 +1084,11 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
               <button type="button" onClick={() => setCsvModalOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   const parsed = parseBulkCsvProducts(csvPasteText).map((it, i) => ({ ...it, id: `inv-csv-${Date.now()}-${i}` }));
-                  if (parsed.length > 0) onBulkImportItems(parsed);
-                  setCsvModalOpen(false);
+                  if (parsed.length === 0) return;
+                  const committed = await onBulkImportItems(parsed);
+                  if (committed) setCsvModalOpen(false);
                 }}
                 className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
               >
