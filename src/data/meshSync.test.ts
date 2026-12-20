@@ -33,6 +33,13 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.installments, { id: 'ins1', contractNumber: 'I1', customerName: 'Customer', totalAmountIrr: 100, downPaymentIrr: 10, installmentsCount: 9, paidCount: 1, monthlyAmountIrr: 10, nextDueDate: '1404/01/01' }],
 ];
 
+test('validates fiscal-year locks and never silently accepts a remote unlock', () => {
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.lockedFiscalYears, ['1404', '1405']), true);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.lockedFiscalYears, ['1404', '1404']), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.lockedFiscalYears, ['1404'], ['1404', '1405']), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.lockedFiscalYears, ['1404', '1405'], ['1404']), true);
+});
+
 test('validates company and invoice settings as shared object payloads', () => {
   const company = {
     companyName: 'Hesab', nationalId: '1', economicCode: '2', registrationNumber: '3',
