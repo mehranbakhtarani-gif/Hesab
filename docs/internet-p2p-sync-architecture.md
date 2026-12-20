@@ -79,3 +79,15 @@ The self-hosted PostgreSQL / Docker / Caddy / local-LAN deployment track is out 
 - No local PostgreSQL server, Docker, Caddy, router-hosted service, or LAN-only deployment.
 - No Supabase-hosted live workspace or live record synchronization.
 - No assumption that one phone is always online or is a permanent server.
+
+
+## Clarified operating model: two managers + optional laptop
+
+- The two manager phones are equal-authority peers in one shared workspace. Neither is the permanent host or master.
+- A laptop/browser may be enrolled as a third peer; it is not required for operation.
+- Supabase is backup-only. It is not used for live record sync, rendezvous/signaling, relay, presence, or workspace state.
+- Both phones must discover and synchronize with each other over a local network even when international internet is unavailable. LAN discovery should support mDNS/Bonjour where available, plus QR/manual local endpoint fallback; Android browser/PWA multicast limitations mean a small native companion or installed local agent may be needed for reliable discovery. Do not promise universal mDNS support from a browser-only PWA.
+- For internet connectivity (including domestic/national internet), use multiple rendezvous options: direct local discovery first, then configurable signaling endpoints reachable on that network, and WebRTC direct connectivity with STUN/TURN when reachable. Signaling/TURN are transport infrastructure only, not a canonical data store.
+- Critical constraint: domestic-only connectivity cannot reach infrastructure hosted outside that network. To keep internet P2P functioning during international-internet outages, discovery/signaling and TURN fallback must have endpoints hosted/reachable inside the domestic network, or direct LAN discovery must establish the session without them. The app must gracefully report unavailable peers rather than pretend to sync.
+- Use encrypted/authenticated peer sessions; only enrolled managers and the optional laptop can join. Define owner/admin roles and revocation without making one phone the single point of failure.
+- If simultaneous edits touch the same accounting invariant, both peers retain the operations and surface a deterministic conflict. A local-first design cannot promise instant convergence while devices are disconnected; it promises durable edits and eventual convergence after contact.
