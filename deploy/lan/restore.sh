@@ -22,7 +22,7 @@ esac
 [ -f "$BACKUP_FILE.sha256" ] || { echo "Backup checksum file is missing." >&2; exit 1; }
 sha256sum -c "$BACKUP_FILE.sha256"
 docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T db \
-  pg_restore --list - < "$BACKUP_FILE" > /dev/null
+  pg_restore --list < "$BACKUP_FILE" > /dev/null
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$ROOT/backups"
