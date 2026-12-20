@@ -277,6 +277,7 @@ export async function applyRemoteSharedRecord(record: SharedRecord): Promise<voi
         : record.record_key === 'invoiceSettings' ? DEFAULT_INVOICE_SETTINGS : [];
       window.localStorage.setItem(storageKey, JSON.stringify(fallback));
     }
+    mirrorWorkspaceFolderAfterCommit();
     return;
   }
   await writeRemoteLocalRecord(record.record_key, record.record_data, record.version);
