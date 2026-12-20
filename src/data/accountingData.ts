@@ -34,6 +34,7 @@ export const USER_ROLE_LABELS: Record<UserRole, string> = {
   cfo: 'مدیر مالی (CFO)',
   warehouse: 'انباردار مرکزی',
   auditor: 'حسابرس قانونی',
+  supervisor: 'سوپروایزر پشتیبان',
 };
 
 export const RBAC_ROLE_PRESETS: Record<UserRole, RbacPermissions> = {
@@ -45,6 +46,7 @@ export const RBAC_ROLE_PRESETS: Record<UserRole, RbacPermissions> = {
     canManageTreasury: true,
     canManageCurrencies: true,
     canManageSettings: true,
+    canManageBackups: true,
     canDeleteRecords: false,
   },
   cfo: {
@@ -55,6 +57,7 @@ export const RBAC_ROLE_PRESETS: Record<UserRole, RbacPermissions> = {
     canManageTreasury: true,
     canManageCurrencies: true,
     canManageSettings: true,
+    canManageBackups: true,
     canDeleteRecords: true,
   },
   warehouse: {
@@ -65,6 +68,7 @@ export const RBAC_ROLE_PRESETS: Record<UserRole, RbacPermissions> = {
     canManageTreasury: false,
     canManageCurrencies: false,
     canManageSettings: false,
+    canManageBackups: false,
     canDeleteRecords: false,
   },
   auditor: {
@@ -75,6 +79,18 @@ export const RBAC_ROLE_PRESETS: Record<UserRole, RbacPermissions> = {
     canManageTreasury: false,
     canManageCurrencies: false,
     canManageSettings: false,
+    canManageBackups: false,
+    canDeleteRecords: false,
+  },
+  supervisor: {
+    canCreateVoucher: false,
+    canFinalizeVoucher: false,
+    canIssueInvoice: false,
+    canEditInventory: false,
+    canManageTreasury: false,
+    canManageCurrencies: false,
+    canManageSettings: false,
+    canManageBackups: true,
     canDeleteRecords: false,
   },
 };
@@ -87,6 +103,7 @@ export const RBAC_PERMISSION_LABELS: Record<keyof RbacPermissions, string> = {
   canManageTreasury: 'مدیریت چک‌ها و تطبیق بانکی',
   canManageCurrencies: 'به‌روزرسانی نرخ ارز و تسعیر',
   canManageSettings: 'تغییر تنظیمات شرکت و قالب فاکتور',
+  canManageBackups: 'ایجاد، بررسی و بازیابی نسخه پشتیبان کامل',
   canDeleteRecords: 'حذف و ابطال اسناد حساس',
 };
 
