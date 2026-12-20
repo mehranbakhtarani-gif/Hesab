@@ -621,8 +621,8 @@ export const MobileQuickEntryModal: React.FC<{
   currencyUnit: CurrencyUnit;
   inventory?: InventoryItem[];
   onQuickCreateInvoice?: (invoice: InvoiceRecord) => void;
-  onQuickCreateJournal: (entry: JournalEntry) => void | Promise<void>;
-  onQuickCreateCheque: (cheque: ChequeItem) => void | Promise<void>;
+  onQuickCreateJournal: (entry: JournalEntry) => boolean | void | Promise<boolean | void>;
+  onQuickCreateCheque: (cheque: ChequeItem) => boolean | void | Promise<boolean | void>;
   onQuickCreateSlip?: (slip: {
     sku: string;
     qty: number;
@@ -802,7 +802,7 @@ export const MobileQuickEntryModal: React.FC<{
 
         {tab === 'expense' && (
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
               const raw = Number(amount) || 0;
               const amtIrr = currencyUnit === 'IRT' ? raw * 10 : raw;
@@ -810,7 +810,7 @@ export const MobileQuickEntryModal: React.FC<{
                 onNotify('شرح و مبلغ معتبر وارد کنید.');
                 return;
               }
-              onQuickCreateJournal({
+              const committed = await onQuickCreateJournal({
                 id: `j-mq-${Date.now()}`,
                 docNumber: `DOC-1404-${String(Date.now()).slice(-4)}`,
                 date: getTodayShamsi(),
@@ -827,6 +827,7 @@ export const MobileQuickEntryModal: React.FC<{
                   { accountCode: '10101', accountName: 'صندوق مرکزی', description: desc.trim(), debit: 0, credit: amtIrr },
                 ],
               });
+              if (committed === false) return;
               setDesc('');
               onClose();
             }}
@@ -847,7 +848,7 @@ export const MobileQuickEntryModal: React.FC<{
 
         {tab === 'receipt' && (
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
               const raw = Number(amount) || 0;
               const amtIrr = currencyUnit === 'IRT' ? raw * 10 : raw;
@@ -856,7 +857,7 @@ export const MobileQuickEntryModal: React.FC<{
                 return;
               }
               const receiptDesc = `دریافت وجه نقد/بانکی از ${receiptParty.trim()}`;
-              onQuickCreateJournal({
+              const committed = await onQuickCreateJournal({
                 id: `j-rcpt-${Date.now()}`,
                 docNumber: `DOC-1404-${String(Date.now()).slice(-4)}`,
                 date: getTodayShamsi(),
@@ -874,6 +875,7 @@ export const MobileQuickEntryModal: React.FC<{
                   { accountCode: '10401', accountName: 'حساب‌های دریافتنی تجاری', description: receiptDesc, partyName: receiptParty.trim(), debit: 0, credit: amtIrr },
                 ],
               });
+              if (committed === false) return;
               setReceiptParty('');
               onClose();
             }}
@@ -889,12 +891,15 @@ export const MobileQuickEntryModal: React.FC<{
 
         {tab === 'cheque' && (
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
               const raw = Number(amount) || 0;
               const amtIrr = currencyUnit === 'IRT' ? raw * 10 : raw;
-              if (!chequeParty.trim() || amtIrr <= 0) return;
-              onQuickCreateCheque({
+              if (!chequeParty.trim() || amtIrr <= 0) {
+                onNotify('نام طرف‌حساب و مبلغ معتبر وارد کنید.');
+                return;
+              }
+              const committed = await onQuickCreateCheque({
                 id: `chk-mq-${Date.now()}`,
                 chequeNumber: chequeNo.trim() || `CHK-${String(Date.now()).slice(-5)}`,
                 party: chequeParty.trim(),
@@ -904,6 +909,7 @@ export const MobileQuickEntryModal: React.FC<{
                 type: 'دریافتنی',
                 status: 'در جریان',
               });
+              if (committed === false) return;
               setChequeParty('');
               setChequeNo('');
               onClose();
