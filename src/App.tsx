@@ -685,6 +685,9 @@ function HesabApp() {
     action: string,
     module: string,
     details: string,
+    auditBase?: AuditLogEntry[],
+    metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }> = [],
+    options: Parameters<typeof commitDurableStorageBatch>[2] = {},
   ) => {
     const run = auditCommitQueueRef.current.then(async () => {
       const entry: AuditLogEntry = {
@@ -700,7 +703,7 @@ function HesabApp() {
       const result = await commitDurableStorageBatch({
         ...values,
         [STORAGE_KEYS.auditLogs]: nextAuditLogs,
-      });
+      }, metaEntries, options);
       auditLogsRef.current = nextAuditLogs;
       setAuditLogs(nextAuditLogs);
       return result;
@@ -2538,12 +2541,20 @@ function HesabApp() {
       for (const [key, value] of Object.entries(durableValues)) {
         durableValues[key] = await filterP2PTombstonedRecords(key, value);
       }
-      await commitDurableStorageBatch(durableValues, reconciliationMetaEntries, {
-        queueP2P: role !== 'supervisor',
-        extraP2PChanges: snap.bankReconciliation !== undefined
-          ? [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: snap.bankReconciliation }]
-          : [],
-      });
+      await commitAuditedStorageBatch(
+        durableValues,
+        'بازیابی پشتیبان JSON',
+        'تنظیمات',
+        'داده‌های کامل شامل لایه‌های FIFO از فایل پشتیبان بازیابی شد.',
+        snap.auditLogs,
+        reconciliationMetaEntries,
+        {
+          queueP2P: role !== 'supervisor',
+          extraP2PChanges: snap.bankReconciliation !== undefined
+            ? [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: snap.bankReconciliation }]
+            : [],
+        },
+      );
     } catch (error) {
       playAudioCue('warning', audioEnabled);
       showToast(`بازیابی متوقف شد؛ نسخهٔ فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
@@ -2582,13 +2593,11 @@ function HesabApp() {
     if (snap.bomFormulas) setBomFormulas(snap.bomFormulas);
     if (snap.installments) setInstallments(snap.installments);
     if (snap.pinnedInvoices) setPinnedInvoices(snap.pinnedInvoices);
-    if (snap.auditLogs) setAuditLogs(snap.auditLogs);
     if (snap.notifications) setNotifications(snap.notifications);
     if (snap.company) setCompany(snap.company);
     if (snap.lockedFiscalYears) setLockedFiscalYears(snap.lockedFiscalYears);
     if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
     if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
-    appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل شامل لایه‌های FIFO از فایل پشتیبان بازیابی شد.');
     playAudioCue('success', audioEnabled);
     showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
     return true;
@@ -2608,9 +2617,13 @@ function HesabApp() {
       const nextSnapshots = [record, ...snapshots].slice(0, 12);
       // A fiscal-year close must not proceed until its pre-close recovery point
       // is durably mirrored to IndexedDB, rather than merely queued in React state.
-      await mirrorToIndexedDb(STORAGE_KEYS.snapshots, nextSnapshots);
+      await commitAuditedStorageBatch(
+        { [STORAGE_KEYS.snapshots]: nextSnapshots },
+        'ثبت اسنپ‌شات محلی',
+        'تنظیمات',
+        label,
+      );
       setSnapshots(nextSnapshots);
-      appendAudit('ثبت اسنپ‌شات محلی', 'تنظیمات', label);
       playAudioCue('success', audioEnabled);
       showToast(`نقطه بازیابی «${label}» با موفقیت ذخیره شد.`);
       return true;
@@ -5032,10 +5045,21 @@ function HesabApp() {
 
       <SyncConflictResolutionModal
         item={conflictItemTarget}
-        onResolve={(id, resolution) => {
-          setOfflineQueue((prev) => resolveOfflineConflict(prev, id, resolution));
+        onResolve={async (id, resolution) => {
+          const nextQueue = resolveOfflineConflict(offlineQueue, id, resolution);
+          try {
+            await commitAuditedStorageBatch(
+              { [STORAGE_KEYS.offlineQueue]: nextQueue },
+              'رفع تداخل همگام‌سازی آفلاین',
+              'P2P / آفلاین',
+              `آیتم ${id} (${resolution})`,
+            );
+          } catch (error) {
+            showToast(`رفع تداخل ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
+            return;
+          }
+          setOfflineQueue(nextQueue);
           setConflictItemTarget(null);
-          appendAudit('رفع تداخل همگام‌سازی آفلاین', 'P2P / آفلاین', `آیتم ${id} (${resolution})`);
           playAudioCue('success', audioEnabled);
           showToast('تداخل نسخه برطرف و وضعیت به همگام‌شده تغییر یافت.');
         }}
