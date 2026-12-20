@@ -129,6 +129,7 @@ jobs:
             --data "$(jq -nc --arg token "$HESAB_BOOTSTRAP_TOKEN" --arg password "$SHARED_PASSWORD" \
               '{action:"setup",device_id:"mehran_mobile",password:$password,bootstrap_token:$token}')")"
           TOKEN="$(echo "$SETUP" | jq -er '.session_token')"
+          echo "::add-mask::$TOKEN"
           echo "LAN_SESSION_TOKEN=$TOKEN" >> "$GITHUB_ENV"
           SETUP_AGAIN_STATUS="$("${CURL[@]}" -o "$RUNNER_TEMP/setup-again.json" -w '%{http_code}' \
             "$BASE/functions/v1/hesab-shared-api" -H 'Content-Type: application/json' \
@@ -140,6 +141,7 @@ jobs:
             --data "$(jq -nc --arg password "$SHARED_PASSWORD" \
               '{action:"login",device_id:"ehsan_mobile",password:$password}')")"
           SECOND_TOKEN="$(echo "$LOGIN" | jq -er '.session_token')"
+          echo "::add-mask::$SECOND_TOKEN"
 
           OPERATION_ID="11111111-1111-4111-8111-111111111111"
           APPLY_BODY='{"action":"apply","operation_id":"11111111-1111-4111-8111-111111111111","changes":[{"record_key":"company","expected_version":0,"data":{"name":"LAN CI workspace"},"deleted":false}]}'
