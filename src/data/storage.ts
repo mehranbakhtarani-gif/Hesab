@@ -601,6 +601,7 @@ export async function commitDurableStorageBatch(
     receivedOperation?: { id: string; originDeviceId: string };
     extraP2PChanges?: Array<{ storageKey: string; payload: unknown }>;
     receivedTombstones?: Array<{ storageKey: string; records: unknown[] }>;
+    includeTombstoneSnapshot?: boolean;
   } = {},
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
@@ -674,12 +675,20 @@ export async function commitDurableStorageBatch(
         ...extraP2PChanges,
       ];
       if (!changes.length) throw new Error('بستهٔ P2P خالی است؛ صف همگام‌سازی ساخته نشد.');
+      const tombstoneSnapshot = options.includeTombstoneSnapshot
+        ? (await listLocalMetaEntries('peerTombstone:'))
+            .map((entry) => entry.value as { storageKey?: unknown; record?: unknown })
+            .filter((entry): entry is { storageKey: string; record: unknown } =>
+              typeof entry.storageKey === 'string' && entry.record !== undefined)
+        : [];
       const packet = changes.length === 1
         ? { type: 'STATE_DELTA', fromDeviceId: identity.deviceId, fromName,
             storageKey: changes[0].storageKey, payload: changes[0].payload,
             ...('deletedRecords' in changes[0] ? { deletedRecords: changes[0].deletedRecords } : {}),
+            ...(tombstoneSnapshot.length ? { tombstones: tombstoneSnapshot } : {}),
             sentAt }
-        : { type: 'STATE_BATCH', fromDeviceId: identity.deviceId, fromName, changes, sentAt };
+        : { type: 'STATE_BATCH', fromDeviceId: identity.deviceId, fromName, changes,
+            ...(tombstoneSnapshot.length ? { tombstones: tombstoneSnapshot } : {}), sentAt };
       p2pMetaEntries.push({
         key: `peerOutbox:${id}`,
         value: {
