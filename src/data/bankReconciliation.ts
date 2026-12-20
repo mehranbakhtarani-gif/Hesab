@@ -101,8 +101,11 @@ const dayDiff = (a: string, b: string): number => {
 };
 const amount = (v: unknown): number => {
   if (typeof v === 'number') return Number.isSafeInteger(v) && v >= 0 ? v : 0;
-  const s = normalizeDigitsToAscii(String(v ?? '')).replace(/[^\d]/g, '');
-  const n = Number(s); return Number.isSafeInteger(n) ? n : 0;
+  const normalized = normalizeDigitsToAscii(String(v ?? '')).trim();
+  if (!normalized || !/^[\d,٬\s]+$/.test(normalized)) return 0;
+  const digits = normalized.replace(/[,٬\s]/g, '');
+  if (!/^\d+$/.test(digits)) return 0;
+  const n = Number(digits); return Number.isSafeInteger(n) ? n : 0;
 };
 const split = (line: string): string[] => {
   const out: string[] = []; let value = ''; let quoted = false;
