@@ -4694,7 +4694,12 @@ function HesabApp() {
                 const targetItem = inventory.find((it) => it.sku === slip.linkedSku);
                 if (!originalSlip || originalSlip.slipType === 'برگه مرجوعی' ||
                     originalSlip.linkedSku !== slip.linkedSku ||
-                    !originalSlip.fifoDeducted || !originalSlip.fifoAllocations?.length ||
+                    !originalSlip.fifoDeducted || !Array.isArray(originalSlip.fifoAllocations) || !originalSlip.fifoAllocations.length ||
+                    !originalSlip.fifoAllocations.every((allocation) => Boolean(allocation) &&
+                      typeof allocation.layerId === 'string' && allocation.layerId.trim().length > 0 &&
+                      typeof allocation.warehouse === 'string' && allocation.warehouse.trim().length > 0 &&
+                      Number.isFinite(allocation.qty) && allocation.qty > 0 &&
+                      Number.isFinite(allocation.unitCost) && allocation.unitCost >= 0) ||
                     !targetItem || !Number.isFinite(slip.linkedQty) || (slip.linkedQty ?? 0) <= 0) {
                   showToast('مرجع مرجوعی یا سابقه FIFO حواله اصلی معتبر نیست؛ مرجوعی ثبت نشد.');
                   return false;
@@ -4726,7 +4731,12 @@ function HesabApp() {
                   const recordedQty = prior.fifoAllocations?.reduce((sum, allocation) => sum + allocation.qty, 0) ?? 0;
                   return prior.linkedSku === originalSlip.linkedSku &&
                     Number.isFinite(prior.linkedQty) && (prior.linkedQty ?? 0) > 0 &&
-                    Boolean(prior.fifoAllocations?.length) &&
+                    Array.isArray(prior.fifoAllocations) && prior.fifoAllocations.length > 0 &&
+                    prior.fifoAllocations.every((allocation) => Boolean(allocation) &&
+                      typeof allocation.layerId === 'string' && allocation.layerId.trim().length > 0 &&
+                      typeof allocation.warehouse === 'string' && allocation.warehouse.trim().length > 0 &&
+                      Number.isFinite(allocation.qty) && allocation.qty > 0 &&
+                      Number.isFinite(allocation.unitCost) && allocation.unitCost >= 0) &&
                     Math.abs(recordedQty - (prior.linkedQty ?? 0)) <= 1e-8;
                 });
                 if (!priorReturnsHaveCompleteProvenance) {
