@@ -627,6 +627,10 @@ export interface WarehouseSlipRecord {
   linkedQty?: number;
   unitCostIrr?: number;
   fifoDeducted?: boolean;
+  /** Original outbound slip for a customer return. */
+  returnOfSlipId?: string;
+  /** Exact FIFO layers consumed by this outbound slip; absent on legacy slips. */
+  fifoAllocations?: { layerId: string; qty: number; unitCost: number; warehouse: string }[];
 }
 
 export interface BomFormulaRecord {
