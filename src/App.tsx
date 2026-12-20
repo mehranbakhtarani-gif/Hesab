@@ -4079,10 +4079,19 @@ function HesabApp() {
               const docNumber = generateNextDocNumber(journals);
               const j = buildCommissionSettlementJournal({ brokerName, amountIrr, ratePct: 2, docNumber });
               const nextJournals = [j, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
-              catch (error) { showToast(`تسویه پورسانت انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              try {
+                await commitAuditedStorageBatch(
+                  { [STORAGE_KEYS.journals]: nextJournals },
+                  'تسویه پورسانت واسطه / بازاریاب',
+                  'طرف‌حساب‌ها',
+                  `${brokerName} · ${docNumber} · ${amountIrr.toLocaleString('en-US')} ریال`,
+                );
+              } catch (error) {
+                showToast(`تسویه پورسانت انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
+                return;
+              }
               setJournals(nextJournals);
-              appendAudit('تسویه پورسانت واسطه / بازاریاب', 'طرف‌حساب‌ها', `${brokerName} · ${docNumber} · ${amountIrr.toLocaleString('en-US')} ریال`);
+              
               playAudioCue('success', audioEnabled);
               showToast(`سند تسویه پورسانت ${brokerName} (${docNumber}) در دفتر روزنامه ثبت شد.`);
             }}
@@ -4105,10 +4114,19 @@ function HesabApp() {
             onSettleCommission={async ({ brokerName, amountIrr, ratePct }) => {
               const j = buildCommissionSettlementJournal({ brokerName, amountIrr, ratePct, docNumber: generateNextDocNumber(journals) });
               const nextJournals = [j, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
-              catch (error) { showToast(`تسویه پورسانت ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              try {
+                await commitAuditedStorageBatch(
+                  { [STORAGE_KEYS.journals]: nextJournals },
+                  'تسویه پورسانت واسطه / بازاریاب',
+                  'کمیسیون‌ها',
+                  `${brokerName} · ${j.docNumber} · ${amountIrr.toLocaleString('en-US')} ریال`,
+                );
+              } catch (error) {
+                showToast(`تسویه پورسانت ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
+                return;
+              }
               setJournals(nextJournals);
-              appendAudit('تسویه پورسانت واسطه / بازاریاب', 'کمیسیون‌ها', `${brokerName} · ${j.docNumber} · ${amountIrr.toLocaleString('en-US')} ریال`);
+              
               playAudioCue('success', audioEnabled);
               showToast(`سند تسویه پورسانت ${brokerName} (${j.docNumber}) در دفتر روزنامه ثبت شد.`);
             }}
