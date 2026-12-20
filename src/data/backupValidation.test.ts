@@ -41,6 +41,10 @@ test('Backup validation rejects malformed supplied collections and settings', ()
   assert.equal(validateBackupPayload({ warehouseSlips: [{ fifoAllocations: [{ layerId: 'layer-1', qty: 2, unitCost: 10, warehouse: 'A' }] }] }), true);
   assert.equal(validateBackupPayload({ warehouseSlips: [{ fifoAllocations: { layerId: 'layer-1' } }] }), false);
   assert.equal(validateBackupPayload({ warehouseSlips: [{ fifoAllocations: [null] }] }), false);
+  assert.equal(validateBackupPayload({ warehouseSlips: [{ fifoAllocations: [{ layerId: '', qty: 1, unitCost: 10, warehouse: 'A' }] }] }), false);
+  assert.equal(validateBackupPayload({ warehouseSlips: [{ fifoAllocations: [{ layerId: 'layer-1', qty: 0, unitCost: 10, warehouse: 'A' }] }] }), false);
+  assert.equal(validateBackupPayload({ warehouseSlips: [{ fifoAllocations: [{ layerId: 'layer-1', qty: 1, unitCost: -1, warehouse: 'A' }] }] }), false);
+  assert.equal(validateBackupPayload({ warehouseSlips: [{ fifoAllocations: [{ layerId: 'layer-1', qty: 1, unitCost: 10, warehouse: '' }] }] }), false);
   assert.equal(validateBackupPayload({ bomFormulas: [{ components: [{ sku: 'A' }] }] }), true);
   assert.equal(validateBackupPayload({ invoiceSettings: { columnOrder: [null] } }), false);
   assert.equal(validateBackupPayload({ invoices: [{ items: [{ value: 1 }] }] }), true);
