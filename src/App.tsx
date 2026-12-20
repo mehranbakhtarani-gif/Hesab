@@ -988,6 +988,99 @@ function HesabApp() {
       } else if (pkt.type === 'REVOKE_PEER' && pkt.targetDeviceId) {
         await revokePairedPeerInIdb(pkt.targetDeviceId, false);
         showToast('دسترسی دستگاه همتا لغو و همگام شد.');
+      } else if (pkt.type === 'STATE_BATCH' && Array.isArray(pkt.changes)) {
+        const changes = pkt.changes;
+        if (!changes.length || changes.length > 12) return false;
+        const localByKey: Record<string, unknown> = {
+          [STORAGE_KEYS.journals]: journals,
+          [STORAGE_KEYS.invoices]: invoices,
+          [STORAGE_KEYS.cheques]: cheques,
+          [STORAGE_KEYS.inventory]: inventory,
+          [STORAGE_KEYS.purchaseOrders]: purchaseOrders,
+          [STORAGE_KEYS.fifoLayers]: fifoLayers,
+          [STORAGE_KEYS.parties]: parties,
+          [STORAGE_KEYS.movements]: movements,
+          [STORAGE_KEYS.bankTxs]: bankTxs,
+          [STORAGE_KEYS.assets]: assets,
+          [STORAGE_KEYS.accounts]: accounts,
+          [STORAGE_KEYS.currencies]: currencies,
+        };
+        const mergeByKey: Record<string, (incoming: unknown) => unknown> = {
+          [STORAGE_KEYS.journals]: (incoming) => mergeRecordsByKey(journals, incoming as JournalEntry[], (row) => row.id),
+          [STORAGE_KEYS.invoices]: (incoming) => mergeRecordsByKey(invoices, incoming as InvoiceRecord[], (row) => row.id),
+          [STORAGE_KEYS.cheques]: (incoming) => mergeRecordsByKey(cheques, incoming as ChequeItem[], (row) => row.id),
+          [STORAGE_KEYS.inventory]: (incoming) => mergeRecordsByKey(inventory, incoming as InventoryItem[], (row) => row.id),
+          [STORAGE_KEYS.purchaseOrders]: (incoming) => mergeRecordsByKey(purchaseOrders, incoming as PurchaseOrderRecord[], (row) => row.id),
+          [STORAGE_KEYS.fifoLayers]: (incoming) => mergeRecordsByKey(fifoLayers, incoming as FifoCostLayer[], (row) => row.id),
+          [STORAGE_KEYS.parties]: (incoming) => mergeRecordsByKey(parties, incoming as PartyRecord[], (row) => row.id),
+          [STORAGE_KEYS.movements]: (incoming) => mergeRecordsByKey(movements, incoming as WarehouseMovement[], (row) => row.id),
+          [STORAGE_KEYS.bankTxs]: (incoming) => mergeRecordsByKey(bankTxs, incoming as BankTransaction[], (row) => row.id),
+          [STORAGE_KEYS.assets]: (incoming) => mergeRecordsByKey(assets, incoming as FixedAsset[], (row) => row.id),
+          [STORAGE_KEYS.accounts]: (incoming) => mergeRecordsByKey(accounts, incoming as AccountNode[], (row) => row.code),
+          [STORAGE_KEYS.currencies]: (incoming) => mergeRecordsByKey(currencies, incoming as CurrencyRate[], (row) => row.code),
+        };
+        const applyByKey: Record<string, (value: unknown) => void> = {
+          [STORAGE_KEYS.journals]: (value) => setJournals(value as JournalEntry[]),
+          [STORAGE_KEYS.invoices]: (value) => setInvoices(value as InvoiceRecord[]),
+          [STORAGE_KEYS.cheques]: (value) => setCheques(value as ChequeItem[]),
+          [STORAGE_KEYS.inventory]: (value) => setInventory(value as InventoryItem[]),
+          [STORAGE_KEYS.purchaseOrders]: (value) => setPurchaseOrders(value as PurchaseOrderRecord[]),
+          [STORAGE_KEYS.fifoLayers]: (value) => setFifoLayers(value as FifoCostLayer[]),
+          [STORAGE_KEYS.parties]: (value) => setParties(value as PartyRecord[]),
+          [STORAGE_KEYS.movements]: (value) => setMovements(value as WarehouseMovement[]),
+          [STORAGE_KEYS.bankTxs]: (value) => setBankTxs(value as BankTransaction[]),
+          [STORAGE_KEYS.assets]: (value) => setAssets(value as FixedAsset[]),
+          [STORAGE_KEYS.accounts]: (value) => setAccounts(value as AccountNode[]),
+          [STORAGE_KEYS.currencies]: (value) => setCurrencies(value as CurrencyRate[]),
+        };
+        const seenKeys = new Set<string>();
+        const nextValues: Record<string, unknown> = {};
+        let hasConflict = false;
+        for (const change of changes) {
+          if (!change || typeof change.storageKey !== 'string' ||
+              seenKeys.has(change.storageKey) || !mergeByKey[change.storageKey] ||
+              !isSupportedMeshDeltaPayload(change.storageKey, change.payload)) return false;
+          seenKeys.add(change.storageKey);
+          if (hasConflictingMeshRecordOverlap(change.storageKey, localByKey[change.storageKey], change.payload)) {
+            hasConflict = true;
+          } else {
+            nextValues[change.storageKey] = mergeByKey[change.storageKey](change.payload);
+          }
+        }
+        if (hasConflict) {
+          try {
+            // Preserve every member of the transaction as one review unit; do
+            // not partially apply its otherwise non-conflicting members.
+            for (const change of changes) {
+              await saveDurablePeerConflict({
+                id: `p2p-${pkt.fromDeviceId || 'unknown'}-${change.storageKey}-${pkt.sentAt}`,
+                storageKey: change.storageKey,
+                fromDeviceId: pkt.fromDeviceId || 'unknown',
+                fromName: pkt.fromName || 'دستگاه همتا',
+                sentAt: pkt.sentAt,
+                localPayload: localByKey[change.storageKey],
+                remotePayload: change.payload,
+              });
+            }
+          } catch (error) {
+            showToast(error instanceof Error
+              ? `تعارض بستهٔ چندبخشی شناسایی شد اما ذخیرهٔ امن آن ناموفق بود؛ هیچ بخشی اعمال نشد: ${error.message}`
+              : 'تعارض بستهٔ چندبخشی شناسایی شد اما ذخیرهٔ امن آن ناموفق بود؛ هیچ بخشی اعمال نشد.');
+            return false;
+          }
+          showToast('بستهٔ چندبخشی P2P دارای تعارض است؛ تمام بخش‌ها برای بررسی نگه داشته شدند و هیچ بخشی اعمال نشد.');
+          return true;
+        }
+        try {
+          await commitDurableStorageBatch(nextValues, [], { queueP2P: false });
+          for (const change of changes) applyByKey[change.storageKey](nextValues[change.storageKey]);
+        } catch (error) {
+          showToast(error instanceof Error
+            ? `بستهٔ چندبخشی P2P ذخیره نشد؛ هیچ بخشی اعمال نشد: ${error.message}`
+            : 'بستهٔ چندبخشی P2P ذخیره نشد؛ هیچ بخشی اعمال نشد.');
+          return false;
+        }
+        showToast(`بستهٔ چندبخشی P2P از «${pkt.fromName}» به‌صورت اتمیک ادغام شد.`);
       } else if (pkt.type === 'STATE_DELTA' && pkt.storageKey && pkt.payload !== undefined) {
         if (!isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload)) {
           showToast('پیام P2P نامعتبر یا پشتیبانی‌نشده بود؛ تأیید دریافت صادر نشد تا فرستنده آن را از صف حذف نکند.');
