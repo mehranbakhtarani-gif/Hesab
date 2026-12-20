@@ -60,7 +60,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
       setReport(next);
       setSourceFileName(file.name);
       setChoices({}); setNotes({});
-      setMessage(toPersianDigits(lines.length) + ' ردیف وارد و گزارش در IndexedDB همین دستگاه ذخیره شد.');
+      setMessage(toPersianDigits(lines.length) + ' ردیف وارد شد؛ گزارش در IndexedDB ذخیره و در صورت وجود همتای مدیر جفت‌شده برای P2P صف شد.');
     } catch (error) {
       setMessage(error instanceof Error ? 'ذخیره گزارش ناموفق بود: ' + error.message : 'خواندن یا ذخیره فایل ناموفق بود.');
     } finally { setSaving(false); }
@@ -77,7 +77,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
       await saveBankReconciliationSession(next, sourceFileName);
       await onSaved?.();
       setReport(next);
-      setMessage(status === 'confirmed' ? 'تطبیق تأیید و در IndexedDB همین دستگاه ذخیره شد.' : 'رد تطبیق و مشخصات بازبین در IndexedDB همین دستگاه ذخیره شد.');
+      setMessage(status === 'confirmed' ? 'تطبیق تأیید و در IndexedDB ذخیره شد؛ در صورت وجود همتای مدیر جفت‌شده برای P2P صف شد.' : 'رد تطبیق و مشخصات بازبین در IndexedDB ذخیره شد؛ در صورت وجود همتای مدیر جفت‌شده برای P2P صف شد.');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'ذخیره تصمیم ناموفق بود.'); }
     finally { setSaving(false); }
   };
@@ -99,7 +99,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
             <label className="text-xs font-semibold space-y-1"><span>حساب بانکی دفتر</span><select value={accountCode} onChange={e=>{setAccountCode(e.target.value);setReport(null);}} className="w-full rounded-lg border border-light-outline-variant bg-transparent p-2"><option value="">انتخاب حساب</option>{bankAccounts.map(a=><option key={a.code} value={a.code}>{a.code} · {a.title}</option>)}</select></label>
             <label className="text-xs font-semibold space-y-1"><span>نام بازبین</span><input value={reviewer} onChange={e=>setReviewer(e.target.value)} className="w-full rounded-lg border border-light-outline-variant bg-transparent p-2"/></label>
           </div>
-          <div role="note" className="rounded-lg border border-amber-500/40 bg-amber-50 dark:bg-amber-950/20 p-2 text-xs text-amber-900 dark:text-amber-100">گزارش و تصمیم‌های بازبین در IndexedDB همین دستگاه ذخیره می‌شوند و در فایل پشتیبان JSON، نسخهٔ رمزگذاری‌شده و پوشهٔ محلی نیز قرار می‌گیرند. همگام‌سازی زندهٔ این گزارش‌ها بین دستگاه‌ها هنوز فعال نیست؛ برای انتقال از پشتیبان رمزگذاری‌شده استفاده کنید.</div>
+          <div role="note" className="rounded-lg border border-amber-500/40 bg-amber-50 dark:bg-amber-950/20 p-2 text-xs text-amber-900 dark:text-amber-100">گزارش و تصمیم‌های بازبین در IndexedDB همین دستگاه ذخیره می‌شوند. اگر دستگاه‌های مدیر جفت شده باشند، تغییرات از مسیر مستقیم P2P برای همتاها صف می‌شوند؛ گزارش همچنین در فایل پشتیبان JSON، نسخهٔ رمزگذاری‌شده و پوشهٔ محلی قرار می‌گیرد.</div>
           {message && <div role="status" aria-live="polite" className="rounded-lg border border-light-outline-variant p-2 text-xs">{message}</div>}
           {summary && <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
             {[
