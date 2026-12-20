@@ -926,7 +926,7 @@ function HesabApp() {
   }, [idbReady, journals.length, invoices.length, cheques.length, inventory.length, assets.length]);
 
   const applyIncomingMeshPacket = useCallback(
-    async (pkt: MeshDeltaPacket): Promise<boolean> => {
+    async (pkt: MeshDeltaPacket, receivedOperation?: { id: string; originDeviceId: string }): Promise<boolean> => {
       if (!pkt || pkt.fromDeviceId === localTabIdRef.current) return true;
       if (pkt.type === 'PING') {
         showToast(`پالس همگام‌سازی P2P از «${pkt.fromName || 'تب دیگر'}» دریافت شد.`);
@@ -1073,7 +1073,7 @@ function HesabApp() {
           return true;
         }
         try {
-          await commitDurableStorageBatch(nextValues, [], { queueP2P: false });
+          await commitDurableStorageBatch(nextValues, [], { queueP2P: false, receivedOperation });
           for (const change of changes) applyByKey[change.storageKey](nextValues[change.storageKey]);
         } catch (error) {
           showToast(error instanceof Error
@@ -1244,7 +1244,7 @@ function HesabApp() {
 
         if (applyState && nextValue !== undefined) {
           try {
-            await commitDurableStorageBatch({ [pkt.storageKey]: nextValue }, [], { queueP2P: false });
+            await commitDurableStorageBatch({ [pkt.storageKey]: nextValue }, [], { queueP2P: false, receivedOperation });
             applyState();
           } catch (error) {
             showToast(error instanceof Error
@@ -1293,7 +1293,7 @@ function HesabApp() {
               resolve(true);
               return;
             }
-            const applied = await applyIncomingMeshPacket(packet);
+            const applied = await applyIncomingMeshPacket(packet, { id: operationId, originDeviceId: fromDeviceId });
             if (!applied) {
               resolve(false);
               return;
