@@ -3916,6 +3916,22 @@ function HesabApp() {
               showToast(`اطلاعات چک ${chk.chequeNumber} به‌روزرسانی شد.`);
             }}
             onBatchAddCheques={async (list) => {
+              const seenNumbers = new Set(cheques.map((item) => String(item.chequeNumber || '').trim().toLocaleLowerCase()).filter(Boolean));
+              const seenSayadiIds = new Set(cheques.map((item) => String(item.sayadiId || '').trim()).filter(Boolean));
+              const batchNumbers = new Set<string>();
+              const batchSayadiIds = new Set<string>();
+              const duplicateFound = list.some((item) => {
+                const number = String(item.chequeNumber || '').trim().toLocaleLowerCase();
+                const sayadi = String(item.sayadiId || '').trim();
+                if (!number || !sayadi || seenNumbers.has(number) || seenSayadiIds.has(sayadi) || batchNumbers.has(number) || batchSayadiIds.has(sayadi)) return true;
+                batchNumbers.add(number);
+                batchSayadiIds.add(sayadi);
+                return false;
+              });
+              if (duplicateFound) {
+                showToast('ورود گروهی متوقف شد: شماره چک یا شناسه صیادی تکراری/نامعتبر است. موارد تکراری را بررسی کنید.');
+                return false;
+              }
               const nextCheques = [...list, ...cheques];
               try {
                  await commitAuditedStorageBatch(
