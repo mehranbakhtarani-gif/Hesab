@@ -40,4 +40,6 @@ where not exists (select 1 from pg_roles where rolname = 'authenticator')
 alter role authenticator login noinherit password :'authenticator_password';
 alter role service_role bypassrls;
 grant anon, authenticated, service_role to authenticator;
+revoke create on schema public from public;
+grant usage on schema public to anon, service_role;
 SQL
