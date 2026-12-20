@@ -15,6 +15,8 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     ...devices['Desktop Chrome'],
+    // Run against the branded Google Chrome Stable channel installed by CI.
+    channel: 'chrome',
   },
   ...(deployedBaseURL ? {} : {
     webServer: {
