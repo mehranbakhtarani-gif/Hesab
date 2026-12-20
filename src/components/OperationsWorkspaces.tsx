@@ -750,10 +750,25 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 const originalSlip = slipType === 'برگه مرجوعی'
                   ? warehouseSlips.find((candidate) => candidate.id === returnOfSlipId)
                   : undefined;
-                const weightVal = Math.max(1, Number(slipWeight) || 100);
+                const weightVal = Number(slipWeight);
+                if (!Number.isFinite(weightVal) || weightVal <= 0) {
+                  onNotify('مقدار حواله باید عددی معتبر و بیشتر از صفر باشد.');
+                  return;
+                }
                 if (slipType === 'برگه مرجوعی' && !originalSlip) {
                   onNotify('برای مرجوعی باید حواله خروج اصلی را انتخاب کنید.');
                   return;
+                }
+                if (slipType === 'برگه مرجوعی') {
+                  const priorReturned = warehouseSlips
+                    .filter((candidate) => candidate.slipType === 'برگه مرجوعی' && candidate.returnOfSlipId === originalSlip?.id)
+                    .flatMap((candidate) => candidate.fifoAllocations ?? [])
+                    .reduce((sum, allocation) => sum + allocation.qty, 0);
+                  const sourceQty = (originalSlip?.fifoAllocations ?? []).reduce((sum, allocation) => sum + allocation.qty, 0);
+                  if (weightVal > sourceQty - priorReturned + 1e-8) {
+                    onNotify(`مقدار مرجوعی از مانده قابل‌مرجوعی (${Math.max(0, sourceQty - priorReturned)}) بیشتر است.`);
+                    return;
+                  }
                 }
                 const committed = await onAddWarehouseSlip({
                   id: `slp-${Date.now()}`,
@@ -799,16 +814,27 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px]"
                 >
                   <option value="">انتخاب حواله خروج اصلی</option>
-                  {warehouseSlips.filter((candidate) =>
-                    candidate.slipType !== 'برگه مرجوعی' &&
-                    Boolean(candidate.linkedSku) &&
-                    Boolean(candidate.fifoAllocations?.length) &&
-                    candidate.fifoDeducted
-                  ).map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {candidate.slipNumber} — {candidate.partyName} — {candidate.linkedSku}
-                    </option>
-                  ))}
+                  {warehouseSlips.filter((candidate) => {
+                    if (candidate.slipType !== 'حواله خروج' || !candidate.linkedSku ||
+                        !candidate.fifoDeducted || !candidate.fifoAllocations?.length) return false;
+                    const returned = warehouseSlips
+                      .filter((entry) => entry.slipType === 'برگه مرجوعی' && entry.returnOfSlipId === candidate.id)
+                      .flatMap((entry) => entry.fifoAllocations ?? [])
+                      .reduce((sum, allocation) => sum + allocation.qty, 0);
+                    const issued = candidate.fifoAllocations.reduce((sum, allocation) => sum + allocation.qty, 0);
+                    return issued - returned > 1e-8;
+                  }).map((candidate) => {
+                    const returned = warehouseSlips
+                      .filter((entry) => entry.slipType === 'برگه مرجوعی' && entry.returnOfSlipId === candidate.id)
+                      .flatMap((entry) => entry.fifoAllocations ?? [])
+                      .reduce((sum, allocation) => sum + allocation.qty, 0);
+                    const issued = candidate.fifoAllocations!.reduce((sum, allocation) => sum + allocation.qty, 0);
+                    return (
+                      <option key={candidate.id} value={candidate.id}>
+                        {candidate.slipNumber} — {candidate.partyName} — {candidate.linkedSku} — مانده: {toPersianDigits(Number((issued - returned).toFixed(3)))}
+                      </option>
+                    );
+                  })}
                 </select>
               )}
               {slipType !== 'برگه مرجوعی' && inventory && inventory.length > 0 && (
