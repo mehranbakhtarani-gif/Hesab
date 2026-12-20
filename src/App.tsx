@@ -438,6 +438,8 @@ function HesabApp() {
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
     loadStored(STORAGE_KEYS.auditLogs, INITIAL_AUDIT_LOGS)
   );
+  const auditLogsRef = useRef(auditLogs);
+  const auditCommitQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
     loadStored(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS)
   );
@@ -674,6 +676,37 @@ function HesabApp() {
       details,
     };
     setAuditLogs((prev) => [entry, ...prev]);
+  };
+
+  // Commit a business mutation and its audit event in one IndexedDB transaction.
+  // The queue prevents concurrent audited actions from building on a stale log list.
+  const commitAuditedStorageBatch = (
+    values: Record<string, unknown>,
+    action: string,
+    module: string,
+    details: string,
+  ) => {
+    const run = auditCommitQueueRef.current.then(async () => {
+      const entry: AuditLogEntry = {
+        id: `aud-${globalThis.crypto?.randomUUID?.() ?? `aud-${Date.now()}-${Math.random().toString(36).slice(2)}`}`,
+        timestamp: getTodayShamsi(),
+        user: userPrefs.displayName,
+        role,
+        action,
+        module,
+        details,
+      };
+      const nextAuditLogs = [entry, ...auditLogsRef.current];
+      const result = await commitDurableStorageBatch({
+        ...values,
+        [STORAGE_KEYS.auditLogs]: nextAuditLogs,
+      });
+      auditLogsRef.current = nextAuditLogs;
+      setAuditLogs(nextAuditLogs);
+      return result;
+    });
+    auditCommitQueueRef.current = run.then(() => undefined, () => undefined);
+    return run;
   };
 
   // Sync themeMode with <html class="dark" / "aura"> and primary accent CSS var
@@ -919,7 +952,7 @@ function HesabApp() {
   useEffect(() => persistDomainKey(STORAGE_KEYS.installments, installments), [installments, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.pinnedInvoices, pinnedInvoices), [pinnedInvoices, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.offlineQueue, offlineQueue), [offlineQueue, persistDomainKey]);
-  useEffect(() => persistDomainKey(STORAGE_KEYS.auditLogs, auditLogs), [auditLogs, persistDomainKey]);
+  useEffect(() => { auditLogsRef.current = auditLogs; void persistDomainKey(STORAGE_KEYS.auditLogs, auditLogs); }, [auditLogs, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.notifications, notifications), [notifications, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.filterPresets, savedFilterPresets), [savedFilterPresets, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.company, company), [company, persistDomainKey]);
@@ -2193,12 +2226,14 @@ function HesabApp() {
     const nextJ = journals.map((j) => (j.id === updated.id ? updated : j));
     // Keep the edit form and current UI state intact until IndexedDB confirms
     // the canonical journal array and eligible sync outbox row are committed.
-    const durableResult = await commitDurableStorageBatch({
-      [STORAGE_KEYS.journals]: nextJ,
-    });
+    const durableResult = await commitAuditedStorageBatch(
+      { [STORAGE_KEYS.journals]: nextJ },
+      'ویرایش سند حسابداری',
+      'اسناد',
+      `${updated.docNumber}: ${updated.description}`,
+    );
     setJournals(nextJ);
     setEditingJournal(null);
-    appendAudit('ویرایش سند حسابداری', 'اسناد', `${updated.docNumber}: ${updated.description}`);
     recordOfflineMutationAndBroadcast(
       'journals',
       `ویرایش سند ${updated.docNumber}`,
@@ -2227,15 +2262,13 @@ function HesabApp() {
     try {
       // A reversal is an accounting mutation: do not publish it to React,
       // audit, or peer devices until the durable journal transaction commits.
-      const durableResult = await commitDurableStorageBatch({
-        [STORAGE_KEYS.journals]: nextJ,
-      });
-      setJournals(nextJ);
-      appendAudit(
+      const durableResult = await commitAuditedStorageBatch(
+        { [STORAGE_KEYS.journals]: nextJ },
         'صدور سند معکوس / برگشتی',
         'اسناد',
-        `${reversed.docNumber} عطف به ${original.docNumber}`
+        `${reversed.docNumber} عطف به ${original.docNumber}`,
       );
+      setJournals(nextJ);
       recordOfflineMutationAndBroadcast(
         'journals',
         `سند برگشتی ${reversed.docNumber}`,
@@ -4728,11 +4761,13 @@ function HesabApp() {
           const nextJ = [entry, ...journals];
           // Do not publish success or update React state until the canonical
           // IndexedDB record (and eligible sync outbox row) has committed.
-          const durableResult = await commitDurableStorageBatch({
-            [STORAGE_KEYS.journals]: nextJ,
-          });
+          const durableResult = await commitAuditedStorageBatch(
+            { [STORAGE_KEYS.journals]: nextJ },
+            'ثبت سند جدید',
+            'اسناد',
+            `${entry.docNumber}: ${entry.description}`,
+          );
           setJournals(nextJ);
-          appendAudit('ثبت سند جدید', 'اسناد', `${entry.docNumber}: ${entry.description}`);
           recordOfflineMutationAndBroadcast(
             'journals',
             `ثبت سند ${entry.docNumber}`,
