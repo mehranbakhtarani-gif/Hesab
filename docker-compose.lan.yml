@@ -56,6 +56,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        VITE_SHARED_API_URL: /functions/v1/hesab-shared-api
+        VITE_SHARED_PUBLISHABLE_KEY: ""
     restart: unless-stopped
     depends_on:
       migrate:
