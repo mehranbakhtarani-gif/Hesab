@@ -271,7 +271,7 @@ function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
           !Number.isInteger(value.chunkIndex) || !Number.isInteger(value.totalChunks) ||
           (value.totalChunks as number) < 2 || (value.totalChunks as number) > MAX_OPERATION_CHUNKS ||
           (value.chunkIndex as number) < 0 || (value.chunkIndex as number) >= (value.totalChunks as number) ||
-          value.chunk.length > OPERATION_CHUNK_BYTES) return;
+          utf8ByteLength(value.chunk, OPERATION_CHUNK_BYTES) > OPERATION_CHUNK_BYTES) return;
       const key = `${session.sessionId}:${value.operationId}`;
       let partial = incomingOperationChunks.get(key);
       if (!partial) {
@@ -476,7 +476,7 @@ export function sendPeerOperationToDevice(deviceId: string, operationId: string,
     }
     for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
       const message = JSON.stringify({ kind: 'OPERATION_CHUNK', operationId, chunkIndex, totalChunks: chunks.length, chunk: chunks[chunkIndex] });
-      if (message.length > MAX_PACKET_BYTES) return false;
+      if (utf8ByteLength(message, MAX_PACKET_BYTES) > MAX_PACKET_BYTES) return false;
       session.channel.send(message);
     }
     return true;
