@@ -153,6 +153,7 @@ import {
   STORAGE_KEYS,
 } from './data/storage';
 import { readLocalRecord } from './data/localDatabase';
+import { buildUndoRestoreValues, type UndoPayload } from './data/undoStorage';
 import {
   AccountNode,
   AuditLogEntry,
@@ -285,21 +286,6 @@ const SendToCustomerModal = lazyAfterFirstOpen<import('react').ComponentProps<ty
   () => import('./components/SendToCustomerModal').then(({ SendToCustomerModal }) => ({ default: SendToCustomerModal })),
   (props) => Boolean(props.invoice)
 );
-
-interface UndoPayload {
-  label: string;
-  journals?: JournalEntry[];
-  invoices?: InvoiceRecord[];
-  cheques?: ChequeItem[];
-  inventory?: InventoryItem[];
-  movements?: WarehouseMovement[];
-  fifoLayers?: FifoCostLayer[];
-  pettyCash?: PettyCashFund[];
-  importDossiers?: ImportDossier[];
-  dyeLots?: DyeLotRecord[];
-  warehouseSlips?: WarehouseSlipRecord[];
-  installments?: InstallmentPlanRecord[];
-}
 
 function normalizeAsciiDigits(input: string): string {
   return input
@@ -652,18 +638,7 @@ function HesabApp() {
 
   const handlePerformUndo = useCallback(async () => {
     if (!lastUndo) return;
-    const restoreValues: Record<string, unknown> = {};
-    if (lastUndo.journals !== undefined) restoreValues[STORAGE_KEYS.journals] = lastUndo.journals;
-    if (lastUndo.invoices !== undefined) restoreValues[STORAGE_KEYS.invoices] = lastUndo.invoices;
-    if (lastUndo.cheques !== undefined) restoreValues[STORAGE_KEYS.cheques] = lastUndo.cheques;
-    if (lastUndo.inventory !== undefined) restoreValues[STORAGE_KEYS.inventory] = lastUndo.inventory;
-    if (lastUndo.movements !== undefined) restoreValues[STORAGE_KEYS.movements] = lastUndo.movements;
-    if (lastUndo.fifoLayers !== undefined) restoreValues[STORAGE_KEYS.fifoLayers] = lastUndo.fifoLayers;
-    if (lastUndo.pettyCash !== undefined) restoreValues[STORAGE_KEYS.pettyCash] = lastUndo.pettyCash;
-    if (lastUndo.importDossiers !== undefined) restoreValues[STORAGE_KEYS.importDossiers] = lastUndo.importDossiers;
-    if (lastUndo.dyeLots !== undefined) restoreValues[STORAGE_KEYS.dyeLots] = lastUndo.dyeLots;
-    if (lastUndo.warehouseSlips !== undefined) restoreValues[STORAGE_KEYS.warehouseSlips] = lastUndo.warehouseSlips;
-    if (lastUndo.installments !== undefined) restoreValues[STORAGE_KEYS.installments] = lastUndo.installments;
+    const restoreValues = buildUndoRestoreValues(lastUndo);
     if (Object.keys(restoreValues).length === 0) return;
     try {
       await commitDurableStorageBatch(restoreValues);
