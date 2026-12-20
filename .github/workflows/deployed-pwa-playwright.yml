@@ -31,7 +31,7 @@ jobs:
       - name: Checkout deployed preview source and acceptance tests
         uses: actions/checkout@v7.0.1
         with:
-          ref: pwa/preview
+          ref: feat/atomic-p2p-commit
       - name: Set up Node.js
         uses: actions/setup-node@v7.2.0
         with:
