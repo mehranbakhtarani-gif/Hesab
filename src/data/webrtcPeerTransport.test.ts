@@ -9,7 +9,7 @@ const validSignal = {
   fromDeviceId: 'device-manager-a',
   toDeviceId: 'device-manager-b',
   sdp: { type: 'offer', sdp: 'v=0\\r\\n' },
-  createdAt: '2026-12-20T12:00:00.000Z',
+  createdAt: new Date().toISOString(),
 };
 
 test('parses a well-formed WebRTC offer', () => {
