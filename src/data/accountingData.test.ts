@@ -423,6 +423,24 @@ test('FIFO returns reject over-return, missing source layers, changed cost and w
   }));
 });
 
+test('FIFO returns reject duplicate source layer IDs instead of overwriting provenance', () => {
+  const item = INITIAL_INVENTORY[0];
+  const layers = seedInitialFifoLayers([item]);
+  const issued = applyManualInventoryMovementAndFifo({
+    item, type: 'خروج', qty: Math.min(7, item.qtyOnHand),
+    unitCost: item.fifoUnitCost, referenceDoc: 'RETURN-DUPLICATE-LAYER-ID', fifoLayers: layers,
+  });
+  const sourceLayer = issued.nextFifoLayers.find((layer) => layer.id === issued.fifoAllocations[0].layerId);
+  assert.ok(sourceLayer);
+  assert.throws(() => restoreFifoReturnAllocations({
+    fifoLayers: [...issued.nextFifoLayers, { ...sourceLayer! }],
+    sku: item.sku,
+    warehouse: item.warehouse,
+    originalAllocations: issued.fifoAllocations,
+    qty: 1,
+  }), /شناسه لایه‌های FIFO/);
+});
+
 test('FIFO returns reject prior allocations with altered cost or warehouse provenance', () => {
   const item = INITIAL_INVENTORY[0];
   const layers = seedInitialFifoLayers([item]);
