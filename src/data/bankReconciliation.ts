@@ -45,6 +45,8 @@ export interface ReconciledBankRow {
   reviewStatus: BankReviewStatus;
   linkedVoucherId?: string;
   reviewNote?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
 }
 export interface BankReconciliationSummary {
   bankAccountCode: string;
@@ -224,7 +226,7 @@ export function applyReconciliationDecision(report: BankReconciliationReport, de
     if (!allowed) throw new Error('سند انتخاب‌شده جزو گزینه‌های تطبیق این گردش نیست.');
     if (report.rows.some(row => row.statementLine.id !== decision.statementRowId && row.reviewStatus === 'confirmed' && row.linkedVoucherId === decision.linkedVoucherId)) throw new Error('این سند قبلاً به گردش دیگری تخصیص یافته است.');
   }
-  const rows = report.rows.map(row => row.statementLine.id === decision.statementRowId ? { ...row, reviewStatus: decision.reviewStatus, linkedVoucherId: decision.linkedVoucherId, reviewNote: decision.reviewNote } : row);
+  const rows = report.rows.map(row => row.statementLine.id === decision.statementRowId ? { ...row, reviewStatus: decision.reviewStatus, linkedVoucherId: decision.linkedVoucherId, reviewNote: decision.reviewNote, reviewedBy: decision.reviewedBy, reviewedAt: decision.reviewedAt } : row);
   const confirmedCount = rows.filter(x => x.reviewStatus === 'confirmed').length;
   const pendingReviewCount = rows.filter(x => x.reviewStatus === 'pending_review').length;
   return { ...report, rows, summary: { ...report.summary, confirmedCount, pendingReviewCount, isFullyReviewed: pendingReviewCount === 0 } };
