@@ -1627,7 +1627,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 این نقش اجازه ایجاد، بررسی یا بازیابی نسخه پشتیبان را ندارد.
               </div>
             )}
-            {userPrefs.permissions.canManageSettings && (
+            {userPrefs.permissions.canManageSettings ? (
               <div className="space-y-3">
             <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2">
               <div className="font-bold">بازنشانی انتخابی بخش‌ها (Selective Reset Center)</div>
@@ -1667,7 +1667,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 بازنشانی کامل برنامه
               </button>
               </div>
-            )}
+            ) : null}
             </div>
           </div>
         )}
