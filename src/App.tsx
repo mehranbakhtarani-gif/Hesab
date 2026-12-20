@@ -4698,6 +4698,10 @@ function HesabApp() {
                   showToast('مرجع مرجوعی یا سابقه FIFO حواله اصلی معتبر نیست؛ مرجوعی ثبت نشد.');
                   return false;
                 }
+                if (originalSlip.fifoAllocations.some((allocation) => allocation.warehouse !== targetItem.warehouse)) {
+                  showToast('انبار فعلی کالا با انبار مبدأ حواله اصلی متفاوت است؛ ابتدا کالا را به انبار اصلی بازگردانید.');
+                  return false;
+                }
                 const priorReturns = warehouseSlips.filter((candidate) =>
                   candidate.slipType === 'برگه مرجوعی' && candidate.returnOfSlipId === originalSlip.id
                 );
