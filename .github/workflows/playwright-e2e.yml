@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - integration/final-main-merge-v2
+      - feat/atomic-p2p-commit
   pull_request:
     branches:
       - main
