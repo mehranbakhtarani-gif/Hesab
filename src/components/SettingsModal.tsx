@@ -334,7 +334,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleSyncWorkspaceFolderNow = async () => {
     setFolderBusy(true);
     try {
-      await writeWorkspaceFolderSnapshot(createFullBackupSnapshot());
+      await writeWorkspaceFolderSnapshot(await onGetBackupSnapshot());
       setWorkspaceFolderStatus(await getWorkspaceFolderStatus());
       setBackupNotice('نسخهٔ فعلی فضای کاری در پوشهٔ این دستگاه ذخیره شد.');
     } catch (error) { setBackupNotice(error instanceof Error ? error.message : 'ذخیره در پوشه ناموفق بود.'); }
