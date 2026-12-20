@@ -1597,6 +1597,90 @@ export function computeFiscalYearClosing(params: {
  * 5. MANUAL WAREHOUSE / STOCKTAKE FIFO ENGINE & VARIANCE AUTO-JOURNALS
  * ============================================================================ */
 
+export interface FifoReturnAllocation {
+  layerId: string;
+  qty: number;
+  unitCost: number;
+  warehouse: string;
+}
+
+export function restoreFifoReturnAllocations(params: {
+  fifoLayers: FifoCostLayer[];
+  sku: string;
+  warehouse: string;
+  originalAllocations: FifoReturnAllocation[];
+  priorReturnAllocations?: FifoReturnAllocation[];
+  qty: number;
+}): { nextFifoLayers: FifoCostLayer[]; returnAllocations: FifoReturnAllocation[] } {
+  const { fifoLayers, sku, warehouse, originalAllocations, priorReturnAllocations = [], qty } = params;
+  if (!sku.trim() || !warehouse.trim() || !Number.isFinite(qty) || qty <= 0) {
+    throw new Error('مقدار یا مشخصات کالای مرجوعی معتبر نیست.');
+  }
+  if (!originalAllocations.length) throw new Error('سابقه تخصیص FIFO برای حواله اصلی موجود نیست.');
+
+  const originalByLayer = new Map<string, FifoReturnAllocation>();
+  for (const allocation of originalAllocations) {
+    if (!allocation.layerId || !Number.isFinite(allocation.qty) || allocation.qty <= 0 ||
+        !Number.isFinite(allocation.unitCost) || allocation.unitCost < 0 ||
+        !allocation.warehouse?.trim()) {
+      throw new Error('تخصیص FIFO حواله اصلی نامعتبر است.');
+    }
+    const previous = originalByLayer.get(allocation.layerId);
+    if (previous && (previous.unitCost !== allocation.unitCost || previous.warehouse !== allocation.warehouse)) {
+      throw new Error('اطلاعات تخصیص یک لایه FIFO با هم سازگار نیست.');
+    }
+    originalByLayer.set(allocation.layerId, {
+      ...allocation,
+      qty: allocation.qty + (previous?.qty ?? 0),
+    });
+  }
+
+  const returnedByLayer = new Map<string, number>();
+  for (const allocation of priorReturnAllocations) {
+    if (!Number.isFinite(allocation.qty) || allocation.qty <= 0 || !originalByLayer.has(allocation.layerId)) {
+      throw new Error('سابقه مرجوعی قبلی با حواله اصلی سازگار نیست.');
+    }
+    returnedByLayer.set(allocation.layerId, (returnedByLayer.get(allocation.layerId) ?? 0) + allocation.qty);
+  }
+
+  const layersById = new Map(fifoLayers.map((layer) => [layer.id, layer]));
+  const pending = [...originalByLayer.values()].map((allocation) => {
+    const layer = layersById.get(allocation.layerId);
+    if (!layer || layer.sku !== sku || layer.unitCost !== allocation.unitCost ||
+        layer.warehouse !== allocation.warehouse || allocation.warehouse !== warehouse ||
+        !Number.isFinite(layer.remainingQty) || layer.remainingQty < 0) {
+      throw new Error('لایه FIFO اصلی حذف شده یا بهای تمام‌شده/انبار آن تغییر کرده است.');
+    }
+    const returned = returnedByLayer.get(allocation.layerId) ?? 0;
+    if (returned > allocation.qty + 1e-8) throw new Error('مقدار مرجوعی قبلی از مقدار حواله اصلی بیشتر است.');
+    return { allocation, remaining: Math.max(0, allocation.qty - returned) };
+  });
+
+  const available = pending.reduce((sum, entry) => sum + entry.remaining, 0);
+  if (qty > available + 1e-8) throw new Error('مقدار مرجوعی از مانده حواله اصلی بیشتر است.');
+
+  let toRestore = qty;
+  const returnAllocations: FifoReturnAllocation[] = [];
+  const restoreByLayer = new Map<string, number>();
+  for (const entry of pending) {
+    if (toRestore <= 1e-8) break;
+    const take = Math.min(entry.remaining, toRestore);
+    if (take <= 0) continue;
+    returnAllocations.push({ ...entry.allocation, qty: take });
+    restoreByLayer.set(entry.allocation.layerId, take);
+    toRestore -= take;
+  }
+  if (toRestore > 1e-8) throw new Error('تخصیص مقدار مرجوعی کامل نشد.');
+
+  return {
+    nextFifoLayers: fifoLayers.map((layer) => {
+      const restoreQty = restoreByLayer.get(layer.id) ?? 0;
+      return restoreQty > 0 ? { ...layer, remainingQty: layer.remainingQty + restoreQty } : layer;
+    }),
+    returnAllocations,
+  };
+}
+
 export interface ManualMovementFifoResult {
   updatedItem: InventoryItem;
   nextFifoLayers: FifoCostLayer[];
