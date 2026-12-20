@@ -519,6 +519,7 @@ const P2P_SYNC_STORAGE_KEYS = new Set<string>([
   STORAGE_KEYS.subcontractJobs, STORAGE_KEYS.voucherTemplates, STORAGE_KEYS.pettyCash,
   STORAGE_KEYS.recurringVouchers, STORAGE_KEYS.bankLoans, STORAGE_KEYS.dyeLots,
   STORAGE_KEYS.warehouseSlips, STORAGE_KEYS.bomFormulas, STORAGE_KEYS.installments,
+  STORAGE_KEYS.company, STORAGE_KEYS.invoiceSettings,
 ]);
 
 export async function commitDurableStorageBatch(
@@ -556,7 +557,10 @@ export async function commitDurableStorageBatch(
   // outbox markers are inserted in the SAME transaction as canonical records,
   // closing the crash window between a business commit and a later queue call.
   const p2pMetaEntries: Array<{ key: string; value: unknown }> = [];
-  const p2pEligible = prepared.filter((item) => P2P_SYNC_STORAGE_KEYS.has(item.key) && Array.isArray(item.storedValue));
+  const p2pEligible = prepared.filter((item) => P2P_SYNC_STORAGE_KEYS.has(item.key) &&
+    (Array.isArray(item.storedValue) ||
+      ((item.key === STORAGE_KEYS.company || item.key === STORAGE_KEYS.invoiceSettings) &&
+        Boolean(item.storedValue) && typeof item.storedValue === 'object')));
   if (options.queueP2P !== false && p2pEligible.length) {
     const peers = (await loadPairedPeersFromIdb()).filter((peer) => peer.status === 'paired');
     if (peers.length > 2) throw new Error('سقف فضای کاری سه دستگاه است؛ ابتدا دستگاه اضافی را لغو کنید.');
