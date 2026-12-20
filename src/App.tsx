@@ -1535,10 +1535,12 @@ function HesabApp() {
         [STORAGE_KEYS.installments]: (value) => setInstallments(value as InstallmentPlanRecord[]),
         [STORAGE_KEYS.bankReconciliation]: () => undefined,
       };
-      const nextValues: Record<string, unknown> = { ...localByKey };
+      const remoteChanges = (conflict.remotePayload as { changes?: unknown } | null)?.changes;
+      if (!isSupportedMeshDeltaBatch(remoteChanges)) throw new Error('بستهٔ دریافتی برای حل تعارض معتبر نیست.');
+      const nextValues: Record<string, unknown> = Object.fromEntries(
+        remoteChanges.map((change) => [change.storageKey, localByKey[change.storageKey]]),
+      );
       if (choice === 'remote') {
-        const remoteChanges = (conflict.remotePayload as { changes?: unknown } | null)?.changes;
-        if (!isSupportedMeshDeltaBatch(remoteChanges)) throw new Error('بستهٔ دریافتی برای حل تعارض معتبر نیست.');
         for (const change of remoteChanges) {
           if (!Object.prototype.hasOwnProperty.call(localByKey, change.storageKey)) {
             throw new Error('بستهٔ تعارض شامل کلید ناشناخته است.');
