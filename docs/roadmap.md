@@ -58,3 +58,11 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - The cash-shift close flow awaits its durable journal callback before showing success.
 - Seven remaining `appendAudit` sites still require store-specific review. Audit coverage is improved but not declared complete.
 - PR #94 remains Draft and unmerged. The `pwa/preview` branch now points to the current PR candidate; its prior branch state is preserved in `pwa/preview-backup-before-c680-20261220`. The published GitHub Pages URL still requires a live-browser smoke test before it can be called verified.
+
+
+## Preview deployment verification (2026-12-20)
+
+- GitHub Pages deployment completed successfully for commit `8263738cdf03f5dd7f12e23dc4fb4b88223b0767`; the deploy job reported Pages deployment success and emitted the expected preview URL.
+- The published URL returned the Persian Hesab/Billion accounting application title and JavaScript-rendered dashboard content (ledger, procurement, inventory/FIFO and treasury sections). No splash-only or blank-page response was observed in this content extraction check.
+- This is a published-page/content-render check, not a live interactive browser acceptance test. Click flows, login, persistence, mobile layout and offline behavior still require Playwright/real-browser or physical-device validation.
+- The external live-browser automation could not start because its separate wallet balance was negative; no claim of interactive browser verification is made.
