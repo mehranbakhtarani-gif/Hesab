@@ -356,7 +356,7 @@ test('QuotaExceededError preserves the prior local journal and exports the new I
       return await new Promise<number>((resolve, reject) => {
         const tx = db.transaction('records', 'readonly');
         const request = tx.objectStore('records').get('journals');
-        request.onsuccess = () => resolve(Array.isArray(request.result?.data) ? request.result.value.length : -1);
+        request.onsuccess = () => resolve(Array.isArray(request.result?.data) ? request.result.data.length : -1);
         request.onerror = () => reject(request.error);
         tx.oncomplete = () => db.close();
       });
