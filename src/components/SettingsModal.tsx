@@ -1816,21 +1816,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => onSelectiveReset('invoices')}
+                  onClick={() => { if (window.confirm('فقط فاکتورها و نشان‌گذاری‌های آن‌ها با داده‌های نمونه جایگزین می‌شوند. قبل از ادامه نسخهٔ پشتیبان دارید؟')) onSelectiveReset('invoices'); }}
                   className="px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer"
                 >
                   بازنشانی فقط فاکتورها
                 </button>
                 <button
                   type="button"
-                  onClick={() => onSelectiveReset('journals')}
+                  onClick={() => { if (window.confirm('اسناد حسابداری و قالب‌های سند با داده‌های نمونه جایگزین می‌شوند. قبل از ادامه نسخهٔ پشتیبان دارید؟')) onSelectiveReset('journals'); }}
                   className="px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer"
                 >
                   بازنشانی فقط اسناد حسابداری
                 </button>
                 <button
                   type="button"
-                  onClick={() => onSelectiveReset('settings')}
+                  onClick={() => { if (window.confirm('تنظیمات شرکت، کاربر و فاکتور به حالت پیش‌فرض برمی‌گردند. ادامه می‌دهید؟')) onSelectiveReset('settings'); }}
                   className="px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-semibold cursor-pointer"
                 >
                   بازنشانی تنظیمات و قالب فاکتور
@@ -1845,7 +1845,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   تمامی تغییرات محلی پاک شده و داده‌های استاندارد {toPersianDigits(company.fiscalYear)} بازیابی می‌شوند.
                 </div>
               </div>
-              <button type="button" onClick={onResetDemo} className="px-4 py-2 rounded-xl bg-light-error text-white font-semibold cursor-pointer">
+              <button type="button" onClick={() => { if (window.confirm('هشدار: همهٔ داده‌های محلی، اسنپ‌شات‌ها، صف همگام‌سازی و جفت‌سازی دستگاه‌ها پاک می‌شوند و برنامه به داده‌های نمونه برمی‌گردد. این کار قابل بازگشت نیست. فقط پس از تهیهٔ بکاپ ادامه دهید.')) onResetDemo(); }} className="px-4 py-2 rounded-xl bg-light-error text-white font-semibold cursor-pointer">
                 بازنشانی کامل برنامه
               </button>
               </div>
