@@ -57,4 +57,4 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Backup restore uses the restored audit history as its base and atomically appends the restore event alongside restored business records and reconciliation metadata.
 - The cash-shift close flow awaits its durable journal callback before showing success.
 - Seven remaining `appendAudit` sites still require store-specific review. Audit coverage is improved but not declared complete.
-- PR #94 remains Draft and unmerged. The current GitHub Pages preview is an older candidate; the latest PR head has not yet been deployed to that preview.
+- PR #94 remains Draft and unmerged. The `pwa/preview` branch now points to the current PR candidate; its prior branch state is preserved in `pwa/preview-backup-before-c680-20261220`. The published GitHub Pages URL still requires a live-browser smoke test before it can be called verified.
