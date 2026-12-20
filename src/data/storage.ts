@@ -19,6 +19,7 @@ import {
   NotificationItem,
   OfflineQueueItem,
   PartyRecord,
+  PartyFollowupNote,
   PettyCashFund,
   RbacOperatorRecord,
   RecurringVoucherRule,
@@ -150,6 +151,7 @@ export const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, SharedRecordKey>> =
   [STORAGE_KEYS.currencies]: 'currencies',
   [STORAGE_KEYS.filterPresets]: 'filterPresets',
   [STORAGE_KEYS.parties]: 'parties',
+  [STORAGE_KEYS.followupNotes]: 'followupNotes',
   [STORAGE_KEYS.costCenters]: 'costCenters',
   [STORAGE_KEYS.accounts]: 'accounts',
   [STORAGE_KEYS.employees]: 'employees',
@@ -524,6 +526,7 @@ const P2P_RECORD_IDENTITY_FIELD: Record<string, string> = {
   [STORAGE_KEYS.purchaseOrders]: 'id',
   [STORAGE_KEYS.fifoLayers]: 'id',
   [STORAGE_KEYS.parties]: 'id',
+  [STORAGE_KEYS.followupNotes]: 'id',
   [STORAGE_KEYS.movements]: 'id',
   [STORAGE_KEYS.bankTxs]: 'id',
   [STORAGE_KEYS.auditLogs]: 'id',
@@ -567,7 +570,7 @@ function getDeletedP2PRecords(item: { key: string; storedValue: unknown; previou
 const P2P_SYNC_STORAGE_KEYS = new Set<string>([
   STORAGE_KEYS.journals, STORAGE_KEYS.invoices, STORAGE_KEYS.cheques,
   STORAGE_KEYS.inventory, STORAGE_KEYS.purchaseOrders, STORAGE_KEYS.fifoLayers,
-  STORAGE_KEYS.parties, STORAGE_KEYS.movements, STORAGE_KEYS.bankTxs,
+  STORAGE_KEYS.parties, STORAGE_KEYS.followupNotes, STORAGE_KEYS.movements, STORAGE_KEYS.bankTxs,
   STORAGE_KEYS.assets, STORAGE_KEYS.accounts, STORAGE_KEYS.currencies,
   STORAGE_KEYS.auditLogs, STORAGE_KEYS.notifications, STORAGE_KEYS.filterPresets,
   STORAGE_KEYS.employees, STORAGE_KEYS.costCenters, STORAGE_KEYS.importDossiers,
@@ -842,6 +845,7 @@ export interface FullBackupSnapshot {
   filterPresets: SavedInvoiceFilterPreset[];
   accounts?: AccountNode[];
   parties?: PartyRecord[];
+  followupNotes?: PartyFollowupNote[];
   employees?: EmployeeRecord[];
   costCenters?: CostCenterRecord[];
   importDossiers?: ImportDossier[];
@@ -889,6 +893,7 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
     filterPresets: loadStored(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS),
     accounts: loadStored<AccountNode[]>(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS),
     parties: loadStored<PartyRecord[]>(STORAGE_KEYS.parties, []),
+    followupNotes: loadStored<PartyFollowupNote[]>(STORAGE_KEYS.followupNotes, []),
     employees: loadStored<EmployeeRecord[]>(STORAGE_KEYS.employees, INITIAL_EMPLOYEES),
     costCenters: loadStored<CostCenterRecord[]>(STORAGE_KEYS.costCenters, []),
     importDossiers: loadStored<ImportDossier[]>(STORAGE_KEYS.importDossiers, INITIAL_IMPORT_DOSSIERS),
