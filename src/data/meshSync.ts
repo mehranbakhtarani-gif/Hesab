@@ -272,6 +272,10 @@ export function hasConflictingMeshRecordOverlap(
 }
 
 
+export function getMeshRecordIdentityField(storageKey: string): string | null {
+  return MESH_DELTA_SCHEMAS.get(storageKey)?.identity ?? null;
+}
+
 /** Apply only tombstones whose prior record was validated by the conflict guard. */
 export function applyMeshRecordTombstones(
   storageKey: string,
