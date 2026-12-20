@@ -853,6 +853,23 @@ export async function saveDurablePeerConflict(
   });
 }
 
+/** Mark a reviewed P2P conflict resolved without deleting its audit record. */
+export async function resolveDurablePeerConflict(id: string): Promise<void> {
+  if (!id) throw new Error('شناسهٔ تعارض P2P معتبر نیست.');
+  const db = await openVaultDb();
+  if (!db) throw new Error('مخزن تعارض P2P در دسترس نیست.');
+  const tx = db.transaction(STORE_CONFLICTS, 'readwrite');
+  const store = tx.objectStore(STORE_CONFLICTS);
+  const existing = await idbReq<DurablePeerConflict | undefined>(store.get(id));
+  if (!existing) throw new Error('تعارض P2P برای بررسی پیدا نشد.');
+  store.put({ ...existing, status: 'resolved' } satisfies DurablePeerConflict);
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('ثبت نتیجهٔ بررسی تعارض ناموفق بود.'));
+    tx.onabort = () => reject(tx.error ?? new Error('تراکنش بررسی تعارض لغو شد.'));
+  });
+}
+
 export async function listDurablePeerConflicts(): Promise<DurablePeerConflict[]> {
   const db = await openVaultDb();
   if (!db) return [];
