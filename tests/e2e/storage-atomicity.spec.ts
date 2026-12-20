@@ -348,7 +348,7 @@ test('QuotaExceededError preserves the prior local journal and exports the new I
 
   await expect.poll(() => page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('billion_hesab_vault_v1', 1);
+      const request = indexedDB.open('billion_hesab_vault_v1', 2);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
