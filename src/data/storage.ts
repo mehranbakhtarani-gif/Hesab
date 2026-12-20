@@ -121,6 +121,7 @@ export const STORAGE_KEYS = {
   installments: 'billion_hesab_installments_v2',
   pinnedInvoices: 'billion_hesab_pinned_inv_v2',
   lockedFiscalYears: 'hesab_locked_fiscal_years',
+  bankReconciliation: 'billion_hesab_bank_reconciliation_v1',
   columnPrefs: 'billion_hesab_column_prefs_v2',
   offlineQueue: 'billion_hesab_offline_queue_v2',
   followupNotes: 'billion_hesab_followup_notes_v2',
@@ -530,6 +531,7 @@ export async function commitDurableStorageBatch(
     fromName?: string;
     targetDeviceIds?: string[];
     receivedOperation?: { id: string; originDeviceId: string };
+    extraP2PChanges?: Array<{ storageKey: string; payload: unknown }>;
   } = {},
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
@@ -562,7 +564,12 @@ export async function commitDurableStorageBatch(
       ((item.key === STORAGE_KEYS.company || item.key === STORAGE_KEYS.invoiceSettings) &&
         Boolean(item.storedValue) && typeof item.storedValue === 'object') ||
       (item.key === STORAGE_KEYS.lockedFiscalYears && Array.isArray(item.storedValue)));
-  if (options.queueP2P !== false && p2pEligible.length) {
+  const extraP2PChanges = options.extraP2PChanges ?? [];
+  if (extraP2PChanges.some((change) => change.storageKey !== STORAGE_KEYS.bankReconciliation ||
+      !change.payload || typeof change.payload !== 'object' || Array.isArray(change.payload))) {
+    throw new Error('بستهٔ اضافی P2P ساختار پشتیبانی‌شده‌ای ندارد.');
+  }
+  if (options.queueP2P !== false && (p2pEligible.length || extraP2PChanges.length)) {
     const peers = (await loadPairedPeersFromIdb()).filter((peer) => peer.status === 'paired');
     if (peers.length > 2) throw new Error('سقف فضای کاری سه دستگاه است؛ ابتدا دستگاه اضافی را لغو کنید.');
     const availableTargets = peers.map((peer) => peer.deviceId);
