@@ -540,19 +540,21 @@ export async function commitDurableStorageBatch(
         throw new Error('فهرست دستگاه‌های همتا معتبر نیست؛ ثبت تغییر متوقف شد.');
       }
       const fromName = options.fromName || 'دستگاه مدیریت';
-      for (const item of p2pEligible) {
-        const id = crypto.randomUUID();
-        p2pMetaEntries.push({
-          key: `peerOutbox:${id}`,
-          value: {
-            id, originDeviceId: identity.deviceId, createdAt: new Date().toISOString(),
-            schemaVersion: 1,
-            packet: { type: 'STATE_DELTA', fromDeviceId: identity.deviceId, fromName,
-              storageKey: item.key, payload: item.storedValue, sentAt: new Date().toISOString() },
-            targetDeviceIds: targets, acknowledgedDeviceIds: [], attemptsByDevice: {}, lastAttemptAtByDevice: {},
-          },
-        });
-      }
+      const id = crypto.randomUUID();
+      const sentAt = new Date().toISOString();
+      const changes = p2pEligible.map((item) => ({ storageKey: item.key, payload: item.storedValue }));
+      const packet = changes.length === 1
+        ? { type: 'STATE_DELTA', fromDeviceId: identity.deviceId, fromName,
+            storageKey: changes[0].storageKey, payload: changes[0].payload, sentAt }
+        : { type: 'STATE_BATCH', fromDeviceId: identity.deviceId, fromName, changes, sentAt };
+      p2pMetaEntries.push({
+        key: `peerOutbox:${id}`,
+        value: {
+          id, originDeviceId: identity.deviceId, createdAt: sentAt,
+          schemaVersion: 1, packet,
+          targetDeviceIds: targets, acknowledgedDeviceIds: [], attemptsByDevice: {}, lastAttemptAtByDevice: {},
+        },
+      });
     }
   }
   // One Dexie transaction commits canonical records, sync rows and P2P envelopes.
