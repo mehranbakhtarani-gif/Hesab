@@ -4688,7 +4688,91 @@ function HesabApp() {
                 showToast('شماره یا شناسه این حواله قبلاً ثبت شده است.');
                 return false;
               }
-              if (slip.linkedSku) {
+              if (slip.slipType === 'برگه مرجوعی') {
+                const originalSlip = warehouseSlips.find((candidate) => candidate.id === slip.returnOfSlipId);
+                const targetItem = inventory.find((it) => it.sku === slip.linkedSku);
+                if (!originalSlip || originalSlip.slipType === 'برگه مرجوعی' ||
+                    originalSlip.linkedSku !== slip.linkedSku ||
+                    !originalSlip.fifoDeducted || !originalSlip.fifoAllocations?.length ||
+                    !targetItem || !Number.isFinite(slip.linkedQty) || (slip.linkedQty ?? 0) <= 0) {
+                  showToast('مرجع مرجوعی یا سابقه FIFO حواله اصلی معتبر نیست؛ مرجوعی ثبت نشد.');
+                  return false;
+                }
+                const priorReturns = warehouseSlips.filter((candidate) =>
+                  candidate.slipType === 'برگه مرجوعی' && candidate.returnOfSlipId === originalSlip.id
+                );
+                const alreadyReturned = new Map<string, number>();
+                for (const prior of priorReturns) {
+                  for (const allocation of prior.fifoAllocations ?? []) {
+                    alreadyReturned.set(allocation.layerId, (alreadyReturned.get(allocation.layerId) ?? 0) + allocation.qty);
+                  }
+                }
+                const remainingByLayer = originalSlip.fifoAllocations.map((allocation) => ({
+                  ...allocation,
+                  remainingQty: Math.max(0, allocation.qty - (alreadyReturned.get(allocation.layerId) ?? 0)),
+                }));
+                const totalRemaining = remainingByLayer.reduce((sum, allocation) => sum + allocation.remainingQty, 0);
+                if ((slip.linkedQty ?? 0) > totalRemaining + 1e-8) {
+                  showToast('مقدار مرجوعی از مانده قابل‌مرجوعی حواله اصلی بیشتر است.');
+                  return false;
+                }
+                let qtyToRestore = slip.linkedQty ?? 0;
+                const returnAllocations: { layerId: string; qty: number; unitCost: number; warehouse: string }[] = [];
+                const restoredLayers = fifoLayers.map((layer) => ({ ...layer }));
+                for (const allocation of remainingByLayer) {
+                  if (qtyToRestore <= 1e-8) break;
+                  const restoreQty = Math.min(qtyToRestore, allocation.remainingQty);
+                  if (restoreQty <= 0) continue;
+                  const sourceLayer = restoredLayers.find((layer) => layer.id === allocation.layerId);
+                  if (!sourceLayer || sourceLayer.sku !== slip.linkedSku ||
+                      Math.abs(sourceLayer.unitCost - allocation.unitCost) > 1e-8 ||
+                      sourceLayer.warehouse !== allocation.warehouse) {
+                    showToast('لایه اصلی FIFO پیدا نشد یا بهای تمام‌شده آن تغییر کرده است؛ مرجوعی متوقف شد.');
+                    return false;
+                  }
+                  sourceLayer.remainingQty += restoreQty;
+                  returnAllocations.push({
+                    layerId: allocation.layerId,
+                    qty: restoreQty,
+                    unitCost: allocation.unitCost,
+                    warehouse: allocation.warehouse,
+                  });
+                  qtyToRestore -= restoreQty;
+                }
+                if (qtyToRestore > 1e-8) {
+                  showToast('تخصیص FIFO مرجوعی کامل نشد؛ هیچ تغییری ثبت نشد.');
+                  return false;
+                }
+                const newQty = targetItem.qtyOnHand + (slip.linkedQty ?? 0);
+                const totalValue = restoredLayers.filter((layer) =>
+                  layer.sku === targetItem.sku && layer.remainingQty > 0
+                ).reduce((sum, layer) => sum + layer.remainingQty * layer.unitCost, 0);
+                const restoredValue = returnAllocations.reduce((sum, allocation) => sum + allocation.qty * allocation.unitCost, 0);
+                const effectiveCost = Math.round(restoredValue / Math.max(1, slip.linkedQty ?? 0));
+                const updatedItem = {
+                  ...targetItem,
+                  qtyOnHand: newQty,
+                  totalValue: Math.round(totalValue),
+                  fifoUnitCost: restoredLayers.find((layer) => layer.sku === targetItem.sku && layer.remainingQty > 0)?.unitCost ?? targetItem.fifoUnitCost,
+                  lastBatchDate: slip.date,
+                };
+                const returnMovement = {
+                  id: `m-wh-${crypto.randomUUID()}`,
+                  date: slip.date,
+                  type: 'ورود' as const,
+                  sku: targetItem.sku,
+                  itemName: targetItem.name,
+                  qty: slip.linkedQty ?? 0,
+                  unitCost: effectiveCost,
+                  referenceDoc: slip.slipNumber,
+                  warehouse: targetItem.warehouse,
+                };
+                nextInventory = inventory.map((item) => item.id === targetItem.id ? updatedItem : item);
+                nextFifoLayers = restoredLayers;
+                nextMovements = [returnMovement, ...movements];
+                appliedFifoAllocations = returnAllocations;
+                fifoApplied = true;
+              } else if (slip.linkedSku) {
                 const targetItem = inventory.find((it) => it.sku === slip.linkedSku);
                 if (!targetItem || !Number.isFinite(slip.linkedQty) || (slip.linkedQty ?? 0) <= 0) {
                   showToast('کالای متصل به حواله یا مقدار آن معتبر نیست؛ حواله ثبت نشد.');
@@ -4729,9 +4813,7 @@ function HesabApp() {
               const nextSlips: WarehouseSlipRecord[] = [{
                 ...slip,
                 fifoDeducted: fifoApplied,
-                ...(slip.slipType !== 'برگه مرجوعی' && fifoApplied
-                  ? { fifoAllocations: appliedFifoAllocations }
-                  : {}),
+                ...(fifoApplied ? { fifoAllocations: appliedFifoAllocations } : {}),
               }, ...warehouseSlips];
               const undoSnap: UndoPayload = {
                 label: `صدور حواله ${slip.slipNumber}`,
