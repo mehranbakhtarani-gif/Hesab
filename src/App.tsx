@@ -40,7 +40,9 @@ const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
-import { subscribeToPeerPackets } from './data/webrtcPeerTransport';
+import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
+import { acknowledgePeerOperation, hasReceivedPeerOperation, recordReceivedPeerOperation } from './data/peerOperationJournal';
+import { flushDurableMeshOutbox, queueDurableMeshPacket } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
@@ -1121,6 +1123,41 @@ function HesabApp() {
   }, [applyIncomingMeshPacket]);
 
   useEffect(() => {
+    return subscribeToPeerOperations(async (operationId, packet, fromDeviceId) => {
+      try {
+        if (await hasReceivedPeerOperation(operationId)) return true;
+        const applied = await applyIncomingMeshPacket(packet);
+        if (!applied) return false;
+        await recordReceivedPeerOperation(operationId, fromDeviceId);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  }, [applyIncomingMeshPacket]);
+
+  useEffect(() => {
+    return subscribeToPeerOperationAcks((operationId, fromDeviceId) => {
+      void acknowledgePeerOperation(operationId, fromDeviceId);
+    });
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const flush = () => {
+      if (active) void flushDurableMeshOutbox().catch(() => undefined);
+    };
+    flush();
+    const timer = window.setInterval(flush, 4000);
+    window.addEventListener('online', flush);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('online', flush);
+    };
+  }, []);
+
+  useEffect(() => {
     if (userPrefs.autoBackupOnClose === false) return;
     const onUnload = () => {
       saveStored(STORAGE_KEYS.snapshots, snapshots);
@@ -1520,26 +1557,30 @@ function HesabApp() {
     setOfflineQueue((prev) => [item, ...prev].slice(0, 60));
     if (storageKey) {
       const fromName = userPrefs.deviceName || userPrefs.displayName;
-      broadcastMeshPacket({
+      void queueDurableMeshPacket({
         type: 'STATE_DELTA',
         fromDeviceId: localTabIdRef.current,
         fromName,
         storageKey,
         payload,
         sentAt: new Date().toISOString(),
+      }, localTabIdRef.current).catch((error) => {
+        showToast(error instanceof Error ? 'ثبت تغییر در صف همگام‌سازی ناموفق بود: ' + error.message : 'ثبت تغییر در صف همگام‌سازی ناموفق بود.');
       });
     }
   };
 
   const broadcastDeltaSilently = (storageKey: string, payload: unknown) => {
     const fromName = userPrefs.deviceName || userPrefs.displayName;
-    broadcastMeshPacket({
+    void queueDurableMeshPacket({
       type: 'STATE_DELTA',
       fromDeviceId: localTabIdRef.current,
       fromName,
       storageKey,
       payload,
       sentAt: new Date().toISOString(),
+    }, localTabIdRef.current).catch((error) => {
+      showToast(error instanceof Error ? 'ثبت تغییر در صف همگام‌سازی ناموفق بود: ' + error.message : 'ثبت تغییر در صف همگام‌سازی ناموفق بود.');
     });
   };
 
