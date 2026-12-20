@@ -103,6 +103,9 @@ export async function persistLocalRecord(
   options: { expectedVersion?: number; enqueueForSync?: boolean; deleted?: boolean; allowConflictQueue?: boolean } = {},
 ): Promise<{ revision: number; outboxId?: string }> {
   if (!isSharedRecordKey(recordKey)) throw new Error('کلید داده برای ذخیره‌سازی مشترک مجاز نیست.');
+  if (recordKey === 'followupNotes' && options.enqueueForSync === true) {
+    throw new Error('یادداشت‌های پیگیری فقط از مسیر P2P محلی همگام می‌شوند و در صف همگام‌سازی ابری قرار نمی‌گیرند.');
+  }
   const db = getDatabase();
   const now = new Date().toISOString();
   const enqueueForSync = options.enqueueForSync === true;
@@ -187,6 +190,9 @@ export async function persistLocalRecords(
   const db = getDatabase();
   const now = new Date().toISOString();
   const enqueueRecords = records.filter((record) => record.options?.enqueueForSync === true);
+  if (enqueueRecords.some((record) => record.recordKey === 'followupNotes')) {
+    throw new Error('یادداشت‌های پیگیری فقط از مسیر P2P محلی همگام می‌شوند و در صف همگام‌سازی ابری قرار نمی‌گیرند.');
+  }
 
   return db.transaction('rw', db.records, db.outbox, db.meta, async () => {
     const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
