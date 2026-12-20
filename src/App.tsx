@@ -40,6 +40,7 @@ const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { isSupportedMeshDeltaPayload } from './data/meshSync';
+import { subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
@@ -1065,6 +1066,12 @@ function HesabApp() {
       applyIncomingMeshPacket(ev.data);
     };
     return () => ch.close();
+  }, [applyIncomingMeshPacket]);
+
+  useEffect(() => {
+    return subscribeToPeerPackets((packet) => {
+      void applyIncomingMeshPacket(packet);
+    });
   }, [applyIncomingMeshPacket]);
 
   useEffect(() => {
