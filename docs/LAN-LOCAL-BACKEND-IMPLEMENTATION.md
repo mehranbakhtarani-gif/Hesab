@@ -58,6 +58,7 @@ The adapter must validate request size, JSON shape, action, device ID, bearer se
 ## Acceptance gates before calling LAN sync ready
 
 1. Clean-volume install applies every migration on PostgreSQL 16.
+2. A verified custom-format `pg_dump` backup can be restored with a pre-restore safety snapshot and migration reconciliation.
 2. A second boot preserves records, sessions and receipts.
 3. Setup can occur only once with the generated bootstrap secret; wrong secrets and rate-limit overflow are rejected.
 4. Login/logout/session revocation work, including expired and revoked sessions.
