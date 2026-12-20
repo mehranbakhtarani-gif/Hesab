@@ -973,9 +973,21 @@ function HesabApp() {
         showToast('دسترسی دستگاه همتا لغو و همگام شد.');
       } else if (pkt.type === 'STATE_BATCH') {
         if (!isSupportedMeshDeltaBatch(pkt.changes)) return false;
-        const incomingPayload = await filterP2PTombstonedRecords(pkt.storageKey, pkt.payload);
+        if (pkt.tombstones !== undefined && (
+          !Array.isArray(pkt.tombstones) ||
+          pkt.tombstones.some((entry) => !entry || typeof entry.storageKey !== 'string' ||
+            !isSupportedMeshDeltaPayload(entry.storageKey, [entry.record]))
+        )) return false;
         const localBankReconciliation = await exportBankReconciliationBackup();
-        const changes = pkt.changes;
+        const packetTombstones = pkt.tombstones ?? [];
+        const changes = pkt.changes.map((change) => {
+          const snapshotDeletes = packetTombstones
+            .filter((entry) => entry.storageKey === change.storageKey)
+            .map((entry) => entry.record);
+          return snapshotDeletes.length
+            ? { ...change, deletedRecords: [...(change.deletedRecords ?? []), ...snapshotDeletes] }
+            : change;
+        });
         if (!changes.length || changes.length > 32) return false;
         const localByKey: Record<string, unknown> = {
           [STORAGE_KEYS.journals]: journals,
@@ -1143,6 +1155,7 @@ function HesabApp() {
           showToast('پیام P2P نامعتبر یا پشتیبانی‌نشده بود؛ تأیید دریافت صادر نشد تا فرستنده آن را از صف حذف نکند.');
           return false;
         }
+        const incomingPayload = await filterP2PTombstonedRecords(pkt.storageKey, pkt.payload);
         const localBankReconciliation = await exportBankReconciliationBackup();
         const localPayloadByKey: Record<string, unknown> = {
           [STORAGE_KEYS.bankReconciliation]: localBankReconciliation,
