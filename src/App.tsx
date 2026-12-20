@@ -42,7 +42,7 @@ const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
 import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { acknowledgePeerOperation, hasReceivedPeerOperation, recordReceivedPeerOperation } from './data/peerOperationJournal';
-import { flushDurableMeshOutbox, queueDurableMeshPacket } from './data/peerOperationDelivery';
+import { flushDurableMeshOutbox } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
@@ -1559,34 +1559,11 @@ function HesabApp() {
       payloadSummary,
     };
     setOfflineQueue((prev) => [item, ...prev].slice(0, 60));
-    if (storageKey) {
-      const fromName = userPrefs.deviceName || userPrefs.displayName;
-      void queueDurableMeshPacket({
-        type: 'STATE_DELTA',
-        fromDeviceId: localTabIdRef.current,
-        fromName,
-        storageKey,
-        payload,
-        sentAt: new Date().toISOString(),
-      }).catch((error) => {
-        showToast(error instanceof Error ? 'ثبت تغییر در صف همگام‌سازی ناموفق بود: ' + error.message : 'ثبت تغییر در صف همگام‌سازی ناموفق بود.');
-      });
-    }
   };
 
-  const broadcastDeltaSilently = (storageKey: string, payload: unknown) => {
-    const fromName = userPrefs.deviceName || userPrefs.displayName;
-    void queueDurableMeshPacket({
-      type: 'STATE_DELTA',
-      fromDeviceId: localTabIdRef.current,
-      fromName,
-      storageKey,
-      payload,
-      sentAt: new Date().toISOString(),
-    }).catch((error) => {
-      showToast(error instanceof Error ? 'ثبت تغییر در صف همگام‌سازی ناموفق بود: ' + error.message : 'ثبت تغییر در صف همگام‌سازی ناموفق بود.');
-    });
-  };
+  // P2P publication is now staged inside commitDurableStorageBatch; this
+  // compatibility callback intentionally does not enqueue a second copy.
+  const broadcastDeltaSilently = (_storageKey: string, _payload: unknown) => {};
 
   const handleUpdateJournal = async (updated: JournalEntry) => {
     if (!userPrefs.permissions.canCreateVoucher) {
