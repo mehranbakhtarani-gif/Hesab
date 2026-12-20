@@ -105,6 +105,16 @@ test('replicates deletes only when the remote prior record still matches locally
   );
 });
 
+test('receivables follow-up notes merge independent IDs and surface same-note edits or deletes', () => {
+  const local = [{ id: 'fn1', partyId: 'p1', date: '1405/09/29', channel: 'تماس', note: 'Called' }];
+  const independent = [{ id: 'fn2', partyId: 'p1', date: '1405/09/30', channel: 'پیامک', note: 'Sent reminder' }];
+  const edited = [{ ...local[0], note: 'Promised payment' }];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.followupNotes, independent), true);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.followupNotes, local, independent), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.followupNotes, local, edited), true);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.followupNotes, local, [], local), true);
+});
+
 test('pinned invoice references are bounded shared IDs and cannot be silently removed', () => {
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.pinnedInvoices, ['INV-1', 'INV-2']), true);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.pinnedInvoices, ['INV-1', 'INV-1']), false);
