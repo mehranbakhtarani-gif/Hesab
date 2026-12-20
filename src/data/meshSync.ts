@@ -62,6 +62,64 @@ const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
   [STORAGE_KEYS.currencies, { identity: 'code', required: {
     title: 'string', rateToIrr: 'number', changePct: 'number', updatedAt: 'string',
   } }],
+  [STORAGE_KEYS.employees, { identity: 'id', required: {
+    personnelCode: 'string', fullName: 'string', nationalId: 'string', department: 'string',
+    roleTitle: 'string', baseMonthlySalaryIrr: 'number', housingAllowanceIrr: 'number',
+    groceryBonusIrr: 'number', childrenCount: 'number', active: 'boolean',
+  } }],
+  [STORAGE_KEYS.costCenters, { identity: 'id', required: {
+    code: 'string', name: 'string', manager: 'string', monthlyBudgetIrr: 'number',
+    actualExpenseIrr: 'number', status: 'string',
+  } }],
+  [STORAGE_KEYS.importDossiers, { identity: 'id', required: {
+    cotageNumber: 'string', supplierName: 'string', customsOffice: 'string', goodsDescription: 'string',
+    currencyCode: 'string', foreignTotal: 'number', customsDutyIrr: 'number', etaDate: 'string', status: 'string',
+  } }],
+  [STORAGE_KEYS.subcontractJobs, { identity: 'id', required: {
+    orderNumber: 'string', contractorName: 'string', processType: 'string', inputWeightKg: 'number',
+    outputWeightKg: 'number', wagePerKgIrr: 'number', dueDate: 'string', status: 'string',
+  } }],
+  [STORAGE_KEYS.auditLogs, { identity: 'id', required: {
+    timestamp: 'string', user: 'string', role: 'string', action: 'string', module: 'string', details: 'string',
+  } }],
+  [STORAGE_KEYS.notifications, { identity: 'id', required: {
+    title: 'string', subtitle: 'string', tone: 'string', targetTab: 'string',
+  } }],
+  [STORAGE_KEYS.filterPresets, { identity: 'id', required: {
+    label: 'string', filterType: 'string', quickFilter: 'string', onlyNeedsAction: 'boolean',
+    onlyCreditOpen: 'boolean', onlyFx: 'boolean', agingBucket: 'string',
+  } }],
+  [STORAGE_KEYS.voucherTemplates, { identity: 'id', required: {
+    label: 'string', accountCode: 'string', accountName: 'string', voucherType: 'string',
+    costCenter: 'string', description: 'string', amount: 'number',
+  } }],
+  [STORAGE_KEYS.pettyCash, { identity: 'id', required: {
+    title: 'string', custodianName: 'string', accountCode: 'string', ceilingIrr: 'number',
+    balanceIrr: 'number', lastReplenished: 'string',
+  } }],
+  [STORAGE_KEYS.recurringVouchers, { identity: 'id', required: {
+    title: 'string', dayOfMonth: 'number', accountCode: 'string', accountName: 'string',
+    amountIrr: 'number', costCenter: 'string', active: 'boolean',
+  } }],
+  [STORAGE_KEYS.bankLoans, { identity: 'id', required: {
+    bankName: 'string', contractNumber: 'string', principalIrr: 'number', interestRatePct: 'number',
+    totalInstallments: 'number', paidInstallments: 'number', monthlyInstallmentIrr: 'number', nextDueDate: 'string',
+  } }],
+  [STORAGE_KEYS.dyeLots, { identity: 'id', required: {
+    lotCode: 'string', shadeName: 'string', shadeHex: 'string', productName: 'string',
+    dyeHouse: 'string', weightKg: 'number', cartonCount: 'number', qualityStatus: 'string',
+  } }],
+  [STORAGE_KEYS.warehouseSlips, { identity: 'id', required: {
+    slipNumber: 'string', date: 'string', slipType: 'string', partyName: 'string',
+    warehouse: 'string', totalWeightKg: 'number', driverName: 'string', status: 'string',
+  } }],
+  [STORAGE_KEYS.bomFormulas, { identity: 'id', required: {
+    outputSku: 'string', outputName: 'string', batchSizeKg: 'number', wastePct: 'number', components: 'array',
+  } }],
+  [STORAGE_KEYS.installments, { identity: 'id', required: {
+    contractNumber: 'string', customerName: 'string', totalAmountIrr: 'number', downPaymentIrr: 'number',
+    installmentsCount: 'number', paidCount: 'number', monthlyAmountIrr: 'number', nextDueDate: 'string',
+  } }],
 ]);
 
 function hasValidField(value: unknown, type: FieldType): boolean {
