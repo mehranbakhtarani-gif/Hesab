@@ -31,6 +31,7 @@ import {
   isEncryptedBackupEnvelope,
 } from '../data/parityEngines';
 import { createFullBackupSnapshot } from '../data/storage';
+import { exportBankReconciliationBackup } from '../data/bankReconciliationStore';
 import {
   CompanySettings,
   ConflictPolicy,
@@ -239,8 +240,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const sectionOrder = invoiceSettings.sectionOrder ?? ['header', 'parties', 'items', 'totals', 'footer'];
 
-  const handleDownloadJsonBackup = () => {
-    const snap = createFullBackupSnapshot();
+  const handleDownloadJsonBackup = async () => {
+    const snap = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
     const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -255,7 +256,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleDownloadEncryptedBackup = async () => {
     try {
-      const snap = createFullBackupSnapshot();
+      const snap = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
       const envelope = await encryptBackupPayload(JSON.stringify(snap), backupPassphrase);
       const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
@@ -293,7 +294,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const fileName = `billion-hesab-${company.fiscalYear}-${Date.now()}.json`;
       const handle = await dir.getFileHandle(fileName, { create: true });
       const writable = await handle.createWritable();
-      await writable.write(JSON.stringify(createFullBackupSnapshot(), null, 2));
+      const snap = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
+      await writable.write(JSON.stringify(snap, null, 2));
       await writable.close();
       setBackupNotice(`فایل «${fileName}» مستقیماً در پوشه انتخاب‌شده ذخیره شد.`);
       onNotify('فایل پشتیبان با موفقیت در پوشه محلی ذخیره شد.');
