@@ -110,6 +110,8 @@ import {
   INITIAL_JOURNAL_ENTRIES,
   INITIAL_MOVEMENTS,
   INITIAL_NOTIFICATIONS,
+  normalizeDigitsToAscii,
+  normalizeFuzzyText,
   RBAC_ROLE_PRESETS,
   toPersianDigits,
   USER_ROLE_LABELS,
@@ -4784,8 +4786,12 @@ function HesabApp() {
               const docNum = generateNextDocNumber(journals);
               for (const component of formula.components) {
                 const consumeQty = Number((component.qtyPerBatch * batches).toFixed(3));
-                const componentItem = inventory.find((item) => item.sku === component.sku ||
-                  item.name.includes(component.name.slice(0, 12)));
+                const componentSku = normalizeDigitsToAscii(component.sku).toLowerCase();
+                const componentName = normalizeFuzzyText(component.name);
+                const componentItem = inventory.find((item) =>
+                  normalizeDigitsToAscii(item.sku).toLowerCase() === componentSku ||
+                  normalizeFuzzyText(item.name).includes(componentName)
+                );
                 if (componentItem) {
                   const fifoAvailable = fifoLayers.filter((layer) => layer.sku === componentItem.sku && layer.remainingQty > 0)
                     .reduce((sum, layer) => sum + layer.remainingQty, 0);
