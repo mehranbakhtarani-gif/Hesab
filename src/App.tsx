@@ -1025,7 +1025,7 @@ function HesabApp() {
           return true;
         }
 
-        const policy = userPrefs.p2pConflictPolicy ?? 'manual';
+        const policy = userPrefs.p2pConflictPolicy ?? 'lww';
         if (policy === 'manual') {
           setOfflineQueue((prev) => [
             {
