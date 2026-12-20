@@ -7,6 +7,26 @@ interface MeshRecordSchema {
   required: Record<string, FieldType>;
 }
 
+const MESH_OBJECT_SCHEMAS = new Map<string, Record<string, FieldType>>([
+  [STORAGE_KEYS.company, {
+    companyName: 'string', nationalId: 'string', economicCode: 'string',
+    registrationNumber: 'string', fiscalYear: 'string', taxRate: 'number',
+    invoicePrefix: 'string', moadianMemoryId: 'string', address: 'string',
+    phone: 'string', bankInfo: 'string',
+  }],
+  [STORAGE_KEYS.invoiceSettings, {
+    template: 'string', paperSize: 'string', unitDisplayMode: 'string',
+    accentColor: 'string', logoDataUrl: 'string', logoPosition: 'string',
+    logoSizePx: 'number', columnOrder: 'array', customTitle: 'string',
+    sellerAddress: 'string', sellerPhone: 'string', bankInfo: 'string',
+    footerTerms: 'string', defaultPaymentTerms: 'string', defaultVatRate: 'number',
+    defaultDiscountPct: 'number', defaultCurrency: 'string', invoicePrefix: 'string',
+    nextInvoiceSeq: 'number', showSku: 'boolean', showLotAndOrigin: 'boolean',
+    showDiscountColumn: 'boolean', showVatColumn: 'boolean', showPartyBalance: 'boolean',
+    showAmountInWords: 'boolean', showSignatures: 'boolean', showTaxQrBox: 'boolean',
+  }],
+]);
+
 const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
   [STORAGE_KEYS.journals, { identity: 'id', required: {
     docNumber: 'string', date: 'string', description: 'string', accountCode: 'string',
@@ -134,6 +154,13 @@ function hasValidField(value: unknown, type: FieldType): boolean {
  * durable local storage. Empty arrays are valid (for an empty collection).
  */
 export function isSupportedMeshDeltaPayload(storageKey: string, payload: unknown): boolean {
+  const objectSchema = MESH_OBJECT_SCHEMAS.get(storageKey);
+  if (objectSchema) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
+    const value = payload as Record<string, unknown>;
+    return Object.entries(objectSchema).every(([field, type]) =>
+      hasValidField(value[field], type));
+  }
   const schema = MESH_DELTA_SCHEMAS.get(storageKey);
   if (!schema || !Array.isArray(payload)) return false;
 
@@ -188,6 +215,9 @@ export function hasConflictingMeshRecordOverlap(
   localPayload: unknown,
   incomingPayload: unknown,
 ): boolean {
+  if (MESH_OBJECT_SCHEMAS.has(storageKey)) {
+    return stableMeshJson(localPayload) !== stableMeshJson(incomingPayload);
+  }
   const schema = MESH_DELTA_SCHEMAS.get(storageKey);
   if (!schema || !Array.isArray(localPayload) || !Array.isArray(incomingPayload)) return true;
   const localById = new Map<string, unknown>();
