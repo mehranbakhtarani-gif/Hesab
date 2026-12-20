@@ -3925,10 +3925,11 @@ function HesabApp() {
                    `${toPersianDigits(list.length)} فقره چک`,
                  );
                }
-              catch (error) { showToast(`ورود دسته‌ای چک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
+              catch (error) { showToast(`ورود دسته‌ای چک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return false; }
               setCheques(nextCheques);
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(list.length)} فقره چک به خزانه اضافه شد.`);
+              return true;
             }}
             onAddBankTx={async (tx) => {
               const nextBankTxs = [tx, ...bankTxs];
