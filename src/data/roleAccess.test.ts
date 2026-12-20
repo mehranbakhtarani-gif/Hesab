@@ -5,6 +5,9 @@ import { isTabAllowedForRole } from './enterpriseEngines';
 test('supervisor remains backup-only even when module expansion is enabled', () => {
   assert.equal(isTabAllowedForRole('ledger', 'supervisor', true), false);
   assert.equal(isTabAllowedForRole('inventory', 'supervisor', true), false);
+  assert.equal(isTabAllowedForRole('overview', 'supervisor', true), false);
+  assert.equal(isTabAllowedForRole('reports', 'supervisor', true), false);
+  assert.equal(isTabAllowedForRole('audit', 'supervisor', true), false);
   assert.equal(isTabAllowedForRole('settings', 'supervisor', true), true);
 });
 
