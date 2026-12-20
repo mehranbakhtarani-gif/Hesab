@@ -29,7 +29,7 @@ const MESH_OBJECT_SCHEMAS = new Map<string, Record<string, FieldType>>([
   }],
 ]);
 
-const MESH_STRING_ARRAY_KEYS = new Set<string>([STORAGE_KEYS.lockedFiscalYears]);
+const MESH_STRING_ARRAY_KEYS = new Set<string>([STORAGE_KEYS.lockedFiscalYears, STORAGE_KEYS.pinnedInvoices]);
 
 const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
   [STORAGE_KEYS.journals, { identity: 'id', required: {
