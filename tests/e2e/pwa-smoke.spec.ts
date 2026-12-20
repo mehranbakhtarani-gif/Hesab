@@ -940,6 +940,12 @@ test('full JSON backup restores the complete bank reconciliation session namespa
   test.setTimeout(180_000);
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
+  // Expand the system group deterministically before React hydrates the sidebar.
+  await page.addInitScript(() => {
+    localStorage.setItem('bh_sidebar_groups', JSON.stringify({
+      core: true, commercial: true, enterprise: false, system: true,
+    }));
+  });
   await enterOfflineDashboard(page);
 
   const openReconciliation = async () => {
@@ -952,7 +958,6 @@ test('full JSON backup restores the complete bank reconciliation session namespa
   const openBackupSettings = async () => {
     const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
     await sidebar.hover();
-    await sidebar.getByRole('button', { name: 'کنترل و سیستم' }).click();
     await sidebar.getByRole('button', { name: 'تنظیمات سیستم', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'تنظیمات کاربری، شرکت و فاکتور' });
     await expect(settings).toBeVisible();
