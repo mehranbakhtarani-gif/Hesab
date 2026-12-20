@@ -998,6 +998,7 @@ function HesabApp() {
           [STORAGE_KEYS.invoices]: invoices,
           [STORAGE_KEYS.cheques]: cheques,
           [STORAGE_KEYS.inventory]: inventory,
+          [STORAGE_KEYS.purchaseOrders]: purchaseOrders,
           [STORAGE_KEYS.fifoLayers]: fifoLayers,
           [STORAGE_KEYS.parties]: parties,
           [STORAGE_KEYS.movements]: movements,
@@ -1067,6 +1068,9 @@ function HesabApp() {
         } else if (pkt.storageKey === STORAGE_KEYS.parties) {
           nextValue = mergeRecordsByKey(parties, pkt.payload as PartyRecord[], (r) => r.id);
           applyState = () => setParties(nextValue as PartyRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.purchaseOrders) {
+          nextValue = mergeRecordsByKey(purchaseOrders, pkt.payload as PurchaseOrderRecord[], (r) => r.id);
+          applyState = () => setPurchaseOrders(nextValue as PurchaseOrderRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.movements) {
           nextValue = mergeRecordsByKey(movements, pkt.payload as WarehouseMovement[], (r) => r.id);
           applyState = () => setMovements(nextValue as WarehouseMovement[]);
@@ -1102,7 +1106,7 @@ function HesabApp() {
     [
       showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy,
       journals, invoices, cheques, inventory, fifoLayers, parties, movements, bankTxs,
-      assets, accounts, currencies,
+      assets, accounts, currencies, purchaseOrders,
     ]
   );
 
