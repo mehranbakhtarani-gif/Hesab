@@ -788,12 +788,13 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
                           <button type="button" onClick={() => setInlineEditId(null)} className="px-2.5 py-1 rounded bg-light-surface-container cursor-pointer">انصراف</button>
                           <button
                             type="button"
-                            onClick={() => {
-                              onUpdateParty({
+                            onClick={async () => {
+                              const committed = await onUpdateParty({
                                 ...row.party,
                                 creditLimit: Math.max(0, Number(inlineCredit) || 0),
                                 status: inlineStatus,
                               });
+                              if (committed === false) return;
                               setInlineEditId(null);
                             }}
                             className="px-3 py-1 rounded bg-emerald-600 text-white font-bold cursor-pointer"
