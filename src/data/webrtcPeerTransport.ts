@@ -57,17 +57,33 @@ export function decodeFragmentedPeerOperation(
   }
 }
 
-/** Split a serialized operation into bounded transport frames. */
+function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).byteLength;
+}
+
+/** Split by Unicode code point so a UTF-8 sequence is never cut between frames. */
 export function splitPeerOperationPayload(encoded: string): string[] | null {
-  if (typeof encoded !== 'string' || encoded.length > MAX_OPERATION_BYTES) return null;
-  if (encoded.length <= OPERATION_CHUNK_BYTES) return [encoded];
-  const totalChunks = Math.ceil(encoded.length / OPERATION_CHUNK_BYTES);
-  if (totalChunks > MAX_OPERATION_CHUNKS) return null;
+  if (typeof encoded !== 'string') return null;
+  const byteLength = utf8ByteLength(encoded);
+  if (byteLength > MAX_OPERATION_BYTES) return null;
+  if (byteLength <= OPERATION_CHUNK_BYTES) return [encoded];
+
   const chunks: string[] = [];
-  for (let offset = 0; offset < encoded.length; offset += OPERATION_CHUNK_BYTES) {
-    chunks.push(encoded.slice(offset, offset + OPERATION_CHUNK_BYTES));
+  let current = '';
+  let currentBytes = 0;
+  for (const character of encoded) {
+    const point = character.codePointAt(0) ?? 0;
+    const characterBytes = point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4;
+    if (currentBytes + characterBytes > OPERATION_CHUNK_BYTES) {
+      chunks.push(current);
+      current = '';
+      currentBytes = 0;
+    }
+    current += character;
+    currentBytes += characterBytes;
   }
-  return chunks;
+  if (current) chunks.push(current);
+  return chunks.length <= MAX_OPERATION_CHUNKS ? chunks : null;
 }
 
 function getIceServers(): RTCIceServer[] {
@@ -206,7 +222,7 @@ function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
   session.channel = channel;
   channel.onopen = () => sendPeerAuth(session);
   channel.onmessage = (event) => {
-    if (typeof event.data !== 'string' || event.data.length > MAX_PACKET_BYTES) return;
+    if (typeof event.data !== 'string' || utf8ByteLength(event.data) > MAX_PACKET_BYTES) return;
     let message: unknown;
     try {
       message = JSON.parse(event.data);
@@ -270,7 +286,7 @@ function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
         incomingOperationChunks.delete(key);
         return;
       }
-      if (previousChunk === undefined) partial.receivedBytes += value.chunk.length;
+      if (previousChunk === undefined) partial.receivedBytes += utf8ByteLength(value.chunk);
       partial.chunks[index] = value.chunk;
       if (partial.receivedBytes > MAX_OPERATION_BYTES) {
         incomingOperationChunks.delete(key);
@@ -401,7 +417,7 @@ export function subscribeToPeerPackets(listener: (packet: MeshDeltaPacket) => vo
 
 export function sendPeerPacketToConnectedPeers(packet: MeshDeltaPacket): number {
   const encoded = JSON.stringify({ kind: 'PACKET', packet });
-  if (encoded.length > MAX_PACKET_BYTES) return 0;
+  if (utf8ByteLength(encoded) > MAX_PACKET_BYTES) return 0;
   let sent = 0;
   for (const session of sessionsByDevice.values()) {
     if (!session.authenticated || session.channel?.readyState !== 'open') continue;
