@@ -1,3 +1,4 @@
+import { DEFAULT_COMPANY_SETTINGS, DEFAULT_INVOICE_SETTINGS } from './accountingData';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './meshSync';
@@ -32,6 +33,30 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.bomFormulas, { id: 'bom1', outputSku: 'SKU1', outputName: 'Output', batchSizeKg: 10, wastePct: 1, components: [{ sku: 'RAW1', name: 'Raw', qtyPerBatch: 2 }] }],
   [STORAGE_KEYS.installments, { id: 'ins1', contractNumber: 'I1', customerName: 'Customer', totalAmountIrr: 100, downPaymentIrr: 10, installmentsCount: 9, paidCount: 1, monthlyAmountIrr: 10, nextDueDate: '1404/01/01' }],
 ];
+
+test('clean devices accept initial shared settings and reconciliation snapshots', () => {
+  const company = { ...DEFAULT_COMPANY_SETTINGS, companyName: 'Business' };
+  const invoiceSettings = { ...DEFAULT_INVOICE_SETTINGS, invoicePrefix: 'INV' };
+  const bankReconciliation = {
+    version: 1, lastSessionId: 'session-1',
+    sessions: [{
+      version: 1,
+      sourceFileName: 'statement.csv',
+      savedAt: '2026-12-20T00:00:00.000Z',
+      report: {
+        sessionId: 'session-1', createdAt: '2026-12-20T00:00:00.000Z',
+        bankAccountCode: '101', rows: [], summary: {}, unmatchedBookLines: [],
+      },
+    }],
+  };
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS, company), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS, invoiceSettings), false);
+  assert.equal(hasConflictingMeshRecordOverlap(
+    STORAGE_KEYS.bankReconciliation,
+    { version: 1, lastSessionId: null, sessions: [] },
+    bankReconciliation,
+  ), false);
+});
 
 test('validates bank reconciliation backup payloads as conflict-safe P2P data', () => {
   const empty = { version: 1, lastSessionId: null, sessions: [] };
