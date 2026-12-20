@@ -618,6 +618,7 @@ function HesabApp() {
   const [storageRecoveryConflicts, setStorageRecoveryConflicts] = useState<string[]>([]);
   const [storageRecoveryError, setStorageRecoveryError] = useState<string | null>(null);
   const [backupRestoreRecoveryBlocked, setBackupRestoreRecoveryBlocked] = useState(false);
+  const [storagePersistenceEnabled, setStoragePersistenceEnabled] = useState(false);
   const [sharedSyncConflicts, setSharedSyncConflicts] = useState<LocalSyncConflict[]>([]);
   const [sharedSyncError, setSharedSyncError] = useState<string | null>(null);
   const [cashShiftCloseOpen, setCashShiftCloseOpen] = useState(false);
@@ -762,6 +763,7 @@ function HesabApp() {
           if (recoveredValues[STORAGE_KEYS.importDossiers]) setImportDossiers(recoveredValues[STORAGE_KEYS.importDossiers] as ImportDossier[]);
           if (recoveredValues[STORAGE_KEYS.subcontractJobs]) setSubcontractJobs(recoveredValues[STORAGE_KEYS.subcontractJobs] as SubcontractJob[]);
           if (recoveredValues[STORAGE_KEYS.operators]) setOperators(recoveredValues[STORAGE_KEYS.operators] as RbacOperatorRecord[]);
+          if (recoveredValues[STORAGE_KEYS.offlineQueue]) setOfflineQueue(recoveredValues[STORAGE_KEYS.offlineQueue] as OfflineQueueItem[]);
           if (recoveredValues[STORAGE_KEYS.snapshots]) setSnapshots(recoveredValues[STORAGE_KEYS.snapshots] as LocalSnapshotRecord[]);
           if (recoveredValues[STORAGE_KEYS.company]) setCompany(recoveredValues[STORAGE_KEYS.company] as CompanySettings);
           if (recoveredValues[STORAGE_KEYS.lockedFiscalYears]) setLockedFiscalYears(recoveredValues[STORAGE_KEYS.lockedFiscalYears] as string[]);
@@ -834,13 +836,17 @@ function HesabApp() {
     }
   }, [storageRecoveryConflicts, showToast]);
 
+  useEffect(() => {
+    if (idbReady && !backupRestoreRecoveryBlocked) setStoragePersistenceEnabled(true);
+  }, [idbReady, backupRestoreRecoveryBlocked]);
+
   const persistDomainKey = useCallback(
     <T,>(key: string, value: T) => {
       // Do not let mount-time React effects write their localStorage snapshot
       // back into IndexedDB before the async recovery comparison has inspected
       // both copies. The callback identity changes when idbReady flips, so the
       // latest state is persisted after recovery has registered conflict keys.
-      if (!idbReady) return;
+      if (!idbReady || !storagePersistenceEnabled) return;
       if (storageRecoveryConflicts.includes(key)) {
         showToast('این بخش تا بررسی اختلاف نسخه‌های ذخیره‌سازی موقتاً قابل ثبت نیست.');
         return;
@@ -858,7 +864,7 @@ function HesabApp() {
         });
       }
     },
-    [idbReady, storageRecoveryConflicts, hasClosedPeriodMutation, showToast]
+    [idbReady, storagePersistenceEnabled, storageRecoveryConflicts, hasClosedPeriodMutation, showToast]
   );
 
   // Shared sync starts only after the legacy IndexedDB vault has recovered.
