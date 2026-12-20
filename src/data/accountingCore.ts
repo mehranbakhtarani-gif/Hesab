@@ -1637,7 +1637,7 @@ export function applyManualInventoryMovementAndFifo(params: {
 
   if (type === 'ورود') {
     nextLayers.push({
-      id: `fifo-wh-${item.sku}-${Date.now()}`,
+      id: `fifo-wh-${item.sku}-${crypto.randomUUID()}`,
       sku: item.sku,
       productName: item.name,
       warehouse: item.warehouse,
@@ -1731,7 +1731,7 @@ export function applyManualInventoryMovementAndFifo(params: {
   };
 
   const movement: WarehouseMovement = {
-    id: `m-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+    id: `m-wh-${crypto.randomUUID()}`,
     date: moveDate,
     type,
     sku: item.sku,
