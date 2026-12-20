@@ -261,9 +261,12 @@ function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
         incomingOperationChunks.delete(key);
         try {
           const decoded = JSON.parse(partial.chunks.join('')) as unknown;
-          if (!decoded || typeof decoded !== 'object' ||
-              (decoded as MeshDeltaPacket).fromDeviceId !== session.credentials.remoteDeviceId) return;
-          void deliverReceivedOperation(session, value.operationId, decoded as MeshDeltaPacket);
+          if (!decoded || typeof decoded !== 'object') return;
+          const operation = decoded as Record<string, unknown>;
+          if (operation.kind !== 'OPERATION' || operation.operationId !== value.operationId ||
+              !operation.packet || typeof operation.packet !== 'object' ||
+              (operation.packet as MeshDeltaPacket).fromDeviceId !== session.credentials.remoteDeviceId) return;
+          void deliverReceivedOperation(session, value.operationId, operation.packet as MeshDeltaPacket);
         } catch {
           // A malformed fragmented operation is never acknowledged.
         }
