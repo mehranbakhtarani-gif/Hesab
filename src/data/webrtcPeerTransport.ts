@@ -38,6 +38,25 @@ const MAX_OPERATION_CHUNKS = 16;
 interface IncomingOperationChunks { totalChunks: number; chunks: string[]; receivedBytes: number; }
 const incomingOperationChunks = new Map<string, IncomingOperationChunks>();
 
+/** Validate and extract a reassembled OPERATION envelope. */
+export function decodeFragmentedPeerOperation(
+  encoded: string,
+  expectedOperationId: string,
+  expectedFromDeviceId: string,
+): MeshDeltaPacket | null {
+  try {
+    const decoded = JSON.parse(encoded) as unknown;
+    if (!decoded || typeof decoded !== 'object') return null;
+    const operation = decoded as Record<string, unknown>;
+    if (operation.kind !== 'OPERATION' || operation.operationId !== expectedOperationId ||
+        !operation.packet || typeof operation.packet !== 'object' ||
+        (operation.packet as MeshDeltaPacket).fromDeviceId !== expectedFromDeviceId) return null;
+    return operation.packet as MeshDeltaPacket;
+  } catch {
+    return null;
+  }
+}
+
 /** Split a serialized operation into bounded transport frames. */
 export function splitPeerOperationPayload(encoded: string): string[] | null {
   if (typeof encoded !== 'string' || encoded.length > MAX_OPERATION_BYTES) return null;
@@ -260,13 +279,11 @@ function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
       if (partial.chunks.every((chunk) => typeof chunk === 'string')) {
         incomingOperationChunks.delete(key);
         try {
-          const decoded = JSON.parse(partial.chunks.join('')) as unknown;
-          if (!decoded || typeof decoded !== 'object') return;
-          const operation = decoded as Record<string, unknown>;
-          if (operation.kind !== 'OPERATION' || operation.operationId !== value.operationId ||
-              !operation.packet || typeof operation.packet !== 'object' ||
-              (operation.packet as MeshDeltaPacket).fromDeviceId !== session.credentials.remoteDeviceId) return;
-          void deliverReceivedOperation(session, value.operationId, operation.packet as MeshDeltaPacket);
+          const packet = decodeFragmentedPeerOperation(
+            partial.chunks.join(''), value.operationId, session.credentials.remoteDeviceId,
+          );
+          if (!packet) return;
+          void deliverReceivedOperation(session, value.operationId, packet);
         } catch {
           // A malformed fragmented operation is never acknowledged.
         }
