@@ -621,14 +621,14 @@ export const MobileQuickEntryModal: React.FC<{
   currencyUnit: CurrencyUnit;
   inventory?: InventoryItem[];
   onQuickCreateInvoice?: (invoice: InvoiceRecord) => void;
-  onQuickCreateJournal: (entry: JournalEntry) => void;
-  onQuickCreateCheque: (cheque: ChequeItem) => void;
+  onQuickCreateJournal: (entry: JournalEntry) => void | Promise<void>;
+  onQuickCreateCheque: (cheque: ChequeItem) => void | Promise<void>;
   onQuickCreateSlip?: (slip: {
     sku: string;
     qty: number;
     partyName: string;
     driverName: string;
-  }) => void;
+  }) => boolean | void | Promise<boolean | void>;
   onClose: () => void;
   onNotify: (msg: string) => void;
 }> = ({
@@ -921,27 +921,37 @@ export const MobileQuickEntryModal: React.FC<{
 
         {tab === 'slip' && (
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              const qty = Math.max(1, Number(slipQty) || 0);
+              const qty = Number(slipQty);
               const targetSku = slipSku || inventory[0]?.sku || '';
-              if (!targetSku || !slipParty.trim() || qty <= 0) {
-                onNotify('کالا، مقدار و نام تحویل‌گیرنده را وارد کنید.');
+              const selectedItem = inventory.find((item) => item.sku === targetSku);
+              if (!targetSku || !selectedItem || !slipParty.trim() || !Number.isFinite(qty) || qty <= 0) {
+                onNotify('کالای معتبر، مقدار مثبت و نام تحویل‌گیرنده را وارد کنید.');
                 return;
               }
-              if (onQuickCreateSlip) {
-                onQuickCreateSlip({
+              if (qty > selectedItem.qtyOnHand) {
+                onNotify(`موجودی کافی نیست؛ حداکثر مقدار قابل حواله ${toPersianDigits(selectedItem.qtyOnHand)} ${selectedItem.unit} است.`);
+                return;
+              }
+              if (!onQuickCreateSlip) {
+                onNotify('ثبت حواله سریع در دسترس نیست.');
+                return;
+              }
+              try {
+                const committed = await onQuickCreateSlip({
                   sku: targetSku,
                   qty,
                   partyName: slipParty.trim(),
                   driverName: slipDriver.trim() || 'پیک شرکت',
                 });
-              } else {
-                onNotify(`حواله خروج ${qty} واحد ثبت شد.`);
+                if (committed === false) return;
+                setSlipParty('');
+                setSlipDriver('');
+                onClose();
+              } catch {
+                onNotify('ثبت حواله انجام نشد؛ اطلاعات فرم حفظ شد.');
               }
-              setSlipParty('');
-              setSlipDriver('');
-              onClose();
             }}
             className="flex flex-col gap-2.5"
           >
