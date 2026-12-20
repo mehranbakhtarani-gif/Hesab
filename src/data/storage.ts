@@ -339,11 +339,10 @@ export function saveStored<T>(key: string, value: T): void {
       // Explicit commits have already mirrored localStorage, so they do not
       // enqueue a duplicate operation when their React effects run.
       void commitDurableStorageBatch({ [key]: storedValue }).catch(() => {
-        try {
-          if (window.localStorage.getItem(key) !== serialized) return;
-          if (previous === null) window.localStorage.removeItem(key);
-          else window.localStorage.setItem(key, previous);
-        } catch { /* preserve the original storage failure */ }
+        // Preserve the local-first write even if P2P identity or queue setup
+        // is temporarily unavailable; retry local durability without transport.
+        void commitDurableStorageBatch({ [key]: storedValue }, [], { queueP2P: false })
+          .catch(() => persistLocalRecord(recordKey, storedValue, { enqueueForSync: false }).catch(() => undefined));
       });
     } else {
       void persistLocalRecord(recordKey, storedValue, { enqueueForSync: false })
