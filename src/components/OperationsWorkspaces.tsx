@@ -816,9 +816,21 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   <option value="">انتخاب حواله خروج اصلی</option>
                   {warehouseSlips.filter((candidate) => {
                     if (candidate.slipType !== 'حواله خروج' || !candidate.linkedSku ||
-                        !candidate.fifoDeducted || !candidate.fifoAllocations?.length) return false;
-                    const returned = warehouseSlips
-                      .filter((entry) => entry.slipType === 'برگه مرجوعی' && entry.returnOfSlipId === candidate.id)
+                        !candidate.fifoDeducted || !Array.isArray(candidate.fifoAllocations) || !candidate.fifoAllocations.length ||
+                        !candidate.fifoAllocations.every((allocation) => Boolean(allocation) &&
+                          typeof allocation.layerId === 'string' && allocation.layerId.trim().length > 0 &&
+                          typeof allocation.warehouse === 'string' && allocation.warehouse.trim().length > 0 &&
+                          Number.isFinite(allocation.qty) && allocation.qty > 0 &&
+                          Number.isFinite(allocation.unitCost) && allocation.unitCost >= 0)) return false;
+                    const linkedReturns = warehouseSlips.filter((entry) =>
+                      entry.slipType === 'برگه مرجوعی' && entry.returnOfSlipId === candidate.id
+                    );
+                    if (linkedReturns.some((entry) => !Array.isArray(entry.fifoAllocations) ||
+                      !entry.fifoAllocations.every((allocation) => Boolean(allocation) &&
+                        typeof allocation.layerId === 'string' && Number.isFinite(allocation.qty) && allocation.qty > 0 &&
+                        Number.isFinite(allocation.unitCost) && allocation.unitCost >= 0 &&
+                        typeof allocation.warehouse === 'string'))) return false;
+                    const returned = linkedReturns
                       .flatMap((entry) => entry.fifoAllocations ?? [])
                       .reduce((sum, allocation) => sum + allocation.qty, 0);
                     const issued = candidate.fifoAllocations.reduce((sum, allocation) => sum + allocation.qty, 0);
