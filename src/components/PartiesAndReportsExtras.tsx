@@ -32,6 +32,14 @@ export const ReceivablesFollowupDrawer: React.FC<{
   const [notes, setNotes] = useState<PartyFollowupNote[]>(() =>
     loadStored<PartyFollowupNote[]>(STORAGE_KEYS.followupNotes, [])
   );
+  useEffect(() => {
+    const refreshNotes = (event: Event) => {
+      const next = (event as CustomEvent<PartyFollowupNote[]>).detail;
+      if (Array.isArray(next)) setNotes(next);
+    };
+    window.addEventListener('hesab:followup-notes-updated', refreshNotes);
+    return () => window.removeEventListener('hesab:followup-notes-updated', refreshNotes);
+  }, []);
   const [activePartyId, setActivePartyId] = useState<string | null>(null);
   const [channel, setChannel] = useState<PartyFollowupNote['channel']>('تماس');
   const [noteText, setNoteText] = useState('');
