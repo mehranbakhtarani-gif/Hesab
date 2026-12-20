@@ -3731,19 +3731,31 @@ function HesabApp() {
                 showToast('مقدار و بهای حرکت انبار معتبر نیست؛ هیچ تغییری ثبت نشد.');
                 return false;
               }
-              if (type === 'خروج' && qty > target.qtyOnHand) {
-                showToast('موجودی کالا برای این حواله کافی نیست.');
+              const sourceLayers = fifoLayers.filter((layer) =>
+                layer.sku === target.sku && layer.remainingQty > 0
+              );
+              const sourceLayerQty = sourceLayers.reduce((sum, layer) => sum + layer.remainingQty, 0);
+              const layersMatchItemWarehouse = sourceLayers.every((layer) => layer.warehouse === target.warehouse);
+              if (type === 'خروج' && (
+                qty > target.qtyOnHand ||
+                !layersMatchItemWarehouse ||
+                Math.abs(sourceLayerQty - target.qtyOnHand) > 1e-8
+              )) {
+                showToast('موجودی و لایه‌های FIFO این کالا با هم سازگار نیستند؛ خروج متوقف شد تا مغایرت بررسی شود.');
                 return false;
               }
-              if (type === 'انتقال' && (!targetWarehouse?.trim() || Math.abs(qty - target.qtyOnHand) > 1e-8)) {
-                showToast('انتقال بین انبارها در این نسخه فقط برای کل موجودی یک قلم کالا انجام می‌شود.');
-                return false;
-              }
-              if (type === 'خروج' || type === 'انتقال') {
-                const fifoAvailable = fifoLayers.filter((layer) => layer.sku === target.sku && layer.remainingQty > 0)
-                  .reduce((sum, layer) => sum + layer.remainingQty, 0);
-                if (fifoAvailable + 1e-8 < qty) {
-                  showToast('لایه‌های FIFO با موجودی کالا هم‌خوان نیستند؛ ابتدا مغایرت FIFO را بررسی کنید.');
+              if (type === 'انتقال') {
+                if (!targetWarehouse?.trim() || targetWarehouse.trim() === target.warehouse.trim()) {
+                  showToast('انبار مقصد باید معتبر و متفاوت از انبار مبدأ باشد.');
+                  return false;
+                }
+                if (Math.abs(qty - target.qtyOnHand) > 1e-8) {
+                  showToast('در ساختار فعلی، انتقال فقط برای کل موجودی یک قلم کالا امکان‌پذیر است.');
+                  return false;
+                }
+                if (!sourceLayers.length || !layersMatchItemWarehouse ||
+                    Math.abs(sourceLayerQty - target.qtyOnHand) > 1e-8) {
+                  showToast('لایه‌های FIFO با موجودی انبار مبدأ سازگار نیستند؛ انتقال متوقف شد.');
                   return false;
                 }
               }
@@ -4683,9 +4695,15 @@ function HesabApp() {
                 }
                 const moveType = slip.slipType === 'برگه مرجوعی' ? 'ورود' : 'خروج';
                 if (moveType === 'خروج') {
-                  const fifoAvailable = fifoLayers.filter((layer) => layer.sku === targetItem.sku && layer.remainingQty > 0)
-                    .reduce((sum, layer) => sum + layer.remainingQty, 0);
-                  if ((slip.linkedQty ?? 0) > targetItem.qtyOnHand || fifoAvailable + 1e-8 < (slip.linkedQty ?? 0)) {
+                  const sourceLayers = fifoLayers.filter((layer) =>
+                    layer.sku === targetItem.sku && layer.remainingQty > 0
+                  );
+                  const fifoAvailable = sourceLayers.reduce((sum, layer) => sum + layer.remainingQty, 0);
+                  const layersMatchWarehouse = sourceLayers.every((layer) => layer.warehouse === targetItem.warehouse);
+                  if ((slip.linkedQty ?? 0) > targetItem.qtyOnHand ||
+                      !layersMatchWarehouse ||
+                      Math.abs(fifoAvailable - targetItem.qtyOnHand) > 1e-8 ||
+                      fifoAvailable + 1e-8 < (slip.linkedQty ?? 0)) {
                     showToast('موجودی یا لایه‌های FIFO برای صدور این حواله کافی و سازگار نیست.');
                     return false;
                   }
