@@ -29,6 +29,7 @@ type DirectoryPickerWindow = Window & {
 const DATABASE_NAME = 'hesab-workspace-folder-v1';
 const STORE_NAME = 'handles';
 const HANDLE_KEY = 'workspace-root';
+const LAST_CONTENT_KEY = 'last-snapshot-content';
 const SNAPSHOT_FILE = 'hesab-workspace.json';
 const MAX_SNAPSHOT_BYTES = 128 * 1024 * 1024;
 let lastWrittenContent = '';
@@ -60,6 +61,30 @@ async function storeDirectoryHandle(handle: WorkspaceDirectoryHandle): Promise<v
   } finally {
     db.close();
   }
+}
+
+async function storeLastWrittenContent(raw: string): Promise<void> {
+  const db = await openHandleDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put(raw, LAST_CONTENT_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('ثبت اثرانگشت فایل پوشه ناموفق بود.'));
+    });
+  } finally { db.close(); }
+}
+
+async function loadLastWrittenContent(): Promise<string | null> {
+  const db = await openHandleDatabase();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const request = tx.objectStore(STORE_NAME).get(LAST_CONTENT_KEY);
+      request.onsuccess = () => resolve(typeof request.result === 'string' ? request.result : null);
+      request.onerror = () => reject(request.error ?? new Error('خواندن اثرانگشت فایل پوشه ناموفق بود.'));
+    });
+  } finally { db.close(); }
 }
 
 async function loadDirectoryHandle(): Promise<WorkspaceDirectoryHandle | null> {
@@ -156,6 +181,7 @@ export async function writeWorkspaceFolderSnapshot(snapshot: unknown): Promise<v
       await writable.write(raw);
       await writable.close();
       lastWrittenContent = raw;
+      await storeLastWrittenContent(raw);
     } catch (error) {
       await writable.abort?.().catch(() => undefined);
       throw error;
@@ -177,6 +203,7 @@ export async function disconnectWorkspaceFolder(): Promise<void> {
     db.close();
   }
   lastWrittenContent = '';
+  await storeLastWrittenContent('');
 }
 
 export function watchWorkspaceFolder(
@@ -197,9 +224,11 @@ export function watchWorkspaceFolder(
       const raw = await readSnapshotText(handle);
       if (raw === null) return;
       if (!lastObserved) {
-        lastObserved = raw;
-        if (lastWrittenContent === raw) return;
-      } else if (raw !== lastObserved) {
+        const baseline = await loadLastWrittenContent();
+        lastObserved = baseline ?? raw;
+        if (baseline === null || raw === baseline) return;
+      }
+      if (raw !== lastObserved) {
         lastObserved = raw;
         if (raw !== lastWrittenContent) {
           parseWorkspaceFolderSnapshot(raw);
