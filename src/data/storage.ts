@@ -565,7 +565,7 @@ export async function commitDurableStorageBatch(
     (Array.isArray(item.storedValue) ||
       ((item.key === STORAGE_KEYS.company || item.key === STORAGE_KEYS.invoiceSettings) &&
         Boolean(item.storedValue) && typeof item.storedValue === 'object') ||
-      (item.key === STORAGE_KEYS.lockedFiscalYears && Array.isArray(item.storedValue)));
+      (item.key === STORAGE_KEYS.lockedFiscalYears && Array.isArray(item.storedValue))));
   const extraP2PChanges = options.extraP2PChanges ?? [];
   if (extraP2PChanges.some((change) => change.storageKey !== STORAGE_KEYS.bankReconciliation ||
       !isBankReconciliationBackupPayload(change.payload))) {
