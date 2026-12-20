@@ -12,9 +12,9 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 const DEVICE_IDS = new Set(["mehran_mobile", "ehsan_mobile", "shop_laptop"]);
 const DEVICE_LABELS: Record<string, string> = {
-  mehran_mobile: "موبایل مهران",
-  ehsan_mobile: "موبایل احسان",
-  shop_laptop: "لپ‌تاپ مغازه",
+  mehran_mobile: "دستگاه مدیر اول",
+  ehsan_mobile: "دستگاه مدیر دوم",
+  shop_laptop: "دستگاه ناظر پشتیبان",
 };
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -84,7 +84,7 @@ function verifySessionToken(token: string): { sessionId: string; deviceId: strin
 }
 async function readJson(req: Request): Promise<Record<string, unknown> | null> {
   const len = Number(req.headers.get("content-length") ?? 0);
-  if (len > 2_500_000) return null;
+  if (len > 30_000_000) return null;
   try {
     const value = await req.json();
     return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -219,6 +219,67 @@ Deno.serve(async (req: Request) => {
     await admin.from("hesab_device_sessions").update({ revoked_at: new Date().toISOString() }).eq("session_id", session.sessionId);
     await admin.from("hesab_audit_events").insert({ device_id: session.deviceId, action: "session_revoked" });
     return json(req, { success: true });
+  }
+
+  if (action === "backup_upload") {
+    const envelope = body.envelope;
+    if (!envelope || typeof envelope !== "object" || Array.isArray(envelope)) {
+      return json(req, { error: "ساختار پشتیبان رمزگذاری‌شده معتبر نیست." }, 400);
+    }
+    const value = envelope as Record<string, unknown>;
+    if (value.format !== "BILLION_HESAB_ENC_V1" || value.alg !== "AES-GCM-PBKDF2" ||
+        typeof value.salt !== "string" || value.salt.length > 128 ||
+        typeof value.iv !== "string" || value.iv.length > 64 ||
+        typeof value.ciphertext !== "string" || value.ciphertext.length < 32 ||
+        value.ciphertext.length > 28_000_000 ||
+        typeof value.createdAt !== "string" || !Number.isFinite(Date.parse(value.createdAt))) {
+      return json(req, { error: "فقط envelope معتبر AES-GCM برای ذخیره ابری پذیرفته می‌شود." }, 400);
+    }
+    const serialized = JSON.stringify(value);
+    const uploaded = await admin.storage.from("hesab-encrypted-backups").upload(
+      "workspace/latest.json",
+      serialized,
+      { contentType: "application/json", cacheControl: "0", upsert: true },
+    );
+    if (uploaded.error) return json(req, { error: "ذخیرهٔ پشتیبان رمزگذاری‌شده در فضای ابری انجام نشد." }, 500);
+    await admin.from("hesab_audit_events").insert({
+      device_id: session.deviceId,
+      action: "encrypted_backup_uploaded",
+      entity_key: "workspace/latest.json",
+      metadata: { size_bytes: new TextEncoder().encode(serialized).byteLength, algorithm: "AES-GCM-PBKDF2" },
+    });
+    return json(req, {
+      success: true,
+      stored_at: new Date().toISOString(),
+      size_bytes: new TextEncoder().encode(serialized).byteLength,
+    });
+  }
+
+  if (action === "backup_download") {
+    const downloaded = await admin.storage.from("hesab-encrypted-backups").download("workspace/latest.json");
+    if (downloaded.error || !downloaded.data) {
+      return json(req, { error: "هنوز پشتیبان ابری در دسترس نیست." }, 404);
+    }
+    const raw = await downloaded.data.text();
+    if (raw.length > 30_000_000) return json(req, { error: "حجم پشتیبان ابری از حد مجاز بیشتر است." }, 413);
+    let envelope: unknown;
+    try { envelope = JSON.parse(raw); } catch { return json(req, { error: "فایل پشتیبان ابری مخدوش است." }, 500); }
+    if (!envelope || typeof envelope !== "object" ||
+        (envelope as Record<string, unknown>).format !== "BILLION_HESAB_ENC_V1" ||
+        (envelope as Record<string, unknown>).alg !== "AES-GCM-PBKDF2") {
+      return json(req, { error: "فایل ذخیره‌شده پشتیبان رمزگذاری‌شده معتبر نیست." }, 500);
+    }
+    await admin.from("hesab_audit_events").insert({
+      device_id: session.deviceId,
+      action: "encrypted_backup_downloaded",
+      entity_key: "workspace/latest.json",
+      metadata: { algorithm: "AES-GCM-PBKDF2" },
+    });
+    return json(req, { success: true, envelope });
+  }
+
+  if (action === "snapshot" || action === "pull" || action === "apply") {
+    return json(req, { error: "همگام‌سازی زندهٔ ابری غیرفعال است؛ همگام‌سازی فقط مستقیم P2P انجام می‌شود.", code: "LIVE_SYNC_DISABLED" }, 410);
   }
 
   if (action === "snapshot") {
