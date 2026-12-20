@@ -15,6 +15,8 @@ case "$OUTPUT" in
 esac
 [ ! -e "$OUTPUT" ] || { echo "Refusing to overwrite existing backup: $OUTPUT" >&2; exit 1; }
 mkdir -p "$(dirname "$OUTPUT")"
+cleanup() { rm -f "$OUTPUT" "$OUTPUT.sha256"; }
+trap cleanup EXIT HUP INT TERM
 
 docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T db \
   pg_dump --format=custom --no-owner -U hesab_admin -d hesab > "$OUTPUT"
