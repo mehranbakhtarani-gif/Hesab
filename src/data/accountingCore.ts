@@ -1637,8 +1637,11 @@ export function restoreFifoReturnAllocations(params: {
 
   const returnedByLayer = new Map<string, number>();
   for (const allocation of priorReturnAllocations) {
-    if (!Number.isFinite(allocation.qty) || allocation.qty <= 0 || !originalByLayer.has(allocation.layerId)) {
-      throw new Error('سابقه مرجوعی قبلی با حواله اصلی سازگار نیست.');
+    const original = originalByLayer.get(allocation.layerId);
+    if (!original || !Number.isFinite(allocation.qty) || allocation.qty <= 0 ||
+        !Number.isFinite(allocation.unitCost) || allocation.unitCost !== original.unitCost ||
+        allocation.warehouse !== original.warehouse) {
+      throw new Error('سابقه مرجوعی قبلی با تخصیص FIFO حواله اصلی سازگار نیست.');
     }
     returnedByLayer.set(allocation.layerId, (returnedByLayer.get(allocation.layerId) ?? 0) + allocation.qty);
   }
