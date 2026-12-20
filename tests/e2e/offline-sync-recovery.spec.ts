@@ -5,6 +5,15 @@ const JOURNAL_DB = 'hesab-peer-operation-journal-v1';
 async function openWorkspace(page: Page) {
   await page.goto('./');
   await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  if ('serviceWorker' in navigator) {
+    await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+    const controlled = await page.evaluate(() => Boolean(navigator.serviceWorker.controller));
+    if (!controlled) {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+    }
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)), { timeout: 30_000 }).toBe(true);
+  }
 }
 
 async function writePendingOperation(page: Page, acknowledgedDeviceIds: string[]) {
