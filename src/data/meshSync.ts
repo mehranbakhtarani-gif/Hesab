@@ -1,3 +1,4 @@
+import { isBankReconciliationBackupPayload } from './bankReconciliationStore';
 import { STORAGE_KEYS } from './storage';
 
 type FieldType = 'string' | 'number' | 'boolean' | 'array';
@@ -156,6 +157,9 @@ function hasValidField(value: unknown, type: FieldType): boolean {
  * durable local storage. Empty arrays are valid (for an empty collection).
  */
 export function isSupportedMeshDeltaPayload(storageKey: string, payload: unknown): boolean {
+  if (storageKey === STORAGE_KEYS.bankReconciliation) {
+    return isBankReconciliationBackupPayload(payload);
+  }
   if (MESH_STRING_ARRAY_KEYS.has(storageKey)) {
     return Array.isArray(payload) && payload.length <= 100 &&
       payload.every((item) => typeof item === 'string' && item.trim().length > 0) &&
@@ -222,6 +226,9 @@ export function hasConflictingMeshRecordOverlap(
   localPayload: unknown,
   incomingPayload: unknown,
 ): boolean {
+  if (storageKey === STORAGE_KEYS.bankReconciliation) {
+    return stableMeshJson(localPayload) !== stableMeshJson(incomingPayload);
+  }
   if (MESH_STRING_ARRAY_KEYS.has(storageKey)) {
     if (!Array.isArray(localPayload) || !Array.isArray(incomingPayload)) return true;
     const incoming = new Set(incomingPayload.filter((item): item is string => typeof item === 'string'));
