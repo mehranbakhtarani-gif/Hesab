@@ -5121,6 +5121,12 @@ function HesabApp() {
         }}
         onQuickCreateSlip={async ({ sku, qty, partyName, driverName }) => {
           const targetItem = inventory.find((it) => it.sku === sku);
+          if (!targetItem || !Number.isFinite(qty) || qty <= 0 || qty > targetItem.qtyOnHand) {
+            showToast(!targetItem
+              ? 'کالای انتخاب‌شده در موجودی پیدا نشد؛ حواله ثبت نشد.'
+              : `موجودی کافی نیست؛ مقدار حواله باید بیشتر از صفر و حداکثر ${toPersianDigits(targetItem.qtyOnHand)} ${targetItem.unit} باشد.`);
+            return false;
+          }
           const slipNum = `SLP-1404-${301 + warehouseSlips.length}`;
           let nextInventory = inventory;
           let nextFifoLayers = fifoLayers;
@@ -5172,7 +5178,7 @@ function HesabApp() {
             );
           } catch (error) {
             showToast(`ثبت حواله سریع ناموفق بود؛ موجودی قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
-            return;
+            return false;
           }
           if (targetItem) {
             setInventory(nextInventory);
@@ -5182,6 +5188,7 @@ function HesabApp() {
           setWarehouseSlips(nextSlips);
           playAudioCue('success', audioEnabled);
           showToast(`حواله خروج ${slipNum} ثبت و موجودی FIFO کسر شد.`);
+          return true;
         }}
         onClose={() => setMobileQuickEntryOpen(false)}
         onNotify={showToast}
