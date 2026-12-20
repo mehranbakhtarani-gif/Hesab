@@ -34,7 +34,7 @@ test('shared data allowlist includes business records but excludes device-local 
   assert.equal(isSharedRecordKey('fifoLayers'), true);
   assert.equal(isSharedRecordKey('subcontractJobs'), true);
   assert.equal(isSharedRecordKey('followupNotes'), true);
-  assert.equal(SHARED_RECORD_KEYS.includes('followupNotes' as never), false);
+  assert.equal(SHARED_RECORD_KEYS.includes('followupNotes'), false);
   assert.equal(isSharedRecordKey('themeMode'), false);
   assert.equal(isSharedRecordKey('role'), false);
   assert.equal(isSharedRecordKey('userPrefs'), false);
