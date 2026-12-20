@@ -286,6 +286,8 @@ test('backup restore rolls back device-local settings when the durable business 
           [STORAGE_KEYS.userPrefs]: { displayName: 'نسخه جدید' },
           [STORAGE_KEYS.role]: 'inventory_manager',
           [STORAGE_KEYS.offlineQueue]: [{ id: 'new-queue-item' }],
+          [STORAGE_KEYS.snapshots]: [{ id: 'new-snapshot' }],
+          ['hesab_cash_shift_z_reports_v1']: [{ id: 'new-shift' }],
         },
       ),
       /ذخیره‌سازی پایدار مرورگر/,
@@ -294,6 +296,8 @@ test('backup restore rolls back device-local settings when the durable business 
     assert.equal(values.get(STORAGE_KEYS.userPrefs), '{"displayName":"نسخه قبلی"}');
     assert.equal(values.get(STORAGE_KEYS.role), '"chief_accountant"');
     assert.equal(values.has(STORAGE_KEYS.offlineQueue), false);
+    assert.equal(values.has(STORAGE_KEYS.snapshots), false);
+    assert.equal(values.has('hesab_cash_shift_z_reports_v1'), false);
     assert.equal(values.has(STORAGE_KEYS.journals), false);
   } finally {
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
