@@ -40,7 +40,9 @@
 - volume `hesab-postgres` داده canonical PostgreSQL را نگه می‌دارد.
 - volume `hesab-data` فایل صف mesh را در `/data/mesh-spool.json` نگه می‌دارد.
 - volumeهای Docker را حذف نکنید. `docker compose down -v` همه volumeهای داده و گواهی Caddy را حذف می‌کند.
-- backup و restore دیتابیس باید با `pg_dump` و `pg_restore` و آزمون بازیابی مستقل انجام شود؛ این چرخه در مرحله بعد اضافه می‌شود.
+- پشتیبان‌گیری با `sh deploy/lan/backup.sh` یک آرشیو custom-format از PostgreSQL می‌سازد، فهرست آرشیو را اعتبارسنجی می‌کند و فایل SHA-256 کنار آن می‌نویسد.
+- بازیابی مخرب است و فقط با تأیید صریح اجرا می‌شود: `HESAB_RESTORE_CONFIRM=YES sh deploy/lan/restore.sh backups/hesab-file.dump`. اسکریپت checksum و آرشیو را بررسی می‌کند، سرویس‌های نویسنده را متوقف می‌کند، قبل از بازیابی یک safety backup می‌سازد، دیتابیس را restore می‌کند، migrationهای جدید را reconcile می‌کند و سلامت API را می‌سنجد.
+- فایل‌های backup و checksum در پوشه `backups/` قرار می‌گیرند و در Git نادیده گرفته می‌شوند. فایل `.env.lan` و کلیدهایش را همراه backup به‌صورت ناامن جابه‌جا نکنید.
 
 ## محدودیت‌های امنیتی و عملیاتی
 
@@ -52,3 +54,7 @@
 ## معیار پذیرش
 
 تا زمانی که API مشترک، احراز هویت، batch اتمیک، idempotency، pull/snapshot، backup/restore و همگرایی سه دستگاه در LAN بدون اینترنت آزمون نشده‌اند، این بسته «آماده بهره‌برداری» محسوب نمی‌شود.
+
+## چرخش secretها
+
+مقادیر فایل `.env.lan` باید به‌عنوان secretهای پایدار نصب نگهداری شوند. تغییر `PGRST_AUTHENTICATOR_PASSWORD` روی volume موجود به‌تنهایی نقش PostgreSQL را تغییر نمی‌دهد؛ چرخش آن نیازمند تغییر هماهنگ password نقش `authenticator` و تنظیم PostgREST است. تغییر `PGRST_JWT_SECRET` باید هم‌زمان در PostgREST و Express انجام شود و همه نشست‌های API را از کار می‌اندازد تا کاربران دوباره وارد شوند. تغییر `HESAB_SESSION_SIGNING_SECRET` نیز نشست‌های فعال را نامعتبر می‌کند. پیش از هر چرخش، backup معتبر بگیرید.
