@@ -7,7 +7,7 @@ test('warehouse backgrounds are visible in the global shell and overview card on
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
   });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
 
   const appShell = page.locator('#root .relative.isolate.min-h-screen').first();
