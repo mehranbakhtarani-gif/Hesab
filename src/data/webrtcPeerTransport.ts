@@ -32,6 +32,11 @@ const operationListeners = new Set<(operationId: string, packet: MeshDeltaPacket
 const operationAckListeners = new Set<(operationId: string, fromDeviceId: string) => void>();
 const MAX_SIGNAL_BYTES = 96 * 1024;
 const MAX_PACKET_BYTES = 512 * 1024;
+const MAX_OPERATION_BYTES = 8 * 1024 * 1024;
+const OPERATION_CHUNK_BYTES = 256 * 1024;
+const MAX_OPERATION_CHUNKS = 32;
+interface IncomingOperationChunks { totalChunks: number; chunks: string[]; receivedBytes: number; }
+const incomingOperationChunks = new Map<string, IncomingOperationChunks>();
 
 function getIceServers(): RTCIceServer[] {
   const raw = (import.meta as ImportMeta & { env?: Record<string, string | undefined> })
@@ -142,6 +147,29 @@ function sendPeerAuth(session: PeerSession): void {
   }));
 }
 
+async function deliverReceivedOperation(
+  session: PeerSession,
+  operationId: string,
+  packet: MeshDeltaPacket,
+): Promise<void> {
+  if (packet.fromDeviceId !== session.credentials.remoteDeviceId) return;
+  let applied = false;
+  for (const listener of operationListeners) {
+    try {
+      applied = (await listener(operationId, packet, session.credentials.remoteDeviceId)) || applied;
+    } catch {
+      // Do not ACK a packet whose durable apply failed.
+    }
+  }
+  if (applied && session.channel?.readyState === 'open') {
+    session.channel.send(JSON.stringify({
+      kind: 'OPERATION_ACK',
+      operationId,
+      fromDeviceId: session.credentials.localDeviceId,
+    }));
+  }
+}
+
 function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
   session.channel = channel;
   channel.onopen = () => sendPeerAuth(session);
@@ -179,17 +207,49 @@ function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
       return;
     }
     if (value.kind === 'OPERATION') {
-      if (typeof value.operationId !== 'string' || !value.packet || typeof value.packet !== 'object' || (value.packet as MeshDeltaPacket).fromDeviceId !== session.credentials.remoteDeviceId) return;
-      void (async () => {
-        let applied = false;
-        for (const listener of operationListeners) {
-          try { applied = (await listener(value.operationId as string, value.packet as MeshDeltaPacket, session.credentials.remoteDeviceId)) || applied; }
-          catch { /* Do not ACK a packet whose durable apply failed. */ }
+      if (typeof value.operationId !== 'string' || !value.packet || typeof value.packet !== 'object' ||
+          (value.packet as MeshDeltaPacket).fromDeviceId !== session.credentials.remoteDeviceId) return;
+      void deliverReceivedOperation(session, value.operationId, value.packet as MeshDeltaPacket);
+      return;
+    }
+    if (value.kind === 'OPERATION_CHUNK') {
+      if (typeof value.operationId !== 'string' || typeof value.chunk !== 'string' ||
+          !Number.isInteger(value.chunkIndex) || !Number.isInteger(value.totalChunks) ||
+          (value.totalChunks as number) < 2 || (value.totalChunks as number) > MAX_OPERATION_CHUNKS ||
+          (value.chunkIndex as number) < 0 || (value.chunkIndex as number) >= (value.totalChunks as number) ||
+          value.chunk.length > OPERATION_CHUNK_BYTES) return;
+      const key = `${session.sessionId}:${value.operationId}`;
+      let partial = incomingOperationChunks.get(key);
+      if (!partial) {
+        if (incomingOperationChunks.size >= 16) {
+          const oldest = incomingOperationChunks.keys().next().value;
+          if (oldest) incomingOperationChunks.delete(oldest);
         }
-        if (applied && channel.readyState === 'open') {
-          channel.send(JSON.stringify({ kind: 'OPERATION_ACK', operationId: value.operationId, fromDeviceId: session.credentials.localDeviceId }));
+        partial = { totalChunks: value.totalChunks as number, chunks: new Array(value.totalChunks as number), receivedBytes: 0 };
+        incomingOperationChunks.set(key, partial);
+      }
+      if (partial.totalChunks !== value.totalChunks) {
+        incomingOperationChunks.delete(key);
+        return;
+      }
+      const index = value.chunkIndex as number;
+      if (partial.chunks[index] === undefined) partial.receivedBytes += value.chunk.length;
+      partial.chunks[index] = value.chunk;
+      if (partial.receivedBytes > MAX_OPERATION_BYTES) {
+        incomingOperationChunks.delete(key);
+        return;
+      }
+      if (partial.chunks.every((chunk) => typeof chunk === 'string')) {
+        incomingOperationChunks.delete(key);
+        try {
+          const decoded = JSON.parse(partial.chunks.join('')) as unknown;
+          if (!decoded || typeof decoded !== 'object' ||
+              (decoded as MeshDeltaPacket).fromDeviceId !== session.credentials.remoteDeviceId) return;
+          void deliverReceivedOperation(session, value.operationId, decoded as MeshDeltaPacket);
+        } catch {
+          // A malformed fragmented operation is never acknowledged.
         }
-      })();
+      }
       return;
     }
     if (!value.packet || typeof value.packet !== 'object') return;
@@ -347,6 +407,22 @@ export function sendPeerOperationToDevice(deviceId: string, operationId: string,
   const session = sessionsByDevice.get(deviceId);
   if (!session?.authenticated || session.channel?.readyState !== 'open') return false;
   const encoded = JSON.stringify({ kind: 'OPERATION', operationId, packet });
-  if (encoded.length > MAX_PACKET_BYTES) return false;
-  try { session.channel.send(encoded); return true; } catch { return false; }
+  try {
+    if (encoded.length <= MAX_PACKET_BYTES) {
+      session.channel.send(encoded);
+      return true;
+    }
+    if (encoded.length > MAX_OPERATION_BYTES) return false;
+    const totalChunks = Math.ceil(encoded.length / OPERATION_CHUNK_BYTES);
+    if (totalChunks > MAX_OPERATION_CHUNKS) return false;
+    for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex += 1) {
+      const chunk = encoded.slice(chunkIndex * OPERATION_CHUNK_BYTES, (chunkIndex + 1) * OPERATION_CHUNK_BYTES);
+      const message = JSON.stringify({ kind: 'OPERATION_CHUNK', operationId, chunkIndex, totalChunks, chunk });
+      if (message.length > MAX_PACKET_BYTES) return false;
+      session.channel.send(message);
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
