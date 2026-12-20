@@ -30,7 +30,7 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Verify cloud backup upload and restore in the deployed HTTPS PWA with the workspace password and backup passphrase. New exports must be AES-GCM only; the Supabase bucket is private and browser clients do not receive direct Storage permissions.
 - Test on the two manager Android phones and the Supervisor device: initial pairing, full bootstrap, concurrent edits, offline edits, reconnect, duplicate delivery, restart/retry, conflict review and restore.
 - Validate domestic-only network behavior on the actual mobile carriers. No ICE server is bundled by default: host candidates may work on the same LAN, while separate NATs require a domestically reachable STUN service. Some restrictive/symmetric NAT pairs require TURN, which is intentionally not deployed in this serverless direct-P2P design.
-- Complete an exhaustive audit of every business mutation path to ensure no canonical record family bypasses the durable transaction/outbox.
+- **Source-level registry audit passed:** all 32 canonical shared storage keys match the direct P2P allowlist exactly and map one-to-one. Of these, 31 are covered by App state persistence effects; receivables follow-up notes use their explicit durable P2P commit handler. Device-only role, operator, AI model, snapshot, offline-queue and user-preference state remains outside the shared-record registry. The exhaustive action-handler trace for every UI mutation is still open.
 - Verify that large real-world datasets remain below the current 16 MiB per-operation transport ceiling.
 - Verify the deployed PWA startup and navigation on real Android browsers; do not treat a successful build as device acceptance.
 
