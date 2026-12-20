@@ -8,6 +8,8 @@ import {
   normalizeRemoteDeviceId,
   SHARED_DEVICE_OPTIONS,
   SHARED_RECORD_KEYS,
+  uploadEncryptedBackupToSupabase,
+  downloadEncryptedBackupFromSupabase,
 } from './sharedSync';
 
 test('shared workspace exposes exactly the three approved devices', () => {
@@ -69,4 +71,125 @@ test('unknown remote device metadata is never attributed to an approved device',
   assert.equal(normalizeRemoteDeviceId('unregistered_device'), 'unknown');
   assert.equal(normalizeRemoteDeviceId(null), 'unknown');
   assert.equal(normalizeRemoteDeviceId(undefined), 'unknown');
+});
+
+
+test('encrypted cloud backup upload sends only an AES-GCM envelope through the authenticated backup endpoint', async () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousFetch = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+  const values = new Map<string, string>([[
+    'hesab_shared_session_v1',
+    JSON.stringify({
+      token: 'test-session-token',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      deviceId: 'mehran_mobile',
+      deviceLabel: 'دستگاه مدیر اول',
+    }),
+  ]]);
+  let capturedUrl = '';
+  let capturedInit: RequestInit | undefined;
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    } },
+  });
+  Object.defineProperty(globalThis, 'fetch', {
+    configurable: true,
+    value: async (url: string, init: RequestInit) => {
+      capturedUrl = url;
+      capturedInit = init;
+      return new Response(JSON.stringify({ stored_at: '2026-12-20T12:00:00.000Z', size_bytes: 456 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  });
+  try {
+    const envelope = {
+      format: 'BILLION_HESAB_ENC_V1',
+      alg: 'AES-GCM-PBKDF2',
+      salt: '0123456789abcdef',
+      iv: '0123456789abcdef',
+      ciphertext: 'a'.repeat(48),
+      iterations: 310_000,
+      createdAt: '2026-12-20T12:00:00.000Z',
+    };
+    const result = await uploadEncryptedBackupToSupabase(envelope);
+    assert.equal(result.sizeBytes, 456);
+    assert.equal(result.storedAt, '2026-12-20T12:00:00.000Z');
+    assert.match(capturedUrl, /functions\/v1\/hesab-shared-api$/);
+    assert.equal(capturedInit?.method, 'POST');
+    const headers = capturedInit?.headers as Record<string, string>;
+    assert.equal(headers.Authorization, 'Bearer test-session-token');
+    assert.equal(headers['Content-Type'], 'application/json');
+    const body = JSON.parse(String(capturedInit?.body));
+    assert.equal(body.action, 'backup_upload');
+    assert.deepEqual(body.envelope, envelope);
+    await assert.rejects(
+      () => uploadEncryptedBackupToSupabase({ ...envelope, alg: 'XOR-UTF8-B64' }),
+      /فقط فایل پشتیبان AES-GCM رمزگذاری‌شده مجاز است/,
+    );
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (previousFetch) Object.defineProperty(globalThis, 'fetch', previousFetch);
+    else Reflect.deleteProperty(globalThis, 'fetch');
+  }
+});
+
+test('encrypted cloud backup download returns the opaque envelope without client-side transformation', async () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousFetch = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+  const values = new Map<string, string>([[
+    'hesab_shared_session_v1',
+    JSON.stringify({
+      token: 'download-session-token',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      deviceId: 'ehsan_mobile',
+      deviceLabel: 'دستگاه مدیر دوم',
+    }),
+  ]]);
+  const envelope = {
+    format: 'BILLION_HESAB_ENC_V1',
+    alg: 'AES-GCM-PBKDF2',
+    salt: 'fedcba9876543210',
+    iv: 'abcdef0123456789',
+    ciphertext: 'b'.repeat(64),
+    iterations: 310_000,
+    createdAt: '2026-12-20T12:00:00.000Z',
+  };
+  let capturedInit: RequestInit | undefined;
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    } },
+  });
+  Object.defineProperty(globalThis, 'fetch', {
+    configurable: true,
+    value: async (_url: string, init: RequestInit) => {
+      capturedInit = init;
+      return new Response(JSON.stringify({ success: true, envelope }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  });
+  try {
+    const result = await downloadEncryptedBackupFromSupabase();
+    assert.deepEqual(result, envelope);
+    const headers = capturedInit?.headers as Record<string, string>;
+    assert.equal(headers.Authorization, 'Bearer download-session-token');
+    assert.equal(JSON.parse(String(capturedInit?.body)).action, 'backup_download');
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (previousFetch) Object.defineProperty(globalThis, 'fetch', previousFetch);
+    else Reflect.deleteProperty(globalThis, 'fetch');
+  }
 });
