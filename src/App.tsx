@@ -699,7 +699,7 @@ function HesabApp() {
         module,
         details,
       };
-      const nextAuditLogs = [entry, ...auditLogsRef.current];
+      const nextAuditLogs = [entry, ...(auditBase ?? auditLogsRef.current)];
       const result = await commitDurableStorageBatch({
         ...values,
         [STORAGE_KEYS.auditLogs]: nextAuditLogs,
