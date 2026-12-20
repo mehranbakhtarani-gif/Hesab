@@ -18,6 +18,7 @@ export interface PeerConnectionCredentials {
 }
 
 interface PeerSession {
+  sessionId: string;
   connection: RTCPeerConnection;
   credentials: PeerConnectionCredentials;
   channel?: RTCDataChannel;
@@ -101,7 +102,11 @@ export function parsePeerSignal(raw: string): PeerSignal {
     typeof signal.sdp.sdp !== 'string' ||
     signal.sdp.sdp.length > MAX_SIGNAL_BYTES ||
     typeof signal.createdAt !== 'string' ||
-    !Number.isFinite(Date.parse(signal.createdAt))
+    !Number.isFinite(Date.parse(signal.createdAt)) ||
+    (signal.kind === 'offer' && signal.sdp.type !== 'offer') ||
+    (signal.kind === 'answer' && signal.sdp.type !== 'answer') ||
+    Date.parse(signal.createdAt) > Date.now() + 60_000 ||
+    Date.now() - Date.parse(signal.createdAt) > 10 * 60_000
   ) {
     throw new Error('فیلدهای کد اتصال مستقیم ناقص یا نامعتبر هستند.');
   }
@@ -125,16 +130,19 @@ function makeSignal(
   };
 }
 
+function sendPeerAuth(session: PeerSession): void {
+  if (session.channel?.readyState !== 'open') return;
+  session.channel.send(JSON.stringify({
+    kind: 'AUTH',
+    deviceId: session.credentials.localDeviceId,
+    deviceName: session.credentials.localDeviceName,
+    token: session.credentials.sharedToken,
+  }));
+}
+
 function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
   session.channel = channel;
-  channel.onopen = () => {
-    channel.send(JSON.stringify({
-      kind: 'AUTH',
-      deviceId: session.credentials.localDeviceId,
-      deviceName: session.credentials.localDeviceName,
-      token: session.credentials.sharedToken,
-    }));
-  };
+  channel.onopen = () => sendPeerAuth(session);
   channel.onmessage = (event) => {
     if (typeof event.data !== 'string' || event.data.length > MAX_PACKET_BYTES) return;
     let message: unknown;
@@ -153,7 +161,7 @@ function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
         channel.close();
         session.connection.close();
         sessionsByDevice.delete(session.credentials.remoteDeviceId);
-        sessionsById.delete(session.credentials.remoteDeviceId);
+        sessionsById.delete(session.sessionId);
         return;
       }
       session.authenticated = true;
@@ -173,7 +181,7 @@ function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
   channel.onclose = () => {
     session.authenticated = false;
     sessionsByDevice.delete(session.credentials.remoteDeviceId);
-    sessionsById.delete(session.credentials.remoteDeviceId);
+    sessionsById.delete(session.sessionId);
   };
   channel.onerror = () => {
     session.authenticated = false;
@@ -181,9 +189,17 @@ function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
 }
 
 function registerSession(sessionId: string, session: PeerSession): void {
+  const previous = sessionsByDevice.get(session.credentials.remoteDeviceId);
+  if (previous && previous !== session) {
+    previous.channel?.close();
+    previous.connection.close();
+    sessionsById.delete(previous.sessionId);
+  }
+  session.sessionId = sessionId;
   sessionsById.set(sessionId, session);
   sessionsByDevice.set(session.credentials.remoteDeviceId, session);
   session.connection.onconnectionstatechange = () => {
+    if (session.connection.connectionState === 'connected') sendPeerAuth(session);
     if (['failed', 'closed', 'disconnected'].includes(session.connection.connectionState)) {
       session.authenticated = false;
       if (session.connection.connectionState !== 'disconnected') {
@@ -203,7 +219,7 @@ export async function createPeerOffer(credentials: PeerConnectionCredentials): P
   }
   const connection = createConnection();
   const sessionId = `bh-${crypto.randomUUID()}`;
-  const session: PeerSession = { connection, credentials, authenticated: false };
+  const session: PeerSession = { sessionId, connection, credentials, authenticated: false };
   registerSession(sessionId, session);
   attachChannel(session, connection.createDataChannel('hesab-workspace-v1', { ordered: true }));
   try {
@@ -229,7 +245,7 @@ export async function acceptPeerOffer(
     throw new Error('پیشنهاد اتصال متعلق به این دستگاه جفت‌شده نیست.');
   }
   const connection = createConnection();
-  const session: PeerSession = { connection, credentials, authenticated: false };
+  const session: PeerSession = { sessionId: signal.sessionId, connection, credentials, authenticated: false };
   registerSession(signal.sessionId, session);
   connection.ondatachannel = (event) => attachChannel(session, event.channel);
   try {
