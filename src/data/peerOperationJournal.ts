@@ -1,3 +1,4 @@
+import { deleteLocalMetaValue, readLocalMetaValue } from './localDatabase';
 /**
  * Durable P2P operation journal.
  *
@@ -176,7 +177,10 @@ export async function hasReceivedPeerOperation(operationId: string): Promise<boo
   const tx = db.transaction(INBOX, 'readonly');
   const existing = await complete(tx.objectStore(INBOX).get(operationId));
   await transactionDone(tx);
-  return Boolean(existing);
+  if (existing) return true;
+  // This marker is committed in the same Dexie transaction as the business
+  // records. It closes the crash window before the separate inbox journal write.
+  return Boolean(await readLocalMetaValue(`peerInbox:${operationId}`));
 }
 
 /**
@@ -198,6 +202,8 @@ export async function recordReceivedPeerOperation(
   }
   store.add({ id: operationId, originDeviceId, receivedAt: new Date().toISOString() } satisfies ReceivedOperation);
   await transactionDone(tx);
+  // Remove the atomic Dexie marker only after the journal inbox commit succeeds.
+  await deleteLocalMetaValue(`peerInbox:${operationId}`);
   return true;
 }
 
