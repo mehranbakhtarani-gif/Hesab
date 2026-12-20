@@ -38,7 +38,7 @@ if ! docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T db \
   exit 1
 fi
 if ! docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T db \
-  pg_restore --list - < "$SAFETY_BACKUP" > /dev/null; then
+  pg_restore --list < "$SAFETY_BACKUP" > /dev/null; then
   rm -f "$SAFETY_BACKUP"
   echo "Safety backup validation failed; attempting to restart the application stack." >&2
   docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d postgrest hesab caddy || true
