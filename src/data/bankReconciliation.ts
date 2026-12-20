@@ -1,4 +1,4 @@
-import type { InvoiceRecord, JournalEntry, TrialBalanceRow } from '../types';
+import type { JournalEntry, TrialBalanceRow } from '../types';
 import { normalizeDigitsToAscii } from './accountingData';
 
 export type BankMatchConfidence = 'exact_ref_amount' | 'exact_date_amount' | 'similar_near_date' | 'ambiguous' | 'unmatched';
@@ -134,7 +134,7 @@ export function parseBankStatementInput(rawText: string): BankStatementLine[] {
   }
   return raw.split(/\r?\n/).flatMap((line, index) => {
     const cols = split(line); const date = cleanDate(cols[0] ?? '');
-    if (cols.length < 4 || !parseDate(date)) return [];
+    if (![4, 5, 6].includes(cols.length) || !parseDate(date)) return [];
     const depositIrr = amount(cols[2]), withdrawalIrr = amount(cols[3]);
     if (!depositIrr && !withdrawalIrr) return [];
     const balance = cols.length >= 6 ? amount(cols[4]) : undefined;
@@ -155,7 +155,6 @@ export function reconcileBankStatement(params: {
   bookLines: BookBankLine[];
   bankAccountCode: string;
   trialBalance?: TrialBalanceRow[];
-  invoices?: InvoiceRecord[];
   sessionId?: string;
   createdAt?: string;
   toleranceIrr?: number;
