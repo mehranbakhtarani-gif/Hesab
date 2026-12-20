@@ -1,0 +1,81 @@
+# Hesab Internet P2P Sync — Target Architecture
+
+## Product decision
+
+Hesab has one logical workspace replicated across up to three enrolled devices (Android phones and laptop/desktop PWA). Supabase is used **only for encrypted backup and restore**. It is not the workspace database, sync authority, signaling service, or realtime transport.
+
+No LAN router, local PostgreSQL, Docker host, NAS, or always-on laptop is required.
+
+## Runtime model
+
+- Every enrolled device is a full peer and keeps its own durable IndexedDB copy.
+- Any device may originate changes; there is no permanently designated phone-server.
+- When peers are online, changes are exchanged directly over WebRTC DataChannels.
+- A small signaling endpoint exchanges SDP/ICE connection setup only. It must not persist accounting records.
+- STUN is used for direct connectivity. TURN is a transport fallback for carrier NAT / symmetric NAT cases; relayed packets are transient transport, not a database or backup.
+- If all other peers are offline, a device continues locally and queues outgoing operations. Peers converge when connectivity returns.
+- A peer can only receive changes while it or another forwarding peer is online. No design can deliver to a powered-off phone instantly.
+
+## Pairing and device identity
+
+- Support three enrolled device identities, with labels editable by the workspace owner; do not hard-code a laptop as mandatory.
+- Pair using a short-lived, single-use QR/invite code. Authenticate the peer and bind its public key to the workspace.
+- Persist device private keys in platform-protected storage where available; never export credentials in backup.
+- Revoke a device and reject its future handshakes and operations.
+- Sign operations and authenticate peer sessions. Do not trust a device ID supplied without proof of possession.
+
+## Replication protocol
+
+- Treat local writes as durable, uniquely identified operations in an IndexedDB outbox before acknowledging success to the UI.
+- Each operation has workspace ID, operation UUID, device ID, monotonic per-device sequence, entity key, entity ID, base version, schema version, payload/tombstone, and integrity/authentication data.
+- Deduplicate by operation UUID; replay must be idempotent.
+- Exchange per-device cursors and missing operation ranges after reconnect; do not rely on a one-shot full snapshot.
+- Apply received operations transactionally to the local database and advance cursors only after durable commit.
+- Use explicit domain conflict policies. Accounting vouchers, stock/FIFO allocations, bank reconciliation confirmations, and fiscal-period locks must never use blind last-write-wins. Preserve both conflicting intents and require deterministic validation or user review.
+- A confirmed voucher/bank-line assignment must be globally unique within the workspace; concurrent attempts must produce a visible conflict rather than double assignment.
+- Tombstones and deletion propagation must be versioned and retained until all enrolled peers have acknowledged the relevant cursor (or an explicit retention/repair policy applies).
+- Full snapshot exchange is a repair/bootstrap path, not the normal sync mechanism.
+
+## Supabase boundary: backup only
+
+- Supabase Storage contains encrypted backup objects and manifests only.
+- Client encrypts backup before upload. Encryption key is derived/protected separately and is never stored beside the ciphertext.
+- Manifest includes workspace identifier, backup ID, schema version, creation time, device ID, ciphertext size, and cryptographic digest.
+- Upload uses temporary object then verified finalization; incomplete uploads are not shown as valid backups.
+- Restore verifies manifest, digest, decryption, schema and accounting invariants before any local replacement.
+- Restore is transactional and creates a pre-restore safety snapshot.
+- Backup history, retention, delete and restore are explicit user-controlled actions.
+- Do not use Supabase Postgres tables, Realtime, Edge Functions, or Storage as a live record relay/workspace source of truth.
+
+## LAN implementation disposition
+
+The self-hosted PostgreSQL / Docker / Caddy / local-LAN deployment track is out of scope for this product requirement. Keep its existing PR unmerged and do not merge its deployment-specific changes into the product branch. Reuse only independently useful, transport-neutral validation and durability code after review. The previous LAN rollout document is superseded by this document.
+
+## Acceptance criteria
+
+1. Three peers (two Android phones and one laptop/desktop browser) pair without a LAN server.
+2. With ordinary mobile internet, a write on any peer reaches the other online peers without Supabase being used for live data.
+3. Direct WebRTC is preferred; when direct ICE fails, TURN fallback connects and sync still succeeds.
+4. Offline edits remain durable through reload/app restart and converge after reconnect.
+5. Duplicate delivery, out-of-order delivery, reconnect, and replay do not duplicate records or accounting effects.
+6. Simultaneous edits and accounting invariants produce visible, recoverable conflicts; no silent overwrite or duplicate voucher allocation.
+7. Revoked devices cannot reconnect or submit operations.
+8. Supabase network inspection during live sync shows no accounting-record writes; only explicit backup/restore transfers use Supabase Storage.
+9. Backup round-trip verifies ciphertext digest, decryption, schema validation, and exact restore.
+10. CI includes deterministic multi-peer browser tests; final acceptance includes two real Android devices and a laptop on ordinary internet/mobile data.
+
+## Delivery sequence
+
+1. Isolate and remove product dependency on LAN server setup from the target branch; preserve main and existing PR history.
+2. Audit existing P2P mesh, relay, identity, pairing and IndexedDB outbox code; retain only verified transport-neutral components.
+3. Implement secure signaling and WebRTC direct/TURN fallback.
+4. Implement operation log, cursors, idempotent replay and domain conflict policies.
+5. Integrate all shared business record types, including bank reconciliation, without leaking local-only preferences or credentials.
+6. Implement encrypted Supabase Storage backup/restore as a separate subsystem.
+7. Add three-peer browser tests and run physical Android/laptop acceptance.
+
+## Non-goals
+
+- No local PostgreSQL server, Docker, Caddy, router-hosted service, or LAN-only deployment.
+- No Supabase-hosted live workspace or live record synchronization.
+- No assumption that one phone is always online or is a permanent server.
