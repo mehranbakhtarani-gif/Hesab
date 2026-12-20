@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parsePeerSignal, splitPeerOperationPayload } from './webrtcPeerTransport';
+import { decodeFragmentedPeerOperation, parsePeerSignal, splitPeerOperationPayload } from './webrtcPeerTransport';
 
 const validSignal = {
   version: 1,
@@ -48,4 +48,14 @@ test('fragments large P2P operations into bounded, lossless frames', () => {
 
 test('rejects P2P operations larger than the bounded reassembly limit', () => {
   assert.equal(splitPeerOperationPayload('x'.repeat(4 * 1024 * 1024 + 1)), null);
+});
+
+
+test('reassembles only a matching authenticated operation envelope', () => {
+  const packet = { type: 'STATE_DELTA', fromDeviceId: 'device-manager-a', fromName: 'Manager', sentAt: new Date().toISOString() };
+  const encoded = JSON.stringify({ kind: 'OPERATION', operationId: 'op-123', packet });
+  assert.deepEqual(decodeFragmentedPeerOperation(encoded, 'op-123', 'device-manager-a'), packet);
+  assert.equal(decodeFragmentedPeerOperation(encoded, 'other-id', 'device-manager-a'), null);
+  assert.equal(decodeFragmentedPeerOperation(encoded, 'op-123', 'device-manager-b'), null);
+  assert.equal(decodeFragmentedPeerOperation(JSON.stringify({ kind: 'PACKET', packet }), 'op-123', 'device-manager-a'), null);
 });
