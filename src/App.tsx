@@ -628,6 +628,7 @@ function HesabApp() {
   const [periodCloseOpen, setPeriodCloseOpen] = useState(false);
   const undoTimerRef = useRef<number | null>(null);
   const localTabIdRef = useRef(`tab-${Math.random().toString(36).slice(2, 10)}`);
+  const peerOperationApplyQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   const audioEnabled = userPrefs.audioFeedbackEnabled !== false;
 
@@ -1221,17 +1222,30 @@ function HesabApp() {
   }, [applyIncomingMeshPacket]);
 
   useEffect(() => {
-    return subscribeToPeerOperations(async (operationId, packet, fromDeviceId) => {
-      try {
-        if (await hasReceivedPeerOperation(operationId)) return true;
-        const applied = await applyIncomingMeshPacket(packet);
-        if (!applied) return false;
-        await recordReceivedPeerOperation(operationId, fromDeviceId);
-        return true;
-      } catch {
-        return false;
-      }
-    });
+    return subscribeToPeerOperations((operationId, packet, fromDeviceId) =>
+      new Promise<boolean>((resolve) => {
+        const apply = async () => {
+          try {
+            if (await hasReceivedPeerOperation(operationId)) {
+              resolve(true);
+              return;
+            }
+            const applied = await applyIncomingMeshPacket(packet);
+            if (!applied) {
+              resolve(false);
+              return;
+            }
+            await recordReceivedPeerOperation(operationId, fromDeviceId);
+            resolve(true);
+          } catch {
+            resolve(false);
+          }
+        };
+        // Serialize inbound operations so concurrent arrivals cannot merge from
+        // the same stale React snapshot and overwrite one another.
+        peerOperationApplyQueueRef.current = peerOperationApplyQueueRef.current.then(apply, apply);
+      })
+    );
   }, [applyIncomingMeshPacket]);
 
   useEffect(() => {
