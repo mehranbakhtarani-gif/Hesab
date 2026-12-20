@@ -14,7 +14,7 @@ const RECORD_ARRAY_FIELDS = [
   'currencies', 'journals', 'invoices', 'purchaseOrders', 'cheques', 'assets',
   'inventory', 'movements', 'fifoLayers', 'bankTxs', 'auditLogs', 'notifications',
   'filterPresets', 'accounts', 'parties', 'employees', 'costCenters', 'importDossiers',
-  'bomFormulas', 'subcontractJobs', 'pairedPeers', 'operators', 'bankLoans', 'dyeLots',
+  'bomFormulas', 'subcontractJobs', 'operators', 'bankLoans', 'dyeLots',
   'warehouseSlips', 'voucherTemplates', 'pettyCash', 'recurringVouchers', 'installments',
   'offlineQueue',
 ] as const;
