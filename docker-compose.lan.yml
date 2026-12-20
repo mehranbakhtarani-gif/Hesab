@@ -69,6 +69,7 @@ services:
       NODE_ENV: production
       HESAB_MESH_SPOOL_FILE: /data/mesh-spool.json
       HESAB_SHARED_BACKEND: postgrest
+      HESAB_HOSTNAME: ${HESAB_HOSTNAME:?Set HESAB_HOSTNAME in .env.lan}
       HESAB_POSTGREST_URL: http://postgrest:3001
       HESAB_POSTGREST_JWT_SECRET: ${PGRST_JWT_SECRET:?Set PGRST_JWT_SECRET in .env.lan}
       HESAB_BOOTSTRAP_TOKEN: ${HESAB_BOOTSTRAP_TOKEN:?Set HESAB_BOOTSTRAP_TOKEN in .env.lan}
