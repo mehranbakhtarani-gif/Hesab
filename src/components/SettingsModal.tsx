@@ -12,15 +12,11 @@ import { playAudioCue, UI_ACCENT_PRESETS } from '../data/enterpriseEngines';
 import {
   acceptPairingResponderOffer,
   broadcastMeshPacket,
-  checkMeshRelayHealth,
   createPairingInvitationChallenge,
   ensureLocalMeshIdentity,
   loadPairedPeersFromIdb,
   LocalMeshIdentitySummary,
-  MeshRelayHealthStatus,
-  registerMeshRelayDevice,
   respondToPairingChallenge,
-  revokeMeshRelayPeer,
   revokePairedPeerInIdb,
   rotateLocalMeshIdentity,
   savePairedPeerToIdb,
@@ -85,7 +81,6 @@ interface SettingsModalProps {
   onInstallPwa?: () => void;
   compactHeaderNav?: boolean;
   onToggleCompactHeaderNav?: () => void;
-  onSyncRelayNow?: () => Promise<void> | void;
   onClose: () => void;
   onNotify: (msg: string) => void;
 }
@@ -150,7 +145,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onInstallPwa,
   compactHeaderNav = false,
   onToggleCompactHeaderNav,
-  onSyncRelayNow,
   onClose,
   onNotify,
 }) => {
@@ -178,16 +172,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     settings: true,
   });
 
-  // Reciprocal 3-Device P2P Pairing & LAN Relay state
+  // Reciprocal 3-Device P2P Pairing state
   const [meshIdentity, setMeshIdentity] = useState<LocalMeshIdentitySummary | null>(null);
   const [pairedPeers, setPairedPeers] = useState<PairedPeerRecord[]>([]);
   const [generatedChallengeJson, setGeneratedChallengeJson] = useState('');
   const [generatedOfferJson, setGeneratedOfferJson] = useState('');
   const [incomingHandshakeJson, setIncomingHandshakeJson] = useState('');
   const [meshPairingMsg, setMeshPairingMsg] = useState('');
-  const [relayStatusMsg, setRelayStatusMsg] = useState('');
-  const [relayHealth, setRelayHealth] = useState<MeshRelayHealthStatus | null>(null);
-  const [relayBusy, setRelayBusy] = useState(false);
 
   useEffect(() => {
     if (!open || activeTab !== 'p2p') return;
@@ -1742,104 +1733,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </label>
               </div>
 
-              {/* Express LAN / Network Mesh Relay Controls */}
-              <div className="p-3 rounded-xl bg-white/85 dark:bg-dark-surface-container-low border border-light-outline-variant space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="flex items-center gap-2 cursor-pointer font-bold">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(userPrefs.meshRelayEnabled)}
-                      onChange={(e) =>
-                        onUpdateUserPrefs({ ...userPrefs, meshRelayEnabled: e.target.checked })
-                      }
-                    />
-                    <span>فعال‌سازی رله شبکه محلی و بین‌دستگاهی (Express Mesh Relay)</span>
-                  </label>
-                  {relayHealth && (
-                    <span className="px-2 py-0.5 rounded-lg bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-bold tabular-nums">
-                      دستگاه‌های ثبت‌شده: {toPersianDigits(relayHealth.deviceCount)} · صف رله:{' '}
-                      {toPersianDigits(relayHealth.queuedMessagesCount)}
-                    </span>
-                  )}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                  <label className="sm:col-span-6 flex flex-col gap-1">
-                    <span className="text-[11px] font-semibold">آدرس سرور رله شبکه (LAN / Express API)</span>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={userPrefs.meshRelayUrl ?? '/api/mesh'}
-                      onChange={(e) =>
-                        onUpdateUserPrefs({ ...userPrefs, meshRelayUrl: e.target.value })
-                      }
-                      placeholder="/api/mesh یا http://192.168.1.50:3000/api/mesh"
-                      className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]"
-                    />
-                  </label>
-                  <div className="sm:col-span-6 flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      disabled={relayBusy}
-                      onClick={async () => {
-                        setRelayBusy(true);
-                        try {
-                          const reg = await registerMeshRelayDevice({
-                            relayBaseUrl: userPrefs.meshRelayUrl,
-                            deviceName: userPrefs.deviceName || userPrefs.displayName,
-                          });
-                          const health = await checkMeshRelayHealth(userPrefs.meshRelayUrl);
-                          setRelayHealth(health);
-                          const msg = `دستگاه با شناسه ${reg.deviceId.slice(0, 12)} در رله ثبت شد (${toPersianDigits(health.deviceCount)} دستگاه فعال).`;
-                          setRelayStatusMsg(msg);
-                          onNotify(msg);
-                        } catch (err) {
-                          const msg =
-                            err instanceof Error
-                              ? `خطای اتصال به رله: ${err.message}`
-                              : 'اتصال به سرور رله ناموفق بود.';
-                          setRelayStatusMsg(msg);
-                          onNotify(msg);
-                        } finally {
-                          setRelayBusy(false);
-                        }
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-                    >
-                      {relayBusy ? 'در حال بررسی...' : 'ثبت دستگاه و تست رله'}
-                    </button>
-                    {onSyncRelayNow && (
-                      <button
-                        type="button"
-                        disabled={relayBusy || !userPrefs.meshRelayEnabled}
-                        onClick={async () => {
-                          setRelayBusy(true);
-                          try {
-                            await onSyncRelayNow();
-                            const health = await checkMeshRelayHealth(userPrefs.meshRelayUrl);
-                            setRelayHealth(health);
-                            setRelayStatusMsg('همگام‌سازی دلتا و Ack با سرور رله انجام شد.');
-                          } catch (err) {
-                            setRelayStatusMsg(
-                              err instanceof Error ? err.message : 'خطا در همگام‌سازی رله'
-                            );
-                          } finally {
-                            setRelayBusy(false);
-                          }
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-40"
-                      >
-                        همگام‌سازی فوری با رله
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {relayStatusMsg && (
-                  <div className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
-                    {relayStatusMsg}
-                  </div>
-                )}
-              </div>
-
               {/* Local Device Cryptographic Identity & Reciprocal Pairing Controls */}
               <div className="p-3 rounded-xl bg-white/85 dark:bg-dark-surface-container-low border border-light-outline-variant space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2036,14 +1929,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   targetDeviceId: peer.deviceId,
                                   sentAt: new Date().toISOString(),
                                 });
-                                if (userPrefs.meshRelayEnabled && meshIdentity?.deviceId) {
-                                  void revokeMeshRelayPeer({
-                                    relayBaseUrl: userPrefs.meshRelayUrl,
-                                    deviceId: meshIdentity.deviceId,
-                                    targetDeviceId: peer.deviceId,
-                                    pairedToken: peer.outboundToken,
-                                  });
-                                }
                                 setPairedPeers(await loadPairedPeersFromIdb());
                                 onNotify(`دسترسی دستگاه ${peer.deviceName} لغو شد.`);
                               }}
