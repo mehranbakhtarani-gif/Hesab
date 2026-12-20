@@ -22,10 +22,44 @@ const RECORD_ARRAY_FIELDS = [
 const STRING_ARRAY_FIELDS = ['pinnedInvoices', 'lockedFiscalYears'] as const;
 const OBJECT_FIELDS = ['company', 'invoiceSettings', 'userPrefs'] as const;
 
+// These are the nested record collections that are part of the persisted accounting model.
+const NESTED_RECORD_ARRAY_FIELDS: Record<string, readonly string[]> = {
+  journals: ['lineItems'],
+  invoices: ['items', 'fifoConsumptions'],
+  inventory: ['fifoLayers'],
+  bomFormulas: ['components'],
+  invoiceSettings: ['columnOrder'],
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Reject non-JSON values, non-finite numbers, prototype keys, and pathological nesting. */
+function isSafeNestedValue(value: unknown, depth = 0): boolean {
+  if (depth > 64) return false;
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every((entry) => isSafeNestedValue(entry, depth + 1));
+  if (!isRecord(value)) return false;
+  return Object.entries(value).every(([key, entry]) =>
+    key !== '__proto__' && key !== 'constructor' && key !== 'prototype' &&
+    isSafeNestedValue(entry, depth + 1)
+  );
+}
+
+function validateNestedCollections(record: Record<string, unknown>, fields: readonly string[]): boolean {
+  return fields.every((field) => {
+    if (!(field in record)) return true;
+    const entries = record[field];
+    return Array.isArray(entries) && entries.every(isRecord);
+  });
+}
+
 /** Validate supplied backup collections while retaining compatibility with partial legacy backups. */
 export function validateBackupPayload(value: unknown): value is Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const backup = value as Record<string, unknown>;
+  if (!isRecord(value) || !isSafeNestedValue(value)) return false;
+  const backup = value;
   if ('version' in backup && (!Number.isInteger(backup.version) || Number(backup.version) < 1)) return false;
   if ('exportedAt' in backup && typeof backup.exportedAt !== 'string') return false;
   if ('role' in backup && typeof backup.role !== 'string') return false;
@@ -33,16 +67,18 @@ export function validateBackupPayload(value: unknown): value is Record<string, u
   for (const field of RECORD_ARRAY_FIELDS) {
     if (!(field in backup)) continue;
     const records = backup[field];
-    if (!Array.isArray(records) || records.some((record) =>
-      !record || typeof record !== 'object' || Array.isArray(record)
-    )) return false;
+    if (!Array.isArray(records) || !records.every(isRecord)) return false;
+    const nestedFields = NESTED_RECORD_ARRAY_FIELDS[field];
+    if (nestedFields && !records.every((record) => validateNestedCollections(record, nestedFields))) return false;
   }
   for (const field of STRING_ARRAY_FIELDS) {
     if (field in backup && (!Array.isArray(backup[field]) ||
       (backup[field] as unknown[]).some((entry) => typeof entry !== 'string'))) return false;
   }
   for (const field of OBJECT_FIELDS) {
-    if (field in backup && (!backup[field] || typeof backup[field] !== 'object' || Array.isArray(backup[field]))) return false;
+    if (field in backup && !isRecord(backup[field])) return false;
+    if (field === 'invoiceSettings' && isRecord(backup[field]) &&
+      !validateNestedCollections(backup[field] as Record<string, unknown>, NESTED_RECORD_ARRAY_FIELDS.invoiceSettings)) return false;
   }
   return true;
 }
