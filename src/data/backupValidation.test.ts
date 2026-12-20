@@ -63,6 +63,14 @@ test('new backups never export device pairing credentials and legacy peer data i
 });
 
 
+test('receivables follow-up notes are validated and included in full backups', () => {
+  const snapshot = createFullBackupSnapshot() as unknown as Record<string, unknown>;
+  assert.equal(Array.isArray(snapshot.followupNotes), true);
+  assert.equal(validateBackupPayload({ followupNotes: [{ id: 'note-1', partyId: 'party-1', note: 'Called' }] }), true);
+  assert.equal(validateBackupPayload({ followupNotes: [null] }), false);
+  assert.equal(validateBackupPayload({ followupNotes: 'invalid' }), false);
+});
+
 test('Backup validation checks versioned bank reconciliation sessions and pointers', () => {
   const valid = {
     version: 1,
