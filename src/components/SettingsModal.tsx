@@ -1417,7 +1417,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="font-bold">دریافت نسخه پشتیبان کامل (JSON) و پوشه محلی</div>
+                <div className="font-bold">دریافت نسخه پشتیبان کامل (JSON)</div>
                 <div className="text-[11px] text-light-on-surface-variant">
                   شامل تمامی اسناد، فاکتورها، چک‌ها، انبار FIFO، دارایی‌ها، نرخ ارز و تنظیمات کاربر
                 </div>
@@ -1425,14 +1425,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={handleDownloadJsonBackup} className="px-3.5 py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
                   دانلود فایل پشتیبان JSON
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveToLocalFolder}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-light-tertiary text-white font-semibold cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[16px]">folder_open</span>
-                  ذخیره مستقیم در پوشه محلی
                 </button>
               </div>
             </div>
