@@ -1233,6 +1233,11 @@ function HesabApp() {
     return () => window.removeEventListener('beforeunload', onUnload);
   }, [userPrefs.autoBackupOnClose, snapshots]);
 
+  const handleGetBackupSnapshot = useCallback(async (): Promise<FullBackupSnapshot> => ({
+    ...createFullBackupSnapshot(),
+    bankReconciliation: await exportBankReconciliationBackup(),
+  }), []);
+
   const handlePeerPaired = useCallback(async (peerDeviceId: string) => {
     const snapshot = createFullBackupSnapshot();
     await commitDurableStorageBatch({
@@ -4265,6 +4270,7 @@ function HesabApp() {
         currentJournalsCount={journals.length}
         currentInvoicesCount={invoices.length}
         onCreateSnapshot={handleCreateSnapshot}
+        onGetBackupSnapshot={handleGetBackupSnapshot}
         onRestoreSnapshot={handleRestoreSnapshot}
         onRestoreAutoSnapshot={handleImportBackup}
         onDeleteSnapshot={handleDeleteSnapshot}
