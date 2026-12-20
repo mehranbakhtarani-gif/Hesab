@@ -26,7 +26,7 @@ interface LedgerWorkspaceProps {
   onDeleteTemplate: (id: string) => void;
   onFinalizeJournal: (id: string) => void;
   onOpenNewJournal: (template?: Partial<JournalEntry>) => void;
-  onBulkImportJournals?: (entries: JournalEntry[]) => void;
+  onBulkImportJournals?: (entries: JournalEntry[]) => Promise<boolean>;
   onEditJournal?: (entry: JournalEntry) => void;
   onReverseJournal?: (entry: JournalEntry) => void;
   onPrintJournal: (entry: JournalEntry) => void;
@@ -1068,7 +1068,7 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
               <button type="button" onClick={() => setBatchModalOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   const seqBase = journals.reduce((max, j) => {
                     const ascii = (j.docNumber || '')
                       .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
@@ -1081,8 +1081,9 @@ export const LedgerWorkspace: React.FC<LedgerWorkspaceProps> = ({
                     parseDelimitedTextRows(batchJournalText),
                     seqBase
                   );
-                  if (parsed.length > 0) onBulkImportJournals(parsed);
-                  setBatchModalOpen(false);
+                  if (parsed.length === 0) return;
+                  const committed = await onBulkImportJournals(parsed);
+                  if (committed) setBatchModalOpen(false);
                 }}
                 className="px-4 py-1.5 rounded-lg bg-light-primary text-white font-semibold cursor-pointer"
               >
