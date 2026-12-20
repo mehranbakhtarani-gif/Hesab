@@ -421,7 +421,8 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
  */
 const PENDING_BACKUP_RESTORE_META_KEY = 'pendingBackupRestoreV1';
 const BACKUP_RESTORE_LOCAL_KEYS = new Set<string>([
-  STORAGE_KEYS.operators, STORAGE_KEYS.userPrefs, STORAGE_KEYS.role, STORAGE_KEYS.offlineQueue,
+  STORAGE_KEYS.operators, STORAGE_KEYS.userPrefs, STORAGE_KEYS.role,
+  STORAGE_KEYS.offlineQueue, STORAGE_KEYS.snapshots,
 ]);
 
 interface PendingBackupRestoreJournal {
@@ -431,9 +432,10 @@ interface PendingBackupRestoreJournal {
 }
 
 /**
- * Commit canonical records and a replayable local-settings journal in the same
- * IndexedDB transaction. localStorage is then updated as a compatibility
- * mirror; a crash at any point leaves the journal available for startup replay.
+ * Commit canonical shared records (including audit history) and replayable device-local
+ * state in one IndexedDB transaction. Local values are journaled in IndexedDB and
+ * mirrored to localStorage only after the durable commit; startup replays an
+ * interrupted mirror. Local values are never added to the P2P outbox.
  */
 export async function commitBackupRestoreBatch(
   sharedValues: Record<string, unknown>,
