@@ -54,6 +54,13 @@ jobs:
           echo "HESAB_BOOTSTRAP_TOKEN=$HESAB_BOOTSTRAP_TOKEN" >> "$GITHUB_ENV"
           echo "HESAB_HOSTNAME=hesab.lan" >> "$GITHUB_ENV"
 
+      - name: Validate deployment scripts and Compose configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          for script in deploy/lan/*.sh; do sh -n "$script"; done
+          docker compose --env-file .env.lan -f docker-compose.lan.yml config --quiet
+
       - name: Build and start complete LAN stack
         run: docker compose --env-file .env.lan -f docker-compose.lan.yml up --build -d
 
