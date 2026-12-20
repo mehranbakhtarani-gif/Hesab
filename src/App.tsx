@@ -960,6 +960,8 @@ function HesabApp() {
           [STORAGE_KEYS.assets]: assets,
           [STORAGE_KEYS.accounts]: accounts,
           [STORAGE_KEYS.currencies]: currencies,
+          [STORAGE_KEYS.company]: company,
+          [STORAGE_KEYS.invoiceSettings]: invoiceSettings,
           [STORAGE_KEYS.auditLogs]: auditLogs,
           [STORAGE_KEYS.notifications]: notifications,
           [STORAGE_KEYS.filterPresets]: savedFilterPresets,
@@ -989,6 +991,8 @@ function HesabApp() {
           [STORAGE_KEYS.assets]: (incoming) => mergeRecordsByKey(assets, incoming as FixedAsset[], (row) => row.id),
           [STORAGE_KEYS.accounts]: (incoming) => mergeRecordsByKey(accounts, incoming as AccountNode[], (row) => row.code),
           [STORAGE_KEYS.currencies]: (incoming) => mergeRecordsByKey(currencies, incoming as CurrencyRate[], (row) => row.code),
+          [STORAGE_KEYS.company]: (incoming) => incoming as CompanySettings,
+          [STORAGE_KEYS.invoiceSettings]: (incoming) => incoming as InvoicePrintSettings,
           [STORAGE_KEYS.auditLogs]: (incoming) => mergeRecordsByKey(auditLogs, incoming as AuditLogEntry[], (row) => row.id),
           [STORAGE_KEYS.notifications]: (incoming) => mergeRecordsByKey(notifications, incoming as NotificationItem[], (row) => row.id),
           [STORAGE_KEYS.filterPresets]: (incoming) => mergeRecordsByKey(savedFilterPresets, incoming as SavedInvoiceFilterPreset[], (row) => row.id),
@@ -1018,6 +1022,8 @@ function HesabApp() {
           [STORAGE_KEYS.assets]: (value) => setAssets(value as FixedAsset[]),
           [STORAGE_KEYS.accounts]: (value) => setAccounts(value as AccountNode[]),
           [STORAGE_KEYS.currencies]: (value) => setCurrencies(value as CurrencyRate[]),
+          [STORAGE_KEYS.company]: (value) => setCompany(value as CompanySettings),
+          [STORAGE_KEYS.invoiceSettings]: (value) => setInvoiceSettings(value as InvoicePrintSettings),
           [STORAGE_KEYS.auditLogs]: (value) => setAuditLogs(value as AuditLogEntry[]),
           [STORAGE_KEYS.notifications]: (value) => setNotifications(value as NotificationItem[]),
           [STORAGE_KEYS.filterPresets]: (value) => setSavedFilterPresets(value as SavedInvoiceFilterPreset[]),
@@ -1195,6 +1201,12 @@ function HesabApp() {
         } else if (pkt.storageKey === STORAGE_KEYS.currencies) {
           nextValue = mergeRecordsByKey(currencies, pkt.payload as CurrencyRate[], (r) => r.code);
           applyState = () => setCurrencies(nextValue as CurrencyRate[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.company) {
+          nextValue = pkt.payload as CompanySettings;
+          applyState = () => setCompany(nextValue as CompanySettings);
+        } else if (pkt.storageKey === STORAGE_KEYS.invoiceSettings) {
+          nextValue = pkt.payload as InvoicePrintSettings;
+          applyState = () => setInvoiceSettings(nextValue as InvoicePrintSettings);
         } else if (pkt.storageKey === STORAGE_KEYS.auditLogs) {
           nextValue = mergeRecordsByKey(auditLogs, pkt.payload as AuditLogEntry[], (r) => r.id);
           applyState = () => setAuditLogs(nextValue as AuditLogEntry[]);
@@ -1262,7 +1274,7 @@ function HesabApp() {
     [
       showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy,
       journals, invoices, cheques, inventory, fifoLayers, parties, movements, bankTxs,
-      assets, accounts, currencies, purchaseOrders, auditLogs, notifications, savedFilterPresets,
+      assets, accounts, currencies, company, invoiceSettings, purchaseOrders, auditLogs, notifications, savedFilterPresets,
       employees, costCenters, importDossiers, subcontractJobs, voucherTemplates, pettyCash,
       recurringVouchers, bankLoans, dyeLots, warehouseSlips, bomFormulas, installments,
     ]
