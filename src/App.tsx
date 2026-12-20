@@ -779,6 +779,7 @@ function HesabApp() {
           if (recoveredValues[STORAGE_KEYS.invoiceSettings]) setInvoiceSettings(recoveredValues[STORAGE_KEYS.invoiceSettings] as InvoicePrintSettings);
           if (recoveredValues[STORAGE_KEYS.userPrefs]) setUserPrefs(recoveredValues[STORAGE_KEYS.userPrefs] as UserPreferences);
           if (recoveredValues[STORAGE_KEYS.role]) setRole(recoveredValues[STORAGE_KEYS.role] as UserRole);
+          if (recoveredValues[STORAGE_KEYS.offlineQueue]) setOfflineQueue(recoveredValues[STORAGE_KEYS.offlineQueue] as OfflineQueueItem[]);
           showToast(
             `${toPersianDigits(recoveredKeys.length)} کلید اطلاعاتی پس از پاک شدن کش مرورگر، به‌صورت خودکار از مخزن پایدار IndexedDB بازیابی شد.`
           );
@@ -2284,9 +2285,9 @@ function HesabApp() {
   // compared the local copies and registered any unresolved conflicts.
   if (!idbReady) {
     return (
-      <div dir="rtl" role="status" aria-live="polite" className="min-h-screen grid place-items-center bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface p-6">
+      <div dir="rtl" role={storageRecoveryError ? "alert" : "status"} aria-live="assertive" className="min-h-screen grid place-items-center bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface p-6">
         <div className="text-center">
-          <div className="text-sm font-bold">{storageRecoveryError ? 'بازیابی اطلاعات محلی متوقف شد' : 'در حال بررسی و بازیابی اطلاعات محلی…'}</div>
+          <div className="text-sm font-bold">{storageRecoveryError ? 'بازیابی اطلاعات متوقف شد' : 'در حال بررسی و بازیابی اطلاعات محلی…'}</div>
           <p className="mt-2 text-xs opacity-70">{storageRecoveryError ?? 'تا پایان بررسی نسخه‌های localStorage و IndexedDB، فضای ثبت اطلاعات غیرفعال است.'}</p>
           {storageRecoveryError ? <p className="mt-2 text-xs font-semibold text-red-600">هیچ نسخه‌ای خودکار جایگزین نمی‌شود. نشانگر بازیابی حفظ شده است؛ برنامه را نبندید و برای بازیابی امن اقدام کنید.</p> : null}
         </div>
