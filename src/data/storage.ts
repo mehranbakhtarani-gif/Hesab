@@ -59,6 +59,7 @@ import {
   markLocalStorageMirrorPending,
   clearLocalStorageMirrorPending,
   listLocalStorageMirrorPending,
+  listLocalMetaEntries,
   readLocalRecord,
   listLocalRecords,
   readLocalMetaValue,
@@ -576,6 +577,20 @@ const P2P_SYNC_STORAGE_KEYS = new Set<string>([
   STORAGE_KEYS.company, STORAGE_KEYS.invoiceSettings, STORAGE_KEYS.lockedFiscalYears,
 ]);
 
+export async function filterP2PTombstonedRecords(storageKey: string, payload: unknown): Promise<unknown> {
+  const identityField = P2P_RECORD_IDENTITY_FIELD[storageKey];
+  if (!identityField || !Array.isArray(payload)) return payload;
+  const prefix = `peerTombstone:${storageKey}:`;
+  const entries = await listLocalMetaEntries(prefix);
+  const tombstonedIds = new Set(entries.map((entry) => entry.key.slice(prefix.length)));
+  if (!tombstonedIds.size) return payload;
+  return payload.filter((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return true;
+    const id = (row as Record<string, unknown>)[identityField];
+    return typeof id !== 'string' || !tombstonedIds.has(id);
+  });
+}
+
 export async function commitDurableStorageBatch(
   values: Record<string, unknown>,
   metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }> = [],
@@ -585,6 +600,7 @@ export async function commitDurableStorageBatch(
     targetDeviceIds?: string[];
     receivedOperation?: { id: string; originDeviceId: string };
     extraP2PChanges?: Array<{ storageKey: string; payload: unknown }>;
+    receivedTombstones?: Array<{ storageKey: string; records: unknown[] }>;
   } = {},
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
@@ -674,7 +690,35 @@ export async function commitDurableStorageBatch(
       });
     }
   }
-  // The receive marker shares the same transaction as the canonical business
+  // Persist deletion tombstones in the same Dexie transaction as the
+  // canonical records. They prevent a stale peer outbox from resurrecting a delete.
+  const tombstoneMetaEntries: Array<{ key: string; value: unknown }> = [];
+  for (const item of prepared) {
+    for (const record of getDeletedP2PRecords(item)) {
+      const identityField = P2P_RECORD_IDENTITY_FIELD[item.key];
+      const id = record && typeof record === 'object' ? (record as Record<string, unknown>)[identityField] : null;
+      if (typeof id === 'string') {
+        tombstoneMetaEntries.push({
+          key: `peerTombstone:${item.key}:${id}`,
+          value: { storageKey: item.key, record, deletedAt: new Date().toISOString() },
+        });
+      }
+    }
+  }
+  for (const group of options.receivedTombstones ?? []) {
+    const identityField = P2P_RECORD_IDENTITY_FIELD[group.storageKey];
+    if (!identityField) throw new Error('کلید حذف P2P معتبر نیست.');
+    for (const record of group.records) {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('رکورد حذف‌شدهٔ P2P معتبر نیست.');
+      const id = (record as Record<string, unknown>)[identityField];
+      if (typeof id !== 'string' || !id.trim()) throw new Error('شناسهٔ tombstone معتبر نیست.');
+      tombstoneMetaEntries.push({
+        key: `peerTombstone:${group.storageKey}:${id}`,
+        value: { storageKey: group.storageKey, record, deletedAt: new Date().toISOString() },
+      });
+    }
+  }
+  // The receive marker shares the same Dexie transaction as the canonical business
   // records. A crash after this commit but before the transport ACK is replay-safe.
   const receivedMetaEntries = options.receivedOperation
     ? [{
@@ -686,7 +730,7 @@ export async function commitDurableStorageBatch(
   // and the receive-side idempotency marker.
   await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
     recordKey, data: storedValue, options: { enqueueForSync: false as const },
-  })), [...metaEntries, ...p2pMetaEntries, ...receivedMetaEntries]);
+  })), [...metaEntries, ...p2pMetaEntries, ...tombstoneMetaEntries, ...receivedMetaEntries]);
 
   const mirrorPendingKeys: string[] = [];
   for (const item of prepared) {
