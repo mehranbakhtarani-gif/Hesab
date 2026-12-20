@@ -261,6 +261,23 @@ export async function persistLocalRecords(
   });
 }
 
+/** Atomically validate and persist device-local metadata, including cross-record invariants. */
+export async function persistLocalMetaEntriesAtomically(
+  entries: Array<{ key: string; value: unknown }>,
+  validate?: (existing: Array<{ key: string; value: unknown }>) => void,
+): Promise<void> {
+  if (!entries.length) return;
+  if (entries.some((entry) => !entry.key || entry.key === 'localRevision')) {
+    throw new Error('کلید فرادادهٔ ذخیره‌سازی معتبر نیست.');
+  }
+  const db = getDatabase();
+  await db.transaction('rw', db.meta, async () => {
+    const existing = (await db.meta.toArray()).map(({ key, value }) => ({ key, value }));
+    validate?.(existing);
+    for (const entry of entries) await db.meta.put(entry);
+  });
+}
+
 /** Read or remove durable metadata used by startup recovery protocols. */
 export async function readLocalMetaValue<T = unknown>(key: string): Promise<T | undefined> {
   return (await getDatabase().meta.get(key))?.value as T | undefined;
