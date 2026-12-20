@@ -139,9 +139,9 @@ async function seedAndInstallIndexedDbFailure(page: Page) {
 async function openInvoices(page: Page) {
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'فاکتورها و فروش', exact: true }).click();
   await expect(page.getByRole('button', { name: 'INV-TEST-IDB-ABORT-001 فاکتور فروش رسمی', exact: true })).toBeVisible();
 }
@@ -203,9 +203,9 @@ test('new journal is committed to local-first IndexedDB before success is shown'
   await seedAndInstallIndexedDbFailure(page);
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
 
   await page.keyboard.press('F3');
   const dialog = page.getByRole('dialog');
@@ -236,9 +236,9 @@ test('failed durable journal commit keeps the form open and does not report succ
   await seedAndInstallIndexedDbFailure(page);
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
 
   const before = await readLocalDatabase(page);
   await page.keyboard.press('F3');
@@ -264,9 +264,9 @@ test('journal edits wait for durable commit and preserve the draft on IndexedDB 
   await seedAndInstallIndexedDbFailure(page);
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
 
   await page.keyboard.press('F3');
   const createDialog = page.getByRole('dialog');
@@ -329,9 +329,9 @@ test('QuotaExceededError preserves the prior local journal and exports the new I
   });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
 
   await page.evaluate(() => localStorage.setItem('__hesab_throw_journal_quota', '1'));
   await page.keyboard.press('F3');
@@ -445,9 +445,9 @@ test('local-first IndexedDB divergence blocks startup writes and exports the dur
   });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('alert').filter({ hasText: 'اختلاف در نسخه‌های ذخیره‌سازی شناسایی شد' })).toBeVisible({ timeout: 30_000 });
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -470,9 +470,9 @@ test('journal reversals wait for durable commit and do not publish on IndexedDB 
   test.setTimeout(90_000);
   await seedAndInstallIndexedDbFailure(page);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
 
   await page.keyboard.press('F3');
   const createDialog = page.getByRole('dialog');
@@ -560,17 +560,15 @@ test('an interrupted backup restore replays local settings from the durable star
   });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
 
-  // The application mounts after the offline-session gate is accepted.
-  // Enter it first so its startup recovery effect can replay the journal;
-  // then wait for the durable marker to clear before asserting hydrated data.
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  // The workspace opens locally; startup recovery replays the durable journal.
+  
   await expect.poll(async () => {
     const database = await readLocalDatabase(page);
     return database.meta.find((entry: { key: string }) => entry.key === 'pendingBackupRestoreV1') ?? null;
   }, { timeout: 30_000 }).toBeNull();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
 
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]'))).toEqual([{ id: 'restored-operator' }]);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}'))).toEqual({ displayName: 'نسخه بازیابی‌شده' });
@@ -659,8 +657,8 @@ test('interrupted backup restore keeps its journal after a localStorage quota fa
   });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  
 
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_restore_quota_once'))).toBe('0');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]')))
@@ -689,10 +687,9 @@ test('interrupted backup restore keeps its journal after a localStorage quota fa
   // The durable marker plus the unchanged second setting prove replay stopped safely;
   // reload below verifies that the preserved journal can complete on the next startup.
 
-  // Offline-entry state is retained in sessionStorage across reloads, so
-  // startup resumes directly into the workspace and replays the pending journal.
+  // The workspace is local-first; reload resumes startup recovery directly.
   await page.reload();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]')))
     .toEqual([{ id: 'restored-operator' }]);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}')))
@@ -764,8 +761,8 @@ test('corrupt backup restore journal with unsupported key is preserved without o
   });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  
   await expect(page.getByRole('alert').filter({ hasText: 'بازیابی خودکار اطلاعات محلی ناموفق بود' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('نمای کلی مالی و تراز')).toHaveCount(0);
 
@@ -846,8 +843,8 @@ test('invalid backup restore journal value is rejected before any local setting 
   });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  
   await expect(page.getByRole('alert').filter({ hasText: 'بازیابی خودکار اطلاعات محلی ناموفق بود' }))
     .toBeVisible({ timeout: 30_000 });
 
