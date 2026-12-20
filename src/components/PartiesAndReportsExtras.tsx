@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ViewportPopover } from './ViewportPopover';
 import { formatMoney, getTodayShamsi, toPersianDigits } from '../data/accountingData';
 import type { PartySummary } from '../data/enterpriseEngines';
