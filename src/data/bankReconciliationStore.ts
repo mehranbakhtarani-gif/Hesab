@@ -1,4 +1,4 @@
-import { readLocalMetaValue, persistLocalRecords } from './localDatabase';
+import { listLocalMetaEntries, readLocalMetaValue, persistLocalRecords } from './localDatabase';
 import type { BankReconciliationReport } from './bankReconciliation';
 
 const SESSION_PREFIX = 'bankReconciliation:session:';
@@ -51,33 +51,42 @@ export async function loadLastBankReconciliationSession(): Promise<StoredBankRec
 export interface BankReconciliationBackupPayload {
   version: 1;
   lastSessionId: string | null;
-  session: StoredBankReconciliationSession | null;
+  sessions: StoredBankReconciliationSession[];
 }
 
 export function isBankReconciliationBackupPayload(value: unknown): value is BankReconciliationBackupPayload {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const payload = value as Partial<BankReconciliationBackupPayload>;
-  if (payload.version !== 1) return false;
-  if (payload.lastSessionId === null && payload.session === null) return true;
-  return typeof payload.lastSessionId === 'string' &&
-    isStoredBankReconciliationSession(payload.session) &&
-    payload.session.report.sessionId === payload.lastSessionId;
+  if (payload.version !== 1 || !Array.isArray(payload.sessions) ||
+      !payload.sessions.every(isStoredBankReconciliationSession)) return false;
+  const ids = payload.sessions.map((session) => session.report.sessionId);
+  if (new Set(ids).size !== ids.length) return false;
+  if (payload.lastSessionId === null) return true;
+  return typeof payload.lastSessionId === 'string' && ids.includes(payload.lastSessionId);
 }
 
-/** Export the current durable session for inclusion in plain or encrypted backups. */
+/** Export every durable reconciliation report and the current-session pointer. */
 export async function exportBankReconciliationBackup(): Promise<BankReconciliationBackupPayload> {
-  const lastSessionId = await readLocalMetaValue<unknown>(LAST_SESSION_KEY);
-  if (lastSessionId === undefined || lastSessionId === null) {
-    return { version: 1, lastSessionId: null, session: null };
-  }
-  if (typeof lastSessionId !== 'string' || !lastSessionId || lastSessionId.length > 200) {
+  const [lastSessionId, rows] = await Promise.all([
+    readLocalMetaValue<unknown>(LAST_SESSION_KEY),
+    listLocalMetaEntries(SESSION_PREFIX),
+  ]);
+  if (lastSessionId !== undefined && lastSessionId !== null &&
+      (typeof lastSessionId !== 'string' || !lastSessionId || lastSessionId.length > 200)) {
     throw new Error('نشانگر آخرین تطبیق بانکی معتبر نیست؛ پشتیبان‌گیری متوقف شد.');
   }
-  const session = await readLocalMetaValue<unknown>(SESSION_PREFIX + lastSessionId);
-  if (!isStoredBankReconciliationSession(session) || session.report.sessionId !== lastSessionId) {
-    throw new Error('گزارش تطبیق بانکی قابل اعتبارسنجی نیست؛ پشتیبان‌گیری متوقف شد.');
+  const sessions = rows.map(({ key, value }) => {
+    const sessionId = key.slice(SESSION_PREFIX.length);
+    if (!sessionId || !isStoredBankReconciliationSession(value) || value.report.sessionId !== sessionId) {
+      throw new Error('یکی از گزارش‌های تطبیق بانکی قابل اعتبارسنجی نیست؛ پشتیبان‌گیری متوقف شد.');
+    }
+    return value;
+  });
+  const pointer = typeof lastSessionId === 'string' ? lastSessionId : null;
+  if (pointer && !sessions.some((session) => session.report.sessionId === pointer)) {
+    throw new Error('گزارش اشاره‌شده توسط نشانگر آخرین تطبیق پیدا نشد؛ پشتیبان‌گیری متوقف شد.');
   }
-  return { version: 1, lastSessionId, session };
+  return { version: 1, lastSessionId: pointer, sessions };
 }
 
 /** Prepare metadata writes so backup restore can commit them with accounting records in one IndexedDB transaction. */
@@ -87,11 +96,10 @@ export function prepareBankReconciliationBackupRestore(
   if (!isBankReconciliationBackupPayload(value)) {
     throw new Error('بخش تطبیق بانکی در فایل پشتیبان نامعتبر است.');
   }
-  if (!value.session || !value.lastSessionId) {
-    return [{ key: LAST_SESSION_KEY, value: null }];
-  }
-  return [
-    { key: SESSION_PREFIX + value.lastSessionId, value: value.session },
-    { key: LAST_SESSION_KEY, value: value.lastSessionId },
-  ];
+  const entries = value.sessions.map((session) => ({
+    key: SESSION_PREFIX + session.report.sessionId,
+    value: session,
+  }));
+  entries.push({ key: LAST_SESSION_KEY, value: value.lastSessionId });
+  return entries;
 }
