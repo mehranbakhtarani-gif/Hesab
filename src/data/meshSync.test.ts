@@ -97,5 +97,5 @@ test('rejects malformed, duplicate, unsupported, empty and oversized atomic batc
   assert.equal(isSupportedMeshDeltaBatch(Array.from({ length: 13 }, (_, index) => ({
     storageKey: validRecords[index % validRecords.length][0],
     payload: [],
-  })).filter((row, index, rows) => rows.findIndex((candidate) => candidate.storageKey === row.storageKey) === index)), true);
+  }))), false);
 });
