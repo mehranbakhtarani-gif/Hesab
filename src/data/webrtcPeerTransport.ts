@@ -33,8 +33,8 @@ const operationAckListeners = new Set<(operationId: string, fromDeviceId: string
 const MAX_SIGNAL_BYTES = 96 * 1024;
 const MAX_PACKET_BYTES = 512 * 1024;
 const MAX_OPERATION_BYTES = 16 * 1024 * 1024;
-const OPERATION_CHUNK_BYTES = 256 * 1024;
-const MAX_OPERATION_CHUNKS = 64;
+const OPERATION_CHUNK_BYTES = 10 * 1024;
+const MAX_OPERATION_CHUNKS = 1700;
 interface IncomingOperationChunks { totalChunks: number; chunks: string[]; receivedBytes: number; }
 const incomingOperationChunks = new Map<string, IncomingOperationChunks>();
 
@@ -60,7 +60,7 @@ export function decodeFragmentedPeerOperation(
 /** Split a serialized operation into bounded transport frames. */
 export function splitPeerOperationPayload(encoded: string): string[] | null {
   if (typeof encoded !== 'string' || encoded.length > MAX_OPERATION_BYTES) return null;
-  if (encoded.length <= MAX_PACKET_BYTES) return [encoded];
+  if (encoded.length <= OPERATION_CHUNK_BYTES) return [encoded];
   const totalChunks = Math.ceil(encoded.length / OPERATION_CHUNK_BYTES);
   if (totalChunks > MAX_OPERATION_CHUNKS) return null;
   const chunks: string[] = [];
