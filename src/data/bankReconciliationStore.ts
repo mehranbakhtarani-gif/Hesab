@@ -1,4 +1,4 @@
-import { readLocalMetaValue, persistLocalRecords } from './localDatabase';
+import { listLocalMetaEntries, readLocalMetaValue, persistLocalRecords } from './localDatabase';
 import type { BankReconciliationReport } from './bankReconciliation';
 
 const SESSION_PREFIX = 'bankReconciliation:session:';
@@ -45,4 +45,53 @@ export async function loadLastBankReconciliationSession(): Promise<StoredBankRec
     throw new Error('اطلاعات ذخیره‌شدهٔ تطبیق بانکی معتبر نیست؛ برای جلوگیری از حذف داده‌ها حفظ شد.');
   }
   return session;
+}
+
+
+export interface BankReconciliationBackupPayload {
+  version: 1;
+  lastSessionId: string | null;
+  session: StoredBankReconciliationSession | null;
+}
+
+export function isBankReconciliationBackupPayload(value: unknown): value is BankReconciliationBackupPayload {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const payload = value as Partial<BankReconciliationBackupPayload>;
+  if (payload.version !== 1) return false;
+  if (payload.lastSessionId === null && payload.session === null) return true;
+  return typeof payload.lastSessionId === 'string' &&
+    isStoredBankReconciliationSession(payload.session) &&
+    payload.session.report.sessionId === payload.lastSessionId;
+}
+
+/** Export the current durable session for inclusion in plain or encrypted backups. */
+export async function exportBankReconciliationBackup(): Promise<BankReconciliationBackupPayload> {
+  const lastSessionId = await readLocalMetaValue<unknown>(LAST_SESSION_KEY);
+  if (lastSessionId === undefined || lastSessionId === null) {
+    return { version: 1, lastSessionId: null, session: null };
+  }
+  if (typeof lastSessionId !== 'string' || !lastSessionId || lastSessionId.length > 200) {
+    throw new Error('نشانگر آخرین تطبیق بانکی معتبر نیست؛ پشتیبان‌گیری متوقف شد.');
+  }
+  const session = await readLocalMetaValue<unknown>(SESSION_PREFIX + lastSessionId);
+  if (!isStoredBankReconciliationSession(session) || session.report.sessionId !== lastSessionId) {
+    throw new Error('گزارش تطبیق بانکی قابل اعتبارسنجی نیست؛ پشتیبان‌گیری متوقف شد.');
+  }
+  return { version: 1, lastSessionId, session };
+}
+
+/** Prepare metadata writes so backup restore can commit them with accounting records in one IndexedDB transaction. */
+export function prepareBankReconciliationBackupRestore(
+  value: unknown,
+): Array<{ key: string; value: unknown }> {
+  if (!isBankReconciliationBackupPayload(value)) {
+    throw new Error('بخش تطبیق بانکی در فایل پشتیبان نامعتبر است.');
+  }
+  if (!value.session || !value.lastSessionId) {
+    return [{ key: LAST_SESSION_KEY, value: null }];
+  }
+  return [
+    { key: SESSION_PREFIX + value.lastSessionId, value: value.session },
+    { key: LAST_SESSION_KEY, value: value.lastSessionId },
+  ];
 }
