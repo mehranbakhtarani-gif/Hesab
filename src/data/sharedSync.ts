@@ -245,7 +245,10 @@ export async function uploadEncryptedBackupToSupabase(envelope: unknown): Promis
   if (!session) throw new Error('برای پشتیبان ابری ابتدا اتصال امن را برقرار کنید.');
   if (!envelope || typeof envelope !== 'object' ||
       (envelope as Record<string, unknown>).format !== 'BILLION_HESAB_ENC_V1' ||
-      (envelope as Record<string, unknown>).alg !== 'AES-GCM-PBKDF2') {
+      (envelope as Record<string, unknown>).alg !== 'AES-GCM-PBKDF2' ||
+      !Number.isInteger((envelope as Record<string, unknown>).iterations) ||
+      Number((envelope as Record<string, unknown>).iterations) < 60_000 ||
+      Number((envelope as Record<string, unknown>).iterations) > 1_000_000) {
     throw new Error('فقط فایل پشتیبان AES-GCM رمزگذاری‌شده مجاز است.');
   }
   const result = await sharedRequest<{ stored_at: string; size_bytes: number }>(
