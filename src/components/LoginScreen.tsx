@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ArrowLeft, BookOpenCheck, Check, CloudOff, Eye, EyeOff, Laptop, LockKeyhole, Smartphone, Wifi, WifiOff } from 'lucide-react';
+import { ArrowLeft, BookOpenCheck, Check, CloudOff, Eye, EyeOff, LockKeyhole, Smartphone, Wifi, WifiOff } from 'lucide-react';
 import {
   getSavedSharedDevice,
   isDeviceActivatedLocally,
@@ -76,7 +76,7 @@ export function LoginScreen({ isOnline, onLoginSuccess, onContinueOffline }: Log
             {SHARED_DEVICE_OPTIONS.map((device) => {
               const selected = device.id === deviceId;
               const activated = isDeviceActivatedLocally(device.id);
-              const DeviceIcon = device.platform === 'web' ? Laptop : Smartphone;
+              const DeviceIcon = Smartphone;
               return (
                 <button
                   key={device.id}
