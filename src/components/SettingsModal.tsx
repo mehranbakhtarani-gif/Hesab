@@ -2282,7 +2282,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="text-[10px] text-light-on-surface-variant">
                         نسخه محلی: {toPersianDigits(Array.isArray(conflict.localPayload) ? conflict.localPayload.length : 0)} رکورد
                         {' · '}
-                        نسخه همتا: {Array.isArray(conflict.remotePayload) ? `${toPersianDigits(conflict.remotePayload.length)} رکورد` : 'تنظیمات مشترک'}
+                        نسخه همتا: {Array.isArray(conflict.remotePayload)
+                        ? `${toPersianDigits(conflict.remotePayload.length)} رکورد`
+                        : conflict.remotePayload && typeof conflict.remotePayload === 'object' &&
+                          Array.isArray((conflict.remotePayload as { payload?: unknown }).payload)
+                          ? `${toPersianDigits((conflict.remotePayload as { payload: unknown[] }).payload.length)} رکورد + ${toPersianDigits(((conflict.remotePayload as { deletedRecords?: unknown[] }).deletedRecords ?? []).length)} حذف`
+                          : conflict.storageKey === STORAGE_KEYS.bankReconciliation ? 'گزارش تطبیق بانکی' : 'تنظیمات مشترک'}
                       </div>
                       {role === 'supervisor' ? (
                         <div className="text-[10px] text-amber-700 dark:text-amber-300">این دستگاه فقط نسخه پشتیبان نگه می‌دارد؛ مدیر باید تعارض را بررسی و حل کند.</div>
