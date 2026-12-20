@@ -40,15 +40,12 @@ begin
 end;
 $$;
 
--- Retire the earlier two-argument setup RPC; conditionally retire an
--- intermediate three-argument signature if it exists in a pre-release DB.
-revoke all on function public.hesab_initialize_shared_password_once(text,text)
-  from public, anon, authenticated;
-
+-- Retire the previous three-argument setup RPC and any two-argument
+-- predecessor if present. Only the four-argument guarded RPC remains executable.
 do $revoke$
 begin
   if to_regprocedure('public.hesab_initialize_shared_password_once(text,text,text)') is not null then
-    execute 'revoke all on function public.hesab_initialize_shared_password_once(text,text,text) from public, anon, authenticated';
+    execute 'revoke all on function public.hesab_initialize_shared_password_once(text,text,text) from public, anon, authenticated, service_role';
   end if;
 end;
 $revoke$;
