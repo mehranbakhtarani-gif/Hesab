@@ -179,7 +179,7 @@ function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
       return;
     }
     if (value.kind === 'OPERATION') {
-      if (typeof value.operationId !== 'string' || !value.packet || typeof value.packet !== 'object') return;
+      if (typeof value.operationId !== 'string' || !value.packet || typeof value.packet !== 'object' || (value.packet as MeshDeltaPacket).fromDeviceId !== session.credentials.remoteDeviceId) return;
       void (async () => {
         let applied = false;
         for (const listener of operationListeners) {
