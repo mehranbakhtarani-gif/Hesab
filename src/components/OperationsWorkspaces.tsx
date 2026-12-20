@@ -143,6 +143,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   const [slipWeight, setSlipWeight] = useState('250');
   const [slipDriver, setSlipDriver] = useState('');
   const [slipSku, setSlipSku] = useState('');
+  const [returnOfSlipId, setReturnOfSlipId] = useState('');
 
   const [bomName, setBomName] = useState('');
   const [bomBatchKg, setBomBatchKg] = useState('100');
@@ -746,7 +747,14 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                 e.preventDefault();
                 if (!slipParty.trim()) return;
                 const matchedItem = inventory?.find((it) => it.sku === slipSku);
+                const originalSlip = slipType === 'برگه مرجوعی'
+                  ? warehouseSlips.find((candidate) => candidate.id === returnOfSlipId)
+                  : undefined;
                 const weightVal = Math.max(1, Number(slipWeight) || 100);
+                if (slipType === 'برگه مرجوعی' && !originalSlip) {
+                  onNotify('برای مرجوعی باید حواله خروج اصلی را انتخاب کنید.');
+                  return;
+                }
                 const committed = await onAddWarehouseSlip({
                   id: `slp-${Date.now()}`,
                   slipNumber: `SLP-1404-${301 + warehouseSlips.length}`,
@@ -757,24 +765,53 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   totalWeightKg: weightVal,
                   driverName: slipDriver.trim() || 'پیک حمل بار شرکت',
                   status: 'صادر شده',
-                  linkedSku: matchedItem?.sku,
-                  linkedQty: matchedItem ? weightVal : undefined,
-                  unitCostIrr: matchedItem?.fifoUnitCost,
+                  linkedSku: slipType === 'برگه مرجوعی' ? originalSlip?.linkedSku : matchedItem?.sku,
+                  linkedQty: slipType === 'برگه مرجوعی' ? weightVal : matchedItem ? weightVal : undefined,
+                  unitCostIrr: slipType === 'برگه مرجوعی' ? originalSlip?.unitCostIrr : matchedItem?.fifoUnitCost,
+                  returnOfSlipId: originalSlip?.id,
                 });
                 if (!committed) return;
                 setSlipParty('');
                 setSlipDriver('');
                 setSlipSku('');
+                setReturnOfSlipId('');
               }}
               className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
               <div className="font-title text-[14px] font-bold">+ صدور حواله / برگه امانی</div>
-              <select value={slipType} onChange={(e) => setSlipType(e.target.value as WarehouseSlipRecord['slipType'])} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+              <select value={slipType} onChange={(e) => {
+                const nextType = e.target.value as WarehouseSlipRecord['slipType'];
+                setSlipType(nextType);
+                if (nextType !== 'برگه مرجوعی') setReturnOfSlipId('');
+              }} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
                 <option value="حواله خروج">حواله خروج</option>
                 <option value="برگه تحویل امانی">برگه تحویل امانی</option>
                 <option value="برگه مرجوعی">برگه مرجوعی</option>
               </select>
-              {inventory && inventory.length > 0 && (
+              {slipType === 'برگه مرجوعی' && (
+                <select
+                  value={returnOfSlipId}
+                  onChange={(e) => {
+                    const selected = warehouseSlips.find((candidate) => candidate.id === e.target.value);
+                    setReturnOfSlipId(e.target.value);
+                    if (selected?.linkedSku) setSlipSku(selected.linkedSku);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant text-[11.5px]"
+                >
+                  <option value="">انتخاب حواله خروج اصلی</option>
+                  {warehouseSlips.filter((candidate) =>
+                    candidate.slipType !== 'برگه مرجوعی' &&
+                    Boolean(candidate.linkedSku) &&
+                    Boolean(candidate.fifoAllocations?.length) &&
+                    candidate.fifoDeducted
+                  ).map((candidate) => (
+                    <option key={candidate.id} value={candidate.id}>
+                      {candidate.slipNumber} — {candidate.partyName} — {candidate.linkedSku}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {slipType !== 'برگه مرجوعی' && inventory && inventory.length > 0 && (
                 <select
                   value={slipSku}
                   onChange={(e) => setSlipSku(e.target.value)}
