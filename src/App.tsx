@@ -2561,7 +2561,7 @@ function HesabApp() {
     return true;
   };
 
-  const handleCreateSnapshot = async (label: string) => {
+  const handleCreateSnapshot = async (label: string): Promise<boolean> => {
     try {
       const snapObj = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
       const record: LocalSnapshotRecord = {
@@ -2572,12 +2572,18 @@ function HesabApp() {
         invoiceCount: invoices.length,
         payloadJson: JSON.stringify(snapObj),
       };
-      setSnapshots((prev) => [record, ...prev].slice(0, 12));
+      const nextSnapshots = [record, ...snapshots].slice(0, 12);
+      // A fiscal-year close must not proceed until its pre-close recovery point
+      // is durably mirrored to IndexedDB, rather than merely queued in React state.
+      await mirrorToIndexedDb(STORAGE_KEYS.snapshots, nextSnapshots);
+      setSnapshots(nextSnapshots);
       appendAudit('ثبت اسنپ‌شات محلی', 'تنظیمات', label);
       playAudioCue('success', audioEnabled);
       showToast(`نقطه بازیابی «${label}» با موفقیت ذخیره شد.`);
+      return true;
     } catch (error) {
       showToast(error instanceof Error ? `ساخت اسنپ‌شات ناموفق بود: ${error.message}` : 'ساخت اسنپ‌شات ناموفق بود.');
+      return false;
     }
   };
 
@@ -4323,7 +4329,11 @@ function HesabApp() {
               showToast('قسط تسهیلات بانکی پرداخت و سند اصل و سود آن ثبت شد.');
             }}
             onCloseFiscalYear={async (nextYear) => {
-              await handleCreateSnapshot(`قبل از بستن سال مالی ${company.fiscalYear}`);
+              const snapshotSaved = await handleCreateSnapshot(`قبل از بستن سال مالی ${company.fiscalYear}`);
+              if (!snapshotSaved) {
+                showToast('بستن سال مالی متوقف شد؛ ابتدا باید نقطهٔ بازیابی قبل از بستن با موفقیت ذخیره شود.');
+                return;
+              }
               const closing = computeFiscalYearClosing({
                 journals,
                 company,
