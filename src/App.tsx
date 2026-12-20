@@ -5218,7 +5218,7 @@ function HesabApp() {
           }
           const usedSlipNumbers = new Set(warehouseSlips.map((slip) => slip.slipNumber.trim().toLowerCase()));
           const lastSlipSequence = warehouseSlips.reduce((max, slip) => {
-            const match = slip.slipNumber.match(/^SLP-1404-(\\d+)$/i);
+            const match = slip.slipNumber.match(/^SLP-1404-(\d+)$/i);
             return match ? Math.max(max, Number(match[1])) : max;
           }, 300);
           const slipNum = `SLP-1404-${lastSlipSequence + 1}`;
