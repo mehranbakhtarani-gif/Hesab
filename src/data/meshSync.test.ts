@@ -73,8 +73,16 @@ test('validates bank reconciliation backup payloads as conflict-safe P2P data', 
   };
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.bankReconciliation, empty), true);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.bankReconciliation, withSession), true);
-  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.bankReconciliation, empty, withSession), true);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.bankReconciliation, empty, withSession), false);
   assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.bankReconciliation, withSession, withSession), false);
+  const otherSession = {
+    version: 1, lastSessionId: 'session-2',
+    sessions: [{
+      version: 1, sourceFileName: 'other.csv', savedAt: '2026-12-21T00:00:00.000Z',
+      report: { ...report, sessionId: 'session-2' },
+    }],
+  };
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.bankReconciliation, withSession, otherSession), true);
 });
 
 test('replicates deletes only when the remote prior record still matches locally', () => {
