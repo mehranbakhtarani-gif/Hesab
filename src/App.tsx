@@ -1590,6 +1590,11 @@ function HesabApp() {
       await commitDurableStorageBatch(durableValues, reconciliationMeta, {
         queueP2P: role !== 'supervisor',
         extraP2PChanges,
+        receivedTombstones: choice === 'remote'
+          ? remoteChanges
+              .filter((change) => (change.deletedRecords?.length ?? 0) > 0)
+              .map((change) => ({ storageKey: change.storageKey, records: change.deletedRecords! }))
+          : [],
       });
       if (choice === 'remote') {
         for (const [key, apply] of Object.entries(applyByKey)) {
@@ -1731,7 +1736,12 @@ function HesabApp() {
         extraP2PChanges: [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: nextValue }],
       });
     } else {
-      await commitDurableStorageBatch({ [conflict.storageKey]: nextValue }, [], { queueP2P: role !== 'supervisor' });
+      await commitDurableStorageBatch({ [conflict.storageKey]: nextValue }, [], {
+        queueP2P: role !== 'supervisor',
+        receivedTombstones: remoteDeletedRecords.length
+          ? [{ storageKey: conflict.storageKey, records: remoteDeletedRecords }]
+          : [],
+      });
     }
     applyState();
   }, [
@@ -2453,6 +2463,9 @@ function HesabApp() {
       const reconciliationMetaEntries = snap.bankReconciliation !== undefined
         ? prepareBankReconciliationBackupRestore(snap.bankReconciliation)
         : [];
+      for (const [key, value] of Object.entries(durableValues)) {
+        durableValues[key] = await filterP2PTombstonedRecords(key, value);
+      }
       await commitDurableStorageBatch(durableValues, reconciliationMetaEntries, {
         queueP2P: role !== 'supervisor',
         extraP2PChanges: snap.bankReconciliation !== undefined
