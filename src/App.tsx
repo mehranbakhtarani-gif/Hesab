@@ -82,20 +82,15 @@ import {
   upgradeLegacySingleLineJournals,
 } from './data/accountingCore';
 import {
-  ackMeshRelayMessages,
   broadcastMeshPacket,
   clearIndexedDbVault,
   createStorageRecoveryBundle,
   ensureLocalMeshIdentity,
-  fetchMeshRelayAcks,
   loadPairedPeersFromIdb,
   MESH_CHANNEL_NAME,
   MeshDeltaPacket,
   mirrorToIndexedDb,
-  pollMeshRelayInbox,
-  pushMeshRelayPacket,
   recoverMissingKeysFromIndexedDb,
-  registerMeshRelayDevice,
   revokePairedPeerInIdb,
   saveAutoSnapshotToIdb,
 } from './data/indexedDbVault';
@@ -628,8 +623,6 @@ function HesabApp() {
   const [periodCloseOpen, setPeriodCloseOpen] = useState(false);
   const undoTimerRef = useRef<number | null>(null);
   const localTabIdRef = useRef(`tab-${Math.random().toString(36).slice(2, 10)}`);
-  const relaySyncingRef = useRef(false);
-  const relayFailCountRef = useRef(0);
 
   const audioEnabled = userPrefs.audioFeedbackEnabled !== false;
 
@@ -1076,96 +1069,6 @@ function HesabApp() {
     return () => ch.close();
   }, [applyIncomingMeshPacket]);
 
-  // Authenticated Express LAN/Network Mesh Relay delta polling & Ack tracking
-  const runMeshRelaySyncRound = useCallback(async () => {
-    if (!userPrefs.meshRelayEnabled || !isOnline || !idbReady) return;
-    if (relaySyncingRef.current) return;
-    relaySyncingRef.current = true;
-    try {
-      const deviceName = userPrefs.deviceName || userPrefs.displayName || 'ایستگاه حسابداری';
-      await registerMeshRelayDevice({
-        relayBaseUrl: userPrefs.meshRelayUrl,
-        deviceName,
-      });
-      const identity = await ensureLocalMeshIdentity();
-      const peers = await loadPairedPeersFromIdb();
-      const activePeerIds = new Set(peers.filter((p) => p.status === 'paired').map((p) => p.deviceId));
-
-      const inbox = await pollMeshRelayInbox({
-        relayBaseUrl: userPrefs.meshRelayUrl,
-        deviceId: identity.deviceId,
-      });
-
-      const ackIds: string[] = [];
-      for (const env of inbox) {
-        if (env.fromDeviceId === identity.deviceId) {
-          ackIds.push(env.messageId);
-          continue;
-        }
-        // Reject un-paired or revoked devices if peers list is populated
-        if (peers.length > 0 && !activePeerIds.has(env.fromDeviceId)) {
-          ackIds.push(env.messageId);
-          continue;
-        }
-        const applied = await applyIncomingMeshPacket({
-          type: env.type,
-          fromDeviceId: env.fromDeviceId,
-          fromName: env.fromName,
-          storageKey: env.storageKey,
-          payload: env.payload,
-          targetDeviceId: env.targetDeviceId,
-          sentAt: env.sentAt,
-        });
-        if (applied) ackIds.push(env.messageId);
-      }
-
-      if (ackIds.length > 0) {
-        await ackMeshRelayMessages({
-          relayBaseUrl: userPrefs.meshRelayUrl,
-          deviceId: identity.deviceId,
-          messageIds: ackIds,
-        });
-      }
-
-      const acks = await fetchMeshRelayAcks({
-        relayBaseUrl: userPrefs.meshRelayUrl,
-        deviceId: identity.deviceId,
-        consume: true,
-      });
-      if (acks.length > 0) {
-        setOfflineQueue((prev) =>
-          prev.map((q) => (q.status === 'pending' ? { ...q, status: 'synced' } : q))
-        );
-      }
-      relayFailCountRef.current = 0;
-    } catch {
-      relayFailCountRef.current = Math.min(6, relayFailCountRef.current + 1);
-    } finally {
-      relaySyncingRef.current = false;
-    }
-  }, [
-    userPrefs.meshRelayEnabled,
-    userPrefs.meshRelayUrl,
-    userPrefs.deviceName,
-    userPrefs.displayName,
-    isOnline,
-    idbReady,
-    applyIncomingMeshPacket,
-  ]);
-
-  useEffect(() => {
-    if (!userPrefs.meshRelayEnabled || !isOnline || !idbReady) return;
-    void runMeshRelaySyncRound();
-    const tick = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      if (relayFailCountRef.current > 0 && Math.random() > 1 / Math.pow(2, relayFailCountRef.current)) {
-        return;
-      }
-      void runMeshRelaySyncRound();
-    }, 30_000);
-    return () => window.clearInterval(tick);
-  }, [userPrefs.meshRelayEnabled, isOnline, idbReady, runMeshRelaySyncRound]);
-
   useEffect(() => {
     if (userPrefs.autoBackupOnClose === false) return;
     const onUnload = () => {
@@ -1574,35 +1477,6 @@ function HesabApp() {
         payload,
         sentAt: new Date().toISOString(),
       });
-      if (userPrefs.meshRelayEnabled && isOnline) {
-        void (async () => {
-          try {
-            const [identity, peers] = await Promise.all([
-              ensureLocalMeshIdentity(),
-              loadPairedPeersFromIdb(),
-            ]);
-            const activePeers = peers.filter((p) => p.status === 'paired');
-            const relayBridge = activePeers.length >= 2 ? activePeers[0].deviceId : undefined;
-            await Promise.all(
-              activePeers.map((peer) =>
-                pushMeshRelayPacket({
-                  relayBaseUrl: userPrefs.meshRelayUrl,
-                  fromDeviceId: identity.deviceId,
-                  fromName,
-                  targetDeviceId: peer.deviceId,
-                  bearerToken: peer.outboundToken,
-                  relayViaDeviceId: relayBridge && relayBridge !== peer.deviceId ? relayBridge : undefined,
-                  type: 'STATE_DELTA',
-                  storageKey,
-                  payload,
-                })
-              )
-            );
-          } catch {
-            // relay best-effort
-          }
-        })();
-      }
     }
   };
 
@@ -1616,35 +1490,6 @@ function HesabApp() {
       payload,
       sentAt: new Date().toISOString(),
     });
-    if (userPrefs.meshRelayEnabled && isOnline) {
-      void (async () => {
-        try {
-          const [identity, peers] = await Promise.all([
-            ensureLocalMeshIdentity(),
-            loadPairedPeersFromIdb(),
-          ]);
-          const activePeers = peers.filter((p) => p.status === 'paired');
-          const relayBridge = activePeers.length >= 2 ? activePeers[0].deviceId : undefined;
-          await Promise.all(
-            activePeers.map((peer) =>
-              pushMeshRelayPacket({
-                relayBaseUrl: userPrefs.meshRelayUrl,
-                fromDeviceId: identity.deviceId,
-                fromName,
-                targetDeviceId: peer.deviceId,
-                bearerToken: peer.outboundToken,
-                relayViaDeviceId: relayBridge && relayBridge !== peer.deviceId ? relayBridge : undefined,
-                type: 'STATE_DELTA',
-                storageKey,
-                payload,
-              })
-            )
-          );
-        } catch {
-          // relay best-effort
-        }
-      })();
-    }
   };
 
   const handleUpdateJournal = async (updated: JournalEntry) => {
