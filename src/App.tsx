@@ -784,11 +784,10 @@ function HesabApp() {
           );
         }
       })
+        setIdbReady(true);
+      })
       .catch(() => {
         if (active) setStorageRecoveryError('بازیابی خودکار اطلاعات محلی ناموفق بود؛ نشانگر بازیابی حفظ شده و برای جلوگیری از بازنویسی داده‌ها، فضای کاری تا رفع مشکل قفل می‌ماند.');
-      })
-      .finally(() => {
-        if (active) setIdbReady(true);
       });
     return () => {
       active = false;
@@ -2288,8 +2287,9 @@ function HesabApp() {
     return (
       <div dir="rtl" role="status" aria-live="polite" className="min-h-screen grid place-items-center bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface p-6">
         <div className="text-center">
-          <div className="text-sm font-bold">در حال بررسی و بازیابی اطلاعات محلی…</div>
-          <p className="mt-2 text-xs opacity-70">تا پایان بررسی نسخه‌های localStorage و IndexedDB، فضای ثبت اطلاعات غیرفعال است.</p>
+          <div className="text-sm font-bold">{storageRecoveryError ? 'بازیابی اطلاعات محلی متوقف شد' : 'در حال بررسی و بازیابی اطلاعات محلی…'}</div>
+          <p className="mt-2 text-xs opacity-70">{storageRecoveryError ?? 'تا پایان بررسی نسخه‌های localStorage و IndexedDB، فضای ثبت اطلاعات غیرفعال است.'}</p>
+          {storageRecoveryError ? <p className="mt-2 text-xs font-semibold text-red-600">هیچ نسخه‌ای خودکار جایگزین نمی‌شود. نشانگر بازیابی حفظ شده است؛ برنامه را نبندید و برای بازیابی امن اقدام کنید.</p> : null}
         </div>
       </div>
     );
