@@ -147,6 +147,7 @@ import {
   recoverMissingSharedRecordsFromLocalDatabase,
   createLocalFirstStorageRecoveryBundle,
   commitDurableStorageBatch,
+  filterP2PTombstonedRecords,
   recoverPendingBackupRestore,
   SHARED_STORAGE_KEY_MAP,
   STORAGE_KEYS,
@@ -972,6 +973,7 @@ function HesabApp() {
         showToast('دسترسی دستگاه همتا لغو و همگام شد.');
       } else if (pkt.type === 'STATE_BATCH') {
         if (!isSupportedMeshDeltaBatch(pkt.changes)) return false;
+        const incomingPayload = await filterP2PTombstonedRecords(pkt.storageKey, pkt.payload);
         const localBankReconciliation = await exportBankReconciliationBackup();
         const changes = pkt.changes;
         if (!changes.length || changes.length > 32) return false;
@@ -1082,10 +1084,11 @@ function HesabApp() {
               seenKeys.has(change.storageKey) || !mergeByKey[change.storageKey] ||
               !isSupportedMeshDeltaPayload(change.storageKey, change.payload)) return false;
           seenKeys.add(change.storageKey);
-          if (hasConflictingMeshRecordOverlap(change.storageKey, localByKey[change.storageKey], change.payload, change.deletedRecords ?? [])) {
+          const incomingPayload = await filterP2PTombstonedRecords(change.storageKey, change.payload);
+          if (hasConflictingMeshRecordOverlap(change.storageKey, localByKey[change.storageKey], incomingPayload, change.deletedRecords ?? [])) {
             hasConflict = true;
           } else {
-            const merged = mergeByKey[change.storageKey](change.payload);
+            const merged = mergeByKey[change.storageKey](incomingPayload);
             nextValues[change.storageKey] = applyMeshRecordTombstones(change.storageKey, merged, change.deletedRecords ?? []);
           }
         }
@@ -1118,7 +1121,13 @@ function HesabApp() {
           const reconciliationMeta = Object.prototype.hasOwnProperty.call(nextValues, STORAGE_KEYS.bankReconciliation)
             ? prepareBankReconciliationBackupRestore(nextValues[STORAGE_KEYS.bankReconciliation])
             : [];
-          await commitDurableStorageBatch(durableValues, reconciliationMeta, { queueP2P: false, receivedOperation });
+          await commitDurableStorageBatch(durableValues, reconciliationMeta, {
+            queueP2P: false,
+            receivedOperation,
+            receivedTombstones: changes
+              .filter((change) => (change.deletedRecords?.length ?? 0) > 0)
+              .map((change) => ({ storageKey: change.storageKey, records: change.deletedRecords! })),
+          });
           for (const change of changes) applyByKey[change.storageKey](nextValues[change.storageKey]);
         } catch (error) {
           showToast(error instanceof Error
@@ -1168,7 +1177,7 @@ function HesabApp() {
           [STORAGE_KEYS.bomFormulas]: bomFormulas,
           [STORAGE_KEYS.installments]: installments,
         };
-        if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload, pkt.deletedRecords ?? [])) {
+        if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], incomingPayload, pkt.deletedRecords ?? [])) {
           try {
             await saveDurablePeerConflict({
               id: `p2p-${pkt.fromDeviceId || 'unknown'}-${pkt.storageKey}-${pkt.sentAt}`,
@@ -1178,8 +1187,8 @@ function HesabApp() {
               sentAt: pkt.sentAt,
               localPayload: localPayloadByKey[pkt.storageKey],
               remotePayload: pkt.deletedRecords?.length
-                ? { payload: pkt.payload, deletedRecords: pkt.deletedRecords }
-                : pkt.payload,
+                ? { payload: incomingPayload, deletedRecords: pkt.deletedRecords }
+                : incomingPayload,
             });
           } catch (error) {
             showToast(error instanceof Error
@@ -1214,97 +1223,97 @@ function HesabApp() {
         let nextValue: unknown;
         let applyState: (() => void) | null = null;
         if (pkt.storageKey === STORAGE_KEYS.journals) {
-          nextValue = mergeRecordsByKey(journals, pkt.payload as JournalEntry[], (r) => r.id);
+          nextValue = mergeRecordsByKey(journals, incomingPayload as JournalEntry[], (r) => r.id);
           applyState = () => setJournals(nextValue as JournalEntry[]);
         } else if (pkt.storageKey === STORAGE_KEYS.invoices) {
-          nextValue = mergeRecordsByKey(invoices, pkt.payload as InvoiceRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(invoices, incomingPayload as InvoiceRecord[], (r) => r.id);
           applyState = () => setInvoices(nextValue as InvoiceRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.cheques) {
-          nextValue = mergeRecordsByKey(cheques, pkt.payload as ChequeItem[], (r) => r.id);
+          nextValue = mergeRecordsByKey(cheques, incomingPayload as ChequeItem[], (r) => r.id);
           applyState = () => setCheques(nextValue as ChequeItem[]);
         } else if (pkt.storageKey === STORAGE_KEYS.inventory) {
-          nextValue = mergeRecordsByKey(inventory, pkt.payload as InventoryItem[], (r) => r.id);
+          nextValue = mergeRecordsByKey(inventory, incomingPayload as InventoryItem[], (r) => r.id);
           applyState = () => setInventory(nextValue as InventoryItem[]);
         } else if (pkt.storageKey === STORAGE_KEYS.fifoLayers) {
-          nextValue = mergeRecordsByKey(fifoLayers, pkt.payload as FifoCostLayer[], (r) => r.id);
+          nextValue = mergeRecordsByKey(fifoLayers, incomingPayload as FifoCostLayer[], (r) => r.id);
           applyState = () => setFifoLayers(nextValue as FifoCostLayer[]);
         } else if (pkt.storageKey === STORAGE_KEYS.parties) {
-          nextValue = mergeRecordsByKey(parties, pkt.payload as PartyRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(parties, incomingPayload as PartyRecord[], (r) => r.id);
           applyState = () => setParties(nextValue as PartyRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.purchaseOrders) {
-          nextValue = mergeRecordsByKey(purchaseOrders, pkt.payload as PurchaseOrderRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(purchaseOrders, incomingPayload as PurchaseOrderRecord[], (r) => r.id);
           applyState = () => setPurchaseOrders(nextValue as PurchaseOrderRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.movements) {
-          nextValue = mergeRecordsByKey(movements, pkt.payload as WarehouseMovement[], (r) => r.id);
+          nextValue = mergeRecordsByKey(movements, incomingPayload as WarehouseMovement[], (r) => r.id);
           applyState = () => setMovements(nextValue as WarehouseMovement[]);
         } else if (pkt.storageKey === STORAGE_KEYS.bankTxs) {
-          nextValue = mergeRecordsByKey(bankTxs, pkt.payload as BankTransaction[], (r) => r.id);
+          nextValue = mergeRecordsByKey(bankTxs, incomingPayload as BankTransaction[], (r) => r.id);
           applyState = () => setBankTxs(nextValue as BankTransaction[]);
         } else if (pkt.storageKey === STORAGE_KEYS.assets) {
-          nextValue = mergeRecordsByKey(assets, pkt.payload as FixedAsset[], (r) => r.id);
+          nextValue = mergeRecordsByKey(assets, incomingPayload as FixedAsset[], (r) => r.id);
           applyState = () => setAssets(nextValue as FixedAsset[]);
         } else if (pkt.storageKey === STORAGE_KEYS.accounts) {
-          nextValue = mergeRecordsByKey(accounts, pkt.payload as AccountNode[], (r) => r.code);
+          nextValue = mergeRecordsByKey(accounts, incomingPayload as AccountNode[], (r) => r.code);
           applyState = () => setAccounts(nextValue as AccountNode[]);
         } else if (pkt.storageKey === STORAGE_KEYS.currencies) {
-          nextValue = mergeRecordsByKey(currencies, pkt.payload as CurrencyRate[], (r) => r.code);
+          nextValue = mergeRecordsByKey(currencies, incomingPayload as CurrencyRate[], (r) => r.code);
           applyState = () => setCurrencies(nextValue as CurrencyRate[]);
         } else if (pkt.storageKey === STORAGE_KEYS.company) {
-          nextValue = pkt.payload as CompanySettings;
+          nextValue = incomingPayload as CompanySettings;
           applyState = () => setCompany(nextValue as CompanySettings);
         } else if (pkt.storageKey === STORAGE_KEYS.invoiceSettings) {
-          nextValue = pkt.payload as InvoicePrintSettings;
+          nextValue = incomingPayload as InvoicePrintSettings;
           applyState = () => setInvoiceSettings(nextValue as InvoicePrintSettings);
         } else if (pkt.storageKey === STORAGE_KEYS.lockedFiscalYears) {
-          nextValue = [...new Set([...lockedFiscalYears, ...(pkt.payload as string[])])];
+          nextValue = [...new Set([...lockedFiscalYears, ...(incomingPayload as string[])])];
           applyState = () => setLockedFiscalYears(nextValue as string[]);
         } else if (pkt.storageKey === STORAGE_KEYS.auditLogs) {
-          nextValue = mergeRecordsByKey(auditLogs, pkt.payload as AuditLogEntry[], (r) => r.id);
+          nextValue = mergeRecordsByKey(auditLogs, incomingPayload as AuditLogEntry[], (r) => r.id);
           applyState = () => setAuditLogs(nextValue as AuditLogEntry[]);
         } else if (pkt.storageKey === STORAGE_KEYS.notifications) {
-          nextValue = mergeRecordsByKey(notifications, pkt.payload as NotificationItem[], (r) => r.id);
+          nextValue = mergeRecordsByKey(notifications, incomingPayload as NotificationItem[], (r) => r.id);
           applyState = () => setNotifications(nextValue as NotificationItem[]);
         } else if (pkt.storageKey === STORAGE_KEYS.filterPresets) {
-          nextValue = mergeRecordsByKey(savedFilterPresets, pkt.payload as SavedInvoiceFilterPreset[], (r) => r.id);
+          nextValue = mergeRecordsByKey(savedFilterPresets, incomingPayload as SavedInvoiceFilterPreset[], (r) => r.id);
           applyState = () => setSavedFilterPresets(nextValue as SavedInvoiceFilterPreset[]);
         } else if (pkt.storageKey === STORAGE_KEYS.employees) {
-          nextValue = mergeRecordsByKey(employees, pkt.payload as EmployeeRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(employees, incomingPayload as EmployeeRecord[], (r) => r.id);
           applyState = () => setEmployees(nextValue as EmployeeRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.costCenters) {
-          nextValue = mergeRecordsByKey(costCenters, pkt.payload as CostCenterRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(costCenters, incomingPayload as CostCenterRecord[], (r) => r.id);
           applyState = () => setCostCenters(nextValue as CostCenterRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.importDossiers) {
-          nextValue = mergeRecordsByKey(importDossiers, pkt.payload as ImportDossier[], (r) => r.id);
+          nextValue = mergeRecordsByKey(importDossiers, incomingPayload as ImportDossier[], (r) => r.id);
           applyState = () => setImportDossiers(nextValue as ImportDossier[]);
         } else if (pkt.storageKey === STORAGE_KEYS.subcontractJobs) {
-          nextValue = mergeRecordsByKey(subcontractJobs, pkt.payload as SubcontractJob[], (r) => r.id);
+          nextValue = mergeRecordsByKey(subcontractJobs, incomingPayload as SubcontractJob[], (r) => r.id);
           applyState = () => setSubcontractJobs(nextValue as SubcontractJob[]);
         } else if (pkt.storageKey === STORAGE_KEYS.voucherTemplates) {
-          nextValue = mergeRecordsByKey(voucherTemplates, pkt.payload as VoucherTemplateRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(voucherTemplates, incomingPayload as VoucherTemplateRecord[], (r) => r.id);
           applyState = () => setVoucherTemplates(nextValue as VoucherTemplateRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.pettyCash) {
-          nextValue = mergeRecordsByKey(pettyCash, pkt.payload as PettyCashFund[], (r) => r.id);
+          nextValue = mergeRecordsByKey(pettyCash, incomingPayload as PettyCashFund[], (r) => r.id);
           applyState = () => setPettyCash(nextValue as PettyCashFund[]);
         } else if (pkt.storageKey === STORAGE_KEYS.recurringVouchers) {
-          nextValue = mergeRecordsByKey(recurringVouchers, pkt.payload as RecurringVoucherRule[], (r) => r.id);
+          nextValue = mergeRecordsByKey(recurringVouchers, incomingPayload as RecurringVoucherRule[], (r) => r.id);
           applyState = () => setRecurringVouchers(nextValue as RecurringVoucherRule[]);
         } else if (pkt.storageKey === STORAGE_KEYS.bankLoans) {
-          nextValue = mergeRecordsByKey(bankLoans, pkt.payload as BankLoanRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(bankLoans, incomingPayload as BankLoanRecord[], (r) => r.id);
           applyState = () => setBankLoans(nextValue as BankLoanRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.dyeLots) {
-          nextValue = mergeRecordsByKey(dyeLots, pkt.payload as DyeLotRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(dyeLots, incomingPayload as DyeLotRecord[], (r) => r.id);
           applyState = () => setDyeLots(nextValue as DyeLotRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.warehouseSlips) {
-          nextValue = mergeRecordsByKey(warehouseSlips, pkt.payload as WarehouseSlipRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(warehouseSlips, incomingPayload as WarehouseSlipRecord[], (r) => r.id);
           applyState = () => setWarehouseSlips(nextValue as WarehouseSlipRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.bomFormulas) {
-          nextValue = mergeRecordsByKey(bomFormulas, pkt.payload as BomFormulaRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(bomFormulas, incomingPayload as BomFormulaRecord[], (r) => r.id);
           applyState = () => setBomFormulas(nextValue as BomFormulaRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.installments) {
-          nextValue = mergeRecordsByKey(installments, pkt.payload as InstallmentPlanRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(installments, incomingPayload as InstallmentPlanRecord[], (r) => r.id);
           applyState = () => setInstallments(nextValue as InstallmentPlanRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.bankReconciliation) {
-          nextValue = pkt.payload;
+          nextValue = incomingPayload;
           applyState = () => undefined;
         }
 
@@ -1315,7 +1324,13 @@ function HesabApp() {
             const meta = pkt.storageKey === STORAGE_KEYS.bankReconciliation
               ? prepareBankReconciliationBackupRestore(nextValue)
               : [];
-            await commitDurableStorageBatch(values, meta, { queueP2P: false, receivedOperation });
+            await commitDurableStorageBatch(values, meta, {
+              queueP2P: false,
+              receivedOperation,
+              receivedTombstones: pkt.deletedRecords?.length
+                ? [{ storageKey: pkt.storageKey, records: pkt.deletedRecords }]
+                : [],
+            });
             applyState();
           } catch (error) {
             showToast(error instanceof Error
