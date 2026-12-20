@@ -32,13 +32,24 @@ SAFETY_BACKUP="$ROOT/backups/pre-restore-$STAMP.dump"
 docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" stop caddy hesab postgrest
 if ! docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T db \
   pg_dump --format=custom --no-owner -U hesab_admin -d hesab > "$SAFETY_BACKUP"; then
+  rm -f "$SAFETY_BACKUP"
   echo "Safety backup failed; attempting to restart the application stack." >&2
   docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d postgrest hesab caddy || true
   exit 1
 fi
-docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T db \
-  pg_restore --list - < "$SAFETY_BACKUP" > /dev/null
-sha256sum "$SAFETY_BACKUP" > "$SAFETY_BACKUP.sha256"
+if ! docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T db \
+  pg_restore --list - < "$SAFETY_BACKUP" > /dev/null; then
+  rm -f "$SAFETY_BACKUP"
+  echo "Safety backup validation failed; attempting to restart the application stack." >&2
+  docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d postgrest hesab caddy || true
+  exit 1
+fi
+if ! sha256sum "$SAFETY_BACKUP" > "$SAFETY_BACKUP.sha256"; then
+  rm -f "$SAFETY_BACKUP" "$SAFETY_BACKUP.sha256"
+  echo "Safety backup checksum failed; attempting to restart the application stack." >&2
+  docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d postgrest hesab caddy || true
+  exit 1
+fi
 chmod 600 "$SAFETY_BACKUP" "$SAFETY_BACKUP.sha256"
 
 if ! docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T db \
