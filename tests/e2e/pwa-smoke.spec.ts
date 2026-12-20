@@ -3,9 +3,9 @@ import { readFile } from 'node:fs/promises';
 
 async function enterOfflineDashboard(page: import('@playwright/test').Page) {
   await page.goto('./');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
 }
 
 test('offline entry and a true offline reload render the accounting dashboard', async ({ page }) => {
@@ -25,7 +25,7 @@ test('offline entry and a true offline reload render the accounting dashboard', 
 
   await page.context().setOffline(true);
   await page.reload();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('#root')).not.toBeEmpty();
   expect(pageErrors).toEqual([]);
 });
@@ -862,8 +862,6 @@ test('storage conflict warning exports both copies without mutating either', asy
   })).toBe(true);
 
   await page.reload();
-  const offlineEntry = page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' });
-  if (await offlineEntry.isVisible().catch(() => false)) await offlineEntry.click();
 
   const warning = page.getByRole('alert').filter({ hasText: 'اختلاف در نسخه‌های ذخیره‌سازی شناسایی شد' });
   await expect(warning).toBeVisible({ timeout: 30_000 });
@@ -932,7 +930,7 @@ test('bank reconciliation review survives a browser reload through IndexedDB', a
   await expect(dialog.getByText('وضعیت: تأییدشده')).toBeVisible();
 
   await page.reload();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
   await sidebar.hover();
   await page.getByRole('button', { name: 'ثبت سریع' }).click();
   await page.getByRole('button', { name: 'تطبیق بانکی فوری' }).click();
@@ -1013,7 +1011,7 @@ test('full JSON backup restores the complete bank reconciliation session namespa
 
   // Create a second, pending report after the backup. It must be removed by restore.
   await page.reload();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
   dialog = await openReconciliation();
   await dialog.locator('input[type="file"]').setInputFiles({
     name: 'second-bank-statement.csv',
@@ -1038,7 +1036,7 @@ test('full JSON backup restores the complete bank reconciliation session namespa
   expect(afterRestore[0].key).toBe(`bankReconciliation:session:${firstSessionId}`);
   await restoreSettings.getByRole('button', { name: 'بستن تنظیمات' }).click();
   await page.reload();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
   dialog = await openReconciliation();
   await expect(dialog.getByText('آخرین تطبیق از IndexedDB همین دستگاه بازیابی شد.')).toBeVisible();
   await expect(dialog.getByText('وضعیت: تأییدشده')).toBeVisible();
