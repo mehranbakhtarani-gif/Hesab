@@ -2872,6 +2872,22 @@ function HesabApp() {
     }
     const order = purchaseOrders.find((candidate) => candidate.id === input.orderId);
     if (!order) throw new Error('سفارش خرید پیدا نشد.');
+    const normalizedReference = input.referenceDoc.trim().toLocaleLowerCase();
+    const supplierIdentity = order.supplierPartyId
+      ? `party:${order.supplierPartyId.trim()}`
+      : `name:${order.supplierName.trim().toLocaleLowerCase()}`;
+    const duplicateReference = purchaseOrders.some((candidate) => {
+      const candidateSupplierIdentity = candidate.supplierPartyId
+        ? `party:${candidate.supplierPartyId.trim()}`
+        : `name:${candidate.supplierName.trim().toLocaleLowerCase()}`;
+      return candidateSupplierIdentity === supplierIdentity &&
+        (candidate.receipts ?? []).some((receipt) =>
+          receipt.referenceDoc.trim().toLocaleLowerCase() === normalizedReference
+        );
+    });
+    if (duplicateReference) {
+      throw new Error('این شماره رسید قبلاً برای همین تأمین‌کننده ثبت شده است؛ برای جلوگیری از ورود دوباره موجودی، ثبت متوقف شد.');
+    }
     const plan = buildPurchaseOrderFifoReceiptPlan({
       order,
       inventory,
