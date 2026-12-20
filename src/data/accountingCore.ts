@@ -1613,16 +1613,23 @@ export function restoreFifoReturnAllocations(params: {
   qty: number;
 }): { nextFifoLayers: FifoCostLayer[]; returnAllocations: FifoReturnAllocation[] } {
   const { fifoLayers, sku, warehouse, originalAllocations, priorReturnAllocations = [], qty } = params;
-  if (!sku.trim() || !warehouse.trim() || !Number.isFinite(qty) || qty <= 0) {
+  if (typeof sku !== 'string' || !sku.trim() || typeof warehouse !== 'string' || !warehouse.trim() ||
+      !Number.isFinite(qty) || qty <= 0) {
     throw new Error('مقدار یا مشخصات کالای مرجوعی معتبر نیست.');
+  }
+  if (!Array.isArray(fifoLayers) || !Array.isArray(originalAllocations) ||
+      !Array.isArray(priorReturnAllocations)) {
+    throw new Error('ساختار اطلاعات FIFO برای مرجوعی معتبر نیست.');
   }
   if (!originalAllocations.length) throw new Error('سابقه تخصیص FIFO برای حواله اصلی موجود نیست.');
 
   const originalByLayer = new Map<string, FifoReturnAllocation>();
   for (const allocation of originalAllocations) {
-    if (!allocation.layerId || !Number.isFinite(allocation.qty) || allocation.qty <= 0 ||
+    if (!allocation || typeof allocation !== 'object' ||
+        typeof allocation.layerId !== 'string' || !allocation.layerId.trim() ||
+        !Number.isFinite(allocation.qty) || allocation.qty <= 0 ||
         !Number.isFinite(allocation.unitCost) || allocation.unitCost < 0 ||
-        !allocation.warehouse?.trim()) {
+        typeof allocation.warehouse !== 'string' || !allocation.warehouse.trim()) {
       throw new Error('تخصیص FIFO حواله اصلی نامعتبر است.');
     }
     const previous = originalByLayer.get(allocation.layerId);
@@ -1637,6 +1644,12 @@ export function restoreFifoReturnAllocations(params: {
 
   const returnedByLayer = new Map<string, number>();
   for (const allocation of priorReturnAllocations) {
+    if (!allocation || typeof allocation !== 'object' ||
+        typeof allocation.layerId !== 'string' || !allocation.layerId.trim() ||
+        !Number.isFinite(allocation.qty) || allocation.qty <= 0 ||
+        !Number.isFinite(allocation.unitCost) || typeof allocation.warehouse !== 'string') {
+      throw new Error('سابقه مرجوعی قبلی ساختار معتبری ندارد.');
+    }
     const original = originalByLayer.get(allocation.layerId);
     if (!original || !Number.isFinite(allocation.qty) || allocation.qty <= 0 ||
         !Number.isFinite(allocation.unitCost) || allocation.unitCost !== original.unitCost ||
@@ -1648,7 +1661,8 @@ export function restoreFifoReturnAllocations(params: {
 
   const layersById = new Map<string, FifoCostLayer>();
   for (const layer of fifoLayers) {
-    if (!layer.id || layersById.has(layer.id)) {
+    if (!layer || typeof layer !== 'object' || typeof layer.id !== 'string' ||
+        !layer.id.trim() || layersById.has(layer.id)) {
       throw new Error('شناسه لایه‌های FIFO خالی یا تکراری است؛ مرجوعی متوقف شد.');
     }
     layersById.set(layer.id, layer);
