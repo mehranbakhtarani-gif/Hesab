@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeCashFlowStatement, getRoleNavigationItems } from './enterpriseEngines';
+import { computeCashFlowStatement, getRoleNavigationItems, parseBatchChequesText } from './enterpriseEngines';
 import type { JournalEntry } from '../types';
 
 const entry = (overrides: Partial<JournalEntry>): JournalEntry => ({
@@ -56,4 +56,15 @@ test('cash flow excludes internal cash-to-bank transfers from net cash movement'
   });
   assert.equal(result.operatingCashIn, 0);
   assert.equal(result.netCashChange, 0);
+});
+
+
+test('batch cheque parser leaves Sayadi ID empty when source row has no real identifier', () => {
+  const [withoutSayadi] = parseBatchChequesText('CHK-1,شرکت نمونه,بانک ملت,1405/02/01,250000,دریافتنی');
+  assert.equal(withoutSayadi.sayadiId, undefined);
+  assert.equal(withoutSayadi.amount, 250000);
+
+  const [withSayadi] = parseBatchChequesText('CHK-2,123456789012,شرکت دوم,بانک تجارت,1405/02/02,500000,پرداختنی');
+  assert.equal(withSayadi.sayadiId, '123456789012');
+  assert.equal(withSayadi.amount, 500000);
 });
