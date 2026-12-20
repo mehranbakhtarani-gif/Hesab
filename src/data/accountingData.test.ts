@@ -441,6 +441,38 @@ test('FIFO returns reject duplicate source layer IDs instead of overwriting prov
   }), /شناسه لایه‌های FIFO/);
 });
 
+test('FIFO returns reject malformed persisted provenance without throwing runtime type errors', () => {
+  const item = INITIAL_INVENTORY[0];
+  const layers = seedInitialFifoLayers([item]);
+  const issued = applyManualInventoryMovementAndFifo({
+    item, type: 'خروج', qty: Math.min(7, item.qtyOnHand),
+    unitCost: item.fifoUnitCost, referenceDoc: 'RETURN-MALFORMED-PROVENANCE', fifoLayers: layers,
+  });
+  const valid = {
+    fifoLayers: issued.nextFifoLayers,
+    sku: item.sku,
+    warehouse: item.warehouse,
+    originalAllocations: issued.fifoAllocations,
+    qty: 1,
+  };
+  assert.throws(() => restoreFifoReturnAllocations({
+    ...valid,
+    originalAllocations: [null] as unknown as typeof issued.fifoAllocations,
+  }), /تخصیص FIFO حواله اصلی نامعتبر/);
+  assert.throws(() => restoreFifoReturnAllocations({
+    ...valid,
+    priorReturnAllocations: [null] as unknown as typeof issued.fifoAllocations,
+  }), /سابقه مرجوعی قبلی ساختار معتبری ندارد/);
+  assert.throws(() => restoreFifoReturnAllocations({
+    ...valid,
+    fifoLayers: [...issued.nextFifoLayers, null] as unknown as typeof issued.nextFifoLayers,
+  }), /شناسه لایه‌های FIFO/);
+  assert.throws(() => restoreFifoReturnAllocations({
+    ...valid,
+    originalAllocations: null as unknown as typeof issued.fifoAllocations,
+  }), /ساختار اطلاعات FIFO/);
+});
+
 test('FIFO returns reject prior allocations with altered cost or warehouse provenance', () => {
   const item = INITIAL_INVENTORY[0];
   const layers = seedInitialFifoLayers([item]);
