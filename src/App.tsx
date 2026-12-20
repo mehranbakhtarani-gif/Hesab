@@ -4766,7 +4766,7 @@ function HesabApp() {
         snapshots={snapshots}
         currentJournalsCount={journals.length}
         currentInvoicesCount={invoices.length}
-        onCreateSnapshot={handleCreateSnapshot}
+        onCreateSnapshot={async (label) => { await handleCreateSnapshot(label); }}
         onRestoreSnapshot={handleRestoreSnapshot}
         onRestoreAutoSnapshot={handleImportBackup}
         onDeleteSnapshot={handleDeleteSnapshot}
