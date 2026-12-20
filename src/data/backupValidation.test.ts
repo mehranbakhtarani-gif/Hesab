@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseBackupRootSafely, validateBackupPayload } from './backupValidation';
+import { createFullBackupSnapshot } from './storage';
 
 test('Backup parser removes prototype-sensitive keys recursively', () => {
   const parsed = parseBackupRootSafely(
@@ -42,4 +43,13 @@ test('Backup validation rejects malformed primitive arrays and metadata', () => 
   assert.equal(validateBackupPayload({ exportedAt: 123 }), false);
   assert.equal(validateBackupPayload({ role: {} }), false);
   assert.equal(validateBackupPayload({ journals: [] }), true);
+});
+
+
+test('new backups never export device pairing credentials and legacy peer data is ignored', () => {
+  const snapshot = createFullBackupSnapshot() as unknown as Record<string, unknown>;
+  assert.equal('pairedPeers' in snapshot, false);
+  // Older backups may contain peer tokens; the restore validator treats this
+  // legacy field as an ignored extension rather than restoring credentials.
+  assert.equal(validateBackupPayload({ version: 5, pairedPeers: [{ outboundToken: 'secret', inboundToken: 'secret' }] }), true);
 });
