@@ -1106,6 +1106,8 @@ function HesabApp() {
           [STORAGE_KEYS.assets]: assets,
           [STORAGE_KEYS.accounts]: accounts,
           [STORAGE_KEYS.currencies]: currencies,
+          [STORAGE_KEYS.company]: company,
+          [STORAGE_KEYS.invoiceSettings]: invoiceSettings,
           [STORAGE_KEYS.auditLogs]: auditLogs,
           [STORAGE_KEYS.notifications]: notifications,
           [STORAGE_KEYS.filterPresets]: savedFilterPresets,
