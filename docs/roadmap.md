@@ -75,3 +75,9 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Local values, credentials, operator secrets and offline-queue metadata remain excluded from P2P payloads.
 - The standalone non-transactional `appendAudit` writer has been removed.
 - The exhaustive trace of every UI mutation handler remains an open acceptance gate. Do not treat the seven-site migration as proof that all UI mutation paths have been audited.
+
+## CI validation — 2026-12-21
+
+- Candidate `f5b4e4eb0e289f264123a560b9a6ec0936d0ddb2`: Candidate quality gates and Google Chrome browser checks both completed successfully.
+- [Quality gates](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50691243971) and [Chrome browser checks](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50691243982) are the recorded runs for this candidate.
+- Physical-device acceptance and authenticated live backup/restore remain outstanding.
