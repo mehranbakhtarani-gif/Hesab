@@ -92,6 +92,7 @@ import {
   revokePairedPeerInIdb,
   saveAutoSnapshotToIdb,
   saveDurablePeerConflict,
+  type DurablePeerConflict,
 } from './data/indexedDbVault';
 import {
   DEFAULT_COMPANY_SETTINGS,
@@ -1249,6 +1250,60 @@ function HesabApp() {
       fromName: userPrefs.deviceName || userPrefs.displayName || 'مدیر',
     });
   }, [userPrefs.deviceName, userPrefs.displayName]);
+
+  const handleResolvePeerConflict = useCallback(async (
+    conflict: DurablePeerConflict,
+    choice: 'local' | 'remote',
+  ) => {
+    if (choice === 'local') return;
+    if (!Array.isArray(conflict.remotePayload)) throw new Error('نسخهٔ دریافتی تعارض ساختار معتبری ندارد.');
+    let nextValue: unknown;
+    let applyState: (() => void) | null = null;
+    const remote = conflict.remotePayload as never[];
+    if (conflict.storageKey === STORAGE_KEYS.journals) {
+      nextValue = mergeRecordsByKey(journals, remote as JournalEntry[], (row) => row.id);
+      applyState = () => setJournals(nextValue as JournalEntry[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.invoices) {
+      nextValue = mergeRecordsByKey(invoices, remote as InvoiceRecord[], (row) => row.id);
+      applyState = () => setInvoices(nextValue as InvoiceRecord[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.cheques) {
+      nextValue = mergeRecordsByKey(cheques, remote as ChequeItem[], (row) => row.id);
+      applyState = () => setCheques(nextValue as ChequeItem[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.inventory) {
+      nextValue = mergeRecordsByKey(inventory, remote as InventoryItem[], (row) => row.id);
+      applyState = () => setInventory(nextValue as InventoryItem[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.purchaseOrders) {
+      nextValue = mergeRecordsByKey(purchaseOrders, remote as PurchaseOrderRecord[], (row) => row.id);
+      applyState = () => setPurchaseOrders(nextValue as PurchaseOrderRecord[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.fifoLayers) {
+      nextValue = mergeRecordsByKey(fifoLayers, remote as FifoCostLayer[], (row) => row.id);
+      applyState = () => setFifoLayers(nextValue as FifoCostLayer[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.parties) {
+      nextValue = mergeRecordsByKey(parties, remote as PartyRecord[], (row) => row.id);
+      applyState = () => setParties(nextValue as PartyRecord[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.movements) {
+      nextValue = mergeRecordsByKey(movements, remote as WarehouseMovement[], (row) => row.id);
+      applyState = () => setMovements(nextValue as WarehouseMovement[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.bankTxs) {
+      nextValue = mergeRecordsByKey(bankTxs, remote as BankTransaction[], (row) => row.id);
+      applyState = () => setBankTxs(nextValue as BankTransaction[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.assets) {
+      nextValue = mergeRecordsByKey(assets, remote as FixedAsset[], (row) => row.id);
+      applyState = () => setAssets(nextValue as FixedAsset[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.accounts) {
+      nextValue = mergeRecordsByKey(accounts, remote as AccountNode[], (row) => row.code);
+      applyState = () => setAccounts(nextValue as AccountNode[]);
+    } else if (conflict.storageKey === STORAGE_KEYS.currencies) {
+      nextValue = mergeRecordsByKey(currencies, remote as CurrencyRate[], (row) => row.code);
+      applyState = () => setCurrencies(nextValue as CurrencyRate[]);
+    }
+    if (!applyState || nextValue === undefined) throw new Error('این نوع تعارض در نسخهٔ فعلی قابل حل نیست.');
+    await commitDurableStorageBatch({ [conflict.storageKey]: nextValue }, [], { queueP2P: false });
+    applyState();
+  }, [
+    journals, invoices, cheques, inventory, purchaseOrders, fifoLayers, parties,
+    movements, bankTxs, assets, accounts, currencies,
+  ]);
 
   const handleRunShortcutAction = useCallback(
     (actionId: string) => {
@@ -4467,6 +4522,7 @@ function HesabApp() {
         }}
         userPrefs={userPrefs}
         onPeerPaired={handlePeerPaired}
+        onResolvePeerConflict={handleResolvePeerConflict}
         onUpdateUserPrefs={setUserPrefs}
         company={company}
         onUpdateCompany={setCompany}
