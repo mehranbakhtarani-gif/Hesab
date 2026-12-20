@@ -16,7 +16,7 @@ import {
 import type { PartySummary } from './enterpriseEngines';
 
 /* ============================================================================
- * 1. ENCRYPTED OFFLINE BACKUP CODEC (AES-256-GCM + PBKDF2 WITH SAFE FALLBACK)
+ * 1. ENCRYPTED OFFLINE BACKUP CODEC (AES-256-GCM + PBKDF2; fail closed without WebCrypto)
  * ============================================================================ */
 
 export interface EncryptedBackupEnvelope {
@@ -51,6 +51,7 @@ export function isEncryptedBackupEnvelope(obj: unknown): obj is EncryptedBackupE
   const rec = obj as Record<string, unknown>;
   return (
     rec.format === 'BILLION_HESAB_ENC_V1' &&
+    (rec.alg === 'AES-GCM-PBKDF2' || rec.alg === 'XOR-UTF8-B64') &&
     typeof rec.ciphertext === 'string' &&
     typeof rec.salt === 'string' &&
     typeof rec.iv === 'string' &&
@@ -92,7 +93,10 @@ export async function encryptBackupPayload(
   const encoder = new TextEncoder();
   const data = encoder.encode(plainJson);
 
-  if (globalThis.crypto?.subtle && typeof globalThis.crypto.getRandomValues === 'function') {
+  if (!globalThis.crypto?.subtle || typeof globalThis.crypto.getRandomValues !== 'function') {
+    throw new Error('رمزگذاری امن پشتیبان فقط در محیط امن HTTPS با WebCrypto امکان‌پذیر است؛ از خروجی رمزگذاری‌شدهٔ ضعیف استفاده نکنید.');
+  }
+if (globalThis.crypto?.subtle && typeof globalThis.crypto.getRandomValues === 'function') {
     const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
     const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
     const iterations = 310_000;
@@ -113,20 +117,6 @@ export async function encryptBackupPayload(
     };
   }
 
-  // Fallback for non-secure HTTP contexts lacking crypto.subtle
-  const keyBytes = encoder.encode(cleanPass);
-  const xorBytes = new Uint8Array(data.length);
-  for (let i = 0; i < data.length; i++) {
-    xorBytes[i] = data[i] ^ keyBytes[i % keyBytes.length];
-  }
-  return {
-    format: 'BILLION_HESAB_ENC_V1',
-    alg: 'XOR-UTF8-B64',
-    salt: bytesToBase64(encoder.encode('bhesab')),
-    iv: bytesToBase64(encoder.encode('fallback')),
-    ciphertext: bytesToBase64(xorBytes),
-    createdAt: new Date().toISOString(),
-  };
 }
 
 export async function decryptBackupPayload(
