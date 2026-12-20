@@ -109,7 +109,7 @@ test('rejects malformed, duplicate, unsupported, empty and oversized atomic batc
     { storageKey: validRecords[0][0], payload: [] },
   ]), false);
   assert.equal(isSupportedMeshDeltaBatch([{ storageKey: 'unsupported', payload: [] }]), false);
-  assert.equal(isSupportedMeshDeltaBatch(Array.from({ length: 13 }, (_, index) => ({
+  assert.equal(isSupportedMeshDeltaBatch(Array.from({ length: 33 }, (_, index) => ({
     storageKey: validRecords[index % validRecords.length][0],
     payload: [],
   }))), false);
