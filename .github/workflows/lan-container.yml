@@ -42,6 +42,11 @@ jobs:
           PGRST_JWT_SECRET="$(openssl rand -hex 32)"
           HESAB_BOOTSTRAP_TOKEN="$(openssl rand -hex 32)"
           HESAB_SESSION_SIGNING_SECRET="$(openssl rand -hex 32)"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          echo "::add-mask::$PGRST_AUTHENTICATOR_PASSWORD"
+          echo "::add-mask::$PGRST_JWT_SECRET"
+          echo "::add-mask::$HESAB_BOOTSTRAP_TOKEN"
+          echo "::add-mask::$HESAB_SESSION_SIGNING_SECRET"
           cat > .env.lan <<EOF
           HESAB_HOSTNAME=hesab.lan
           POSTGRES_PASSWORD=$POSTGRES_PASSWORD
