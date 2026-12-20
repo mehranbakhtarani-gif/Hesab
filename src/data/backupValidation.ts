@@ -49,6 +49,18 @@ function isSafeNestedValue(value: unknown, depth = 0): boolean {
   );
 }
 
+function validateWarehouseSlipAllocations(record: Record<string, unknown>): boolean {
+  if (!('fifoAllocations' in record)) return true;
+  const allocations = record.fifoAllocations;
+  return Array.isArray(allocations) && allocations.every((entry) =>
+    isRecord(entry) &&
+    typeof entry.layerId === 'string' && entry.layerId.trim().length > 0 &&
+    typeof entry.warehouse === 'string' && entry.warehouse.trim().length > 0 &&
+    typeof entry.qty === 'number' && Number.isFinite(entry.qty) && entry.qty > 0 &&
+    typeof entry.unitCost === 'number' && Number.isFinite(entry.unitCost) && entry.unitCost >= 0
+  );
+}
+
 function validateNestedCollections(record: Record<string, unknown>, fields: readonly string[]): boolean {
   return fields.every((field) => {
     if (!(field in record)) return true;
@@ -71,6 +83,7 @@ export function validateBackupPayload(value: unknown): value is Record<string, u
     if (!Array.isArray(records) || !records.every(isRecord)) return false;
     const nestedFields = NESTED_RECORD_ARRAY_FIELDS[field];
     if (nestedFields && !records.every((record) => validateNestedCollections(record, nestedFields))) return false;
+    if (field === 'warehouseSlips' && !records.every(validateWarehouseSlipAllocations)) return false;
   }
   for (const field of STRING_ARRAY_FIELDS) {
     if (field in backup && (!Array.isArray(backup[field]) ||
