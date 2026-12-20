@@ -338,6 +338,34 @@ test('manual warehouse transfer moves the complete FIFO stack without changing s
   }));
 });
 
+test('manual warehouse issue returns exact FIFO source-layer allocations', () => {
+  const item = INITIAL_INVENTORY[0];
+  const layers = seedInitialFifoLayers([item]);
+  const qty = Math.min(7, item.qtyOnHand);
+  const result = applyManualInventoryMovementAndFifo({
+    item,
+    type: 'خروج',
+    qty,
+    unitCost: item.fifoUnitCost,
+    referenceDoc: 'ISSUE-FIFO-PROVENANCE-01',
+    fifoLayers: layers,
+  });
+
+  assert.ok(result.fifoAllocations.length > 0);
+  assert.ok(Math.abs(result.fifoAllocations.reduce((sum, allocation) => sum + allocation.qty, 0) - qty) < 1e-8);
+  for (const allocation of result.fifoAllocations) {
+    const sourceLayer = layers.find((layer) => layer.id === allocation.layerId);
+    assert.ok(sourceLayer);
+    assert.equal(allocation.unitCost, sourceLayer?.unitCost);
+    assert.equal(allocation.warehouse, sourceLayer?.warehouse);
+    assert.ok(allocation.qty > 0);
+  }
+  assert.equal(
+    result.totalValueDeltaIrr,
+    Math.round(result.fifoAllocations.reduce((sum, allocation) => sum + allocation.qty * allocation.unitCost, 0)),
+  );
+});
+
 test('buildInvoiceAutoJournal and buildReversalJournalEntry produce balanced compound entries', () => {
   const multiLineInv: InvoiceRecord = {
     ...INITIAL_INVOICES[0],
