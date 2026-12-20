@@ -368,6 +368,7 @@ async function handleSharedApi(req: Request, res: Response): Promise<void> {
           p_bootstrap_token_hash: sha256(suppliedToken),
           p_salt: salt,
           p_password_hash: passwordHash,
+          p_device_id: deviceId,
         });
         if (initialized !== true) {
           sendError(res, 409, 'راه‌اندازی رمز مشترک انجام نشد.');
