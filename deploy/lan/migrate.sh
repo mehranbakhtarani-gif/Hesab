@@ -23,8 +23,7 @@ for migration in /migrations/*.sql; do
   name="$(basename "$migration")"
   checksum="$(sha256sum "$migration" | awk '{print $1}')"
   applied="$(psql --set=ON_ERROR_STOP=1 --tuples-only --no-align \
-    --set=migration_name="$name" \
-    -c "select checksum from hesab_internal.schema_migrations where migration_name = :'migration_name'")"
+    -c "select checksum from hesab_internal.schema_migrations where migration_name = '$name'")"
   if [ -n "$applied" ]; then
     if [ "$applied" != "$checksum" ]; then
       echo "Migration checksum mismatch: $name" >&2
@@ -35,10 +34,10 @@ for migration in /migrations/*.sql; do
   fi
   echo "Applying: $name"
   psql --set=ON_ERROR_STOP=1 --single-transaction --file "$migration"
-  psql --set=ON_ERROR_STOP=1 --set=migration_name="$name" --set=checksum="$checksum" \
-    -c "insert into hesab_internal.schema_migrations(migration_name, checksum) values (:'migration_name', :'checksum')"
+  psql --set=ON_ERROR_STOP=1 \
+    -c "insert into hesab_internal.schema_migrations(migration_name, checksum) values ('$name', '$checksum')"
 done
 
 bootstrap_hash="$(printf '%s' "$HESAB_BOOTSTRAP_TOKEN" | sha256sum | awk '{print $1}')"
-psql --set=ON_ERROR_STOP=1 --set=bootstrap_hash="$bootstrap_hash" \
-  -c "update public.hesab_workspace_config set bootstrap_token_hash = :'bootstrap_hash', updated_at = now() where singleton = true and setup_completed = false"
+psql --set=ON_ERROR_STOP=1 \
+  -c "update public.hesab_workspace_config set bootstrap_token_hash = '$bootstrap_hash', updated_at = now() where singleton = true and setup_completed = false"
