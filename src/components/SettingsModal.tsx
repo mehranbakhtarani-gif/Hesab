@@ -21,6 +21,9 @@ import {
   revokePairedPeerInIdb,
   rotateLocalMeshIdentity,
   savePairedPeerToIdb,
+  listDurablePeerConflicts,
+  resolveDurablePeerConflict,
+  type DurablePeerConflict,
 } from '../data/indexedDbVault';
 import {
   decryptBackupPayload,
@@ -86,6 +89,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onNotify: (msg: string) => void;
   onPeerPaired?: (peerDeviceId: string) => Promise<void>;
+  onResolvePeerConflict?: (conflict: DurablePeerConflict, choice: 'local' | 'remote') => Promise<void>;
 }
 
 const TEMPLATE_OPTIONS: { id: InvoiceTemplateStyle; title: string }[] = [
@@ -151,6 +155,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onNotify,
   onPeerPaired,
+  onResolvePeerConflict,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTabKey>(initialTab);
   useEffect(() => {
@@ -192,6 +197,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [peerSignalInput, setPeerSignalInput] = useState('');
   const [peerSignalOutput, setPeerSignalOutput] = useState('');
   const [peerTransportStatus, setPeerTransportStatus] = useState('');
+  const [peerConflicts, setPeerConflicts] = useState<DurablePeerConflict[]>([]);
+  const [peerConflictBusyId, setPeerConflictBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || activeTab !== 'p2p') return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const rows = await listDurablePeerConflicts();
+        if (active) setPeerConflicts(rows);
+      } catch {
+        if (active) setPeerConflicts([]);
+      }
+    };
+    void refresh();
+    return () => { active = false; };
+  }, [open, activeTab]);
 
   useEffect(() => {
     if (!open || activeTab !== 'backup') return;
@@ -774,6 +796,74 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                 </div>
               </div>
+            </div>
+
+            <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-bold text-[11px]">تعارض‌های همگام‌سازی P2P</div>
+                <span className="text-[10px] text-light-on-surface-variant">{toPersianDigits(peerConflicts.length)} مورد نیازمند بررسی</span>
+              </div>
+              {peerConflicts.length === 0 ? (
+                <div className="text-[10.5px] text-light-on-surface-variant">تعارض بازی برای بررسی ثبت نشده است.</div>
+              ) : (
+                <div className="space-y-2">
+                  {peerConflicts.map((conflict) => (
+                    <div key={conflict.id} className="rounded-lg border border-light-outline-variant bg-white/70 dark:bg-dark-surface-container p-2 space-y-2">
+                      <div className="text-[10.5px] font-semibold">
+                        {conflict.storageKey} · {conflict.fromName}
+                      </div>
+                      <div className="text-[10px] text-light-on-surface-variant">
+                        نسخه محلی: {toPersianDigits(Array.isArray(conflict.localPayload) ? conflict.localPayload.length : 0)} رکورد
+                        {' · '}
+                        نسخه همتا: {toPersianDigits(Array.isArray(conflict.remotePayload) ? conflict.remotePayload.length : 0)} رکورد
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={peerConflictBusyId === conflict.id}
+                          onClick={async () => {
+                            setPeerConflictBusyId(conflict.id);
+                            try {
+                              await onResolvePeerConflict?.(conflict, 'local');
+                              await resolveDurablePeerConflict(conflict.id);
+                              setPeerConflicts(await listDurablePeerConflicts());
+                              onNotify('نسخه محلی حفظ شد و تعارض به‌عنوان بررسی‌شده ثبت شد.');
+                            } catch (error) {
+                              onNotify(error instanceof Error ? error.message : 'ثبت تصمیم تعارض ناموفق بود.');
+                            } finally {
+                              setPeerConflictBusyId(null);
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-light-surface-container border border-light-outline-variant text-[10px] font-semibold disabled:opacity-50"
+                        >
+                          حفظ نسخه محلی
+                        </button>
+                        <button
+                          type="button"
+                          disabled={peerConflictBusyId === conflict.id}
+                          onClick={async () => {
+                            setPeerConflictBusyId(conflict.id);
+                            try {
+                              if (!onResolvePeerConflict) throw new Error('حل تعارض از این نسخه پشتیبانی نمی‌شود.');
+                              await onResolvePeerConflict(conflict, 'remote');
+                              await resolveDurablePeerConflict(conflict.id);
+                              setPeerConflicts(await listDurablePeerConflicts());
+                              onNotify('نسخه همتا اعمال شد و تعارض به‌عنوان بررسی‌شده ثبت شد.');
+                            } catch (error) {
+                              onNotify(error instanceof Error ? error.message : 'اعمال نسخه همتا ناموفق بود.');
+                            } finally {
+                              setPeerConflictBusyId(null);
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[10px] font-semibold disabled:opacity-50"
+                        >
+                          اعمال نسخه همتا
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
