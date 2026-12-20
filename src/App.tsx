@@ -946,7 +946,7 @@ function HesabApp() {
       } else if (pkt.type === 'STATE_BATCH') {
         if (!isSupportedMeshDeltaBatch(pkt.changes)) return false;
         const changes = pkt.changes;
-        if (!changes.length || changes.length > 12) return false;
+        if (!changes.length || changes.length > 32) return false;
         const localByKey: Record<string, unknown> = {
           [STORAGE_KEYS.journals]: journals,
           [STORAGE_KEYS.invoices]: invoices,
