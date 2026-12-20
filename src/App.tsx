@@ -4154,10 +4154,17 @@ function HesabApp() {
               const payJournal = buildPayrollRunJournal({ employees, docNumber: generateNextDocNumber(journals) });
               if (!payJournal) { showToast('پرسنل فعالی برای صدور سند حقوق یافت نشد.'); return; }
               const nextJournals = [payJournal, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              try {
+                 await commitAuditedStorageBatch(
+                   { [STORAGE_KEYS.journals]: nextJournals },
+                   'صدور سند حقوق و دستمزد',
+                   'حقوق و دستمزد',
+                   `${payJournal.docNumber} — ${payJournal.debit.toLocaleString('en-US')} ریال`,
+                 );
+               }
               catch (error) { showToast(`صدور سند حقوق انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
-              appendAudit('صدور سند حقوق و دستمزد', 'حقوق و دستمزد', `${payJournal.docNumber} — ${payJournal.debit.toLocaleString('en-US')} ریال`);
+              
               playAudioCue('success', audioEnabled);
               showToast(`سند حقوق و بیمه ${payJournal.docNumber} در دفتر روزنامه ثبت شد.`);
             }}
@@ -4300,10 +4307,17 @@ function HesabApp() {
               const j = buildSubcontractFeeJournal({ job: target, docNumber });
               const nextJournals = [j, ...journals];
               const nextJobs = subcontractJobs.map((item) => item.id === id ? { ...item, journalDocNumber: docNumber, status: 'تکمیل‌شده' as const } : item);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.subcontractJobs]: nextJobs }); }
+              try {
+                 await commitAuditedStorageBatch(
+                   { [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.subcontractJobs]: nextJobs },
+                   'صدور سند کارمزد برون‌سپاری',
+                   'بازرگانی',
+                   `${target.orderNumber} · ${docNumber} · ${j.debit.toLocaleString('en-US')} ریال`,
+                 );
+               }
               catch (error) { showToast(`صدور کارمزد برون‌سپاری انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals); setSubcontractJobs(nextJobs);
-              appendAudit('صدور سند کارمزد برون‌سپاری', 'بازرگانی', `${target.orderNumber} · ${docNumber} · ${j.debit.toLocaleString('en-US')} ریال`);
+              
               playAudioCue('success', audioEnabled);
               showToast(`سند کارمزد سفارش ${target.orderNumber} با شماره ${docNumber} صادر شد.`);
             }}
@@ -4316,14 +4330,17 @@ function HesabApp() {
                 showToast('سند تک‌خطی بدون آرتیکل مقابل یافت نشد.');
                 return;
               }
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              try {
+                 await commitAuditedStorageBatch(
+                   { [STORAGE_KEYS.journals]: nextJournals },
+                   'اصلاح خودکار اسناد تک‌خطی',
+                   'حسابرسی و کنترل داخلی',
+                   `${toPersianDigits(upgradedCount)} سند به دوطرفه متوازن ارتقا یافت.`,
+                 );
+               }
               catch (error) { showToast(`اصلاح اسناد ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
-              appendAudit(
-                'اصلاح خودکار اسناد تک‌خطی',
-                'حسابرسی و کنترل داخلی',
-                `${toPersianDigits(upgradedCount)} سند به دوطرفه متوازن ارتقا یافت.`
-              );
+              
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(upgradedCount)} سند تک‌خطی به سند دوطرفه متوازن ارتقا یافت.`, undoSnap);
             }}
@@ -4421,10 +4438,17 @@ function HesabApp() {
                 docNumber: docNum,
               });
               const nextJournals = [recJournal, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              try {
+                 await commitAuditedStorageBatch(
+                   { [STORAGE_KEYS.journals]: nextJournals },
+                   'اجرای سند تکرارشونده',
+                   'اسناد',
+                   `${rule.title} · سند ${docNum}`,
+                 );
+               }
               catch (error) { showToast(`اجرای سند تکرارشونده انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
-              appendAudit('اجرای سند تکرارشونده', 'اسناد', `${rule.title} · سند ${docNum}`);
+              
               playAudioCue('success', audioEnabled);
               showToast(`سند دوطرفه تکرارشونده ${docNum} در دفتر روزنامه ثبت شد.`, undoSnap);
             }}
@@ -4444,7 +4468,14 @@ function HesabApp() {
               const nextLoans = bankLoans.map((l) => l.id === id ? { ...l, paidInstallments: Math.min(l.totalInstallments, l.paidInstallments + 1) } : l);
               const loanJournal = buildLoanInstallmentJournal({ loan: targetLoan, docNumber: generateNextDocNumber(journals) });
               const nextJournals = [loanJournal, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankLoans]: nextLoans, [STORAGE_KEYS.journals]: nextJournals }); }
+              try {
+                 await commitAuditedStorageBatch(
+                   { [STORAGE_KEYS.bankLoans]: nextLoans, [STORAGE_KEYS.journals]: nextJournals },
+                   'پرداخت قسط تسهیلات بانکی',
+                   'تسهیلات',
+                   `${targetLoan.bankName} · سند ${loanJournal.docNumber}`,
+                 );
+               }
               catch (error) { showToast(`پرداخت قسط تسهیلات ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setBankLoans(nextLoans); setJournals(nextJournals);
               playAudioCue('success', audioEnabled);
@@ -4512,10 +4543,17 @@ function HesabApp() {
               });
               const nextJournals = [dyeJournal, ...journals];
               const nextDyeLots = dyeLots.map((d) => d.id === id ? { ...d, reworkCostIrr, wasteJournalDocNumber: docNum } : d);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.dyeLots]: nextDyeLots }); }
+              try {
+                 await commitAuditedStorageBatch(
+                   { [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.dyeLots]: nextDyeLots },
+                   'ثبت هزینه تکرار رنگ',
+                   'تولید و رنگرزی',
+                   `${targetLot.lotCode} · سند ${docNum}`,
+                 );
+               }
               catch (error) { showToast(`ثبت هزینه تکرار رنگ انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals); setDyeLots(nextDyeLots);
-              appendAudit('ثبت هزینه تکرار رنگ', 'تولید و رنگرزی', `${targetLot.lotCode} · سند ${docNum}`);
+              
               playAudioCue('success', audioEnabled);
               showToast(`سند هزینه تکرار رنگ ${docNum} ثبت شد.`, undoSnap);
             }}
@@ -4792,10 +4830,17 @@ function HesabApp() {
             return;
           }
           const nextJ = [entry, ...journals];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJ }); }
+          try {
+             await commitAuditedStorageBatch(
+               { [STORAGE_KEYS.journals]: nextJ },
+               'ثبت سند با دستیار هوشمند',
+               'دستیار هوشمند',
+               `${entry.docNumber} - ${entry.description}`,
+             );
+           }
           catch (error) { showToast(`ثبت سند هوشمند انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setJournals(nextJ);
-          appendAudit('ثبت سند با دستیار هوشمند', 'دستیار هوشمند', `${entry.docNumber} - ${entry.description}`);
+          
           recordOfflineMutationAndBroadcast(
             'journals',
             `ثبت سند ${entry.docNumber}`,
