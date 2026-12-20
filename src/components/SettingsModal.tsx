@@ -30,7 +30,7 @@ import {
   encryptBackupPayload,
   isEncryptedBackupEnvelope,
 } from '../data/parityEngines';
-import { createFullBackupSnapshot } from '../data/storage';
+import type { FullBackupSnapshot } from '../data/storage';
 import { chooseWorkspaceFolder, disconnectWorkspaceFolder, getWorkspaceFolderStatus, WorkspaceFolderStatus, watchWorkspaceFolder, writeWorkspaceFolderSnapshot } from '../data/workspaceFolder';
 import {
   CompanySettings,
@@ -76,7 +76,8 @@ interface SettingsModalProps {
   invoiceSettings: InvoicePrintSettings;
   onUpdateInvoiceSettings: (next: InvoicePrintSettings) => void;
   snapshots: LocalSnapshotRecord[];
-  onCreateSnapshot: (label: string) => void;
+  onCreateSnapshot: (label: string) => void | Promise<void>;
+  onGetBackupSnapshot: () => Promise<FullBackupSnapshot>;
   onRestoreSnapshot: (snap: LocalSnapshotRecord) => void;
   onDeleteSnapshot: (id: string) => void;
   onImportBackup: (jsonText: string) => Promise<boolean | 'partial'>;
@@ -143,6 +144,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateInvoiceSettings,
   snapshots,
   onCreateSnapshot,
+  onGetBackupSnapshot,
   onRestoreSnapshot,
   onDeleteSnapshot,
   onImportBackup,
@@ -278,8 +280,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const sectionOrder = invoiceSettings.sectionOrder ?? ['header', 'parties', 'items', 'totals', 'footer'];
 
-  const handleDownloadJsonBackup = () => {
-    const snap = createFullBackupSnapshot();
+  const handleDownloadJsonBackup = async () => {
+    const snap = await onGetBackupSnapshot();
     const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -294,7 +296,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleDownloadEncryptedBackup = async () => {
     try {
-      const snap = createFullBackupSnapshot();
+      const snap = await onGetBackupSnapshot();
       const envelope = await encryptBackupPayload(JSON.stringify(snap), backupPassphrase);
       const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
@@ -318,7 +320,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setFolderBusy(true);
     try {
       const status = await chooseWorkspaceFolder();
-      await writeWorkspaceFolderSnapshot(createFullBackupSnapshot());
+      await writeWorkspaceFolderSnapshot(await onGetBackupSnapshot());
       setWorkspaceFolderStatus({ ...status, lastWriteAt: new Date().toISOString() });
       setExternalFolderSnapshot(null);
       setBackupNotice('پوشهٔ «' + status.folderName + '» متصل شد و نسخهٔ اولیه ذخیره شد. از این پس تغییرات برنامه در فایل hesab-workspace.json این پوشه نیز ثبت می‌شوند.');
