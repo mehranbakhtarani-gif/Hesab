@@ -147,6 +147,7 @@ import {
   recoverMissingSharedRecordsFromLocalDatabase,
   createLocalFirstStorageRecoveryBundle,
   commitDurableStorageBatch,
+  recoverPendingBackupRestore,
   STORAGE_KEYS,
 } from './data/storage';
 import {
@@ -616,6 +617,7 @@ function HesabApp() {
   const [idbReady, setIdbReady] = useState(false);
   const [storageRecoveryConflicts, setStorageRecoveryConflicts] = useState<string[]>([]);
   const [storageRecoveryError, setStorageRecoveryError] = useState<string | null>(null);
+  const [backupRestoreRecoveryBlocked, setBackupRestoreRecoveryBlocked] = useState(false);
   const [sharedSyncConflicts, setSharedSyncConflicts] = useState<LocalSyncConflict[]>([]);
   const [sharedSyncError, setSharedSyncError] = useState<string | null>(null);
   const [cashShiftCloseOpen, setCashShiftCloseOpen] = useState(false);
@@ -723,15 +725,16 @@ function HesabApp() {
     };
   }, []);
 
-  // IndexedDB cache-wipe recovery on mount (before enabling write-through mirroring)
+  // Replay an interrupted backup restore before hydrating any localStorage-backed state.
   useEffect(() => {
     let active = true;
-    recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS))
-      .then(async (legacyRecovery) => {
+    recoverPendingBackupRestore()
+      .then(async (backupRestoreRecovery) => {
+        const legacyRecovery = await recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS));
         const localFirstRecovery = await recoverMissingSharedRecordsFromLocalDatabase(Object.values(STORAGE_KEYS));
         if (!active) return;
         const conflictingKeys = [...new Set([...legacyRecovery.conflictingKeys, ...localFirstRecovery.conflictingKeys])];
-        const recoveredValues = { ...legacyRecovery.recoveredValues, ...localFirstRecovery.recoveredValues };
+        const recoveredValues = { ...legacyRecovery.recoveredValues, ...localFirstRecovery.recoveredValues, ...backupRestoreRecovery.recoveredValues };
         // If either durable store disagrees with localStorage, do not hydrate
         // a competing copy into React state.
         for (const key of conflictingKeys) delete recoveredValues[key];
@@ -770,8 +773,10 @@ function HesabApp() {
           );
         }
       })
-      .catch(() => {
-        if (active) setStorageRecoveryError('بررسی مخزن پایدار IndexedDB انجام نشد. تا رفع مشکل، از ثبت اطلاعات مهم خودداری کنید و پیش از ادامه نسخهٔ پشتیبان تهیه کنید.');
+      .catch((error) => {
+        if (!active) return;
+        setStorageRecoveryError(error instanceof Error ? error.message : 'بازیابی اطلاعات متوقف شد.');
+        setBackupRestoreRecoveryBlocked(true);
       })
       .finally(() => {
         if (active) setIdbReady(true);
@@ -2141,6 +2146,19 @@ function HesabApp() {
           <div className="text-sm font-bold">در حال بررسی و بازیابی اطلاعات محلی…</div>
           <p className="mt-2 text-xs opacity-70">تا پایان بررسی نسخه‌های localStorage و IndexedDB، فضای ثبت اطلاعات غیرفعال است.</p>
         </div>
+      </div>
+    );
+  }
+
+  if (backupRestoreRecoveryBlocked) {
+    return (
+      <div dir="rtl" className="min-h-screen grid place-items-center bg-light-surface dark:bg-dark-surface p-6">
+        <section role="alert" aria-live="assertive" className="w-full max-w-xl rounded-xl border border-red-500/50 bg-red-50 dark:bg-red-950/30 p-5 text-red-950 dark:text-red-100">
+          <p className="font-bold text-sm">بازیابی خودکار اطلاعات محلی ناموفق بود</p>
+          <p className="mt-2 text-sm leading-7">بازیابی اطلاعات متوقف شد. ژورنال بازیابی حفظ شده و هیچ نسخهٔ دیگری به‌صورت خودکار جایگزین نمی‌شود.</p>
+          <p className="mt-2 text-xs leading-6">{storageRecoveryError}</p>
+          <p className="mt-3 text-xs opacity-80">پس از رفع علت خطا، برنامه را دوباره بارگذاری کنید تا بازیابی امن دوباره تلاش شود.</p>
+        </section>
       </div>
     );
   }
