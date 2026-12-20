@@ -3443,10 +3443,15 @@ function HesabApp() {
                   return;
                 }
                 try {
-                  await commitDurableStorageBatch({
-                    [STORAGE_KEYS.invoices]: nextInvoices,
-                    [STORAGE_KEYS.journals]: nextJournals,
-                  });
+                  await commitAuditedStorageBatch(
+                    {
+                      [STORAGE_KEYS.invoices]: nextInvoices,
+                      [STORAGE_KEYS.journals]: nextJournals,
+                    },
+                    'ابطال گروهی و ثبت اسناد معکوس',
+                    'فاکتورها',
+                    `${toPersianDigits(pendingTargets.length)} فاکتور — ${toPersianDigits(reversals.length)} سند معکوس`,
+                  );
                 } catch (error) {
                   showToast(error instanceof Error
                     ? `ابطال گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}`
@@ -3463,11 +3468,6 @@ function HesabApp() {
                   nextInvoices
                 );
                 if (reversals.length) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
-                appendAudit(
-                  'ابطال گروهی و ثبت اسناد معکوس',
-                  'فاکتورها',
-                  `${toPersianDigits(pendingTargets.length)} فاکتور — ${toPersianDigits(reversals.length)} سند معکوس`
-                );
                 playAudioCue('success', audioEnabled);
                 showToast(`${toPersianDigits(pendingTargets.length)} فاکتور به‌صورت اتمی ابطال شد و ${toPersianDigits(reversals.length)} سند معکوس ثبت شد.`);
                 return;
@@ -3490,14 +3490,18 @@ function HesabApp() {
                   showToast('تسویه گروهی به دلیل قفل بودن دوره مالی متوقف شد.'); return;
                 }
                 try {
-                  await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals });
+                  await commitAuditedStorageBatch(
+                    { [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals },
+                    'تسویه گروهی و ثبت اسناد تسویه',
+                    'فاکتورها',
+                    `${toPersianDigits(targets.length)} فاکتور — ${toPersianDigits(newEntries.length)} سند`,
+                  );
                 } catch (error) {
                   showToast(error instanceof Error ? `تسویه گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
                 }
                 setInvoices(nextInvoices); if (newEntries.length) setJournals(nextJournals);
                 recordOfflineMutationAndBroadcast('invoices', 'تسویه گروهی فاکتورها', `${targets.length} فاکتور`, STORAGE_KEYS.invoices, nextInvoices);
                 if (newEntries.length) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
-                appendAudit('تسویه گروهی و ثبت اسناد تسویه', 'فاکتورها', `${toPersianDigits(targets.length)} فاکتور — ${toPersianDigits(newEntries.length)} سند`);
                 playAudioCue('success', audioEnabled); showToast(`${toPersianDigits(targets.length)} فاکتور به‌صورت اتمی تسویه شد.`); return;
               }
               const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, invoices };
@@ -3553,10 +3557,15 @@ function HesabApp() {
                 showToast('تسویه به دلیل قفل بودن دوره مالی متوقف شد.'); return;
               }
               try {
-                await commitDurableStorageBatch({
-                  [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals,
-                  ...(chequeIrr > 0 ? { [STORAGE_KEYS.cheques]: nextCheques } : {}),
-                });
+                await commitAuditedStorageBatch(
+                  {
+                    [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals,
+                    ...(chequeIrr > 0 ? { [STORAGE_KEYS.cheques]: nextCheques } : {}),
+                  },
+                  `تسویه ترکیبی و ثبت سند ${isOutgoingSettlement ? 'پرداخت' : 'دریافت'}`,
+                  'فاکتورها',
+                  `${target.invoiceNumber} به مبلغ ${totalPaidNow} ریال`,
+                );
               } catch (error) {
                 showToast(error instanceof Error ? `تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
               }
@@ -3564,7 +3573,6 @@ function HesabApp() {
               recordOfflineMutationAndBroadcast('invoices', `تسویه فاکتور ${target.invoiceNumber}`, target.partyName, STORAGE_KEYS.invoices, nextInvoices);
               broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
               if (chequeIrr > 0) broadcastDeltaSilently(STORAGE_KEYS.cheques, nextCheques);
-              appendAudit(`تسویه ترکیبی و ثبت سند ${isOutgoingSettlement ? 'پرداخت' : 'دریافت'}`, 'فاکتورها', `${target.invoiceNumber} به مبلغ ${totalPaidNow} ریال`);
               playAudioCue('success', audioEnabled); showToast(`تسویه ترکیبی فاکتور ${target.invoiceNumber} به‌صورت اتمی ثبت شد.`);
             }}
             onConvertProformaToSale={(inv) => {
@@ -3809,14 +3817,18 @@ function HesabApp() {
               const nextJournals = chkJournal ? [chkJournal, ...journals] : journals;
               const undoSnap: UndoPayload = { label: `تغییر وضعیت چک به ${status}`, cheques, ...(chkJournal ? { journals } : {}) };
               try {
-                await commitDurableStorageBatch({
-                  [STORAGE_KEYS.cheques]: nextCheques,
-                  ...(chkJournal ? { [STORAGE_KEYS.journals]: nextJournals } : {}),
-                });
+                await commitAuditedStorageBatch(
+                  {
+                    [STORAGE_KEYS.cheques]: nextCheques,
+                    ...(chkJournal ? { [STORAGE_KEYS.journals]: nextJournals } : {}),
+                  },
+                  'تغییر وضعیت چک',
+                  'خزانه و چک‌ها',
+                  `${target?.chequeNumber ?? id} · ${status}`,
+                );
               } catch (error) { showToast(`ثبت وضعیت چک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setCheques(nextCheques);
               if (chkJournal) setJournals(nextJournals);
-              appendAudit('تغییر وضعیت چک', 'خزانه و چک‌ها', `${target?.chequeNumber ?? id} · ${status}`);
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت چک به «${status}» تغییر یافت و سند خزانه ثبت شد.`, undoSnap);
             }}
@@ -3899,14 +3911,18 @@ function HesabApp() {
               });
               const nextJournals = journal ? [journal, ...journals] : journals;
               try {
-                await commitDurableStorageBatch({
-                  [STORAGE_KEYS.assets]: nextAssets,
-                  ...(journal ? { [STORAGE_KEYS.journals]: nextJournals } : {}),
-                });
+                await commitAuditedStorageBatch(
+                  {
+                    [STORAGE_KEYS.assets]: nextAssets,
+                    ...(journal ? { [STORAGE_KEYS.journals]: nextJournals } : {}),
+                  },
+                  'محاسبه استهلاک ماهانه',
+                  'دارایی‌های ثابت',
+                  journal ? `سند استهلاک ${journal.docNumber} ثبت شد.` : 'دارایی قابل استهلاک باقی نمانده است.',
+                );
               } catch (error) { showToast(`ثبت استهلاک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setAssets(nextAssets);
               if (journal) setJournals(nextJournals);
-              appendAudit('محاسبه استهلاک ماهانه', 'دارایی‌های ثابت', journal ? `سند استهلاک ${journal.docNumber} ثبت شد.` : 'دارایی قابل استهلاک باقی نمانده است.');
               playAudioCue('success', audioEnabled);
               showToast(
                 journal
@@ -4311,10 +4327,14 @@ function HesabApp() {
               const docNum = generateNextDocNumber(journals);
               const pcJournal = buildPettyCashJournal({ fundTitle: targetPc?.title ?? 'تنخواه مرکزی', deltaIrr, reason, docNumber: docNum });
               const nextJournals = [pcJournal, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.pettyCash]: nextPettyCash, [STORAGE_KEYS.journals]: nextJournals }); }
+              try { await commitAuditedStorageBatch(
+                { [STORAGE_KEYS.pettyCash]: nextPettyCash, [STORAGE_KEYS.journals]: nextJournals },
+                'عملیات تنخواه',
+                'خزانه',
+                `${targetPc?.title ?? 'تنخواه'} · سند ${docNum}`,
+              ); }
               catch (error) { showToast(`عملیات تنخواه ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setPettyCash(nextPettyCash); setJournals(nextJournals);
-              appendAudit('عملیات تنخواه', 'خزانه', `${targetPc?.title ?? 'تنخواه'} · سند ${docNum}`);
               playAudioCue('success', audioEnabled);
               showToast(`عملیات تنخواه ثبت و سند دوطرفه ${docNum} صادر شد.`, undoSnap);
             }}
