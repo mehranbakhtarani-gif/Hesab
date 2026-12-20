@@ -91,3 +91,24 @@ The self-hosted PostgreSQL / Docker / Caddy / local-LAN deployment track is out 
 - Critical constraint: domestic-only connectivity cannot reach infrastructure hosted outside that network. To keep internet P2P functioning during international-internet outages, discovery/signaling and TURN fallback must have endpoints hosted/reachable inside the domestic network, or direct LAN discovery must establish the session without them. The app must gracefully report unavailable peers rather than pretend to sync.
 - Use encrypted/authenticated peer sessions; only enrolled managers and the optional laptop can join. Define owner/admin roles and revocation without making one phone the single point of failure.
 - If simultaneous edits touch the same accounting invariant, both peers retain the operations and surface a deterministic conflict. A local-first design cannot promise instant convergence while devices are disconnected; it promises durable edits and eventual convergence after contact.
+
+
+## Implementation status and connection configuration
+
+The repository now has an initial authenticated WebRTC DataChannel transport. The first connection currently uses a manual offer/answer exchange in the P2P settings screen. The signaling payload is exchanged out of band; it is not stored in Supabase or a relay queue. When no ICE server configuration is supplied, the browser attempts host-candidate connectivity only, which is suitable only when the network permits direct peer reachability (commonly the same Wi-Fi, subject to browser/network restrictions).
+
+For internet traversal, configure `VITE_P2P_ICE_SERVERS` as a JSON array of standard `RTCIceServer` objects. For domestic-only connectivity, the STUN/TURN endpoints and any automatic signaling service must themselves be reachable inside that domestic network. The repository does not provision or host those endpoints. Do not configure public international STUN/TURN as the only route and claim domestic outage resilience.
+
+Browser PWA constraints:
+- A browser PWA cannot open arbitrary UDP multicast sockets or run a background discovery daemon. Automatic local discovery requires a supported platform facility or a separately deployed discovery service.
+- Manual SDP exchange can establish a direct peer channel without a signaling server, but it is not automatic peer discovery.
+- WebRTC channels are ephemeral. After process suspension, reload, or network change, the connection must be re-established and the durable operation outbox replayed. The current implementation does not yet complete that durable replay protocol.
+
+## Supervisor backup responsibility
+
+- A supervisor account may initiate and inspect backups without becoming a workspace master or live-sync server.
+- A verified full backup must include every canonical business collection and relationship, bank reconciliation mappings and decisions, inventory/FIFO layers, voucher and audit history, fiscal locks, tombstones, operation log, replication cursors, and schema/version metadata.
+- Backup creation is a consistent snapshot: pause or snapshot the local transaction boundary, serialize the complete workspace, encrypt client-side, calculate a cryptographic digest, upload to Supabase Storage, then read back/verify the stored object and manifest before marking it valid.
+- Private signing keys, pairing tokens, session tokens, device secrets and local unlock credentials must never be included in the backup.
+- Restore validates ciphertext digest, decryption, schema compatibility, all accounting invariants and cross-record references before changing local data. It first creates a safety snapshot and only then performs an atomic local replacement.
+- Supervisor backup permission does not imply permission to alter accounting records or revoke manager devices. Manager approval is required for destructive restore or replacement.
