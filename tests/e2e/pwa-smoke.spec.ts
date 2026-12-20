@@ -782,7 +782,7 @@ test('storage conflict warning exports both copies without mutating either', asy
     const key = 'billion_hesab_company_v2';
     const localRaw = localStorage.getItem(key);
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('billion_hesab_vault_v1', 1);
+      const request = indexedDB.open('billion_hesab_vault_v1', 2);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -813,7 +813,7 @@ test('storage conflict warning exports both copies without mutating either', asy
     const vaultValue = vaultCopy;
     localStorage.setItem(key, localRaw);
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('billion_hesab_vault_v1', 1);
+      const request = indexedDB.open('billion_hesab_vault_v1', 2);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -839,7 +839,7 @@ test('storage conflict warning exports both copies without mutating either', asy
   await expect.poll(() => page.evaluate(async () => {
     const key = 'billion_hesab_company_v2';
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('billion_hesab_vault_v1', 1);
+      const request = indexedDB.open('billion_hesab_vault_v1', 2);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -887,7 +887,7 @@ test('storage conflict warning exports both copies without mutating either', asy
     const key = 'billion_hesab_company_v2';
     const localStorageRaw = localStorage.getItem(key);
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('billion_hesab_vault_v1', 1);
+      const request = indexedDB.open('billion_hesab_vault_v1', 2);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
