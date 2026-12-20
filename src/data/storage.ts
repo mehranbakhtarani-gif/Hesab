@@ -567,7 +567,7 @@ function getDeletedP2PRecords(item: { key: string; storedValue: unknown; previou
   }
 }
 
-const P2P_SYNC_STORAGE_KEYS = new Set<string>([
+export const P2P_SYNC_STORAGE_KEYS: ReadonlySet<string> = new Set<string>([
   STORAGE_KEYS.journals, STORAGE_KEYS.invoices, STORAGE_KEYS.cheques,
   STORAGE_KEYS.inventory, STORAGE_KEYS.purchaseOrders, STORAGE_KEYS.fifoLayers,
   STORAGE_KEYS.parties, STORAGE_KEYS.followupNotes, STORAGE_KEYS.movements, STORAGE_KEYS.bankTxs,
