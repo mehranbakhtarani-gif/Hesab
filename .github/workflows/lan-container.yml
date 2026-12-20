@@ -200,7 +200,7 @@ jobs:
         run: |
           set -euo pipefail
           BASE="https://$HESAB_HOSTNAME"
-          CURL=(curl --silent --show-error --insecure --resolve "$HESAB_HOSTNAME:443:127.0.0.1")
+          CURL=(curl --silent --show-error --insecure --resolve "$HESAB_HOSTNAME:443:127.0.0.1" -H "Origin: https://$HESAB_HOSTNAME")
           CHANGE_BODY='{"action":"apply","operation_id":"33333333-3333-4333-8333-333333333333","changes":[{"record_key":"company","expected_version":1,"data":{"name":"changed-after-backup"},"deleted":false}]}'
           CHANGED="$("${CURL[@]}" --fail "$BASE/functions/v1/hesab-shared-api" \
             -H 'Content-Type: application/json' -H "Authorization: Bearer $LAN_SESSION_TOKEN" \
