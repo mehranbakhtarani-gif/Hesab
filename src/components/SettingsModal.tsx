@@ -397,7 +397,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleRestoreCloudBackup = async () => {
     if (!cloudSession) { setCloudNotice('ابتدا اتصال امن پشتیبان را برقرار کنید.'); return; }
     if (backupPassphrase.trim().length < 8) { setCloudNotice('برای رمزگشایی، رمز پشتیبان حداقل ۸ نویسه را وارد کنید.'); return; }
-    if (!window.confirm('بازیابی پشتیبان ابری، داده‌های فعلی این دستگاه را با نسخهٔ ذخیره‌شده جایگزین می‌کند. ابتدا یک اسنپ‌شات محلی ساخته می‌شود. ادامه می‌دهید؟')) return;
+    if (!window.confirm('بازیابی پشتیبان ابری، داده‌های فعلی این دستگاه را با نسخهٔ ذخیره‌شده جایگزین می‌کند. رکوردهایی که حذف آن‌ها قبلاً بین دستگاه‌ها ثبت شده، برای جلوگیری از بازگشت ناخواسته همچنان حذف‌شده می‌مانند. ابتدا یک اسنپ‌شات محلی ساخته می‌شود. ادامه می‌دهید؟')) return;
     setCloudBusy(true);
     try {
       const snapshotSaved = await onCreateSnapshot('قبل از بازیابی پشتیبان ابری');
@@ -1703,7 +1703,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           if (isEncryptedBackupEnvelope(parsed)) {
                             if (restorePassphrase.trim().length >= 4) {
                               const plain = await decryptBackupPayload(parsed, restorePassphrase);
-                              if (!window.confirm('بازیابی این فایل، بخش‌های انتخاب‌شده از داده‌های فعلی را جایگزین می‌کند. قبل از ادامه مطمئن شوید نسخهٔ پشتیبان دارید. ادامه می‌دهید؟')) return;
+                              if (!window.confirm('بازیابی این فایل، بخش‌های انتخاب‌شده از داده‌های فعلی را جایگزین می‌کند. رکوردهایی که حذف آن‌ها قبلاً بین دستگاه‌ها ثبت شده، برای جلوگیری از بازگشت ناخواسته همچنان حذف‌شده می‌مانند. قبل از ادامه مطمئن شوید نسخهٔ پشتیبان دارید. ادامه می‌دهید؟')) return;
                               const restored = await onImportBackup(filterSnapshotJson(plain));
                               if (restored === true) {
                                 setPendingEncryptedRaw(null);
@@ -1719,7 +1719,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               setBackupNotice('فایل رمزگذاری‌شده شناسایی شد؛ لطفاً رمز عبور فایل را وارد و تایید کنید.');
                             }
                           } else {
-                            if (!window.confirm('بازیابی این فایل، بخش‌های انتخاب‌شده از داده‌های فعلی را جایگزین می‌کند. قبل از ادامه مطمئن شوید نسخهٔ پشتیبان دارید. ادامه می‌دهید؟')) return;
+                            if (!window.confirm('بازیابی این فایل، بخش‌های انتخاب‌شده از داده‌های فعلی را جایگزین می‌کند. رکوردهایی که حذف آن‌ها قبلاً بین دستگاه‌ها ثبت شده، برای جلوگیری از بازگشت ناخواسته همچنان حذف‌شده می‌مانند. قبل از ادامه مطمئن شوید نسخهٔ پشتیبان دارید. ادامه می‌دهید؟')) return;
                             const restored = await onImportBackup(filterSnapshotJson(reader.result));
                             if (restored === true) {
                               setPendingEncryptedRaw(null);
@@ -1780,7 +1780,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       try {
                         const env = JSON.parse(pendingEncryptedRaw);
                         const plain = await decryptBackupPayload(env, restorePassphrase);
-                        if (!window.confirm('بازیابی این فایل، بخش‌های انتخاب‌شده از داده‌های فعلی را جایگزین می‌کند. قبل از ادامه مطمئن شوید نسخهٔ پشتیبان دارید. ادامه می‌دهید؟')) return;
+                        if (!window.confirm('بازیابی این فایل، بخش‌های انتخاب‌شده از داده‌های فعلی را جایگزین می‌کند. رکوردهایی که حذف آن‌ها قبلاً بین دستگاه‌ها ثبت شده، برای جلوگیری از بازگشت ناخواسته همچنان حذف‌شده می‌مانند. قبل از ادامه مطمئن شوید نسخهٔ پشتیبان دارید. ادامه می‌دهید؟')) return;
                         const parsedPlain = JSON.parse(plain) as Record<string, unknown>;
                         const allSelected = Object.values(restoreScope).every(Boolean);
                         const selectedPlain = allSelected ? plain : (() => {
