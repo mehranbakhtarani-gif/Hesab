@@ -42,12 +42,23 @@ test('fragments large P2P operations into DataChannel-safe, lossless frames', ()
   const chunks = splitPeerOperationPayload(payload);
   assert.ok(chunks);
   assert.ok(chunks.length > 1);
-  assert.ok(chunks.every((chunk) => chunk.length <= 10 * 1024));
+  assert.ok(chunks.every((chunk) => new TextEncoder().encode(chunk).byteLength <= 10 * 1024));
   assert.equal(chunks.join(''), payload);
 });
 
-test('rejects P2P operations larger than the bounded reassembly limit', () => {
-  assert.equal(splitPeerOperationPayload('x'.repeat(16 * 1024 * 1024 + 1)), null);
+test('fragments Persian and emoji payloads by UTF-8 bytes without splitting code points', () => {
+  const payload = 'حسابداری فارسی 😀 '.repeat(2_000);
+  const chunks = splitPeerOperationPayload(payload);
+  assert.ok(chunks);
+  assert.ok(chunks.length > 1);
+  assert.ok(chunks.every((chunk) => new TextEncoder().encode(chunk).byteLength <= 10 * 1024));
+  assert.equal(chunks.join(''), payload);
+});
+
+test('rejects operations whose UTF-8 byte size exceeds the bounded reassembly limit', () => {
+  const payload = '😀'.repeat(4 * 1024 * 1024 + 1);
+  assert.ok(payload.length < 16 * 1024 * 1024);
+  assert.equal(splitPeerOperationPayload(payload), null);
 });
 
 
