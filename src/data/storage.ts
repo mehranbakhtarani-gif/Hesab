@@ -333,8 +333,21 @@ export function saveStored<T>(key: string, value: T): void {
   // enqueues it after sync bootstrap, so first-run defaults stay local while
   // a genuinely new business record created later is not silently skipped.
   if (saved && recordKey && previous !== serialized) {
-    void persistLocalRecord(recordKey, storedValue, { enqueueForSync: true })
-      .then(() => mirrorWorkspaceFolderAfterCommit()).catch(() => undefined);
+    if (P2P_SYNC_STORAGE_KEYS.has(key) && Array.isArray(storedValue)) {
+      // State-only UI mutations still enter the same atomic P2P commit path.
+      // Explicit commits have already mirrored localStorage, so they do not
+      // enqueue a duplicate operation when their React effects run.
+      void commitDurableStorageBatch({ [key]: storedValue }).catch(() => {
+        try {
+          if (window.localStorage.getItem(key) !== serialized) return;
+          if (previous === null) window.localStorage.removeItem(key);
+          else if (previous !== null) window.localStorage.setItem(key, previous);
+        } catch { /* preserve the original storage failure */ }
+      });
+    } else {
+      void persistLocalRecord(recordKey, storedValue, { enqueueForSync: false })
+        .then(() => mirrorWorkspaceFolderAfterCommit()).catch(() => undefined);
+    }
   }
 }
 
@@ -347,7 +360,7 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
   }
   const previous = new Map<string, string | null>();
   const serialized = new Map<string, string>();
-  const shared: Array<{ recordKey: SharedRecordKey; data: unknown; options: { enqueueForSync: true } }> = [];
+  const shared: Array<{ recordKey: SharedRecordKey; data: unknown; options: { enqueueForSync: false } }> = [];
   for (const [key, value] of Object.entries(values)) {
     const stored = key === STORAGE_KEYS.snapshots && Array.isArray(value) ? value.slice(0, MAX_BACKUP_SNAPSHOTS) : value;
     previous.set(key, window.localStorage.getItem(key));
@@ -355,7 +368,7 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
     const recordKey = SHARED_STORAGE_KEY_MAP[key];
     // The local database suppresses outbox writes until bootstrap is complete.
     // Include first inserts so newly created business records are not missed.
-    if (recordKey && previous.get(key) !== serialized.get(key)) shared.push({ recordKey, data: stored, options: { enqueueForSync: true } });
+    if (recordKey && previous.get(key) !== serialized.get(key)) shared.push({ recordKey, data: stored, options: { enqueueForSync: false } });
   }
   const written: string[] = [];
   try {
@@ -567,7 +580,7 @@ export async function commitDurableStorageBatch(
   }
   // One Dexie transaction commits canonical records, sync rows and P2P envelopes.
   await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
-    recordKey, data: storedValue, options: { enqueueForSync: true as const },
+    recordKey, data: storedValue, options: { enqueueForSync: false as const },
   })), [...metaEntries, ...p2pMetaEntries]);
 
   const mirrorPendingKeys: string[] = [];
