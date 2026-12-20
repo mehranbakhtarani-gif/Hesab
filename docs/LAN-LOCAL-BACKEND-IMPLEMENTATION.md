@@ -1,6 +1,6 @@
 # Local Shared Sync Backend — Implementation Specification
 
-Status: architecture verified; runtime implementation not yet complete.
+Status: PostgreSQL/PostgREST container foundation and checksum-verified migration runner implemented on `feat/self-hosted-postgres-lan-foundation`; Express API adapter and end-to-end acceptance remain incomplete.
 
 Target branch: `integration/final-main-merge-v2` (candidate only). This document is not a deployment approval.
 
