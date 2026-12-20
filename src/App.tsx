@@ -153,6 +153,7 @@ import {
   recoverMissingSharedRecordsFromLocalDatabase,
   createLocalFirstStorageRecoveryBundle,
   commitDurableStorageBatch,
+  recoverPendingBackupRestore,
   STORAGE_KEYS,
 } from './data/storage';
 import {
@@ -734,12 +735,17 @@ function HesabApp() {
   // IndexedDB cache-wipe recovery on mount (before enabling write-through mirroring)
   useEffect(() => {
     let active = true;
-    recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS))
-      .then(async (legacyRecovery) => {
+    recoverPendingBackupRestore()
+      .then(async (backupRestoreRecovery) => {
+        const legacyRecovery = await recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS));
         const localFirstRecovery = await recoverMissingSharedRecordsFromLocalDatabase(Object.values(STORAGE_KEYS));
         if (!active) return;
         const conflictingKeys = [...new Set([...legacyRecovery.conflictingKeys, ...localFirstRecovery.conflictingKeys])];
-        const recoveredValues = { ...legacyRecovery.recoveredValues, ...localFirstRecovery.recoveredValues };
+        const recoveredValues = {
+          ...backupRestoreRecovery.recoveredValues,
+          ...legacyRecovery.recoveredValues,
+          ...localFirstRecovery.recoveredValues,
+        };
         // If either durable store disagrees with localStorage, do not hydrate
         // a competing copy into React state.
         for (const key of conflictingKeys) delete recoveredValues[key];
@@ -779,7 +785,7 @@ function HesabApp() {
         }
       })
       .catch(() => {
-        if (active) setStorageRecoveryError('بررسی مخزن پایدار IndexedDB انجام نشد. تا رفع مشکل، از ثبت اطلاعات مهم خودداری کنید و پیش از ادامه نسخهٔ پشتیبان تهیه کنید.');
+        if (active) setStorageRecoveryError('بازیابی خودکار اطلاعات محلی ناموفق بود؛ نشانگر بازیابی حفظ شده و برای جلوگیری از بازنویسی داده‌ها، فضای کاری تا رفع مشکل قفل می‌ماند.');
       })
       .finally(() => {
         if (active) setIdbReady(true);
