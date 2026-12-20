@@ -1,7 +1,7 @@
 import { DEFAULT_COMPANY_SETTINGS, DEFAULT_INVOICE_SETTINGS } from './accountingData';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './meshSync';
+import { applyMeshRecordTombstones, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './meshSync';
 import { STORAGE_KEYS } from './storage';
 
 const validRecords: Array<[string, Record<string, unknown>]> = [
@@ -75,6 +75,25 @@ test('validates bank reconciliation backup payloads as conflict-safe P2P data', 
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.bankReconciliation, withSession), true);
   assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.bankReconciliation, empty, withSession), true);
   assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.bankReconciliation, withSession, withSession), false);
+});
+
+test('replicates deletes only when the remote prior record still matches locally', () => {
+  const prior = {
+    id: 'employee-1', personnelCode: 'E1', fullName: 'Employee One', nationalId: 'N1',
+    department: 'Finance', roleTitle: 'Clerk', baseMonthlySalaryIrr: 100,
+    housingAllowanceIrr: 0, groceryBonusIrr: 0, childrenCount: 0, active: true,
+  };
+  const changedLocally = { ...prior, fullName: 'Employee Changed' };
+  const independent = { ...prior, id: 'employee-2', personnelCode: 'E2', fullName: 'Employee Two' };
+  assert.equal(isSupportedMeshDeltaBatch([{
+    storageKey: STORAGE_KEYS.employees, payload: [], deletedRecords: [prior],
+  }]), true);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.employees, [prior], [], [prior]), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.employees, [changedLocally], [], [prior]), true);
+  assert.deepEqual(
+    applyMeshRecordTombstones(STORAGE_KEYS.employees, [prior, independent], [prior]),
+    [independent],
+  );
 });
 
 test('validates fiscal-year locks and never silently accepts a remote unlock', () => {
