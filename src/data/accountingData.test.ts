@@ -292,6 +292,52 @@ test('applyManualInventoryMovementAndFifo tracks FIFO layers oldest-first and bu
   assert.equal(shortageJournal.lineItems?.[1].accountCode, '10501');
 });
 
+test('manual warehouse transfer moves the complete FIFO stack without changing stock value', () => {
+  const item = INITIAL_INVENTORY[0];
+  const layers = seedInitialFifoLayers([item]);
+  const beforeQty = layers.reduce((sum, layer) => sum + layer.remainingQty, 0);
+  const beforeValue = layers.reduce((sum, layer) => sum + layer.remainingQty * layer.unitCost, 0);
+  const destination = 'انبار مقصد تست';
+
+  const result = applyManualInventoryMovementAndFifo({
+    item,
+    type: 'انتقال',
+    qty: item.qtyOnHand,
+    targetWarehouse: destination,
+    unitCost: item.fifoUnitCost,
+    referenceDoc: 'TRF-TEST-01',
+    fifoLayers: layers,
+  });
+
+  assert.equal(result.updatedItem.warehouse, destination);
+  assert.equal(result.updatedItem.qtyOnHand, item.qtyOnHand);
+  assert.ok(result.nextFifoLayers.filter((layer) => layer.sku === item.sku && layer.remainingQty > 0)
+    .every((layer) => layer.warehouse === destination));
+  assert.equal(result.nextFifoLayers.reduce((sum, layer) => sum + layer.remainingQty, 0), beforeQty);
+  assert.equal(result.nextFifoLayers.reduce((sum, layer) => sum + layer.remainingQty * layer.unitCost, 0), beforeValue);
+  assert.equal(result.totalValueDeltaIrr, 0);
+  assert.equal(result.movement.type, 'انتقال');
+
+  assert.throws(() => applyManualInventoryMovementAndFifo({
+    item,
+    type: 'انتقال',
+    qty: item.qtyOnHand - 1,
+    targetWarehouse: destination,
+    unitCost: item.fifoUnitCost,
+    referenceDoc: 'TRF-TEST-PARTIAL',
+    fifoLayers: layers,
+  }));
+  assert.throws(() => applyManualInventoryMovementAndFifo({
+    item,
+    type: 'انتقال',
+    qty: item.qtyOnHand,
+    targetWarehouse: item.warehouse,
+    unitCost: item.fifoUnitCost,
+    referenceDoc: 'TRF-TEST-SAME',
+    fifoLayers: layers,
+  }));
+});
+
 test('buildInvoiceAutoJournal and buildReversalJournalEntry produce balanced compound entries', () => {
   const multiLineInv: InvoiceRecord = {
     ...INITIAL_INVOICES[0],
