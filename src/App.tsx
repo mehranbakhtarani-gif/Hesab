@@ -3,7 +3,6 @@ const AiAssistantModal = lazy(() => import('./components/AiAssistantModal').then
 import { LoginScreen } from './components/LoginScreen';
 import { CashShiftCloseModal } from './components/CashShiftCloseModal';
 import { PeriodCloseModal } from './components/PeriodCloseModal';
-import { SyncConflictPanel } from './components/SyncConflictPanel';
 
 import { BackgroundScene } from './components/BackgroundScene';
 import { DesktopSidebar } from './components/DesktopSidebar';
@@ -44,8 +43,6 @@ import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPee
 import { acknowledgePeerOperation, hasReceivedPeerOperation, recordReceivedPeerOperation } from './data/peerOperationJournal';
 import { flushDurableMeshOutbox } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
-import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
-import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
 import { hasClosedPeriodMutation as detectClosedPeriodMutation } from './data/closedPeriodMutation';
 import { getBulkInvoiceVoidBlockReason, getSingleInvoiceVoidBlockReason } from './data/invoiceVoidGuards';
@@ -622,8 +619,6 @@ function HesabApp() {
   const [storageRecoveryError, setStorageRecoveryError] = useState<string | null>(null);
   const [backupRestoreRecoveryBlocked, setBackupRestoreRecoveryBlocked] = useState(false);
   const [storagePersistenceEnabled, setStoragePersistenceEnabled] = useState(false);
-  const [sharedSyncConflicts, setSharedSyncConflicts] = useState<LocalSyncConflict[]>([]);
-  const [sharedSyncError, setSharedSyncError] = useState<string | null>(null);
   const [cashShiftCloseOpen, setCashShiftCloseOpen] = useState(false);
   const [periodCloseOpen, setPeriodCloseOpen] = useState(false);
   const undoTimerRef = useRef<number | null>(null);
@@ -870,53 +865,6 @@ function HesabApp() {
     },
     [idbReady, storagePersistenceEnabled, storageRecoveryConflicts, hasClosedPeriodMutation, showToast]
   );
-
-  // Shared sync starts only after the legacy IndexedDB vault has recovered.
-  // Local-first operation remains available when no valid shared session exists.
-  useEffect(() => {
-    if (!idbReady) return;
-    let active = true;
-    const refreshConflicts = async () => {
-      try {
-        const conflicts = await listLocalSyncConflicts();
-        if (active) setSharedSyncConflicts(conflicts.filter((item) => item.status === 'open'));
-      } catch { /* local conflict view is best-effort */ }
-    };
-    void refreshConflicts();
-    if (!isOnline || !getSavedSharedSession()) return () => { active = false; };
-    const sync = async () => {
-      try {
-        const result = await runSharedSyncCycle();
-        if (active) setSharedSyncError(null);
-        await refreshConflicts();
-        if (active && result.appliedRemote > 0) {
-          // Remote records are committed to localStorage before this reload;
-          // App state is initialized from those canonical local values.
-          window.location.reload();
-        }
-      } catch (error) {
-        // Terminal idempotency failures must be visible. The immutable batch remains
-        // in IndexedDB and is deliberately not discarded or silently regenerated.
-        const failure = error as Error & { code?: string };
-        if (active && (
-          failure.code === 'LEGACY_RECEIPT_UNVERIFIABLE' ||
-          failure.code === 'IDEMPOTENCY_KEY_REUSED' ||
-          failure.code === 'OPERATION_DEVICE_MISMATCH'
-        )) {
-          setSharedSyncError(failure.message);
-        }
-      }
-    };
-    void sync();
-    const interval = window.setInterval(() => { void sync(); }, 30_000);
-    const handleOnline = () => { void sync(); };
-    window.addEventListener('online', handleOnline);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-      window.removeEventListener('online', handleOnline);
-    };
-  }, [idbReady, isOnline]);
 
   // Persist domain states cleanly to localStorage + IndexedDB vault
   useEffect(() => persistDomainKey(STORAGE_KEYS.role, role), [role, persistDomainKey]);
@@ -4632,32 +4580,6 @@ function HesabApp() {
         onUnlock={() => setSessionLocked(false)}
       />
 
-      {sharedSyncError && (
-        <div
-          role="alert"
-          aria-live="assertive"
-          className="fixed top-[calc(1rem+env(safe-area-inset-top,0px))] inset-x-3 sm:inset-x-auto sm:end-5 z-[96] sm:max-w-lg rounded-xl border border-amber-500/40 bg-amber-950 text-amber-50 p-4 shadow-2xl no-print"
-        >
-          <div className="flex items-start gap-3">
-            <span className="text-lg" aria-hidden="true">⚠️</span>
-            <div className="min-w-0 flex-1">
-              <strong className="block text-sm mb-1">همگام‌سازی متوقف شده است</strong>
-              <p className="text-xs leading-6">{sharedSyncError}</p>
-              <p className="text-[11px] leading-5 mt-2 text-amber-200/80">اطلاعات محلی حذف نشده است. برای جلوگیری از ارسال دوبارهٔ ناامن، بستهٔ معلق حفظ شده است.</p>
-            </div>
-            <button type="button" aria-label="بستن پیام خطای همگام‌سازی" onClick={() => setSharedSyncError(null)} className="shrink-0 rounded-lg px-2 py-1 text-amber-100 hover:bg-white/10">×</button>
-          </div>
-        </div>
-      )}
-      <SyncConflictPanel
-        conflicts={sharedSyncConflicts}
-        onResolve={async (conflictId, choice) => {
-          await resolveSharedSyncConflict(conflictId, choice);
-          const conflicts = await listLocalSyncConflicts();
-          setSharedSyncConflicts(conflicts.filter((item) => item.status === 'open'));
-          if (choice === 'remote') window.location.reload();
-        }}
-      />
 
       {toastMsg && (
         <div
@@ -4703,7 +4625,7 @@ export default function App() {
   return (
     <>
       <div className="fixed top-2 inset-x-2 z-[120] mx-auto flex max-w-xl items-center justify-between gap-3 rounded-xl border border-slate-200/70 bg-white/90 px-3 py-2 text-[11px] text-slate-700 shadow-lg backdrop-blur dark:border-white/10 dark:bg-slate-950/90 dark:text-slate-200">
-        <span>{session ? 'نشست فضای کاری مشترک ثبت شده؛ همگام‌سازی پس از بازیابی اطلاعات محلی انجام می‌شود.' : 'حالت محلی فعال است؛ داده‌ها روی همین دستگاه نگهداری می‌شوند.'}</span>
+        <span>{session ? 'نشست کاربری ثبت شده؛ همگام‌سازی داده‌ها فقط از مسیر مستقیم P2P انجام می‌شود.' : 'حالت محلی فعال است؛ داده‌ها روی همین دستگاه نگهداری می‌شوند.'}</span>
         <button type="button" onClick={() => setUnlocked(false)} className="shrink-0 rounded-lg border border-current/20 px-2 py-1 font-semibold">ورود / اتصال</button>
       </div>
       <Suspense fallback={<div dir="rtl" className="min-h-screen grid place-items-center text-sm text-slate-600 dark:text-slate-300">در حال بارگذاری فضای کاری…</div>}>
