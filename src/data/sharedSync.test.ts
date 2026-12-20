@@ -20,9 +20,9 @@ test('shared workspace exposes exactly the three approved devices', () => {
   assert.equal(isSharedDeviceId('ehsan_mobile'), true);
   assert.equal(isSharedDeviceId('shop_laptop'), true);
   assert.equal(isSharedDeviceId('fourth_device'), false);
-  assert.equal(getSharedDeviceLabel('mehran_mobile'), 'موبایل مهران');
-  assert.equal(getSharedDeviceLabel('ehsan_mobile'), 'موبایل احسان');
-  assert.equal(getSharedDeviceLabel('shop_laptop'), 'لپ‌تاپ مغازه');
+  assert.equal(getSharedDeviceLabel('mehran_mobile'), 'دستگاه مدیر اول');
+  assert.equal(getSharedDeviceLabel('ehsan_mobile'), 'دستگاه مدیر دوم');
+  assert.equal(getSharedDeviceLabel('shop_laptop'), 'دستگاه ناظر پشتیبان');
 });
 
 test('shared data allowlist includes business records but excludes device-local settings and secrets', () => {
