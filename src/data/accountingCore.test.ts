@@ -674,3 +674,30 @@ test('sales return rejects a source invoice belonging to another customer withou
   assert.equal(result.nextFifoLayers, fifoLayers);
   assert.deepEqual(result.newMovements, []);
 });
+
+
+test('sale requires complete FIFO allocations before posting', () => {
+  const invoice = purchaseInvoice({ invoiceType: 'sale', items: [{
+    id: 'sale-line', sku: 'SKU-TEST', productName: 'کالای آزمایشی', quantity: 3,
+    unit: 'عدد', unitPrice: 200_000, discountPct: 0, vatPct: 0, lineTotal: 600_000,
+  }] });
+  const inventory = [{
+    id: 'inv-test', sku: 'SKU-TEST', name: 'کالای آزمایشی', warehouse: 'انبار مرکزی FIFO',
+    qtyOnHand: 3, cartonCount: 0, fifoUnitCost: 100, totalValue: 300,
+  }] as InventoryItem[];
+  const layers = [{
+    id: 'fifo-a', sku: 'SKU-TEST', productName: 'کالای آزمایشی', warehouse: 'انبار مرکزی FIFO',
+    date: '1405/09/01', lotNumber: 'LOT-A', initialQty: 2, remainingQty: 2, unitCost: 100, sourceDoc: 'OPENING',
+  }] as FifoCostLayer[];
+  const rejected = applyInvoiceInventoryAndFifo({ invoice, inventory, fifoLayers: layers });
+  assert.match(rejected.error ?? '', /FIFO/);
+  assert.deepEqual(rejected.nextInventory, inventory);
+  assert.deepEqual(rejected.nextFifoLayers, layers);
+  assert.deepEqual(rejected.newMovements, []);
+  assert.equal(layers[0].remainingQty, 2);
+  const complete = [{ ...layers[0], initialQty: 3, remainingQty: 3 }];
+  const posted = applyInvoiceInventoryAndFifo({ invoice, inventory, fifoLayers: complete });
+  assert.equal(posted.error, undefined);
+  assert.equal(posted.fifoConsumptions?.[0].quantity, 3);
+  assert.equal(posted.fifoConsumptions?.[0].totalCost, 300);
+});

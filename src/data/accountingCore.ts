@@ -227,8 +227,17 @@ export function applyInvoiceInventoryAndFifo(params: {
         });
       }
 
-      // Regular outbound issues retain the legacy fallback; purchase returns never do.
-      if (qtyRemainingToIssue > 0 && invoice.invoiceType !== 'purchase_return') {
+      // A sale must retain the actual layer allocation for future returns.
+      // Reject the whole posting if any part would require an estimated cost.
+      if (invoice.invoiceType === 'sale' && qtyRemainingToIssue > 1e-8) {
+        return {
+          nextInventory: inventory, nextFifoLayers: fifoLayers, newMovements: [], totalCogsIrr: 0,
+          error: `لایه‌های FIFO برای فروش کالای ${line.sku} به اندازه کافی ثبت نشده‌اند؛ ابتدا کاردکس کالا را بررسی کنید.`,
+        };
+      }
+
+      // Other legacy outbound issues retain the existing fallback.
+      if (qtyRemainingToIssue > 0 && invoice.invoiceType !== 'purchase_return' && invoice.invoiceType !== 'sale') {
         const fallbackUnitCost =
           invItem?.fifoUnitCost || Math.round(line.unitPrice * 0.78);
         lineCogs += qtyRemainingToIssue * fallbackUnitCost;
