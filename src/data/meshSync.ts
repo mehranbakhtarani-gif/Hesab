@@ -1,3 +1,4 @@
+import { DEFAULT_COMPANY_SETTINGS, DEFAULT_INVOICE_SETTINGS } from './accountingData';
 import { isBankReconciliationBackupPayload } from './bankReconciliationStore';
 import { STORAGE_KEYS } from './storage';
 
@@ -227,6 +228,8 @@ export function hasConflictingMeshRecordOverlap(
   incomingPayload: unknown,
 ): boolean {
   if (storageKey === STORAGE_KEYS.bankReconciliation) {
+    const local = localPayload as { sessions?: unknown[]; lastSessionId?: unknown } | null;
+    if (local && Array.isArray(local.sessions) && local.sessions.length === 0 && local.lastSessionId == null) return false;
     return stableMeshJson(localPayload) !== stableMeshJson(incomingPayload);
   }
   if (MESH_STRING_ARRAY_KEYS.has(storageKey)) {
@@ -237,6 +240,8 @@ export function hasConflictingMeshRecordOverlap(
     return localPayload.some((item) => typeof item !== 'string' || !incoming.has(item));
   }
   if (MESH_OBJECT_SCHEMAS.has(storageKey)) {
+    if (storageKey === STORAGE_KEYS.company && stableMeshJson(localPayload) === stableMeshJson(DEFAULT_COMPANY_SETTINGS)) return false;
+    if (storageKey === STORAGE_KEYS.invoiceSettings && stableMeshJson(localPayload) === stableMeshJson(DEFAULT_INVOICE_SETTINGS)) return false;
     return stableMeshJson(localPayload) !== stableMeshJson(incomingPayload);
   }
   const schema = MESH_DELTA_SCHEMAS.get(storageKey);
