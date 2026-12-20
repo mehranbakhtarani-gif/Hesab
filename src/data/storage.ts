@@ -333,15 +333,16 @@ export function saveStored<T>(key: string, value: T): void {
   // enqueues it after sync bootstrap, so first-run defaults stay local while
   // a genuinely new business record created later is not silently skipped.
   if (saved && recordKey && previous !== serialized) {
-    if (P2P_SYNC_STORAGE_KEYS.has(key) && Array.isArray(storedValue)) {
+    if (P2P_SYNC_STORAGE_KEYS.has(key) && Array.isArray(storedValue) && previous !== null) {
       // State-only UI mutations still enter the same atomic P2P commit path.
+      // First-run defaults are local seed data, not user-authored operations.
       // Explicit commits have already mirrored localStorage, so they do not
       // enqueue a duplicate operation when their React effects run.
       void commitDurableStorageBatch({ [key]: storedValue }).catch(() => {
         try {
           if (window.localStorage.getItem(key) !== serialized) return;
           if (previous === null) window.localStorage.removeItem(key);
-          else if (previous !== null) window.localStorage.setItem(key, previous);
+          else window.localStorage.setItem(key, previous);
         } catch { /* preserve the original storage failure */ }
       });
     } else {
