@@ -32,7 +32,7 @@ const HANDLE_KEY = 'workspace-root';
 const LAST_CONTENT_KEY = 'last-snapshot-content';
 const SNAPSHOT_FILE = 'hesab-workspace.json';
 const MAX_SNAPSHOT_BYTES = 128 * 1024 * 1024;
-let lastWrittenContent = '';
+let lastWrittenDigest = '';
 let writeQueue: Promise<void> = Promise.resolve();
 
 function openHandleDatabase(): Promise<IDBDatabase> {
@@ -63,19 +63,25 @@ async function storeDirectoryHandle(handle: WorkspaceDirectoryHandle): Promise<v
   }
 }
 
-async function storeLastWrittenContent(raw: string): Promise<void> {
+function contentFingerprint(raw: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < raw.length; i += 1) hash = Math.imul(hash ^ raw.charCodeAt(i), 16777619);
+  return raw.length.toString(36) + '-' + (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+async function storeLastWrittenDigest(digest: string): Promise<void> {
   const db = await openHandleDatabase();
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(raw, LAST_CONTENT_KEY);
+      tx.objectStore(STORE_NAME).put(digest, LAST_CONTENT_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('ثبت اثرانگشت فایل پوشه ناموفق بود.'));
     });
   } finally { db.close(); }
 }
 
-async function loadLastWrittenContent(): Promise<string | null> {
+async function loadLastWrittenDigest(): Promise<string | null> {
   const db = await openHandleDatabase();
   try {
     return await new Promise((resolve, reject) => {
@@ -168,20 +174,20 @@ export async function getWorkspaceFolderStatus(): Promise<WorkspaceFolderStatus>
 }
 
 export async function writeWorkspaceFolderSnapshot(snapshot: unknown): Promise<void> {
-  writeQueue = writeQueue.then(async () => {
+  writeQueue = writeQueue.catch(() => undefined).then(async () => {
     const handle = await loadDirectoryHandle();
     if (!handle) return;
     const permission = await handle.queryPermission({ mode: 'readwrite' });
     if (permission !== 'granted') return;
     const raw = JSON.stringify(snapshot, null, 2);
-    if (raw.length > MAX_SNAPSHOT_BYTES) throw new Error('نسخهٔ فضای کاری از سقف اندازهٔ فایل بیشتر است.');
+    if (new TextEncoder().encode(raw).byteLength > MAX_SNAPSHOT_BYTES) throw new Error('نسخهٔ فضای کاری از سقف اندازهٔ فایل بیشتر است.');
     const file = await handle.getFileHandle(SNAPSHOT_FILE, { create: true });
     const writable = await file.createWritable();
     try {
       await writable.write(raw);
       await writable.close();
-      lastWrittenContent = raw;
-      await storeLastWrittenContent(raw);
+      lastWrittenDigest = contentFingerprint(raw);
+      await storeLastWrittenDigest(lastWrittenDigest);
     } catch (error) {
       await writable.abort?.().catch(() => undefined);
       throw error;
@@ -202,8 +208,8 @@ export async function disconnectWorkspaceFolder(): Promise<void> {
   } finally {
     db.close();
   }
-  lastWrittenContent = '';
-  await storeLastWrittenContent('');
+  lastWrittenDigest = '';
+  await storeLastWrittenDigest('');
 }
 
 export function watchWorkspaceFolder(
@@ -224,13 +230,14 @@ export function watchWorkspaceFolder(
       const raw = await readSnapshotText(handle);
       if (raw === null) return;
       if (!lastObserved) {
-        const baseline = await loadLastWrittenContent();
-        lastObserved = baseline ?? raw;
-        if (baseline === null || raw === baseline) return;
+        const baseline = await loadLastWrittenDigest();
+        lastObserved = baseline ?? contentFingerprint(raw);
+        if (baseline === null || contentFingerprint(raw) === baseline) return;
       }
-      if (raw !== lastObserved) {
-        lastObserved = raw;
-        if (raw !== lastWrittenContent) {
+      const digest = contentFingerprint(raw);
+      if (digest !== lastObserved) {
+        lastObserved = digest;
+        if (digest !== lastWrittenDigest) {
           parseWorkspaceFolderSnapshot(raw);
           onExternalChange(raw);
         }
