@@ -135,7 +135,7 @@ export const CashShiftCloseModal: React.FC<CashShiftCloseModalProps> = ({
         expectedPosIrr, countedPosIrr, varianceIrr: totalVarianceIrr, voucherPosted,
       };
       const next = [record, ...history].slice(0, 30);
-      await onAudit('بستن شیفت و ثبت گزارش Z', `صندوقدار: ${operatorName}؛ مغایرت کل: ${totalVarianceIrr}`, next);
+      await onCommitCloseShift(journalEntry, 'بستن شیفت و ثبت گزارش Z', `صندوقدار: ${operatorName}؛ مغایرت کل: ${totalVarianceIrr}`, next);
       setHistory(next);
       onNotify(voucherPosted ? 'شیفت صندوق بسته شد و سند تعدیل ثبت گردید.' : 'گزارش Z پایان شیفت صندوق ثبت شد.');
       setCounts({});
