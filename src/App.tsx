@@ -455,6 +455,8 @@ function HesabApp() {
   const [company, setCompany] = useState<CompanySettings>(() =>
     loadStored(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS)
   );
+  const companyRef = useRef(company);
+  useEffect(() => { companyRef.current = company; }, [company]);
   const [lockedFiscalYears, setLockedFiscalYears] = useState<string[]>(() => loadStored(STORAGE_KEYS.lockedFiscalYears, []));
   const [invoiceSettings, setInvoiceSettings] = useState<InvoicePrintSettings>(() =>
     loadStored(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS)
@@ -1697,7 +1699,13 @@ function HesabApp() {
       const extraP2PChanges = hasBankReconciliation
         ? [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: nextValues[STORAGE_KEYS.bankReconciliation] }]
         : [];
-      await commitDurableStorageBatch(durableValues, reconciliationMeta, {
+      const mergedAuditBase = Array.isArray(nextValues[STORAGE_KEYS.auditLogs])
+        ? nextValues[STORAGE_KEYS.auditLogs] as AuditLogEntry[]
+        : undefined;
+      await commitAuditedStorageBatch(
+        durableValues, 'رفع تعارض همگام‌سازی همتا', 'همگام‌سازی',
+        `انتخاب نسخهٔ ${choice === 'remote' ? 'دریافتی' : 'محلی'} برای ${Object.keys(nextValues).length} بخش`,
+        mergedAuditBase, reconciliationMeta, {
         queueP2P: role !== 'supervisor',
         extraP2PChanges,
         receivedTombstones: choice === 'remote'
@@ -1705,10 +1713,11 @@ function HesabApp() {
               .filter((change) => (change.deletedRecords?.length ?? 0) > 0)
               .map((change) => ({ storageKey: change.storageKey, records: change.deletedRecords! }))
           : [],
-      });
+        },
+      );
       if (choice === 'remote') {
         for (const [key, apply] of Object.entries(applyByKey)) {
-          if (Object.prototype.hasOwnProperty.call(nextValues, key)) apply(nextValues[key]);
+          if (key !== STORAGE_KEYS.auditLogs && Object.prototype.hasOwnProperty.call(nextValues, key)) apply(nextValues[key]);
         }
       }
       return;
@@ -1723,8 +1732,10 @@ function HesabApp() {
         throw new Error('حذف همتا قطعی است؛ برای نگه‌داشتن اطلاعات، نسخهٔ محلی را با شناسهٔ جدید بازسازی کنید.');
       }
       if (conflict.storageKey === STORAGE_KEYS.bankReconciliation) {
-        await commitDurableStorageBatch(
+        await commitAuditedStorageBatch(
           {},
+          'رفع تعارض تطبیق بانکی', 'همگام‌سازی', `انتخاب نسخهٔ محلی برای ${conflict.storageKey}`,
+          undefined,
           prepareBankReconciliationBackupRestore(local),
           {
             queueP2P: role !== 'supervisor',
@@ -1732,7 +1743,12 @@ function HesabApp() {
           },
         );
       } else {
-        await commitDurableStorageBatch({ [conflict.storageKey]: local }, [], { queueP2P: role !== 'supervisor' });
+        await commitAuditedStorageBatch(
+          { [conflict.storageKey]: local }, 'رفع تعارض همگام‌سازی همتا', 'همگام‌سازی',
+          `انتخاب نسخهٔ محلی برای ${conflict.storageKey}`,
+          conflict.storageKey === STORAGE_KEYS.auditLogs && Array.isArray(local) ? local as AuditLogEntry[] : undefined,
+          [], { queueP2P: role !== 'supervisor' },
+        );
       }
       return;
     }
@@ -1851,19 +1867,27 @@ function HesabApp() {
     }
     if (!applyState || nextValue === undefined) throw new Error('این نوع تعارض در نسخهٔ فعلی قابل حل نیست.');
     if (conflict.storageKey === STORAGE_KEYS.bankReconciliation) {
-      await commitDurableStorageBatch({}, prepareBankReconciliationBackupRestore(nextValue), {
-        queueP2P: role !== 'supervisor',
-        extraP2PChanges: [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: nextValue }],
-      });
+      await commitAuditedStorageBatch(
+        {}, 'رفع تعارض تطبیق بانکی', 'همگام‌سازی', `انتخاب نسخهٔ دریافتی برای ${conflict.storageKey}`,
+        undefined, prepareBankReconciliationBackupRestore(nextValue), {
+          queueP2P: role !== 'supervisor',
+          extraP2PChanges: [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: nextValue }],
+        },
+      );
     } else {
-      await commitDurableStorageBatch({ [conflict.storageKey]: nextValue }, [], {
-        queueP2P: role !== 'supervisor',
-        receivedTombstones: remoteDeletedRecords.length
-          ? [{ storageKey: conflict.storageKey, records: remoteDeletedRecords }]
-          : [],
-      });
+      await commitAuditedStorageBatch(
+        { [conflict.storageKey]: nextValue }, 'رفع تعارض همگام‌سازی همتا', 'همگام‌سازی',
+        `انتخاب نسخهٔ دریافتی برای ${conflict.storageKey}`,
+        conflict.storageKey === STORAGE_KEYS.auditLogs && Array.isArray(nextValue) ? nextValue as AuditLogEntry[] : undefined,
+        [], {
+          queueP2P: role !== 'supervisor',
+          receivedTombstones: remoteDeletedRecords.length
+            ? [{ storageKey: conflict.storageKey, records: remoteDeletedRecords }]
+            : [],
+        },
+      );
     }
-    applyState();
+    if (conflict.storageKey !== STORAGE_KEYS.auditLogs) applyState();
   }, [
     journals, invoices, cheques, inventory, purchaseOrders, fifoLayers, parties, pinnedInvoices,
     movements, bankTxs, assets, accounts, currencies, company, invoiceSettings, lockedFiscalYears, role,
@@ -2735,6 +2759,38 @@ function HesabApp() {
     }
   };
 
+  const handleUpdateCompany = async (nextCompany: CompanySettings) => {
+    const previousCompany = companyRef.current;
+    const changedKeys = (Object.keys(nextCompany) as Array<keyof CompanySettings>)
+      .filter((key) => nextCompany[key] !== company[key]);
+    const mergedCompany = { ...previousCompany };
+    for (const key of changedKeys) mergedCompany[key] = nextCompany[key] as never;
+    if (!changedKeys.length) return;
+    companyRef.current = mergedCompany;
+    try {
+      await commitAuditedStorageBatch(
+        { [STORAGE_KEYS.company]: mergedCompany },
+        'به‌روزرسانی تنظیمات شرکت', 'تنظیمات شرکت', 'تغییر اطلاعات و گزینه‌های شرکت',
+      );
+      setCompany(mergedCompany);
+    } catch (error) {
+      if (companyRef.current === mergedCompany) companyRef.current = previousCompany;
+      showToast(`تنظیمات شرکت ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
+    }
+  };
+
+  const handleSaveFilterPresets = async (nextPresets: SavedInvoiceFilterPreset[]) => {
+    try {
+      await commitAuditedStorageBatch(
+        { [STORAGE_KEYS.filterPresets]: nextPresets },
+        'ذخیرهٔ فیلترهای فاکتور', 'فاکتورها', `${toPersianDigits(nextPresets.length)} فیلتر ذخیره‌شده`,
+      );
+      setSavedFilterPresets(nextPresets);
+    } catch (error) {
+      showToast(`فیلترهای فاکتور ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
+    }
+  };
+
   const handleDeleteSnapshot = async (id: string) => {
     const target = snapshots.find((snapshot) => snapshot.id === id);
     if (!target) return;
@@ -3425,7 +3481,7 @@ function HesabApp() {
             }
             permissions={userPrefs.permissions}
             savedPresets={savedFilterPresets}
-            onSavePresets={setSavedFilterPresets}
+            onSavePresets={handleSaveFilterPresets}
             pinnedIds={pinnedInvoices}
             onTogglePin={async (id) => {
               const nextPinned = pinnedInvoices.includes(id) ? pinnedInvoices.filter((p) => p !== id) : [...pinnedInvoices, id];
@@ -5642,7 +5698,7 @@ function HesabApp() {
         onGetBackupSnapshot={handleGetBackupSnapshot}
         onUpdateUserPrefs={setUserPrefs}
         company={company}
-        onUpdateCompany={setCompany}
+        onUpdateCompany={handleUpdateCompany}
         invoiceSettings={invoiceSettings}
         onUpdateInvoiceSettings={handleUpdateInvoiceSettings}
         snapshots={snapshots}
