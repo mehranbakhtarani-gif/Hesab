@@ -2314,31 +2314,7 @@ function HesabApp() {
     showToast(`اپراتور فعال به «${op.fullName}» تغییر یافت.`);
   };
 
-  const recordOfflineMutationAndBroadcast = (
-    module: OfflineQueueItem['module'],
-    title: string,
-    payloadSummary: string,
-    storageKey?: string,
-    payload?: unknown
-  ) => {
-    if (storageKey && hasClosedPeriodMutation(storageKey, payload)) {
-      showToast('این دوره مالی بسته است؛ تغییرات سند یا فاکتور در سال قفل‌شده منتشر نمی‌شود.');
-      return;
-    }
-    const item: OfflineQueueItem = {
-      id: `oq-${Date.now()}-${Math.floor(Math.random() * 999)}`,
-      module,
-      title,
-      timestamp: getTodayShamsi(),
-      // Browser connectivity is not evidence that a P2P peer received this
-      // mutation. Only a peer ACK can establish delivery; legacy queue rows
-      // remain pending until this compatibility model is retired.
-      status: 'pending',
-      retryCount: 0,
-      payloadSummary,
-    };
-    setOfflineQueue((prev) => [item, ...prev].slice(0, 60));
-  };
+
 
   // P2P publication is now staged inside commitDurableStorageBatch; this
   // compatibility callback intentionally does not enqueue a second copy.
@@ -2360,13 +2336,7 @@ function HesabApp() {
     );
     setJournals(nextJ);
     setEditingJournal(null);
-    recordOfflineMutationAndBroadcast(
-      'journals',
-      `ویرایش سند ${updated.docNumber}`,
-      updated.description,
-      STORAGE_KEYS.journals,
-      nextJ
-    );
+
     playAudioCue('success', audioEnabled);
     showToast(
       durableResult.mirrorPendingKeys.includes(STORAGE_KEYS.journals)
@@ -2395,13 +2365,7 @@ function HesabApp() {
         `${reversed.docNumber} عطف به ${original.docNumber}`,
       );
       setJournals(nextJ);
-      recordOfflineMutationAndBroadcast(
-        'journals',
-        `سند برگشتی ${reversed.docNumber}`,
-        reversed.description,
-        STORAGE_KEYS.journals,
-        nextJ
-      );
+
       playAudioCue('success', audioEnabled);
       showToast(
         durableResult.mirrorPendingKeys.includes(STORAGE_KEYS.journals)
@@ -2601,13 +2565,7 @@ function HesabApp() {
     if (fifoRes.newMovements.length > 0) setMovements(nextMovements);
     if (autoJournal) setJournals(nextJournals);
     setInvoiceSettings(nextInvoiceSettings);
-    recordOfflineMutationAndBroadcast(
-      'invoices',
-      `صدور فاکتور ${invoiceToPost.invoiceNumber}`,
-      `${invoiceToPost.partyName} — ${invoiceToPost.amount.toLocaleString('en-US')} ریال`,
-      STORAGE_KEYS.invoices,
-      nextInvoices
-    );
+
     // Atomically broadcast linked stock, FIFO, movement, and journal slices to keep peers in trial-balance parity
     broadcastDeltaSilently(STORAGE_KEYS.inventory, fifoRes.nextInventory);
     broadcastDeltaSilently(STORAGE_KEYS.fifoLayers, fifoRes.nextFifoLayers);
@@ -3499,7 +3457,7 @@ function HesabApp() {
                }
               catch (error) { showToast(`ورود گروهی اسناد انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return false; }
               setJournals(nextJ);
-              recordOfflineMutationAndBroadcast('journals', 'ورود گروهی اسناد حسابداری', `${toPersianDigits(entries.length)} سند`, STORAGE_KEYS.journals, nextJ);
+
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(entries.length)} سند حسابداری با موفقیت وارد شد.`, undoSnap);
               return true;
@@ -3616,13 +3574,7 @@ function HesabApp() {
                   }
                   setInvoices(nextInvoices);
                   if (reversal) setJournals(nextJournals);
-                  recordOfflineMutationAndBroadcast(
-                    'invoices',
-                    `ابطال فاکتور ${target.invoiceNumber}`,
-                    target.partyName,
-                    STORAGE_KEYS.invoices,
-                    nextInvoices
-                  );
+
                   if (reversal) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
                   playAudioCue('success', audioEnabled);
                   showToast(`فاکتور ${target.invoiceNumber} با ثبت اتمی ابطال شد.`);
@@ -3653,7 +3605,7 @@ function HesabApp() {
                   showToast(error instanceof Error ? `تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
                 }
                 setInvoices(nextInvoices); if (settlement) setJournals(nextJournals);
-                recordOfflineMutationAndBroadcast('invoices', `تسویه فاکتور ${target.invoiceNumber}`, target.partyName, STORAGE_KEYS.invoices, nextInvoices);
+
                 if (settlement) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
                 playAudioCue('success', audioEnabled); showToast(`فاکتور ${target.invoiceNumber} با ثبت اتمی تسویه شد.`); return;
               }
@@ -3687,7 +3639,7 @@ function HesabApp() {
               catch (error) { showToast(`تغییر وضعیت فاکتور ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setInvoices(nextInvoices);
               if (nextJournals !== journals) setJournals(nextJournals);
-              recordOfflineMutationAndBroadcast('invoices', `تغییر وضعیت فاکتور ${id}`, status, STORAGE_KEYS.invoices, nextInvoices);
+
               if (nextJournals !== journals) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
@@ -3758,13 +3710,7 @@ function HesabApp() {
                 }
                 setInvoices(nextInvoices);
                 if (reversals.length) setJournals(nextJournals);
-                recordOfflineMutationAndBroadcast(
-                  'invoices',
-                  'ابطال گروهی فاکتورها',
-                  `${pendingTargets.length} فاکتور`,
-                  STORAGE_KEYS.invoices,
-                  nextInvoices
-                );
+
                 if (reversals.length) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
                 playAudioCue('success', audioEnabled);
                 showToast(`${toPersianDigits(pendingTargets.length)} فاکتور به‌صورت اتمی ابطال شد و ${toPersianDigits(reversals.length)} سند معکوس ثبت شد.`);
@@ -3798,7 +3744,7 @@ function HesabApp() {
                   showToast(error instanceof Error ? `تسویه گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
                 }
                 setInvoices(nextInvoices); if (newEntries.length) setJournals(nextJournals);
-                recordOfflineMutationAndBroadcast('invoices', 'تسویه گروهی فاکتورها', `${targets.length} فاکتور`, STORAGE_KEYS.invoices, nextInvoices);
+
                 if (newEntries.length) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
                 playAudioCue('success', audioEnabled); showToast(`${toPersianDigits(targets.length)} فاکتور به‌صورت اتمی تسویه شد.`); return;
               }
@@ -3869,7 +3815,7 @@ function HesabApp() {
                 showToast(error instanceof Error ? `تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
               }
               setInvoices(nextInvoices); setJournals(nextJournals); if (chequeIrr > 0) setCheques(nextCheques);
-              recordOfflineMutationAndBroadcast('invoices', `تسویه فاکتور ${target.invoiceNumber}`, target.partyName, STORAGE_KEYS.invoices, nextInvoices);
+
               broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
               if (chequeIrr > 0) broadcastDeltaSilently(STORAGE_KEYS.cheques, nextCheques);
               playAudioCue('success', audioEnabled); showToast(`تسویه ترکیبی فاکتور ${target.invoiceNumber} به‌صورت اتمی ثبت شد.`);
@@ -4051,13 +3997,7 @@ function HesabApp() {
               if (varJournal) setJournals(nextJournals);
 
               
-              recordOfflineMutationAndBroadcast(
-                'inventory',
-                source === 'stocktake' ? `انبارگردانی ${target.name}` : `${type} انبار ${target.name}`,
-                `${toPersianDigits(qty)} ${target.unit}`,
-                STORAGE_KEYS.inventory,
-                nextInv
-              );
+
               playAudioCue('success', audioEnabled);
               showToast(
                 varJournal
@@ -4630,13 +4570,7 @@ function HesabApp() {
               setMovements(nextMovements);
               setJournals(nextJ);
               
-              recordOfflineMutationAndBroadcast(
-                'inventory',
-                `ترخیص کوتاژ ${target.cotageNumber}`,
-                `${toPersianDigits(qty)} ${unit} — ${productName}`,
-                STORAGE_KEYS.inventory,
-                res.nextInventory
-              );
+
               playAudioCue('success', audioEnabled);
               showToast(
                 `کوتاژ ${target.cotageNumber} ترخیص شد؛ لایه FIFO ثبت و سند ${res.journal.docNumber} صادر گردید.`,
@@ -5357,13 +5291,7 @@ function HesabApp() {
           catch (error) { showToast(`ثبت سند هوشمند انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setJournals(nextJ);
           
-          recordOfflineMutationAndBroadcast(
-            'journals',
-            `ثبت سند ${entry.docNumber}`,
-            entry.description,
-            STORAGE_KEYS.journals,
-            nextJ
-          );
+
           playAudioCue('success', audioEnabled);
           showToast(`سند ${entry.docNumber} توسط دستیار هوشمند ثبت شد.`);
         }}
@@ -5417,13 +5345,7 @@ function HesabApp() {
             `${entry.docNumber}: ${entry.description}`,
           );
           setJournals(nextJ);
-          recordOfflineMutationAndBroadcast(
-            'journals',
-            `ثبت سند ${entry.docNumber}`,
-            entry.description,
-            STORAGE_KEYS.journals,
-            nextJ
-          );
+
           playAudioCue('success', audioEnabled);
           showToast(
             durableResult.mirrorPendingKeys.includes(STORAGE_KEYS.journals)
@@ -5867,10 +5789,7 @@ function HesabApp() {
           );
           if (entry) {
             setJournals(nextJournals);
-            recordOfflineMutationAndBroadcast(
-              'journals', 'ثبت سند تعدیل بستن شیفت صندوق',
-              entry.description, STORAGE_KEYS.journals, nextJournals,
-            );
+
           }
         }}
         onNotify={showToast}
