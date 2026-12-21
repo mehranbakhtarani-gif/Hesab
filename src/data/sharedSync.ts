@@ -233,11 +233,10 @@ export async function applySharedChanges(
 }
 
 export async function logoutSharedDevice(session = getSavedSharedSession()): Promise<void> {
-  try {
-    if (session) await sharedRequest('logout', {}, session.token);
-  } finally {
-    clearSavedSharedSession();
-  }
+  // Keep the bearer token if the server could not revoke it, so the caller can retry.
+  // Clear local credentials only after the server confirms revocation.
+  if (session) await sharedRequest('logout', {}, session.token);
+  clearSavedSharedSession();
 }
 
 
