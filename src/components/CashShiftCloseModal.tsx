@@ -96,7 +96,7 @@ export const CashShiftCloseModal: React.FC<CashShiftCloseModalProps> = ({
         const surplusAccount = accounts.find((a) => a.code === '40201') ?? accounts.find((a) => a.group === 'درآمد' && a.level === 'moein');
         const offsetAccount = cashVarianceIrr < 0 ? varianceAccount : surplusAccount;
         if (!offsetAccount) {
-          onNotify('حساب معین تعدیل کسری/اضافی صندوق پیدا نشد؛ گزارش ثبت شد اما سند تعدیل صادر نشد.');
+          adjustmentAccountMissing = true;
         } else {
           const amount = Math.abs(cashVarianceIrr);
           const lines = cashVarianceIrr < 0
@@ -137,7 +137,9 @@ export const CashShiftCloseModal: React.FC<CashShiftCloseModalProps> = ({
       const next = [record, ...history].slice(0, 30);
       await onCommitCloseShift(journalEntry, 'بستن شیفت و ثبت گزارش Z', `صندوقدار: ${operatorName}؛ مغایرت کل: ${totalVarianceIrr}`, next);
       setHistory(next);
-      onNotify(voucherPosted ? 'شیفت صندوق بسته شد و سند تعدیل ثبت گردید.' : 'گزارش Z پایان شیفت صندوق ثبت شد.');
+      onNotify(adjustmentAccountMissing
+        ? 'گزارش Z ثبت شد؛ حساب معین تعدیل پیدا نشد و سندی صادر نشد.'
+        : voucherPosted ? 'شیفت صندوق بسته شد و سند تعدیل ثبت گردید.' : 'گزارش Z پایان شیفت صندوق ثبت شد.');
       setCounts({});
       setLooseCashIrr(0);
       setExpectedPosIrr(0);
