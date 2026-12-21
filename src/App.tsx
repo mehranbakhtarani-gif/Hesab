@@ -186,6 +186,7 @@ import {
   NavTab,
   NotificationItem,
   OfflineQueueItem,
+  PartyFollowupNote,
   PartyRecord,
   PettyCashFund,
   RbacOperatorRecord,
@@ -4354,6 +4355,17 @@ function HesabApp() {
             currencyUnit={userPrefs.currencyUnit}
             companyName={company.companyName}
             onNotify={showToast}
+            onSaveFollowupNote={async (entry: PartyFollowupNote) => {
+              const existing = loadStored<PartyFollowupNote[]>(STORAGE_KEYS.followupNotes, []);
+              const next = [entry, ...existing];
+              await commitAuditedStorageBatch(
+                { [STORAGE_KEYS.followupNotes]: next },
+                'ثبت یادداشت پیگیری وصول مطالبه',
+                'پیگیری مطالبات',
+                `${entry.partyId} · ${entry.channel} · ${entry.note}`,
+              );
+              window.dispatchEvent(new CustomEvent('hesab:followup-notes-updated', { detail: next }));
+            }}
             onAddParty={async (party) => {
               const nextParties = [party, ...parties];
               try { await commitAuditedStorageBatch({ [STORAGE_KEYS.parties]: nextParties }, 'تعریف طرف‌حساب جدید', 'طرف‌حساب‌ها', `${party.code} - ${party.name}`); }
