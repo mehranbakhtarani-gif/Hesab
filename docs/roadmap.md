@@ -109,3 +109,12 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - The explicitly confirmed full demo reset still intentionally clears business data, snapshots, peers and audit history. It now waits for pending commit/application work, closes active peer channels, and awaits clearing the local-first database, vault, and P2P journal before restoring demo state. The browser simulation verifies that canonical records and the durable outbox are cleared.
 - The remaining settings, filter-preset, peer-conflict, and local-device mutation routes now use audited commits. Rapid company and invoice-setting field changes merge through refs before queued commits so one field does not overwrite another.
 - Candidate `f35312e0c5fea78eb9bc44df9c5b7fa07693c49a` passed Candidate quality gates. Its Chrome workflow was cancelled before tests began, so a fresh browser run is required for this exact head.
+
+
+## PR #94 CI snapshot — 2026-12-21
+
+- Current candidate head: `02cb5afb1fe0c32b91d076c9997975c9d8f89c91` on `feat/atomic-p2p-commit`.
+- GitHub Actions Candidate quality gates passed for this head on both push (run [50858215474](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50858215474)) and pull_request (run [50858227699](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50858227699)).
+- Google Chrome browser checks passed for this head on push (run [50858215458](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50858215458)). The duplicate pull_request-triggered browser run [50858224091](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50858224091) was cancelled; this is not a failing test result. Treat the successful push-triggered run as the browser result for this head.
+- PR #94 has no submitted reviews yet and remains open/draft. The latest automated green checks do not replace independent code review.
+- Next engineering gate: finish the independent exhaustive UI mutation-handler trace and add focused regression coverage for any remaining direct state writes. Then complete authenticated encrypted-backup round-trip and physical two-manager-device acceptance. Do not mark the roadmap production-ready until those external acceptance gates pass.
