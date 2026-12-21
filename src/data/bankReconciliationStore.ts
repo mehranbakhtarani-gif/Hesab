@@ -1,4 +1,4 @@
-import { listLocalMetaEntries, readLocalMetaValue, persistLocalMetaEntriesAtomically } from './localDatabase';
+import { listLocalMetaEntries, readLocalMetaValue } from './localDatabase';
 import type { BankReconciliationReport } from './bankReconciliation';
 
 const SESSION_PREFIX = 'bankReconciliation:session:';
@@ -91,28 +91,19 @@ export async function prepareBankReconciliationSessionSave(
       allConfirmed.add(row.linkedVoucherId);
     }
   }
+  const backupPayload: BankReconciliationBackupPayload = { version: 1, lastSessionId: report.sessionId, sessions };
+  if (!isBankReconciliationBackupPayload(backupPayload)) {
+    throw new Error('بستهٔ پشتیبان تطبیق بانکی پس از آماده‌سازی معتبر نیست.');
+  }
   return {
     session,
     metaEntries: [
       { key: SESSION_PREFIX + report.sessionId, value: session },
       { key: LAST_SESSION_KEY, value: report.sessionId },
     ],
-    backupPayload: { version: 1, lastSessionId: report.sessionId, sessions },
+    backupPayload,
     validateExisting,
   };
-}
-
-/** Backward-compatible standalone save; new UI writes should use the audited batch boundary. */
-export async function saveBankReconciliationSession(
-  report: BankReconciliationReport,
-  sourceFileName: string,
-): Promise<StoredBankReconciliationSession> {
-  const prepared = await prepareBankReconciliationSessionSave(report, sourceFileName);
-  await persistLocalMetaEntriesAtomically(
-    prepared.metaEntries.map(({ key, value }) => ({ key, value })),
-    prepared.validateExisting,
-  );
-  return prepared.session;
 }
 
 /** Recover the most recently saved report; malformed pointers/data fail closed. */
