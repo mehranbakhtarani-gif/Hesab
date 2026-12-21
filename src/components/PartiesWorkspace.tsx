@@ -11,7 +11,7 @@ import { PartySortField, sortPartiesByField } from '../data/parityEngines';
 import { downloadCsvFile, parseDelimitedTextRows, parseSpreadsheetOrCsvRows } from '../data/exportUtils';
 import { loadStored, saveStored } from '../data/storage';
 import { isEditableTarget } from '../hooks/useAccountingShortcuts';
-import { CurrencyUnit, InvoiceRecord, PartyRecord, PriceTierKey } from '../types';
+import { CurrencyUnit, InvoiceRecord, PartyFollowupNote, PartyRecord, PriceTierKey } from '../types';
 import { MobileTableStatusBar } from './MobileTableStatusBar';
 import { LiveTableTotalsBar } from './ParityOverlays';
 import { QuickPeekCard } from './QuickPeekCard';
@@ -26,6 +26,7 @@ interface PartiesWorkspaceProps {
   currencyUnit: CurrencyUnit;
   companyName?: string;
   onNotify?: (msg: string) => void;
+  onSaveFollowupNote: (entry: PartyFollowupNote) => Promise<void>;
   onAddParty: (party: PartyRecord) => void | boolean | Promise<void | boolean>;
   onBulkImportParties?: (parties: PartyRecord[]) => void | boolean | Promise<void | boolean>;
   onUpdateParty: (party: PartyRecord) => void | boolean | Promise<void | boolean>;
@@ -46,6 +47,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
   currencyUnit,
   companyName = 'بیلیون حساب',
   onNotify = () => undefined,
+  onSaveFollowupNote,
   onAddParty,
   onBulkImportParties,
   onUpdateParty,
@@ -836,6 +838,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
           companyName={companyName}
           currencyUnit={currencyUnit}
           onNotify={onNotify}
+          onSaveNote={onSaveFollowupNote}
           onClose={() => setFollowupOpen(false)}
         />
         <BrokerCommissionSettlementPanel
