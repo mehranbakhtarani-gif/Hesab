@@ -1051,3 +1051,35 @@ test('full JSON backup restores the complete bank reconciliation session namespa
   await expect(dialog.getByText('وضعیت: تأییدشده')).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
+
+test('active role changes commit local role state and the audit event atomically', async ({ page }) => {
+  test.setTimeout(90_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await enterOfflineDashboard(page);
+
+  await page.getByRole('button', { name: 'منوی حساب کاربری و تغییر نقش' }).click();
+  await page.getByRole('button', { name: 'مدیر مالی (CFO)', exact: true }).click();
+
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('billion_hesab_role_v2')))
+    .toBe('cfo');
+  await expect.poll(() => page.evaluate(() => {
+    const entries = JSON.parse(localStorage.getItem('billion_hesab_audit_logs_v2') || '[]');
+    return entries.some((entry: { action?: string; module?: string }) =>
+      entry.action === 'تغییر نقش فعال' && entry.module === 'تنظیمات RBAC'
+    );
+  })).toBe(true);
+
+  const persisted = await page.evaluate(() => ({
+    role: localStorage.getItem('billion_hesab_role_v2'),
+    preferences: JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}'),
+    auditLogs: JSON.parse(localStorage.getItem('billion_hesab_audit_logs_v2') || '[]'),
+  }));
+  expect(persisted.role).toBe('cfo');
+  expect(persisted.preferences.permissions).toBeTruthy();
+  expect(persisted.auditLogs[0]).toMatchObject({
+    action: 'تغییر نقش فعال',
+    module: 'تنظیمات RBAC',
+  });
+  expect(pageErrors).toEqual([]);
+});
