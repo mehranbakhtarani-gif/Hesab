@@ -2417,7 +2417,8 @@ function HesabApp() {
         : applyInvoiceInventoryAndFifo({ invoice: invoiceToPost, inventory, fifoLayers });
     }
     if (fifoRes.error) {
-      if (invoiceToPost.invoiceType === 'sale_return' && invoiceToPost.sourceInvoiceId) {
+      if (invoiceToPost.invoiceType === 'sale_return' && invoiceToPost.sourceInvoiceId &&
+          fifoRes.error.startsWith('مجموع مقدار لایه‌های FIFO')) {
         const source = invoices.find((entry) => entry.id === invoiceToPost.sourceInvoiceId);
         if (source) {
           const skus = [...new Set(source.items.map((line) => line.sku))];
