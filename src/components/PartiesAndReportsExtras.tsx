@@ -8,7 +8,7 @@ import {
   computeBrokerCommissionSettlements,
   computeVatReadinessMetrics,
 } from '../data/parityEngines';
-import { commitDurableStorageBatch, loadStored, STORAGE_KEYS } from '../data/storage';
+import { loadStored, STORAGE_KEYS } from '../data/storage';
 import {
   CurrencyUnit,
   InvoiceRecord,
@@ -27,8 +27,9 @@ export const ReceivablesFollowupDrawer: React.FC<{
   companyName: string;
   currencyUnit: CurrencyUnit;
   onNotify: (msg: string) => void;
+  onSaveNote: (entry: PartyFollowupNote) => Promise<void>;
   onClose: () => void;
-}> = ({ open, summaries, invoices, companyName, currencyUnit, onNotify, onClose }) => {
+}> = ({ open, summaries, invoices, companyName, currencyUnit, onNotify, onSaveNote, onClose }) => {
   const [notes, setNotes] = useState<PartyFollowupNote[]>(() =>
     loadStored<PartyFollowupNote[]>(STORAGE_KEYS.followupNotes, [])
   );
@@ -59,7 +60,7 @@ export const ReceivablesFollowupDrawer: React.FC<{
     };
     const next = [entry, ...notes];
     try {
-      await commitDurableStorageBatch({ [STORAGE_KEYS.followupNotes]: next });
+      await onSaveNote(entry);
       setNotes(next);
       setNoteText('');
       onNotify('یادداشت پیگیری وصول مطالبه ثبت شد.');
