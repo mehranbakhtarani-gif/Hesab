@@ -698,7 +698,7 @@ function HesabApp() {
         : await commitDurableStorageBatch({
             ...values,
             [STORAGE_KEYS.auditLogs]: nextAuditLogs,
-          }, metaEntries, options);
+          }, metaEntries, localCommitOptions);
       auditLogsRef.current = nextAuditLogs;
       setAuditLogs(nextAuditLogs);
       return result;
