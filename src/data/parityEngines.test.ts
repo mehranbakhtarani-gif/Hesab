@@ -17,16 +17,27 @@ import {
   STATIC_ACTION_PALETTE_ENTRIES,
 } from './parityEngines';
 import { INITIAL_CHEQUES, INITIAL_INVOICES, INITIAL_JOURNAL_ENTRIES } from './accountingData';
+import { createFullBackupSnapshot } from './storage';
+import { validateBackupPayload } from './backupValidation';
 import { INITIAL_OFFLINE_QUEUE, resolveOfflineConflict } from './offlineQueue';
 import { computePartySummaries, INITIAL_PARTIES } from './enterpriseEngines';
 
-test('Encrypted backup round-trip succeeds with right passphrase and rejects wrong passphrase', async () => {
-  const sample = JSON.stringify({ company: 'اطلس‌ریس', total: 85_000_000 });
+test('full encrypted backup round-trip preserves a valid application snapshot and rejects wrong keys or tampering', async () => {
+  const snapshot = createFullBackupSnapshot();
+  const sample = JSON.stringify(snapshot);
   const envelope = await encryptBackupPayload(sample, 'bhesab-2026');
   assert.equal(isEncryptedBackupEnvelope(envelope), true);
+  assert.equal(envelope.alg, 'AES-GCM-PBKDF2');
+  assert.equal(envelope.iterations, 310_000);
+
   const decrypted = await decryptBackupPayload(envelope, 'bhesab-2026');
   assert.equal(decrypted, sample);
+  const restored = JSON.parse(decrypted) as unknown;
+  assert.equal(validateBackupPayload(restored), true);
+
   await assert.rejects(() => decryptBackupPayload(envelope, 'wrong-pass'));
+  const tampered = { ...envelope, ciphertext: `${envelope.ciphertext.slice(0, -2)}AA` };
+  await assert.rejects(() => decryptBackupPayload(tampered, 'bhesab-2026'));
 });
 
 test('encrypted backup envelope validation rejects unknown algorithms but keeps legacy XOR imports readable', () => {
