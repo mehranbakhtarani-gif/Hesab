@@ -614,6 +614,11 @@ function HesabApp() {
   } | null>(null);
   const [sendCustomerInvoice, setSendCustomerInvoice] = useState<InvoiceRecord | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [fifoReturnDiagnostic, setFifoReturnDiagnostic] = useState<{
+    invoiceNumber: string;
+    rows: { sku: string; sold: number; allocated: number; outgoing: number | null }[];
+  } | null>(null);
+
   const [lastUndo, setLastUndo] = useState<UndoPayload | null>(null);
   const [idbReady, setIdbReady] = useState(false);
   const [storageRecoveryConflicts, setStorageRecoveryConflicts] = useState<string[]>([]);
@@ -2412,6 +2417,27 @@ function HesabApp() {
         : applyInvoiceInventoryAndFifo({ invoice: invoiceToPost, inventory, fifoLayers });
     }
     if (fifoRes.error) {
+      if (invoiceToPost.invoiceType === 'sale_return' && invoiceToPost.sourceInvoiceId) {
+        const source = invoices.find((entry) => entry.id === invoiceToPost.sourceInvoiceId);
+        if (source) {
+          const skus = [...new Set(source.items.map((line) => line.sku))];
+          const rows = skus.map((sku) => {
+            const lines = source.items.filter((line) => line.sku === sku);
+            const lineIds = new Set(lines.map((line) => line.id));
+            const linkedMoves = movements.filter((move) =>
+              move.referenceDoc === source.invoiceNumber && move.sku === sku && move.type === 'خروج');
+            return {
+              sku,
+              sold: lines.reduce((sum, line) => sum + line.quantity, 0),
+              allocated: (source.fifoConsumptions ?? [])
+                .filter((entry) => lineIds.has(entry.invoiceLineId) && entry.sku === sku)
+                .reduce((sum, entry) => sum + entry.quantity, 0),
+              outgoing: linkedMoves.length ? linkedMoves.reduce((sum, move) => sum + move.qty, 0) : null,
+            };
+          });
+          setFifoReturnDiagnostic({ invoiceNumber: source.invoiceNumber, rows });
+        }
+      }
       showToast(`ثبت مرجوعی متوقف شد: ${fifoRes.error}`);
       return false;
     }
@@ -5616,6 +5642,26 @@ function HesabApp() {
       />
 
 
+      {fifoReturnDiagnostic && (
+        <div className="fixed inset-0 z-[100] bg-black/50 grid place-items-center p-4 no-print" dir="rtl">
+          <section role="dialog" aria-modal="true" aria-labelledby="fifo-return-diagnostic-title"
+            className="w-full max-w-lg max-h-[85dvh] overflow-auto rounded-2xl bg-white dark:bg-slate-900 p-5 text-slate-900 dark:text-slate-100 shadow-xl space-y-4">
+            <h2 id="fifo-return-diagnostic-title" className="font-bold text-lg">بررسی فقط‌خواندنی مرجوعی</h2>
+            <p>فاکتور مبدأ <bdi>{fifoReturnDiagnostic.invoiceNumber}</bdi></p>
+            {fifoReturnDiagnostic.rows.map((row) => (
+              <div key={row.sku} className="rounded-lg border border-slate-300 dark:border-slate-600 p-3 space-y-1">
+                <p className="font-bold"><bdi>{row.sku}</bdi></p>
+                <p>مقدار فروش {row.sold.toLocaleString('fa-IR')}</p>
+                <p>مجموع تخصیص FIFO {row.allocated.toLocaleString('fa-IR')}</p>
+                <p>خروج کاردکس با مرجع همین فاکتور {row.outgoing === null ? 'یافت نشد' : row.outgoing.toLocaleString('fa-IR')}</p>
+              </div>
+            ))}
+            <p className="text-sm">این مقادیر از سوابق فعلی خوانده شده‌اند. هیچ سندی اصلاح نشده است. برای رفع اختلاف، اسناد فروش و خروج همان زمان را تطبیق دهید.</p>
+            <button type="button" onClick={() => setFifoReturnDiagnostic(null)}
+              className="rounded-lg bg-slate-800 text-white px-4 py-2">بستن</button>
+          </section>
+        </div>
+      )}
       {toastMsg && (
         <div
           role="status"
