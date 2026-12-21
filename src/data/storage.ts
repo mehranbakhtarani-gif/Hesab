@@ -584,18 +584,27 @@ export const P2P_SYNC_STORAGE_KEYS: ReadonlySet<string> = new Set<string>([
   STORAGE_KEYS.pinnedInvoices,
 ]);
 
+export function filterRecordsByTombstoneIds(
+  storageKey: string,
+  payload: unknown,
+  tombstonedIds: ReadonlySet<string>,
+): unknown {
+  const identityField = P2P_RECORD_IDENTITY_FIELD[storageKey];
+  if (!identityField || !Array.isArray(payload) || !tombstonedIds.size) return payload;
+  return payload.filter((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return true;
+    const id = (row as Record<string, unknown>)[identityField];
+    return typeof id !== 'string' || !tombstonedIds.has(id);
+  });
+}
+
 export async function filterP2PTombstonedRecords(storageKey: string, payload: unknown): Promise<unknown> {
   const identityField = P2P_RECORD_IDENTITY_FIELD[storageKey];
   if (!identityField || !Array.isArray(payload)) return payload;
   const prefix = `peerTombstone:${storageKey}:`;
   const entries = await listLocalMetaEntries(prefix);
   const tombstonedIds = new Set(entries.map((entry) => entry.key.slice(prefix.length)));
-  if (!tombstonedIds.size) return payload;
-  return payload.filter((row) => {
-    if (!row || typeof row !== 'object' || Array.isArray(row)) return true;
-    const id = (row as Record<string, unknown>)[identityField];
-    return typeof id !== 'string' || !tombstonedIds.has(id);
-  });
+  return filterRecordsByTombstoneIds(storageKey, payload, tombstonedIds);
 }
 
 export async function commitDurableStorageBatch(
