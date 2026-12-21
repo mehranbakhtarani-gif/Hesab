@@ -2638,11 +2638,6 @@ function HesabApp() {
       return false;
     }
 
-    // A user-approved folder/JSON restore is also offered to currently connected
-    // peers for the record families supported by the live WebRTC delta protocol.
-    for (const [storageKey, payload] of Object.entries(durableValues)) {
-      if (isSupportedMeshDeltaPayload(storageKey, payload))
-    }
 
     if (snap.journals) setJournals(snap.journals);
     if (snap.invoices) setInvoices(snap.invoices);
@@ -3549,7 +3544,6 @@ function HesabApp() {
                   setInvoices(nextInvoices);
                   if (reversal) setJournals(nextJournals);
 
-                  if (reversal)
                   playAudioCue('success', audioEnabled);
                   showToast(`فاکتور ${target.invoiceNumber} با ثبت اتمی ابطال شد.`);
                   return;
@@ -3580,7 +3574,6 @@ function HesabApp() {
                 }
                 setInvoices(nextInvoices); if (settlement) setJournals(nextJournals);
 
-                if (settlement)
                 playAudioCue('success', audioEnabled); showToast(`فاکتور ${target.invoiceNumber} با ثبت اتمی تسویه شد.`); return;
               }
               const nextInvoices = invoices.map((inv) => inv.id === id ? { ...inv, status, paidAmount: inv.paidAmount, creditAmount: inv.creditAmount } : inv);
@@ -3614,7 +3607,6 @@ function HesabApp() {
               setInvoices(nextInvoices);
               if (nextJournals !== journals) setJournals(nextJournals);
 
-              if (nextJournals !== journals)
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
             }}
@@ -3685,7 +3677,6 @@ function HesabApp() {
                 setInvoices(nextInvoices);
                 if (reversals.length) setJournals(nextJournals);
 
-                if (reversals.length)
                 playAudioCue('success', audioEnabled);
                 showToast(`${toPersianDigits(pendingTargets.length)} فاکتور به‌صورت اتمی ابطال شد و ${toPersianDigits(reversals.length)} سند معکوس ثبت شد.`);
                 return;
@@ -3719,7 +3710,6 @@ function HesabApp() {
                 }
                 setInvoices(nextInvoices); if (newEntries.length) setJournals(nextJournals);
 
-                if (newEntries.length)
                 playAudioCue('success', audioEnabled); showToast(`${toPersianDigits(targets.length)} فاکتور به‌صورت اتمی تسویه شد.`); return;
               }
               const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, invoices };
@@ -3791,7 +3781,6 @@ function HesabApp() {
               setInvoices(nextInvoices); setJournals(nextJournals); if (chequeIrr > 0) setCheques(nextCheques);
 
 
-              if (chequeIrr > 0)
               playAudioCue('success', audioEnabled); showToast(`تسویه ترکیبی فاکتور ${target.invoiceNumber} به‌صورت اتمی ثبت شد.`);
             }}
             onConvertProformaToSale={(inv) => {
