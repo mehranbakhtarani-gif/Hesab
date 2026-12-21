@@ -2667,37 +2667,42 @@ function HesabApp() {
     }
 
 
-    if (snap.journals) setJournals(snap.journals);
-    if (snap.invoices) setInvoices(snap.invoices);
-    if (snap.cheques) setCheques(snap.cheques);
-    if (snap.assets) setAssets(snap.assets);
-    if (snap.inventory) setInventory(snap.inventory);
-    if (snap.purchaseOrders) setPurchaseOrders(snap.purchaseOrders);
-    if (snap.movements) setMovements(snap.movements);
-    if (snap.fifoLayers) setFifoLayers(snap.fifoLayers);
-    if (snap.bankTxs) setBankTxs(snap.bankTxs);
-    if (snap.currencies) setCurrencies(snap.currencies);
-    if (snap.parties) setParties(snap.parties);
-    if (snap.followupNotes) window.dispatchEvent(new CustomEvent('hesab:followup-notes-updated', { detail: snap.followupNotes }));
-    if (snap.accounts) setAccounts(snap.accounts);
-    if (snap.employees) setEmployees(snap.employees);
-    if (snap.costCenters) setCostCenters(snap.costCenters);
-    if (snap.subcontractJobs) setSubcontractJobs(snap.subcontractJobs);
-    if (snap.importDossiers) setImportDossiers(snap.importDossiers);
-    if (snap.voucherTemplates) setVoucherTemplates(snap.voucherTemplates);
-    if (snap.pettyCash) setPettyCash(snap.pettyCash);
-    if (snap.recurringVouchers) setRecurringVouchers(snap.recurringVouchers);
-    if (snap.bankLoans) setBankLoans(snap.bankLoans);
-    if (snap.dyeLots) setDyeLots(snap.dyeLots);
-    if (snap.warehouseSlips) setWarehouseSlips(snap.warehouseSlips);
-    if (snap.bomFormulas) setBomFormulas(snap.bomFormulas);
-    if (snap.installments) setInstallments(snap.installments);
-    if (snap.pinnedInvoices) setPinnedInvoices(snap.pinnedInvoices);
-    if (snap.notifications) setNotifications(snap.notifications);
-    if (snap.company) setCompany(snap.company);
-    if (snap.lockedFiscalYears) setLockedFiscalYears(snap.lockedFiscalYears);
-    if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
-    if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
+    // Apply the exact tombstone-filtered values that were durably committed.
+    // Applying raw snapshot arrays here would let persistDomainKey enqueue deleted
+    // records again after the restore transaction had correctly filtered them.
+    if (durableValues[STORAGE_KEYS.journals] !== undefined) setJournals(durableValues[STORAGE_KEYS.journals] as JournalEntry[]);
+    if (durableValues[STORAGE_KEYS.invoices] !== undefined) setInvoices(durableValues[STORAGE_KEYS.invoices] as InvoiceRecord[]);
+    if (durableValues[STORAGE_KEYS.cheques] !== undefined) setCheques(durableValues[STORAGE_KEYS.cheques] as ChequeItem[]);
+    if (durableValues[STORAGE_KEYS.assets] !== undefined) setAssets(durableValues[STORAGE_KEYS.assets] as FixedAsset[]);
+    if (durableValues[STORAGE_KEYS.inventory] !== undefined) setInventory(durableValues[STORAGE_KEYS.inventory] as InventoryItem[]);
+    if (durableValues[STORAGE_KEYS.purchaseOrders] !== undefined) setPurchaseOrders(durableValues[STORAGE_KEYS.purchaseOrders] as PurchaseOrderRecord[]);
+    if (durableValues[STORAGE_KEYS.movements] !== undefined) setMovements(durableValues[STORAGE_KEYS.movements] as WarehouseMovement[]);
+    if (durableValues[STORAGE_KEYS.fifoLayers] !== undefined) setFifoLayers(durableValues[STORAGE_KEYS.fifoLayers] as FifoCostLayer[]);
+    if (durableValues[STORAGE_KEYS.bankTxs] !== undefined) setBankTxs(durableValues[STORAGE_KEYS.bankTxs] as BankTransaction[]);
+    if (durableValues[STORAGE_KEYS.currencies] !== undefined) setCurrencies(durableValues[STORAGE_KEYS.currencies] as CurrencyRate[]);
+    if (durableValues[STORAGE_KEYS.parties] !== undefined) setParties(durableValues[STORAGE_KEYS.parties] as PartyRecord[]);
+    if (durableValues[STORAGE_KEYS.followupNotes] !== undefined) {
+      window.dispatchEvent(new CustomEvent('hesab:followup-notes-updated', { detail: durableValues[STORAGE_KEYS.followupNotes] }));
+    }
+    if (durableValues[STORAGE_KEYS.accounts] !== undefined) setAccounts(durableValues[STORAGE_KEYS.accounts] as AccountNode[]);
+    if (durableValues[STORAGE_KEYS.employees] !== undefined) setEmployees(durableValues[STORAGE_KEYS.employees] as EmployeeRecord[]);
+    if (durableValues[STORAGE_KEYS.costCenters] !== undefined) setCostCenters(durableValues[STORAGE_KEYS.costCenters] as CostCenterRecord[]);
+    if (durableValues[STORAGE_KEYS.subcontractJobs] !== undefined) setSubcontractJobs(durableValues[STORAGE_KEYS.subcontractJobs] as SubcontractJob[]);
+    if (durableValues[STORAGE_KEYS.importDossiers] !== undefined) setImportDossiers(durableValues[STORAGE_KEYS.importDossiers] as ImportDossier[]);
+    if (durableValues[STORAGE_KEYS.voucherTemplates] !== undefined) setVoucherTemplates(durableValues[STORAGE_KEYS.voucherTemplates] as VoucherTemplateRecord[]);
+    if (durableValues[STORAGE_KEYS.pettyCash] !== undefined) setPettyCash(durableValues[STORAGE_KEYS.pettyCash] as PettyCashFund[]);
+    if (durableValues[STORAGE_KEYS.recurringVouchers] !== undefined) setRecurringVouchers(durableValues[STORAGE_KEYS.recurringVouchers] as RecurringVoucherRule[]);
+    if (durableValues[STORAGE_KEYS.bankLoans] !== undefined) setBankLoans(durableValues[STORAGE_KEYS.bankLoans] as BankLoanRecord[]);
+    if (durableValues[STORAGE_KEYS.dyeLots] !== undefined) setDyeLots(durableValues[STORAGE_KEYS.dyeLots] as DyeLotRecord[]);
+    if (durableValues[STORAGE_KEYS.warehouseSlips] !== undefined) setWarehouseSlips(durableValues[STORAGE_KEYS.warehouseSlips] as WarehouseSlipRecord[]);
+    if (durableValues[STORAGE_KEYS.bomFormulas] !== undefined) setBomFormulas(durableValues[STORAGE_KEYS.bomFormulas] as BomFormulaRecord[]);
+    if (durableValues[STORAGE_KEYS.installments] !== undefined) setInstallments(durableValues[STORAGE_KEYS.installments] as InstallmentPlanRecord[]);
+    if (durableValues[STORAGE_KEYS.pinnedInvoices] !== undefined) setPinnedInvoices(durableValues[STORAGE_KEYS.pinnedInvoices] as string[]);
+    if (durableValues[STORAGE_KEYS.notifications] !== undefined) setNotifications(durableValues[STORAGE_KEYS.notifications] as NotificationItem[]);
+    if (durableValues[STORAGE_KEYS.company] !== undefined) setCompany(durableValues[STORAGE_KEYS.company] as CompanySettings);
+    if (durableValues[STORAGE_KEYS.lockedFiscalYears] !== undefined) setLockedFiscalYears(durableValues[STORAGE_KEYS.lockedFiscalYears] as string[]);
+    if (durableValues[STORAGE_KEYS.invoiceSettings] !== undefined) setInvoiceSettings(durableValues[STORAGE_KEYS.invoiceSettings] as InvoicePrintSettings);
+    if (durableValues[STORAGE_KEYS.filterPresets] !== undefined) setSavedFilterPresets(durableValues[STORAGE_KEYS.filterPresets] as SavedInvoiceFilterPreset[]);
     playAudioCue('success', audioEnabled);
     showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
     return true;
