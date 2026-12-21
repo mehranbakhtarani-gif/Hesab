@@ -5,11 +5,20 @@
     <output id="state">ready</output>
     <script type="module">
       import * as transport from '../../src/data/webrtcPeerTransport.ts';
+      import { hasConflictingMeshRecordOverlap } from '../../src/data/meshSync.ts';
 
       const received = [];
       const acknowledgements = [];
+      const conflicts = [];
+      const localJournals = [{ id: 'shared-conflict', description: 'baseline' }];
       transport.subscribeToPeerOperations(async (operationId, packet, fromDeviceId) => {
         received.push({ operationId, packet, fromDeviceId });
+        for (const change of packet.changes ?? []) {
+          if (change.storageKey === 'billion_hesab_journals_v2' &&
+              hasConflictingMeshRecordOverlap(change.storageKey, localJournals, change.payload, change.deletedRecords ?? [])) {
+            conflicts.push({ operationId, fromDeviceId, payload: change.payload });
+          }
+        }
         return true;
       });
       transport.subscribeToPeerOperationAcks((operationId, fromDeviceId) => {
@@ -19,6 +28,7 @@
       window.p2pHarness = {
         received,
         acknowledgements,
+        conflicts,
         connected: () => transport.getConnectedPeerDeviceIds(),
         offer: (localDeviceId, localDeviceName, remoteDeviceId, sharedToken) =>
           transport.createPeerOffer({ localDeviceId, localDeviceName, remoteDeviceId, sharedToken }),

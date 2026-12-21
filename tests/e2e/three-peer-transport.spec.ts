@@ -43,6 +43,25 @@ test('three independent devices exchange operations, isolate a dropped peer, and
     await expect.poll(() => supervisor.evaluate(() => window.p2pHarness.received.length)).toBe(1);
     await expect.poll(() => managerA.evaluate(() => window.p2pHarness.acknowledgements.length)).toBe(2);
 
+    const conflictingPacket = (fromDeviceId: string, description: string) => ({
+      type: 'STATE_BATCH', fromDeviceId, fromName: fromDeviceId,
+      sentAt: new Date().toISOString(), changes: [{
+        storageKey: 'billion_hesab_journals_v2',
+        payload: [{ id: 'shared-conflict', description }],
+      }],
+    });
+    expect(await managerB.evaluate(({ packet }) =>
+      window.p2pHarness.send('manager-a', 'concurrent-manager-edit', packet), {
+        packet: conflictingPacket('manager-b', 'manager-b-version'),
+      })).toBe(true);
+    expect(await supervisor.evaluate(({ packet }) =>
+      window.p2pHarness.send('manager-a', 'concurrent-supervisor-edit', packet), {
+        packet: conflictingPacket('supervisor-c', 'supervisor-version'),
+      })).toBe(true);
+    await expect.poll(() => managerA.evaluate(() => window.p2pHarness.conflicts.length)).toBe(2);
+    expect(await managerA.evaluate(() => window.p2pHarness.conflicts.map((item) => item.fromDeviceId)))
+      .toEqual(expect.arrayContaining(['manager-b', 'supervisor-c']));
+
     await managerA.evaluate(() => window.p2pHarness.close('manager-b'));
     await expect.poll(() => managerA.evaluate(() => window.p2pHarness.connected())).not.toContain('manager-b');
     expect(await managerA.evaluate(({ packet, operationId }) =>
@@ -75,6 +94,7 @@ declare global {
     p2pHarness: {
       received: Array<unknown>;
       acknowledgements: Array<unknown>;
+      conflicts: Array<{ fromDeviceId: string }>;
       connected: () => string[];
       offer: (localId: string, localName: string, remoteId: string, token: string) => Promise<string>;
       acceptOffer: (offer: string, localId: string, localName: string, remoteId: string, token: string) => Promise<string>;
