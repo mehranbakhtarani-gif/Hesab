@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFullBackupSnapshot, isStorageKeyWriteBlocked, saveStored, saveStoredBatch, commitDurableStorageBatch, commitBackupRestoreBatch, setStorageConflictKeys, SHARED_STORAGE_KEY_MAP, STORAGE_KEYS, P2P_SYNC_STORAGE_KEYS } from './storage';
+import { createFullBackupSnapshot, isStorageKeyWriteBlocked, saveStored, saveStoredBatch, commitDurableStorageBatch, commitBackupRestoreBatch, filterRecordsByTombstoneIds, setStorageConflictKeys, SHARED_STORAGE_KEY_MAP, STORAGE_KEYS, P2P_SYNC_STORAGE_KEYS } from './storage';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
 
 test('version 5 backup includes purchase orders and enterprise collections, excluding device PIN credentials', () => {
@@ -305,4 +305,24 @@ test('backup restore rolls back device-local settings when the durable business 
     if (previousIndexedDb) Object.defineProperty(globalThis, 'indexedDB', previousIndexedDb);
     else Reflect.deleteProperty(globalThis, 'indexedDB');
   }
+});
+
+
+test('backup restore tombstone filter excludes deleted records while preserving unrelated and malformed rows', () => {
+  const snapshot = [
+    { id: 'deleted-invoice', invoiceNumber: 'INV-DEL' },
+    { id: 'active-invoice', invoiceNumber: 'INV-ACTIVE' },
+    { invoiceNumber: 'legacy-without-id' },
+    null,
+  ];
+  const filtered = filterRecordsByTombstoneIds(
+    STORAGE_KEYS.invoices,
+    snapshot,
+    new Set(['deleted-invoice']),
+  );
+  assert.deepEqual(filtered, [
+    { id: 'active-invoice', invoiceNumber: 'INV-ACTIVE' },
+    { invoiceNumber: 'legacy-without-id' },
+    null,
+  ]);
 });
