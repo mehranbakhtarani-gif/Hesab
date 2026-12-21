@@ -89,7 +89,7 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - The simulation exposed and fixed a stale WebRTC close callback that could remove a replacement session for the same peer.
 - The latest recorded Chrome run passed all 50 existing browser checks and the added three-peer simulation. This verifies same-runner direct connectivity; it does not verify separate NATs, carrier networks, TURN, or physical phones.
 - A follow-up mutation audit found that operator activation changes bypassed the local durable audit path. That handler now commits its local-only operator state and audit event together before updating React state.
-- The retry action now calls the durable peer outbox flusher and reports a successful send only when at least one operation was sent; legacy queue entries are no longer marked synced without a P2P ACK. The drawer still lists and clears the legacy local queue, so replacing its display and cleanup controls with the durable peer outbox remains open.
+- The retry action calls the durable peer outbox flusher and reports a successful send only when at least one operation was sent; legacy queue entries are no longer marked synced without a P2P ACK. The drawer now displays pending durable outbox operations and their awaiting peer ACKs. Its old clear-synced control has been removed; legacy conflicts remain available for review.
 - The exhaustive action-handler trace remains open beyond this fixed operator toggle and the legacy queue controls; do not claim complete mutation audit coverage yet.
 
 ## Durable outbox retry correction (2026-12-21)
@@ -97,3 +97,5 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - The offline drawer retry action now invokes `flushDurableMeshOutbox()` and distinguishes sent operations, no eligible operations, and send errors. It no longer marks legacy queue entries as synced or plays a success cue without a send.
 - Candidate `f917b8b4da21c96db9adb7d74063891bb40e0c53`: Candidate quality gates and Google Chrome browser checks, including the three-device WebRTC simulation, completed successfully.
 - The legacy queue display/clear behavior and full UI mutation-handler audit remain open. Local typecheck could not run in the Android shell because project dependencies are not installed; GitHub CI installed dependencies and passed.
+- The drawer now reads pending durable outbox rows, refreshes while open, and displays the peers still awaiting ACK. Legacy clear-synced controls were removed, and the compatibility metadata writer no longer treats browser online status as a peer ACK.
+- Candidate `e44af94cbce74d3bc825faae72006d800d77fc80`: quality gates and Chrome browser checks, including the three-device WebRTC simulation, completed successfully.

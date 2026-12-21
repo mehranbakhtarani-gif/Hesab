@@ -2246,7 +2246,10 @@ function HesabApp() {
       module,
       title,
       timestamp: getTodayShamsi(),
-      status: isOnline ? 'synced' : 'pending',
+      // Browser connectivity is not evidence that a P2P peer received this
+      // mutation. Only a peer ACK can establish delivery; legacy queue rows
+      // remain pending until this compatibility model is retired.
+      status: 'pending',
       retryCount: 0,
       payloadSummary,
     };
