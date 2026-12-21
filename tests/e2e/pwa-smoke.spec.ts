@@ -1085,6 +1085,60 @@ test('active role changes commit local role state and the audit event atomically
   expect(pageErrors).toEqual([]);
 });
 
+test('cash shift close commits its Z report, adjustment journal, and audit event together', async ({ page }) => {
+  test.setTimeout(90_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await enterOfflineDashboard(page);
+
+  const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
+  await sidebar.hover();
+  await sidebar.getByRole('button', { name: /دارایی، حقوق و گزارش‌ها/ }).click();
+  await sidebar.getByRole('button', { name: 'خزانه و چک‌ها', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'بستن شیفت و گزارش Z صندوق' })).toBeVisible();
+  await page.getByRole('button', { name: 'بستن شیفت و گزارش Z صندوق' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'بستن شیفت و گزارش Z صندوق روزانه' });
+  await expect(dialog).toBeVisible();
+  await dialog.locator('input[type="text"]').first().fill('123456789');
+  await dialog.getByRole('button', { name: 'تأیید و بستن شیفت صندوق' }).click();
+
+  await expect.poll(() => page.evaluate(() => {
+    const rows = JSON.parse(localStorage.getItem('hesab_cash_shift_z_reports_v1') || '[]');
+    return rows.some((row: { voucherPosted?: boolean }) => row.voucherPosted === true);
+  })).toBe(true);
+
+  const persisted = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('records', 'readonly');
+        const request = tx.objectStore('records').getAll();
+        request.onsuccess = () => {
+          const records = request.result as Array<{ key: string; data: unknown }>;
+          const get = (key: string) => records.find((item) => item.key === key)?.data;
+          resolve({
+            journals: get('journals') as Array<{ id?: string; voucherType?: string }>,
+            auditLogs: get('auditLogs') as Array<{ action?: string; module?: string }>,
+          });
+        };
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+  expect(persisted.journals.some((entry) => entry.id?.startsWith('j-cash-z-') && entry.voucherType === 'خزانه‌داری')).toBe(true);
+  expect(persisted.auditLogs.some((entry) =>
+    entry.action === 'بستن شیفت و ثبت گزارش Z' && entry.module === 'خزانه و صندوق'
+  )).toBe(true);
+  expect(pageErrors).toEqual([]);
+});
+
 test('encrypted full backup exports from Settings and restores into a clean browser with an audit event', async ({ page, browser }) => {
   test.setTimeout(120_000);
   const pageErrors: string[] = [];
