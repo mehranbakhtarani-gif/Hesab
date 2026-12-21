@@ -38,7 +38,7 @@ const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWo
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { applyMeshRecordTombstones, getMeshRecordIdentityField, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './data/meshSync';
 import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
-import { acknowledgePeerOperation, hasReceivedPeerOperation, recordReceivedPeerOperation } from './data/peerOperationJournal';
+import { acknowledgePeerOperation, hasReceivedPeerOperation, listPendingPeerOutbox, recordReceivedPeerOperation, type PeerOperationEnvelope } from './data/peerOperationJournal';
 import { flushDurableMeshOutbox } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { exportBankReconciliationBackup, prepareBankReconciliationBackupRestore } from './data/bankReconciliationStore';
@@ -596,6 +596,7 @@ function HesabApp() {
   const [actionPaletteOpen, setActionPaletteOpen] = useState(false);
   const [offlineGuideOpen, setOfflineGuideOpen] = useState(false);
   const [offlineQueueOpen, setOfflineQueueOpen] = useState(false);
+  const [peerOutbox, setPeerOutbox] = useState<PeerOperationEnvelope[]>([]);
   const [conflictItemTarget, setConflictItemTarget] = useState<OfflineQueueItem | null>(null);
   const [offlineQueue, setOfflineQueue] = useState<OfflineQueueItem[]>(() =>
     loadStored(STORAGE_KEYS.offlineQueue, INITIAL_OFFLINE_QUEUE)
@@ -967,6 +968,21 @@ function HesabApp() {
   useEffect(() => persistDomainKey(STORAGE_KEYS.installments, installments), [installments, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.pinnedInvoices, pinnedInvoices), [pinnedInvoices, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.offlineQueue, offlineQueue), [offlineQueue, persistDomainKey]);
+  useEffect(() => {
+    if (!offlineQueueOpen) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const rows = await listPendingPeerOutbox();
+        if (active) setPeerOutbox(rows);
+      } catch (error) {
+        console.error('Failed to read durable peer outbox', error);
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 1500);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [offlineQueueOpen]);
   useEffect(() => { auditLogsRef.current = auditLogs; void persistDomainKey(STORAGE_KEYS.auditLogs, auditLogs); }, [auditLogs, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.notifications, notifications), [notifications, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.filterPresets, savedFilterPresets), [savedFilterPresets, persistDomainKey]);
@@ -5278,9 +5294,11 @@ function HesabApp() {
       <OfflineQueueMonitorDrawer
         open={offlineQueueOpen}
         items={offlineQueue}
+        outbox={peerOutbox}
         onRetryAll={async () => {
           try {
             const sentCount = await flushDurableMeshOutbox();
+            setPeerOutbox(await listPendingPeerOutbox());
             if (sentCount > 0) {
               playAudioCue('success', audioEnabled);
               showToast(`${sentCount} عملیات معوق برای همتاهای متصل ارسال شد.`);
@@ -5291,10 +5309,6 @@ function HesabApp() {
             console.error('Failed to retry durable peer outbox', error);
             showToast('ارسال دوباره عملیات همتا ناموفق بود. اتصال را بررسی کنید.');
           }
-        }}
-        onClearSynced={() => {
-          setOfflineQueue((prev) => prev.filter((q) => q.status !== 'synced'));
-          showToast('موارد همگام‌شده از صف پاکسازی شد.');
         }}
         onResolveConflict={(item) => setConflictItemTarget(item)}
         onClose={() => setOfflineQueueOpen(false)}

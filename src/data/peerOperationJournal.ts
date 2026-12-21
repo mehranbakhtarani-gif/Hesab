@@ -135,6 +135,18 @@ export async function listPendingPeerOperations(
     .slice(0, Math.max(1, Math.min(200, Math.floor(limit))));
 }
 
+/** Return the durable outbox rows that still need at least one peer ACK. */
+export async function listPendingPeerOutbox(limit = 200): Promise<PeerOperationEnvelope[]> {
+  const db = await openJournal();
+  const tx = db.transaction(OUTBOX, 'readonly');
+  const rows = await complete(tx.objectStore(OUTBOX).getAll()) as PeerOperationEnvelope[];
+  await transactionDone(tx);
+  return rows
+    .filter((row) => row.targetDeviceIds.some((id) => !row.acknowledgedDeviceIds.includes(id)))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .slice(0, Math.max(1, Math.min(500, Math.floor(limit))));
+}
+
 /** Record an attempt without clearing pending delivery state. */
 export async function markPeerOperationAttempted(operationId: string, peerDeviceId: string): Promise<void> {
   const db = await openJournal();

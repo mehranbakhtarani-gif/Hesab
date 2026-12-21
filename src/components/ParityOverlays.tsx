@@ -6,6 +6,7 @@ import {
   STATIC_ACTION_PALETTE_ENTRIES,
 } from '../data/parityEngines';
 import { CurrencyUnit, OfflineQueueItem } from '../types';
+import type { PeerOperationEnvelope } from '../data/peerOperationJournal';
 import { ViewportPopover } from './ViewportPopover';
 
 /* ============================================================================
@@ -293,22 +294,21 @@ export const OfflineSmartGuideDrawer: React.FC<{
 export const OfflineQueueMonitorDrawer: React.FC<{
   open: boolean;
   items: OfflineQueueItem[];
+  outbox: PeerOperationEnvelope[];
   onRetryAll: () => void;
-  onClearSynced: () => void;
   onResolveConflict: (item: OfflineQueueItem) => void;
   onClose: () => void;
-}> = ({ open, items, onRetryAll, onClearSynced, onResolveConflict, onClose }) => {
+}> = ({ open, items, outbox, onRetryAll, onResolveConflict, onClose }) => {
   if (!open) return null;
 
-  const conflictCount = items.filter((i) => i.status === 'conflict').length;
-  const pendingCount = items.filter((i) => i.status === 'pending').length;
+  const conflicts = items.filter((i) => i.status === 'conflict');
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
-      aria-label="مانیتور صف آفلاین و همگام‌سازی"
+      aria-label="صف تحویل عملیات همتا"
       onClick={onClose}
     >
       <div
@@ -317,9 +317,9 @@ export const OfflineQueueMonitorDrawer: React.FC<{
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
           <div>
-            <h2 className="font-title text-[15px] font-bold">مانیتور صف همگام‌سازی آفلاین و تداخل نسخه‌ها</h2>
+            <h2 className="font-title text-[15px] font-bold">صف تحویل عملیات همتا</h2>
             <p className="text-[11px] text-light-on-surface-variant">
-              {toPersianDigits(pendingCount)} مورد در انتظار ارسال · {toPersianDigits(conflictCount)} مورد دارای تداخل نسخه
+              {toPersianDigits(outbox.length)} عملیات تا دریافت تأیید همتاها نگه‌داری می‌شود.
             </p>
           </div>
           <button type="button" onClick={onClose} className="cursor-pointer">
@@ -336,62 +336,39 @@ export const OfflineQueueMonitorDrawer: React.FC<{
             <span className="material-symbols-outlined text-[15px]">sync</span>
             <span>تلاش دوباره برای ارسال عملیات همتا</span>
           </button>
-          <button
-            type="button"
-            onClick={onClearSynced}
-            className="px-3 py-1.5 rounded-xl bg-light-surface-container dark:bg-dark-surface-container font-semibold cursor-pointer"
-          >
-            پاکسازی موارد همگام‌شده
-          </button>
         </div>
 
         <div className="space-y-2">
-          {items.length === 0 ? (
+          {outbox.length === 0 ? (
             <div className="p-6 text-center rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant">
-              صف آفلاین کاملاً خالی و همگام است.
+              همهٔ عملیات ثبت‌شده تأیید همتاها را گرفته‌اند.
             </div>
           ) : (
-            items.map((item) => (
-              <div
-                key={item.id}
-                className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant flex flex-wrap items-center justify-between gap-2"
-              >
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        item.status === 'conflict'
-                          ? 'bg-red-500/15 text-red-700 dark:text-red-300'
-                          : item.status === 'pending'
-                            ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
-                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                      }`}
-                    >
-                      {item.status === 'conflict'
-                        ? 'تداخل نسخه'
-                        : item.status === 'pending'
-                          ? 'در صف ارسال'
-                          : 'همگام‌شده'}
-                    </span>
-                    <span className="font-bold">{item.title}</span>
+            outbox.map((operation) => {
+              const awaiting = operation.targetDeviceIds.filter((id) => !operation.acknowledgedDeviceIds.includes(id));
+              return (
+                <div key={operation.id} className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                  <div className="font-mono text-[11px] break-all">{operation.id}</div>
+                  <div className="mt-1 text-[11px] text-light-on-surface-variant">
+                    منتظر تأیید {toPersianDigits(awaiting.length)} از {toPersianDigits(operation.targetDeviceIds.length)} همتا · {new Date(operation.createdAt).toLocaleString('fa-IR')}
                   </div>
-                  <div className="text-[11px] text-light-on-surface-variant">
-                    {item.payloadSummary} · <span className="font-mono">{item.timestamp}</span>
-                  </div>
+                  <div className="mt-1 text-[10px] text-light-on-surface-variant break-all">شناسهٔ مقصد: {awaiting.join('، ')}</div>
                 </div>
-                {item.status === 'conflict' && (
-                  <button
-                    type="button"
-                    onClick={() => onResolveConflict(item)}
-                    className="px-3 py-1 rounded-lg bg-light-primary text-white text-[11px] font-semibold cursor-pointer"
-                  >
-                    بررسی و رفع تداخل
-                  </button>
-                )}
-              </div>
-            ))
+              );
+            })
           )}
         </div>
+        {conflicts.length > 0 && (
+          <section className="space-y-2 border-t border-light-outline-variant pt-3">
+            <h3 className="font-bold">تداخل‌های نیازمند بررسی ({toPersianDigits(conflicts.length)})</h3>
+            {conflicts.map((item) => (
+              <div key={item.id} className="flex items-center justify-between gap-2 rounded-xl border border-red-500/30 p-3">
+                <span>{item.title}</span>
+                <button type="button" onClick={() => onResolveConflict(item)} className="px-3 py-1 rounded-lg bg-light-primary text-white text-[11px] font-semibold cursor-pointer">بررسی تداخل</button>
+              </div>
+            ))}
+          </section>
+        )}
       </div>
     </div>
   );
