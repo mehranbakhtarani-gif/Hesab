@@ -230,11 +230,24 @@ test('new journal is committed to local-first IndexedDB before success is shown'
   expect(journalRow.data[0].id).toBe(localJournals[0].id);
   expect(journalRow.data[0].debit).toBe(journalRow.data[0].credit);
 
-  // A newly created journal is not itself an undoable UI action. Finalize it,
-  // then verify that the supported undo path is durable and audited.
-  await page.getByRole('button', { name: /دفتر روزنامه|دفتر کل/ }).first().click();
+});
+
+test('undo restores a finalized journal through an audited durable commit', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+
+  await page.keyboard.press('F3');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('ثبت سند حسابداری مرکب')).toBeVisible();
+  await dialog.getByRole('button', { name: /اجاره دفتر/ }).click();
+  await expect(dialog.getByText('تراز دوبل برقرار است')).toBeVisible();
+  await dialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+
+  await page.getByRole('button', { name: 'اسناد حسابداری' }).first().click();
   await page.getByRole('button', { name: 'قطعی‌سازی' }).first().click();
   await page.getByRole('button', { name: 'بازگردانی (Undo)' }).click();
+
   await expect.poll(async () => {
     const db = await readLocalDatabase(page);
     const row = db.records.find((item: { key: string }) => item.key === 'journals');
