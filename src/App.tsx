@@ -2320,6 +2320,32 @@ function HesabApp() {
   // compatibility callback intentionally does not enqueue a second copy.
 
 
+  const handleUpdateJournal = async (updated: JournalEntry) => {
+    if (!userPrefs.permissions.canCreateVoucher) {
+      throw new Error('شما مجوز ویرایش اسناد حسابداری را ندارید.');
+    }
+    const undoSnap: UndoPayload = { label: `ویرایش سند ${updated.docNumber}`, journals };
+    const nextJ = journals.map((j) => (j.id === updated.id ? updated : j));
+    // Keep the edit form and current UI state intact until IndexedDB confirms
+    // the canonical journal array and eligible sync outbox row are committed.
+    const durableResult = await commitAuditedStorageBatch(
+      { [STORAGE_KEYS.journals]: nextJ },
+      'ویرایش سند حسابداری',
+      'اسناد',
+      `${updated.docNumber}: ${updated.description}`,
+    );
+    setJournals(nextJ);
+    setEditingJournal(null);
+
+    playAudioCue('success', audioEnabled);
+    showToast(
+      durableResult.mirrorPendingKeys.includes(STORAGE_KEYS.journals)
+        ? `سند ${updated.docNumber} با ثبت پایدار ویرایش شد؛ آینهٔ محلی در صف ترمیم قرار گرفت.`
+        : `سند ${updated.docNumber} با موفقیت ویرایش و به‌روزرسانی شد.`,
+      undoSnap
+    );
+  };
+
   const handleReverseJournal = async (original: JournalEntry) => {
     if (!userPrefs.permissions.canCreateVoucher) {
       showToast('شما مجوز صدور سند برگشتی (معکوس) ندارید.');
