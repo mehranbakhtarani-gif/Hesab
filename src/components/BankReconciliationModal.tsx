@@ -2,9 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { applyReconciliationDecision, buildBookBankLines, parseBankStatementInput, reconcileBankStatement, type BankReconciliationReport, type BankReviewStatus } from '../data/bankReconciliation';
 import { formatMoney, toPersianDigits } from '../data/accountingData';
 import type { JournalEntry } from '../types';
-import { loadLastBankReconciliationSession, saveBankReconciliationSession } from '../data/bankReconciliationStore';
+import { loadLastBankReconciliationSession } from '../data/bankReconciliationStore';
 
-interface Props { open: boolean; journals: JournalEntry[]; currencyUnit: 'IRR' | 'IRT'; onClose: () => void; onSaved?: () => Promise<void>; }
+interface Props { open: boolean; journals: JournalEntry[]; currencyUnit: 'IRR' | 'IRT'; onClose: () => void; onSaved: (report: BankReconciliationReport, sourceFileName: string) => Promise<void>; }
 const money = (value: number | null, unit: 'IRR' | 'IRT') => value === null ? '—' : formatMoney(value, unit);
 
 export const BankReconciliationModal: React.FC<Props> = ({ open, journals, currencyUnit, onClose, onSaved }) => {
@@ -54,8 +54,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
       const code = accountCode || bankAccounts[0]?.code || '';
       if (!code) { setMessage('ابتدا یک حساب بانکی دارای گردش در دفتر روزنامه انتخاب کنید.'); return; }
       const next = reconcileBankStatement({ statementLines: lines, bookLines: buildBookBankLines(journals, code), bankAccountCode: code });
-      await saveBankReconciliationSession(next, file.name);
-      await onSaved?.();
+      await onSaved(next, file.name);
       setAccountCode(code);
       setReport(next);
       setSourceFileName(file.name);
@@ -74,8 +73,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
     setSaving(true);
     try {
       const next = applyReconciliationDecision(report, { statementRowId: rowId, reviewStatus: status, linkedVoucherId: status === 'confirmed' ? linkedVoucherId : undefined, reviewedBy: reviewer, reviewedAt: new Date().toISOString(), reviewNote: notes[rowId] });
-      await saveBankReconciliationSession(next, sourceFileName);
-      await onSaved?.();
+      await onSaved(next, sourceFileName);
       setReport(next);
       setMessage(status === 'confirmed' ? 'تطبیق تأیید و در IndexedDB همین دستگاه ذخیره شد. در صورت وجود همتای مدیر جفت‌شده، برای P2P صف شد.' : 'رد تطبیق و مشخصات بازبین در IndexedDB همین دستگاه ذخیره شد. در صورت وجود همتای مدیر جفت‌شده، برای P2P صف شد.');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'ذخیره تصمیم ناموفق بود.'); }
