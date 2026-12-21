@@ -254,3 +254,14 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Exact-head Candidate quality gates passed: [run 50920018225](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50920018225). TypeScript validation, unit tests and production PWA build all succeeded.
 - Exact-head Google Chrome browser checks passed: [run 50920017870](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50920017870). The browser suite reported 55 passed and 1 skipped; the separate three-peer WebRTC simulation passed (1/1).
 - This verifies automated bootstrap tombstone handling and simulated transport only. It does not prove physical device pairing, carrier/NAT reachability or real Supabase backup integration. Continue the exhaustive mutation-handler audit, authenticated Supabase upload/download/revocation/tamper/decrypt/restore integration, and physical two-manager-device acceptance as release blockers. PR #94 remains Open/Draft and unmerged; do not mark the candidate Production Ready.
+
+
+
+## Newly identified release blocker: Undo versus persisted P2P tombstones — 2026-12-22
+
+- Audit of `handlePerformUndo` in `src/App.tsx` confirms it restores the prior canonical values through `commitAuditedStorageBatch`, then updates React state after the durable commit.
+- P2P tombstones are persisted under `peerTombstone:<storageKey>:<recordId>` by `commitDurableStorageBatch`. The inbound P2P paths call `filterP2PTombstonedRecords`, which filters by tombstoned identity before merging. Bootstrap also exports the tombstone snapshot.
+- The current Undo path has no explicit tombstone-retraction / record-restoration marker. Therefore, after undoing a deletion, an older tombstone can still filter the restored record from a peer's inbound payload or be re-exported in a later bootstrap snapshot. This is a source-level confirmed gap; no regression test currently proves delete → undo → peer convergence.
+- Required fix: introduce an explicit, versioned restoration operation (or equivalent causally ordered tombstone supersession) that is committed atomically with the restored canonical row and audit event, propagated to peers, and handled consistently by delta, batch, bootstrap, stale-outbox replay, and conflict resolution. A local tombstone deletion alone is insufficient because already-paired peers may retain the old tombstone.
+- Required regression coverage: delete on device A → sync to B → undo on A → sync/replay/bootstrap to B; assert the restored row survives on both devices, old queued deletes cannot remove it, audit history remains intact, and crash/retry is idempotent.
+- This is an open release blocker. Do not claim Undo-after-delete convergence or close the physical two-device acceptance gate until implemented and tested. PR #94 remains Open/Draft and unmerged.
