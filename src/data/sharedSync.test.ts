@@ -10,6 +10,7 @@ import {
   SHARED_RECORD_KEYS,
   uploadEncryptedBackupToSupabase,
   downloadEncryptedBackupFromSupabase,
+  logoutSharedDevice,
 } from './sharedSync';
 
 test('shared workspace exposes exactly the three approved devices', () => {
@@ -192,4 +193,93 @@ test('encrypted cloud backup download returns the opaque envelope without client
     if (previousFetch) Object.defineProperty(globalThis, 'fetch', previousFetch);
     else Reflect.deleteProperty(globalThis, 'fetch');
   }
+});
+
+test('logout preserves the local bearer token when server-side revocation fails', async () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousFetch = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+  const values = new Map<string, string>([[
+    'hesab_shared_session_v1',
+    JSON.stringify({
+      token: 'retryable-session-token',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      deviceId: 'mehran_mobile',
+      deviceLabel: 'دستگاه مدیر اول',
+    }),
+  ]]);
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    } },
+  });
+  Object.defineProperty(globalThis, 'fetch', {
+    configurable: true,
+    value: async () => new Response(JSON.stringify({
+      error: 'revocation failed',
+      code: 'SESSION_REVOKE_FAILED',
+    }), { status: 500, headers: { 'Content-Type': 'application/json' } }),
+  });
+  try {
+    await assert.rejects(() => logoutSharedDevice(), /revocation failed/);
+    assert.ok(values.has('hesab_shared_session_v1'), 'retain credentials so revocation can be retried');
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (previousFetch) Object.defineProperty(globalThis, 'fetch', previousFetch);
+    else Reflect.deleteProperty(globalThis, 'fetch');
+  }
+});
+
+test('logout clears the local bearer token only after server confirms revocation', async () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousFetch = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+  const values = new Map<string, string>([[
+    'hesab_shared_session_v1',
+    JSON.stringify({
+      token: 'revoked-session-token',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      deviceId: 'ehsan_mobile',
+      deviceLabel: 'دستگاه مدیر دوم',
+    }),
+  ]]);
+  let capturedAuthorization = '';
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    } },
+  });
+  Object.defineProperty(globalThis, 'fetch', {
+    configurable: true,
+    value: async (_url: string, init: RequestInit) => {
+      capturedAuthorization = ((init.headers as Record<string, string>).Authorization);
+      return new Response(JSON.stringify({ success: true }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  });
+  try {
+    await logoutSharedDevice();
+    assert.equal(capturedAuthorization, 'Bearer revoked-session-token');
+    assert.equal(values.has('hesab_shared_session_v1'), false);
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (previousFetch) Object.defineProperty(globalThis, 'fetch', previousFetch);
+    else Reflect.deleteProperty(globalThis, 'fetch');
+  }
+});
+
+test('edge authentication checks session-revocation failures before issuing or confirming sessions', () => {
+  const edge = readFileSync(
+    new URL('../../supabase/functions/hesab-shared-api/index.ts', import.meta.url),
+    'utf8',
+  );
+  assert.match(edge, /const revokedSessions = await admin\.from\("hesab_device_sessions"\)[\s\S]*?if \(revokedSessions\.error\)/);
+  assert.match(edge, /const revoked = await admin\.from\("hesab_device_sessions"\)[\s\S]*?if \(revoked\.error\)[\s\S]*?SESSION_REVOKE_FAILED/);
 });
