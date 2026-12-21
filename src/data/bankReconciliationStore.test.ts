@@ -4,6 +4,7 @@ import {
   isBankReconciliationBackupPayload,
   isStoredBankReconciliationSession,
   prepareBankReconciliationBackupRestore,
+  validateBankReconciliationSessionMetadata,
   type StoredBankReconciliationSession,
 } from './bankReconciliationStore';
 
@@ -84,4 +85,46 @@ test('empty backup clears only the active reconciliation namespace', () => {
     { key: 'bankReconciliation:session:', deletePrefix: true },
     { key: 'bankReconciliation:lastSession', value: null },
   ]);
+});
+
+
+const confirmedSession = (sessionId: string, voucherId: string): StoredBankReconciliationSession => ({
+  ...session(sessionId),
+  report: {
+    ...session(sessionId).report,
+    rows: [{
+      statementLine: { id: `line-${sessionId}`, rowIndex: 1, date: '1404/09/27', description: 'test', depositIrr: 100, withdrawalIrr: 0 },
+      confidence: 'exact_date_amount',
+      alternativeCandidates: [],
+      isDuplicateInStatement: false,
+      duplicateOfRowIds: [],
+      reviewStatus: 'confirmed',
+      linkedVoucherId: voucherId,
+    }],
+    summary: { ...session(sessionId).report.summary, confirmedCount: 1, pendingReviewCount: 0, isFullyReviewed: true },
+  },
+});
+
+test('audited reconciliation save rejects a voucher already confirmed by another session', () => {
+  const candidate = confirmedSession('s-new', 'voucher-42');
+  const existing = [{ key: 'bankReconciliation:session:s-old', value: confirmedSession('s-old', 'voucher-42') }];
+  assert.throws(
+    () => validateBankReconciliationSessionMetadata(candidate.report, existing),
+    /قبلاً در گزارش دیگری تأیید شده است/,
+  );
+});
+
+test('audited reconciliation save permits updating the same session without self-conflict', () => {
+  const candidate = confirmedSession('s-1', 'voucher-42');
+  const existing = [{ key: 'bankReconciliation:session:s-1', value: confirmedSession('s-1', 'voucher-42') }];
+  assert.doesNotThrow(() => validateBankReconciliationSessionMetadata(candidate.report, existing));
+});
+
+test('audited reconciliation save fails closed when prior session metadata is malformed', () => {
+  const candidate = confirmedSession('s-new', 'voucher-42');
+  const existing = [{ key: 'bankReconciliation:session:s-old', value: { version: 1 } }];
+  assert.throws(
+    () => validateBankReconciliationSessionMetadata(candidate.report, existing),
+    /معتبر نیست/,
+  );
 });
