@@ -2258,16 +2258,35 @@ function HesabApp() {
     playAudioCue('click', audioEnabled);
   };
 
-  const handleChangeRole = (nextRole: UserRole) => {
-    setRole(nextRole);
-    setUserPrefs((prev) => ({
-      ...prev,
+  const handleChangeRole = async (nextRole: UserRole) => {
+    if (nextRole === role) return;
+    const nextPrefs = {
+      ...userPrefs,
       permissions: { ...RBAC_ROLE_PRESETS[nextRole] },
-    }));
-    if (!isTabAllowedForRole(activeTab, nextRole, Boolean(userPrefs.showAllModules))) {
+    };
+    try {
+      await commitAuditedStorageBatch(
+        {},
+        'تغییر نقش فعال',
+        'تنظیمات RBAC',
+        `نقش فعال به «${USER_ROLE_LABELS[nextRole]}» تغییر یافت.`,
+        undefined,
+        [],
+        {},
+        { [STORAGE_KEYS.role]: nextRole, [STORAGE_KEYS.userPrefs]: nextPrefs },
+      );
+    } catch (error) {
+      showToast(error instanceof Error
+        ? `تغییر نقش ذخیره نشد: ${error.message}`
+        : 'تغییر نقش ذخیره نشد؛ وضعیت قبلی حفظ شد.');
+      return;
+    }
+    setRole(nextRole);
+    setUserPrefs(nextPrefs);
+    if (!isTabAllowedForRole(activeTab, nextRole, Boolean(nextPrefs.showAllModules))) {
       setActiveTab('overview');
     }
-    playAudioCue('click', audioEnabled);
+    playAudioCue('success', audioEnabled);
     showToast(`نقش فعال به «${USER_ROLE_LABELS[nextRole]}» تغییر یافت.`);
   };
 
