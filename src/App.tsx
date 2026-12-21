@@ -42,7 +42,7 @@ import { acknowledgePeerOperation, clearPeerOperationJournal, getPeerOperationQu
 import { flushDurableMeshOutbox } from './data/peerOperationDelivery';
 import { clearLocalFirstDatabase, readLocalRecord } from './data/localDatabase';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
-import { exportBankReconciliationBackup, prepareBankReconciliationBackupRestore } from './data/bankReconciliationStore';
+import { exportBankReconciliationBackup, prepareBankReconciliationBackupRestore, prepareBankReconciliationSessionSave } from './data/bankReconciliationStore';
 import { writeWorkspaceFolderSnapshot } from './data/workspaceFolder';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
 import { hasClosedPeriodMutation as detectClosedPeriodMutation } from './data/closedPeriodMutation';
@@ -1541,14 +1541,28 @@ function HesabApp() {
     bankReconciliation: await exportBankReconciliationBackup(),
   }), []);
 
-  const handleBankReconciliationSaved = useCallback(async () => {
-    try {
-      const snapshot = await handleGetBackupSnapshot();
-      await commitDurableStorageBatch({}, [], {
+  const handleBankReconciliationSaved = useCallback(async (
+    report: BankReconciliationReport,
+    sourceFileName: string,
+  ) => {
+    const prepared = await prepareBankReconciliationSessionSave(report, sourceFileName);
+    await commitAuditedStorageBatch(
+      {},
+      'ثبت / به‌روزرسانی تطبیق بانکی',
+      'تطبیق بانکی',
+      `گزارش ${report.sessionId} · ${report.rows.length} ردیف`,
+      undefined,
+      prepared.metaEntries,
+      {
         queueP2P: role !== 'supervisor',
         fromName: userPrefs.deviceName || userPrefs.displayName || 'مدیر',
-        extraP2PChanges: [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: snapshot.bankReconciliation }],
-      });
+        extraP2PChanges: [{ storageKey: STORAGE_KEYS.bankReconciliation, payload: prepared.backupPayload }],
+        validateMetaEntries: prepared.validateExisting,
+      },
+    );
+    // Optional snapshot mirrors are deliberately outside the authoritative transaction.
+    try {
+      const snapshot = await handleGetBackupSnapshot();
       await saveAutoSnapshotToIdb({
         id: `auto-${Date.now()}`,
         label: 'پشتیبان خودکار (تطبیق بانکی)',
@@ -1557,9 +1571,9 @@ function HesabApp() {
       });
       await writeWorkspaceFolderSnapshot(snapshot);
     } catch {
-      // The selected folder is optional; the IndexedDB reconciliation save remains authoritative.
+      // The audited IndexedDB session and P2P outbox are already committed.
     }
-  }, [handleGetBackupSnapshot, role, userPrefs.deviceName, userPrefs.displayName]);
+  }, [handleGetBackupSnapshot, role, userPrefs.deviceName, userPrefs.displayName, commitAuditedStorageBatch]);
 
   const handlePeerPaired = useCallback(async (peerDeviceId: string) => {
     const snapshot = await handleGetBackupSnapshot();
