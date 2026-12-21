@@ -36,7 +36,11 @@ test('full encrypted backup round-trip preserves a valid application snapshot an
   assert.equal(validateBackupPayload(restored), true);
 
   await assert.rejects(() => decryptBackupPayload(envelope, 'wrong-pass'));
-  const tampered = { ...envelope, ciphertext: `${envelope.ciphertext.slice(0, -2)}AA` };
+  const tamperedFirstChar = envelope.ciphertext[0] === 'A' ? 'B' : 'A';
+  const tampered = {
+    ...envelope,
+    ciphertext: `${tamperedFirstChar}${envelope.ciphertext.slice(1)}`,
+  };
   await assert.rejects(() => decryptBackupPayload(tampered, 'bhesab-2026'));
 });
 
