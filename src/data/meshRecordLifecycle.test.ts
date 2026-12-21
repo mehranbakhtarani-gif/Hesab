@@ -43,3 +43,32 @@ test('duplicate, malformed, and self-referential lifecycle operations are reject
     { id: 'bad', kind: 'restore', supersedes: [''] },
   ]));
 });
+
+
+test('a restore arriving before its delete remains present when the stale delete is replayed later', () => {
+  const deletion = { id: 'manager-a:delete-outbox-17', kind: 'delete' as const, supersedes: [] };
+  const restoration = {
+    id: 'manager-a:restore-outbox-22',
+    kind: 'restore' as const,
+    supersedes: [deletion.id],
+  };
+
+  // First delivery contains only the restore. Its unknown predecessor must be
+  // retained so a later replay of that exact delete cannot become maximal.
+  assert.deepEqual(resolveMeshRecordLifecycle([restoration]), {
+    state: 'present', maximalOperationIds: [restoration.id],
+  });
+  assert.deepEqual(resolveMeshRecordLifecycle([restoration, deletion]), {
+    state: 'present', maximalOperationIds: [restoration.id],
+  });
+});
+
+test('a restore does not supersede an unseen concurrent delete with another identity', () => {
+  const restoration = { id: 'manager-a:restore-1', kind: 'restore' as const, supersedes: ['manager-a:delete-1'] };
+  const concurrentDeletion = { id: 'manager-b:delete-9', kind: 'delete' as const, supersedes: [] };
+
+  assert.deepEqual(resolveMeshRecordLifecycle([restoration, concurrentDeletion]), {
+    state: 'deleted',
+    maximalOperationIds: ['manager-a:restore-1', 'manager-b:delete-9'],
+  });
+});
