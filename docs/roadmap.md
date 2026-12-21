@@ -81,3 +81,13 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Candidate `f5b4e4eb0e289f264123a560b9a6ec0936d0ddb2`: Candidate quality gates and Google Chrome browser checks both completed successfully.
 - [Quality gates](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50691243971) and [Chrome browser checks](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50691243982) are the recorded runs for this candidate.
 - Physical-device acceptance and authenticated live backup/restore remain outstanding.
+
+## Follow-up audit and WebRTC browser simulation — 2026-12-21
+
+- The Playwright workflow is pinned to Ubuntu 24.04 after the Ubuntu 26.04 Chrome dependency installer failed before tests started with a 403 from packages.microsoft.com.
+- A three-context browser simulation now uses the application's WebRTC transport, durable peer-operation journal, and delivery flusher. It covers concurrent divergent edits, a dropped peer, queue persistence across closing/reopening the sender, reconnection, resend, and ACK cleanup.
+- The simulation exposed and fixed a stale WebRTC close callback that could remove a replacement session for the same peer.
+- The latest recorded Chrome run passed all 50 existing browser checks and the added three-peer simulation. This verifies same-runner direct connectivity; it does not verify separate NATs, carrier networks, TURN, or physical phones.
+- A follow-up mutation audit found that operator activation changes bypassed the local durable audit path. That handler now commits its local-only operator state and audit event together before updating React state.
+- The legacy offline-queue drawer still presents retry and clear actions over the former queue model. Its retry action can mark entries as synced without a P2P ACK. Replace it with a view over the durable peer outbox before claiming all offline queue controls are safe.
+- The exhaustive action-handler trace remains open beyond this fixed operator toggle and the legacy queue controls; do not claim complete mutation audit coverage yet.

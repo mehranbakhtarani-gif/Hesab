@@ -5480,9 +5480,29 @@ function HesabApp() {
           }
         }}
         onSwitchOperator={handleSwitchOperator}
-        onToggleOperatorActive={(id) =>
-          setOperators((prev) => prev.map((o) => (o.id === id ? { ...o, active: !o.active } : o)))
-        }
+        onToggleOperatorActive={async (id) => {
+          const target = operators.find((operator) => operator.id === id);
+          if (!target) return;
+          const nextOperators = operators.map((operator) =>
+            operator.id === id ? { ...operator, active: !operator.active } : operator,
+          );
+          try {
+            await commitAuditedStorageBatch(
+              {},
+              target.active ? 'غیرفعال‌کردن اپراتور' : 'فعال‌کردن اپراتور',
+              'تنظیمات',
+              target.fullName,
+              undefined,
+              [],
+              {},
+              { [STORAGE_KEYS.operators]: nextOperators },
+            );
+            setOperators(nextOperators);
+            playAudioCue('success', audioEnabled);
+          } catch (error) {
+            showToast(error instanceof Error ? `تغییر وضعیت اپراتور ثبت نشد: ${error.message}` : 'تغییر وضعیت اپراتور ثبت نشد.');
+          }
+        }}
         onUpdateOperatorPin={async (id, pinHash) => {
           const nextOperators = operators.map((o) => (o.id === id ? { ...o, pinHash } : o));
           try {
