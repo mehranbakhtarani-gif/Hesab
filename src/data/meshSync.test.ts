@@ -1,7 +1,7 @@
 import { DEFAULT_COMPANY_SETTINGS, DEFAULT_INVOICE_SETTINGS } from './accountingData';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyMeshRecordTombstones, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './meshSync';
+import { applyMeshRecordTombstones, attachMeshTombstoneSnapshot, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './meshSync';
 import { STORAGE_KEYS } from './storage';
 
 const validRecords: Array<[string, Record<string, unknown>]> = [
@@ -264,4 +264,24 @@ test('accepts a complete bootstrap batch with both shared settings objects', () 
     { storageKey: STORAGE_KEYS.company, payload: company },
     { storageKey: STORAGE_KEYS.invoiceSettings, payload: invoiceSettings },
   ]), true);
+});
+
+
+test('bootstrap tombstone snapshot is attached to matching changes and prevents stale record resurrection', () => {
+  const prior = {
+    id: 'employee-deleted-before-pairing', personnelCode: 'E-DEL', fullName: 'Deleted Employee',
+    nationalId: 'N-DEL', department: 'Finance', roleTitle: 'Clerk', baseMonthlySalaryIrr: 100,
+    housingAllowanceIrr: 0, groceryBonusIrr: 0, childrenCount: 0, active: true,
+  };
+  const active = { ...prior, id: 'employee-still-active', personnelCode: 'E-ACT', fullName: 'Active Employee' };
+  const changes = [{ storageKey: STORAGE_KEYS.employees, payload: [prior, active] }];
+  const bootstrapTombstones = [{ storageKey: STORAGE_KEYS.employees, record: prior }];
+  const withDeletes = attachMeshTombstoneSnapshot(changes, bootstrapTombstones);
+
+  assert.deepEqual(withDeletes[0].deletedRecords, [prior]);
+  assert.equal(isSupportedMeshDeltaBatch(withDeletes), true);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.employees, [], withDeletes[0].payload, withDeletes[0].deletedRecords), false);
+  const merged = applyMeshRecordTombstones(STORAGE_KEYS.employees, withDeletes[0].payload, withDeletes[0].deletedRecords);
+  assert.deepEqual(merged, [active]);
+  assert.deepEqual(attachMeshTombstoneSnapshot(changes, []), changes);
 });
