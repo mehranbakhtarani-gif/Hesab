@@ -5208,13 +5208,7 @@ function HesabApp() {
               setMovements(nextMovements);
               setJournals(nextJ);
               
-              recordOfflineMutationAndBroadcast(
-                'inventory',
-                `تولید BOM ${formula.outputName}`,
-                `${toPersianDigits(res.goodOutputQty)} کیلوگرم`,
-                STORAGE_KEYS.inventory,
-                res.nextInventory
-              );
+              // Durable commit already stages the eligible P2P outbox entry atomically.
               playAudioCue('success', audioEnabled);
               showToast(
                 `دستور تولید اجرا شد: ${toPersianDigits(res.goodOutputQty)} کیلوگرم محصول وارد انبار و سند ${res.journal.docNumber} صادر گردید.`,
