@@ -10,8 +10,7 @@ interface CashShiftCloseModalProps {
   invoices: InvoiceRecord[];
   operatorName: string;
   currencyUnit: CurrencyUnit;
-  onCreateJournal: (entry: JournalEntry) => Promise<void>;
-  onAudit: (action: string, details: string, shiftLogs: unknown[]) => Promise<void>;
+  onCommitCloseShift: (entry: JournalEntry | null, action: string, details: string, shiftLogs: unknown[]) => Promise<void>;
   onNotify: (message: string) => void;
 }
 
@@ -50,7 +49,7 @@ function loadHistory(): ShiftCloseRecord[] {
 
 export const CashShiftCloseModal: React.FC<CashShiftCloseModalProps> = ({
   open, onClose, accounts, journals, invoices, operatorName, currencyUnit,
-  onCreateJournal, onAudit, onNotify,
+  onCommitCloseShift, onNotify,
 }) => {
   const today = getTodayShamsi();
   const cashAccount = useMemo(
@@ -90,7 +89,8 @@ export const CashShiftCloseModal: React.FC<CashShiftCloseModalProps> = ({
     if (saving) return;
     setSaving(true);
     try {
-      let voucherPosted = false;
+      let journalEntry: JournalEntry | null = null;
+      let adjustmentAccountMissing = false;
       if (postAdjustmentVoucher && cashVarianceIrr !== 0 && cashAccount) {
         const varianceAccount = accounts.find((a) => a.code === '80401') ?? accounts.find((a) => a.group === 'هزینه' && a.level === 'moein');
         const surplusAccount = accounts.find((a) => a.code === '40201') ?? accounts.find((a) => a.group === 'درآمد' && a.level === 'moein');
@@ -110,7 +110,7 @@ export const CashShiftCloseModal: React.FC<CashShiftCloseModalProps> = ({
               ];
           const sequence = journals.length + 1;
           const docNumber = `Z-${today.replace(/[^0-9]/g, '')}-${String(sequence).padStart(3, '0')}`;
-          await onCreateJournal({
+          journalEntry = {
             id: `j-cash-z-${Date.now()}`,
             docNumber,
             date: today,
@@ -123,8 +123,7 @@ export const CashShiftCloseModal: React.FC<CashShiftCloseModalProps> = ({
             status: 'قطعی',
             reference: docNumber,
             lineItems: lines,
-          });
-          voucherPosted = true;
+          };
         }
       }
 
