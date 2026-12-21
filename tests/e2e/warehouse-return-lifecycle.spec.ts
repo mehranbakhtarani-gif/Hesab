@@ -114,3 +114,97 @@ test('warehouse outbound and staged returns preserve the exact original FIFO lay
   expect(finalState.movements).toHaveLength(3);
   expect(pageErrors).toEqual([]);
 });
+
+test('warehouse slip, FIFO, inventory, movement and audit batch roll back together on IndexedDB abort', async ({ page }) => {
+  test.setTimeout(120_000);
+  const item = {
+    id: 'e2e-warehouse-atomic-item',
+    sku: 'E2E-WH-ATOMIC',
+    name: 'کالای آزمایشی اتمیک انبار',
+    category: 'مواد اولیه',
+    warehouse: 'انبار مرکزی FIFO',
+    qtyOnHand: 10,
+    unit: 'کیلوگرم',
+    reorderPoint: 0,
+    fifoUnitCost: 200,
+    totalValue: 2000,
+    lastBatchDate: '۱۴۰۵/۰۱/۰۱',
+    lotNumber: 'E2E-WH-ATOMIC-LOT',
+    cartonCount: 0,
+  };
+  const layer = {
+    id: 'e2e-wh-atomic-layer',
+    sku: item.sku,
+    productName: item.name,
+    warehouse: item.warehouse,
+    date: '۱۴۰۵/۰۱/۰۱',
+    lotNumber: item.lotNumber,
+    initialQty: 10,
+    remainingQty: 10,
+    unitCost: 200,
+    sourceDoc: 'E2E-WH-ATOMIC-OPENING',
+  };
+
+  await page.addInitScript(({ inventory, fifoLayers }) => {
+    const abortFlag = '__hesab_abort_warehouse_batch';
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    localStorage.setItem('billion_hesab_inventory_v2', JSON.stringify(inventory));
+    localStorage.setItem('billion_hesab_fifo_layers_v2', JSON.stringify(fifoLayers));
+    localStorage.setItem('billion_hesab_slips_v2', JSON.stringify([]));
+    localStorage.setItem('billion_hesab_movements_v2', JSON.stringify([]));
+    localStorage.setItem('__hesab_warehouse_abort_count', '0');
+
+    const nativePut = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(value: unknown, key?: IDBValidKey) {
+      const request = key === undefined ? nativePut.call(this, value) : nativePut.call(this, value, key);
+      if (this.name === 'records' && localStorage.getItem(abortFlag) === '1') {
+        localStorage.removeItem(abortFlag);
+        localStorage.setItem('__hesab_warehouse_abort_count', String(
+          Number(localStorage.getItem('__hesab_warehouse_abort_count') || '0') + 1,
+        ));
+        const transaction = this.transaction;
+        queueMicrotask(() => {
+          try { transaction.abort(); } catch { /* transaction may already have completed */ }
+        });
+      }
+      return request;
+    };
+  }, { inventory: [item], fifoLayers: [layer] });
+
+  await page.goto('./');
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'تولید، لات رنگ و اقساط', exact: true }).click();
+  await page.getByText('حواله و برگه امانی', { exact: true }).click();
+
+  const form = page.locator('form').filter({ has: page.getByPlaceholder('نام طرف‌حساب...') });
+  await expect(form).toBeVisible();
+  await form.locator('select').first().selectOption('حواله خروج');
+  await form.locator('select').nth(1).selectOption(item.sku);
+  await form.getByPlaceholder('نام طرف‌حساب...').fill('مشتری آزمون اتمیک');
+  await form.getByPlaceholder('وزن کل (کیلوگرم)').fill('4');
+
+  const before = await page.evaluate(() => ({
+    inventory: localStorage.getItem('billion_hesab_inventory_v2'),
+    fifoLayers: localStorage.getItem('billion_hesab_fifo_layers_v2'),
+    slips: localStorage.getItem('billion_hesab_slips_v2'),
+    movements: localStorage.getItem('billion_hesab_movements_v2'),
+  }));
+  await page.evaluate(() => localStorage.setItem('__hesab_abort_warehouse_batch', '1'));
+  await form.getByRole('button', { name: 'صدور حواله و به‌روزرسانی FIFO' }).click();
+
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_warehouse_abort_count'))).toBe('1');
+  await expect(page.getByText(/صدور حواله ثبت نشد؛ وضعیت قبلی حفظ شد/)).toBeVisible();
+  await expect(form).toBeVisible();
+
+  const after = await page.evaluate(() => ({
+    inventory: localStorage.getItem('billion_hesab_inventory_v2'),
+    fifoLayers: localStorage.getItem('billion_hesab_fifo_layers_v2'),
+    slips: localStorage.getItem('billion_hesab_slips_v2'),
+    movements: localStorage.getItem('billion_hesab_movements_v2'),
+  }));
+  expect(after).toEqual(before);
+  expect(JSON.parse(after.inventory || '[]')[0]).toMatchObject({ qtyOnHand: 10, totalValue: 2000 });
+  expect(JSON.parse(after.fifoLayers || '[]')).toEqual([layer]);
+  expect(JSON.parse(after.slips || '[]')).toHaveLength(0);
+  expect(JSON.parse(after.movements || '[]')).toHaveLength(0);
+});
