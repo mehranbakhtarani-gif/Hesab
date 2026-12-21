@@ -653,32 +653,7 @@ function HesabApp() {
     }, withUndo ? 5500 : 3400);
   }, []);
 
-  const handlePerformUndo = useCallback(async () => {
-    if (!lastUndo) return;
-    const restoreValues = buildUndoRestoreValues(lastUndo);
-    if (Object.keys(restoreValues).length === 0) return;
-    try {
-      await commitDurableStorageBatch(restoreValues);
-    } catch (error) {
-      showToast(`بازگردانی پایدار ناموفق بود؛ اطلاعات تغییر نکرد. ${error instanceof Error ? error.message : ''}`);
-      return;
-    }
-    if (lastUndo.journals !== undefined) setJournals(lastUndo.journals);
-    if (lastUndo.invoices !== undefined) setInvoices(lastUndo.invoices);
-    if (lastUndo.cheques !== undefined) setCheques(lastUndo.cheques);
-    if (lastUndo.inventory !== undefined) setInventory(lastUndo.inventory);
-    if (lastUndo.movements !== undefined) setMovements(lastUndo.movements);
-    if (lastUndo.fifoLayers !== undefined) setFifoLayers(lastUndo.fifoLayers);
-    if (lastUndo.pettyCash !== undefined) setPettyCash(lastUndo.pettyCash);
-    if (lastUndo.importDossiers !== undefined) setImportDossiers(lastUndo.importDossiers);
-    if (lastUndo.dyeLots !== undefined) setDyeLots(lastUndo.dyeLots);
-    if (lastUndo.warehouseSlips !== undefined) setWarehouseSlips(lastUndo.warehouseSlips);
-    if (lastUndo.installments !== undefined) setInstallments(lastUndo.installments);
-    const lbl = lastUndo.label;
-    setLastUndo(null);
-    playAudioCue('click', audioEnabled);
-    showToast(`عملیات «${lbl}» با موفقیت بازگردانی شد.`);
-  }, [lastUndo, audioEnabled, showToast]);
+
 
 
 
@@ -729,6 +704,38 @@ function HesabApp() {
     auditCommitQueueRef.current = run.then(() => undefined, () => undefined);
     return run;
   };;
+
+  const handlePerformUndo = useCallback(async () => {
+    if (!lastUndo) return;
+    const restoreValues = buildUndoRestoreValues(lastUndo);
+    if (Object.keys(restoreValues).length === 0) return;
+    try {
+      await commitAuditedStorageBatch(
+        restoreValues,
+        'بازگردانی عملیات',
+        'بازگردانی',
+        `بازگردانی عملیات «${lastUndo.label}»`,
+      );
+    } catch (error) {
+      showToast(`بازگردانی پایدار ناموفق بود؛ اطلاعات تغییر نکرد. ${error instanceof Error ? error.message : ''}`);
+      return;
+    }
+    if (lastUndo.journals !== undefined) setJournals(lastUndo.journals);
+    if (lastUndo.invoices !== undefined) setInvoices(lastUndo.invoices);
+    if (lastUndo.cheques !== undefined) setCheques(lastUndo.cheques);
+    if (lastUndo.inventory !== undefined) setInventory(lastUndo.inventory);
+    if (lastUndo.movements !== undefined) setMovements(lastUndo.movements);
+    if (lastUndo.fifoLayers !== undefined) setFifoLayers(lastUndo.fifoLayers);
+    if (lastUndo.pettyCash !== undefined) setPettyCash(lastUndo.pettyCash);
+    if (lastUndo.importDossiers !== undefined) setImportDossiers(lastUndo.importDossiers);
+    if (lastUndo.dyeLots !== undefined) setDyeLots(lastUndo.dyeLots);
+    if (lastUndo.warehouseSlips !== undefined) setWarehouseSlips(lastUndo.warehouseSlips);
+    if (lastUndo.installments !== undefined) setInstallments(lastUndo.installments);
+    const lbl = lastUndo.label;
+    setLastUndo(null);
+    playAudioCue('click', audioEnabled);
+    showToast(`عملیات «${lbl}» با موفقیت بازگردانی شد.`);
+  }, [lastUndo, audioEnabled, showToast, commitAuditedStorageBatch]);
 
   // Sync themeMode with <html class="dark" / "aura"> and primary accent CSS var
   useEffect(() => {
