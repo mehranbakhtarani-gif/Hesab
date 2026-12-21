@@ -38,7 +38,7 @@ const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWo
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { applyMeshRecordTombstones, getMeshRecordIdentityField, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './data/meshSync';
 import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
-import { acknowledgePeerOperation, hasReceivedPeerOperation, listPendingPeerOutbox, recordReceivedPeerOperation, type PeerOperationEnvelope } from './data/peerOperationJournal';
+import { acknowledgePeerOperation, getPeerOperationQueueSummary, hasReceivedPeerOperation, listPendingPeerOutbox, recordReceivedPeerOperation, type PeerOperationEnvelope } from './data/peerOperationJournal';
 import { flushDurableMeshOutbox } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { exportBankReconciliationBackup, prepareBankReconciliationBackupRestore } from './data/bankReconciliationStore';
@@ -597,6 +597,7 @@ function HesabApp() {
   const [offlineGuideOpen, setOfflineGuideOpen] = useState(false);
   const [offlineQueueOpen, setOfflineQueueOpen] = useState(false);
   const [peerOutbox, setPeerOutbox] = useState<PeerOperationEnvelope[]>([]);
+  const [pendingPeerDeliveries, setPendingPeerDeliveries] = useState(0);
   const [conflictItemTarget, setConflictItemTarget] = useState<OfflineQueueItem | null>(null);
   const [offlineQueue, setOfflineQueue] = useState<OfflineQueueItem[]>(() =>
     loadStored(STORAGE_KEYS.offlineQueue, INITIAL_OFFLINE_QUEUE)
@@ -1483,6 +1484,21 @@ function HesabApp() {
     return subscribeToPeerOperationAcks((operationId, fromDeviceId) => {
       void acknowledgePeerOperation(operationId, fromDeviceId);
     });
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const refreshSummary = async () => {
+      try {
+        const summary = await getPeerOperationQueueSummary();
+        if (active) setPendingPeerDeliveries(summary.pendingDeliveries);
+      } catch (error) {
+        console.error('Failed to read durable peer delivery count', error);
+      }
+    };
+    void refreshSummary();
+    const timer = window.setInterval(() => void refreshSummary(), 4000);
+    return () => { active = false; window.clearInterval(timer); };
   }, []);
 
   useEffect(() => {
@@ -2697,27 +2713,54 @@ function HesabApp() {
     return handleImportBackup(snap.payloadJson);
   };
 
-  const handleDeleteSnapshot = (id: string) => {
-    setSnapshots((prev) => prev.filter((s) => s.id !== id));
-    showToast('اسنپ‌شات حذف شد.');
+  const handleDeleteSnapshot = async (id: string) => {
+    const target = snapshots.find((snapshot) => snapshot.id === id);
+    if (!target) return;
+    const nextSnapshots = snapshots.filter((snapshot) => snapshot.id !== id);
+    try {
+      await commitAuditedStorageBatch(
+        {}, 'حذف اسنپ‌شات محلی', 'بازیابی و نسخهٔ پشتیبان', target.label,
+        undefined, [], {}, { [STORAGE_KEYS.snapshots]: nextSnapshots },
+      );
+      setSnapshots(nextSnapshots);
+      showToast('اسنپ‌شات حذف شد.');
+    } catch (error) {
+      showToast(`حذف اسنپ‌شات ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
+    }
   };
 
-  const handleSelectiveReset = (scope: 'invoices' | 'journals' | 'settings') => {
-    if (scope === 'invoices') {
-      setInvoices(INITIAL_INVOICES);
-      setPinnedInvoices([]);
-      showToast('بخش فاکتورها به داده‌های نمونه بازنشانی شد.');
-    } else if (scope === 'journals') {
-      setJournals(INITIAL_JOURNAL_ENTRIES);
-      setVoucherTemplates(INITIAL_VOUCHER_TEMPLATES);
-      showToast('بخش اسناد حسابداری بازنشانی شد.');
-    } else {
-      setCompany(DEFAULT_COMPANY_SETTINGS);
-      setInvoiceSettings(DEFAULT_INVOICE_SETTINGS);
-      setUserPrefs(DEFAULT_USER_PREFERENCES);
-      showToast('تنظیمات شرکت، کاربر و فاکتور بازنشانی شد.');
+  const handleSelectiveReset = async (scope: 'invoices' | 'journals' | 'settings') => {
+    try {
+      if (scope === 'invoices') {
+        await commitAuditedStorageBatch(
+          { [STORAGE_KEYS.invoices]: INITIAL_INVOICES, [STORAGE_KEYS.pinnedInvoices]: [] },
+          'بازنشانی انتخابی فاکتورها', 'تنظیمات بازنشانی', 'فاکتورها و سنجاق‌های فاکتور',
+        );
+        setInvoices(INITIAL_INVOICES);
+        setPinnedInvoices([]);
+        showToast('بخش فاکتورها به داده‌های نمونه بازنشانی شد.');
+      } else if (scope === 'journals') {
+        await commitAuditedStorageBatch(
+          { [STORAGE_KEYS.journals]: INITIAL_JOURNAL_ENTRIES, [STORAGE_KEYS.voucherTemplates]: INITIAL_VOUCHER_TEMPLATES },
+          'بازنشانی انتخابی اسناد', 'تنظیمات بازنشانی', 'اسناد و قالب‌های سند',
+        );
+        setJournals(INITIAL_JOURNAL_ENTRIES);
+        setVoucherTemplates(INITIAL_VOUCHER_TEMPLATES);
+        showToast('بخش اسناد حسابداری بازنشانی شد.');
+      } else {
+        await commitAuditedStorageBatch(
+          { [STORAGE_KEYS.company]: DEFAULT_COMPANY_SETTINGS, [STORAGE_KEYS.invoiceSettings]: DEFAULT_INVOICE_SETTINGS },
+          'بازنشانی انتخابی تنظیمات شرکت و فاکتور', 'تنظیمات بازنشانی', 'تنظیمات شرکت و فاکتور',
+        );
+        setCompany(DEFAULT_COMPANY_SETTINGS);
+        setInvoiceSettings(DEFAULT_INVOICE_SETTINGS);
+        setUserPrefs(DEFAULT_USER_PREFERENCES);
+        showToast('تنظیمات شرکت، کاربر و فاکتور بازنشانی شد.');
+      }
+      playAudioCue('click', audioEnabled);
+    } catch (error) {
+      showToast(`بازنشانی انجام نشد و داده‌ها تغییر نکردند: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
     }
-    playAudioCue('click', audioEnabled);
   };
 
   const handleResetDemo = () => {
@@ -3057,11 +3100,21 @@ function HesabApp() {
               setActiveTab('overview');
             }
           }}
-          pendingOfflineCount={
-            offlineQueue.filter((q) => q.status === 'pending' || q.status === 'conflict').length
-          }
+          pendingOfflineCount={pendingPeerDeliveries}
           notifications={notifications}
-          onMarkAllRead={() => setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))}
+          onMarkAllRead={async () => {
+            if (notifications.every((notification) => notification.read)) return;
+            const nextNotifications = notifications.map((notification) => ({ ...notification, read: true }));
+            try {
+              await commitAuditedStorageBatch(
+                { [STORAGE_KEYS.notifications]: nextNotifications },
+                'خواندن همهٔ اعلان‌ها', 'اعلان‌ها', `${toPersianDigits(nextNotifications.length)} اعلان`,
+              );
+              setNotifications(nextNotifications);
+            } catch (error) {
+              showToast(`وضعیت اعلان‌ها ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
+            }
+          }}
           onOpenQuickSearch={() => setQuickSearchOpen(true)}
           onOpenActionPalette={() => setActionPaletteOpen(true)}
           onOpenOfflineGuide={() => setOfflineGuideOpen(true)}
@@ -3331,9 +3384,19 @@ function HesabApp() {
             company={company}
             currencyUnit={userPrefs.currencyUnit}
             invoiceSettings={invoiceSettings}
-            onChangeUnitDisplayMode={(unitDisplayMode) =>
-              setInvoiceSettings((prev) => ({ ...prev, unitDisplayMode }))
-            }
+            onChangeUnitDisplayMode={async (unitDisplayMode) => {
+              if (invoiceSettings.unitDisplayMode === unitDisplayMode) return;
+              const nextSettings = { ...invoiceSettings, unitDisplayMode };
+              try {
+                await commitAuditedStorageBatch(
+                  { [STORAGE_KEYS.invoiceSettings]: nextSettings },
+                  'تغییر شیوهٔ نمایش واحد پول', 'تنظیمات فاکتور', unitDisplayMode,
+                );
+                setInvoiceSettings(nextSettings);
+              } catch (error) {
+                showToast(`تنظیم نمایش واحد پول ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
+              }
+            }}
             permissions={userPrefs.permissions}
             savedPresets={savedFilterPresets}
             onSavePresets={setSavedFilterPresets}

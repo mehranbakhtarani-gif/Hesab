@@ -99,3 +99,11 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - The legacy queue display/clear behavior and full UI mutation-handler audit remain open. Local typecheck could not run in the Android shell because project dependencies are not installed; GitHub CI installed dependencies and passed.
 - The drawer now reads pending durable outbox rows, refreshes while open, and displays the peers still awaiting ACK. Legacy clear-synced controls were removed, and the compatibility metadata writer no longer treats browser online status as a peer ACK.
 - Candidate `e44af94cbce74d3bc825faae72006d800d77fc80`: quality gates and Chrome browser checks, including the three-device WebRTC simulation, completed successfully.
+
+## Direct UI mutation follow-up (2026-12-21)
+
+- The source trace found direct shared-state updates in the mark-all-notifications-read action and invoice currency-display setting. Both now await `commitAuditedStorageBatch` before updating React state.
+- Selective invoice, journal and company/invoice-setting resets now commit each related group atomically with an audit event and update the UI only after success.
+- Local snapshot deletion now uses the replayable local-only audit journal.
+- The header's pending count now comes from unacknowledged per-peer outbox deliveries rather than the legacy offline queue metadata.
+- The explicitly confirmed full demo reset still intentionally clears business data, snapshots, peers and audit history. It is a destructive sample-data reset, not an ordinary business mutation.
