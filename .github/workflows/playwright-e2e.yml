@@ -23,7 +23,10 @@ concurrency:
 
 jobs:
   browser-e2e:
-    runs-on: ubuntu-latest
+    # Pin the browser job to the supported 24.04 image. ubuntu-latest moved
+    # to 26.04, where the Chrome dependency installer currently hits a 403
+    # from packages.microsoft.com before Playwright starts.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
