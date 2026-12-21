@@ -230,15 +230,16 @@ test('new journal is committed to local-first IndexedDB before success is shown'
   expect(journalRow.data[0].id).toBe(localJournals[0].id);
   expect(journalRow.data[0].debit).toBe(journalRow.data[0].credit);
 
-  // Undo must be a second audited durable mutation, not just a local state rollback.
+  // A newly created journal is not itself an undoable UI action. Finalize it,
+  // then verify that the supported undo path is durable and audited.
+  await page.getByRole('button', { name: /دفتر روزنامه|دفتر کل/ }).first().click();
+  await page.getByRole('button', { name: 'قطعی‌سازی' }).first().click();
   await page.getByRole('button', { name: 'بازگردانی (Undo)' }).click();
-  await expect.poll(async () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey))
-    .toHaveLength(0);
   await expect.poll(async () => {
     const db = await readLocalDatabase(page);
     const row = db.records.find((item: { key: string }) => item.key === 'journals');
-    return Array.isArray(row?.data) ? row.data.length : -1;
-  }).toBe(0);
+    return Array.isArray(row?.data) ? row.data[0]?.status : null;
+  }).toBe('پیش‌نویس');
   await expect.poll(async () => {
     const db = await readLocalDatabase(page);
     const row = db.records.find((item: { key: string }) => item.key === 'auditLogs');
