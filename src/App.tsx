@@ -5856,28 +5856,29 @@ function HesabApp() {
         invoices={invoices}
         operatorName={userPrefs.displayName}
         currencyUnit={userPrefs.currencyUnit}
-        onCreateJournal={async (entry) => {
-          const nextJournals = [entry, ...journals];
-          try {
-            await commitAuditedStorageBatch(
-              { [STORAGE_KEYS.journals]: nextJournals },
-              'ثبت سند تعدیل بستن شیفت صندوق',
-              'خزانه و صندوق',
-              entry.description,
-            );
-          } catch (error) {
-            showToast(`ثبت سند بستن شیفت صندوق انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
-            throw error;
+        onCommitCloseShift={async (entry, action, details, shiftLogs) => {
+          const nextJournals = entry ? [entry, ...journals] : journals;
+          if (entry && hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals)) {
+            throw new Error('دوره مالی جاری قفل است؛ سند تعدیل صندوق ثبت نشد.');
           }
-          setJournals(nextJournals);
-          recordOfflineMutationAndBroadcast('journals', 'ثبت سند تعدیل بستن شیفت صندوق', entry.description, STORAGE_KEYS.journals, nextJournals);
+          await commitAuditedStorageBatch(
+            entry ? { [STORAGE_KEYS.journals]: nextJournals } : {},
+            action,
+            'خزانه و صندوق',
+            details,
+            undefined,
+            [],
+            {},
+            { [CASH_SHIFT_LOG_STORAGE_KEY]: shiftLogs },
+          );
+          if (entry) {
+            setJournals(nextJournals);
+            recordOfflineMutationAndBroadcast(
+              'journals', 'ثبت سند تعدیل بستن شیفت صندوق',
+              entry.description, STORAGE_KEYS.journals, nextJournals,
+            );
+          }
         }}
-        onAudit={(action, details, shiftLogs) =>
-          commitAuditedStorageBatch(
-            {}, action, 'خزانه و صندوق', details,
-            undefined, [], {}, { [CASH_SHIFT_LOG_STORAGE_KEY]: shiftLogs },
-          ).then(() => undefined)
-        }
         onNotify={showToast}
       />
 
