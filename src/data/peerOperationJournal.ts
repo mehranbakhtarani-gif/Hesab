@@ -237,3 +237,12 @@ export async function getPeerOperationQueueSummary(): Promise<{
     receivedOperationIds,
   };
 }
+
+/** Clear delivery history only as part of the explicitly confirmed full local reset. */
+export async function clearPeerOperationJournal(): Promise<void> {
+  const db = await openJournal();
+  const tx = db.transaction([OUTBOX, INBOX], 'readwrite');
+  tx.objectStore(OUTBOX).clear();
+  tx.objectStore(INBOX).clear();
+  await transactionDone(tx);
+}

@@ -231,13 +231,14 @@ export async function recoverMissingKeysFromIndexedDb(
 export async function clearIndexedDbVault(): Promise<void> {
   const db = await openVaultDb();
   if (!db) return;
-  const storeNames = [STORE_KV, STORE_SNAPSHOTS, STORE_CHALLENGES, STORE_PEERS, STORE_CONFLICTS];
-  try {
-    const tx = db.transaction(storeNames, 'readwrite');
-    storeNames.forEach((s) => tx.objectStore(s).clear());
-  } catch {
-    // ignore
-  }
+  const storeNames = [STORE_KV, STORE_SNAPSHOTS, STORE_IDENTITY, STORE_CHALLENGES, STORE_PEERS, STORE_CONFLICTS];
+  const tx = db.transaction(storeNames, 'readwrite');
+  storeNames.forEach((s) => tx.objectStore(s).clear());
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('پاک‌سازی مخزن محلی ناموفق بود.'));
+    tx.onabort = () => reject(tx.error ?? new Error('پاک‌سازی مخزن محلی لغو شد.'));
+  });
 }
 
 export async function saveAutoSnapshotToIdb(snapshot: {

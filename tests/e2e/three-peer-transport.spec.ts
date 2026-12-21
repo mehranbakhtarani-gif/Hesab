@@ -89,6 +89,8 @@ test('three independent devices exchange operations, isolate a dropped peer, and
     await expect.poll(() => reopenedManagerB.evaluate(() => window.p2pHarness.received.length)).toBe(1);
     await expect.poll(() => reopenedManagerA.evaluate(() => window.p2pHarness.pending('manager-b'))).toHaveLength(0);
     await expect.poll(() => reopenedManagerA.evaluate(() => window.p2pHarness.outbox())).toHaveLength(0);
+    await reopenedManagerA.evaluate(() => window.p2pHarness.resetStores());
+    expect(await reopenedManagerA.evaluate(() => window.p2pHarness.outbox())).toHaveLength(0);
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }
@@ -109,6 +111,7 @@ declare global {
       enqueue: (operationId: string, originDeviceId: string, packet: unknown, targets: string[]) => Promise<unknown>;
       pending: (deviceId: string) => Promise<Array<{ id: string }>>;
       outbox: () => Promise<Array<{ id: string; targetDeviceIds: string[]; acknowledgedDeviceIds: string[] }>>;
+      resetStores: () => Promise<void>;
       flush: () => Promise<number>;
     };
   }

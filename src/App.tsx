@@ -37,8 +37,8 @@ const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { applyMeshRecordTombstones, getMeshRecordIdentityField, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './data/meshSync';
-import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
-import { acknowledgePeerOperation, getPeerOperationQueueSummary, hasReceivedPeerOperation, listPendingPeerOutbox, recordReceivedPeerOperation, type PeerOperationEnvelope } from './data/peerOperationJournal';
+import { closeAllPeerConnections, subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
+import { acknowledgePeerOperation, clearPeerOperationJournal, getPeerOperationQueueSummary, hasReceivedPeerOperation, listPendingPeerOutbox, recordReceivedPeerOperation, type PeerOperationEnvelope } from './data/peerOperationJournal';
 import { flushDurableMeshOutbox } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { exportBankReconciliationBackup, prepareBankReconciliationBackupRestore } from './data/bankReconciliationStore';
@@ -2751,6 +2751,7 @@ function HesabApp() {
         await commitAuditedStorageBatch(
           { [STORAGE_KEYS.company]: DEFAULT_COMPANY_SETTINGS, [STORAGE_KEYS.invoiceSettings]: DEFAULT_INVOICE_SETTINGS },
           'بازنشانی انتخابی تنظیمات شرکت و فاکتور', 'تنظیمات بازنشانی', 'تنظیمات شرکت و فاکتور',
+          undefined, [], {}, { [STORAGE_KEYS.userPrefs]: DEFAULT_USER_PREFERENCES },
         );
         setCompany(DEFAULT_COMPANY_SETTINGS);
         setInvoiceSettings(DEFAULT_INVOICE_SETTINGS);
@@ -2763,9 +2764,18 @@ function HesabApp() {
     }
   };
 
-  const handleResetDemo = () => {
-    resetAllDemoData();
-    void clearIndexedDbVault();
+  const handleResetDemo = async () => {
+    try {
+      await auditCommitQueueRef.current;
+      await peerOperationApplyQueueRef.current;
+      closeAllPeerConnections();
+      await clearIndexedDbVault();
+      await clearPeerOperationJournal();
+      resetAllDemoData();
+    } catch (error) {
+      showToast(`بازنشانی کامل نشد؛ برنامه برای جلوگیری از نمایش وضعیت نیمه‌پاک‌شده تغییر نکرد: ${error instanceof Error ? error.message : 'خطای پاک‌سازی پایگاه داده'}`);
+      return;
+    }
     setJournals(INITIAL_JOURNAL_ENTRIES);
     setInvoices(INITIAL_INVOICES);
     setCheques(INITIAL_CHEQUES);

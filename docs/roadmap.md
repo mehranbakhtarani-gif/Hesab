@@ -106,4 +106,4 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Selective invoice, journal and company/invoice-setting resets now commit each related group atomically with an audit event and update the UI only after success.
 - Local snapshot deletion now uses the replayable local-only audit journal.
 - The header's pending count now comes from unacknowledged per-peer outbox deliveries rather than the legacy offline queue metadata.
-- The explicitly confirmed full demo reset still intentionally clears business data, snapshots, peers and audit history. It is a destructive sample-data reset, not an ordinary business mutation.
+- The explicitly confirmed full demo reset still intentionally clears business data, snapshots, peers and audit history. It now waits for pending commit/application work, closes active peer channels, and awaits clearing both the vault and P2P journal before restoring demo state. The browser simulation covers durable outbox clearing.

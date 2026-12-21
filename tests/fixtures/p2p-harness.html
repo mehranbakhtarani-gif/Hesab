@@ -6,8 +6,9 @@
     <script type="module">
       import * as transport from '../../src/data/webrtcPeerTransport.ts';
       import { hasConflictingMeshRecordOverlap } from '../../src/data/meshSync.ts';
-      import { acknowledgePeerOperation, enqueuePeerOperation, listPendingPeerOperations, listPendingPeerOutbox } from '../../src/data/peerOperationJournal.ts';
+      import { acknowledgePeerOperation, clearPeerOperationJournal, enqueuePeerOperation, listPendingPeerOperations, listPendingPeerOutbox } from '../../src/data/peerOperationJournal.ts';
       import { flushDurableMeshOutbox } from '../../src/data/peerOperationDelivery.ts';
+      import { clearIndexedDbVault } from '../../src/data/indexedDbVault.ts';
 
       const received = [];
       const acknowledgements = [];
@@ -45,6 +46,15 @@
         }),
         pending: (deviceId) => listPendingPeerOperations(deviceId),
         outbox: () => listPendingPeerOutbox(),
+        resetStores: async () => {
+          await enqueuePeerOperation({
+            id: 'reset-clear-probe', originDeviceId: 'manager-a',
+            packet: { type: 'STATE_BATCH', fromDeviceId: 'manager-a', fromName: 'Manager A', sentAt: new Date().toISOString(), changes: [] },
+            targetDeviceIds: ['manager-b'],
+          });
+          await clearIndexedDbVault();
+          await clearPeerOperationJournal();
+        },
         flush: () => flushDurableMeshOutbox(),
       };
       document.querySelector('#state').textContent = 'ready';

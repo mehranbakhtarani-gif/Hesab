@@ -460,6 +460,11 @@ export function closePeerConnection(deviceId: string): void {
   for (const [id, value] of sessionsById) if (value === session) sessionsById.delete(id);
 }
 
+/** Close every active data channel before a user-confirmed local reset. */
+export function closeAllPeerConnections(): void {
+  for (const deviceId of [...sessionsByDevice.keys()]) closePeerConnection(deviceId);
+}
+
 
 export function subscribeToPeerOperations(listener: (operationId: string, packet: MeshDeltaPacket, fromDeviceId: string) => Promise<boolean>): () => void {
   operationListeners.add(listener);
