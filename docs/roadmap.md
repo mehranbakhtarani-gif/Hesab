@@ -128,3 +128,13 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Peer bootstrap and peer conflict resolution remain intentionally distinguished from ordinary local business commands: bootstrap is a durable state transfer, while accepted conflict resolutions use audited commits. Full demo reset remains an explicit destructive recovery operation that intentionally clears audit history; do not silently change its retention semantics.
 - This is a focused review, not closure of the exhaustive UI mutation-handler audit. Continue tracing all user-facing module callbacks and direct state writes, then add regression tests for any uncovered command path.
 - Next gates remain authenticated encrypted-backup round-trip and physical two-manager-device acceptance. CI green does not establish carrier/NAT reachability or production readiness.
+
+
+## Atomic business mutation follow-up — 2026-12-21
+
+- Candidate `2612c82bd6edfb996cc9b9c6a282ec71dd4565dd` passed Candidate quality gates (run [50873217595](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50873217595)) and Google Chrome browser checks (run [50873217503](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50873217503)). The Chrome job completed both the browser E2E suite and the three-device WebRTC simulation successfully.
+- The Undo regression now verifies a finalized journal returns to draft and the durable audit log records the restore action.
+- Bank reconciliation save now prepares its metadata and backup payload, then commits the session metadata, audit event and P2P outbox in one audited durable transaction. In-transaction validation rejects stale session snapshots, malformed metadata and voucher assignments already owned by another session.
+- Receivables follow-up-note creation now routes through the App-level audited durable commit handler; the component no longer writes durable storage directly.
+- These fixes close the specific mutation paths above; they do not close the exhaustive UI mutation-handler audit. Continue tracing all user-facing module callbacks and direct state writes, with regression coverage for each uncovered path.
+- PR #94 remains Draft and unmerged. Next gates remain the exhaustive mutation audit, authenticated encrypted-backup round-trip, and physical two-manager-device acceptance. The three-context CI simulation does not establish separate-carrier/NAT connectivity or physical-device acceptance. Do not mark the candidate Production Ready.
