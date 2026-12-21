@@ -22,6 +22,29 @@ export function isStoredBankReconciliationSession(value: unknown): value is Stor
     typeof item.report.summary === 'object' && Array.isArray(item.report.unmatchedBookLines);
 }
 
+/** Validate cross-session voucher uniqueness against the metadata snapshot inside the committing transaction. */
+export function validateBankReconciliationSessionMetadata(
+  report: BankReconciliationReport,
+  existing: Array<{ key: string; value: unknown }>,
+): void {
+  const confirmedVoucherIds = new Set(
+    report.rows.filter((row) => row.reviewStatus === 'confirmed' && row.linkedVoucherId)
+      .map((row) => row.linkedVoucherId as string),
+  );
+  for (const { key, value } of existing) {
+    if (!key.startsWith(SESSION_PREFIX)) continue;
+    const id = key.slice(SESSION_PREFIX.length);
+    if (!id || !isStoredBankReconciliationSession(value) || value.report.sessionId !== id) {
+      throw new Error('یکی از گزارش‌های قبلی تطبیق بانکی معتبر نیست؛ ذخیرهٔ گزارش جدید متوقف شد.');
+    }
+    if (id === report.sessionId) continue;
+    const conflict = value.report.rows.find((row) =>
+      row.reviewStatus === 'confirmed' && row.linkedVoucherId && confirmedVoucherIds.has(row.linkedVoucherId),
+    );
+    if (conflict) throw new Error(`سند ${conflict.linkedVoucherId} قبلاً در گزارش دیگری تأیید شده است؛ تخصیص تکراری مجاز نیست.`);
+  }
+}
+
 /** Prepare one reconciliation save for inclusion in the caller's audited durable transaction. */
 export async function prepareBankReconciliationSessionSave(
   report: BankReconciliationReport,
@@ -57,20 +80,8 @@ export async function prepareBankReconciliationSessionSave(
     );
     if (conflict) throw new Error(`سند ${conflict.linkedVoucherId} قبلاً در گزارش دیگری تأیید شده است؛ تخصیص تکراری مجاز نیست.`);
   }
-  const validateExisting = (existing: Array<{ key: string; value: unknown }>) => {
-    for (const { key, value } of existing) {
-      if (!key.startsWith(SESSION_PREFIX)) continue;
-      const id = key.slice(SESSION_PREFIX.length);
-      if (!id || !isStoredBankReconciliationSession(value) || value.report.sessionId !== id) {
-        throw new Error('یکی از گزارش‌های قبلی تطبیق بانکی معتبر نیست؛ ذخیرهٔ گزارش جدید متوقف شد.');
-      }
-      if (id === report.sessionId) continue;
-      const conflict = value.report.rows.find((row) =>
-        row.reviewStatus === 'confirmed' && row.linkedVoucherId && confirmedVoucherIds.has(row.linkedVoucherId),
-      );
-      if (conflict) throw new Error(`سند ${conflict.linkedVoucherId} قبلاً در گزارش دیگری تأیید شده است؛ تخصیص تکراری مجاز نیست.`);
-    }
-  };
+  const validateExisting = (existing: Array<{ key: string; value: unknown }>) =>
+    validateBankReconciliationSessionMetadata(report, existing);
   const sessions = [...existingSessions.filter((item) => item.report.sessionId !== report.sessionId), session];
   const allConfirmed = new Set<string>();
   for (const item of sessions) {
