@@ -2318,33 +2318,7 @@ function HesabApp() {
 
   // P2P publication is now staged inside commitDurableStorageBatch; this
   // compatibility callback intentionally does not enqueue a second copy.
-  const broadcastDeltaSilently = (_storageKey: string, _payload: unknown) => {};
 
-  const handleUpdateJournal = async (updated: JournalEntry) => {
-    if (!userPrefs.permissions.canCreateVoucher) {
-      throw new Error('شما مجوز ویرایش اسناد حسابداری را ندارید.');
-    }
-    const undoSnap: UndoPayload = { label: `ویرایش سند ${updated.docNumber}`, journals };
-    const nextJ = journals.map((j) => (j.id === updated.id ? updated : j));
-    // Keep the edit form and current UI state intact until IndexedDB confirms
-    // the canonical journal array and eligible sync outbox row are committed.
-    const durableResult = await commitAuditedStorageBatch(
-      { [STORAGE_KEYS.journals]: nextJ },
-      'ویرایش سند حسابداری',
-      'اسناد',
-      `${updated.docNumber}: ${updated.description}`,
-    );
-    setJournals(nextJ);
-    setEditingJournal(null);
-
-    playAudioCue('success', audioEnabled);
-    showToast(
-      durableResult.mirrorPendingKeys.includes(STORAGE_KEYS.journals)
-        ? `سند ${updated.docNumber} به‌صورت پایدار ویرایش شد؛ آینهٔ محلی در صف ترمیم قرار گرفت.`
-        : `سند ${updated.docNumber} با موفقیت ویرایش و به‌روزرسانی شد.`,
-      undoSnap
-    );
-  };
 
   const handleReverseJournal = async (original: JournalEntry) => {
     if (!userPrefs.permissions.canCreateVoucher) {
@@ -2567,13 +2541,13 @@ function HesabApp() {
     setInvoiceSettings(nextInvoiceSettings);
 
     // Atomically broadcast linked stock, FIFO, movement, and journal slices to keep peers in trial-balance parity
-    broadcastDeltaSilently(STORAGE_KEYS.inventory, fifoRes.nextInventory);
-    broadcastDeltaSilently(STORAGE_KEYS.fifoLayers, fifoRes.nextFifoLayers);
+
+
     if (fifoRes.newMovements.length > 0) {
-      broadcastDeltaSilently(STORAGE_KEYS.movements, nextMovements);
+
     }
     if (autoJournal) {
-      broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+
     }
     playAudioCue('success', audioEnabled);
     showToast(
@@ -2667,7 +2641,7 @@ function HesabApp() {
     // A user-approved folder/JSON restore is also offered to currently connected
     // peers for the record families supported by the live WebRTC delta protocol.
     for (const [storageKey, payload] of Object.entries(durableValues)) {
-      if (isSupportedMeshDeltaPayload(storageKey, payload)) broadcastDeltaSilently(storageKey, payload);
+      if (isSupportedMeshDeltaPayload(storageKey, payload))
     }
 
     if (snap.journals) setJournals(snap.journals);
@@ -3575,7 +3549,7 @@ function HesabApp() {
                   setInvoices(nextInvoices);
                   if (reversal) setJournals(nextJournals);
 
-                  if (reversal) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+                  if (reversal)
                   playAudioCue('success', audioEnabled);
                   showToast(`فاکتور ${target.invoiceNumber} با ثبت اتمی ابطال شد.`);
                   return;
@@ -3606,7 +3580,7 @@ function HesabApp() {
                 }
                 setInvoices(nextInvoices); if (settlement) setJournals(nextJournals);
 
-                if (settlement) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+                if (settlement)
                 playAudioCue('success', audioEnabled); showToast(`فاکتور ${target.invoiceNumber} با ثبت اتمی تسویه شد.`); return;
               }
               const nextInvoices = invoices.map((inv) => inv.id === id ? { ...inv, status, paidAmount: inv.paidAmount, creditAmount: inv.creditAmount } : inv);
@@ -3640,7 +3614,7 @@ function HesabApp() {
               setInvoices(nextInvoices);
               if (nextJournals !== journals) setJournals(nextJournals);
 
-              if (nextJournals !== journals) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+              if (nextJournals !== journals)
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
             }}
@@ -3711,7 +3685,7 @@ function HesabApp() {
                 setInvoices(nextInvoices);
                 if (reversals.length) setJournals(nextJournals);
 
-                if (reversals.length) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+                if (reversals.length)
                 playAudioCue('success', audioEnabled);
                 showToast(`${toPersianDigits(pendingTargets.length)} فاکتور به‌صورت اتمی ابطال شد و ${toPersianDigits(reversals.length)} سند معکوس ثبت شد.`);
                 return;
@@ -3745,7 +3719,7 @@ function HesabApp() {
                 }
                 setInvoices(nextInvoices); if (newEntries.length) setJournals(nextJournals);
 
-                if (newEntries.length) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+                if (newEntries.length)
                 playAudioCue('success', audioEnabled); showToast(`${toPersianDigits(targets.length)} فاکتور به‌صورت اتمی تسویه شد.`); return;
               }
               const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, invoices };
@@ -3816,8 +3790,8 @@ function HesabApp() {
               }
               setInvoices(nextInvoices); setJournals(nextJournals); if (chequeIrr > 0) setCheques(nextCheques);
 
-              broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
-              if (chequeIrr > 0) broadcastDeltaSilently(STORAGE_KEYS.cheques, nextCheques);
+
+              if (chequeIrr > 0)
               playAudioCue('success', audioEnabled); showToast(`تسویه ترکیبی فاکتور ${target.invoiceNumber} به‌صورت اتمی ثبت شد.`);
             }}
             onConvertProformaToSale={(inv) => {
