@@ -243,3 +243,14 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Related commits: `065dd65734dff1cffe2a1fda7fdb4c72dd5c72a2` (restore state uses committed filtered values), `1eb9ef50b1d24864b08d745e590affef3d68d49a` (pure tombstone filter helper), and `35173f13936778f7a7fb6948f86c5eb2c105a5cd` (focused regression test).
 - Exact-head Candidate quality gates passed: [run 50917308387](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50917308387). Google Chrome browser E2E and the three-device WebRTC simulation also passed: [run 50917308476](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50917308476).
 - These are automated CI results, not physical-device acceptance. The tombstone fix prevents this restore path from resurrecting locally tombstoned records; it does not define a deliberate cross-device restore/re-create protocol. Keep the exhaustive mutation-handler audit, authenticated Supabase backup upload/download/revocation/tamper/decrypt/restore integration, and physical two-manager-device/carrier acceptance open. PR #94 remains Open/Draft and unmerged. Do not mark the candidate Production Ready.
+
+
+
+## Bootstrap tombstone snapshot propagation — 2026-12-22
+
+- Exact candidate code head: `6253aff1554502a6222039a362a3deec10bf4811`; preceding implementation commits: `6f3db18537e43f46b8152f7014a663338a21883b` and `74cf43328c155b99421ab4730f7e325cd0d37989`.
+- Extracted `attachMeshTombstoneSnapshot` as a pure helper in `src/data/meshSync.ts`. Bootstrap packet handling now uses it to attach each source-device tombstone to the matching storage-key change before the initial snapshot is applied on the paired device.
+- Added a regression in `src/data/meshSync.test.ts` proving that a bootstrap tombstone is attached only to its matching change, the resulting batch remains valid, a stale deleted employee record is dropped while an active record is preserved, and an empty tombstone snapshot is a no-op.
+- Exact-head Candidate quality gates passed: [run 50920018225](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50920018225). TypeScript validation, unit tests and production PWA build all succeeded.
+- Exact-head Google Chrome browser checks passed: [run 50920017870](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50920017870). The browser suite reported 55 passed and 1 skipped; the separate three-peer WebRTC simulation passed (1/1).
+- This verifies automated bootstrap tombstone handling and simulated transport only. It does not prove physical device pairing, carrier/NAT reachability or real Supabase backup integration. Continue the exhaustive mutation-handler audit, authenticated Supabase upload/download/revocation/tamper/decrypt/restore integration, and physical two-manager-device acceptance as release blockers. PR #94 remains Open/Draft and unmerged; do not mark the candidate Production Ready.
