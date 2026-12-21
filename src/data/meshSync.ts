@@ -284,6 +284,21 @@ export function getMeshRecordIdentityField(storageKey: string): string | null {
   return MESH_DELTA_SCHEMAS.get(storageKey)?.identity ?? null;
 }
 
+/** Attach bootstrap tombstone snapshots to the matching atomic changes. */
+export function attachMeshTombstoneSnapshot<T extends { storageKey: string; deletedRecords?: unknown[] }>(
+  changes: T[],
+  tombstones: Array<{ storageKey: string; record: unknown }>,
+): T[] {
+  return changes.map((change) => {
+    const snapshotDeletes = tombstones
+      .filter((entry) => entry.storageKey === change.storageKey)
+      .map((entry) => entry.record);
+    return snapshotDeletes.length
+      ? { ...change, deletedRecords: [...(change.deletedRecords ?? []), ...snapshotDeletes] }
+      : change;
+  });
+}
+
 /** Apply only tombstones whose prior record was validated by the conflict guard. */
 export function applyMeshRecordTombstones(
   storageKey: string,
