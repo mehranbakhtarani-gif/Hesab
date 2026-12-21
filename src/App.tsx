@@ -1611,6 +1611,7 @@ function HesabApp() {
       [STORAGE_KEYS.warehouseSlips]: snapshot.warehouseSlips ?? [],
       [STORAGE_KEYS.bomFormulas]: snapshot.bomFormulas ?? [],
       [STORAGE_KEYS.installments]: snapshot.installments ?? [],
+      [STORAGE_KEYS.pinnedInvoices]: snapshot.pinnedInvoices ?? [],
     }, [], {
       targetDeviceIds: [peerDeviceId],
       queueP2P: role !== 'supervisor',
