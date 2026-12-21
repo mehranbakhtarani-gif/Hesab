@@ -204,3 +204,12 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Added a Chrome Playwright regression that closes a shift and verifies the Z report, optional adjustment journal and audit event are all present, with no page errors.
 - For exact code head `e512bbf49724fea2fed1e6723813d9ec1f113761`, Candidate quality gates passed (run [50901914642](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50901914642)) and Google Chrome browser checks passed (run [50901914627](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50901914627)). TypeScript, unit tests, production PWA build and browser E2E all completed successfully.
 - This closes the identified cash-shift multi-write gap only. The exhaustive mutation-handler audit remains open; authenticated Supabase backup integration and physical two-manager-device acceptance remain release blockers. PR #94 remains Open/Draft and unmerged. Do not mark the candidate Production Ready.
+
+
+## Legacy mutation-queue retirement and follow-up audit — 2026-12-22
+
+- Candidate code head: `e11e37257eaf59449d2f2d988fe81e42aa0c5c91`.
+- Removed all 15 remaining App-level calls to the legacy `recordOfflineMutationAndBroadcast` helper and deleted the now-unused helper. The affected handlers already commit their canonical business records, audit event and eligible P2P outbox rows through `commitAuditedStorageBatch`; the extra helper created a second, non-durable legacy queue item after success and re-ran fiscal-period checks after the durable commit.
+- Exact-head Candidate quality gates passed (run [50906200164](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50906200164)); Google Chrome browser checks passed (run [50906200281](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50906200281)), including the three-context WebRTC simulation. This is CI evidence only, not physical-device acceptance.
+- A follow-up scan of the primary workspace/modal component set found no direct durable-storage writes in those components. The period-close checklist remains a documented device-local convenience preference; the authoritative fiscal-year lock is still committed through the audited App handler.
+- This pass closes duplicate legacy queue writes in the inspected App handlers, not the exhaustive mutation-handler audit. Independent handler-by-handler review, authenticated Supabase backup integration and physical two-manager-device acceptance remain open. PR #94 remains Open/Draft and unmerged. Do not mark Production Ready.
