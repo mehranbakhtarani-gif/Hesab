@@ -5278,12 +5278,19 @@ function HesabApp() {
       <OfflineQueueMonitorDrawer
         open={offlineQueueOpen}
         items={offlineQueue}
-        onRetryAll={() => {
-          setOfflineQueue((prev) =>
-            prev.map((q) => (q.status === 'pending' ? { ...q, status: 'synced' } : q))
-          );
-          playAudioCue('success', audioEnabled);
-          showToast('تمامی اقلام در صف آفلاین همگام‌سازی شدند.');
+        onRetryAll={async () => {
+          try {
+            const sentCount = await flushDurableMeshOutbox();
+            if (sentCount > 0) {
+              playAudioCue('success', audioEnabled);
+              showToast(`${sentCount} عملیات معوق برای همتاهای متصل ارسال شد.`);
+            } else {
+              showToast('عملیات معوقی برای ارسال به همتای متصل پیدا نشد.');
+            }
+          } catch (error) {
+            console.error('Failed to retry durable peer outbox', error);
+            showToast('ارسال دوباره عملیات همتا ناموفق بود. اتصال را بررسی کنید.');
+          }
         }}
         onClearSynced={() => {
           setOfflineQueue((prev) => prev.filter((q) => q.status !== 'synced'));

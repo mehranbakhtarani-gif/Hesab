@@ -334,7 +334,7 @@ export const OfflineQueueMonitorDrawer: React.FC<{
             className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold cursor-pointer inline-flex items-center gap-1"
           >
             <span className="material-symbols-outlined text-[15px]">sync</span>
-            <span>ارسال مجدد موارد در انتظار</span>
+            <span>تلاش دوباره برای ارسال عملیات همتا</span>
           </button>
           <button
             type="button"
