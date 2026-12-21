@@ -43,6 +43,7 @@ import { flushDurableMeshOutbox } from './data/peerOperationDelivery';
 import { clearLocalFirstDatabase, readLocalRecord } from './data/localDatabase';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { exportBankReconciliationBackup, prepareBankReconciliationBackupRestore, prepareBankReconciliationSessionSave } from './data/bankReconciliationStore';
+import type { BankReconciliationReport } from './data/bankReconciliation';
 import { writeWorkspaceFolderSnapshot } from './data/workspaceFolder';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
 import { hasClosedPeriodMutation as detectClosedPeriodMutation } from './data/closedPeriodMutation';
