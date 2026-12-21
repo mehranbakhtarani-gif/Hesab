@@ -323,8 +323,14 @@ function attachChannel(session: PeerSession, channel: RTCDataChannel): void {
   };
   channel.onclose = () => {
     session.authenticated = false;
-    sessionsByDevice.delete(session.credentials.remoteDeviceId);
-    sessionsById.delete(session.sessionId);
+    // A replaced session can finish closing after a new session for the same
+    // device has already been registered. Never let the old callback erase it.
+    if (sessionsByDevice.get(session.credentials.remoteDeviceId) === session) {
+      sessionsByDevice.delete(session.credentials.remoteDeviceId);
+    }
+    if (sessionsById.get(session.sessionId) === session) {
+      sessionsById.delete(session.sessionId);
+    }
   };
   channel.onerror = () => {
     session.authenticated = false;
@@ -346,8 +352,10 @@ function registerSession(sessionId: string, session: PeerSession): void {
     if (['failed', 'closed', 'disconnected'].includes(session.connection.connectionState)) {
       session.authenticated = false;
       if (session.connection.connectionState !== 'disconnected') {
-        sessionsById.delete(sessionId);
-        sessionsByDevice.delete(session.credentials.remoteDeviceId);
+        if (sessionsById.get(sessionId) === session) sessionsById.delete(sessionId);
+        if (sessionsByDevice.get(session.credentials.remoteDeviceId) === session) {
+          sessionsByDevice.delete(session.credentials.remoteDeviceId);
+        }
       }
     }
   };
