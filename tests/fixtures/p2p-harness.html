@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head><meta charset="UTF-8"><title>آزمون همتای حساب</title></head>
+  <body>
+    <output id="state">ready</output>
+    <script type="module">
+      import * as transport from '../../src/data/webrtcPeerTransport.ts';
+
+      const received = [];
+      const acknowledgements = [];
+      transport.subscribeToPeerOperations(async (operationId, packet, fromDeviceId) => {
+        received.push({ operationId, packet, fromDeviceId });
+        return true;
+      });
+      transport.subscribeToPeerOperationAcks((operationId, fromDeviceId) => {
+        acknowledgements.push({ operationId, fromDeviceId });
+      });
+
+      window.p2pHarness = {
+        received,
+        acknowledgements,
+        connected: () => transport.getConnectedPeerDeviceIds(),
+        offer: (localDeviceId, localDeviceName, remoteDeviceId, sharedToken) =>
+          transport.createPeerOffer({ localDeviceId, localDeviceName, remoteDeviceId, sharedToken }),
+        acceptOffer: (rawOffer, localDeviceId, localDeviceName, remoteDeviceId, sharedToken) =>
+          transport.acceptPeerOffer(rawOffer, { localDeviceId, localDeviceName, remoteDeviceId, sharedToken }),
+        acceptAnswer: (rawAnswer, localDeviceId) => transport.acceptPeerAnswer(rawAnswer, localDeviceId),
+        send: (deviceId, operationId, packet) => transport.sendPeerOperationToDevice(deviceId, operationId, packet),
+        close: (deviceId) => transport.closePeerConnection(deviceId),
+      };
+      document.querySelector('#state').textContent = 'ready';
+    </script>
+  </body>
+</html>

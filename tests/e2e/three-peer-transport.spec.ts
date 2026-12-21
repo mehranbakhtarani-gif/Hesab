@@ -1,0 +1,86 @@
+import { expect, test, type Page } from '@playwright/test';
+
+test.skip(process.env.P2P_E2E_DEV !== 'true', 'Runs against Vite dev so the real WebRTC transport module is loaded.');
+
+const token = 'e2e-shared-pairing-token';
+
+async function openDevice(page: Page) {
+  await page.goto('/tests/fixtures/p2p-harness.html');
+  await expect(page.locator('#state')).toHaveText('ready');
+}
+
+async function pair(a: Page, b: Page, aId: string, bId: string) {
+  const offer = await a.evaluate(async ({ aId, bId, token }) =>
+    window.p2pHarness.offer(aId, aId, bId, token), { aId, bId, token });
+  const answer = await b.evaluate(async ({ offer, aId, bId, token }) =>
+    window.p2pHarness.acceptOffer(offer, bId, bId, aId, token), { offer, aId, bId, token });
+  await a.evaluate(async ({ answer, aId }) => window.p2pHarness.acceptAnswer(answer, aId), { answer, aId });
+  await expect.poll(() => a.evaluate(() => window.p2pHarness.connected())).toContain(bId);
+  await expect.poll(() => b.evaluate(() => window.p2pHarness.connected())).toContain(aId);
+}
+
+test('three independent devices exchange operations, isolate a dropped peer, and reconnect', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const contexts = await Promise.all([browser.newContext(), browser.newContext(), browser.newContext()]);
+  const [managerA, managerB, supervisor] = await Promise.all(contexts.map((context) => context.newPage()));
+  try {
+    await Promise.all([managerA, managerB, supervisor].map(openDevice));
+    await pair(managerA, managerB, 'manager-a', 'manager-b');
+    await pair(managerA, supervisor, 'manager-a', 'supervisor-c');
+
+    const operationId = 'three-device-operation-1';
+    const packet = {
+      type: 'STATE_BATCH', fromDeviceId: 'manager-a', fromName: 'Manager A',
+      sentAt: new Date().toISOString(), changes: [
+        { storageKey: 'billion_hesab_journals_v2', payload: [{ id: 'journal-a', marker: 'from-manager-a' }] },
+      ],
+    };
+    expect(await managerA.evaluate(({ packet, operationId }) =>
+      window.p2pHarness.send('manager-b', operationId, packet), { packet, operationId })).toBe(true);
+    expect(await managerA.evaluate(({ packet, operationId }) =>
+      window.p2pHarness.send('supervisor-c', operationId, packet), { packet, operationId })).toBe(true);
+    await expect.poll(() => managerB.evaluate(() => window.p2pHarness.received.length)).toBe(1);
+    await expect.poll(() => supervisor.evaluate(() => window.p2pHarness.received.length)).toBe(1);
+    await expect.poll(() => managerA.evaluate(() => window.p2pHarness.acknowledgements.length)).toBe(2);
+
+    await managerA.evaluate(() => window.p2pHarness.close('manager-b'));
+    await expect.poll(() => managerA.evaluate(() => window.p2pHarness.connected())).not.toContain('manager-b');
+    expect(await managerA.evaluate(({ packet, operationId }) =>
+      window.p2pHarness.send('manager-b', operationId, packet), {
+        packet: { ...packet, sentAt: new Date().toISOString() }, operationId: 'offline-pending-operation',
+      })).toBe(false);
+    expect(await managerA.evaluate(({ packet }) =>
+      window.p2pHarness.send('supervisor-c', 'supervisor-survives-drop', packet), { packet })).toBe(true);
+    await expect.poll(() => supervisor.evaluate(() => window.p2pHarness.received.length)).toBe(2);
+
+    await pair(managerA, managerB, 'manager-a', 'manager-b');
+    expect(await managerA.evaluate(({ packet }) =>
+      window.p2pHarness.send('manager-b', 'offline-pending-operation', packet), { packet })).toBe(true);
+    await expect.poll(() => managerB.evaluate(() => window.p2pHarness.received.length)).toBe(2);
+
+    await managerB.close();
+    const reopenedManagerB = await contexts[1].newPage();
+    await openDevice(reopenedManagerB);
+    await pair(managerA, reopenedManagerB, 'manager-a', 'manager-b');
+    expect(await managerA.evaluate(({ packet }) =>
+      window.p2pHarness.send('manager-b', 'after-restart-operation', packet), { packet })).toBe(true);
+    await expect.poll(() => reopenedManagerB.evaluate(() => window.p2pHarness.received.length)).toBe(1);
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
+});
+
+declare global {
+  interface Window {
+    p2pHarness: {
+      received: Array<unknown>;
+      acknowledgements: Array<unknown>;
+      connected: () => string[];
+      offer: (localId: string, localName: string, remoteId: string, token: string) => Promise<string>;
+      acceptOffer: (offer: string, localId: string, localName: string, remoteId: string, token: string) => Promise<string>;
+      acceptAnswer: (answer: string, localId: string) => Promise<void>;
+      send: (deviceId: string, operationId: string, packet: unknown) => boolean;
+      close: (deviceId: string) => void;
+    };
+  }
+}
