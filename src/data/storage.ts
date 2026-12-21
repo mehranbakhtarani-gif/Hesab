@@ -609,6 +609,7 @@ export async function commitDurableStorageBatch(
     extraP2PChanges?: Array<{ storageKey: string; payload: unknown }>;
     receivedTombstones?: Array<{ storageKey: string; records: unknown[] }>;
     includeTombstoneSnapshot?: boolean;
+    validateMetaEntries?: (existing: Array<{ key: string; value: unknown }>) => void;
   } = {},
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
@@ -746,7 +747,7 @@ export async function commitDurableStorageBatch(
   // and the receive-side idempotency marker.
   await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
     recordKey, data: storedValue, options: { enqueueForSync: false as const },
-  })), [...metaEntries, ...p2pMetaEntries, ...tombstoneMetaEntries, ...receivedMetaEntries]);
+  })), [...metaEntries, ...p2pMetaEntries, ...tombstoneMetaEntries, ...receivedMetaEntries], options.validateMetaEntries);
 
   const mirrorPendingKeys: string[] = [];
   for (const item of prepared) {
