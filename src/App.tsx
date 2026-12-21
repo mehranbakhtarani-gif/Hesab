@@ -2715,6 +2715,26 @@ function HesabApp() {
     return handleImportBackup(snap.payloadJson);
   };
 
+  const handleUpdateInvoiceSettings = async (nextSettings: InvoicePrintSettings) => {
+    const previousSettings = invoiceSettingsRef.current;
+    const changedKeys = (Object.keys(nextSettings) as Array<keyof InvoicePrintSettings>)
+      .filter((key) => nextSettings[key] !== invoiceSettings[key]);
+    const mergedSettings = { ...previousSettings };
+    for (const key of changedKeys) mergedSettings[key] = nextSettings[key] as never;
+    if (!changedKeys.length) return;
+    invoiceSettingsRef.current = mergedSettings;
+    try {
+      await commitAuditedStorageBatch(
+        { [STORAGE_KEYS.invoiceSettings]: mergedSettings },
+        'به‌روزرسانی تنظیمات فاکتور', 'تنظیمات فاکتور', 'تغییر تنظیمات چاپ و قالب فاکتور',
+      );
+      setInvoiceSettings(mergedSettings);
+    } catch (error) {
+      if (invoiceSettingsRef.current === mergedSettings) invoiceSettingsRef.current = previousSettings;
+      showToast(`تنظیمات فاکتور ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
+    }
+  };
+
   const handleDeleteSnapshot = async (id: string) => {
     const target = snapshots.find((snapshot) => snapshot.id === id);
     if (!target) return;
@@ -2769,6 +2789,7 @@ function HesabApp() {
   const handleResetDemo = async () => {
     try {
       await auditCommitQueueRef.current;
+      await Promise.all([...domainCommitQueue.current.values()].map((commit) => commit.catch(() => undefined)));
       await peerOperationApplyQueueRef.current;
       closeAllPeerConnections();
       await clearLocalFirstDatabase();
@@ -3399,19 +3420,9 @@ function HesabApp() {
             company={company}
             currencyUnit={userPrefs.currencyUnit}
             invoiceSettings={invoiceSettings}
-            onChangeUnitDisplayMode={async (unitDisplayMode) => {
-              if (invoiceSettings.unitDisplayMode === unitDisplayMode) return;
-              const nextSettings = { ...invoiceSettings, unitDisplayMode };
-              try {
-                await commitAuditedStorageBatch(
-                  { [STORAGE_KEYS.invoiceSettings]: nextSettings },
-                  'تغییر شیوهٔ نمایش واحد پول', 'تنظیمات فاکتور', unitDisplayMode,
-                );
-                setInvoiceSettings(nextSettings);
-              } catch (error) {
-                showToast(`تنظیم نمایش واحد پول ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
-              }
-            }}
+            onChangeUnitDisplayMode={(unitDisplayMode) =>
+              handleUpdateInvoiceSettings({ ...invoiceSettings, unitDisplayMode })
+            }
             permissions={userPrefs.permissions}
             savedPresets={savedFilterPresets}
             onSavePresets={setSavedFilterPresets}
@@ -4624,24 +4635,7 @@ function HesabApp() {
             company={company}
             journals={journals}
             invoiceSettings={invoiceSettings}
-            onUpdateInvoiceSettings={async (nextSettings) => {
-              const previousSettings = invoiceSettingsRef.current;
-              const changedKeys = (Object.keys(nextSettings) as Array<keyof InvoicePrintSettings>)
-                .filter((key) => nextSettings[key] !== invoiceSettings[key]);
-              const mergedSettings = { ...previousSettings };
-              for (const key of changedKeys) mergedSettings[key] = nextSettings[key] as never;
-              invoiceSettingsRef.current = mergedSettings;
-              try {
-                await commitAuditedStorageBatch(
-                  { [STORAGE_KEYS.invoiceSettings]: mergedSettings },
-                  'به‌روزرسانی تنظیمات فاکتور', 'تنظیمات فاکتور', 'تنظیمات عملیاتی فاکتور',
-                );
-                setInvoiceSettings(mergedSettings);
-              } catch (error) {
-                invoiceSettingsRef.current = previousSettings;
-                showToast(`تنظیمات فاکتور ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
-              }
-            }}
+            onUpdateInvoiceSettings={handleUpdateInvoiceSettings}
             pettyCash={pettyCash}
             onAddPettyCash={async (fund) => {
               const nextPettyCash = [fund, ...pettyCash];
@@ -5650,7 +5644,7 @@ function HesabApp() {
         company={company}
         onUpdateCompany={setCompany}
         invoiceSettings={invoiceSettings}
-        onUpdateInvoiceSettings={setInvoiceSettings}
+        onUpdateInvoiceSettings={handleUpdateInvoiceSettings}
         snapshots={snapshots}
         onCreateSnapshot={handleCreateSnapshot}
         onRestoreSnapshot={handleRestoreSnapshot}
