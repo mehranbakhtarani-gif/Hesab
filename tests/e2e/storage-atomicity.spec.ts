@@ -229,6 +229,22 @@ test('new journal is committed to local-first IndexedDB before success is shown'
   const journalRow = database.records.find((item: { key: string }) => item.key === 'journals');
   expect(journalRow.data[0].id).toBe(localJournals[0].id);
   expect(journalRow.data[0].debit).toBe(journalRow.data[0].credit);
+
+  // Undo must be a second audited durable mutation, not just a local state rollback.
+  await page.getByRole('button', { name: 'بازگردانی (Undo)' }).click();
+  await expect.poll(async () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey))
+    .toHaveLength(0);
+  await expect.poll(async () => {
+    const db = await readLocalDatabase(page);
+    const row = db.records.find((item: { key: string }) => item.key === 'journals');
+    return Array.isArray(row?.data) ? row.data.length : -1;
+  }).toBe(0);
+  await expect.poll(async () => {
+    const db = await readLocalDatabase(page);
+    const row = db.records.find((item: { key: string }) => item.key === 'auditLogs');
+    return Array.isArray(row?.data) && row.data.some((entry: { action?: string; module?: string }) =>
+      entry.action === 'بازگردانی عملیات' && entry.module === 'بازگردانی');
+  }).toBe(true);
 });
 
 test('failed durable journal commit keeps the form open and does not report success', async ({ page }) => {
