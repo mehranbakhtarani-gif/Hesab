@@ -1084,3 +1084,106 @@ test('active role changes commit local role state and the audit event atomically
   });
   expect(pageErrors).toEqual([]);
 });
+
+test('encrypted full backup exports from Settings and restores into a clean browser with an audit event', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  const passphrase = 'Hesab-E2E-Backup-2026';
+
+  await enterOfflineDashboard(page);
+  await page.getByRole('button', { name: 'تنظیمات سیستم' }).click();
+  await page.getByRole('button', { name: 'اسنپ‌شات محلی و پشتیبان' }).click();
+  await page.getByPlaceholder('رمز عبور رمزگذاری (حداقل ۸ کاراکتر)').fill(passphrase);
+
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'دانلود بکاپ رمزگذاری‌شده' }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\.bhesab\.enc\.json$/);
+  const encryptedText = await readFile((await download.path())!, 'utf8');
+  const envelope = JSON.parse(encryptedText);
+  expect(envelope.alg).toBe('AES-GCM-PBKDF2');
+
+  const sourceCompany = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('records', 'readonly');
+        const request = tx.objectStore('records').get('company');
+        request.onsuccess = () => resolve(request.result?.data ?? null);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+  expect(sourceCompany).toBeTruthy();
+
+  const cleanContext = await browser.newContext();
+  try {
+    const cleanPage = await cleanContext.newPage();
+    const cleanPageErrors: string[] = [];
+    cleanPage.on('pageerror', (error) => cleanPageErrors.push(error.message));
+    cleanPage.on('dialog', (dialog) => dialog.accept());
+    await enterOfflineDashboard(cleanPage);
+    await cleanPage.getByRole('button', { name: 'تنظیمات سیستم' }).click();
+    await cleanPage.getByRole('button', { name: 'اسنپ‌شات محلی و پشتیبان' }).click();
+
+    await cleanPage.locator('input[type="file"]').last().setInputFiles({
+      name: download.suggestedFilename(),
+      mimeType: 'application/json',
+      buffer: Buffer.from(encryptedText, 'utf8'),
+    });
+    await expect(cleanPage.getByPlaceholder('رمز عبور فایل رمزگذاری‌شده...')).toBeVisible();
+    await cleanPage.getByPlaceholder('رمز عبور فایل رمزگذاری‌شده...').fill(passphrase);
+    await cleanPage.getByRole('button', { name: 'رمزگشایی و بازیابی' }).click();
+    await expect(cleanPage.getByText('بکاپ رمزگذاری‌شده با موفقیت بازیابی شد.')).toBeVisible();
+
+    await expect.poll(() => cleanPage.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('hesab-local-first-v1');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction('records', 'readonly');
+          const request = tx.objectStore('records').get('company');
+          request.onsuccess = () => resolve(request.result?.data ?? null);
+          request.onerror = () => reject(request.error);
+        });
+      } finally {
+        db.close();
+      }
+    })).toEqual(sourceCompany);
+
+    await expect.poll(() => cleanPage.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('hesab-local-first-v1');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        return await new Promise<boolean>((resolve, reject) => {
+          const tx = db.transaction('records', 'readonly');
+          const request = tx.objectStore('records').get('auditLogs');
+          request.onsuccess = () => resolve(Array.isArray(request.result?.data) &&
+            request.result.data.some((entry: { action?: string; module?: string }) =>
+              entry.action === 'بازیابی پشتیبان JSON' && entry.module === 'تنظیمات'
+            ));
+          request.onerror = () => reject(request.error);
+        });
+      } finally {
+        db.close();
+      }
+    })).toBe(true);
+    expect(cleanPageErrors).toEqual([]);
+  } finally {
+    await cleanContext.close();
+  }
+  expect(pageErrors).toEqual([]);
+});
