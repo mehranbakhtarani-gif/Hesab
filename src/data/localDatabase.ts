@@ -82,6 +82,17 @@ function getDatabase(): HesabLocalDatabase {
   return database;
 }
 
+/** Clear all canonical records and protocol metadata for the confirmed full local reset. */
+export async function clearLocalFirstDatabase(): Promise<void> {
+  const db = getDatabase();
+  await db.transaction('rw', db.records, db.outbox, db.meta, db.syncBatches, async () => {
+    await db.records.clear();
+    await db.outbox.clear();
+    await db.meta.clear();
+    await db.syncBatches.clear();
+  });
+}
+
 function getActiveDeviceId(): SharedDeviceId {
   if (typeof window === 'undefined') throw new Error('شناسه دستگاه در دسترس نیست.');
   const deviceId = window.localStorage.getItem('hesab_shared_device_v1') ?? '';

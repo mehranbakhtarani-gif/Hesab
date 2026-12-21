@@ -9,6 +9,7 @@
       import { acknowledgePeerOperation, clearPeerOperationJournal, enqueuePeerOperation, listPendingPeerOperations, listPendingPeerOutbox } from '../../src/data/peerOperationJournal.ts';
       import { flushDurableMeshOutbox } from '../../src/data/peerOperationDelivery.ts';
       import { clearIndexedDbVault } from '../../src/data/indexedDbVault.ts';
+      import { clearLocalFirstDatabase, persistLocalRecord, readLocalRecord } from '../../src/data/localDatabase.ts';
 
       const received = [];
       const acknowledgements = [];
@@ -47,13 +48,16 @@
         pending: (deviceId) => listPendingPeerOperations(deviceId),
         outbox: () => listPendingPeerOutbox(),
         resetStores: async () => {
+          await persistLocalRecord('journals', [{ id: 'reset-clear-probe' }], { enqueueForSync: false });
           await enqueuePeerOperation({
             id: 'reset-clear-probe', originDeviceId: 'manager-a',
             packet: { type: 'STATE_BATCH', fromDeviceId: 'manager-a', fromName: 'Manager A', sentAt: new Date().toISOString(), changes: [] },
             targetDeviceIds: ['manager-b'],
           });
           await clearIndexedDbVault();
+          await clearLocalFirstDatabase();
           await clearPeerOperationJournal();
+          return readLocalRecord('journals');
         },
         flush: () => flushDurableMeshOutbox(),
       };

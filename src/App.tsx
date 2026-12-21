@@ -40,6 +40,7 @@ import { applyMeshRecordTombstones, getMeshRecordIdentityField, hasConflictingMe
 import { closeAllPeerConnections, subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { acknowledgePeerOperation, clearPeerOperationJournal, getPeerOperationQueueSummary, hasReceivedPeerOperation, listPendingPeerOutbox, recordReceivedPeerOperation, type PeerOperationEnvelope } from './data/peerOperationJournal';
 import { flushDurableMeshOutbox } from './data/peerOperationDelivery';
+import { clearLocalFirstDatabase, readLocalRecord } from './data/localDatabase';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { exportBankReconciliationBackup, prepareBankReconciliationBackupRestore } from './data/bankReconciliationStore';
 import { writeWorkspaceFolderSnapshot } from './data/workspaceFolder';
@@ -156,7 +157,6 @@ import {
   SHARED_STORAGE_KEY_MAP,
   STORAGE_KEYS,
 } from './data/storage';
-import { readLocalRecord } from './data/localDatabase';
 import { buildUndoRestoreValues, type UndoPayload } from './data/undoStorage';
 import {
   AccountNode,
@@ -459,6 +459,8 @@ function HesabApp() {
   const [invoiceSettings, setInvoiceSettings] = useState<InvoicePrintSettings>(() =>
     loadStored(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS)
   );
+  const invoiceSettingsRef = useRef(invoiceSettings);
+  useEffect(() => { invoiceSettingsRef.current = invoiceSettings; }, [invoiceSettings]);
   const [userPrefs, setUserPrefs] = useState<UserPreferences>(() =>
     loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES)
   );
@@ -2769,6 +2771,7 @@ function HesabApp() {
       await auditCommitQueueRef.current;
       await peerOperationApplyQueueRef.current;
       closeAllPeerConnections();
+      await clearLocalFirstDatabase();
       await clearIndexedDbVault();
       await clearPeerOperationJournal();
       resetAllDemoData();
@@ -3319,15 +3322,17 @@ function HesabApp() {
             templates={voucherTemplates}
             onAddTemplate={async (tpl) => {
               const nextTemplates = [tpl, ...voucherTemplates];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }); }
+              try { await commitAuditedStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }, 'ثبت الگوی سند', 'الگوهای حسابداری', tpl.label); }
               catch (error) { showToast(`ذخیره الگوی سند انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setVoucherTemplates(nextTemplates);
               playAudioCue('success', audioEnabled);
               showToast(`الگوی سند «${tpl.label}» ذخیره شد.`);
             }}
             onDeleteTemplate={async (id) => {
+              const target = voucherTemplates.find((template) => template.id === id);
+              if (!target) return;
               const nextTemplates = voucherTemplates.filter((t) => t.id !== id);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }); }
+              try { await commitAuditedStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }, 'حذف الگوی سند', 'الگوهای حسابداری', target.label); }
               catch (error) { showToast(`حذف الگوی سند انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setVoucherTemplates(nextTemplates);
               showToast('الگوی سند حذف شد.');
@@ -3413,7 +3418,7 @@ function HesabApp() {
             pinnedIds={pinnedInvoices}
             onTogglePin={async (id) => {
               const nextPinned = pinnedInvoices.includes(id) ? pinnedInvoices.filter((p) => p !== id) : [...pinnedInvoices, id];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.pinnedInvoices]: nextPinned }); }
+              try { await commitAuditedStorageBatch({ [STORAGE_KEYS.pinnedInvoices]: nextPinned }, 'تغییر فاکتورهای سنجاق‌شده', 'فاکتورها', id); }
               catch (error) { showToast(`تغییر سنجاق فاکتور ذخیره نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setPinnedInvoices(nextPinned);
             }}
@@ -4530,8 +4535,10 @@ function HesabApp() {
               showToast(`سفارش کارمزدی ${job.orderNumber} ثبت شد.`);
             }}
             onUpdateSubcontractStatus={async (id, status) => {
+              const target = subcontractJobs.find((job) => job.id === id);
+              if (!target) return;
               const nextJobs = subcontractJobs.map((j) => j.id === id ? { ...j, status } : j);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.subcontractJobs]: nextJobs }); }
+              try { await commitAuditedStorageBatch({ [STORAGE_KEYS.subcontractJobs]: nextJobs }, 'تغییر وضعیت سفارش برون‌سپاری', 'بازرگانی', `${target.orderNumber} · ${status}`); }
               catch (error) { showToast(`تغییر وضعیت سفارش برون‌سپاری انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setSubcontractJobs(nextJobs);
               showToast(`وضعیت سفارش کارمزدی به «${status}» تغییر یافت.`);
@@ -4617,11 +4624,28 @@ function HesabApp() {
             company={company}
             journals={journals}
             invoiceSettings={invoiceSettings}
-            onUpdateInvoiceSettings={setInvoiceSettings}
+            onUpdateInvoiceSettings={async (nextSettings) => {
+              const previousSettings = invoiceSettingsRef.current;
+              const changedKeys = (Object.keys(nextSettings) as Array<keyof InvoicePrintSettings>)
+                .filter((key) => nextSettings[key] !== invoiceSettings[key]);
+              const mergedSettings = { ...previousSettings };
+              for (const key of changedKeys) mergedSettings[key] = nextSettings[key] as never;
+              invoiceSettingsRef.current = mergedSettings;
+              try {
+                await commitAuditedStorageBatch(
+                  { [STORAGE_KEYS.invoiceSettings]: mergedSettings },
+                  'به‌روزرسانی تنظیمات فاکتور', 'تنظیمات فاکتور', 'تنظیمات عملیاتی فاکتور',
+                );
+                setInvoiceSettings(mergedSettings);
+              } catch (error) {
+                invoiceSettingsRef.current = previousSettings;
+                showToast(`تنظیمات فاکتور ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
+              }
+            }}
             pettyCash={pettyCash}
             onAddPettyCash={async (fund) => {
               const nextPettyCash = [fund, ...pettyCash];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.pettyCash]: nextPettyCash }); }
+              try { await commitAuditedStorageBatch({ [STORAGE_KEYS.pettyCash]: nextPettyCash }, 'ایجاد تنخواه', 'خزانه', fund.title); }
               catch (error) { showToast(`ایجاد تنخواه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setPettyCash(nextPettyCash);
               playAudioCue('success', audioEnabled);
@@ -4651,15 +4675,17 @@ function HesabApp() {
             recurringVouchers={recurringVouchers}
             onAddRecurringVoucher={async (rule) => {
               const nextRules = [rule, ...recurringVouchers];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }); }
+              try { await commitAuditedStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }, 'ثبت سند تکرارشونده', 'اسناد تکرارشونده', rule.title); }
               catch (error) { showToast(`ذخیره سند تکرارشونده انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setRecurringVouchers(nextRules);
               playAudioCue('success', audioEnabled);
               showToast(`سند تکرارشونده «${rule.title}» ذخیره شد.`);
             }}
             onToggleRecurringActive={async (id) => {
+              const target = recurringVouchers.find((rule) => rule.id === id);
+              if (!target) return;
               const nextRules = recurringVouchers.map((r) => r.id === id ? { ...r, active: !r.active } : r);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }); }
+              try { await commitAuditedStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }, 'تغییر وضعیت سند تکرارشونده', 'اسناد تکرارشونده', `${target.title} · ${target.active ? 'غیرفعال' : 'فعال'}`); }
               catch (error) { showToast(`تغییر وضعیت سند تکرارشونده انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setRecurringVouchers(nextRules);
             }}
@@ -4991,13 +5017,15 @@ function HesabApp() {
               return true;
             }}
             onToggleSlipStatus={async (id) => {
+              const target = warehouseSlips.find((slip) => slip.id === id);
+              if (!target) return;
               const nextSlips: WarehouseSlipRecord[] = warehouseSlips.map((s) =>
                 s.id === id
                   ? { ...s, status: s.status === 'صادر شده' ? 'تحویل مشتری' : 'صادر شده' }
                   : s
               );
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.warehouseSlips]: nextSlips });
+                await commitAuditedStorageBatch({ [STORAGE_KEYS.warehouseSlips]: nextSlips }, 'تغییر وضعیت حوالهٔ انبار', 'انبار', `${target.slipNumber} · ${target.status}`);
               } catch (error) {
                 showToast(`تغییر وضعیت حواله ذخیره نشد. ${error instanceof Error ? error.message : ''}`);
                 return;
@@ -5009,7 +5037,7 @@ function HesabApp() {
             onAddBomFormula={async (bom) => {
               const nextFormulas = [bom, ...bomFormulas];
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.bomFormulas]: nextFormulas });
+                await commitAuditedStorageBatch({ [STORAGE_KEYS.bomFormulas]: nextFormulas }, 'ثبت فرمول ساخت', 'تولید', bom.outputName);
               } catch (error) {
                 showToast(`ذخیرهٔ فرمول ساخت ناموفق بود. ${error instanceof Error ? error.message : ''}`);
                 return false;
@@ -5094,7 +5122,7 @@ function HesabApp() {
             installments={installments}
             onAddInstallmentPlan={async (plan) => {
               const nextInstallments = [plan, ...installments];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.installments]: nextInstallments }); }
+              try { await commitAuditedStorageBatch({ [STORAGE_KEYS.installments]: nextInstallments }, 'ثبت قرارداد اقساط', 'اقساط', plan.contractNumber); }
               catch (error) { showToast(`ثبت قرارداد اقساط انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setInstallments(nextInstallments);
               playAudioCue('success', audioEnabled);
