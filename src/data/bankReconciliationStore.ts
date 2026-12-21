@@ -80,7 +80,6 @@ export async function prepareBankReconciliationSessionSave(
       allConfirmed.add(row.linkedVoucherId);
     }
   }
-  const lastSessionId = await readLocalMetaValue<unknown>(LAST_SESSION_KEY);
   return {
     session,
     metaEntries: [
