@@ -132,7 +132,7 @@ export const CashShiftCloseModal: React.FC<CashShiftCloseModalProps> = ({
         id: `z-${Date.now()}`, date: today,
         closedAt: new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }),
         cashier: operatorName, expectedCashIrr, countedCashIrr,
-        expectedPosIrr, countedPosIrr, varianceIrr: totalVarianceIrr, voucherPosted,
+        expectedPosIrr, countedPosIrr, varianceIrr: totalVarianceIrr, voucherPosted: journalEntry !== null,
       };
       const next = [record, ...history].slice(0, 30);
       await onCommitCloseShift(journalEntry, 'بستن شیفت و ثبت گزارش Z', `صندوقدار: ${operatorName}؛ مغایرت کل: ${totalVarianceIrr}`, next);
