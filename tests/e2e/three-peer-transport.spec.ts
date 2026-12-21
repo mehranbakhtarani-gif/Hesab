@@ -82,9 +82,13 @@ test('three independent devices exchange operations, isolate a dropped peer, and
     await openDevice(reopenedManagerB);
     await pair(reopenedManagerA, reopenedManagerB, 'manager-a', 'manager-b');
     expect(await reopenedManagerA.evaluate(() => window.p2pHarness.pending('manager-b'))).toHaveLength(1);
+    expect(await reopenedManagerA.evaluate(() => window.p2pHarness.outbox())).toMatchObject([
+      { id: 'offline-pending-operation', targetDeviceIds: ['manager-b'], acknowledgedDeviceIds: [] },
+    ]);
     expect(await reopenedManagerA.evaluate(() => window.p2pHarness.flush())).toBe(1);
     await expect.poll(() => reopenedManagerB.evaluate(() => window.p2pHarness.received.length)).toBe(1);
     await expect.poll(() => reopenedManagerA.evaluate(() => window.p2pHarness.pending('manager-b'))).toHaveLength(0);
+    await expect.poll(() => reopenedManagerA.evaluate(() => window.p2pHarness.outbox())).toHaveLength(0);
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }
@@ -104,6 +108,7 @@ declare global {
       close: (deviceId: string) => void;
       enqueue: (operationId: string, originDeviceId: string, packet: unknown, targets: string[]) => Promise<unknown>;
       pending: (deviceId: string) => Promise<Array<{ id: string }>>;
+      outbox: () => Promise<Array<{ id: string; targetDeviceIds: string[]; acknowledgedDeviceIds: string[] }>>;
       flush: () => Promise<number>;
     };
   }

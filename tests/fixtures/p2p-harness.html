@@ -6,7 +6,7 @@
     <script type="module">
       import * as transport from '../../src/data/webrtcPeerTransport.ts';
       import { hasConflictingMeshRecordOverlap } from '../../src/data/meshSync.ts';
-      import { acknowledgePeerOperation, enqueuePeerOperation, listPendingPeerOperations } from '../../src/data/peerOperationJournal.ts';
+      import { acknowledgePeerOperation, enqueuePeerOperation, listPendingPeerOperations, listPendingPeerOutbox } from '../../src/data/peerOperationJournal.ts';
       import { flushDurableMeshOutbox } from '../../src/data/peerOperationDelivery.ts';
 
       const received = [];
@@ -44,6 +44,7 @@
           id: operationId, originDeviceId, packet, targetDeviceIds: targets,
         }),
         pending: (deviceId) => listPendingPeerOperations(deviceId),
+        outbox: () => listPendingPeerOutbox(),
         flush: () => flushDurableMeshOutbox(),
       };
       document.querySelector('#state').textContent = 'ready';
