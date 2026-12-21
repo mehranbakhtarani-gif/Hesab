@@ -122,6 +122,10 @@ export async function persistLocalRecord(
   const enqueueForSync = options.enqueueForSync === true;
 
   return db.transaction('rw', db.records, db.outbox, db.meta, async () => {
+    if (validateMetaEntries) {
+      const existingMeta = (await db.meta.toArray()).map(({ key, value }) => ({ key, value }));
+      validateMetaEntries(existingMeta);
+    }
     const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
     const shouldQueue = shouldQueueLocalSync(enqueueForSync, syncReady);
     const deviceId = shouldQueue ? getActiveDeviceId() : null;
@@ -191,6 +195,7 @@ export async function persistLocalRecords(
     options?: { expectedVersion?: number; enqueueForSync?: boolean; deleted?: boolean; allowConflictQueue?: boolean };
   }>,
   metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }> = [],
+  validateMetaEntries?: (existing: Array<{ key: string; value: unknown }>) => void,
 ): Promise<Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }>> {
   if (!records.length && !metaEntries.length) return [];
   const keys = records.map((record) => record.recordKey);
