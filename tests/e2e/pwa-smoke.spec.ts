@@ -1061,8 +1061,9 @@ test('active role changes commit local role state and the audit event atomically
   await page.getByRole('button', { name: 'منوی حساب کاربری و تغییر نقش' }).click();
   await page.getByRole('button', { name: 'مدیر مالی (CFO)', exact: true }).click();
 
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('billion_hesab_role_v2')))
-    .toBe('cfo');
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('billion_hesab_role_v2') || 'null')
+  )).toBe('cfo');
   await expect.poll(() => page.evaluate(() => {
     const entries = JSON.parse(localStorage.getItem('billion_hesab_audit_logs_v2') || '[]');
     return entries.some((entry: { action?: string; module?: string }) =>
@@ -1071,7 +1072,7 @@ test('active role changes commit local role state and the audit event atomically
   })).toBe(true);
 
   const persisted = await page.evaluate(() => ({
-    role: localStorage.getItem('billion_hesab_role_v2'),
+    role: JSON.parse(localStorage.getItem('billion_hesab_role_v2') || 'null'),
     preferences: JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}'),
     auditLogs: JSON.parse(localStorage.getItem('billion_hesab_audit_logs_v2') || '[]'),
   }));
