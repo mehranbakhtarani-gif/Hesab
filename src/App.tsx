@@ -1587,6 +1587,7 @@ function HesabApp() {
       [STORAGE_KEYS.purchaseOrders]: snapshot.purchaseOrders,
       [STORAGE_KEYS.fifoLayers]: snapshot.fifoLayers ?? [],
       [STORAGE_KEYS.parties]: snapshot.parties ?? [],
+      [STORAGE_KEYS.followupNotes]: snapshot.followupNotes ?? [],
       [STORAGE_KEYS.movements]: snapshot.movements,
       [STORAGE_KEYS.bankTxs]: snapshot.bankTxs,
       [STORAGE_KEYS.assets]: snapshot.assets,
