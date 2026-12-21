@@ -80,8 +80,19 @@ export async function prepareBankReconciliationSessionSave(
     );
     if (conflict) throw new Error(`سند ${conflict.linkedVoucherId} قبلاً در گزارش دیگری تأیید شده است؛ تخصیص تکراری مجاز نیست.`);
   }
-  const validateExisting = (existing: Array<{ key: string; value: unknown }>) =>
+  const expectedRows = existingRows
+    .map(({ key, value }) => ({ key, value }))
+    .sort((a, b) => a.key.localeCompare(b.key));
+  const validateExisting = (existing: Array<{ key: string; value: unknown }>) => {
     validateBankReconciliationSessionMetadata(report, existing);
+    const currentRows = existing
+      .filter((entry) => entry.key.startsWith(SESSION_PREFIX))
+      .map(({ key, value }) => ({ key, value }))
+      .sort((a, b) => a.key.localeCompare(b.key));
+    if (JSON.stringify(currentRows) !== JSON.stringify(expectedRows)) {
+      throw new Error('گزارش‌های تطبیق بانکی هم‌زمان تغییر کرده‌اند؛ ذخیره را دوباره اجرا کنید تا هیچ گزارشی از صف همگام‌سازی حذف نشود.');
+    }
+  };
   const sessions = [...existingSessions.filter((item) => item.report.sessionId !== report.sessionId), session];
   const allConfirmed = new Set<string>();
   for (const item of sessions) {
