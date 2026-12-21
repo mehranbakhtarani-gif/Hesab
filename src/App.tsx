@@ -36,7 +36,7 @@ const OverviewWorkspace = lazy(() => import('./components/OverviewWorkspace').th
 const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then((module) => ({ default: module.PartiesWorkspace })));
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
-import { applyMeshRecordTombstones, getMeshRecordIdentityField, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './data/meshSync';
+import { applyMeshRecordTombstones, attachMeshTombstoneSnapshot, getMeshRecordIdentityField, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './data/meshSync';
 import { closeAllPeerConnections, subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { acknowledgePeerOperation, clearPeerOperationJournal, getPeerOperationQueueSummary, hasReceivedPeerOperation, listPendingPeerOutbox, recordReceivedPeerOperation, type PeerOperationEnvelope } from './data/peerOperationJournal';
 import { flushDurableMeshOutbox } from './data/peerOperationDelivery';
@@ -1049,14 +1049,7 @@ function HesabApp() {
         )) return false;
         const localBankReconciliation = await exportBankReconciliationBackup();
         const packetTombstones = pkt.tombstones ?? [];
-        const changes = pkt.changes.map((change) => {
-          const snapshotDeletes = packetTombstones
-            .filter((entry) => entry.storageKey === change.storageKey)
-            .map((entry) => entry.record);
-          return snapshotDeletes.length
-            ? { ...change, deletedRecords: [...(change.deletedRecords ?? []), ...snapshotDeletes] }
-            : change;
-        });
+        const changes = attachMeshTombstoneSnapshot(pkt.changes, packetTombstones);
         if (!changes.length || changes.length > 32) return false;
         const localByKey: Record<string, unknown> = {
           [STORAGE_KEYS.journals]: journals,
