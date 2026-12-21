@@ -111,8 +111,13 @@ async function createDeviceSession(req: Request, deviceId: string): Promise<Resp
   }).eq("device_id", deviceId);
   if (update.error) return json(req, { error: "ثبت دستگاه انجام نشد." }, 500);
 
-  // One active browser session per named device slot; a new login replaces the prior session for that slot.
-  await admin.from("hesab_device_sessions").update({ revoked_at: now }).eq("device_id", deviceId).is("revoked_at", null);
+  // One active browser session per named device slot; do not issue a replacement
+  // unless revoking the previous session succeeded.
+  const revokedSessions = await admin.from("hesab_device_sessions")
+    .update({ revoked_at: now }).eq("device_id", deviceId).is("revoked_at", null);
+  if (revokedSessions.error) {
+    return json(req, { error: "لغو نشست قبلی این دستگاه انجام نشد؛ ورود جدید صادر نشد." }, 500);
+  }
   const session = issueSession(deviceId);
   const inserted = await admin.from("hesab_device_sessions").insert({
     session_id: session.sessionId,
@@ -218,7 +223,16 @@ Deno.serve(async (req: Request) => {
   if (!session) return json(req, { error: "نشست معتبر نیست؛ دوباره وارد شوید.", code: "SESSION_INVALID" }, 401);
 
   if (action === "logout") {
-    await admin.from("hesab_device_sessions").update({ revoked_at: new Date().toISOString() }).eq("session_id", session.sessionId);
+    const revoked = await admin.from("hesab_device_sessions")
+      .update({ revoked_at: new Date().toISOString() })
+      .eq("session_id", session.sessionId)
+      .eq("device_id", session.deviceId)
+      .is("revoked_at", null);
+    if (revoked.error) {
+      return json(req, { error: "لغو نشست در سرور انجام نشد؛ دوباره تلاش کنید.", code: "SESSION_REVOKE_FAILED" }, 500);
+    }
+    // Revocation is authoritative. Audit insertion is best-effort so an audit-table
+    // outage cannot turn a successfully revoked session into a misleading logout failure.
     await admin.from("hesab_audit_events").insert({ device_id: session.deviceId, action: "session_revoked" });
     return json(req, { success: true });
   }
