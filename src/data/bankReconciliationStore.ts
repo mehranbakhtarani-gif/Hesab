@@ -22,41 +22,87 @@ export function isStoredBankReconciliationSession(value: unknown): value is Stor
     typeof item.report.summary === 'object' && Array.isArray(item.report.unmatchedBookLines);
 }
 
-/** Save a device-local reconciliation session and its recovery pointer atomically in IndexedDB. */
-export async function saveBankReconciliationSession(
+/** Prepare one reconciliation save for inclusion in the caller's audited durable transaction. */
+export async function prepareBankReconciliationSessionSave(
   report: BankReconciliationReport,
   sourceFileName: string,
-): Promise<StoredBankReconciliationSession> {
+): Promise<{
+  session: StoredBankReconciliationSession;
+  metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }>;
+  backupPayload: BankReconciliationBackupPayload;
+  validateExisting: (existing: Array<{ key: string; value: unknown }>) => void;
+}> {
+  if (!report.sessionId || report.sessionId.length > 200 || sourceFileName.length > 500) {
+    throw new Error('شناسه گزارش یا نام فایل تطبیق بانکی معتبر نیست.');
+  }
   const session: StoredBankReconciliationSession = {
-    version: 1,
-    report,
-    sourceFileName,
-    savedAt: new Date().toISOString(),
+    version: 1, report, sourceFileName, savedAt: new Date().toISOString(),
   };
+  const existingRows = await listLocalMetaEntries(SESSION_PREFIX);
+  const existingSessions = existingRows.map(({ key, value }) => {
+    const id = key.slice(SESSION_PREFIX.length);
+    if (!id || !isStoredBankReconciliationSession(value) || value.report.sessionId !== id) {
+      throw new Error('یکی از گزارش‌های قبلی تطبیق بانکی معتبر نیست؛ ذخیرهٔ گزارش جدید متوقف شد.');
+    }
+    return value;
+  });
   const confirmedVoucherIds = new Set(
     report.rows.filter((row) => row.reviewStatus === 'confirmed' && row.linkedVoucherId)
       .map((row) => row.linkedVoucherId as string),
   );
-  await persistLocalMetaEntriesAtomically([
-    { key: SESSION_PREFIX + report.sessionId, value: session },
-    { key: LAST_SESSION_KEY, value: report.sessionId },
-  ], (existingEntries) => {
-    for (const { key, value } of existingEntries) {
+  for (const previous of existingSessions) {
+    if (previous.report.sessionId === report.sessionId) continue;
+    const conflict = previous.report.rows.find((row) =>
+      row.reviewStatus === 'confirmed' && row.linkedVoucherId && confirmedVoucherIds.has(row.linkedVoucherId),
+    );
+    if (conflict) throw new Error(`سند ${conflict.linkedVoucherId} قبلاً در گزارش دیگری تأیید شده است؛ تخصیص تکراری مجاز نیست.`);
+  }
+  const validateExisting = (existing: Array<{ key: string; value: unknown }>) => {
+    for (const { key, value } of existing) {
       if (!key.startsWith(SESSION_PREFIX)) continue;
-      const existingId = key.slice(SESSION_PREFIX.length);
-      if (existingId === report.sessionId) continue;
-      if (!isStoredBankReconciliationSession(value)) {
+      const id = key.slice(SESSION_PREFIX.length);
+      if (!id || !isStoredBankReconciliationSession(value) || value.report.sessionId !== id) {
         throw new Error('یکی از گزارش‌های قبلی تطبیق بانکی معتبر نیست؛ ذخیرهٔ گزارش جدید متوقف شد.');
       }
+      if (id === report.sessionId) continue;
       const conflict = value.report.rows.find((row) =>
         row.reviewStatus === 'confirmed' && row.linkedVoucherId && confirmedVoucherIds.has(row.linkedVoucherId),
       );
-      if (conflict) {
-        throw new Error(`سند ${conflict.linkedVoucherId} قبلاً در گزارش دیگری تأیید شده است؛ تخصیص تکراری مجاز نیست.`);
-      }
+      if (conflict) throw new Error(`سند ${conflict.linkedVoucherId} قبلاً در گزارش دیگری تأیید شده است؛ تخصیص تکراری مجاز نیست.`);
     }
-  });
-  return session;
+  };
+  const sessions = [...existingSessions.filter((item) => item.report.sessionId !== report.sessionId), session];
+  const allConfirmed = new Set<string>();
+  for (const item of sessions) {
+    for (const row of item.report.rows) {
+      if (row.reviewStatus !== 'confirmed' || !row.linkedVoucherId) continue;
+      if (allConfirmed.has(row.linkedVoucherId)) throw new Error(`سند ${row.linkedVoucherId} در بیش از یک گزارش تأیید شده است.`);
+      allConfirmed.add(row.linkedVoucherId);
+    }
+  }
+  const lastSessionId = await readLocalMetaValue<unknown>(LAST_SESSION_KEY);
+  return {
+    session,
+    metaEntries: [
+      { key: SESSION_PREFIX + report.sessionId, value: session },
+      { key: LAST_SESSION_KEY, value: report.sessionId },
+    ],
+    backupPayload: { version: 1, lastSessionId: report.sessionId, sessions },
+    validateExisting,
+  };
+}
+
+/** Backward-compatible standalone save; new UI writes should use the audited batch boundary. */
+export async function saveBankReconciliationSession(
+  report: BankReconciliationReport,
+  sourceFileName: string,
+): Promise<StoredBankReconciliationSession> {
+  const prepared = await prepareBankReconciliationSessionSave(report, sourceFileName);
+  await persistLocalMetaEntriesAtomically(
+    prepared.metaEntries.map(({ key, value }) => ({ key, value })),
+    prepared.validateExisting,
+  );
+  return prepared.session;
 }
 
 /** Recover the most recently saved report; malformed pointers/data fail closed. */
