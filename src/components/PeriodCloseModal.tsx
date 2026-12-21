@@ -176,6 +176,7 @@ export const PeriodCloseModal: React.FC<PeriodCloseModalProps> = ({
 
           <section className="space-y-2">
             <h3 className="text-xs font-bold text-light-on-surface-variant dark:text-dark-on-surface-variant">تأییدهای دستی مسئول دوره</h3>
+            <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">این تیک‌ها فقط در همین مرورگر ذخیره می‌شوند؛ با دستگاه دیگر همگام‌سازی نمی‌شوند و جزئیات آن‌ها در رویداد Audit ثبت نمی‌شود. رویداد مستقل «قفل دوره مالی» پس از قفل‌کردن ثبت خواهد شد.</p>
             {MANUAL_STEPS.map((step) => (
               <label key={step.id} className="flex items-start gap-3 rounded-xl border border-light-outline-variant dark:border-dark-outline-variant p-3 cursor-pointer">
                 <input type="checkbox" checked={Boolean(manualChecked[step.id])} onChange={() => toggleManual(step.id)} className="mt-1 accent-emerald-600" />
