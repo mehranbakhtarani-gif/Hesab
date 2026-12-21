@@ -138,7 +138,7 @@ export const CashShiftCloseModal: React.FC<CashShiftCloseModalProps> = ({
       setHistory(next);
       onNotify(adjustmentAccountMissing
         ? 'گزارش Z ثبت شد؛ حساب معین تعدیل پیدا نشد و سندی صادر نشد.'
-        : voucherPosted ? 'شیفت صندوق بسته شد و سند تعدیل ثبت گردید.' : 'گزارش Z پایان شیفت صندوق ثبت شد.');
+        : journalEntry !== null ? 'شیفت صندوق بسته شد و سند تعدیل ثبت گردید.' : 'گزارش Z پایان شیفت صندوق ثبت شد.');
       setCounts({});
       setLooseCashIrr(0);
       setExpectedPosIrr(0);
