@@ -6,6 +6,8 @@
     <script type="module">
       import * as transport from '../../src/data/webrtcPeerTransport.ts';
       import { hasConflictingMeshRecordOverlap } from '../../src/data/meshSync.ts';
+      import { acknowledgePeerOperation, enqueuePeerOperation, listPendingPeerOperations } from '../../src/data/peerOperationJournal.ts';
+      import { flushDurableMeshOutbox } from '../../src/data/peerOperationDelivery.ts';
 
       const received = [];
       const acknowledgements = [];
@@ -23,6 +25,7 @@
       });
       transport.subscribeToPeerOperationAcks((operationId, fromDeviceId) => {
         acknowledgements.push({ operationId, fromDeviceId });
+        void acknowledgePeerOperation(operationId, fromDeviceId);
       });
 
       window.p2pHarness = {
@@ -37,6 +40,11 @@
         acceptAnswer: (rawAnswer, localDeviceId) => transport.acceptPeerAnswer(rawAnswer, localDeviceId),
         send: (deviceId, operationId, packet) => transport.sendPeerOperationToDevice(deviceId, operationId, packet),
         close: (deviceId) => transport.closePeerConnection(deviceId),
+        enqueue: (operationId, originDeviceId, packet, targets) => enqueuePeerOperation({
+          id: operationId, originDeviceId, packet, targetDeviceIds: targets,
+        }),
+        pending: (deviceId) => listPendingPeerOperations(deviceId),
+        flush: () => flushDurableMeshOutbox(),
       };
       document.querySelector('#state').textContent = 'ready';
     </script>

@@ -64,26 +64,27 @@ test('three independent devices exchange operations, isolate a dropped peer, and
 
     await managerA.evaluate(() => window.p2pHarness.close('manager-b'));
     await expect.poll(() => managerA.evaluate(() => window.p2pHarness.connected())).not.toContain('manager-b');
-    expect(await managerA.evaluate(({ packet, operationId }) =>
-      window.p2pHarness.send('manager-b', operationId, packet), {
-        packet: { ...packet, sentAt: new Date().toISOString() }, operationId: 'offline-pending-operation',
-      })).toBe(false);
+    const queuedPacket = { ...packet, sentAt: new Date().toISOString() };
+    await managerA.evaluate(({ queuedPacket }) =>
+      window.p2pHarness.enqueue('offline-pending-operation', 'manager-a', queuedPacket, ['manager-b']),
+      { queuedPacket });
+    expect(await managerA.evaluate(() => window.p2pHarness.flush())).toBe(0);
+    expect(await managerA.evaluate(() => window.p2pHarness.pending('manager-b'))).toHaveLength(1);
     expect(await managerA.evaluate(({ packet }) =>
       window.p2pHarness.send('supervisor-c', 'supervisor-survives-drop', packet), { packet })).toBe(true);
     await expect.poll(() => supervisor.evaluate(() => window.p2pHarness.received.length)).toBe(2);
 
-    await pair(managerA, managerB, 'manager-a', 'manager-b');
-    expect(await managerA.evaluate(({ packet }) =>
-      window.p2pHarness.send('manager-b', 'offline-pending-operation', packet), { packet })).toBe(true);
-    await expect.poll(() => managerB.evaluate(() => window.p2pHarness.received.length)).toBe(2);
-
     await managerB.close();
+    await managerA.close();
+    const reopenedManagerA = await contexts[0].newPage();
     const reopenedManagerB = await contexts[1].newPage();
+    await openDevice(reopenedManagerA);
     await openDevice(reopenedManagerB);
-    await pair(managerA, reopenedManagerB, 'manager-a', 'manager-b');
-    expect(await managerA.evaluate(({ packet }) =>
-      window.p2pHarness.send('manager-b', 'after-restart-operation', packet), { packet })).toBe(true);
+    await pair(reopenedManagerA, reopenedManagerB, 'manager-a', 'manager-b');
+    expect(await reopenedManagerA.evaluate(() => window.p2pHarness.pending('manager-b'))).toHaveLength(1);
+    expect(await reopenedManagerA.evaluate(() => window.p2pHarness.flush())).toBe(1);
     await expect.poll(() => reopenedManagerB.evaluate(() => window.p2pHarness.received.length)).toBe(1);
+    await expect.poll(() => reopenedManagerA.evaluate(() => window.p2pHarness.pending('manager-b'))).toHaveLength(0);
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }
@@ -101,6 +102,9 @@ declare global {
       acceptAnswer: (answer: string, localId: string) => Promise<void>;
       send: (deviceId: string, operationId: string, packet: unknown) => boolean;
       close: (deviceId: string) => void;
+      enqueue: (operationId: string, originDeviceId: string, packet: unknown, targets: string[]) => Promise<unknown>;
+      pending: (deviceId: string) => Promise<Array<{ id: string }>>;
+      flush: () => Promise<number>;
     };
   }
 }
