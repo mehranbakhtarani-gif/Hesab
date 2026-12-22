@@ -493,8 +493,8 @@ test('durable P2P sender outbox carries matching schema-v1 and schema-v2 lifecyc
         [journalsKey]: [record],
       });
       const outbox = await database.listLocalMetaEntries('peerOutbox:');
-      const matching = outbox.map((entry: { value: any }) => entry.value)
-        .filter((entry: any) => entry.originDeviceId === identity.deviceId)
+      const matching = outbox.map((entry) => entry.value)
+        .filter((entry) => entry.originDeviceId === identity.deviceId)
         .flatMap((entry: any) => {
           const packet = entry.packet;
           if (packet?.type === 'STATE_DELTA') return [{ packet, changes: [packet] }];
@@ -503,7 +503,7 @@ test('durable P2P sender outbox carries matching schema-v1 and schema-v2 lifecyc
           }
           return [];
         })
-        .flatMap((entry: any) => entry.changes.map((change: any) => ({
+        .flatMap((entry: any) => entry.changes.map((change) => ({
           packetType: entry.packet.type,
           change,
         })))
