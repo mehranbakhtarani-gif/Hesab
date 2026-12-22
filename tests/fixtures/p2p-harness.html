@@ -9,7 +9,8 @@
       import { acknowledgePeerOperation, clearPeerOperationJournal, enqueuePeerOperation, listPendingPeerOperations, listPendingPeerOutbox } from '../../src/data/peerOperationJournal.ts';
       import { flushDurableMeshOutbox } from '../../src/data/peerOperationDelivery.ts';
       import { clearIndexedDbVault } from '../../src/data/indexedDbVault.ts';
-      import { clearLocalFirstDatabase, persistLocalRecord, readLocalRecord } from '../../src/data/localDatabase.ts';
+      import { clearLocalFirstDatabase, listLocalMetaEntries, persistLocalRecord, readLocalMetaValue, readLocalRecord } from '../../src/data/localDatabase.ts';
+      import { commitDurableStorageBatch } from '../../src/data/storage.ts';
 
       const received = [];
       const acknowledgements = [];
@@ -47,6 +48,24 @@
         }),
         pending: (deviceId) => listPendingPeerOperations(deviceId),
         outbox: () => listPendingPeerOutbox(),
+        commitInbound: async (operationId, failValidation = false) => {
+          const event = {
+            schemaVersion: 1, id: `peer-device:${operationId}:delete`,
+            originDeviceId: 'peer-device', storageKey: 'billion_hesab_journals_v2',
+            recordId: 'inbound-journal', kind: 'delete', supersedes: [],
+          };
+          return commitDurableStorageBatch({
+            billion_hesab_journals_v2: [{ id: 'inbound-journal', marker: operationId }],
+          }, [], {
+            queueP2P: false,
+            receivedOperation: { id: operationId, originDeviceId: 'peer-device' },
+            receivedLifecycleEvents: [event],
+            validateMetaEntries: failValidation ? () => { throw new Error('forced inbound transaction failure'); } : undefined,
+          });
+        },
+        inbox: (operationId) => readLocalMetaValue(`peerInbox:${operationId}`),
+        lifecycle: () => listLocalMetaEntries('meshLifecycle:'),
+        journals: () => readLocalRecord('journals'),
         resetStores: async () => {
           await persistLocalRecord('journals', [{ id: 'reset-clear-probe' }], { enqueueForSync: false });
           await enqueuePeerOperation({
