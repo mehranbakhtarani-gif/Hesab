@@ -1,0 +1,112 @@
+# IndexedDB-First Persistence Migration Plan
+
+Status: implementation plan only; no runtime behavior changes in this document.
+
+## Current verified architecture
+
+The application still initializes its domain state synchronously from `localStorage`. IndexedDB (Dexie database `hesab-local-first-v1`) is currently a durability mirror and shared-sync/outbox foundation, not yet the single canonical read/write source.
+
+The current App persistence callback performs these operations in this order:
+
+1. Rejects writes while the initial IndexedDB recovery gate is closed.
+2. Rejects writes for unresolved storage-conflict keys.
+3. Enforces closed-period mutation guards.
+4. Calls synchronous `saveStored(key, value)`, which writes localStorage first.
+5. Starts `mirrorToIndexedDb(key, value)` asynchronously and only warns if that promise rejects.
+
+Separately, `saveStored` in `src/data/storage.ts` also starts `persistLocalRecord(..., { enqueueForSync: true })` for mapped shared records. This is fire-and-forget and its rejection is swallowed. Thus a single state change can trigger two asynchronous IndexedDB paths, while the UI state has already changed.
+
+`saveStoredBatch` has stronger rollback semantics for localStorage writes and uses a multi-record IndexedDB transaction, but it still writes localStorage before IndexedDB. It is not a canonical IndexedDB-first commit.
+
+## Verified write-surface inventory
+
+### Domain state persisted from App effects
+
+The App persistence effects cover these domains: role, journals, invoices, cheques, assets, inventory, purchase orders, movements, FIFO layers, bank transactions, currencies, parties, accounts, employees, cost centers, import dossiers, subcontract jobs, operators, snapshots, AI models, voucher templates, petty cash, recurring vouchers, bank loans, dye lots, warehouse slips, BOM formulas, installments, pinned invoices, offline queue, audit logs, notifications, filter presets, company settings, locked fiscal years, invoice settings, and user preferences.
+
+These effects call the shared `persistDomainKey` callback. This is the primary migration surface and must be moved as a coherent group behind a durable asynchronous boundary, not one key at a time without a boot gate.
+
+### Direct component-level saveStored callers
+
+The inspected PR #51 tree has direct component-level `saveStored` callers for:
+- `InventoryWorkspace.tsx` and `InvoicesWorkspace.tsx`: column preferences.
+- `LedgerWorkspace.tsx`: column preferences and saved ledger filters.
+- `OverviewWorkspace.tsx`: overview mode and card visibility.
+- `PartiesWorkspace.tsx`: saved party filters.
+- `PartiesAndReportsExtras.tsx`: receivables follow-up notes.
+- `TreasuryParityPanels.tsx`: cheque print calibration.
+- `App.tsx`: theme values, snapshot persistence, and legacy shared writes.
+
+The component preferences are mostly non-accounting UI state. Follow-up notes and cheque calibration need explicit classification before being excluded from the canonical durable domain path.
+
+### Storage layer behavior
+
+- `saveStored` writes localStorage synchronously first, swallows localStorage write failure, then starts a best-effort IndexedDB record write for shared keys.
+- `saveStoredBatch` writes all localStorage keys first, then commits shared records in an IndexedDB transaction; on error it attempts to roll back localStorage.
+- The legacy migration seeds missing IndexedDB records and may reconcile legacy values. Divergent non-empty copies are now quarantined by the PR #51 recovery work; no winner is selected.
+- IndexedDB records track `revision` and `updatedAt`, but legacy localStorage values do not carry a comparable durable revision. Therefore timestamps alone cannot safely decide which divergent copy is newer.
+
+## Required target architecture
+
+1. **Boot barrier:** do not enable accounting mutations until IndexedDB opens, migration inventory completes, and each domain key is classified as missing, equal, safely migratable, or unresolved conflict.
+2. **Conflict preservation:** never overwrite divergent non-empty copies automatically. Keep both raw values, export capability, and explicit resolution UI. Remote hydration remains blocked for unresolved keys.
+3. **Single durable write API:** introduce an asynchronous API such as `commitDomainMutation` and `commitDomainBatch`. The API must commit IndexedDB data and its local revision atomically before reporting success.
+4. **Compatibility mirror:** update localStorage only after the IndexedDB transaction commits. A failed compatibility mirror must not invalidate an already committed IndexedDB record; it must set a repair-needed marker and surface a recoverable warning.
+5. **UI commit semantics:** accounting forms and posting flows must await the durable API. On failure, they must not display success or leave optimistic state presented as committed. Use rollback or an explicit pending-save state.
+6. **Outbox coupling:** when shared sync is bootstrapped, enqueue the outbox row in the same IndexedDB transaction as the canonical record. When sync is not bootstrapped, local-only durable writes must still succeed without a selected shared device.
+7. **Atomic accounting operations:** journals, invoice posting/voiding, inventory/FIFO updates, purchase-order receiving, and other multi-key operations must use one IndexedDB transaction. Do not emulate atomicity by a sequence of independent writes.
+8. **Read hydration:** after migration, hydrate React state from IndexedDB before mounting editable workspaces. localStorage becomes a compatibility/export cache, not the startup source of truth.
+9. **Legacy writer retirement:** remove duplicate fire-and-forget writes from `saveStored` once callers are migrated. Keep a narrowly scoped synchronous preference helper only for non-critical UI preferences.
+10. **Observability:** track IndexedDB availability, last durable commit revision, pending mirror repair, unresolved conflicts, and outbox health without exposing sensitive record contents.
+
+## Migration sequence and acceptance gates
+
+### Phase A — inventory and contracts
+- Classify every storage key as accounting domain, operational metadata, or UI preference.
+- Enumerate every direct `saveStored`, `saveStoredBatch`, `localStorage.setItem`, and `persistLocalRecord(s)` caller.
+- Define mutation ownership and transaction boundaries for each accounting workflow.
+- No production behavior changes until the inventory and contract tests are complete.
+
+### Phase B — durable API foundation
+- Add typed IndexedDB-first single-key and batch commit APIs.
+- Add a durable migration marker and per-key revision metadata.
+- Ensure device selection is only required for outbox enqueue, never for local durability.
+- Unit-test transaction abort, quota failure, IndexedDB unavailable, duplicate writes, and concurrent commits.
+
+### Phase C — boot migration and hydration
+- Compare legacy localStorage and IndexedDB copies without assuming either is newer.
+- Seed only truly missing copies; preserve and quarantine divergent copies.
+- Hydrate application state from IndexedDB behind the boot barrier.
+- Verify restart behavior and old-version upgrade behavior.
+
+### Phase D — migrate accounting mutations
+- Migrate journal posting and reversal first, then invoices, purchasing/receiving, inventory/FIFO, treasury, assets, and remaining operational records.
+- Convert each multi-key business action into one atomic durable transaction.
+- Migrate direct component-level business writes and remove duplicate mirror paths.
+
+### Phase E — remove legacy authority
+- Stop treating localStorage as authoritative.
+- Retain compatibility export/mirror and recovery tooling.
+- Add regression coverage for browser restart, offline reload, quota exhaustion, IndexedDB transaction abort, and crash boundaries.
+
+## Mandatory acceptance matrix
+
+| Scenario | Required result |
+|---|---|
+| New local journal while offline | IndexedDB commits before success; journal survives reload |
+| localStorage quota failure | New durable record survives reload; repair warning is shown; no duplicate posting |
+| IndexedDB transaction abort | Mutation is not reported as saved; UI rolls back or shows pending failure |
+| Browser closes after IDB commit but before LS mirror | Restart hydrates committed IDB state and repairs mirror |
+| Divergent legacy copies | Both copies remain intact; no silent winner |
+| No shared device selected | Local accounting writes still commit; no outbox row is created until sync is bootstrapped |
+| Shared sync bootstrapped | Record and outbox row commit atomically |
+| Multi-key journal/invoice operation | All affected records commit or none do |
+| Remote update for unresolved key | Remote hydration is blocked pending explicit resolution |
+| Repeated retry | Same operation is not applied twice |
+
+## Explicit non-goals
+
+- Do not merge this plan or the candidate branch into `main` automatically.
+- Do not activate a live shared database or LAN server as part of this migration.
+- Do not infer the newest copy from `updatedAt` alone.
+- Do not treat a green unit test as proof of physical LAN, backup/restore, or multi-device acceptance.
