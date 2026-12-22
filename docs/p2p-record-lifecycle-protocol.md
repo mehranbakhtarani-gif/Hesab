@@ -1,14 +1,14 @@
 # P2P Record Lifecycle Protocol
 
-Status: partially implemented; receiver integration and release acceptance remain incomplete.
+Status: outbound and inbound lifecycle integration is implemented; bounded-history compaction and full release acceptance remain incomplete.
 
-This document defines the required wire and persistence semantics for record deletion and restoration. It is intentionally not a claim that Undo-after-delete currently converges across peers.
+This document defines the wire and persistence semantics for record deletion and restoration. The current code derives outbound lifecycle events, validates and merges inbound events, applies causal resolution, and commits inbox/lifecycle/tombstone/canonical state atomically. End-to-end convergence still requires the acceptance matrix and physical-device tests.
 
 ## Problem statement
 
-The current protocol represents a deletion as a prior row in `deletedRecords` and stores a local key at `peerTombstone:<storageKey>:<recordId>`. The key has no immutable operation identity or causal predecessor. Inbound payload filtering consults the key before merge. Deleting that key locally during Undo cannot retract copies already persisted by other peers, and a delayed outbox packet can reintroduce the old deletion.
+Legacy tombstones still use `peerTombstone:<storageKey>:<recordId>`, but lifecycle-aware operations additionally carry immutable event IDs and causal predecessors. The receiver merges local and incoming lifecycle history before applying collection filtering. Exact tombstone removal is permitted only when a restore causally supersedes the exact delete event associated with that tombstone. Legacy tombstones without event identity remain conservative and are not cleared by an unrelated restore.
 
-Neither packet `sentAt` nor local `deletedAt` can order independent device operations. They are wall-clock timestamps, not causal versions.
+Neither packet `sentAt` nor local `deletedAt` orders independent device operations. They are wall-clock timestamps, not causal versions.
 
 ## Event model
 
@@ -34,7 +34,7 @@ The existing pure `resolveMeshRecordLifecycle` remains the single ordering primi
 
 The outbound local-write path is implemented: it derives delete/restore events for eligible identity-bearing collections, stores `meshLifecycle:<eventId>` rows in the same IndexedDB transaction as canonical data, P2P outbox and tombstone metadata, and includes the collection event snapshot in STATE_DELTA/STATE_BATCH. The write validator compares the pre-read lifecycle baseline inside the transaction and aborts on concurrent history changes. The 5,000-event validation ceiling is enforced; no compaction is implemented.
 
-The inbound path is intentionally fail-closed today: non-empty lifecycle event sets in STATE_DELTA and STATE_BATCH are rejected without ACK. This is safer than accepting a packet while dropping its causal history, but means peers cannot yet exchange lifecycle-bearing mutations end-to-end.
+The inbound path now accepts validated lifecycle-bearing STATE_DELTA and STATE_BATCH packets. For each packet it reads the lifecycle and tombstone baselines, merges immutable events, rejects malformed/cyclic or conflicting histories, computes exact restore-linked tombstone removals, and applies lifecycle filtering before record merge. It passes `receivedLifecycleEvents`, `receivedOperation`, exact metadata deletes, and a baseline validator into the same durable transaction as canonical records and tombstones. A failed validation or transaction returns false, so the transport does not ACK the packet. Lifecycle-bearing deltas that overlap conflicting local records remain unacknowledged rather than saving a conflict snapshot that would retire the sender's only causal history.
 
 
 
@@ -59,13 +59,14 @@ The current packet schema carries lifecycle events explicitly:
 
 The receiver must validate event shape, supported collection, record identity, unique IDs, event count/size limits, and causal graph before durable mutation. It must merge event sets idempotently and resolve before applying payload filtering. Do not infer event identity from `deletedRecords`, `sentAt`, or receipt time.
 
-## Receiver integration findings and implementation constraints
+## Receiver integration status and remaining constraints
 
-- Both STATE_DELTA and STATE_BATCH currently filter incoming payloads through legacy `peerTombstone:` metadata before any causal lifecycle merge. Receiver integration must change this ordering: validate and union local+incoming event history first, resolve each record, and only then filter canonical rows.
-- A causally maximal restore may require removing the exact legacy tombstone key for that record in the same transaction. Prefix deletion is unsafe because record IDs can share prefixes; add exact-key deletion support rather than using `deletePrefix` with a record ID.
-- The current `commitDurableStorageBatch` can persist `receivedOperation` as `peerInbox:<operationId>` atomically with canonical records and tombstones. Preserve that transaction boundary when adding lifecycle rows and exact tombstone removal. Do not rely on the later transport callback's separate `recordReceivedPeerOperation` write as the durability boundary.
-- STATE_BATCH must merge every collection's events as one unit. If any collection has an unresolved conflict or invalid lifecycle graph, do not partially commit other batch members.
-- Legacy bare tombstones have no stable causal ID. They must not be discarded merely because a restore event exists unless the protocol can prove that tombstone corresponds to the exact superseded delete. Until then, mixed legacy/new deletion histories must remain fail-closed and visible for explicit conflict/migration handling.
+- STATE_DELTA validates and merges local plus incoming events before filtering the incoming payload. It computes causally justified exact tombstone removals and supplies the metadata baseline guard to the durable commit.
+- STATE_BATCH validates all collection changes and lifecycle events as one unit. It derives merged lifecycle state and exact tombstone removals before committing; the batch is not partially applied when validation or persistence fails.
+- `commitDurableStorageBatch` persists `receivedOperation` as `peerInbox:<operationId>` atomically with canonical records, received lifecycle events, tombstones, and exact metadata deletes. The transport ACK remains downstream of the receive callback's successful durable result.
+- Lifecycle metadata is bounded by the 5,000-event validation ceiling, but no safe compaction/retention protocol exists yet. Do not delete old events to work around the ceiling: compaction needs a causal acknowledgement frontier across every paired peer, including peers that are offline.
+- Lifecycle-bearing conflicts with local overlapping record changes fail closed without ACK. A future conflict workflow must preserve the causal event graph and inbox/outbox replay guarantees before it can safely acknowledge such packets.
+- Legacy tombstones without `lifecycleEventId` cannot be causally mapped to an immutable delete event. They remain fail-closed and are not removed merely because a restore event exists.
 
 ## Legacy compatibility
 
