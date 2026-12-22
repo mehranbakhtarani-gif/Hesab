@@ -14,6 +14,22 @@ test('purchase return consumes only its source purchase FIFO layer and reverses 
 
   await page.addInitScript(() => {
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    // Keep this lifecycle test independent of demo-data migration and seed
+    // ordering: the purchase flow requires one deterministic stock item.
+    localStorage.setItem('billion_hesab_inventory_v2', JSON.stringify([{
+      id: 'purchase-return-fixture-item',
+      sku: 'SKU-RETURN-001',
+      name: 'کالای آزمایشی مرجوعی',
+      category: 'مواد اولیه',
+      warehouse: 'انبار مرکزی FIFO',
+      qtyOnHand: 10,
+      unit: 'عدد',
+      reorderPoint: 2,
+      fifoUnitCost: 500,
+      totalValue: 5000,
+      lastBatchDate: '۱۴۰۵/۰۱/۰۱',
+      lotNumber: 'LOT-RETURN-001',
+    }]));
   });
   await enterOfflineDashboard(page);
 
