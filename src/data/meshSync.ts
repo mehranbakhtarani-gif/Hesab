@@ -212,7 +212,7 @@ function stableMeshJson(value: unknown): string {
 /** Validate an atomic multi-key P2P operation before touching local state. */
 export function isSupportedMeshDeltaBatch(
   changes: unknown,
-): changes is Array<{ storageKey: string; payload: unknown; deletedRecords?: unknown[]; lifecycleEvents?: MeshRecordLifecycleEvent[] }> {
+): changes is Array<{ storageKey: string; payload: unknown; deletedRecords?: unknown[]; lifecycleEvents?: MeshRecordLifecycleEvent[]; lifecycleEventsV2?: unknown[] }> {
   if (!Array.isArray(changes) || changes.length < 1 || changes.length > 32) return false;
   const seen = new Set<string>();
   for (const change of changes) {
@@ -232,6 +232,8 @@ export function isSupportedMeshDeltaBatch(
         return false;
       }
     }
+    if (candidate.lifecycleEventsV2 !== undefined &&
+        !Array.isArray(candidate.lifecycleEventsV2)) return false;
     seen.add(candidate.storageKey);
   }
   return true;
