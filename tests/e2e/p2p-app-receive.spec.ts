@@ -234,6 +234,63 @@ test('actual App STATE_BATCH handler atomically persists multiple records and th
   }
 });
 
+
+test('actual App STATE_BATCH handler rejects lifecycle metadata outside the batch before ACK and accepts a corrected retry', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const senderContext = await browser.newContext();
+  const receiverContext = await browser.newContext();
+  const operationId = 'app-handler-batch-invalid-retry';
+  const record = { id: 'app-handler-batch-invalid-journal', marker: operationId };
+  try {
+    const sender = await senderContext.newPage();
+    const receiver = await receiverContext.newPage();
+    await Promise.all([openSender(sender), openAppReceiver(receiver)]);
+    await pairSenderWithApp(sender, receiver);
+
+    const baseChange = { storageKey: journalsKey, payload: [record] };
+    await sendOperation(sender, operationId, {
+      type: 'STATE_BATCH',
+      fromDeviceId: 'app-sender',
+      fromName: 'App Sender',
+      sentAt: new Date().toISOString(),
+      changes: [{
+        ...baseChange,
+        lifecycleEvents: [{
+          schemaVersion: 1,
+          id: 'app-sender:app-handler-batch-invalid-retry:misrouted',
+          originDeviceId: 'app-sender',
+          storageKey: 'billion_hesab_invoices_v2',
+          recordId: record.id,
+          kind: 'delete',
+          supersedes: [],
+        }],
+      }],
+    });
+
+    await expect.poll(() => sender.evaluate(() =>
+      window.p2pHarness.acknowledgements.some((ack) => ack.operationId === 'app-handler-batch-invalid-retry')
+    ), { timeout: 5_000 }).toBe(false);
+    expect(await readReceiverInbox(receiver, operationId)).toBe(false);
+    expect((await readReceiverJournal(receiver) ?? []).some((row: { id: string }) => row.id === record.id)).toBe(false);
+
+    await sendOperation(sender, operationId, {
+      type: 'STATE_BATCH',
+      fromDeviceId: 'app-sender',
+      fromName: 'App Sender',
+      sentAt: new Date().toISOString(),
+      changes: [baseChange],
+    });
+    await expect.poll(() => sender.evaluate(() =>
+      window.p2pHarness.acknowledgements.filter((ack) => ack.operationId === operationId)
+    )).toHaveLength(1);
+    expect(await readReceiverJournal(receiver)).toEqual(expect.arrayContaining([record]));
+    expect(await readReceiverInbox(receiver, operationId)).toBe(true);
+  } finally {
+    await Promise.all([senderContext.close(), receiverContext.close()]);
+  }
+});
+
+
 declare global {
   interface Window {
     p2pHarness: {
