@@ -125,7 +125,7 @@ test('lifecycle event merge rejects reuse of an immutable event ID with changed 
 test('lifecycle event validation rejects malformed scope and cross-record causal edges', () => {
   const deletion = lifecycleEvent();
   assert.throws(() => validateMeshRecordLifecycleEvents([
-    lifecycleEvent({ schemaVersion: 2 as 1 }),
+    lifecycleEvent({ schemaVersion: 2 as unknown as 1 }),
   ]), /Invalid record lifecycle event/);
   assert.throws(() => validateMeshRecordLifecycleEvents([
     deletion,
