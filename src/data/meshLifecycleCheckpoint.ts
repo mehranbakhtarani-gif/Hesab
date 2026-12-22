@@ -1,0 +1,139 @@
+import type { MeshRecordLifecycleKind } from './meshRecordLifecycle';
+
+/**
+ * Schema-v2 lifecycle ordering primitives.
+ *
+ * This module deliberately does not enable compaction. It establishes strict
+ * per-origin sequence validation for the next wire version while schema-v1
+ * remains readable. Persistence must allocate the sequence in the same
+ * IndexedDB transaction as the lifecycle event, business mutation, audit row,
+ * and outbox item before callers may emit v2 events.
+ */
+
+export interface MeshRecordLifecycleEventV2 {
+  id: string;
+  schemaVersion: 2;
+  originDeviceId: string;
+  originEpoch: string;
+  originSequence: number;
+  storageKey: string;
+  recordId: string;
+  kind: MeshRecordLifecycleKind;
+  supersedes: string[];
+}
+
+export interface MeshLifecycleOriginFrontier {
+  originDeviceId: string;
+  originEpoch: string;
+  coveredThroughSequence: number;
+}
+
+function isSafeIdentifier(value: unknown, maxLength: number): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= maxLength;
+}
+
+/** Validate a single v2 event before it enters a merge or persistence path. */
+export function validateMeshRecordLifecycleEventV2(
+  value: unknown,
+): asserts value is MeshRecordLifecycleEventV2 {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Invalid schema-v2 lifecycle event.');
+  }
+  const event = value as Record<string, unknown>;
+  if (event.schemaVersion !== 2 ||
+      !isSafeIdentifier(event.id, 256) ||
+      !isSafeIdentifier(event.originDeviceId, 128) ||
+      !isSafeIdentifier(event.originEpoch, 128) ||
+      !Number.isSafeInteger(event.originSequence) || (event.originSequence as number) < 1 ||
+      !isSafeIdentifier(event.storageKey, 200) ||
+      !isSafeIdentifier(event.recordId, 256) ||
+      (event.kind !== 'delete' && event.kind !== 'restore') ||
+      !Array.isArray(event.supersedes) || event.supersedes.length > 5000 ||
+      event.supersedes.some((id) => !isSafeIdentifier(id, 256)) ||
+      new Set(event.supersedes).size !== event.supersedes.length ||
+      event.supersedes.includes(event.id)) {
+    throw new Error('Invalid schema-v2 lifecycle event.');
+  }
+}
+
+/**
+ * Validate an unordered batch. Sequence reuse is corruption even when event
+ * UUIDs differ. Gaps are allowed during ordinary delivery; checkpoint
+ * frontiers must use the separate contiguous-prefix validator below.
+ */
+export function validateMeshRecordLifecycleEventsV2(
+  input: unknown,
+): asserts input is MeshRecordLifecycleEventV2[] {
+  if (!Array.isArray(input) || input.length > 5000) {
+    throw new Error('Invalid schema-v2 lifecycle event collection.');
+  }
+  const byId = new Map<string, MeshRecordLifecycleEventV2>();
+  const bySequence = new Map<string, string>();
+  for (const candidate of input) {
+    validateMeshRecordLifecycleEventV2(candidate);
+    const prior = byId.get(candidate.id);
+    if (prior) {
+      if (JSON.stringify(prior) !== JSON.stringify(candidate)) {
+        throw new Error('Conflicting schema-v2 lifecycle event ID.');
+      }
+      throw new Error('Duplicate schema-v2 lifecycle event ID.');
+    }
+    const sequenceKey = JSON.stringify([
+      candidate.originDeviceId, candidate.originEpoch, candidate.originSequence,
+    ]);
+    const priorId = bySequence.get(sequenceKey);
+    if (priorId && priorId !== candidate.id) {
+      throw new Error('Lifecycle origin sequence was reused by another event.');
+    }
+    byId.set(candidate.id, candidate);
+    bySequence.set(sequenceKey, candidate.id);
+  }
+
+  for (const event of byId.values()) {
+    for (const predecessorId of event.supersedes) {
+      const predecessor = byId.get(predecessorId);
+      if (predecessor && (
+        predecessor.storageKey !== event.storageKey ||
+        predecessor.recordId !== event.recordId
+      )) {
+        throw new Error('Lifecycle event cannot supersede a different record.');
+      }
+    }
+  }
+}
+
+/**
+ * A checkpoint may cover only a contiguous prefix. This rejects gaps rather
+ * than mistaking a high sequence number for proof that earlier events arrived.
+ */
+export function validateMeshLifecycleContiguousFrontier(
+  events: readonly MeshRecordLifecycleEventV2[],
+  frontier: MeshLifecycleOriginFrontier,
+): void {
+  if (!isSafeIdentifier(frontier.originDeviceId, 128) ||
+      !isSafeIdentifier(frontier.originEpoch, 128) ||
+      !Number.isSafeInteger(frontier.coveredThroughSequence) ||
+      frontier.coveredThroughSequence < 0) {
+    throw new Error('Invalid lifecycle checkpoint frontier.');
+  }
+  const sequences = new Set(events
+    .filter((event) => event.originDeviceId === frontier.originDeviceId &&
+      event.originEpoch === frontier.originEpoch &&
+      event.originSequence <= frontier.coveredThroughSequence)
+    .map((event) => event.originSequence));
+  for (let sequence = 1; sequence <= frontier.coveredThroughSequence; sequence += 1) {
+    if (!sequences.has(sequence)) {
+      throw new Error('Lifecycle checkpoint frontier contains an unvalidated sequence gap.');
+    }
+  }
+}
+
+/** Return the next sequence; caller must persist it transactionally with its event. */
+export function nextMeshLifecycleOriginSequence(current: unknown): number {
+  const value = current === undefined ? 0 : current;
+  if (!Number.isSafeInteger(value) || (value as number) < 0 ||
+      (value as number) >= Number.MAX_SAFE_INTEGER) {
+    throw new Error('Lifecycle origin sequence counter is invalid or exhausted.');
+  }
+  return (value as number) + 1;
+}
