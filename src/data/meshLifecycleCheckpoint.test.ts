@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  nextMeshLifecycleOriginSequence,
+  validateMeshLifecycleContiguousFrontier,
+  validateMeshRecordLifecycleEventsV2,
+  type MeshRecordLifecycleEventV2,
+} from './meshLifecycleCheckpoint';
+
+function event(overrides: Partial<MeshRecordLifecycleEventV2> = {}): MeshRecordLifecycleEventV2 {
+  return {
+    id: 'event-1',
+    schemaVersion: 2,
+    originDeviceId: 'manager-a',
+    originEpoch: 'install-epoch-1',
+    originSequence: 1,
+    storageKey: 'invoices',
+    recordId: 'invoice-1',
+    kind: 'delete',
+    supersedes: [],
+    ...overrides,
+  };
+}
+
+test('origin sequence allocator starts at one and increments monotonically', () => {
+  assert.equal(nextMeshLifecycleOriginSequence(undefined), 1);
+  assert.equal(nextMeshLifecycleOriginSequence(1), 2);
+  assert.equal(nextMeshLifecycleOriginSequence(41), 42);
+});
+
+test('origin sequence allocator rejects invalid and exhausted counters', () => {
+  for (const value of [-1, 1.5, Number.MAX_SAFE_INTEGER, '2', null]) {
+    assert.throws(() => nextMeshLifecycleOriginSequence(value));
+  }
+});
+
+test('schema-v2 validation accepts independent origin epochs and sequences', () => {
+  assert.doesNotThrow(() => validateMeshRecordLifecycleEventsV2([
+    event(),
+    event({ id: 'event-2', originDeviceId: 'manager-b', originEpoch: 'install-epoch-b', originSequence: 1 }),
+    event({ id: 'event-3', originSequence: 2 }),
+  ]));
+});
+
+test('schema-v2 validation rejects sequence reuse within an origin epoch', () => {
+  assert.throws(() => validateMeshRecordLifecycleEventsV2([
+    event(),
+    event({ id: 'forged-event-2', originSequence: 1 }),
+  ]), /sequence was reused/);
+});
+
+test('schema-v2 validation permits same sequence after a device incarnation changes', () => {
+  assert.doesNotThrow(() => validateMeshRecordLifecycleEventsV2([
+    event(),
+    event({ id: 'event-new-install', originEpoch: 'install-epoch-2', originSequence: 1 }),
+  ]));
+});
+
+test('checkpoint frontier rejects gaps and accepts a contiguous prefix', () => {
+  const events = [
+    event({ id: 'event-1', originSequence: 1 }),
+    event({ id: 'event-2', originSequence: 2 }),
+    event({ id: 'event-3', originSequence: 3 }),
+  ];
+  assert.doesNotThrow(() => validateMeshLifecycleContiguousFrontier(events, {
+    originDeviceId: 'manager-a', originEpoch: 'install-epoch-1', coveredThroughSequence: 3,
+  }));
+  assert.throws(() => validateMeshLifecycleContiguousFrontier(
+    [events[0], events[2]],
+    { originDeviceId: 'manager-a', originEpoch: 'install-epoch-1', coveredThroughSequence: 3 },
+  ), /sequence gap/);
+});
+
+test('checkpoint frontier ignores events from another origin epoch', () => {
+  assert.throws(() => validateMeshLifecycleContiguousFrontier([
+    event({ id: 'event-old-epoch', originEpoch: 'old-epoch', originSequence: 1 }),
+  ], {
+    originDeviceId: 'manager-a', originEpoch: 'install-epoch-1', coveredThroughSequence: 1,
+  }), /sequence gap/);
+});
