@@ -12,9 +12,9 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 const DEVICE_IDS = new Set(["mehran_mobile", "ehsan_mobile", "shop_laptop"]);
 const DEVICE_LABELS: Record<string, string> = {
-  mehran_mobile: "دستگاه مدیر اول",
-  ehsan_mobile: "دستگاه مدیر دوم",
-  shop_laptop: "دستگاه ناظر پشتیبان",
+  mehran_mobile: "موبایل مهران",
+  ehsan_mobile: "موبایل احسان",
+  shop_laptop: "لپ‌تاپ مغازه",
 };
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -84,12 +84,10 @@ function verifySessionToken(token: string): { sessionId: string; deviceId: strin
 }
 async function readJson(req: Request): Promise<Record<string, unknown> | null> {
   const len = Number(req.headers.get("content-length") ?? 0);
-  if (len > 30_000_000) return null;
+  if (len > 2_500_000) return null;
   try {
     const value = await req.json();
-    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-    if (JSON.stringify(value).length > 30_000_000) return null;
-    return value as Record<string, unknown>;
+    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
   } catch {
     return null;
   }
@@ -111,13 +109,8 @@ async function createDeviceSession(req: Request, deviceId: string): Promise<Resp
   }).eq("device_id", deviceId);
   if (update.error) return json(req, { error: "ثبت دستگاه انجام نشد." }, 500);
 
-  // One active browser session per named device slot; do not issue a replacement
-  // unless revoking the previous session succeeded.
-  const revokedSessions = await admin.from("hesab_device_sessions")
-    .update({ revoked_at: now }).eq("device_id", deviceId).is("revoked_at", null);
-  if (revokedSessions.error) {
-    return json(req, { error: "لغو نشست قبلی این دستگاه انجام نشد؛ ورود جدید صادر نشد." }, 500);
-  }
+  // One active browser session per named device slot; a new login replaces the prior session for that slot.
+  await admin.from("hesab_device_sessions").update({ revoked_at: now }).eq("device_id", deviceId).is("revoked_at", null);
   const session = issueSession(deviceId);
   const inserted = await admin.from("hesab_device_sessions").insert({
     session_id: session.sessionId,
@@ -303,8 +296,100 @@ Deno.serve(async (req: Request) => {
     return json(req, { success: true, envelope });
   }
 
-  if (action === "snapshot" || action === "pull" || action === "apply") {
-    return json(req, { error: "همگام‌سازی زندهٔ ابری غیرفعال است؛ همگام‌سازی فقط مستقیم P2P انجام می‌شود.", code: "LIVE_SYNC_DISABLED" }, 410);
+  if (action === "snapshot") {
+    const records = await admin.from("hesab_records")
+      .select("record_key,record_data,version,updated_by_device,updated_at,deleted_at")
+      ;
+    if (records.error) return json(req, { error: "دریافت اطلاعات مشترک انجام نشد." }, 500);
+    const events = await admin.from("hesab_change_events").select("event_id").order("event_id", { ascending: false }).limit(1);
+    return json(req, { success: true, records: records.data ?? [], latest_event_id: events.data?.[0]?.event_id ?? 0 });
+  }
+
+  if (action === "pull") {
+    const cursor = Math.max(0, Number(body.cursor ?? 0));
+    if (!Number.isSafeInteger(cursor)) return json(req, { error: "نشانگر همگام‌سازی نامعتبر است." }, 400);
+
+    const [oldestResult, latestResult] = await Promise.all([
+      admin.from("hesab_change_events").select("event_id").order("event_id", { ascending: true }).limit(1),
+      admin.from("hesab_change_events").select("event_id").order("event_id", { ascending: false }).limit(1),
+    ]);
+    if (oldestResult.error || latestResult.error) return json(req, { error: "بررسی تاریخچه همگام‌سازی انجام نشد." }, 500);
+    const oldest = Number(oldestResult.data?.[0]?.event_id ?? 0);
+    const latestRetained = Number(latestResult.data?.[0]?.event_id ?? 0);
+
+    // A device behind the retention window receives a full snapshot, never a partial history.
+    if (oldest > 0 && cursor < oldest - 1) {
+      const snapshot = await admin.from("hesab_records")
+        .select("record_key,record_data,version,updated_by_device,updated_at,deleted_at")
+        ;
+      if (snapshot.error) return json(req, { error: "بازیابی تصویر جدید اطلاعات مشترک انجام نشد." }, 500);
+      await admin.from("hesab_sync_cursors").upsert({
+        device_id: session.deviceId,
+        last_event_id: latestRetained,
+        updated_at: new Date().toISOString(),
+      });
+      return json(req, {
+        success: true,
+        reset_required: true,
+        records: snapshot.data ?? [],
+        changes: [],
+        cursor: latestRetained,
+        has_more: false,
+      });
+    }
+
+    const changes = await admin.from("hesab_change_events")
+      .select("event_id,operation_id,record_key,record_version,device_id,event_type,record_data,created_at")
+      .gt("event_id", cursor).order("event_id", { ascending: true }).limit(500);
+    if (changes.error) return json(req, { error: "دریافت تغییرات جدید انجام نشد." }, 500);
+    const latest = changes.data?.length ? Number(changes.data[changes.data.length - 1].event_id) : Math.max(cursor, latestRetained);
+    await admin.from("hesab_sync_cursors").upsert({ device_id: session.deviceId, last_event_id: latest, updated_at: new Date().toISOString() });
+    return json(req, { success: true, reset_required: false, changes: changes.data ?? [], cursor: latest, has_more: (changes.data?.length ?? 0) === 500 });
+  }
+
+  if (action === "apply") {
+    const operationId = String(body.operation_id ?? "");
+    const changes = body.changes;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(operationId) ||
+        !Array.isArray(changes) || changes.length < 1 || changes.length > 100) {
+      return json(req, { error: "بسته تغییرات نامعتبر است." }, 400);
+    }
+    const result = await admin.rpc("hesab_apply_record_batch", {
+      p_device_id: session.deviceId,
+      p_operation_id: operationId,
+      p_changes: changes,
+    });
+    if (result.error) {
+      const databaseMessage = String(result.error.message ?? "");
+      const terminalErrors: Record<string, { message: string; code: string }> = {
+        HESAB_LEGACY_RECEIPT_UNVERIFIABLE: {
+          message: "رسید قدیمی این عملیات قابل راستی‌آزمایی نیست. بستهٔ محلی حفظ شده و برای بازیابی امن به رسیدگی نیاز دارد.",
+          code: "LEGACY_RECEIPT_UNVERIFIABLE",
+        },
+        HESAB_IDEMPOTENCY_KEY_REUSED: {
+          message: "شناسهٔ عملیات قبلاً با محتوای متفاوت استفاده شده است. بستهٔ محلی حفظ شده و همگام‌سازی متوقف شد.",
+          code: "IDEMPOTENCY_KEY_REUSED",
+        },
+        HESAB_OPERATION_DEVICE_MISMATCH: {
+          message: "شناسهٔ عملیات به دستگاه دیگری تعلق دارد. بستهٔ محلی حفظ شده و همگام‌سازی متوقف شد.",
+          code: "OPERATION_DEVICE_MISMATCH",
+        },
+      };
+      const terminal = terminalErrors[databaseMessage];
+      if (terminal) return json(req, { error: terminal.message, code: terminal.code }, 422);
+      return json(req, { error: "ثبت تغییرات در پایگاه داده انجام نشد." }, 500);
+    }
+    if (result.data?.status === "conflict") {
+      await admin.from("hesab_sync_conflicts").insert({
+        operation_id: operationId,
+        device_id: session.deviceId,
+        record_key: result.data.record_key,
+        expected_version: result.data.expected_version,
+        actual_version: result.data.actual_version,
+      });
+      return json(req, { success: false, conflict: result.data }, 409);
+    }
+    return json(req, { success: true, result: result.data });
   }
 
   return json(req, { error: "عملیات پشتیبانی نمی‌شود." }, 400);
