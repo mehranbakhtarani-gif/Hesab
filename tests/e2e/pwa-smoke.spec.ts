@@ -1,11 +1,36 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
+async function waitForStableAccountingStorage(page: import('@playwright/test').Page) {
+  const keys = [
+    'billion_hesab_inventory_v2',
+    'billion_hesab_fifo_layers_v2',
+    'billion_hesab_invoices_v2',
+    'billion_hesab_journals_v2',
+    'billion_hesab_movements_v2',
+  ];
+  await expect.poll(() => page.evaluate(() =>
+    ['billion_hesab_inventory_v2', 'billion_hesab_journals_v2']
+      .every((key) => localStorage.getItem(key) !== null)
+  ), { timeout: 30_000 }).toBe(true);
+  let previous = '';
+  let stableSamples = 0;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const snapshot = await page.evaluate((storageKeys) =>
+      JSON.stringify(storageKeys.map((key) => [key, localStorage.getItem(key)])), keys);
+    if (snapshot === previous) stableSamples += 1;
+    else stableSamples = 0;
+    if (stableSamples >= 3) return;
+    previous = snapshot;
+    await page.waitForTimeout(300);
+  }
+  throw new Error('Accounting localStorage did not stabilize after app bootstrap.');
+}
+
 async function enterOfflineDashboard(page: import('@playwright/test').Page) {
   await page.goto('./');
   await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
-  
-  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  await waitForStableAccountingStorage(page);
 }
 
 test('offline entry and a true offline reload render the accounting dashboard', async ({ page }) => {
