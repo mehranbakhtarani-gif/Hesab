@@ -5,6 +5,7 @@ import {
   assertMeshLifecycleV2MatchesV1,
   assertMeshLifecycleV2MetadataBaseline,
   mergeMeshRecordLifecycleEventsV2,
+  resolveMeshRecordLifecycleEventsV2,
   nextMeshLifecycleOriginSequence,
   validateMeshLifecycleContiguousFrontier,
   validateMeshRecordLifecycleEventsV2,
@@ -217,4 +218,85 @@ test('schema-v2 receiver baseline detects concurrent event insertion or mutation
     [...baseline, { key: 'meshLifecycleV2:event:event-2', value: event({ id: 'event-2', originSequence: 2 }) }],
     baseline,
   ), /changed concurrently/);
+});
+
+
+test('schema-v2 resolver follows causal restore edges independent of delivery order', () => {
+  const deletion = event({ id: 'delete-invoice', originSequence: 1, kind: 'delete' });
+  const restoration = event({
+    id: 'restore-invoice',
+    originDeviceId: 'manager-b',
+    originEpoch: 'install-epoch-b',
+    originSequence: 1,
+    kind: 'restore',
+    supersedes: ['delete-invoice'],
+  });
+  const resolution = resolveMeshRecordLifecycleEventsV2(
+    [restoration, deletion],
+    'invoices',
+    'invoice-1',
+  );
+  assert.deepEqual(resolution, {
+    state: 'present',
+    maximalOperationIds: ['restore-invoice'],
+  });
+});
+
+test('schema-v2 resolver conservatively resolves concurrent delete and restore', () => {
+  const deletion = event({ id: 'delete-a', kind: 'delete' });
+  const concurrentRestore = event({
+    id: 'restore-b',
+    originDeviceId: 'manager-b',
+    originEpoch: 'install-epoch-b',
+    kind: 'restore',
+  });
+  const resolution = resolveMeshRecordLifecycleEventsV2(
+    [concurrentRestore, deletion],
+    'invoices',
+    'invoice-1',
+  );
+  assert.deepEqual(resolution, {
+    state: 'deleted',
+    maximalOperationIds: ['delete-a', 'restore-b'],
+  });
+});
+
+test('schema-v2 resolver scopes results to the requested record', () => {
+  const invoiceDeletion = event({ id: 'invoice-delete', recordId: 'invoice-1' });
+  const journalRestore = event({
+    id: 'journal-restore',
+    storageKey: 'journals',
+    recordId: 'journal-1',
+    kind: 'restore',
+  });
+  assert.deepEqual(
+    resolveMeshRecordLifecycleEventsV2(
+      [journalRestore, invoiceDeletion],
+      'journals',
+      'journal-1',
+    ),
+    { state: 'present', maximalOperationIds: ['journal-restore'] },
+  );
+});
+
+test('schema-v2 resolver rejects cyclic causal history', () => {
+  const first = event({
+    id: 'cycle-a',
+    originDeviceId: 'manager-a',
+    originEpoch: 'epoch-a',
+    originSequence: 1,
+    supersedes: ['cycle-b'],
+  });
+  const second = event({
+    id: 'cycle-b',
+    originDeviceId: 'manager-b',
+    originEpoch: 'epoch-b',
+    originSequence: 1,
+    kind: 'restore',
+    supersedes: ['cycle-a'],
+  });
+  assert.throws(
+    () => resolveMeshRecordLifecycleEventsV2([first, second], 'invoices', 'invoice-1'),
+    /Cyclic record lifecycle history/,
+  );
 });
