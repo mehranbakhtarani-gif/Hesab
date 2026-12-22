@@ -102,4 +102,13 @@ The first schema-v2 validation primitives are now present in `src/data/meshLifec
 - contiguous-prefix frontier validation with a bounded iteration guard;
 - a pure next-sequence calculation that rejects invalid/exhausted counters.
 
-These are validation primitives only. The durable allocator is not yet wired into the same IndexedDB transaction as lifecycle event + business record + audit + outbox persistence. Checkpoint proposal/ACK messages, roster persistence, migration barrier, receiver checkpoint storage, and compaction are not implemented. Do not emit schema-v2 events or compact schema-v1 history yet.
+The local write path now allocates schema-v2 sequence metadata inside the existing Dexie transaction used for canonical business records, audit-bearing records, schema-v1 lifecycle events, and the P2P outbox:
+
+- `meshLifecycleV2:origin` persists the current device installation epoch.
+- `meshLifecycleV2:sequence:<deviceId>:<originEpoch>` stores the per-origin counter.
+- `meshLifecycleV2:event:<eventId>` stores the immutable schema-v2 shadow event.
+- Allocation reads the counter and existing v2 events from the transaction's metadata snapshot, validates the batch, then appends the epoch, counter, and events to the very same metadata write set as the business commit. A transaction abort therefore rolls back both the sequence and its event; concurrent Dexie read-write transactions cannot allocate the same sequence from a stale counter.
+
+The schema-v2 shadow events are currently local persistence metadata only. The outbound P2P envelope still carries schema-v1 events, and receivers do not consume v2 events yet. Focused unit tests cover contiguous batch allocation, duplicate event ID rejection, and counter exhaustion; transaction-level crash/rollback and multi-tab browser tests remain outstanding.
+
+Checkpoint proposal/ACK messages, roster persistence, migration barrier, receiver checkpoint storage, and compaction are not implemented. Do not emit schema-v2 events on the wire or compact schema-v1 history yet.
