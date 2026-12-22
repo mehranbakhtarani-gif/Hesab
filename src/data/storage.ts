@@ -319,21 +319,27 @@ export function loadStored<T>(key: string, fallback: T): T {
   }
 }
 
-export function saveStored<T>(key: string, value: T): void {
+export async function saveStored<T>(key: string, value: T): Promise<void> {
   if (typeof window === 'undefined' || isStorageKeyWriteBlocked(key)) return;
   const storedValue = key === STORAGE_KEYS.snapshots && Array.isArray(value)
     ? value.slice(0, MAX_BACKUP_SNAPSHOTS) : value;
-  const serialized = JSON.stringify(storedValue);
-  const previous = window.localStorage.getItem(key);
-  let saved = false;
-  try { window.localStorage.setItem(key, serialized); saved = true; } catch { /* local copy is authoritative for the UI */ }
   const recordKey = SHARED_STORAGE_KEY_MAP[key];
-  // Persist every changed canonical key locally. The IndexedDB layer only
-  // enqueues it after sync bootstrap, so first-run defaults stay local while
-  // a genuinely new business record created later is not silently skipped.
-  if (saved && recordKey && previous !== serialized) {
-    void persistLocalRecord(recordKey, storedValue, { enqueueForSync: true })
-      .then(() => mirrorWorkspaceFolderAfterCommit()).catch(() => undefined);
+
+  // Shared business data is committed to canonical IndexedDB before touching
+  // the legacy localStorage compatibility mirror. If quota is exhausted, the
+  // durable record and its repair marker still survive.
+  if (recordKey) {
+    await commitDurableStorageBatch({ [key]: storedValue });
+    return;
+  }
+
+  // Device-local preferences that are not part of the shared record model
+  // remain localStorage-only.
+  try {
+    const serialized = JSON.stringify(storedValue);
+    if (serialized !== undefined) window.localStorage.setItem(key, serialized);
+  } catch {
+    // Preserve the existing best-effort behavior for non-business preferences.
   }
 }
 
