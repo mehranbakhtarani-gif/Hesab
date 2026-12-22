@@ -212,6 +212,9 @@ test('new journal is committed to local-first IndexedDB before success is shown'
   await expect(dialog.getByText('ثبت سند حسابداری مرکب')).toBeVisible();
   await dialog.getByRole('button', { name: /اجاره دفتر/ }).click();
   await expect(dialog.getByText('تراز دوبل برقرار است')).toBeVisible();
+  // Arm the failure only for this exact journal mirror write, after all setup
+  // and dialog interactions have completed.
+  await page.evaluate((failureFlag) => localStorage.setItem(failureFlag, '1'), flag);
   await dialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
   await expect(dialog).toBeHidden({ timeout: 15_000 });
 
@@ -311,17 +314,23 @@ test('journal edits wait for durable commit and preserve the draft on IndexedDB 
 test('legacy vault mirror failure is not reported as a failed canonical business commit', async ({ page }) => {
   test.setTimeout(90_000);
   const flag = '__hesab_fail_legacy_vault_mirror';
+  const targetKey = 'billion_hesab_journals_v2';
   await seedAndInstallIndexedDbFailure(page);
-  await page.addInitScript((failureFlag) => {
+  await page.addInitScript(({ failureFlag, expectedKey }) => {
     const nativePut = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function(value: unknown, key?: IDBValidKey) {
-      if (this.name === 'state_kv' && localStorage.getItem(failureFlag) === '1') {
+      const row = value as { key?: string } | null;
+      if (
+        this.name === 'state_kv' &&
+        row?.key === expectedKey &&
+        localStorage.getItem(failureFlag) === '1'
+      ) {
         localStorage.removeItem(failureFlag);
         throw new DOMException('Simulated legacy vault write failure', 'QuotaExceededError');
       }
       return key === undefined ? nativePut.call(this, value) : nativePut.call(this, value, key);
     };
-  }, flag);
+  }, { failureFlag: flag, expectedKey: targetKey });
 
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
@@ -329,7 +338,6 @@ test('legacy vault mirror failure is not reported as a failed canonical business
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
-  await page.evaluate((failureFlag) => localStorage.setItem(failureFlag, '1'), flag);
   await page.keyboard.press('F3');
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('ثبت سند حسابداری مرکب')).toBeVisible();
