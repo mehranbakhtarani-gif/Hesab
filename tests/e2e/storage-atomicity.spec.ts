@@ -361,6 +361,62 @@ test('legacy vault mirror failure is not reported as a failed canonical business
   })).toHaveCount(0);
 });
 
+test('saveStored commits the canonical IndexedDB journal before a localStorage quota failure', async ({ page }) => {
+  await seedAndInstallIndexedDbFailure(page);
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
+
+  const result = await page.evaluate(async () => {
+    const key = 'billion_hesab_journals_v2';
+    const previous = '[{"id":"previous-local-copy"}]';
+    const next = [{ id: 'save-stored-quota-commit', debit: 250, credit: 250 }];
+    localStorage.setItem(key, previous);
+    const nativeSetItem = Storage.prototype.setItem;
+    let injected = false;
+    Storage.prototype.setItem = function(storageKey: string, value: string) {
+      if (this === localStorage && storageKey === key && !injected) {
+        injected = true;
+        throw new DOMException('Simulated localStorage quota exhaustion', 'QuotaExceededError');
+      }
+      return nativeSetItem.call(this, storageKey, value);
+    };
+    try {
+      const storage = await import('/src/data/storage.ts');
+      await storage.saveStored(key, next);
+    } finally {
+      Storage.prototype.setItem = nativeSetItem;
+    }
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<{ local: string | null; records: any[]; outbox: any[] }>((resolve, reject) => {
+        const tx = db.transaction(['records', 'outbox'], 'readonly');
+        const recordsRequest = tx.objectStore('records').getAll();
+        const outboxRequest = tx.objectStore('outbox').getAll();
+        tx.oncomplete = () => resolve({
+          local: localStorage.getItem(key),
+          records: recordsRequest.result,
+          outbox: outboxRequest.result,
+        });
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  expect(result.local).toBe('[{"id":"previous-local-copy"}]');
+  const journal = result.records.find((row: { key: string }) => row.key === 'journals');
+  expect(journal).toBeTruthy();
+  expect(journal.data).toEqual([{ id: 'save-stored-quota-commit', debit: 250, credit: 250 }]);
+  expect(result.outbox.some((row: { recordKey: string; data: unknown[] }) =>
+    row.recordKey === 'journals' && row.data[0]?.id === 'save-stored-quota-commit',
+  )).toBe(true);
+});
+
 test('QuotaExceededError preserves the prior local journal and exports the new IndexedDB copy', async ({ page }) => {
   test.setTimeout(90_000);
   const pageErrors: string[] = [];
