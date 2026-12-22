@@ -98,6 +98,11 @@ export function validateMeshRecordLifecycleEventsV2(
       )) {
         throw new Error('Lifecycle event cannot supersede a different record.');
       }
+      if (predecessor && predecessor.originDeviceId === event.originDeviceId &&
+          predecessor.originEpoch === event.originEpoch &&
+          predecessor.originSequence >= event.originSequence) {
+        throw new Error('Lifecycle event supersedes a non-ancestor origin sequence.');
+      }
     }
   }
 }
@@ -113,7 +118,8 @@ export function validateMeshLifecycleContiguousFrontier(
   if (!isSafeIdentifier(frontier.originDeviceId, 128) ||
       !isSafeIdentifier(frontier.originEpoch, 128) ||
       !Number.isSafeInteger(frontier.coveredThroughSequence) ||
-      frontier.coveredThroughSequence < 0) {
+      frontier.coveredThroughSequence < 0 ||
+      frontier.coveredThroughSequence > events.length) {
     throw new Error('Invalid lifecycle checkpoint frontier.');
   }
   const sequences = new Set(events
