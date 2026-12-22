@@ -808,8 +808,7 @@ export interface MeshDeltaPacket {
   sentAt: string;
 }
 
-export function broadcastMeshPacket(packet: MeshDeltaPacket): void {
-  sendPeerPacketToConnectedPeers(packet);
+export function broadcastMeshPacketToLocalTabs(packet: MeshDeltaPacket): void {
   if (typeof BroadcastChannel === 'undefined') return;
   try {
     const ch = new BroadcastChannel(MESH_CHANNEL_NAME);
@@ -818,6 +817,11 @@ export function broadcastMeshPacket(packet: MeshDeltaPacket): void {
   } catch {
     // ignore BroadcastChannel failures
   }
+}
+
+export function broadcastMeshPacket(packet: MeshDeltaPacket): void {
+  sendPeerPacketToConnectedPeers(packet);
+  broadcastMeshPacketToLocalTabs(packet);
 }
 
 
