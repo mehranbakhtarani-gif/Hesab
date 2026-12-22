@@ -665,8 +665,10 @@ export async function commitDurableStorageBatch(
   // a later pairing/bootstrap must still carry the causal delete/restore chain.
   const lifecycleMetaEntries: Array<{ key: string; value: MeshRecordLifecycleEvent }> = [];
   let lifecycleSnapshot: MeshRecordLifecycleEvent[] = [];
+  let awaitedLifecycleBaseline: Array<{ key: string; value: unknown }> = [];
   if (options.queueP2P !== false) {
     const storedLifecycleRows = await listLocalMetaEntries<MeshRecordLifecycleEvent>('meshLifecycle:');
+    awaitedLifecycleBaseline = storedLifecycleRows.map((row) => ({ key: row.key, value: row.value }));
     const existingLifecycleEvents = storedLifecycleRows.map((row) => row.value);
     validateMeshRecordLifecycleEvents(existingLifecycleEvents);
     const lifecycleIdentity = await ensureLocalMeshIdentity();
@@ -746,6 +748,7 @@ export async function commitDurableStorageBatch(
         ? { type: 'STATE_DELTA', fromDeviceId: identity.deviceId, fromName,
             storageKey: changes[0].storageKey, payload: changes[0].payload,
             ...('deletedRecords' in changes[0] ? { deletedRecords: changes[0].deletedRecords } : {}),
+            ...('lifecycleEvents' in changes[0] ? { lifecycleEvents: changes[0].lifecycleEvents } : {}),
             ...(tombstoneSnapshot.length ? { tombstones: tombstoneSnapshot } : {}),
             sentAt }
         : { type: 'STATE_BATCH', fromDeviceId: identity.deviceId, fromName, changes,
@@ -798,9 +801,26 @@ export async function commitDurableStorageBatch(
     : [];
   // One Dexie transaction commits canonical records, sync rows, P2P envelopes,
   // and the receive-side idempotency marker.
+  const validateAtomicMetaEntries = (existing: Array<{ key: string; value: unknown }>) => {
+    if (options.queueP2P !== false) {
+      const currentLifecycle = existing
+        .filter((entry) => entry.key.startsWith('meshLifecycle:'))
+        .sort((left, right) => left.key.localeCompare(right.key));
+      const expectedLifecycle = (awaitedLifecycleBaseline)
+        .slice()
+        .sort((left, right) => left.key.localeCompare(right.key));
+      if (currentLifecycle.length !== expectedLifecycle.length ||
+          currentLifecycle.some((entry, index) =>
+            entry.key !== expectedLifecycle[index]?.key ||
+            JSON.stringify(entry.value) !== JSON.stringify(expectedLifecycle[index]?.value))) {
+        throw new Error('تاریخچهٔ lifecycle هم‌زمان تغییر کرده است؛ عملیات برای جلوگیری از حذف رابطهٔ علّی متوقف شد. دوباره تلاش کنید.');
+      }
+    }
+    options.validateMetaEntries?.(existing);
+  };
   await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
     recordKey, data: storedValue, options: { enqueueForSync: false as const },
-  })), [...metaEntries, ...p2pMetaEntries, ...tombstoneMetaEntries, ...receivedMetaEntries, ...lifecycleMetaEntries], options.validateMetaEntries);
+  })), [...metaEntries, ...p2pMetaEntries, ...tombstoneMetaEntries, ...receivedMetaEntries, ...lifecycleMetaEntries], validateAtomicMetaEntries);
 
   const mirrorPendingKeys: string[] = [];
   for (const item of prepared) {
