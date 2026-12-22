@@ -52,3 +52,10 @@ test('P2P-only follow-up notes never enter the Supabase outbox', () => {
   assert.equal(shouldQueueSupabaseRecord('journals', true), true);
   assert.equal(shouldQueueSupabaseRecord('journals', false), false);
 });
+
+
+test('missing device identity never blocks local-first persistence or queues Supabase writes', () => {
+  assert.equal(shouldQueueLocalSync(true, true, false), false);
+  assert.equal(shouldQueueLocalSync(true, true, true), true);
+  assert.equal(shouldQueueLocalSync(true, false, true), false);
+});
