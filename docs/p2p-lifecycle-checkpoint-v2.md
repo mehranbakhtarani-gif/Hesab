@@ -1,6 +1,6 @@
 # P2P Lifecycle Checkpoint v2 — Design Decision
 
-Status: design specified; implementation and distributed compaction are not enabled.
+Status: schema-v2 local allocation, shadow transport, receiver validation/persistence, and pure merge/resolver primitives are implemented behind compatibility guards; checkpoint protocol and distributed compaction remain disabled.
 
 Date: 2026-12-22
 
@@ -109,6 +109,8 @@ The local write path now allocates schema-v2 sequence metadata inside the existi
 - `meshLifecycleV2:event:<eventId>` stores the immutable schema-v2 shadow event.
 - Allocation reads the counter and existing v2 events from the transaction's metadata snapshot, verifies the counter is not behind the highest durable sequence for that origin epoch, validates the batch, then appends the epoch, counter, and events to the very same metadata write set as the business commit. A transaction abort therefore rolls back both the sequence and its event; concurrent Dexie read-write transactions cannot allocate the same sequence from a stale counter.
 
-The schema-v2 shadow events are currently local persistence metadata only. The outbound P2P envelope still carries schema-v1 events, and receivers do not consume v2 events yet. Focused unit tests cover contiguous batch allocation, duplicate event ID rejection, stale-counter rejection, and counter exhaustion. Browser-native IndexedDB tests in `tests/e2e/lifecycle-v2-atomicity.spec.ts` verify that a successful delete persists the business record, origin epoch, first sequence and v2 event together, and that an injected transaction abort leaves the business record, v2 metadata and localStorage mirror unchanged. A two-tab concurrency test now starts independent deletes from separate browser tabs, retries only a contender rejected by the lifecycle-v1 baseline guard, and asserts that both durable v2 events share the origin epoch and occupy unique contiguous sequences 1 and 2. This new concurrency test is awaiting exact-head CI.
+Schema-v2 shadow events are now allocated atomically with local business commits and emitted alongside schema-v1 events in outgoing `STATE_DELTA` and `STATE_BATCH` packets. Receivers require an exact v1/v2 shadow match, validate the complete durable history for event-ID and per-origin-sequence collisions, and persist newly received v2 events in the same IndexedDB transaction as the corresponding business mutation and v1 lifecycle history. The existing v1 resolver remains authoritative for live record state to preserve mixed-version compatibility. The pure v2 module now also exposes a record-scoped resolver that validates complete history, resolves causal supersession independent of delivery order, rejects cycles, and conservatively resolves concurrent delete/restore maxima as deleted.
 
-Checkpoint proposal/ACK messages, roster persistence, migration barrier, receiver checkpoint storage, and compaction are not implemented. Do not emit schema-v2 events on the wire or compact schema-v1 history yet.
+Exact-head CI for the sender-emission branch passed TypeScript validation, 303 unit tests, the production PWA build, three-device WebRTC simulation, actual App P2P receive handlers, lifecycle transaction atomicity, and production Chrome browser checks. The resolver additions are a separate follow-up and require their own exact-head CI before being considered validated.
+
+Checkpoint proposal/ACK messages, durable roster epochs, coordinated revocation, migration barrier, receiver checkpoint storage, and compaction are not implemented. Do not delete lifecycle history or compact schema-v1 events.
