@@ -372,3 +372,14 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - No event pruning is attempted. The current peer/outbox model has no durable causal checkpoint acknowledgement frontier, so even old events may still be required by offline peers and delayed outbox replay.
 - Added boundary tests for 4,999 → 5,000 acceptance, duplicate delivery, and 5,000 → 5,001 fail-closed rejection.
 - Safe distributed compaction remains intentionally disabled. It requires a versioned causal checkpoint, exact checkpoint digest acknowledgements from every authorized paired peer, stale-packet rejection against checkpoint coverage, and explicit revocation/offline-peer semantics. This is a safe retention policy, not a claim that compaction is implemented.
+
+
+## Business mutation and audit persistence review — 2026-12-22
+
+- Added `docs/business-mutation-audit-review.md` documenting the App-owned business mutation trace, local-first durable commit boundary, inbound P2P/conflict/backup/undo paths, and explicit local-only/destructive exceptions.
+- Verified that `commitAuditedStorageBatch` serializes audited mutations, includes the new audit event in the same IndexedDB transaction as canonical records and outbox/inbox metadata, and only updates React audit state after durable success.
+- Verified the `persistDomainKey` fallback for shared domain keys delegates to the audited transaction after comparing the durable IndexedDB value, while the auditLogs effect updates only its ref and cannot recursively emit a second audit event.
+- Cross-checked the App-owned business setters and their handlers. The apparent setter-only clusters in inventory variance, customs clearance, and warehouse-slip workflows each have an audited multi-key commit immediately before React state publication.
+- Inspected workspace components for direct storage writes. Remaining component-level writes are device-local presentation/filter preferences and the optional period-close checklist; no direct canonical business-record write was found in the inspected workspaces.
+- Added E2E assertions that successful journal creation persists its audit event and an injected transaction abort leaves the auditLogs row unchanged. Existing undo E2E continues to verify a durable undo audit event.
+- Explicit demo reset remains an intentional destructive exception that clears the demo audit history after draining pending queues. This review does not claim tamper-evident audit storage or eliminate the need for the exact-head browser acceptance run.
