@@ -86,6 +86,7 @@ import {
 } from './data/accountingCore';
 import {
   broadcastMeshPacket,
+  broadcastMeshPacketToLocalTabs,
   clearIndexedDbVault,
   createStorageRecoveryBundle,
   MESH_CHANNEL_NAME,
@@ -700,6 +701,18 @@ function HesabApp() {
             ...values,
             [STORAGE_KEYS.auditLogs]: nextAuditLogs,
           }, metaEntries, localCommitOptions);
+      // Notify sibling tabs only after the canonical IndexedDB transaction commits.
+      for (const [storageKey, payload] of Object.entries(values)) {
+        if (!isSupportedMeshDeltaPayload(storageKey, payload)) continue;
+        broadcastMeshPacketToLocalTabs({
+          type: 'STATE_DELTA',
+          fromDeviceId: localTabIdRef.current,
+          fromName: userPrefs.deviceName || userPrefs.displayName,
+          storageKey,
+          payload,
+          sentAt: new Date().toISOString(),
+        });
+      }
       auditLogsRef.current = nextAuditLogs;
       setAuditLogs(nextAuditLogs);
       return result;
