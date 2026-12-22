@@ -183,6 +183,29 @@ export async function persistLocalRecord(
 }
 
 
+export type LocalMetaMutation =
+  | { kind: 'put'; key: string; value: unknown }
+  | { kind: 'delete-exact'; key: string }
+  | { kind: 'delete-prefix'; key: string };
+
+/** Validate and normalize metadata mutations before applying them in IndexedDB. */
+export function resolveLocalMetaMutation(
+  entry: { key: string; value?: unknown; deletePrefix?: boolean; deleteExact?: boolean },
+): LocalMetaMutation {
+  if (!entry.key || entry.key === 'localRevision') {
+    throw new Error('کلید فرادادهٔ ذخیره‌سازی معتبر نیست.');
+  }
+  if (entry.deletePrefix || entry.deleteExact) {
+    if ('value' in entry || (entry.deletePrefix && entry.deleteExact)) {
+      throw new Error('حذف فراداده باید دقیقاً یک روش داشته باشد و مقدار نداشته باشد.');
+    }
+    return entry.deleteExact
+      ? { kind: 'delete-exact', key: entry.key }
+      : { kind: 'delete-prefix', key: entry.key };
+  }
+  if (!('value' in entry)) throw new Error('مقدار فراداده برای ذخیره‌سازی الزامی است.');
+  return { kind: 'put', key: entry.key, value: entry.value };
+}
 /** Persist several related shared records and their outbox rows in one IndexedDB transaction. */
 export async function persistLocalRecords(
   records: Array<{
@@ -270,17 +293,14 @@ export async function persistLocalRecords(
     }
     if (records.length) await db.meta.put({ key: 'localRevision', value: revision });
     for (const entry of metaEntries) {
-      if (!entry.key || entry.key === 'localRevision') throw new Error('کلید فرادادهٔ ذخیره‌سازی معتبر نیست.');
-      if (entry.deletePrefix || entry.deleteExact) {
-        if ('value' in entry || (entry.deletePrefix && entry.deleteExact)) {
-          throw new Error('حذف فراداده باید دقیقاً یک روش داشته باشد و مقدار نداشته باشد.');
-        }
-        if (entry.deleteExact) await db.meta.delete(entry.key);
-        else await db.meta.where('key').startsWith(entry.key).delete();
-        continue;
+      const mutation = resolveLocalMetaMutation(entry);
+      if (mutation.kind === 'delete-exact') {
+        await db.meta.delete(mutation.key);
+      } else if (mutation.kind === 'delete-prefix') {
+        await db.meta.where('key').startsWith(mutation.key).delete();
+      } else {
+        await db.meta.put({ key: mutation.key, value: mutation.value });
       }
-      if (!('value' in entry)) throw new Error('مقدار فراداده برای ذخیره‌سازی الزامی است.');
-      await db.meta.put({ key: entry.key, value: entry.value });
     }
     return results;
   });
