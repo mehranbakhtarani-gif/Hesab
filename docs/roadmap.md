@@ -291,3 +291,12 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Corrected `commitAuditedStorageBatch` so its ordinary durable-commit branch passes the already-computed `localCommitOptions` into `commitDurableStorageBatch`, matching the backup-restore branch. This ensures the audited wrapper's resolved `queueP2P` policy (including the Supervisor role's default no-broadcast policy) and `fromName` are honored consistently instead of being bypassed by raw caller options.
 - Exact-head Candidate quality gates passed: [run 50927523274](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50927523274). Google Chrome browser checks passed: [run 50927523353](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50927523353).
 - This is a bounded role-policy correction. It does not implement causal Undo/tombstone supersession. The delete → sync → undo → sync/replay/bootstrap convergence blocker, full lifecycle packet integration, physical two-manager-device acceptance, and authenticated live Supabase backup integration remain open. PR #94 remains Open/Draft and unmerged; do not mark the candidate Production Ready.
+
+
+## Lifecycle resolver validation hardening — 2026-12-22
+
+- Added cycle detection to `resolveMeshRecordLifecycle`. Unknown predecessor IDs remain valid for out-of-order delivery, but a cycle among operations already present is rejected as an invalid causal history rather than silently producing an empty maxima set.
+- Added direct and three-operation indirect cycle regressions in `src/data/meshRecordLifecycle.test.ts`.
+- Exact code head: `206a295a8809f634b9df9d3fb87adb599af4bf96`. Candidate quality gates passed on this exact SHA: [run 50930830412](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50930830412). Google Chrome browser checks passed on this exact SHA: [run 50930830587](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50930830587).
+- Scope is limited to the pure lifecycle resolver and its unit tests. The resolver is not yet connected to durable tombstone metadata, STATE_DELTA/STATE_BATCH, bootstrap, outbox replay, or conflict resolution. No Undo/tombstone convergence fix is claimed.
+- PR #94 remains Open/Draft and unmerged. Continue protocol integration and the independent release gates: exhaustive mutation-handler audit, authenticated live Supabase backup integration, and physical two-manager-device acceptance. Do not mark the candidate Production Ready.
