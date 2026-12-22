@@ -190,7 +190,7 @@ export async function persistLocalRecords(
     data: unknown;
     options?: { expectedVersion?: number; enqueueForSync?: boolean; deleted?: boolean; allowConflictQueue?: boolean };
   }>,
-  metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }> = [],
+  metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean; deleteExact?: boolean }> = [],
   validateMetaEntries?: (existing: Array<{ key: string; value: unknown }>) => void,
 ): Promise<Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }>> {
   if (!records.length && !metaEntries.length) return [];
@@ -271,9 +271,12 @@ export async function persistLocalRecords(
     if (records.length) await db.meta.put({ key: 'localRevision', value: revision });
     for (const entry of metaEntries) {
       if (!entry.key || entry.key === 'localRevision') throw new Error('کلید فرادادهٔ ذخیره‌سازی معتبر نیست.');
-      if (entry.deletePrefix) {
-        if ('value' in entry) throw new Error('حذف پیشوند فراداده نباید هم‌زمان مقدار داشته باشد.');
-        await db.meta.where('key').startsWith(entry.key).delete();
+      if (entry.deletePrefix || entry.deleteExact) {
+        if ('value' in entry || (entry.deletePrefix && entry.deleteExact)) {
+          throw new Error('حذف فراداده باید دقیقاً یک روش داشته باشد و مقدار نداشته باشد.');
+        }
+        if (entry.deleteExact) await db.meta.delete(entry.key);
+        else await db.meta.where('key').startsWith(entry.key).delete();
         continue;
       }
       if (!('value' in entry)) throw new Error('مقدار فراداده برای ذخیره‌سازی الزامی است.');
