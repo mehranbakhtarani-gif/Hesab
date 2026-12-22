@@ -904,6 +904,14 @@ function HesabApp() {
     if (idbReady && !backupRestoreRecoveryBlocked) setStoragePersistenceEnabled(true);
   }, [idbReady, backupRestoreRecoveryBlocked]);
 
+  // Expose a deterministic readiness boundary for browser automation and diagnostics.
+  // The app shell may render before local-first recovery and persistence are ready.
+  useEffect(() => {
+    if (!storagePersistenceEnabled) return;
+    document.documentElement.dataset.hesabStorageReady = 'true';
+    return () => { delete document.documentElement.dataset.hesabStorageReady; };
+  }, [storagePersistenceEnabled]);
+
   const persistDomainKey = useCallback(
     <T,>(key: string, value: T) => {
       if (!idbReady || !storagePersistenceEnabled) return;
