@@ -184,3 +184,13 @@ This section supersedes earlier PR-state notes above where they conflict with th
 - PR #106 head is `a6e8efba1d6522290a6077fc1f8cf3b18e0a9e1b`; no workflow runs or check-runs were visible on that exact head at the time of this update. Do not merge until exact-head CI and quota/browser tests pass.
 - The root integration candidate PR #15 is still Draft and currently points to `7a33d503f3050f050e691266da81216515dcae41`; it does not yet include PR #106.
 - The `saveStoredBatch` path and every direct caller of `saveStored` still require a separate call-site/atomicity audit. Do not declare Local-first persistence complete based only on PR #105 or #106.
+
+
+## Verified execution update — 2026-12-23 (IndexedDB-first audit follow-up)
+
+- PR #106 remains open as Draft at exact head `23f46ad2ae6a95383a48694745198453ea7f2e25`. The three workflows attached to that exact head have now completed successfully: Hesab integration checks (run `51184974058`), Shared sync PostgreSQL migration tests (run `51184973986`) and Playwright browser checks (run `51184973995`). GitHub reports the PR as mergeable.
+- Despite green CI, PR #106 is not yet approved for merge: its current two-file patch has no dedicated regression test that invokes the exported `saveStored` path and verifies canonical IndexedDB durability when the localStorage compatibility write fails. The existing PR #105 test validates a different commit path and is not sufficient evidence for this API change.
+- The audit also reconfirmed that `saveStoredBatch` still writes localStorage before calling `persistLocalRecords`, then attempts to roll back the mirror on failure. This remains contrary to the canonical IndexedDB-first invariant and needs a separate fix plus quota/restart coverage.
+- `saveStored` is now asynchronous for shared keys. Its non-awaited call sites must be classified: shared business writes must await durable completion before reporting success or publishing state; device-local preferences may remain best-effort. The App persistence effect now awaits the promise, but the wider call-site audit is not complete.
+- Current open PR count: 19. PR #106 is one of them; no PR was merged in this audit pass.
+- Next gate: add focused `saveStored` quota-failure coverage, convert `saveStoredBatch` to an IndexedDB-first durable batch with replayable mirror repair, audit callers, then rerun all exact-head checks before considering merge.
