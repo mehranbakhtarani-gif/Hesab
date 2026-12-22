@@ -1,0 +1,189 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+
+test.skip(process.env.P2P_E2E_DEV !== 'true', 'Runs against Vite dev so the actual App receive handler and WebRTC transport are loaded.');
+
+const token = 'e2e-shared-pairing-token';
+const journalsKey = 'billion_hesab_journals_v2';
+
+async function openSender(page: Page) {
+  await page.goto('/tests/fixtures/p2p-harness.html');
+  await expect(page.locator('#state')).toHaveText('ready');
+}
+
+async function openAppReceiver(page: Page) {
+  await page.goto('./');
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+}
+
+async function pairSenderWithApp(sender: Page, receiver: Page) {
+  const offer = await sender.evaluate(({ token }) =>
+    window.p2pHarness.offer('app-sender', 'App Sender', 'app-receiver', token), { token });
+  const answer = await receiver.evaluate(async ({ offer, token }) => {
+    const transport = await import('/src/data/webrtcPeerTransport.ts');
+    return transport.acceptPeerOffer(offer, {
+      localDeviceId: 'app-receiver',
+      localDeviceName: 'App Receiver',
+      remoteDeviceId: 'app-sender',
+      sharedToken: token,
+    });
+  }, { offer, token });
+  await sender.evaluate(({ answer }) =>
+    window.p2pHarness.acceptAnswer(answer, 'app-sender'), { answer });
+  await expect.poll(() => sender.evaluate(() =>
+    window.p2pHarness.connected())).toContain('app-receiver');
+  await expect.poll(() => receiver.evaluate(async () => {
+    const transport = await import('/src/data/webrtcPeerTransport.ts');
+    return transport.getConnectedPeerDeviceIds();
+  })).toContain('app-sender');
+}
+
+async function sendOperation(sender: Page, operationId: string, packet: unknown) {
+  expect(await sender.evaluate(({ operationId, packet }) =>
+    window.p2pHarness.send('app-receiver', operationId, packet), { operationId, packet })).toBe(true);
+}
+
+async function readReceiverJournal(receiver: Page) {
+  return receiver.evaluate(async () => {
+    const database = await import('/src/data/localDatabase.ts');
+    return database.readLocalRecord('journals');
+  });
+}
+
+async function readReceiverInbox(receiver: Page, operationId: string) {
+  return receiver.evaluate(async (id) => {
+    const database = await import('/src/data/localDatabase.ts');
+    return database.readLocalMetaValue(`peerInbox:${id}`);
+  }, operationId);
+}
+
+test('actual App STATE_DELTA handler commits lifecycle, journal and inbox before ACK; rejects then retries invalid history', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const senderContext = await browser.newContext();
+  const receiverContext = await browser.newContext();
+  try {
+    const sender = await senderContext.newPage();
+    const receiver = await receiverContext.newPage();
+    await Promise.all([openSender(sender), openAppReceiver(receiver)]);
+    await pairSenderWithApp(sender, receiver);
+
+    const operationId = 'app-handler-delta-retry';
+    const record = { id: 'app-handler-delta-journal', marker: operationId };
+    const basePacket = {
+      type: 'STATE_DELTA',
+      fromDeviceId: 'app-sender',
+      fromName: 'App Sender',
+      sentAt: new Date().toISOString(),
+      storageKey: journalsKey,
+      payload: [record],
+    };
+
+    await sendOperation(sender, operationId, {
+      ...basePacket,
+      lifecycleEvents: [{
+        schemaVersion: 2,
+        id: 'invalid-lifecycle-event',
+        originDeviceId: 'app-sender',
+        storageKey: journalsKey,
+        recordId: record.id,
+        kind: 'restore',
+        supersedes: [],
+      }],
+    });
+    await expect.poll(() => sender.evaluate(() =>
+      window.p2pHarness.acknowledgements.some((ack) => ack.operationId === 'app-handler-delta-retry')
+    ), { timeout: 5_000 }).toBe(false);
+    expect(await readReceiverInbox(receiver, operationId)).toBeUndefined();
+    expect((await readReceiverJournal(receiver) ?? []).some((row: { id: string }) => row.id === record.id)).toBe(false);
+
+    await sendOperation(sender, operationId, {
+      ...basePacket,
+      lifecycleEvents: [{
+        schemaVersion: 1,
+        id: 'app-sender:app-handler-delta-retry:restore',
+        originDeviceId: 'app-sender',
+        storageKey: journalsKey,
+        recordId: record.id,
+        kind: 'restore',
+        supersedes: [],
+      }],
+    });
+    await expect.poll(() => sender.evaluate(() =>
+      window.p2pHarness.acknowledgements.filter((ack) => ack.operationId === operationId)
+    )).toHaveLength(1);
+    expect(await readReceiverJournal(receiver)).toEqual(expect.arrayContaining([record]));
+    expect(await readReceiverInbox(receiver, operationId)).toMatchObject({ originDeviceId: 'app-sender' });
+    const lifecycle = await receiver.evaluate(async () => {
+      const database = await import('/src/data/localDatabase.ts');
+      return database.listLocalMetaEntries('meshLifecycle:');
+    });
+    expect(lifecycle).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'meshLifecycle:app-sender:app-handler-delta-retry:restore' }),
+    ]));
+  } finally {
+    await Promise.all([senderContext.close(), receiverContext.close()]);
+  }
+});
+
+test('actual App STATE_BATCH handler atomically persists multiple records and the inbound inbox marker', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const senderContext = await browser.newContext();
+  const receiverContext = await browser.newContext();
+  try {
+    const sender = await senderContext.newPage();
+    const receiver = await receiverContext.newPage();
+    await Promise.all([openSender(sender), openAppReceiver(receiver)]);
+    await pairSenderWithApp(sender, receiver);
+
+    const operationId = 'app-handler-batch-commit';
+    const first = { id: 'app-handler-batch-journal-a', marker: operationId };
+    const second = { id: 'app-handler-batch-journal-b', marker: operationId };
+    const packet = {
+      type: 'STATE_BATCH',
+      fromDeviceId: 'app-sender',
+      fromName: 'App Sender',
+      sentAt: new Date().toISOString(),
+      changes: [{
+        storageKey: journalsKey,
+        payload: [first, second],
+        lifecycleEvents: [{
+          schemaVersion: 1,
+          id: 'app-sender:app-handler-batch-commit:restore',
+          originDeviceId: 'app-sender',
+          storageKey: journalsKey,
+          recordId: first.id,
+          kind: 'restore',
+          supersedes: [],
+        }],
+      }],
+    };
+    await sendOperation(sender, operationId, packet);
+    await expect.poll(() => sender.evaluate(() =>
+      window.p2pHarness.acknowledgements.filter((ack) => ack.operationId === 'app-handler-batch-commit')
+    )).toHaveLength(1);
+
+    const journals = await readReceiverJournal(receiver);
+    expect(journals).toEqual(expect.arrayContaining([first, second]));
+    expect(await readReceiverInbox(receiver, operationId)).toMatchObject({ originDeviceId: 'app-sender' });
+    const lifecycle = await receiver.evaluate(async () => {
+      const database = await import('/src/data/localDatabase.ts');
+      return database.listLocalMetaEntries('meshLifecycle:');
+    });
+    expect(lifecycle).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'meshLifecycle:app-sender:app-handler-batch-commit:restore' }),
+    ]));
+  } finally {
+    await Promise.all([senderContext.close(), receiverContext.close()]);
+  }
+});
+
+declare global {
+  interface Window {
+    p2pHarness: {
+      acknowledgements: Array<{ operationId: string; fromDeviceId: string }>;
+      connected: () => string[];
+      offer: (localId: string, localName: string, remoteId: string, token: string) => Promise<string>;
+      acceptAnswer: (answer: string, localId: string) => Promise<void>;
+      send: (deviceId: string, operationId: string, packet: unknown) => boolean;
+    };
+  }
+}
