@@ -109,8 +109,15 @@ async function createDeviceSession(req: Request, deviceId: string): Promise<Resp
   }).eq("device_id", deviceId);
   if (update.error) return json(req, { error: "ثبت دستگاه انجام نشد." }, 500);
 
-  // One active browser session per named device slot; a new login replaces the prior session for that slot.
-  await admin.from("hesab_device_sessions").update({ revoked_at: now }).eq("device_id", deviceId).is("revoked_at", null);
+  // A new login replaces the prior session for this device slot. Fail closed:
+  // never issue a second live session if revoking the previous one failed.
+  const revokedSessions = await admin.from("hesab_device_sessions")
+    .update({ revoked_at: now })
+    .eq("device_id", deviceId)
+    .is("revoked_at", null);
+  if (revokedSessions.error) {
+    return json(req, { error: "لغو نشست قبلی انجام نشد؛ ورود جدید انجام نشد.", code: "SESSION_REVOKE_FAILED" }, 500);
+  }
   const session = issueSession(deviceId);
   const inserted = await admin.from("hesab_device_sessions").insert({
     session_id: session.sessionId,
