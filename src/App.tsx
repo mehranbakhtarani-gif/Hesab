@@ -1241,6 +1241,11 @@ function HesabApp() {
             mergedLifecycleEvents = mergeMeshRecordLifecycleEvents(
               localLifecycleRows.map((entry) => entry.value), incomingLifecycleEvents,
             );
+            for (const event of mergedLifecycleEvents.filter((item) => item.storageKey === pkt.storageKey)) {
+              if (resolveMeshRecordLifecycleEvents(
+                mergedLifecycleEvents, pkt.storageKey, event.recordId,
+              ).state === 'conflict') return false;
+            }
             lifecycleTombstoneRows = await listLocalMetaEntries('peerTombstone:');
             const packetTombstones = pkt.tombstones ?? [];
             if (!Array.isArray(packetTombstones) || packetTombstones.some((entry) =>
