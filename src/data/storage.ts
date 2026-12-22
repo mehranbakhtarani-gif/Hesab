@@ -615,7 +615,7 @@ export async function filterP2PTombstonedRecords(storageKey: string, payload: un
 
 export async function commitDurableStorageBatch(
   values: Record<string, unknown>,
-  metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }> = [],
+  metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean; deleteExact?: boolean }> = [],
   options: {
     queueP2P?: boolean;
     fromName?: string;
