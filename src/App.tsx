@@ -45,7 +45,7 @@ import { parseBackupRootSafely, validateBackupPayload } from './data/backupValid
 import { exportBankReconciliationBackup, prepareBankReconciliationBackupRestore, prepareBankReconciliationSessionSave } from './data/bankReconciliationStore';
 import type { BankReconciliationReport } from './data/bankReconciliation';
 import { assertMeshLifecycleMetadataBaseline, getRestoredMeshLifecycleTombstoneKeys, mergeMeshRecordLifecycleEvents, resolveMeshRecordLifecycleEvents, validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent } from './data/meshRecordLifecycle';
-import { assertMeshLifecycleV2MatchesV1, assertMeshLifecycleV2MetadataBaseline, mergeMeshRecordLifecycleEventsV2, validateMeshRecordLifecycleEventsV2, type MeshRecordLifecycleEventV2 } from './data/meshLifecycleCheckpoint';
+import { assertMeshLifecycleV2MatchesV1, assertMeshLifecycleV2MetadataBaseline, mergeMeshRecordLifecycleEventsV2, type MeshRecordLifecycleEventV2 } from './data/meshLifecycleCheckpoint';
 import { writeWorkspaceFolderSnapshot } from './data/workspaceFolder';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
 import { hasClosedPeriodMutation as detectClosedPeriodMutation } from './data/closedPeriodMutation';
