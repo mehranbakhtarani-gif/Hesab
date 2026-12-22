@@ -485,13 +485,13 @@ test('durable P2P sender outbox carries matching schema-v1 and schema-v2 lifecyc
         pairedAt: new Date().toISOString(),
         status: 'paired',
       });
-      // Seed an explicit durable empty baseline. An absent IndexedDB row is
-      // intentionally not treated as an empty collection by lifecycle diffing.
-      await database.seedLocalRecordIfMissing('journals', []);
+      // Seed an explicit durable present baseline, then exercise a real
+      // delete -> restore transition. Lifecycle v1 models delete/restore,
+      // not record creation; the restore must supersede the durable delete.
+      await database.seedLocalRecordIfMissing('journals', [record]);
       await database.seedLocalRecordIfMissing('auditLogs', []);
-      await storage.commitDurableStorageBatch({
-        [journalsKey]: [record],
-      });
+      await storage.commitDurableStorageBatch({ [journalsKey]: [] });
+      await storage.commitDurableStorageBatch({ [journalsKey]: [record] });
       const outbox = await database.listLocalMetaEntries('peerOutbox:');
       const matching = outbox.map((entry) => entry.value)
         .filter((entry) => entry.originDeviceId === identity.deviceId)
@@ -507,25 +507,29 @@ test('durable P2P sender outbox carries matching schema-v1 and schema-v2 lifecyc
           packetType: entry.packet.type,
           change,
         })))
-        .filter((entry: any) => entry.change.storageKey === journalsKey);
+        .filter((entry: any) => entry.change.storageKey === journalsKey &&
+          Array.isArray(entry.change.lifecycleEvents) &&
+          entry.change.lifecycleEvents.some((event: any) => event.kind === 'restore'));
       return { matching, eventRows: await database.listLocalMetaEntries('meshLifecycleV2:event:') };
     }, { journalsKey, auditLogsKey, record });
     expect(result.matching).toHaveLength(1);
     const change = result.matching[0].change;
-    expect(change.lifecycleEvents).toEqual(expect.arrayContaining([
-      expect.objectContaining({ schemaVersion: 1, storageKey: journalsKey, recordId: record.id, kind: 'create' }),
-    ]));
-    expect(change.lifecycleEventsV2).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        schemaVersion: 2,
-        originDeviceId: expect.any(String),
-        originEpoch: expect.any(String),
-        originSequence: 1,
-        storageKey: journalsKey,
-        recordId: record.id,
-        kind: 'create',
-      }),
-    ]));
+    const v1Restore = change.lifecycleEvents.find((event: any) => event.kind === 'restore');
+    const v2Restore = change.lifecycleEventsV2.find((event: any) => event.kind === 'restore');
+    expect(v1Restore).toEqual(expect.objectContaining({
+      schemaVersion: 1, storageKey: journalsKey, recordId: record.id, kind: 'restore',
+    }));
+    expect(v2Restore).toEqual(expect.objectContaining({
+      schemaVersion: 2,
+      id: v1Restore.id,
+      originDeviceId: expect.any(String),
+      originEpoch: expect.any(String),
+      originSequence: 2,
+      storageKey: journalsKey,
+      recordId: record.id,
+      kind: 'restore',
+      supersedes: v1Restore.supersedes,
+    }));
     expect(result.eventRows).toEqual(expect.arrayContaining([
       expect.objectContaining({ value: change.lifecycleEventsV2[0] }),
     ]));
