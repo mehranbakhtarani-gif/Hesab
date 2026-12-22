@@ -255,6 +255,26 @@ export function createMeshRecordLifecycleEventsForCollection(args: {
   return output;
 }
 
+/** Return the transitive causal ancestors named by one known event. */
+export function getMeshRecordLifecycleCausalAncestors(
+  events: readonly MeshRecordLifecycleEvent[],
+  eventId: string,
+): string[] {
+  validateMeshRecordLifecycleEvents(events);
+  const byId = new Map(events.map((event) => [event.id, event]));
+  const root = byId.get(eventId);
+  if (!root) throw new Error('Unknown record lifecycle event ID.');
+  const ancestors = new Set<string>();
+  const pending = [...root.supersedes];
+  while (pending.length) {
+    const id = pending.pop()!;
+    if (ancestors.has(id)) continue;
+    ancestors.add(id);
+    const predecessor = byId.get(id);
+    if (predecessor) pending.push(...predecessor.supersedes);
+  }
+  return [...ancestors].sort();
+}
 /** Resolve only the event history belonging to the requested canonical identity. */
 export function resolveMeshRecordLifecycleEvents(
   events: readonly MeshRecordLifecycleEvent[],
