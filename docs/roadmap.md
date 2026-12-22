@@ -227,3 +227,20 @@ This section supersedes earlier PR-state notes above where they conflict with th
 - Existing browser quota coverage exercises the App business-save path and verifies canonical IndexedDB durability despite localStorage quota failure. A focused isolated unit test that directly invokes exported `saveStored` with a successful IndexedDB transaction followed by localStorage `QuotaExceededError` remains outstanding.
 - Current open PR count at this check: 19. No merge or Preview deployment was performed.
 - Next gate: finish the Playwright run on `213f2d0f30beda85b1efbc3122c58904bf68d28d`; if it fails, inspect the exact failed test/log and repair it. Then add isolated `saveStored` quota coverage, complete the call-site audit, and rerun all exact-head checks before considering merge.
+
+
+
+## Verified execution update — 2026-12-23 (PR #106 merged: canonical IndexedDB-first writes)
+
+- PR #106 was marked Ready for review after the exact-head checks completed successfully, then squash-merged into `integration/final-main-merge-v2`.
+- Merged PR: https://github.com/mehranbakhtarani-gif/Hesab/pull/106
+- Merge commit: `c9d77076202c11589700aabb009187105def2f60`.
+- Validated source head: `950d2b596e567f493d3a7f7bf3c1f6fe5a8be274`.
+- Exact-head CI: Hesab integration checks passed; Shared sync PostgreSQL migration tests passed; Playwright browser checks passed with 49 tests.
+- Browser coverage explicitly passed the direct exported `saveStored` quota-failure case, the unchanged-value/no-revision-churn case, the legacy-vault-mirror failure semantics case, and the prior storage atomicity cases.
+- The write boundary now commits shared records to canonical `hesab-local-first-v1` IndexedDB before updating the localStorage compatibility mirror. Failed compatibility writes retain repair metadata. Device-local preferences remain outside the shared record map.
+- Revision churn is suppressed for semantically unchanged JSON values, without treating object key order as a business mutation; tombstone changes remain mutations.
+- The App's domain-state persistence effect awaits `saveStored` before updating the older recovery-vault mirror. Failure of that secondary mirror is not misreported as failure of an already committed canonical record.
+- Repository state after merge: 18 open PRs (previously 19); PR #106 is no longer open.
+- Remaining caveat: this is an IndexedDB-first persistence milestone, not completion of the full Local-first read-path migration, P2P delivery/ACK acceptance, Supabase sync, encrypted backup/restore, or three-device testing.
+- Next: refresh the integration branch's post-merge head, review the stale backup/restore and PWA-related PRs selectively, then advance the canonical persistence/read-path and recovery roadmap. Preview remains a separate deployment task and is not claimed updated by this merge.
