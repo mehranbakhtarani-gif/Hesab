@@ -5,11 +5,13 @@ on:
     branches:
       - integration/final-main-merge-v2
       - feat/durable-p2p-outbox
+      - feat/atomic-p2p-commit
   push:
     branches:
       - integration/final-main-merge-v2
       - feat/durable-p2p-outbox
       - feat/atomic-p2p-commit
+      - perf/parallel-quality-gates
 
 permissions:
   contents: read
@@ -19,9 +21,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  validate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  typescript:
+    name: TypeScript validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -30,11 +33,44 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: package-lock.json
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
       - name: TypeScript validation
         run: npm run lint
+
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
       - name: Unit tests
         run: npm test
+
+  production-build:
+    name: Production PWA build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
       - name: Production PWA build
         run: GITHUB_PAGES=true npm run build
