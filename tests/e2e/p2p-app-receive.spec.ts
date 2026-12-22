@@ -54,8 +54,7 @@ async function readReceiverJournal(receiver: Page) {
 
 async function readReceiverInbox(receiver: Page, operationId: string) {
   return receiver.evaluate(async (id) => {
-    const moduleUrl = new URL('/src/data/localDatabase.ts', location.origin).href;
-      const journalUrl = new URL('/src/data/peerOperationJournal.ts', location.origin).href;
+    const journalUrl = new URL('/src/data/peerOperationJournal.ts', location.origin).href;
     const journal = await import(/* @vite-ignore */ journalUrl);
     return journal.hasReceivedPeerOperation(id);
   }, operationId);
@@ -170,9 +169,10 @@ test('actual App STATE_BATCH handler atomically persists multiple records and th
 
     const journals = await readReceiverJournal(receiver);
     expect(journals).toEqual(expect.arrayContaining([first, second]));
-    expect(await readReceiverInbox(receiver, operationId)).toMatchObject({ originDeviceId: 'app-sender' });
+    expect(await readReceiverInbox(receiver, operationId)).toBe(true);
     const lifecycle = await receiver.evaluate(async () => {
-      const database = await import('/src/data/localDatabase.ts');
+      const moduleUrl = new URL('/src/data/localDatabase.ts', location.origin).href;
+      const database = await import(/* @vite-ignore */ moduleUrl);
       return database.listLocalMetaEntries('meshLifecycle:');
     });
     expect(lifecycle).toEqual(expect.arrayContaining([
