@@ -497,3 +497,9 @@ export function sendPeerOperationToDevice(deviceId: string, operationId: string,
     return false;
   }
 }
+
+
+/** Exposes listener readiness for browser integration tests; does not mutate transport state. */
+export function getPeerOperationListenerCount(): number {
+  return operationListeners.size;
+}
