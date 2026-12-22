@@ -924,10 +924,18 @@ function HesabApp() {
           // Direct state-only handlers are committed here, including tombstones.
           const durableValue = await readLocalRecord(recordKey);
           if (JSON.stringify(durableValue) === serialized) return;
-          await commitDurableStorageBatch({ [key]: value }, [], {
-            queueP2P: role !== 'supervisor',
-            fromName: userPrefs.deviceName || userPrefs.displayName || 'دستگاه مدیریت',
-          });
+          await commitAuditedStorageBatch(
+            { [key]: value },
+            'ثبت تغییر دامنه',
+            key,
+            key,
+            undefined,
+            [],
+            {
+              queueP2P: role !== 'supervisor',
+              fromName: userPrefs.deviceName || userPrefs.displayName || 'دستگاه مدیریت',
+            },
+          );
         });
         domainCommitQueue.current.set(key, current);
         void current.catch((error) => {
@@ -948,7 +956,7 @@ function HesabApp() {
     [
       idbReady, storagePersistenceEnabled, storageRecoveryConflicts,
       hasClosedPeriodMutation, showToast, role, userPrefs.deviceName,
-      userPrefs.displayName,
+      userPrefs.displayName, commitAuditedStorageBatch,
     ]
   );
 
