@@ -292,6 +292,7 @@ test('failed durable journal commit keeps the form open and does not report succ
   await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
   
   await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  await waitForStableLocalDatabase(page);
 
   const before = await readLocalDatabase(page);
   await page.keyboard.press('F3');
