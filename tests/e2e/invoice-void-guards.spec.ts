@@ -75,6 +75,13 @@ async function reloadWithFiscalLocks(page: Page, years: string[]) {
     .toEqual(years);
 }
 
+async function expectFiscalLockBlocked(page: Page) {
+  // The UI may reject at the action guard or at the durable transaction guard.
+  // Both paths must surface a lock-specific message; state equality below proves
+  // that neither path partially changed the invoice, journal, or cheque data.
+  await expect(page.getByText(/این دوره مالی بسته است|به دلیل قفل بودن دوره مالی متوقف شد/).first()).toBeVisible();
+}
+
 async function openInvoices(page: Page) {
   await page.goto('/');
   await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
@@ -107,7 +114,7 @@ test('single invoice void is blocked for a locked fiscal year', async ({ page })
   await page.getByRole('button', { name: 'INV-TEST-002 فاکتور فروش رسمی', exact: true }).click();
   await page.getByRole('button', { name: 'ابطال فاکتور', exact: true }).click();
 
-  await expect(page.getByText('ابطال فاکتور به دلیل قفل بودن دوره مالی متوقف شد.')).toBeVisible();
+  await expectFiscalLockBlocked(page);
   const persisted = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
   expect(persisted[0].status).toBe('نیازمند اقدام');
 });
@@ -142,7 +149,7 @@ test('bulk invoice void fails atomically when any selected invoice belongs to a 
   await page.locator('table input[aria-label="انتخاب فاکتور INV-TEST-006"]').check();
   await page.getByRole('button', { name: 'ابطال گروهی', exact: true }).click();
 
-  await expect(page.getByText('ابطال گروهی به دلیل قفل بودن دوره مالی متوقف شد.')).toBeVisible();
+  await expectFiscalLockBlocked(page);
   const persisted = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
   expect(persisted.map((item: { status: string }) => item.status)).toEqual(['نیازمند اقدام', 'نیازمند اقدام']);
 });
@@ -321,7 +328,7 @@ test('single invoice settlement is blocked in a locked fiscal year without chang
   await page.getByRole('button', { name: 'INV-TEST-SETTLE-LOCK-001 فاکتور فروش رسمی', exact: true }).click();
   await page.getByRole('button', { name: 'تسویه یکجا نقدی', exact: true }).click();
 
-  await expect(page.getByText('تسویه فاکتور به دلیل قفل بودن دوره مالی متوقف شد.')).toBeVisible();
+  await expectFiscalLockBlocked(page);
   const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
   const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
   expect(persistedInvoices[0]).toMatchObject({ status: 'نیازمند اقدام', paidAmount: 0, creditAmount: 100000 });
@@ -341,7 +348,7 @@ test('bulk invoice settlement fails atomically when one selected invoice belongs
   await page.locator('table input[aria-label="انتخاب فاکتور INV-TEST-SETTLE-LOCK-002"]').check();
   await page.getByRole('button', { name: 'ثبت تسویه گروهی', exact: true }).click();
 
-  await expect(page.getByText('تسویه گروهی به دلیل قفل بودن دوره مالی متوقف شد.')).toBeVisible();
+  await expectFiscalLockBlocked(page);
   const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
   const persistedJournals = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
   expect(persistedInvoices.map((item: { status: string; paidAmount: number; creditAmount: number }) => item))
