@@ -265,6 +265,9 @@ test('schema-v2 resolver scopes results to the requested record', () => {
   const invoiceDeletion = event({ id: 'invoice-delete', recordId: 'invoice-1' });
   const journalRestore = event({
     id: 'journal-restore',
+    originDeviceId: 'manager-b',
+    originEpoch: 'install-epoch-b',
+    originSequence: 1,
     storageKey: 'journals',
     recordId: 'journal-1',
     kind: 'restore',
