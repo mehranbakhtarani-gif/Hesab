@@ -68,6 +68,20 @@ The receiver must validate event shape, supported collection, record identity, u
 - Lifecycle-bearing conflicts with local overlapping record changes fail closed without ACK. A future conflict workflow must preserve the causal event graph and inbox/outbox replay guarantees before it can safely acknowledge such packets.
 - Legacy tombstones without `lifecycleEventId` cannot be causally mapped to an immutable delete event. They remain fail-closed and are not removed merely because a restore event exists.
 
+## Retention and compaction policy
+
+The current release uses a strict, fail-closed retention policy at 5,000 unique lifecycle events:
+
+- Duplicate delivery is idempotent and consumes no additional capacity.
+- A new unique event is accepted only when the merged history remains at or below 5,000 events.
+- No existing event is pruned. If an inbound or local commit would exceed the cap, the entire commit is rejected before the IndexedDB transaction and no ACK is emitted.
+- This is intentional. The current paired-peer and outbox schemas do not persist a causal checkpoint acknowledgement frontier. A transport ACK for one packet is not proof that a peer durably incorporated every ancestor needed to resolve later replays.
+- Revoked peers are not silently treated as having acknowledged history. A future protocol must explicitly define how revocation, pending revocation sync, device replacement, and long-offline peers affect checkpoint eligibility.
+
+A safe compaction protocol is not implemented. It must introduce a versioned per-record (or per-origin vector) checkpoint that preserves the complete causal coverage of compacted event IDs, persist that checkpoint atomically, distribute it through bootstrap and outbox replay, and collect durable checkpoint acknowledgements from every currently authorized peer. The receiver must reject stale packets whose causal ancestry is not covered by the accepted checkpoint. Compaction is allowed only after all required peers have acknowledged the exact checkpoint digest; until then, history remains intact. A checkpoint cannot merely retain the current maximal event if its transitive ancestry is discarded: delayed ancestors would otherwise become falsely concurrent.
+
+The policy helper and tests are in `src/data/meshRecordLifecycleRetention.ts` and `src/data/meshRecordLifecycleRetention.test.ts`. They prove duplicate accounting, the 5,000-event boundary, and fail-closed behavior at 5,001. These tests do not claim that distributed checkpoint compaction exists.
+
 ## Legacy compatibility
 
 The existing bare-record tombstone format has no safe causal identity. It cannot be converted into a trustworthy event by assigning a fresh ID at each receiving device, because peers would then disagree about whether two deliveries are the same delete.
