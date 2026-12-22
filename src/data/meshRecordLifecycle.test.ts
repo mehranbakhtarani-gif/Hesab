@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMeshRecordLifecycleEventsForCollection, getMeshRecordLifecycleCausalAncestors, mergeMeshRecordLifecycleEvents, resolveMeshRecordLifecycle, resolveMeshRecordLifecycleEvents, validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent } from './meshRecordLifecycle';
+import { createMeshRecordLifecycleEventsForCollection, getMeshRecordLifecycleCausalAncestors, getRestoredMeshLifecycleTombstoneKeys, mergeMeshRecordLifecycleEvents, resolveMeshRecordLifecycle, resolveMeshRecordLifecycleEvents, validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent } from './meshRecordLifecycle';
 
 test('a restore supersedes the exact delete it observed, independent of delivery order', () => {
   const deletion = { id: 'manager-a:delete-1', kind: 'delete' as const, supersedes: [] };
@@ -240,4 +240,40 @@ test('causal ancestor lookup follows transitive supersedes links and preserves u
     'legacy:unknown-delete', deletion.id, restoration.id,
   ].sort());
   assert.throws(() => getMeshRecordLifecycleCausalAncestors([deletion], 'missing:event'), /Unknown/);
+});
+
+
+test('restore only clears the exact tombstone linked to a causally superseded delete', () => {
+  const deletion = lifecycleEvent({ id: 'device-a:delete-linked' });
+  const restore = lifecycleEvent({ id: 'device-b:restore-linked', kind: 'restore', supersedes: [deletion.id] });
+  const tombstones = [
+    { key: `peerTombstone:${deletion.storageKey}:${deletion.recordId}`, value: {
+      storageKey: deletion.storageKey, record: { id: deletion.recordId }, lifecycleEventId: deletion.id,
+    } },
+    { key: `peerTombstone:${deletion.storageKey}:${deletion.recordId}0`, value: {
+      storageKey: deletion.storageKey, record: { id: `${deletion.recordId}0` }, lifecycleEventId: deletion.id,
+    } },
+    { key: `peerTombstone:${deletion.storageKey}:legacy`, value: {
+      storageKey: deletion.storageKey, record: { id: 'legacy' },
+    } },
+  ];
+  assert.deepEqual(getRestoredMeshLifecycleTombstoneKeys(
+    [deletion, restore], tombstones, deletion.storageKey, deletion.recordId,
+  ), [tombstones[0].key]);
+});
+
+test('restore does not clear a tombstone when its delete is concurrent or unlinked', () => {
+  const deletion = lifecycleEvent({ id: 'device-a:delete-unseen' });
+  const concurrentRestore = lifecycleEvent({ id: 'device-b:restore-concurrent', kind: 'restore' });
+  const tombstone = { key: `peerTombstone:${deletion.storageKey}:${deletion.recordId}`, value: {
+    storageKey: deletion.storageKey, record: { id: deletion.recordId }, lifecycleEventId: deletion.id,
+  } };
+  assert.deepEqual(getRestoredMeshLifecycleTombstoneKeys(
+    [deletion, concurrentRestore], [tombstone], deletion.storageKey, deletion.recordId,
+  ), []);
+  assert.deepEqual(getRestoredMeshLifecycleTombstoneKeys(
+    [deletion, lifecycleEvent({ id: 'device-b:restore-legacy', kind: 'restore', supersedes: [deletion.id] })],
+    [{ ...tombstone, value: { storageKey: deletion.storageKey, record: { id: deletion.recordId } } }],
+    deletion.storageKey, deletion.recordId,
+  ), []);
 });
