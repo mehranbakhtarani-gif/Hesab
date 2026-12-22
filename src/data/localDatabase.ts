@@ -215,6 +215,7 @@ export async function persistLocalRecords(
   }>,
   metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean; deleteExact?: boolean }> = [],
   validateMetaEntries?: (existing: Array<{ key: string; value: unknown }>) => void,
+  validateRecords?: (existing: Array<{ key: SharedRecordKey; data: unknown; exists: boolean }>) => void,
 ): Promise<Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }>> {
   if (!records.length && !metaEntries.length) return [];
   const keys = records.map((record) => record.recordKey);
@@ -230,6 +231,14 @@ export async function persistLocalRecords(
   }
 
   return db.transaction('rw', db.records, db.outbox, db.meta, async () => {
+    if (validateRecords) {
+      const currentRows = await db.records.bulkGet(keys);
+      validateRecords(keys.map((key, index) => ({
+        key,
+        data: currentRows[index]?.data,
+        exists: currentRows[index] !== undefined,
+      })));
+    }
     if (validateMetaEntries) {
       const existingMeta = (await db.meta.toArray()).map(({ key, value }) => ({ key, value }));
       validateMetaEntries(existingMeta);
