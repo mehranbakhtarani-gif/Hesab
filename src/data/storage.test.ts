@@ -120,41 +120,34 @@ test('batch storage rolls back localStorage when atomic IndexedDB persistence is
 });
 
 
-test('batch storage restores earlier localStorage writes when a later key write throws', async () => {
+test('saveStored refuses a shared write before touching localStorage when IndexedDB is unavailable', async () => {
   const values = new Map<string, string>([
-    [STORAGE_KEYS.invoices, JSON.stringify([{ id: 'before-invoice' }])],
-    [STORAGE_KEYS.journals, JSON.stringify([{ id: 'before-journal' }])],
+    [STORAGE_KEYS.journals, '[{"id":"before"}]'],
   ]);
-  let failJournalWrite = true;
+  let mirrorWrites = 0;
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
-    value: {
-      localStorage: {
-        getItem: (key: string) => values.get(key) ?? null,
-        setItem: (key: string, value: string) => {
-          if (key === STORAGE_KEYS.journals && failJournalWrite) {
-            failJournalWrite = false;
-            throw new Error('simulated localStorage quota failure');
-          }
-          values.set(key, value);
-        },
-        removeItem: (key: string) => values.delete(key),
-      },
-    },
+    value: { localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { mirrorWrites += 1; values.set(key, value); },
+      removeItem: (key: string) => values.delete(key),
+    } },
   });
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined });
   try {
-    await assert.rejects(() => saveStoredBatch({
-      [STORAGE_KEYS.invoices]: [{ id: 'after-invoice' }],
-      [STORAGE_KEYS.journals]: [{ id: 'after-journal' }],
-      [STORAGE_KEYS.inventory]: [{ id: 'new-inventory' }],
-    }), /simulated localStorage quota failure/);
-    assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.invoices) ?? 'null'), [{ id: 'before-invoice' }]);
-    assert.deepEqual(JSON.parse(values.get(STORAGE_KEYS.journals) ?? 'null'), [{ id: 'before-journal' }]);
-    assert.equal(values.has(STORAGE_KEYS.inventory), false);
+    await assert.rejects(
+      () => saveStored(STORAGE_KEYS.journals, [{ id: 'after' }]),
+      /ذخیره‌سازی پایدار مرورگر/,
+    );
+    assert.equal(mirrorWrites, 0, 'the compatibility mirror must not be written before the durable commit');
+    assert.equal(values.get(STORAGE_KEYS.journals), '[{"id":"before"}]');
   } finally {
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
     else Reflect.deleteProperty(globalThis, 'window');
+    if (previousIndexedDb) Object.defineProperty(globalThis, 'indexedDB', previousIndexedDb);
+    else Reflect.deleteProperty(globalThis, 'indexedDB');
   }
 });
 
