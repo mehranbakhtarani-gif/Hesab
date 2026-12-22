@@ -622,7 +622,8 @@ export async function commitDurableStorageBatch(
     targetDeviceIds?: string[];
     receivedOperation?: { id: string; originDeviceId: string };
     extraP2PChanges?: Array<{ storageKey: string; payload: unknown }>;
-    receivedTombstones?: Array<{ storageKey: string; records: unknown[] }>;
+    receivedTombstones?: Array<{ storageKey: string; records: unknown[]; lifecycleEventId?: string }>;
+    receivedLifecycleEvents?: MeshRecordLifecycleEvent[];
     includeTombstoneSnapshot?: boolean;
     validateMetaEntries?: (existing: Array<{ key: string; value: unknown }>) => void;
   } = {},
@@ -668,14 +669,24 @@ export async function commitDurableStorageBatch(
   let awaitedLifecycleBaseline: Array<{ key: string; value: unknown }> = [];
   const lifecycleTrackingEnabled = options.queueP2P !== false &&
     p2pEligible.some((item) => Array.isArray(item.storedValue) && Boolean(P2P_RECORD_IDENTITY_FIELD[item.key]));
-  if (lifecycleTrackingEnabled) {
+  const lifecyclePersistenceEnabled = lifecycleTrackingEnabled || Boolean(options.receivedLifecycleEvents?.length);
+  if (lifecyclePersistenceEnabled) {
     const storedLifecycleRows = await listLocalMetaEntries<MeshRecordLifecycleEvent>('meshLifecycle:');
     awaitedLifecycleBaseline = storedLifecycleRows.map((row) => ({ key: row.key, value: row.value }));
-    const existingLifecycleEvents = storedLifecycleRows.map((row) => row.value);
-    validateMeshRecordLifecycleEvents(existingLifecycleEvents);
+    const storedLifecycleEvents = storedLifecycleRows.map((row) => row.value);
+    validateMeshRecordLifecycleEvents(storedLifecycleEvents);
+    const existingLifecycleEvents = mergeMeshRecordLifecycleEvents(
+      storedLifecycleEvents, options.receivedLifecycleEvents ?? [],
+    );
+    const storedEventIds = new Set(storedLifecycleEvents.map((event) => event.id));
+    for (const event of options.receivedLifecycleEvents ?? []) {
+      if (!storedEventIds.has(event.id)) {
+        lifecycleMetaEntries.push({ key: `meshLifecycle:${event.id}`, value: event });
+      }
+    }
     const lifecycleIdentity = await ensureLocalMeshIdentity();
     const generatedLifecycleEvents: MeshRecordLifecycleEvent[] = [];
-    for (const item of p2pEligible) {
+    for (const item of (lifecycleTrackingEnabled ? p2pEligible : [])) {
       const identityField = P2P_RECORD_IDENTITY_FIELD[item.key];
       if (!identityField || !Array.isArray(item.storedValue)) continue;
       const previousRecords = Array.isArray(item.previousDurableValue)
@@ -794,7 +805,10 @@ export async function commitDurableStorageBatch(
       if (typeof id !== 'string' || !id.trim()) throw new Error('شناسهٔ tombstone معتبر نیست.');
       tombstoneMetaEntries.push({
         key: `peerTombstone:${group.storageKey}:${id}`,
-        value: { storageKey: group.storageKey, record, deletedAt: new Date().toISOString() },
+        value: {
+          storageKey: group.storageKey, record, deletedAt: new Date().toISOString(),
+          ...(group.lifecycleEventId ? { lifecycleEventId: group.lifecycleEventId } : {}),
+        },
       });
     }
   }
@@ -809,7 +823,7 @@ export async function commitDurableStorageBatch(
   // One Dexie transaction commits canonical records, sync rows, P2P envelopes,
   // and the receive-side idempotency marker.
   const validateAtomicMetaEntries = (existing: Array<{ key: string; value: unknown }>) => {
-    if (lifecycleTrackingEnabled) {
+    if (lifecyclePersistenceEnabled) {
       const currentLifecycle = existing
         .filter((entry) => entry.key.startsWith('meshLifecycle:'))
         .sort((left, right) => left.key.localeCompare(right.key));
