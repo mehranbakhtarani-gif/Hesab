@@ -18,6 +18,15 @@
       const localJournals = [{ id: 'shared-conflict', description: 'baseline' }];
       transport.subscribeToPeerOperations(async (operationId, packet, fromDeviceId) => {
         received.push({ operationId, packet, fromDeviceId });
+        if (packet.type === 'STATE_DELTA' &&
+            packet.storageKey === 'billion_hesab_journals_v2' &&
+            packet.payload?.[0]?.id === 'inbound-journal') {
+          try {
+            await window.p2pHarness.commitInbound(operationId, Boolean(packet.__failCommit));
+          } catch {
+            return false;
+          }
+        }
         for (const change of packet.changes ?? []) {
           if (change.storageKey === 'billion_hesab_journals_v2' &&
               hasConflictingMeshRecordOverlap(change.storageKey, localJournals, change.payload, change.deletedRecords ?? [])) {
