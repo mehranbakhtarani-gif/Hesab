@@ -366,6 +366,24 @@ test('QuotaExceededError preserves the prior local journal and exports the new I
     }
   })).toBe(1);
 
+  // The canonical local-first database must retain the committed journal too;
+  // the legacy vault mirror alone is not the authoritative business record.
+  const canonicalJournal = await readLocalDatabase(page);
+  const canonicalRow = canonicalJournal.records.find((item: { key: string }) => item.key === 'journals');
+  expect(canonicalRow).toBeTruthy();
+  expect(canonicalRow.data).toHaveLength(1);
+  const canonicalEntry = canonicalRow.data[0] as {
+    debit?: number;
+    credit?: number;
+    lineItems?: Array<{ debit: number; credit: number }>;
+  };
+  const canonicalDebit = canonicalEntry.lineItems?.reduce((sum, line) => sum + Number(line.debit || 0), 0)
+    ?? Number(canonicalEntry.debit || 0);
+  const canonicalCredit = canonicalEntry.lineItems?.reduce((sum, line) => sum + Number(line.credit || 0), 0)
+    ?? Number(canonicalEntry.credit || 0);
+  expect(canonicalDebit).toBeGreaterThan(0);
+  expect(canonicalCredit).toBe(canonicalDebit);
+
   await page.reload();
   const warning = page.getByRole('alert').filter({ hasText: 'اختلاف در نسخه‌های ذخیره‌سازی شناسایی شد' });
   await expect(warning).toBeVisible({ timeout: 30_000 });
