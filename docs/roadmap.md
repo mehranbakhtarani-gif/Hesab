@@ -327,3 +327,17 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Exact-head Candidate quality gates passed: [run 50936544295](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50936544295). Google Chrome browser checks passed: [run 50936544412](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50936544412).
 - This is a fail-closed safety guard, not lifecycle protocol integration. Local delete/restore event generation, atomic event persistence, outbound event snapshots, inbound event merge/application, bootstrap propagation and conflict-resolution ancestry remain unimplemented. Existing legacy tombstone behavior remains in place for packets without lifecycle events.
 - PR #94 remains Open/Draft and unmerged. Undo/tombstone convergence, authenticated live Supabase backup integration and physical two-manager-device acceptance remain release blockers. Do not mark the candidate Production Ready.
+
+
+
+## Outbound lifecycle event durability and exact-head verification — 2026-12-22
+
+- Exact code head: `147ac9558f851a38d181d73397cbfdf3b015dbe9`.
+- Local collection transitions now derive immutable lifecycle events for P2P-eligible record arrays. A record removal creates a delete event; a reappearance creates a restore only when existing causal history proves a prior deletion. Legacy tombstones without event identity are not converted into guessed restore events.
+- Lifecycle events are persisted as `meshLifecycle:<eventId>` metadata in the same IndexedDB transaction as canonical records, P2P outbox entries, legacy tombstones and receive markers. The outbound STATE_DELTA and STATE_BATCH envelopes carry the relevant lifecycle event snapshot.
+- The write path checks that the lifecycle history has not changed between its pre-transaction read and the IndexedDB transaction. A concurrent lifecycle mutation aborts the commit instead of allowing an event to be based on stale causal ancestry.
+- Lifecycle tracking is gated to actual P2P-eligible identity-bearing collections and is not activated for `queueP2P: false` commits. This avoids creating device identity or lifecycle state for unrelated durable writes.
+- Exact-head Candidate quality gates passed: [run 50939971543](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50939971543). Google Chrome browser checks passed: [run 50939971934](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50939971934).
+- This completes local event generation, durable storage and outbound packet inclusion only. Inbound STATE_DELTA/STATE_BATCH still rejects non-empty lifecycle event sets without ACK; receiver-side merge/application, atomic canonical filtering, legacy tombstone precedence, bootstrap lifecycle snapshots and stale outbox replay remain open. The 5,000-event history ceiling still requires a designed compaction/retention protocol; do not bypass the cap.
+- Required next phase: integrate event-set merge and canonical record resolution into both inbound handlers in the same transaction as the inbox marker; then cover duplicate/reordered delivery, conflicting event IDs, concurrent branches, bootstrap, stale replay and injected transaction failure. Physical two-manager-device acceptance and authenticated live Supabase backup integration remain independent release gates.
+- PR #94 remains Open/Draft and unmerged. Do not mark the candidate Production Ready.
