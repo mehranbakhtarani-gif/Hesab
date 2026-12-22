@@ -157,3 +157,18 @@ Remove the self-hosted LAN/PostgreSQL/PostgREST/Docker/Caddy shared-sync server,
 - PRs #42, #43 and #89 were closed without merge because they implement the retired self-hosted LAN/PostgreSQL backend.
 - PRs #47 and #53 were closed without merge. Their local-write-before-sync behavior remains a required invariant; re-verify that the merged local-first persistence path covers it with tests before declaring the local durability work complete.
 - PR #15 remains Draft. The roadmap update is present on its integration head; current integration, browser and migration checks must finish on the exact latest head before promotion.
+
+
+## Verified execution update — 2026-12-23 (Lifecycle v2)
+
+This section supersedes earlier execution notes above where they conflict with the current GitHub state.
+
+- PR #94 is merged. Merge commit: `0070d776c1a434f8ff424c1b366afa2e31349991`.
+- PR #99 is merged. Merge commit: `6602e10ec5712aad932eb723586a081a967269c8`.
+- PR #100 is merged. Merge commit: `be499861b6d39c9dff9bd29121a32e9cb630f1f7`.
+- PR #101 is merged. Merge commit: `c5b2c1509878cde82d1ecb6196a9ee2947a3e82a`.
+- PR #102 passed exact-head Candidate Quality Gates and Google Chrome browser checks on `151ae6b0b368298dd68e1e5459b13e5f88ac6ff0`, was marked ready, and is merged. Merge commit: `680faeca881966dfc1b43ec1fbc8b11849119d16`.
+- Lifecycle v2 receive primitives, durable receive persistence, sender emission and record-scoped resolver are merged into their dependency chain. This does not mean checkpoint coordination, roster epochs, migration barriers or distributed compaction are implemented; history deletion/compaction remains disabled.
+- The integration candidate PR #15 has not yet been updated with this entire downstream chain and remains Draft. Do not treat these lifecycle merges as a completed main-branch integration.
+
+Next required work remains independent Local-first durability verification, Supabase cloud sync and encrypted backup/restore, followed by three-device acceptance and preview deployment.
