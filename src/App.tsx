@@ -1224,7 +1224,11 @@ function HesabApp() {
       } else if (pkt.type === 'STATE_DELTA') {
         if (!pkt.storageKey || pkt.payload === undefined || !isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload) ||
             (pkt.deletedRecords !== undefined &&
-              (!Array.isArray(pkt.deletedRecords) || !isSupportedMeshDeltaPayload(pkt.storageKey, pkt.deletedRecords)))) {
+              (!Array.isArray(pkt.deletedRecords) || !isSupportedMeshDeltaPayload(pkt.storageKey, pkt.deletedRecords))) ||
+            (pkt.lifecycleEvents !== undefined && !Array.isArray(pkt.lifecycleEvents)) ||
+            (pkt.tombstones !== undefined && (!Array.isArray(pkt.tombstones) ||
+              pkt.tombstones.some((entry) => !entry || typeof entry.storageKey !== 'string' ||
+                !isSupportedMeshDeltaPayload(entry.storageKey, [entry.record]))))) {
           showToast('پیام P2P نامعتبر یا پشتیبانی‌نشده بود؛ تأیید دریافت صادر نشد تا فرستنده آن را از صف حذف نکند.');
           return false;
         }
@@ -1503,9 +1507,14 @@ function HesabApp() {
             if (remainingDeleted.length) tombstoneGroups.push({ storageKey: pkt.storageKey, records: remainingDeleted });
             if (Array.isArray(pkt.tombstones)) {
               for (const entry of pkt.tombstones) {
-                if (entry.storageKey === pkt.storageKey) tombstoneGroups.push({
-                  storageKey: entry.storageKey, records: [entry.record],
-                });
+                if (entry.storageKey !== pkt.storageKey) continue;
+                const snapshotIdentity = identityField && entry.record && typeof entry.record === 'object'
+                  ? (entry.record as Record<string, unknown>)[identityField] : null;
+                const snapshotKey = typeof snapshotIdentity === 'string'
+                  ? `peerTombstone:${pkt.storageKey}:${snapshotIdentity}` : null;
+                if (!snapshotKey || !lifecycleRestoreKeys.has(snapshotKey)) {
+                  tombstoneGroups.push({ storageKey: entry.storageKey, records: [entry.record] });
+                }
               }
             }
             const lifecycleMetaDeletes = [...lifecycleRestoreKeys].map((key) => ({ key, deleteExact: true }));
