@@ -5,6 +5,8 @@
  * A restore must explicitly supersede the delete operation(s) it observed.
  * Wall-clock timestamps are deliberately not used for conflict ordering.
  */
+export const MAX_MESH_RECORD_LIFECYCLE_EVENTS = 5000;
+
 export type MeshRecordLifecycleKind = 'delete' | 'restore';
 
 export interface MeshRecordLifecycleOperation {
@@ -112,7 +114,7 @@ function stableLifecycleEvent(event: MeshRecordLifecycleEvent): string {
 export function validateMeshRecordLifecycleEvents(
   input: unknown,
 ): asserts input is MeshRecordLifecycleEvent[] {
-  if (!Array.isArray(input) || input.length > 5000) {
+  if (!Array.isArray(input) || input.length > MAX_MESH_RECORD_LIFECYCLE_EVENTS) {
     throw new Error('Invalid record lifecycle event collection.');
   }
   const byId = new Map<string, MeshRecordLifecycleEvent>();
@@ -127,7 +129,7 @@ export function validateMeshRecordLifecycleEvents(
         typeof event.storageKey !== 'string' || !event.storageKey.trim() || event.storageKey.length > 200 ||
         typeof event.recordId !== 'string' || !event.recordId.trim() || event.recordId.length > 256 ||
         (event.kind !== 'delete' && event.kind !== 'restore') ||
-        !Array.isArray(event.supersedes) || event.supersedes.length > 5000 ||
+        !Array.isArray(event.supersedes) || event.supersedes.length > MAX_MESH_RECORD_LIFECYCLE_EVENTS ||
         event.supersedes.some((id) => typeof id !== 'string' || !id.trim() || id.length > 256) ||
         new Set(event.supersedes).size !== event.supersedes.length ||
         event.supersedes.includes(event.id)) {
