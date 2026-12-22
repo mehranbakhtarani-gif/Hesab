@@ -363,3 +363,12 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - A PWA smoke-test race was fixed by waiting for IndexedDB inventory hydration before capturing the initial inventory baseline. The Chrome browser workflow now passes on this candidate.
 - Remaining release gates: (1) direct `App.tsx` receive-handler E2E for delta and batch, including lifecycle conflict/retry cases; (2) finish independent exhaustive UI mutation-handler audit and add regressions for uncovered paths; (3) design and test lifecycle-event retention/compaction before the 5,000-event validation ceiling is reached; (4) authenticated live Supabase encrypted upload/download, revocation/tamper rejection and clean-browser decrypt/restore; (5) two-manager Android plus optional Supervisor pairing, bootstrap, offline/reconnect, undo/delete convergence and carrier/NAT acceptance; (6) representative real datasets against the 16 MiB operation ceiling.
 - These gates are not all software tasks: live Supabase credentials/passphrase and physical Android devices/carrier access are external acceptance dependencies. PR #94 remains Open/Draft and unmerged.
+
+
+## Lifecycle retention hardening — 2026-12-22
+
+- Added an explicit lifecycle retention planner. Duplicate event delivery consumes no new capacity; a unique event is accepted only when the resulting immutable event history is at or below 5,000.
+- Integrated the planner into local and inbound durable commits. An overflow is rejected before the IndexedDB transaction, preserving all prior lifecycle history and preventing a receive ACK.
+- No event pruning is attempted. The current peer/outbox model has no durable causal checkpoint acknowledgement frontier, so even old events may still be required by offline peers and delayed outbox replay.
+- Added boundary tests for 4,999 → 5,000 acceptance, duplicate delivery, and 5,000 → 5,001 fail-closed rejection.
+- Safe distributed compaction remains intentionally disabled. It requires a versioned causal checkpoint, exact checkpoint digest acknowledgements from every authorized paired peer, stale-packet rejection against checkpoint coverage, and explicit revocation/offline-peer semantics. This is a safe retention policy, not a claim that compaction is implemented.
