@@ -36,14 +36,15 @@ const OverviewWorkspace = lazy(() => import('./components/OverviewWorkspace').th
 const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then((module) => ({ default: module.PartiesWorkspace })));
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
-import { applyMeshRecordTombstones, attachMeshTombstoneSnapshot, getMeshRecordIdentityField, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './data/meshSync';
+import { applyMeshRecordLifecycleEvents, applyMeshRecordTombstones, attachMeshTombstoneSnapshot, filterMeshRecordsByTombstoneEntries, getMeshRecordIdentityField, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './data/meshSync';
 import { closeAllPeerConnections, subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { acknowledgePeerOperation, clearPeerOperationJournal, getPeerOperationQueueSummary, hasReceivedPeerOperation, listPendingPeerOutbox, recordReceivedPeerOperation, type PeerOperationEnvelope } from './data/peerOperationJournal';
 import { flushDurableMeshOutbox } from './data/peerOperationDelivery';
-import { clearLocalFirstDatabase, readLocalRecord } from './data/localDatabase';
+import { clearLocalFirstDatabase, listLocalMetaEntries, readLocalRecord } from './data/localDatabase';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { exportBankReconciliationBackup, prepareBankReconciliationBackupRestore, prepareBankReconciliationSessionSave } from './data/bankReconciliationStore';
 import type { BankReconciliationReport } from './data/bankReconciliation';
+import { getRestoredMeshLifecycleTombstoneKeys, mergeMeshRecordLifecycleEvents, validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent } from './data/meshRecordLifecycle';
 import { writeWorkspaceFolderSnapshot } from './data/workspaceFolder';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
 import { hasClosedPeriodMutation as detectClosedPeriodMutation } from './data/closedPeriodMutation';
@@ -1221,16 +1222,56 @@ function HesabApp() {
         }
         showToast(`بستهٔ چندبخشی P2P از «${pkt.fromName}» به‌صورت اتمیک ادغام شد.`);
       } else if (pkt.type === 'STATE_DELTA') {
-        // Do not ACK causal lifecycle data until its event history is durably
-        // merged with the canonical row and legacy tombstone state.
-        if ((pkt.lifecycleEvents?.length ?? 0) > 0) return false;
         if (!pkt.storageKey || pkt.payload === undefined || !isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload) ||
             (pkt.deletedRecords !== undefined &&
               (!Array.isArray(pkt.deletedRecords) || !isSupportedMeshDeltaPayload(pkt.storageKey, pkt.deletedRecords)))) {
           showToast('پیام P2P نامعتبر یا پشتیبانی‌نشده بود؛ تأیید دریافت صادر نشد تا فرستنده آن را از صف حذف نکند.');
           return false;
         }
-        const incomingPayload = await filterP2PTombstonedRecords(pkt.storageKey, pkt.payload);
+        const incomingLifecycleEvents = pkt.lifecycleEvents ?? [];
+        let mergedLifecycleEvents: MeshRecordLifecycleEvent[] = [];
+        let lifecycleTombstoneRows: Array<{ key: string; value: unknown }> = [];
+        const lifecycleRestoreKeys = new Set<string>();
+        if (incomingLifecycleEvents.length) {
+          try {
+            validateMeshRecordLifecycleEvents(incomingLifecycleEvents);
+            if (!getMeshRecordIdentityField(pkt.storageKey) ||
+                incomingLifecycleEvents.some((event) => event.storageKey !== pkt.storageKey)) return false;
+            const localLifecycleRows = await listLocalMetaEntries<MeshRecordLifecycleEvent>('meshLifecycle:');
+            mergedLifecycleEvents = mergeMeshRecordLifecycleEvents(
+              localLifecycleRows.map((entry) => entry.value), incomingLifecycleEvents,
+            );
+            lifecycleTombstoneRows = await listLocalMetaEntries('peerTombstone:');
+            const packetTombstones = pkt.tombstones ?? [];
+            if (!Array.isArray(packetTombstones) || packetTombstones.some((entry) =>
+              !entry || typeof entry.storageKey !== 'string' ||
+              !isSupportedMeshDeltaPayload(entry.storageKey, [entry.record]))) return false;
+            const snapshotRows = packetTombstones.map((entry) => {
+              const identityField = getMeshRecordIdentityField(entry.storageKey);
+              const id = identityField && entry.record && typeof entry.record === 'object'
+                ? (entry.record as Record<string, unknown>)[identityField] : null;
+              if (typeof id !== 'string') throw new Error('Invalid tombstone snapshot identity.');
+              return { key: `peerTombstone:${entry.storageKey}:${id}`, value: entry };
+            });
+            lifecycleTombstoneRows = [...lifecycleTombstoneRows, ...snapshotRows];
+            for (const event of incomingLifecycleEvents) {
+              if (event.kind !== 'restore') continue;
+              for (const key of getRestoredMeshLifecycleTombstoneKeys(
+                mergedLifecycleEvents, lifecycleTombstoneRows, pkt.storageKey, event.recordId,
+              )) lifecycleRestoreKeys.add(key);
+            }
+          } catch (error) {
+            showToast(error instanceof Error
+              ? `رویداد چرخهٔ عمر نامعتبر بود؛ هیچ تغییری اعمال نشد: ${error.message}`
+              : 'رویداد چرخهٔ عمر نامعتبر بود؛ هیچ تغییری اعمال نشد.');
+            return false;
+          }
+        }
+        const incomingPayload = incomingLifecycleEvents.length
+          ? filterMeshRecordsByTombstoneEntries(
+              pkt.storageKey, pkt.payload, lifecycleTombstoneRows, lifecycleRestoreKeys,
+            )
+          : await filterP2PTombstonedRecords(pkt.storageKey, pkt.payload);
         const localBankReconciliation = await exportBankReconciliationBackup();
         const localPayloadByKey: Record<string, unknown> = {
           [STORAGE_KEYS.bankReconciliation]: localBankReconciliation,
@@ -1415,17 +1456,45 @@ function HesabApp() {
 
         if (applyState && nextValue !== undefined) {
           try {
+            if (incomingLifecycleEvents.length) {
+              nextValue = applyMeshRecordLifecycleEvents(pkt.storageKey, nextValue, mergedLifecycleEvents);
+            }
             nextValue = applyMeshRecordTombstones(pkt.storageKey, nextValue, pkt.deletedRecords ?? []);
             const values = pkt.storageKey === STORAGE_KEYS.bankReconciliation ? {} : { [pkt.storageKey]: nextValue };
             const meta = pkt.storageKey === STORAGE_KEYS.bankReconciliation
               ? prepareBankReconciliationBackupRestore(nextValue)
               : [];
-            await commitDurableStorageBatch(values, meta, {
+            const tombstoneGroups: Array<{ storageKey: string; records: unknown[]; lifecycleEventId?: string }> = [];
+            const identityField = getMeshRecordIdentityField(pkt.storageKey);
+            const remainingDeleted = [...(pkt.deletedRecords ?? [])];
+            if (identityField) {
+              for (const event of incomingLifecycleEvents.filter((item) => item.kind === 'delete')) {
+                const index = remainingDeleted.findIndex((record) =>
+                  Boolean(record) && typeof record === 'object' &&
+                  (record as Record<string, unknown>)[identityField] === event.recordId);
+                if (index >= 0) {
+                  tombstoneGroups.push({
+                    storageKey: pkt.storageKey, records: [remainingDeleted[index]],
+                    lifecycleEventId: event.id,
+                  });
+                  remainingDeleted.splice(index, 1);
+                }
+              }
+            }
+            if (remainingDeleted.length) tombstoneGroups.push({ storageKey: pkt.storageKey, records: remainingDeleted });
+            if (Array.isArray(pkt.tombstones)) {
+              for (const entry of pkt.tombstones) {
+                if (entry.storageKey === pkt.storageKey) tombstoneGroups.push({
+                  storageKey: entry.storageKey, records: [entry.record],
+                });
+              }
+            }
+            const lifecycleMetaDeletes = [...lifecycleRestoreKeys].map((key) => ({ key, deleteExact: true }));
+            await commitDurableStorageBatch(values, [...meta, ...lifecycleMetaDeletes], {
               queueP2P: false,
               receivedOperation,
-              receivedTombstones: pkt.deletedRecords?.length
-                ? [{ storageKey: pkt.storageKey, records: pkt.deletedRecords }]
-                : [],
+              receivedTombstones: tombstoneGroups,
+              receivedLifecycleEvents: incomingLifecycleEvents,
             });
             applyState();
           } catch (error) {
