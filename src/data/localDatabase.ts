@@ -96,6 +96,25 @@ export function shouldQueueLocalSync(enqueueForSync: boolean, syncBootstrapped: 
   return enqueueForSync && syncBootstrapped;
 }
 
+function stableJsonValue(value: unknown): string | undefined {
+  try {
+    const serialized = JSON.stringify(value);
+    if (serialized === undefined) return undefined;
+    const normalize = (item: unknown): unknown => {
+      if (Array.isArray(item)) return item.map(normalize);
+      if (item && typeof item === 'object') {
+        return Object.fromEntries(Object.entries(item as Record<string, unknown>)
+          .sort(([left], [right]) => left.localeCompare(right))
+          .map(([key, nested]) => [key, normalize(nested)]));
+      }
+      return item;
+    };
+    return JSON.stringify(normalize(JSON.parse(serialized)));
+  } catch {
+    return undefined;
+  }
+}
+
 /** Compare JSON-backed business values without treating object key order as a mutation. */
 export function isSameLocalRecordValue(
   existing: Pick<LocalRecordRow, 'data' | 'deleted'> | undefined,
@@ -103,11 +122,9 @@ export function isSameLocalRecordValue(
   deleted = false,
 ): boolean {
   if (!existing || (existing.deleted === true) !== deleted) return false;
-  try {
-    return JSON.stringify(existing.data) === JSON.stringify(data);
-  } catch {
-    return false;
-  }
+  const previous = stableJsonValue(existing.data);
+  const next = stableJsonValue(data);
+  return previous !== undefined && next !== undefined && previous === next;
 }
 
 /** Persist a local business record atomically with an optional sync outbox item. */
