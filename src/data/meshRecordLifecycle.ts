@@ -317,3 +317,32 @@ export function resolveMeshRecordLifecycleEvents(
     id, kind, supersedes,
   })));
 }
+
+
+/**
+ * Fail closed when lifecycle or tombstone metadata changed after an inbound
+ * packet was prepared. Call from inside the same IndexedDB transaction that
+ * persists the packet, so a second tab cannot silently invalidate its baseline.
+ */
+export function assertMeshLifecycleMetadataBaseline(
+  existing: ReadonlyArray<{ key: string; value: unknown }>,
+  lifecycleBaseline: ReadonlyArray<{ key: string; value: unknown }>,
+  tombstoneBaseline: ReadonlyArray<{ key: string; value: unknown }>,
+): void {
+  const assertNamespaceUnchanged = (
+    prefix: string,
+    expected: ReadonlyArray<{ key: string; value: unknown }>,
+  ): void => {
+    const actualRows = existing.filter((entry) => entry.key.startsWith(prefix))
+      .slice().sort((left, right) => left.key.localeCompare(right.key));
+    const expectedRows = expected.slice()
+      .sort((left, right) => left.key.localeCompare(right.key));
+    if (actualRows.length !== expectedRows.length || actualRows.some((entry, index) =>
+      entry.key !== expectedRows[index]?.key ||
+      JSON.stringify(entry.value) !== JSON.stringify(expectedRows[index]?.value))) {
+      throw new Error(`فرادهٔ ${prefix} هم‌زمان تغییر کرده است؛ بسته برای جلوگیری از اعمال تاریخچهٔ قدیمی رد شد.`);
+    }
+  };
+  assertNamespaceUnchanged('meshLifecycle:', lifecycleBaseline);
+  assertNamespaceUnchanged('peerTombstone:', tombstoneBaseline);
+}
