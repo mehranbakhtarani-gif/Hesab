@@ -1392,8 +1392,6 @@ function HesabApp() {
             lifecycleBaselineRows = localLifecycleRows;
             mergedLifecycleEvents = mergeMeshRecordLifecycleEvents(
               localLifecycleRows.map((entry) => entry.value), incomingLifecycleEvents,
-            {},
-            !pkt.fromDeviceId.startsWith('tab-'),
             );
             for (const event of mergedLifecycleEvents.filter((item) => item.storageKey === pkt.storageKey)) {
               if (resolveMeshRecordLifecycleEvents(
@@ -1694,7 +1692,7 @@ function HesabApp() {
                 } : undefined,
               },
             {},
-            !pkt.fromDeviceId.startsWith('tab-'),
+            Boolean(pkt.fromDeviceId && !pkt.fromDeviceId.startsWith('tab-')),
             );
             applyState();
           } catch (error) {
