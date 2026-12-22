@@ -520,7 +520,7 @@ export async function commitDurableStorageBatch(
 
   // One Dexie transaction commits all canonical records and any eligible outbox rows.
   await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
-    recordKey, data: storedValue, options: { enqueueForSync: true as const },
+    recordKey, data: storedValue, options: { enqueueForSync: true as const, skipIfUnchanged: true as const },
   })), metaEntries);
 
   const mirrorPendingKeys: string[] = [];
