@@ -4,6 +4,7 @@ import {
   enqueuePeerOperation,
   listPendingPeerOperations,
   markPeerOperationAttempted,
+  shouldRetryPeerOperation,
 } from './peerOperationJournal';
 import {
   getConnectedPeerDeviceIds,
@@ -41,6 +42,7 @@ export async function flushDurableMeshOutbox(): Promise<number> {
   for (const peerDeviceId of connected) {
     const pending = await listPendingPeerOperations(peerDeviceId, 50);
     for (const operation of pending) {
+      if (!shouldRetryPeerOperation(operation, peerDeviceId)) continue;
       await markPeerOperationAttempted(operation.id, peerDeviceId);
       if (sendPeerOperationToDevice(peerDeviceId, operation.id, operation.packet as MeshDeltaPacket)) sent += 1;
     }
