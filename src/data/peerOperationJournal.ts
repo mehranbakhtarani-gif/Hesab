@@ -74,6 +74,27 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
+
+/** Compare immutable operation identity without depending on JSON object key order. */
+function stablePeerJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stablePeerJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stablePeerJson(item)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'undefined';
+}
+
+export function isSamePeerOperationIdentity(
+  existing: Pick<PeerOperationEnvelope, 'originDeviceId' | 'packet' | 'targetDeviceIds'>,
+  incoming: { originDeviceId: string; packet: unknown; targetDeviceIds: string[] },
+): boolean {
+  return existing.originDeviceId === incoming.originDeviceId &&
+    stablePeerJson(existing.packet) === stablePeerJson(incoming.packet) &&
+    stablePeerJson([...existing.targetDeviceIds].sort()) === stablePeerJson([...incoming.targetDeviceIds].sort());
+}
+
 export function normalizePeerOperationTargets(ids: string[], originDeviceId: string): string[] {
   if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_REMOTE_TARGETS ||
       ids.some((id) => typeof id !== 'string' || id.trim().length === 0)) {
@@ -100,7 +121,13 @@ export async function enqueuePeerOperation(input: {
   const existing = await complete(store.get(input.id));
   if (existing) {
     await transactionDone(tx);
-    return existing as PeerOperationEnvelope;
+    const stored = existing as PeerOperationEnvelope;
+    if (!isSamePeerOperationIdentity(stored, {
+      originDeviceId: input.originDeviceId, packet: input.packet, targetDeviceIds: targets,
+    })) {
+      throw new Error('شناسهٔ عملیات P2P با محتوای متفاوت دوباره استفاده شده است.');
+    }
+    return stored;
   }
   const row: PeerOperationEnvelope = {
     id: input.id,
@@ -190,8 +217,7 @@ export async function hasReceivedPeerOperation(operationId: string): Promise<boo
   const existing = await complete(tx.objectStore(INBOX).get(operationId));
   await transactionDone(tx);
   if (existing) return true;
-  // This marker is committed in the same Dexie transaction as the business
-  // records. It closes the crash window before the separate inbox journal write.
+  // Atomic marker written with canonical business records closes the crash window before inbox journaling.
   return Boolean(await readLocalMetaValue(`peerInbox:${operationId}`));
 }
 
@@ -214,7 +240,6 @@ export async function recordReceivedPeerOperation(
   }
   store.add({ id: operationId, originDeviceId, receivedAt: new Date().toISOString() } satisfies ReceivedOperation);
   await transactionDone(tx);
-  // Remove the atomic Dexie marker only after the journal inbox commit succeeds.
   await deleteLocalMetaValue(`peerInbox:${operationId}`);
   return true;
 }
@@ -236,6 +261,24 @@ export async function getPeerOperationQueueSummary(): Promise<{
       sum + row.targetDeviceIds.filter((id) => !row.acknowledgedDeviceIds.includes(id)).length, 0),
     receivedOperationIds,
   };
+}
+
+
+/** Exponential retry delay for one peer, capped to avoid a hot resend loop. */
+export function peerOperationRetryDelayMs(attemptCount: number): number {
+  const safeAttempt = Math.max(1, Math.min(5, Math.floor(Number(attemptCount) || 1)));
+  return Math.min(60_000, 4_000 * (2 ** (safeAttempt - 1)));
+}
+
+export function shouldRetryPeerOperation(
+  operation: Pick<PeerOperationEnvelope, 'attemptsByDevice' | 'lastAttemptAtByDevice'>,
+  peerDeviceId: string,
+  nowMs = Date.now(),
+): boolean {
+  const lastAttempt = Date.parse(operation.lastAttemptAtByDevice[peerDeviceId] ?? '');
+  if (!Number.isFinite(lastAttempt)) return true;
+  const attempts = Math.max(1, Number(operation.attemptsByDevice[peerDeviceId] ?? 1));
+  return nowMs - lastAttempt >= peerOperationRetryDelayMs(attempts);
 }
 
 /** Clear delivery history only as part of the explicitly confirmed full local reset. */
