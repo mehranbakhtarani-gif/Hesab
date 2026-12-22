@@ -809,8 +809,8 @@ function HesabApp() {
   const handleExportStorageRecoveryBundle = useCallback(async () => {
     try {
       const [legacyBundle, localFirstBundle] = await Promise.all([
-        createStorageRecoveryBundle(storageRecoveryConflicts),
-        createLocalFirstStorageRecoveryBundle(storageRecoveryConflicts),
+        createStorageRecoveryBundle(Object.values(STORAGE_KEYS)),
+        createLocalFirstStorageRecoveryBundle(Object.values(STORAGE_KEYS)),
       ]);
       const conflictsByKey = new Map<string, { key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; localFirstIndexedDbPresent?: boolean; localFirstIndexedDbValue?: unknown; store?: string }>(legacyBundle.conflicts.map((item) => [item.key, item]));
       for (const item of localFirstBundle.conflicts) {
