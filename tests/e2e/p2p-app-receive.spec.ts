@@ -579,7 +579,10 @@ test('durable P2P STATE_BATCH carries v1/v2 lifecycle events for each changed co
         .filter((packet: any) => packet?.type === 'STATE_BATCH' &&
           Array.isArray(packet.changes) &&
           packet.changes.some((change: any) => change.storageKey === journalsKey) &&
-          packet.changes.some((change: any) => change.storageKey === invoicesKey));
+          packet.changes.some((change: any) => change.storageKey === invoicesKey) &&
+          packet.changes.every((change: any) =>
+            Array.isArray(change.lifecycleEvents) &&
+            change.lifecycleEvents.some((event: any) => event.kind === 'restore')));
       return {
         packets,
         eventRows: await database.listLocalMetaEntries('meshLifecycleV2:event:'),
