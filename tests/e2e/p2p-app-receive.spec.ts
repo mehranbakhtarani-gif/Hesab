@@ -19,7 +19,8 @@ async function pairSenderWithApp(sender: Page, receiver: Page) {
   const offer = await sender.evaluate(({ token }) =>
     window.p2pHarness.offer('app-sender', 'App Sender', 'app-receiver', token), { token });
   const answer = await receiver.evaluate(async ({ offer, token }) => {
-    const transport = await import('/src/data/webrtcPeerTransport.ts');
+    const transportUrl = new URL('/src/data/webrtcPeerTransport.ts', location.origin).href;
+    const transport = await import(/* @vite-ignore */ transportUrl);
     return transport.acceptPeerOffer(offer, {
       localDeviceId: 'app-receiver',
       localDeviceName: 'App Receiver',
@@ -32,7 +33,8 @@ async function pairSenderWithApp(sender: Page, receiver: Page) {
   await expect.poll(() => sender.evaluate(() =>
     window.p2pHarness.connected())).toContain('app-receiver');
   await expect.poll(() => receiver.evaluate(async () => {
-    const transport = await import('/src/data/webrtcPeerTransport.ts');
+    const transportUrl = new URL('/src/data/webrtcPeerTransport.ts', location.origin).href;
+    const transport = await import(/* @vite-ignore */ transportUrl);
     return transport.getConnectedPeerDeviceIds();
   })).toContain('app-sender');
 }
@@ -52,7 +54,8 @@ async function readReceiverJournal(receiver: Page) {
 
 async function readReceiverInbox(receiver: Page, operationId: string) {
   return receiver.evaluate(async (id) => {
-    const database = await import('/src/data/localDatabase.ts');
+    const moduleUrl = new URL('/src/data/localDatabase.ts', location.origin).href;
+      const database = await import(/* @vite-ignore */ moduleUrl);
     return database.readLocalMetaValue<{ originDeviceId: string }>(`peerInbox:${id}`);
   }, operationId);
 }
