@@ -666,7 +666,9 @@ export async function commitDurableStorageBatch(
   const lifecycleMetaEntries: Array<{ key: string; value: MeshRecordLifecycleEvent }> = [];
   let lifecycleSnapshot: MeshRecordLifecycleEvent[] = [];
   let awaitedLifecycleBaseline: Array<{ key: string; value: unknown }> = [];
-  if (options.queueP2P !== false) {
+  const lifecycleTrackingEnabled = options.queueP2P !== false &&
+    p2pEligible.some((item) => Array.isArray(item.storedValue) && Boolean(P2P_RECORD_IDENTITY_FIELD[item.key]));
+  if (lifecycleTrackingEnabled) {
     const storedLifecycleRows = await listLocalMetaEntries<MeshRecordLifecycleEvent>('meshLifecycle:');
     awaitedLifecycleBaseline = storedLifecycleRows.map((row) => ({ key: row.key, value: row.value }));
     const existingLifecycleEvents = storedLifecycleRows.map((row) => row.value);
@@ -802,7 +804,7 @@ export async function commitDurableStorageBatch(
   // One Dexie transaction commits canonical records, sync rows, P2P envelopes,
   // and the receive-side idempotency marker.
   const validateAtomicMetaEntries = (existing: Array<{ key: string; value: unknown }>) => {
-    if (options.queueP2P !== false) {
+    if (lifecycleTrackingEnabled) {
       const currentLifecycle = existing
         .filter((entry) => entry.key.startsWith('meshLifecycle:'))
         .sort((left, right) => left.key.localeCompare(right.key));
