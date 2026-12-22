@@ -6,10 +6,22 @@ on:
       - integration/final-main-merge-v2
       - fix/await-backup-restore-result
       - perf/ci-cache-and-cancel-stale-runs
+      - feat/internet-p2p-sync
+      - feat/durable-p2p-outbox
+      - feat/atomic-p2p-commit
+      - feat/p2p-lifecycle-v2-receiver-primitives
+      - feat/p2p-lifecycle-v2-receiver-persistence
+      - feat/p2p-lifecycle-v2-sender-emission
   push:
     branches:
       - integration/final-main-merge-v2
       - feature/shared-sync-terminal-errors
+      - feat/internet-p2p-sync
+      - feat/durable-p2p-outbox
+      - feat/atomic-p2p-commit
+      - feat/p2p-lifecycle-v2-receiver-primitives
+      - feat/p2p-lifecycle-v2-receiver-persistence
+      - feat/p2p-lifecycle-v2-sender-emission
   workflow_dispatch:
 
 permissions:
