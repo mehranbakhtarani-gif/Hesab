@@ -72,3 +72,15 @@ test('a restore does not supersede an unseen concurrent delete with another iden
     maximalOperationIds: ['manager-a:restore-1', 'manager-b:delete-9'],
   });
 });
+
+test('cyclic causal references are rejected instead of silently erasing all maxima', () => {
+  assert.throws(() => resolveMeshRecordLifecycle([
+    { id: 'a:delete', kind: 'delete', supersedes: ['b:restore'] },
+    { id: 'b:restore', kind: 'restore', supersedes: ['a:delete'] },
+  ]), /Cyclic record lifecycle history/);
+  assert.throws(() => resolveMeshRecordLifecycle([
+    { id: 'a:delete', kind: 'delete', supersedes: ['b:restore'] },
+    { id: 'b:restore', kind: 'restore', supersedes: ['c:delete'] },
+    { id: 'c:delete', kind: 'delete', supersedes: ['a:delete'] },
+  ]), /Cyclic record lifecycle history/);
+});
