@@ -329,6 +329,12 @@ test('PO-linked supplier invoice posts one payable and ledger entry without rece
   const inventoryWorkspace = page.locator('section').filter({
     has: page.getByRole('heading', { name: 'سفارش‌های خرید' }),
   }).first();
+  // IndexedDB hydration can complete after the dashboard shell is visible.
+  // Wait for the seeded inventory before taking the test's baseline snapshot.
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]').length,
+  ), { timeout: 15_000 }).toBeGreaterThan(0);
+
   const initial = await page.evaluate(() => ({
     inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
     fifoLayers: JSON.parse(localStorage.getItem('billion_hesab_fifo_layers_v2') || '[]'),
