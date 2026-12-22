@@ -267,9 +267,12 @@ test('actual App STATE_BATCH handler rejects lifecycle metadata outside the batc
       }],
     });
 
-    await expect.poll(() => sender.evaluate(() =>
+    // Give the receiver transport time to process the invalid packet; a
+    // synchronous "no ACK yet" assertion would pass before delivery occurs.
+    await sender.waitForTimeout(1_000);
+    expect(await sender.evaluate(() =>
       window.p2pHarness.acknowledgements.some((ack) => ack.operationId === 'app-handler-batch-invalid-retry')
-    ), { timeout: 5_000 }).toBe(false);
+    )).toBe(false);
     expect(await readReceiverInbox(receiver, operationId)).toBe(false);
     expect((await readReceiverJournal(receiver) ?? []).some((row: { id: string }) => row.id === record.id)).toBe(false);
 
