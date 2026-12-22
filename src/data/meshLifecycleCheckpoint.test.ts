@@ -46,7 +46,7 @@ test('schema-v2 batch allocation rejects event ID reuse and sequence overflow', 
     currentSequence: 1,
     sourceEvents: [{ id: 'event-1', storageKey: 'invoices', recordId: 'invoice-1', kind: 'delete', supersedes: [] }],
     existingEvents: [event()],
-  }), /Duplicate schema-v2 lifecycle event ID/);
+  }), /Conflicting schema-v2 lifecycle event ID/);
   assert.throws(() => allocateMeshLifecycleV2EventBatch({
     originDeviceId: 'manager-a',
     originEpoch: 'install-epoch-1',
