@@ -135,6 +135,14 @@ async function readReceiverJournal(receiver: Page) {
   });
 }
 
+async function readReceiverAudit(receiver: Page) {
+  return receiver.evaluate(async () => {
+    const moduleUrl = new URL('/src/data/localDatabase.ts', location.origin).href;
+    const database = await import(/* @vite-ignore */ moduleUrl);
+    return database.readLocalRecord<Array<{ action?: string; module?: string }>>('auditLogs');
+  });
+}
+
 async function readReceiverInbox(receiver: Page, operationId: string) {
   return receiver.evaluate(async (id) => {
     const journalUrl = new URL('/src/data/peerOperationJournal.ts', location.origin).href;
@@ -165,6 +173,7 @@ test('actual App STATE_DELTA handler commits lifecycle, journal and inbox before
       payload: [record],
     };
 
+    const auditBeforeInvalidPacket = await readReceiverAudit(receiver);
     await sendOperation(sender, operationId, {
       ...basePacket,
       lifecycleEvents: [{
@@ -182,6 +191,7 @@ test('actual App STATE_DELTA handler commits lifecycle, journal and inbox before
     ), { timeout: 5_000 }).toBe(false);
     await expect(receiver.getByText(/رویداد چرخهٔ عمر نامعتبر بود/)).toBeVisible();
     expect(await readReceiverInbox(receiver, operationId)).toBe(false);
+    expect(await readReceiverAudit(receiver)).toEqual(auditBeforeInvalidPacket);
     expect((await readReceiverJournal(receiver) ?? []).some((row: { id: string }) => row.id === record.id)).toBe(false);
 
     await sendOperation(sender, operationId, {
@@ -202,6 +212,9 @@ test('actual App STATE_DELTA handler commits lifecycle, journal and inbox before
     )).toHaveLength(1);
     expect(await readReceiverJournal(receiver)).toEqual(expect.arrayContaining([record]));
     expect(await readReceiverInbox(receiver, operationId)).toBe(true);
+    expect(await readReceiverAudit(receiver)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'دریافت تغییر از همتا', module: 'همگام‌سازی P2P' }),
+    ]));
     const lifecycle = await receiver.evaluate(async () => {
       const moduleUrl = new URL('/src/data/localDatabase.ts', location.origin).href;
       const database = await import(/* @vite-ignore */ moduleUrl);
