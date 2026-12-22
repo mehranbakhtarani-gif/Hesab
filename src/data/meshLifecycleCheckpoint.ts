@@ -1,4 +1,4 @@
-import type { MeshRecordLifecycleKind } from './meshRecordLifecycle';
+import { validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent, type MeshRecordLifecycleKind } from './meshRecordLifecycle';
 
 /**
  * Schema-v2 lifecycle ordering primitives.
@@ -107,6 +107,54 @@ export function validateMeshRecordLifecycleEventsV2(
   }
 }
 
+
+/**
+ * V2 is initially transported as a shadow beside the v1 event that drives
+ * current record resolution. Requiring a one-to-one immutable match prevents
+ * mixed-version peers from interpreting different lifecycle histories.
+ */
+export function assertMeshLifecycleV2MatchesV1(
+  v1Events: readonly MeshRecordLifecycleEvent[],
+  v2Events: readonly MeshRecordLifecycleEventV2[],
+): void {
+  validateMeshRecordLifecycleEvents([...v1Events]);
+  validateMeshRecordLifecycleEventsV2([...v2Events]);
+  if (v1Events.length !== v2Events.length) {
+    throw new Error('Schema-v2 lifecycle shadow must match every schema-v1 event.');
+  }
+  const v2ById = new Map(v2Events.map((event) => [event.id, event]));
+  for (const event of v1Events) {
+    const shadow = v2ById.get(event.id);
+    if (!shadow || shadow.originDeviceId !== event.originDeviceId ||
+        shadow.storageKey !== event.storageKey || shadow.recordId !== event.recordId ||
+        shadow.kind !== event.kind ||
+        JSON.stringify([...shadow.supersedes].sort()) !== JSON.stringify([...event.supersedes].sort())) {
+      throw new Error('Schema-v2 lifecycle shadow does not match its schema-v1 event.');
+    }
+  }
+}
+
+/** Fail closed if receiver v2 history changed after packet validation began. */
+export function assertMeshLifecycleV2MetadataBaseline(
+  existing: ReadonlyArray<{ key: string; value: unknown }>,
+  baseline: ReadonlyArray<{ key: string; value: unknown }>,
+): void {
+  const sort = (rows: ReadonlyArray<{ key: string; value: unknown }>) =>
+    rows.slice().sort((left, right) => left.key.localeCompare(right.key));
+  const actual = sort(existing.filter((entry) => entry.key.startsWith('meshLifecycleV2:event:')));
+  const expected = sort(baseline);
+  const stable = (value: unknown): string => {
+    if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
+    if (value && typeof value === 'object') return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stable(item)}`).join(',')}}`;
+    return JSON.stringify(value) ?? String(value);
+  };
+  if (actual.length !== expected.length || actual.some((entry, index) =>
+    entry.key !== expected[index]?.key || stable(entry.value) !== stable(expected[index]?.value))) {
+    throw new Error('Schema-v2 lifecycle history changed concurrently; retry the peer operation.');
+  }
+}
 
 function stableLifecycleV2Event(event: MeshRecordLifecycleEventV2): string {
   return JSON.stringify({
