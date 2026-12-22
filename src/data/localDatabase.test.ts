@@ -24,3 +24,24 @@ test('shared device identity is required once sync is bootstrapped and enqueue i
   assert.equal(shouldQueueLocalSync(true, true), true);
   assert.equal(shouldQueueLocalSync(false, true), false);
 });
+
+test('metadata exact deletion is normalized as an exact-key operation', async () => {
+  const { resolveLocalMetaMutation } = await import('./localDatabase');
+  assert.deepEqual(resolveLocalMetaMutation({ key: 'peerTombstone:employees:emp-1', deleteExact: true }), {
+    kind: 'delete-exact', key: 'peerTombstone:employees:emp-1',
+  });
+});
+
+test('metadata prefix deletion remains a distinct explicit operation', async () => {
+  const { resolveLocalMetaMutation } = await import('./localDatabase');
+  assert.deepEqual(resolveLocalMetaMutation({ key: 'peerTombstone:employees:', deletePrefix: true }), {
+    kind: 'delete-prefix', key: 'peerTombstone:employees:',
+  });
+});
+
+test('metadata deletion rejects ambiguous or value-bearing mutations', async () => {
+  const { resolveLocalMetaMutation } = await import('./localDatabase');
+  assert.throws(() => resolveLocalMetaMutation({ key: 'meta:key', deleteExact: true, deletePrefix: true }), /حذف فراداده/);
+  assert.throws(() => resolveLocalMetaMutation({ key: 'meta:key', deleteExact: true, value: null }), /حذف فراداده/);
+  assert.throws(() => resolveLocalMetaMutation({ key: 'meta:key' }), /مقدار فراداده/);
+});
