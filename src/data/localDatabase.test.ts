@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isSameOutboxRevision, shouldQueueLocalSync } from './localDatabase';
+import { isSameOutboxRevision, shouldQueueLocalSync, shouldQueueSupabaseRecord } from './localDatabase';
 
 test('an unchanged outbox revision can be acknowledged', () => {
   assert.equal(isSameOutboxRevision(12, 12), true);
@@ -44,4 +44,11 @@ test('metadata deletion rejects ambiguous or value-bearing mutations', async () 
   assert.throws(() => resolveLocalMetaMutation({ key: 'meta:key', deleteExact: true, deletePrefix: true }), /حذف فراداده/);
   assert.throws(() => resolveLocalMetaMutation({ key: 'meta:key', deleteExact: true, value: null }), /حذف فراداده/);
   assert.throws(() => resolveLocalMetaMutation({ key: 'meta:key' }), /مقدار فراداده/);
+});
+
+
+test('P2P-only follow-up notes never enter the Supabase outbox', () => {
+  assert.equal(shouldQueueSupabaseRecord('followupNotes', true), false);
+  assert.equal(shouldQueueSupabaseRecord('journals', true), true);
+  assert.equal(shouldQueueSupabaseRecord('journals', false), false);
 });
