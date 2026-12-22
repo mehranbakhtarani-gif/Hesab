@@ -1042,6 +1042,10 @@ function HesabApp() {
         showToast('دسترسی دستگاه همتا لغو و همگام شد.');
       } else if (pkt.type === 'STATE_BATCH') {
         if (!isSupportedMeshDeltaBatch(pkt.changes)) return false;
+        // Lifecycle envelopes are schema-valid but are not yet persisted/applied
+        // end-to-end. Never ACK a packet whose causal operations this client
+        // would silently discard; retain it in the sender outbox for safe retry.
+        if (pkt.changes.some((change) => (change.lifecycleEvents?.length ?? 0) > 0)) return false;
         if (pkt.tombstones !== undefined && (
           !Array.isArray(pkt.tombstones) ||
           pkt.tombstones.some((entry) => !entry || typeof entry.storageKey !== 'string' ||
@@ -1217,6 +1221,9 @@ function HesabApp() {
         }
         showToast(`بستهٔ چندبخشی P2P از «${pkt.fromName}» به‌صورت اتمیک ادغام شد.`);
       } else if (pkt.type === 'STATE_DELTA') {
+        // Do not ACK causal lifecycle data until its event history is durably
+        // merged with the canonical row and legacy tombstone state.
+        if ((pkt.lifecycleEvents?.length ?? 0) > 0) return false;
         if (!pkt.storageKey || pkt.payload === undefined || !isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload) ||
             (pkt.deletedRecords !== undefined &&
               (!Array.isArray(pkt.deletedRecords) || !isSupportedMeshDeltaPayload(pkt.storageKey, pkt.deletedRecords)))) {
