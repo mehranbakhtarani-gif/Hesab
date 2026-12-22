@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMeshRecordLifecycleEventsForCollection, mergeMeshRecordLifecycleEvents, resolveMeshRecordLifecycle, resolveMeshRecordLifecycleEvents, validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent } from './meshRecordLifecycle';
+import { createMeshRecordLifecycleEventsForCollection, getMeshRecordLifecycleCausalAncestors, mergeMeshRecordLifecycleEvents, resolveMeshRecordLifecycle, resolveMeshRecordLifecycleEvents, validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent } from './meshRecordLifecycle';
 
 test('a restore supersedes the exact delete it observed, independent of delivery order', () => {
   const deletion = { id: 'manager-a:delete-1', kind: 'delete' as const, supersedes: [] };
@@ -224,4 +224,20 @@ test('collection transition rejects duplicate identities and reused event IDs', 
     ...base, nextRecords: [{ id: 'invoice-1' }],
     existingEvents: [lifecycleEvent({ id: 'event-1', storageKey: base.storageKey })],
   }), /unique and non-empty/);
+});
+test('causal ancestor lookup follows transitive supersedes links and preserves unknown predecessors', () => {
+  const deletion: MeshRecordLifecycleEvent = {
+    id: 'manager-a:delete', originDeviceId: 'manager-a', storageKey: 'employees', recordId: 'employee-1',
+    kind: 'delete', supersedes: ['legacy:unknown-delete'], schemaVersion: 1,
+  };
+  const restoration: MeshRecordLifecycleEvent = {
+    ...deletion, id: 'manager-a:restore', kind: 'restore', supersedes: [deletion.id],
+  };
+  const laterDeletion: MeshRecordLifecycleEvent = {
+    ...deletion, id: 'manager-b:delete-later', originDeviceId: 'manager-b', kind: 'delete', supersedes: [restoration.id],
+  };
+  assert.deepEqual(getMeshRecordLifecycleCausalAncestors([deletion, restoration, laterDeletion], laterDeletion.id), [
+    'legacy:unknown-delete', deletion.id, restoration.id,
+  ].sort());
+  assert.throws(() => getMeshRecordLifecycleCausalAncestors([deletion], 'missing:event'), /Unknown/);
 });
