@@ -107,8 +107,8 @@ The local write path now allocates schema-v2 sequence metadata inside the existi
 - `meshLifecycleV2:origin` persists the current device installation epoch.
 - `meshLifecycleV2:sequence:<deviceId>:<originEpoch>` stores the per-origin counter.
 - `meshLifecycleV2:event:<eventId>` stores the immutable schema-v2 shadow event.
-- Allocation reads the counter and existing v2 events from the transaction's metadata snapshot, validates the batch, then appends the epoch, counter, and events to the very same metadata write set as the business commit. A transaction abort therefore rolls back both the sequence and its event; concurrent Dexie read-write transactions cannot allocate the same sequence from a stale counter.
+- Allocation reads the counter and existing v2 events from the transaction's metadata snapshot, verifies the counter is not behind the highest durable sequence for that origin epoch, validates the batch, then appends the epoch, counter, and events to the very same metadata write set as the business commit. A transaction abort therefore rolls back both the sequence and its event; concurrent Dexie read-write transactions cannot allocate the same sequence from a stale counter.
 
-The schema-v2 shadow events are currently local persistence metadata only. The outbound P2P envelope still carries schema-v1 events, and receivers do not consume v2 events yet. Focused unit tests cover contiguous batch allocation, duplicate event ID rejection, and counter exhaustion; transaction-level crash/rollback and multi-tab browser tests remain outstanding.
+The schema-v2 shadow events are currently local persistence metadata only. The outbound P2P envelope still carries schema-v1 events, and receivers do not consume v2 events yet. Focused unit tests cover contiguous batch allocation, duplicate event ID rejection, stale-counter rejection, and counter exhaustion; transaction-level crash/rollback and multi-tab browser tests remain outstanding.
 
 Checkpoint proposal/ACK messages, roster persistence, migration barrier, receiver checkpoint storage, and compaction are not implemented. Do not emit schema-v2 events on the wire or compact schema-v1 history yet.
