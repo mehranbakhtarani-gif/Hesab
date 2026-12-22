@@ -56,3 +56,10 @@ test('rejects records with missing required fields or invalid primitive values',
   const currency = validRecords[10][1];
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.currencies, [{ ...currency, rateToIrr: Infinity }]), false);
 });
+
+
+test('rejects party records without the required price tier', () => {
+  const party = validRecords[5][1];
+  const { priceTier: _priceTier, ...partyWithoutPriceTier } = party;
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.parties, [partyWithoutPriceTier]), false);
+});
