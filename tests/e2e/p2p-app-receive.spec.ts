@@ -13,6 +13,16 @@ async function openSender(page: Page) {
 async function openAppReceiver(page: Page) {
   await page.goto('./');
   await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  await page.evaluate(async () => {
+    const transportUrl = new URL('/src/data/webrtcPeerTransport.ts', location.origin).href;
+    const transport = await import(/* @vite-ignore */ transportUrl);
+    const observed: Array<{ operationId: string; fromDeviceId: string; packet: unknown }> = [];
+    (window as Window & { __appPeerOperations?: typeof observed }).__appPeerOperations = observed;
+    transport.subscribeToPeerOperations(async (operationId: string, packet: unknown, fromDeviceId: string) => {
+      observed.push({ operationId, fromDeviceId, packet });
+      return false;
+    });
+  });
 }
 
 async function seedLifecycleDelete(context: BrowserContext, operationId: string, recordId: string) {
@@ -130,7 +140,7 @@ test('actual App STATE_DELTA handler commits lifecycle, journal and inbox before
     await expect.poll(() => sender.evaluate(() =>
       window.p2pHarness.acknowledgements.some((ack) => ack.operationId === 'app-handler-delta-retry')
     ), { timeout: 5_000 }).toBe(false);
-    await expect(receiver.getByText(/رویداد چرخهٔ عمر نامعتبر بود/)).toBeVisible();
+    await expect(receiver.getByText(/رویداد چرخهٔ عمر بستهٔ P2P نامعتبر بود/)).toBeVisible();
     expect(await readReceiverInbox(receiver, operationId)).toBe(false);
     expect((await readReceiverJournal(receiver) ?? []).some((row: { id: string }) => row.id === record.id)).toBe(false);
 
@@ -206,6 +216,9 @@ test('actual App STATE_BATCH handler atomically persists multiple records and th
       }],
     };
     await sendOperation(sender, operationId, packet);
+    await expect.poll(() => receiver.evaluate(() =>
+      (window as Window & { __appPeerOperations?: unknown[] }).__appPeerOperations?.length ?? 0
+    )).toBeGreaterThan(0);
     await expect.poll(() => sender.evaluate(() =>
       window.p2pHarness.acknowledgements.filter((ack) => ack.operationId === 'app-handler-batch-commit')
     )).toHaveLength(1);
@@ -270,6 +283,9 @@ test('actual App STATE_BATCH handler rejects lifecycle metadata outside the batc
     // Give the receiver transport time to process the invalid packet; a
     // synchronous "no ACK yet" assertion would pass before delivery occurs.
     await sender.waitForTimeout(1_000);
+    expect(await receiver.evaluate(() =>
+      (window as Window & { __appPeerOperations?: unknown[] }).__appPeerOperations?.length ?? 0
+    )).toBeGreaterThan(0);
     expect(await sender.evaluate(() =>
       window.p2pHarness.acknowledgements.some((ack) => ack.operationId === 'app-handler-batch-invalid-retry')
     )).toBe(false);
