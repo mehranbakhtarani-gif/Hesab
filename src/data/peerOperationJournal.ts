@@ -246,3 +246,21 @@ export async function getPeerOperationQueueSummary(): Promise<{
     receivedOperationIds,
   };
 }
+
+
+/** Exponential retry delay for one peer, capped to avoid a hot resend loop. */
+export function peerOperationRetryDelayMs(attemptCount: number): number {
+  const safeAttempt = Math.max(1, Math.min(5, Math.floor(Number(attemptCount) || 1)));
+  return Math.min(60_000, 4_000 * (2 ** (safeAttempt - 1)));
+}
+
+export function shouldRetryPeerOperation(
+  operation: Pick<PeerOperationEnvelope, 'attemptsByDevice' | 'lastAttemptAtByDevice'>,
+  peerDeviceId: string,
+  nowMs = Date.now(),
+): boolean {
+  const lastAttempt = Date.parse(operation.lastAttemptAtByDevice[peerDeviceId] ?? '');
+  if (!Number.isFinite(lastAttempt)) return true;
+  const attempts = Math.max(1, Number(operation.attemptsByDevice[peerDeviceId] ?? 1));
+  return nowMs - lastAttempt >= peerOperationRetryDelayMs(attempts);
+}
