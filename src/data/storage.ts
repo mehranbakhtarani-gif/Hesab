@@ -741,6 +741,7 @@ export async function commitDurableStorageBatch(
       lifecycleMetaEntries.push({ key: `meshLifecycle:${event.id}`, value: event });
     }
   }
+  let outboundPacket: Record<string, unknown> | null = null;
   const extraP2PChanges = options.extraP2PChanges ?? [];
   if (extraP2PChanges.some((change) => change.storageKey !== STORAGE_KEYS.bankReconciliation ||
       !isBankReconciliationBackupPayload(change.payload))) {
@@ -787,7 +788,7 @@ export async function commitDurableStorageBatch(
             .filter((entry): entry is { storageKey: string; record: unknown } =>
               typeof entry.storageKey === 'string' && entry.record !== undefined)
         : [];
-      const packet = changes.length === 1
+      const packet: Record<string, unknown> = changes.length === 1
         ? { type: 'STATE_DELTA', fromDeviceId: identity.deviceId, fromName,
             storageKey: changes[0].storageKey, payload: changes[0].payload,
             ...('deletedRecords' in changes[0] ? { deletedRecords: changes[0].deletedRecords } : {}),
@@ -796,6 +797,7 @@ export async function commitDurableStorageBatch(
             sentAt }
         : { type: 'STATE_BATCH', fromDeviceId: identity.deviceId, fromName, changes,
             ...(tombstoneSnapshot.length ? { tombstones: tombstoneSnapshot } : {}), sentAt };
+      outboundPacket = packet;
       p2pMetaEntries.push({
         key: `peerOutbox:${id}`,
         value: {
@@ -913,6 +915,30 @@ export async function commitDurableStorageBatch(
         sourceEvents: generatedLifecycleEvents,
         existingEvents: existingV2Events,
       });
+      // Attach the exact v2 events allocated in this same durable transaction
+      // to the already-prepared outbox envelope. The v1 snapshot remains
+      // authoritative; receivers can validate each shadow event against it.
+      if (outboundPacket && allocation.events.length) {
+        const eventsByStorageKey = new Map<string, MeshRecordLifecycleEventV2[]>();
+        for (const event of allocation.events) {
+          const group = eventsByStorageKey.get(event.storageKey) ?? [];
+          group.push(event);
+          eventsByStorageKey.set(event.storageKey, group);
+        }
+        if (outboundPacket.type === 'STATE_DELTA') {
+          const storageKey = outboundPacket.storageKey;
+          const events = typeof storageKey === 'string' ? eventsByStorageKey.get(storageKey) : undefined;
+          if (events?.length) outboundPacket.lifecycleEventsV2 = events;
+        } else if (outboundPacket.type === 'STATE_BATCH' && Array.isArray(outboundPacket.changes)) {
+          for (const change of outboundPacket.changes) {
+            if (!change || typeof change !== 'object' || Array.isArray(change)) continue;
+            const candidate = change as Record<string, unknown>;
+            const events = typeof candidate.storageKey === 'string'
+              ? eventsByStorageKey.get(candidate.storageKey) : undefined;
+            if (events?.length) candidate.lifecycleEventsV2 = events;
+          }
+        }
+      }
       atomicMetaEntries.push(
         { key: originKey, value: { deviceId: lifecycleOriginDeviceId, originEpoch } },
         { key: counterKey, value: allocation.nextSequence },
