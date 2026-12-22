@@ -72,6 +72,12 @@ import { writeWorkspaceFolderSnapshot } from './workspaceFolder';
 import { exportBankReconciliationBackup, isBankReconciliationBackupPayload } from './bankReconciliationStore';
 import { ensureLocalMeshIdentity, loadPairedPeersFromIdb } from './indexedDbVault';
 import {
+  createMeshRecordLifecycleEventsForCollection,
+  mergeMeshRecordLifecycleEvents,
+  validateMeshRecordLifecycleEvents,
+} from './meshRecordLifecycle';
+import type { MeshRecordLifecycleEvent } from './meshRecordLifecycle';
+import {
   INITIAL_ACCOUNTS,
   INITIAL_BANK_LOANS,
   INITIAL_EMPLOYEES,
@@ -654,6 +660,42 @@ export async function commitDurableStorageBatch(
       ((item.key === STORAGE_KEYS.company || item.key === STORAGE_KEYS.invoiceSettings) &&
         Boolean(item.storedValue) && typeof item.storedValue === 'object') ||
       (item.key === STORAGE_KEYS.lockedFiscalYears && Array.isArray(item.storedValue))));
+
+  // Lifecycle history is durable even when no peer is currently connected:
+  // a later pairing/bootstrap must still carry the causal delete/restore chain.
+  const lifecycleMetaEntries: Array<{ key: string; value: MeshRecordLifecycleEvent }> = [];
+  let lifecycleSnapshot: MeshRecordLifecycleEvent[] = [];
+  if (options.queueP2P !== false) {
+    const storedLifecycleRows = await listLocalMetaEntries<MeshRecordLifecycleEvent>('meshLifecycle:');
+    const existingLifecycleEvents = storedLifecycleRows.map((row) => row.value);
+    validateMeshRecordLifecycleEvents(existingLifecycleEvents);
+    const lifecycleIdentity = await ensureLocalMeshIdentity();
+    const generatedLifecycleEvents: MeshRecordLifecycleEvent[] = [];
+    for (const item of p2pEligible) {
+      const identityField = P2P_RECORD_IDENTITY_FIELD[item.key];
+      if (!identityField || !Array.isArray(item.storedValue)) continue;
+      const previousRecords = Array.isArray(item.previousDurableValue)
+        ? item.previousDurableValue
+        : item.storedValue;
+      const generated = createMeshRecordLifecycleEventsForCollection({
+        storageKey: item.key,
+        originDeviceId: lifecycleIdentity.deviceId,
+        identityField,
+        previousRecords,
+        nextRecords: item.storedValue,
+        existingEvents: [...existingLifecycleEvents, ...generatedLifecycleEvents],
+        createEventId: () => {
+          if (!globalThis.crypto?.randomUUID) throw new Error('ساخت شناسهٔ یکتای رویداد چرخهٔ عمر ممکن نشد.');
+          return `${lifecycleIdentity.deviceId}:${crypto.randomUUID()}`;
+        },
+      });
+      generatedLifecycleEvents.push(...generated);
+    }
+    lifecycleSnapshot = mergeMeshRecordLifecycleEvents(existingLifecycleEvents, generatedLifecycleEvents);
+    for (const event of generatedLifecycleEvents) {
+      lifecycleMetaEntries.push({ key: `meshLifecycle:${event.id}`, value: event });
+    }
+  }
   const extraP2PChanges = options.extraP2PChanges ?? [];
   if (extraP2PChanges.some((change) => change.storageKey !== STORAGE_KEYS.bankReconciliation ||
       !isBankReconciliationBackupPayload(change.payload))) {
@@ -683,10 +725,12 @@ export async function commitDurableStorageBatch(
       const changes = [
         ...p2pEligible.map((item) => {
           const deletedRecords = getDeletedP2PRecords(item);
+          const lifecycleEvents = lifecycleSnapshot.filter((event) => event.storageKey === item.key);
           return {
             storageKey: item.key,
             payload: item.storedValue,
             ...(deletedRecords.length ? { deletedRecords } : {}),
+            ...(lifecycleEvents.length ? { lifecycleEvents } : {}),
           };
         }),
         ...extraP2PChanges,
@@ -756,7 +800,7 @@ export async function commitDurableStorageBatch(
   // and the receive-side idempotency marker.
   await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
     recordKey, data: storedValue, options: { enqueueForSync: false as const },
-  })), [...metaEntries, ...p2pMetaEntries, ...tombstoneMetaEntries, ...receivedMetaEntries], options.validateMetaEntries);
+  })), [...metaEntries, ...p2pMetaEntries, ...tombstoneMetaEntries, ...receivedMetaEntries, ...lifecycleMetaEntries], options.validateMetaEntries);
 
   const mirrorPendingKeys: string[] = [];
   for (const item of prepared) {
