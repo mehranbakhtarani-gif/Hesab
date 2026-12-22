@@ -1232,7 +1232,7 @@ function HesabApp() {
           showToast('پیام P2P نامعتبر یا پشتیبانی‌نشده بود؛ تأیید دریافت صادر نشد تا فرستنده آن را از صف حذف نکند.');
           return false;
         }
-        const incomingLifecycleEvents = pkt.lifecycleEvents ?? [];
+        const incomingLifecycleEvents = (pkt.lifecycleEvents ?? []) as MeshRecordLifecycleEvent[];
         let mergedLifecycleEvents: MeshRecordLifecycleEvent[] = [];
         let lifecycleTombstoneRows: Array<{ key: string; value: unknown }> = [];
         const lifecycleRestoreKeys = new Set<string>();
@@ -1473,7 +1473,7 @@ function HesabApp() {
                 const recordId = (record as Record<string, unknown>)[lifecycleIdentityField];
                 if (typeof recordId !== 'string') return true;
                 const lifecycleState = resolveMeshRecordLifecycleEvents(
-                  mergedLifecycleEvents, pkt.storageKey, recordId,
+                  mergedLifecycleEvents, pkt.storageKey!, recordId,
                 ).state;
                 if (lifecycleState === 'conflict') throw new Error('Conflicting lifecycle operations cannot be ACKed.');
                 return lifecycleState !== 'present';
