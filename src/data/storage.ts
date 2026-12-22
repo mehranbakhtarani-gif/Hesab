@@ -847,6 +847,10 @@ export async function commitDurableStorageBatch(
     : [];
   // One Dexie transaction commits canonical records, sync rows, P2P envelopes,
   // and the receive-side idempotency marker.
+  const atomicMetaEntries = [
+    ...metaEntries, ...p2pMetaEntries, ...tombstoneMetaEntries,
+    ...receivedMetaEntries, ...lifecycleMetaEntries,
+  ];
   const validateAtomicMetaEntries = (existing: Array<{ key: string; value: unknown }>) => {
     if (lifecyclePersistenceEnabled) {
       const currentLifecycle = existing
@@ -884,7 +888,7 @@ export async function commitDurableStorageBatch(
         sourceEvents: generatedLifecycleEvents,
         existingEvents: existingV2Events,
       });
-      lifecycleMetaEntries.push(
+      atomicMetaEntries.push(
         { key: originKey, value: { deviceId: lifecycleOriginDeviceId, originEpoch } },
         { key: counterKey, value: allocation.nextSequence },
         ...allocation.events.map((event) => ({
@@ -894,10 +898,6 @@ export async function commitDurableStorageBatch(
     }
     options.validateMetaEntries?.(existing);
   };
-  const atomicMetaEntries = [
-    ...metaEntries, ...p2pMetaEntries, ...tombstoneMetaEntries,
-    ...receivedMetaEntries, ...lifecycleMetaEntries,
-  ];
   await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
     recordKey, data: storedValue, options: { enqueueForSync: false as const },
   })), atomicMetaEntries, validateAtomicMetaEntries);
