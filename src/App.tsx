@@ -973,7 +973,7 @@ function HesabApp() {
   }, [idbReady, journals.length, invoices.length, cheques.length, inventory.length, assets.length]);
 
   const applyIncomingMeshPacket = useCallback(
-    async (pkt: MeshDeltaPacket, receivedOperation?: { id: string; originDeviceId: string }): Promise<boolean> => {
+    async (pkt: MeshDeltaPacket): Promise<boolean> => {
       if (!pkt || pkt.fromDeviceId === localTabIdRef.current) return true;
       if (pkt.type === 'PING') {
         showToast(`پالس همگام‌سازی P2P از «${pkt.fromName || 'تب دیگر'}» دریافت شد.`);
@@ -1132,7 +1132,7 @@ function HesabApp() {
     return subscribeToPeerOperations(async (operationId, packet, fromDeviceId) => {
       try {
         if (await hasReceivedPeerOperation(operationId)) return true;
-        const applied = await applyIncomingMeshPacket(packet, { id: operationId, originDeviceId: fromDeviceId });
+        const applied = await applyIncomingMeshPacket(packet);
         if (!applied) return false;
         await recordReceivedPeerOperation(operationId, fromDeviceId);
         return true;
