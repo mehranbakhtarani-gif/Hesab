@@ -157,7 +157,20 @@ export function allocateMeshLifecycleV2EventBatch(args: {
       !Array.isArray(args.sourceEvents) || args.sourceEvents.length > 5000) {
     throw new Error('Invalid lifecycle origin allocation request.');
   }
-  let sequence: number = args.currentSequence as number;
+  const existingEvents = [...(args.existingEvents ?? [])];
+  validateMeshRecordLifecycleEventsV2(existingEvents);
+  const storedSequence = args.currentSequence === undefined ? 0 : args.currentSequence;
+  if (!Number.isSafeInteger(storedSequence) || (storedSequence as number) < 0) {
+    throw new Error('Lifecycle origin sequence counter is invalid or exhausted.');
+  }
+  const highestExistingSequence = existingEvents
+    .filter((event) => event.originDeviceId === args.originDeviceId &&
+      event.originEpoch === args.originEpoch)
+    .reduce((highest, event) => Math.max(highest, event.originSequence), 0);
+  if ((storedSequence as number) < highestExistingSequence) {
+    throw new Error('Lifecycle origin sequence counter is behind its durable event history.');
+  }
+  let sequence: number = storedSequence as number;
   const events = args.sourceEvents.map((source) => {
     sequence = nextMeshLifecycleOriginSequence(sequence);
     return {
@@ -172,7 +185,7 @@ export function allocateMeshLifecycleV2EventBatch(args: {
       supersedes: [...source.supersedes],
     };
   });
-  validateMeshRecordLifecycleEventsV2([...(args.existingEvents ?? []), ...events]);
+  validateMeshRecordLifecycleEventsV2([...existingEvents, ...events]);
   return { events, nextSequence: sequence };
 }
 
