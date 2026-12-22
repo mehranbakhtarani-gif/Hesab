@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
 test.skip(process.env.P2P_E2E_DEV !== 'true', 'Runs against Vite dev so the actual App receive handler and WebRTC transport are loaded.');
 
@@ -14,6 +14,39 @@ async function openAppReceiver(page: Page) {
   await page.goto('./');
   await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
 }
+
+async function seedLifecycleDelete(context: BrowserContext, operationId: string, recordId: string) {
+  const page = await context.newPage();
+  try {
+    await openSender(page);
+    await page.evaluate(async ({ operationId, recordId, journalsKey }) => {
+      const storageUrl = new URL('/src/data/storage.ts', location.origin).href;
+      const storage = await import(/* @vite-ignore */ storageUrl);
+      const eventId = `app-sender:${operationId}:delete-seed`;
+      const event = {
+        schemaVersion: 1,
+        id: eventId,
+        originDeviceId: 'app-sender',
+        storageKey: journalsKey,
+        recordId,
+        kind: 'delete',
+        supersedes: [],
+      };
+      await storage.commitDurableStorageBatch({ [journalsKey]: [] }, [], {
+        queueP2P: false,
+        receivedLifecycleEvents: [event],
+        receivedTombstones: [{
+          storageKey: journalsKey,
+          records: [{ id: recordId }],
+          lifecycleEventId: eventId,
+        }],
+      });
+    }, { operationId, recordId, journalsKey });
+  } finally {
+    await page.close();
+  }
+}
+
 
 async function pairSenderWithApp(sender: Page, receiver: Page) {
   const offer = await sender.evaluate(({ token }) =>
@@ -65,13 +98,14 @@ test('actual App STATE_DELTA handler commits lifecycle, journal and inbox before
   const senderContext = await browser.newContext();
   const receiverContext = await browser.newContext();
   try {
+    const operationId = 'app-handler-delta-retry';
+    const record = { id: 'app-handler-delta-journal', marker: operationId };
+    await seedLifecycleDelete(receiverContext, operationId, record.id);
     const sender = await senderContext.newPage();
     const receiver = await receiverContext.newPage();
     await Promise.all([openSender(sender), openAppReceiver(receiver)]);
     await pairSenderWithApp(sender, receiver);
 
-    const operationId = 'app-handler-delta-retry';
-    const record = { id: 'app-handler-delta-journal', marker: operationId };
     const basePacket = {
       type: 'STATE_DELTA',
       fromDeviceId: 'app-sender',
@@ -109,7 +143,7 @@ test('actual App STATE_DELTA handler commits lifecycle, journal and inbox before
         storageKey: journalsKey,
         recordId: record.id,
         kind: 'restore',
-        supersedes: [],
+        supersedes: ['app-sender:app-handler-delta-retry:delete-seed'],
       }],
     });
     await expect.poll(() => sender.evaluate(() =>
@@ -123,8 +157,16 @@ test('actual App STATE_DELTA handler commits lifecycle, journal and inbox before
       return database.listLocalMetaEntries('meshLifecycle:');
     });
     expect(lifecycle).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'meshLifecycle:app-sender:app-handler-delta-retry:delete-seed' }),
       expect.objectContaining({ key: 'meshLifecycle:app-sender:app-handler-delta-retry:restore' }),
     ]));
+    const tombstones = await receiver.evaluate(async () => {
+      const moduleUrl = new URL('/src/data/localDatabase.ts', location.origin).href;
+      const database = await import(/* @vite-ignore */ moduleUrl);
+      return database.listLocalMetaEntries('peerTombstone:');
+    });
+    expect(tombstones).toEqual([]);
+
   } finally {
     await Promise.all([senderContext.close(), receiverContext.close()]);
   }
@@ -135,13 +177,14 @@ test('actual App STATE_BATCH handler atomically persists multiple records and th
   const senderContext = await browser.newContext();
   const receiverContext = await browser.newContext();
   try {
+    const operationId = 'app-handler-batch-commit';
+    const first = { id: 'app-handler-batch-journal-a', marker: operationId };
+    await seedLifecycleDelete(receiverContext, operationId, first.id);
     const sender = await senderContext.newPage();
     const receiver = await receiverContext.newPage();
     await Promise.all([openSender(sender), openAppReceiver(receiver)]);
     await pairSenderWithApp(sender, receiver);
 
-    const operationId = 'app-handler-batch-commit';
-    const first = { id: 'app-handler-batch-journal-a', marker: operationId };
     const second = { id: 'app-handler-batch-journal-b', marker: operationId };
     const packet = {
       type: 'STATE_BATCH',
@@ -158,7 +201,7 @@ test('actual App STATE_BATCH handler atomically persists multiple records and th
           storageKey: journalsKey,
           recordId: first.id,
           kind: 'restore',
-          supersedes: [],
+          supersedes: ['app-sender:app-handler-batch-commit:delete-seed'],
         }],
       }],
     };
@@ -176,8 +219,16 @@ test('actual App STATE_BATCH handler atomically persists multiple records and th
       return database.listLocalMetaEntries('meshLifecycle:');
     });
     expect(lifecycle).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'meshLifecycle:app-sender:app-handler-batch-commit:delete-seed' }),
       expect.objectContaining({ key: 'meshLifecycle:app-sender:app-handler-batch-commit:restore' }),
     ]));
+    const tombstones = await receiver.evaluate(async () => {
+      const moduleUrl = new URL('/src/data/localDatabase.ts', location.origin).href;
+      const database = await import(/* @vite-ignore */ moduleUrl);
+      return database.listLocalMetaEntries('peerTombstone:');
+    });
+    expect(tombstones).toEqual([]);
+
   } finally {
     await Promise.all([senderContext.close(), receiverContext.close()]);
   }
