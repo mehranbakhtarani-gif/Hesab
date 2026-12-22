@@ -212,7 +212,7 @@ function stableMeshJson(value: unknown): string {
 /** Validate an atomic multi-key P2P operation before touching local state. */
 export function isSupportedMeshDeltaBatch(
   changes: unknown,
-): changes is Array<{ storageKey: string; payload: unknown; deletedRecords?: unknown[] }> {
+): changes is Array<{ storageKey: string; payload: unknown; deletedRecords?: unknown[]; lifecycleEvents?: MeshRecordLifecycleEvent[] }> {
   if (!Array.isArray(changes) || changes.length < 1 || changes.length > 32) return false;
   const seen = new Set<string>();
   for (const change of changes) {
@@ -223,6 +223,15 @@ export function isSupportedMeshDeltaBatch(
     if (candidate.deletedRecords !== undefined &&
         (!Array.isArray(candidate.deletedRecords) ||
           !isSupportedMeshDeltaPayload(candidate.storageKey, candidate.deletedRecords))) return false;
+    if (candidate.lifecycleEvents !== undefined) {
+      try {
+        validateMeshRecordLifecycleEvents(candidate.lifecycleEvents);
+        if ((candidate.lifecycleEvents as MeshRecordLifecycleEvent[])
+          .some((event) => event.storageKey !== candidate.storageKey)) return false;
+      } catch {
+        return false;
+      }
+    }
     seen.add(candidate.storageKey);
   }
   return true;
@@ -287,6 +296,22 @@ export function hasConflictingMeshRecordOverlap(
 
 export function getMeshRecordIdentityField(storageKey: string): string | null {
   return MESH_DELTA_SCHEMAS.get(storageKey)?.identity ?? null;
+}
+
+/** Attach immutable lifecycle events only to their matching collection change. */
+export function attachMeshLifecycleEventSnapshot<
+  T extends { storageKey: string; lifecycleEvents?: MeshRecordLifecycleEvent[] }
+>(
+  changes: T[],
+  events: readonly MeshRecordLifecycleEvent[],
+): T[] {
+  validateMeshRecordLifecycleEvents(events);
+  return changes.map((change) => {
+    const scoped = events.filter((event) => event.storageKey === change.storageKey);
+    return scoped.length
+      ? { ...change, lifecycleEvents: [...(change.lifecycleEvents ?? []), ...scoped] }
+      : change;
+  });
 }
 
 /** Attach bootstrap tombstone snapshots to the matching atomic changes. */
