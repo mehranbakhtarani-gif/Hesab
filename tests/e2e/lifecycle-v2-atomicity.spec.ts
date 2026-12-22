@@ -9,6 +9,10 @@ async function openWorkspace(page: Page) {
   await expect.poll(() => page.evaluate((key) => localStorage.getItem(key) !== null, invoiceStorageKey), {
     timeout: 30_000,
   }).toBe(true);
+  // Do not start fixture writes while startup recovery can still hydrate stale React state.
+  await expect.poll(() => page.evaluate(() =>
+    document.documentElement.dataset.hesabStorageReady === 'true'
+  ), { timeout: 30_000 }).toBe(true);
 }
 
 async function readLifecycleState(page: Page) {
