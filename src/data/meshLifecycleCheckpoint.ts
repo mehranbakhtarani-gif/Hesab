@@ -119,7 +119,7 @@ export function validateMeshLifecycleContiguousFrontier(
       !isSafeIdentifier(frontier.originEpoch, 128) ||
       !Number.isSafeInteger(frontier.coveredThroughSequence) ||
       frontier.coveredThroughSequence < 0 ||
-      frontier.coveredThroughSequence > events.length) {
+      frontier.coveredThroughSequence > 5000 || events.length > 5000) {
     throw new Error('Invalid lifecycle checkpoint frontier.');
   }
   const sequences = new Set(events
