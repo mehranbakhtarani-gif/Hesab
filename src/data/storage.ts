@@ -665,6 +665,7 @@ export async function commitDurableStorageBatch(
   // Lifecycle history is durable even when no peer is currently connected:
   // a later pairing/bootstrap must still carry the causal delete/restore chain.
   const lifecycleMetaEntries: Array<{ key: string; value: MeshRecordLifecycleEvent }> = [];
+  const generatedLifecycleEvents: MeshRecordLifecycleEvent[] = [];
   let lifecycleSnapshot: MeshRecordLifecycleEvent[] = [];
   let awaitedLifecycleBaseline: Array<{ key: string; value: unknown }> = [];
   const lifecycleTrackingEnabled = options.queueP2P !== false &&
@@ -684,9 +685,9 @@ export async function commitDurableStorageBatch(
         lifecycleMetaEntries.push({ key: `meshLifecycle:${event.id}`, value: event });
       }
     }
-    const lifecycleIdentity = await ensureLocalMeshIdentity();
-    const generatedLifecycleEvents: MeshRecordLifecycleEvent[] = [];
-    for (const item of (lifecycleTrackingEnabled ? p2pEligible : [])) {
+    if (lifecycleTrackingEnabled) {
+      const lifecycleIdentity = await ensureLocalMeshIdentity();
+      for (const item of p2pEligible) {
       const identityField = P2P_RECORD_IDENTITY_FIELD[item.key];
       if (!identityField || !Array.isArray(item.storedValue)) continue;
       const previousRecords = Array.isArray(item.previousDurableValue)
@@ -705,6 +706,7 @@ export async function commitDurableStorageBatch(
         },
       });
       generatedLifecycleEvents.push(...generated);
+      }
     }
     lifecycleSnapshot = mergeMeshRecordLifecycleEvents(existingLifecycleEvents, generatedLifecycleEvents);
     for (const event of generatedLifecycleEvents) {
