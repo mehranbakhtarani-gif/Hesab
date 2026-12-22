@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeMeshRecordLifecycleEvents, resolveMeshRecordLifecycle, resolveMeshRecordLifecycleEvents, validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent } from './meshRecordLifecycle';
+import { createMeshRecordLifecycleEventsForCollection, mergeMeshRecordLifecycleEvents, resolveMeshRecordLifecycle, resolveMeshRecordLifecycleEvents, validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent } from './meshRecordLifecycle';
 
 test('a restore supersedes the exact delete it observed, independent of delivery order', () => {
   const deletion = { id: 'manager-a:delete-1', kind: 'delete' as const, supersedes: [] };
@@ -161,4 +161,67 @@ test('versioned event validation and merge reject cyclic causal histories', () =
     /Cyclic record lifecycle history/);
   assert.throws(() => mergeMeshRecordLifecycleEvents([], [deletion, restoration]),
     /Cyclic record lifecycle history/);
+});
+
+
+test('collection transition creates delete events and causally supersedes observed history', () => {
+  const prior = lifecycleEvent({ id: 'device-a:restore-1', kind: 'restore' });
+  const generated = createMeshRecordLifecycleEventsForCollection({
+    storageKey: prior.storageKey,
+    originDeviceId: 'device-b',
+    identityField: 'id',
+    previousRecords: [{ id: prior.recordId }],
+    nextRecords: [],
+    existingEvents: [prior],
+    createEventId: () => 'device-b:delete-2',
+  });
+  assert.deepEqual(generated, [{
+    id: 'device-b:delete-2', originDeviceId: 'device-b',
+    storageKey: prior.storageKey, recordId: prior.recordId,
+    kind: 'delete', supersedes: [prior.id], schemaVersion: 1,
+  }]);
+  assert.deepEqual(resolveMeshRecordLifecycleEvents(
+    [...generated, prior], prior.storageKey, prior.recordId,
+  ), { state: 'deleted', maximalOperationIds: ['device-b:delete-2'] });
+});
+
+test('collection transition creates restore only from known causal deletion history', () => {
+  const deletion = lifecycleEvent();
+  const generated = createMeshRecordLifecycleEventsForCollection({
+    storageKey: deletion.storageKey,
+    originDeviceId: 'device-b',
+    identityField: 'id',
+    previousRecords: [],
+    nextRecords: [{ id: deletion.recordId }],
+    existingEvents: [deletion],
+    createEventId: () => 'device-b:restore-2',
+  });
+  assert.deepEqual(generated[0], {
+    id: 'device-b:restore-2', originDeviceId: 'device-b',
+    storageKey: deletion.storageKey, recordId: deletion.recordId,
+    kind: 'restore', supersedes: [deletion.id], schemaVersion: 1,
+  });
+  assert.deepEqual(resolveMeshRecordLifecycleEvents(
+    [deletion, ...generated], deletion.storageKey, deletion.recordId,
+  ), { state: 'present', maximalOperationIds: ['device-b:restore-2'] });
+  assert.deepEqual(createMeshRecordLifecycleEventsForCollection({
+    storageKey: deletion.storageKey, originDeviceId: 'device-b', identityField: 'id',
+    previousRecords: [], nextRecords: [{ id: deletion.recordId }],
+    existingEvents: [], createEventId: () => 'unused',
+  }), [], 'legacy tombstones without causal event history are not inferred');
+});
+
+test('collection transition rejects duplicate identities and reused event IDs', () => {
+  const base = {
+    storageKey: 'billion_hesab_invoices_v2', originDeviceId: 'device-a',
+    identityField: 'id', previousRecords: [], existingEvents: [],
+    createEventId: () => 'event-1',
+  };
+  assert.throws(() => createMeshRecordLifecycleEventsForCollection({
+    ...base, nextRecords: [{ id: 'same' }, { id: 'same' }],
+  }), /duplicate record identity/);
+  assert.throws(() => createMeshRecordLifecycleEventsForCollection({
+    ...base, nextRecords: [{ id: 'invoice-1' }],
+    existingEvents: [lifecycleEvent({ id: 'event-1', storageKey: base.storageKey })],
+  }), /unique and non-empty/);
 });
