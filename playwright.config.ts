@@ -1,9 +1,20 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const deployedBaseURL = process.env.PLAYWRIGHT_BASE_URL;
+const productionPwaRun = process.env.P2P_E2E_PRODUCTION === 'true';
 
 export default defineConfig({
   testDir: './tests/e2e',
+  // Source-import integration specs run against Vite in dedicated CI steps.
+  // The broad browser suite runs against the production preview so PWA
+  // manifest and service-worker assertions exercise the built artifact.
+  testIgnore: productionPwaRun
+    ? [
+        '**/three-peer-transport.spec.ts',
+        '**/p2p-app-receive.spec.ts',
+        '**/lifecycle-v2-atomicity.spec.ts',
+      ]
+    : [],
   // Each test receives an isolated browser context; allow tests within a spec file to run concurrently.
   fullyParallel: true,
   workers: process.env.CI ? 4 : undefined,
