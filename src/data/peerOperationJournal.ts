@@ -73,6 +73,27 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
+
+/** Compare immutable operation identity without depending on JSON object key order. */
+function stablePeerJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stablePeerJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stablePeerJson(item)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'undefined';
+}
+
+export function isSamePeerOperationIdentity(
+  existing: Pick<PeerOperationEnvelope, 'originDeviceId' | 'packet' | 'targetDeviceIds'>,
+  incoming: { originDeviceId: string; packet: unknown; targetDeviceIds: string[] },
+): boolean {
+  return existing.originDeviceId === incoming.originDeviceId &&
+    stablePeerJson(existing.packet) === stablePeerJson(incoming.packet) &&
+    stablePeerJson([...existing.targetDeviceIds].sort()) === stablePeerJson([...incoming.targetDeviceIds].sort());
+}
+
 export function normalizePeerOperationTargets(ids: string[], originDeviceId: string): string[] {
   if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_REMOTE_TARGETS ||
       ids.some((id) => typeof id !== 'string' || id.trim().length === 0)) {
@@ -99,7 +120,13 @@ export async function enqueuePeerOperation(input: {
   const existing = await complete(store.get(input.id));
   if (existing) {
     await transactionDone(tx);
-    return existing as PeerOperationEnvelope;
+    const stored = existing as PeerOperationEnvelope;
+    if (!isSamePeerOperationIdentity(stored, {
+      originDeviceId: input.originDeviceId, packet: input.packet, targetDeviceIds: targets,
+    })) {
+      throw new Error('شناسهٔ عملیات P2P با محتوای متفاوت دوباره استفاده شده است.');
+    }
+    return stored;
   }
   const row: PeerOperationEnvelope = {
     id: input.id,
