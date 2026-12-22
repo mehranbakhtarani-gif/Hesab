@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - integration/final-main-merge-v2
+      - perf/ci-fast-pr-gates-clean
   pull_request:
     branches:
       - main
