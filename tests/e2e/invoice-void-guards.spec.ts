@@ -69,6 +69,7 @@ async function reloadWithFiscalLocks(page: Page, years: string[]) {
   }, { key: lockedYearsStorageKey, lockedYears: years });
   await page.reload();
   await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'فاکتورها و فروش', exact: true }).click();
   await expect(page.getByRole('button', { name: /INV-TEST-/ }).first()).toBeVisible();
   await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), lockedYearsStorageKey))
     .toEqual(years);
