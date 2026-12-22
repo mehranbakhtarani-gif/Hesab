@@ -172,3 +172,15 @@ This section supersedes earlier execution notes above where they conflict with t
 - The integration candidate PR #15 has not yet been updated with this entire downstream chain and remains Draft. Do not treat these lifecycle merges as a completed main-branch integration.
 
 Next required work remains independent Local-first durability verification, Supabase cloud sync and encrypted backup/restore, followed by three-device acceptance and preview deployment.
+
+## Verified execution update — 2026-12-23 (Local-first quota durability)
+
+This section supersedes earlier PR-state notes above where they conflict with the current GitHub state.
+
+- PR #104 is merged. It adds a browser assertion that the persisted accounting journal retains positive, balanced debit/credit totals after a simulated localStorage quota failure. Merge commit: `9e79086cef1f6b97597302a67c57c77ddbd631cd`.
+- PR #105 is merged after all three exact-head checks succeeded on `b926cb8936264ec11bb017a34daf965d38482705`: Hesab integration checks, PostgreSQL migration tests and Playwright browser checks. Merge commit: `7a33d503f3050f050e691266da81216515dcae41`.
+- PR #105 extends the quota test to assert the same committed journal exists in the canonical `hesab-local-first-v1` IndexedDB records table, not only in the legacy vault mirror.
+- PR #106 is open as Draft: `fix/indexeddb-first-domain-persistence`. It changes shared-key `saveStored` to commit through `commitDurableStorageBatch` before updating the localStorage compatibility mirror, and updates the App persistence effect to handle the async durable commit before mirroring to the legacy vault.
+- PR #106 head is `a6e8efba1d6522290a6077fc1f8cf3b18e0a9e1b`; no workflow runs or check-runs were visible on that exact head at the time of this update. Do not merge until exact-head CI and quota/browser tests pass.
+- The root integration candidate PR #15 is still Draft and currently points to `7a33d503f3050f050e691266da81216515dcae41`; it does not yet include PR #106.
+- The `saveStoredBatch` path and every direct caller of `saveStored` still require a separate call-site/atomicity audit. Do not declare Local-first persistence complete based only on PR #105 or #106.
