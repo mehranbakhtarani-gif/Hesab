@@ -308,6 +308,49 @@ test('journal edits wait for durable commit and preserve the draft on IndexedDB 
   expect(failedRow.data[0].debit).toBe(failedRow.data[0].credit);
 });
 
+test('legacy vault mirror failure is not reported as a failed canonical business commit', async ({ page }) => {
+  test.setTimeout(90_000);
+  const flag = '__hesab_fail_legacy_vault_mirror';
+  await seedAndInstallIndexedDbFailure(page);
+  await page.addInitScript((failureFlag) => {
+    const nativePut = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(value: unknown, key?: IDBValidKey) {
+      if (this.name === 'state_kv' && localStorage.getItem(failureFlag) === '1') {
+        localStorage.removeItem(failureFlag);
+        throw new DOMException('Simulated legacy vault write failure', 'QuotaExceededError');
+      }
+      return key === undefined ? nativePut.call(this, value) : nativePut.call(this, value, key);
+    };
+  }, flag);
+
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  await page.evaluate((failureFlag) => localStorage.setItem(failureFlag, '1'), flag);
+  await page.keyboard.press('F3');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('ثبت سند حسابداری مرکب')).toBeVisible();
+  await dialog.getByRole('button', { name: /اجاره دفتر/ }).click();
+  await expect(dialog.getByText('تراز دوبل برقرار است')).toBeVisible();
+  await dialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+
+  const canonical = await readLocalDatabase(page);
+  const row = canonical.records.find((item: { key: string }) => item.key === 'journals');
+  expect(row).toBeTruthy();
+  expect(row.data).toHaveLength(1);
+  expect(row.data[0].debit).toBe(row.data[0].credit);
+  await expect(page.getByRole('alert').filter({
+    hasText: 'داده در مخزن اصلی محلی ثبت شد؛ به‌روزرسانی نسخهٔ پشتیبان قدیمی ناموفق بود.',
+  })).toBeVisible();
+  await expect(page.getByRole('alert').filter({
+    hasText: 'ذخیرهٔ پایدار در مخزن اصلی محلی تأیید نشد',
+  })).toHaveCount(0);
+});
+
 test('QuotaExceededError preserves the prior local journal and exports the new IndexedDB copy', async ({ page }) => {
   test.setTimeout(90_000);
   const pageErrors: string[] = [];
