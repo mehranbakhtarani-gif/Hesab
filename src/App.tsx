@@ -1056,6 +1056,8 @@ function HesabApp() {
         const changes = attachMeshTombstoneSnapshot(pkt.changes, packetTombstones);
         if (!changes.length || changes.length > 32) return false;
         let mergedBatchLifecycleEvents: MeshRecordLifecycleEvent[] = [];
+        let batchLifecycleBaselineRows: Array<{ key: string; value: unknown }> = [];
+        let batchTombstoneBaselineRows: Array<{ key: string; value: unknown }> = [];
         let batchLifecycleTombstoneRows: Array<{ key: string; value: unknown }> = [];
         const batchLifecycleRestoreKeys = new Set<string>();
         if (incomingBatchLifecycleEvents.length) {
@@ -1063,6 +1065,7 @@ function HesabApp() {
             validateMeshRecordLifecycleEvents(incomingBatchLifecycleEvents);
             if (incomingBatchLifecycleEvents.some((event) => !getMeshRecordIdentityField(event.storageKey))) return false;
             const localLifecycleRows = await listLocalMetaEntries<MeshRecordLifecycleEvent>('meshLifecycle:');
+            batchLifecycleBaselineRows = localLifecycleRows;
             mergedBatchLifecycleEvents = mergeMeshRecordLifecycleEvents(
               localLifecycleRows.map((entry) => entry.value), incomingBatchLifecycleEvents,
             );
@@ -1071,7 +1074,8 @@ function HesabApp() {
                 mergedBatchLifecycleEvents, event.storageKey, event.recordId,
               ).state === 'conflict') return false;
             }
-            batchLifecycleTombstoneRows = await listLocalMetaEntries('peerTombstone:');
+            batchTombstoneBaselineRows = await listLocalMetaEntries('peerTombstone:');
+            batchLifecycleTombstoneRows = batchTombstoneBaselineRows;
             const snapshotRows = packetTombstones.map((entry) => {
               const identityField = getMeshRecordIdentityField(entry.storageKey);
               const id = identityField && entry.record && typeof entry.record === 'object'
@@ -1308,6 +1312,20 @@ function HesabApp() {
             receivedOperation,
             receivedTombstones: receivedBatchTombstones,
             receivedLifecycleEvents: incomingBatchLifecycleEvents,
+            validateMetaEntries: (existing) => {
+                          const compareNamespace = (prefix: string, expected: Array<{ key: string; value: unknown }>) => {
+                            const actual = existing.filter((entry) => entry.key.startsWith(prefix))
+                              .sort((left, right) => left.key.localeCompare(right.key));
+                            const baseline = expected.slice().sort((left, right) => left.key.localeCompare(right.key));
+                            if (actual.length !== baseline.length || actual.some((entry, index) =>
+                              entry.key !== baseline[index]?.key ||
+                              JSON.stringify(entry.value) !== JSON.stringify(baseline[index]?.value))) {
+                              throw new Error(`فرادادهٔ ${prefix} هم‌زمان تغییر کرده است؛ بسته برای جلوگیری از اعمال تاریخچهٔ قدیمی رد شد.`);
+                            }
+                          };
+                          compareNamespace('meshLifecycle:', lifecycleBaselineRows);
+                          compareNamespace('peerTombstone:', tombstoneBaselineRows);
+                        },
           });
           for (const change of changes) applyByKey[change.storageKey](nextValues[change.storageKey]);
         } catch (error) {
@@ -1330,6 +1348,8 @@ function HesabApp() {
         }
         const incomingLifecycleEvents = (pkt.lifecycleEvents ?? []) as MeshRecordLifecycleEvent[];
         let mergedLifecycleEvents: MeshRecordLifecycleEvent[] = [];
+        let lifecycleBaselineRows: Array<{ key: string; value: unknown }> = [];
+        let tombstoneBaselineRows: Array<{ key: string; value: unknown }> = [];
         let lifecycleTombstoneRows: Array<{ key: string; value: unknown }> = [];
         const lifecycleRestoreKeys = new Set<string>();
         if (incomingLifecycleEvents.length) {
@@ -1338,6 +1358,7 @@ function HesabApp() {
             if (!getMeshRecordIdentityField(pkt.storageKey) ||
                 incomingLifecycleEvents.some((event) => event.storageKey !== pkt.storageKey)) return false;
             const localLifecycleRows = await listLocalMetaEntries<MeshRecordLifecycleEvent>('meshLifecycle:');
+            lifecycleBaselineRows = localLifecycleRows;
             mergedLifecycleEvents = mergeMeshRecordLifecycleEvents(
               localLifecycleRows.map((entry) => entry.value), incomingLifecycleEvents,
             );
@@ -1346,7 +1367,8 @@ function HesabApp() {
                 mergedLifecycleEvents, pkt.storageKey, event.recordId,
               ).state === 'conflict') return false;
             }
-            lifecycleTombstoneRows = await listLocalMetaEntries('peerTombstone:');
+            tombstoneBaselineRows = await listLocalMetaEntries('peerTombstone:');
+            lifecycleTombstoneRows = tombstoneBaselineRows;
             const packetTombstones = pkt.tombstones ?? [];
             if (!Array.isArray(packetTombstones) || packetTombstones.some((entry) =>
               !entry || typeof entry.storageKey !== 'string' ||
@@ -1620,6 +1642,20 @@ function HesabApp() {
               receivedOperation,
               receivedTombstones: tombstoneGroups,
               receivedLifecycleEvents: incomingLifecycleEvents,
+              validateMetaEntries: (existing) => {
+                const compareNamespace = (prefix: string, expected: Array<{ key: string; value: unknown }>) => {
+                  const actual = existing.filter((entry) => entry.key.startsWith(prefix))
+                    .sort((left, right) => left.key.localeCompare(right.key));
+                  const baseline = expected.slice().sort((left, right) => left.key.localeCompare(right.key));
+                  if (actual.length !== baseline.length || actual.some((entry, index) =>
+                    entry.key !== baseline[index]?.key ||
+                    JSON.stringify(entry.value) !== JSON.stringify(baseline[index]?.value))) {
+                    throw new Error(`فرادادهٔ ${prefix} هم‌زمان تغییر کرده است؛ بسته برای جلوگیری از اعمال تاریخچهٔ قدیمی رد شد.`);
+                  }
+                };
+                compareNamespace('meshLifecycle:', lifecycleBaselineRows);
+                compareNamespace('peerTombstone:', tombstoneBaselineRows);
+              },
             });
             applyState();
           } catch (error) {
