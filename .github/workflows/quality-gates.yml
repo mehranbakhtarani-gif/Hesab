@@ -3,6 +3,7 @@ name: Candidate quality gates
 on:
   pull_request:
     branches:
+      - feat/p2p-lifecycle-v2-sender-emission
       - integration/final-main-merge-v2
       - feat/durable-p2p-outbox
       - feat/atomic-p2p-commit
@@ -10,6 +11,7 @@ on:
       - feat/p2p-lifecycle-v2-receiver-persistence
   push:
     branches:
+      - feat/p2p-lifecycle-v2-resolver
       - integration/final-main-merge-v2
       - feat/durable-p2p-outbox
       - feat/atomic-p2p-commit
