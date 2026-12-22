@@ -275,6 +275,34 @@ export function getMeshRecordLifecycleCausalAncestors(
   }
   return [...ancestors].sort();
 }
+/**
+ * Return only exact tombstone keys proven to be superseded by a restore.
+ * Legacy tombstones without lifecycleEventId and unrelated/prefix-sharing keys
+ * are intentionally retained for fail-closed compatibility.
+ */
+export function getRestoredMeshLifecycleTombstoneKeys(
+  events: readonly MeshRecordLifecycleEvent[],
+  tombstones: readonly Array<{ key: string; value: unknown }>,
+  storageKey: string,
+  recordId: string,
+): string[] {
+  validateMeshRecordLifecycleEvents(events);
+  const scoped = events.filter((event) => event.storageKey === storageKey && event.recordId === recordId);
+  const restorations = scoped.filter((event) => event.kind === 'restore' &&
+    resolveMeshRecordLifecycleEvents(scoped, storageKey, recordId).state === 'present');
+  if (!restorations.length) return [];
+  const byId = new Map(scoped.map((event) => [event.id, event]));
+  const exactKey = `peerTombstone:${storageKey}:${recordId}`;
+  return tombstones.filter(({ key, value }) => {
+    if (key !== exactKey || !value || typeof value !== 'object' || Array.isArray(value)) return false;
+    const metadata = value as Record<string, unknown>;
+    if (metadata.storageKey !== storageKey || typeof metadata.lifecycleEventId !== 'string') return false;
+    return restorations.some((restore) =>
+      getMeshRecordLifecycleCausalAncestors(scoped, restore.id).includes(metadata.lifecycleEventId!) &&
+      byId.get(metadata.lifecycleEventId!)?.kind === 'delete');
+  }).map(({ key }) => key);
+}
+
 /** Resolve only the event history belonging to the requested canonical identity. */
 export function resolveMeshRecordLifecycleEvents(
   events: readonly MeshRecordLifecycleEvent[],
