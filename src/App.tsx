@@ -847,7 +847,12 @@ function HesabApp() {
   }, [showToast]);
 
   const isFiscalYearLocked = useCallback(
-    (date: string) => isFiscalYearLockedInYears(lockedFiscalYears, date),
+    (date: string) => {
+      // Fiscal locks are monotonic: merge React state with the durable local copy
+      // so an early render cannot temporarily permit a locked-year mutation.
+      const persistedLocks = loadStored<string[]>(STORAGE_KEYS.lockedFiscalYears, []);
+      return isFiscalYearLockedInYears([...new Set([...lockedFiscalYears, ...persistedLocks])], date);
+    },
     [lockedFiscalYears],
   );
 
