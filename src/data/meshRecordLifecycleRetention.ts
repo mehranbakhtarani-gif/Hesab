@@ -1,10 +1,11 @@
 import {
+  MAX_MESH_RECORD_LIFECYCLE_EVENTS,
   mergeMeshRecordLifecycleEvents,
   validateMeshRecordLifecycleEvents,
   type MeshRecordLifecycleEvent,
 } from './meshRecordLifecycle';
 
-export const MAX_MESH_RECORD_LIFECYCLE_EVENTS = 5000;
+export { MAX_MESH_RECORD_LIFECYCLE_EVENTS };
 
 export interface MeshLifecycleRetentionPlan {
   accepted: boolean;
