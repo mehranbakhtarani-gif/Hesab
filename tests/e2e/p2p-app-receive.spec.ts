@@ -384,3 +384,75 @@ declare global {
     };
   }
 }
+
+
+test('actual App STATE_DELTA handler validates and durably stores matching schema-v2 shadow history before ACK', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const senderContext = await browser.newContext();
+  const receiverContext = await browser.newContext();
+  try {
+    const operationId = 'app-handler-delta-v2-shadow';
+    const record = journalRecord('app-handler-delta-v2-journal', operationId);
+    const deleteEventId = 'app-sender:app-handler-delta-v2-shadow:delete-seed';
+    await seedLifecycleDelete(receiverContext, operationId, record.id);
+    const sender = await senderContext.newPage();
+    const receiver = await receiverContext.newPage();
+    await Promise.all([openSender(sender), openAppReceiver(receiver)]);
+    await pairSenderWithApp(sender, receiver);
+
+    const restoreV1 = {
+      schemaVersion: 1,
+      id: 'app-sender:app-handler-delta-v2-shadow:restore',
+      originDeviceId: 'app-sender',
+      storageKey: journalsKey,
+      recordId: record.id,
+      kind: 'restore',
+      supersedes: [deleteEventId],
+    };
+    const restoreV2 = {
+      ...restoreV1,
+      schemaVersion: 2,
+      originEpoch: 'app-sender-install-epoch-v2',
+      originSequence: 1,
+    };
+    await sendOperation(sender, operationId, {
+      type: 'STATE_DELTA',
+      fromDeviceId: 'app-sender',
+      fromName: 'App Sender',
+      sentAt: new Date().toISOString(),
+      storageKey: journalsKey,
+      payload: [record],
+      lifecycleEvents: [restoreV1],
+      lifecycleEventsV2: [restoreV2],
+    });
+
+    await expect.poll(() => sender.evaluate((expectedOperationId) =>
+      window.p2pHarness.acknowledgements.filter((ack) => ack.operationId === expectedOperationId),
+      operationId
+    ), { timeout: 15_000 }).toHaveLength(1);
+    expect(await readReceiverJournal(receiver)).toEqual(expect.arrayContaining([record]));
+    expect(await readReceiverInbox(receiver, operationId)).toBe(true);
+    const v2Events = await receiver.evaluate(async () => {
+      const databaseUrl = new URL('/src/data/localDatabase.ts', location.origin).href;
+      const database = await import(/* @vite-ignore */ databaseUrl);
+      return database.listLocalMetaEntries('meshLifecycleV2:event:');
+    });
+    expect(v2Events).toEqual([
+      expect.objectContaining({
+        key: 'meshLifecycleV2:event:app-sender:app-handler-delta-v2-shadow:restore',
+        value: expect.objectContaining({
+          schemaVersion: 2,
+          originDeviceId: 'app-sender',
+          originEpoch: 'app-sender-install-epoch-v2',
+          originSequence: 1,
+          storageKey: journalsKey,
+          recordId: record.id,
+          kind: 'restore',
+          supersedes: [deleteEventId],
+        }),
+      }),
+    ]);
+  } finally {
+    await Promise.all([senderContext.close(), receiverContext.close()]);
+  }
+});
