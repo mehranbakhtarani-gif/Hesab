@@ -73,7 +73,6 @@ import { exportBankReconciliationBackup, isBankReconciliationBackupPayload } fro
 import { ensureLocalMeshIdentity, loadPairedPeersFromIdb } from './indexedDbVault';
 import {
   createMeshRecordLifecycleEventsForCollection,
-  mergeMeshRecordLifecycleEvents,
   validateMeshRecordLifecycleEvents,
 } from './meshRecordLifecycle';
 import type { MeshRecordLifecycleEvent } from './meshRecordLifecycle';
