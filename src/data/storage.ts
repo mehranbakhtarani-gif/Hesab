@@ -805,6 +805,12 @@ export async function commitDurableStorageBatch(
       if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('رکورد حذف‌شدهٔ P2P معتبر نیست.');
       const id = (record as Record<string, unknown>)[identityField];
       if (typeof id !== 'string' || !id.trim()) throw new Error('شناسهٔ tombstone معتبر نیست.');
+      if (group.lifecycleEventId) {
+        const linkedDelete = lifecycleSnapshot.find((event) =>
+          event.id === group.lifecycleEventId && event.kind === 'delete' &&
+          event.storageKey === group.storageKey && event.recordId === id);
+        if (!linkedDelete) throw new Error('شناسهٔ lifecycle tombstone به رویداد حذف معتبر و متناظر متصل نیست.');
+      }
       tombstoneMetaEntries.push({
         key: `peerTombstone:${group.storageKey}:${id}`,
         value: {
