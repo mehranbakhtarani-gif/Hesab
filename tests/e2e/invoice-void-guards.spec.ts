@@ -63,6 +63,17 @@ async function seedIsolatedInvoices(
   });
 }
 
+async function reloadWithFiscalLocks(page: Page, years: string[]) {
+  await page.evaluate(({ key, lockedYears }) => {
+    localStorage.setItem(key, JSON.stringify(lockedYears));
+  }, { key: lockedYearsStorageKey, lockedYears: years });
+  await page.reload();
+  await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: /INV-TEST-/ }).first()).toBeVisible();
+  await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), lockedYearsStorageKey))
+    .toEqual(years);
+}
+
 async function openInvoices(page: Page) {
   await page.goto('/');
   await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
@@ -90,6 +101,7 @@ test('single invoice void is blocked for a locked fiscal year', async ({ page })
   const row = invoice('test-locked-year', 'INV-TEST-002', false);
   await seedIsolatedInvoices(page, [row], ['1404']);
   await openInvoices(page);
+  await reloadWithFiscalLocks(page, ['1404']);
 
   await page.getByRole('button', { name: 'INV-TEST-002 فاکتور فروش رسمی', exact: true }).click();
   await page.getByRole('button', { name: 'ابطال فاکتور', exact: true }).click();
@@ -123,6 +135,7 @@ test('bulk invoice void fails atomically when any selected invoice belongs to a 
   ];
   await seedIsolatedInvoices(page, rows, ['1404']);
   await openInvoices(page);
+  await reloadWithFiscalLocks(page, ['1404']);
 
   await page.locator('table input[aria-label="انتخاب فاکتور INV-TEST-005"]').check();
   await page.locator('table input[aria-label="انتخاب فاکتور INV-TEST-006"]').check();
@@ -302,6 +315,7 @@ test('single invoice settlement is blocked in a locked fiscal year without chang
   const row = invoice('test-single-settle-locked', 'INV-TEST-SETTLE-LOCK-001', false);
   await seedIsolatedInvoices(page, [row], ['1404']);
   await openInvoices(page);
+  await reloadWithFiscalLocks(page, ['1404']);
 
   await page.getByRole('button', { name: 'INV-TEST-SETTLE-LOCK-001 فاکتور فروش رسمی', exact: true }).click();
   await page.getByRole('button', { name: 'تسویه یکجا نقدی', exact: true }).click();
@@ -320,6 +334,7 @@ test('bulk invoice settlement fails atomically when one selected invoice belongs
   ];
   await seedIsolatedInvoices(page, rows, ['1404']);
   await openInvoices(page);
+  await reloadWithFiscalLocks(page, ['1404']);
 
   await page.locator('table input[aria-label="انتخاب فاکتور INV-TEST-SETTLE-OPEN-001"]').check();
   await page.locator('table input[aria-label="انتخاب فاکتور INV-TEST-SETTLE-LOCK-002"]').check();
