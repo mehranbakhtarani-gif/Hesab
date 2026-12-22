@@ -4,6 +4,18 @@ test.skip(process.env.P2P_E2E_DEV !== 'true', 'Runs against Vite dev so the actu
 
 const token = 'e2e-shared-pairing-token';
 const journalsKey = 'billion_hesab_journals_v2';
+const journalRecord = (id: string, marker: string) => ({
+  id,
+  docNumber: id,
+  date: '1405/10/01',
+  description: marker,
+  accountCode: '1001',
+  accountName: 'حساب آزمایشی',
+  debit: 100,
+  credit: 0,
+  status: 'قطعی' as const,
+  marker,
+});
 
 async function openSender(page: Page) {
   await page.goto('/tests/fixtures/p2p-harness.html');
@@ -115,7 +127,7 @@ test('actual App STATE_DELTA handler commits lifecycle, journal and inbox before
   const receiverContext = await browser.newContext();
   try {
     const operationId = 'app-handler-delta-retry';
-    const record = { id: 'app-handler-delta-journal', marker: operationId };
+    const record = journalRecord('app-handler-delta-journal', operationId);
     await seedLifecycleDelete(receiverContext, operationId, record.id);
     const sender = await senderContext.newPage();
     const receiver = await receiverContext.newPage();
@@ -146,7 +158,7 @@ test('actual App STATE_DELTA handler commits lifecycle, journal and inbox before
     await expect.poll(() => sender.evaluate(() =>
       window.p2pHarness.acknowledgements.some((ack) => ack.operationId === 'app-handler-delta-retry')
     ), { timeout: 5_000 }).toBe(false);
-    await expect(receiver.getByText(/رویداد چرخهٔ عمر بستهٔ P2P نامعتبر بود/)).toBeVisible();
+    await expect(receiver.getByText(/رویداد چرخهٔ عمر نامعتبر بود/)).toBeVisible();
     expect(await readReceiverInbox(receiver, operationId)).toBe(false);
     expect((await readReceiverJournal(receiver) ?? []).some((row: { id: string }) => row.id === record.id)).toBe(false);
 
@@ -194,14 +206,14 @@ test('actual App STATE_BATCH handler atomically persists multiple records and th
   const receiverContext = await browser.newContext();
   try {
     const operationId = 'app-handler-batch-commit';
-    const first = { id: 'app-handler-batch-journal-a', marker: operationId };
+    const first = journalRecord('app-handler-batch-journal-a', operationId);
     await seedLifecycleDelete(receiverContext, operationId, first.id);
     const sender = await senderContext.newPage();
     const receiver = await receiverContext.newPage();
     await Promise.all([openSender(sender), openAppReceiver(receiver)]);
     await pairSenderWithApp(sender, receiver);
 
-    const second = { id: 'app-handler-batch-journal-b', marker: operationId };
+    const second = journalRecord('app-handler-batch-journal-b', operationId);
     const packet = {
       type: 'STATE_BATCH',
       fromDeviceId: 'app-sender',
@@ -259,7 +271,7 @@ test('actual App STATE_BATCH handler rejects lifecycle metadata outside the batc
   const senderContext = await browser.newContext();
   const receiverContext = await browser.newContext();
   const operationId = 'app-handler-batch-invalid-retry';
-  const record = { id: 'app-handler-batch-invalid-journal', marker: operationId };
+  const record = journalRecord('app-handler-batch-invalid-journal', operationId);
   try {
     const sender = await senderContext.newPage();
     const receiver = await receiverContext.newPage();
