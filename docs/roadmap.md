@@ -206,3 +206,12 @@ This section supersedes earlier PR-state notes above where they conflict with th
 - No `saveStoredBatch` call site was returned by the code-search index; this is not proof that no indirect or unindexed caller exists. Keep the batch API audit open.
 - Current open PR count: 19. PR #106 is included in that count. No merge was performed in this validation pass.
 - Next gate: add a direct quota-failure test for `saveStored` with a functioning IndexedDB implementation, inspect the App domain-state effect and its business mutation callers, then rerun all required checks on the resulting exact head. Do not merge based on the current green CI alone.
+
+
+## Verified execution update — 2026-12-23 (Canonical commit vs legacy mirror failure handling)
+
+- PR #106 advanced to head `916c77425097b9b7bd95167c5530adb287ab56ab` and remains Draft/open. The patch now separates the canonical `hesab-local-first-v1` commit result from the secondary legacy vault mirror result in the App domain-state persistence effect. A legacy `billion_hesab_vault_v1/state_kv` write failure is reported as a backup-mirror warning, not as failure of an already committed canonical business record.
+- Added Playwright regression coverage that injects a one-shot failure into the legacy `state_kv` mirror while preserving writes to the canonical local-first database. It asserts the journal remains durably committed and the user-facing message identifies the legacy backup mirror as the failed layer.
+- CI for exact head `916c77425097b9b7bd95167c5530adb287ab56ab` has started: Hesab integration checks and Playwright browser checks are queued; PostgreSQL migration tests are in progress. Do not merge until all exact-head checks complete successfully and the new browser test is verified.
+- The direct `saveStored` quota-specific unit test remains outstanding. Existing browser coverage exercises the canonical durable commit helper through business handlers; it does not independently invoke the exported `saveStored` function as an isolated API test.
+- PR #106 still has only three source/test paths plus the new browser test in scope: `src/App.tsx`, `src/data/storage.ts`, `src/data/storage.test.ts`, and `tests/e2e/storage-atomicity.spec.ts`.
