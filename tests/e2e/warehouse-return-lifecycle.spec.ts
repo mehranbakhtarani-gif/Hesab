@@ -157,7 +157,12 @@ test('warehouse slip, FIFO, inventory, movement and audit batch roll back togeth
     const nativePut = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function(value: unknown, key?: IDBValidKey) {
       const request = key === undefined ? nativePut.call(this, value) : nativePut.call(this, value, key);
-      if (this.name === 'records' && localStorage.getItem(abortFlag) === '1') {
+      const recordKey = value && typeof value === 'object'
+        ? (value as { key?: string }).key
+        : undefined;
+      if (this.name === 'records' &&
+          ['inventory', 'fifoLayers', 'warehouseSlips', 'movements'].includes(String(recordKey)) &&
+          localStorage.getItem(abortFlag) === '1') {
         localStorage.removeItem(abortFlag);
         localStorage.setItem('__hesab_warehouse_abort_count', String(
           Number(localStorage.getItem('__hesab_warehouse_abort_count') || '0') + 1,
