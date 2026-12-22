@@ -336,6 +336,11 @@ test('legacy vault mirror failure is not reported as a failed canonical business
   await dialog.getByRole('button', { name: /اجاره دفتر/ }).click();
   await expect(dialog.getByText('تراز دوبل برقرار است')).toBeVisible();
   await dialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
+  // Observe the transient recovery-mirror warning before waiting for dialog
+  // teardown and IndexedDB inspection, which can outlast the toast lifetime.
+  await expect(page.getByRole('alert').filter({
+    hasText: 'داده در مخزن اصلی محلی ثبت شد؛ به‌روزرسانی نسخهٔ پشتیبان قدیمی ناموفق بود.',
+  })).toBeVisible({ timeout: 15_000 });
   await expect(dialog).toBeHidden({ timeout: 15_000 });
 
   const canonical = await readLocalDatabase(page);
@@ -343,9 +348,6 @@ test('legacy vault mirror failure is not reported as a failed canonical business
   expect(row).toBeTruthy();
   expect(row.data).toHaveLength(1);
   expect(row.data[0].debit).toBe(row.data[0].credit);
-  await expect(page.getByRole('alert').filter({
-    hasText: 'داده در مخزن اصلی محلی ثبت شد؛ به‌روزرسانی نسخهٔ پشتیبان قدیمی ناموفق بود.',
-  })).toBeVisible();
   await expect(page.getByRole('alert').filter({
     hasText: 'ذخیرهٔ پایدار در مخزن اصلی محلی تأیید نشد',
   })).toHaveCount(0);
