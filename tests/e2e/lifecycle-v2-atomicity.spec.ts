@@ -60,6 +60,24 @@ test('schema-v2 lifecycle origin, sequence and delete event commit atomically wi
 });
 
 test('aborted business transaction does not persist schema-v2 sequence or lifecycle event', async ({ page }) => {
+  // Install the fault before the app imports Dexie; Dexie caches native IDB methods at module load.
+  await page.addInitScript(() => {
+    const nativePut = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(value: unknown, key?: IDBValidKey) {
+      const request = key === undefined
+        ? nativePut.call(this, value)
+        : nativePut.call(this, value, key);
+      if (this.name === 'records' && localStorage.getItem('__hesab_lifecycle_v2_abort') === '1') {
+        localStorage.removeItem('__hesab_lifecycle_v2_abort');
+        localStorage.setItem('__hesab_lifecycle_v2_abort_count', String(
+          Number(localStorage.getItem('__hesab_lifecycle_v2_abort_count') || '0') + 1,
+        ));
+        try { this.transaction.abort(); } catch { /* transaction may already have completed */ }
+      }
+      return request;
+    };
+    localStorage.setItem('__hesab_lifecycle_v2_abort_count', '0');
+  });
   await openWorkspace(page);
 
   await page.evaluate(async (storageKey) => {
@@ -71,27 +89,6 @@ test('aborted business transaction does not persist schema-v2 sequence or lifecy
 
   const before = await readLifecycleState(page);
   await page.evaluate(() => {
-    const nativePut = IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = function(value: unknown, key?: IDBValidKey) {
-      const request = key === undefined
-        ? nativePut.call(this, value)
-        : nativePut.call(this, value, key);
-      // Dexie may retain a native request reference before this hook is installed.
-      // Abort the first business-record write in the target transaction and
-      // assert the hook fired, rather than depending on a particular key shape.
-      if (this.name === 'records' && localStorage.getItem('__hesab_lifecycle_v2_abort') === '1') {
-        localStorage.removeItem('__hesab_lifecycle_v2_abort');
-        localStorage.setItem('__hesab_lifecycle_v2_abort_count', String(
-          Number(localStorage.getItem('__hesab_lifecycle_v2_abort_count') || '0') + 1,
-        ));
-        const transaction = this.transaction;
-        queueMicrotask(() => {
-          try { transaction.abort(); } catch { /* transaction may already have completed */ }
-        });
-      }
-      return request;
-    };
-    localStorage.setItem('__hesab_lifecycle_v2_abort_count', '0');
     localStorage.setItem('__hesab_lifecycle_v2_abort', '1');
   });
 
