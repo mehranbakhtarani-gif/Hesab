@@ -1223,7 +1223,8 @@ function HesabApp() {
             effectiveDeletedRecords = effectiveDeletedRecords.filter((record) => {
               if (!record || typeof record !== 'object' || Array.isArray(record)) return true;
               const recordId = (record as Record<string, unknown>)[identityField];
-              if (typeof recordId !== 'string') return true;
+              if (typeof recordId !== 'string' || !mergedBatchLifecycleEvents.some((event) =>
+                event.storageKey === change.storageKey && event.recordId === recordId)) return true;
               const state = resolveMeshRecordLifecycleEvents(
                 mergedBatchLifecycleEvents, change.storageKey, recordId,
               ).state;
@@ -1566,7 +1567,8 @@ function HesabApp() {
               effectiveDeletedRecords = effectiveDeletedRecords.filter((record) => {
                 if (!record || typeof record !== 'object' || Array.isArray(record)) return true;
                 const recordId = (record as Record<string, unknown>)[lifecycleIdentityField];
-                if (typeof recordId !== 'string') return true;
+                if (typeof recordId !== 'string' || !mergedLifecycleEvents.some((event) =>
+                  event.storageKey === pkt.storageKey && event.recordId === recordId)) return true;
                 const lifecycleState = resolveMeshRecordLifecycleEvents(
                   mergedLifecycleEvents, pkt.storageKey!, recordId,
                 ).state;
