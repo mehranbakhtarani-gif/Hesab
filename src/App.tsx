@@ -4576,6 +4576,12 @@ function HesabApp() {
 }
 
 
+// Expose the storage entry point only in the dedicated Playwright build.
+// This keeps the production PWA surface free of test-only mutation hooks.
+if (import.meta.env.VITE_E2E_STORAGE_TESTS === 'true' && typeof window !== 'undefined') {
+  (window as Window & { __hesabTestSaveStored?: typeof saveStored }).__hesabTestSaveStored = saveStored;
+}
+
 /** Login gate for shared sessions; offline-first users can still enter locally. */
 export default function App() {
   const [unlocked, setUnlocked] = useState(() => {
