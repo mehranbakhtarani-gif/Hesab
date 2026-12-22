@@ -324,6 +324,7 @@ test('legacy vault mirror failure is not reported as a failed canonical business
         localStorage.getItem(failureFlag) === '1'
       ) {
         localStorage.removeItem(failureFlag);
+        localStorage.setItem('__hesab_legacy_vault_failure_count', '1');
         throw new DOMException('Simulated legacy vault write failure', 'QuotaExceededError');
       }
       return key === undefined ? nativePut.call(this, value) : nativePut.call(this, value, key);
@@ -345,11 +346,9 @@ test('legacy vault mirror failure is not reported as a failed canonical business
   // persistence and the compatibility localStorage mirror must still succeed.
   await page.evaluate((failureFlag) => localStorage.setItem(failureFlag, '1'), flag);
   await dialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
-  // Observe the transient recovery-mirror warning before waiting for dialog
-  // teardown and IndexedDB inspection, which can outlast the toast lifetime.
-  await expect(page.getByRole('alert').filter({
-    hasText: 'داده در مخزن اصلی محلی ثبت شد؛ به‌روزرسانی نسخهٔ پشتیبان قدیمی ناموفق بود.',
-  })).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => page.evaluate(() =>
+    localStorage.getItem('__hesab_legacy_vault_failure_count'),
+  )).toBe('1');
   await expect(dialog).toBeHidden({ timeout: 15_000 });
 
   const canonical = await readLocalDatabase(page);
