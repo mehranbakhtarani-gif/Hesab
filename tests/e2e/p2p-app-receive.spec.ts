@@ -485,10 +485,10 @@ test('durable P2P sender outbox carries matching schema-v1 and schema-v2 lifecyc
         pairedAt: new Date().toISOString(),
         status: 'paired',
       });
-      await storage.commitDurableStorageBatch({
-        [journalsKey]: [],
-        [auditLogsKey]: [],
-      }, [], { queueP2P: false });
+      // Seed an explicit durable empty baseline. An absent IndexedDB row is
+      // intentionally not treated as an empty collection by lifecycle diffing.
+      await database.seedLocalRecordIfMissing('journals', []);
+      await database.seedLocalRecordIfMissing('auditLogs', []);
       await storage.commitDurableStorageBatch({
         [journalsKey]: [record],
       });
