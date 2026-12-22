@@ -336,15 +336,12 @@ export function applyMeshRecordLifecycleEvents(
   events: readonly MeshRecordLifecycleEvent[] = [],
 ): unknown {
   validateMeshRecordLifecycleEvents(events);
-  const identityField = getMeshRecordIdentityField(storageKey);
-  if (!identityField || !Array.isArray(payload) || events.some((event) =>
-    event.storageKey === storageKey && event.recordId.trim().length === 0)) {
-    if (events.length) throw new Error('Lifecycle events cannot be applied to this P2P collection.');
-    return payload;
-  }
-
   const relevant = events.filter((event) => event.storageKey === storageKey);
   if (!relevant.length) return payload;
+  const identityField = getMeshRecordIdentityField(storageKey);
+  if (!identityField || !Array.isArray(payload)) {
+    throw new Error('Lifecycle events cannot be applied to this P2P collection.');
+  }
   const states = new Map<string, 'present' | 'deleted' | 'conflict'>();
   for (const event of relevant) {
     if (!states.has(event.recordId)) {
