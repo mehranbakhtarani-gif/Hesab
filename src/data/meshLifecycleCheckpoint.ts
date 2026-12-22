@@ -134,6 +134,48 @@ export function validateMeshLifecycleContiguousFrontier(
   }
 }
 
+/**
+ * Allocate a contiguous local batch from a durable counter snapshot.
+ * Callers must read the counter and persist nextSequence plus these immutable
+ * events in the same IndexedDB transaction as the business mutation.
+ */
+export function allocateMeshLifecycleV2EventBatch(args: {
+  originDeviceId: string;
+  originEpoch: string;
+  currentSequence: unknown;
+  sourceEvents: readonly {
+    id: string;
+    storageKey: string;
+    recordId: string;
+    kind: MeshRecordLifecycleKind;
+    supersedes: string[];
+  }[];
+  existingEvents?: readonly MeshRecordLifecycleEventV2[];
+}): { events: MeshRecordLifecycleEventV2[]; nextSequence: number } {
+  if (!isSafeIdentifier(args.originDeviceId, 128) ||
+      !isSafeIdentifier(args.originEpoch, 128) ||
+      !Array.isArray(args.sourceEvents) || args.sourceEvents.length > 5000) {
+    throw new Error('Invalid lifecycle origin allocation request.');
+  }
+  let sequence = args.currentSequence;
+  const events = args.sourceEvents.map((source) => {
+    sequence = nextMeshLifecycleOriginSequence(sequence);
+    return {
+      id: source.id,
+      schemaVersion: 2 as const,
+      originDeviceId: args.originDeviceId,
+      originEpoch: args.originEpoch,
+      originSequence: sequence,
+      storageKey: source.storageKey,
+      recordId: source.recordId,
+      kind: source.kind,
+      supersedes: [...source.supersedes],
+    };
+  });
+  validateMeshRecordLifecycleEventsV2([...(args.existingEvents ?? []), ...events]);
+  return { events, nextSequence: sequence as number };
+}
+
 /** Return the next sequence; caller must persist it transactionally with its event. */
 export function nextMeshLifecycleOriginSequence(current: unknown): number {
   const value = current === undefined ? 0 : current;
