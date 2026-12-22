@@ -44,7 +44,7 @@ import { clearLocalFirstDatabase, listLocalMetaEntries, readLocalRecord } from '
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { exportBankReconciliationBackup, prepareBankReconciliationBackupRestore, prepareBankReconciliationSessionSave } from './data/bankReconciliationStore';
 import type { BankReconciliationReport } from './data/bankReconciliation';
-import { getRestoredMeshLifecycleTombstoneKeys, mergeMeshRecordLifecycleEvents, resolveMeshRecordLifecycleEvents, validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent } from './data/meshRecordLifecycle';
+import { assertMeshLifecycleMetadataBaseline, getRestoredMeshLifecycleTombstoneKeys, mergeMeshRecordLifecycleEvents, resolveMeshRecordLifecycleEvents, validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent } from './data/meshRecordLifecycle';
 import { writeWorkspaceFolderSnapshot } from './data/workspaceFolder';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
 import { hasClosedPeriodMutation as detectClosedPeriodMutation } from './data/closedPeriodMutation';
@@ -1315,19 +1315,8 @@ function HesabApp() {
             receivedTombstones: receivedBatchTombstones,
             receivedLifecycleEvents: incomingBatchLifecycleEvents,
             validateMetaEntries: incomingBatchLifecycleEvents.length ? (existing) => {
-                          const compareNamespace = (prefix: string, expected: Array<{ key: string; value: unknown }>) => {
-                            const actual = existing.filter((entry) => entry.key.startsWith(prefix))
-                              .sort((left, right) => left.key.localeCompare(right.key));
-                            const baseline = expected.slice().sort((left, right) => left.key.localeCompare(right.key));
-                            if (actual.length !== baseline.length || actual.some((entry, index) =>
-                              entry.key !== baseline[index]?.key ||
-                              JSON.stringify(entry.value) !== JSON.stringify(baseline[index]?.value))) {
-                              throw new Error(`فرادادهٔ ${prefix} هم‌زمان تغییر کرده است؛ بسته برای جلوگیری از اعمال تاریخچهٔ قدیمی رد شد.`);
-                            }
-                          };
-                          compareNamespace('meshLifecycle:', batchLifecycleBaselineRows);
-                          compareNamespace('peerTombstone:', batchTombstoneBaselineRows);
-                        } : undefined,
+              assertMeshLifecycleMetadataBaseline(existing, batchLifecycleBaselineRows, batchTombstoneBaselineRows);
+            } : undefined,
           });
           for (const change of changes) applyByKey[change.storageKey](nextValues[change.storageKey]);
         } catch (error) {
@@ -1645,18 +1634,7 @@ function HesabApp() {
               receivedTombstones: tombstoneGroups,
               receivedLifecycleEvents: incomingLifecycleEvents,
               validateMetaEntries: incomingLifecycleEvents.length ? (existing) => {
-                const compareNamespace = (prefix: string, expected: Array<{ key: string; value: unknown }>) => {
-                  const actual = existing.filter((entry) => entry.key.startsWith(prefix))
-                    .sort((left, right) => left.key.localeCompare(right.key));
-                  const baseline = expected.slice().sort((left, right) => left.key.localeCompare(right.key));
-                  if (actual.length !== baseline.length || actual.some((entry, index) =>
-                    entry.key !== baseline[index]?.key ||
-                    JSON.stringify(entry.value) !== JSON.stringify(baseline[index]?.value))) {
-                    throw new Error(`فرادادهٔ ${prefix} هم‌زمان تغییر کرده است؛ بسته برای جلوگیری از اعمال تاریخچهٔ قدیمی رد شد.`);
-                  }
-                };
-                compareNamespace('meshLifecycle:', lifecycleBaselineRows);
-                compareNamespace('peerTombstone:', tombstoneBaselineRows);
+                assertMeshLifecycleMetadataBaseline(existing, lifecycleBaselineRows, tombstoneBaselineRows);
               } : undefined,
             });
             applyState();
