@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   allocateMeshLifecycleV2EventBatch,
+  assertMeshLifecycleV2MatchesV1,
+  assertMeshLifecycleV2MetadataBaseline,
   mergeMeshRecordLifecycleEventsV2,
   nextMeshLifecycleOriginSequence,
   validateMeshLifecycleContiguousFrontier,
@@ -193,4 +195,26 @@ test('schema-v2 receiver merge treats supersedes ordering as set-equivalent for 
   const merged = mergeMeshRecordLifecycleEventsV2([original], [redelivery]);
   assert.equal(merged.length, 1);
   assert.deepEqual(merged[0].supersedes, original.supersedes);
+});
+
+
+test('schema-v2 receiver requires an exact schema-v1 compatibility shadow', () => {
+  const v1 = {
+    id: 'event-1', schemaVersion: 1 as const, originDeviceId: 'manager-a',
+    storageKey: 'invoices', recordId: 'invoice-1', kind: 'delete' as const, supersedes: [],
+  };
+  assertMeshLifecycleV2MatchesV1([v1], [event()]);
+  assert.throws(() => assertMeshLifecycleV2MatchesV1([v1], []), /must match every schema-v1 event/);
+  assert.throws(() => assertMeshLifecycleV2MatchesV1(
+    [v1], [event({ recordId: 'invoice-other' })],
+  ), /does not match its schema-v1 event/);
+});
+
+test('schema-v2 receiver baseline detects concurrent event insertion or mutation', () => {
+  const baseline = [{ key: 'meshLifecycleV2:event:event-1', value: event() }];
+  assertMeshLifecycleV2MetadataBaseline(baseline, baseline);
+  assert.throws(() => assertMeshLifecycleV2MetadataBaseline(
+    [...baseline, { key: 'meshLifecycleV2:event:event-2', value: event({ id: 'event-2', originSequence: 2 }) }],
+    baseline,
+  ), /changed concurrently/);
 });
