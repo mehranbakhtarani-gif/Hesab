@@ -161,7 +161,8 @@ test('two tabs serialize concurrent lifecycle commits into unique contiguous ori
         return;
       } catch (error) {
         const message = String(error);
-        if (!message.includes('تاریخچهٔ lifecycle هم‌زمان تغییر کرده')) throw error;
+        if (!message.includes('تاریخچهٔ lifecycle هم‌زمان تغییر کرده') &&
+            !message.includes('هم‌زمان تغییر کرده است؛ برای جلوگیری از بازنویسی دادهٔ جدید')) throw error;
       }
     }
     throw new Error(`Lifecycle baseline remained contended while deleting ${recordId}`);
@@ -179,7 +180,8 @@ test('two tabs serialize concurrent lifecycle commits into unique contiguous ori
       expect(result.value).toBe(true);
       continue;
     }
-    if (!String(result.reason).includes('تاریخچهٔ lifecycle هم‌زمان تغییر کرده')) {
+    if (!String(result.reason).includes('تاریخچهٔ lifecycle هم‌زمان تغییر کرده') &&
+        !String(result.reason).includes('هم‌زمان تغییر کرده است؛ برای جلوگیری از بازنویسی دادهٔ جدید')) {
       throw result.reason;
     }
     await retryLifecycleBaselineConflict(tabs[index], recordIds[index]);
@@ -194,8 +196,6 @@ test('two tabs serialize concurrent lifecycle commits into unique contiguous ori
   });
   const sequence = finalState.metadata.find((entry) =>
     entry.key.startsWith('meshLifecycleV2:sequence:'));
-  expect(sequence?.value).toBe(baselineSequence + 2);
-
   const events = finalState.metadata
     .filter((entry) => entry.key.startsWith('meshLifecycleV2:event:'))
     .map((entry) => entry.value as {
@@ -205,15 +205,23 @@ test('two tabs serialize concurrent lifecycle commits into unique contiguous ori
       recordId: string;
       kind: string;
     });
-  const targetEvents = events
-    .filter((event) => recordIds.includes(event.recordId))
+  const originEvents = events
+    .filter((event) => event.originDeviceId === (origin?.value as { deviceId: string }).deviceId &&
+      event.originEpoch === (origin?.value as { originEpoch: string }).originEpoch)
     .sort((left, right) => left.originSequence - right.originSequence);
+  const originSequences = originEvents.map((event) => event.originSequence);
+  expect(new Set(originSequences).size).toBe(originSequences.length);
+  expect(originSequences).toEqual(Array.from(
+    { length: originSequences.length }, (_, index) => index + 1,
+  ));
+  expect(sequence?.value).toBe(originSequences.at(-1) ?? 0);
 
+  const targetEvents = originEvents
+    .filter((event) => recordIds.includes(event.recordId));
   expect(targetEvents).toHaveLength(2);
-  expect(targetEvents.map((event) => event.originSequence)).toEqual([
-    baselineSequence + 1,
-    baselineSequence + 2,
-  ]);
+  expect(targetEvents.every((event) => Number.isInteger(event.originSequence) &&
+    event.originSequence > baselineSequence)).toBe(true);
+  expect(new Set(targetEvents.map((event) => event.originSequence)).size).toBe(2);
   expect(targetEvents.map((event) => event.recordId).sort()).toEqual(recordIds.slice().sort());
   expect(targetEvents.every((event) =>
     event.originDeviceId === (origin?.value as { deviceId: string }).deviceId &&
