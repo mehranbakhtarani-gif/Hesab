@@ -94,7 +94,10 @@ async function seedAndInstallIndexedDbFailure(page: Page) {
       const request = key === undefined
         ? nativePut.call(this, value)
         : nativePut.call(this, value, key);
-      if (this.name === 'records' && localStorage.getItem(flag) === '1') {
+      const recordKey = value && typeof value === 'object'
+        ? (value as { key?: string }).key
+        : undefined;
+      if (this.name === 'records' && recordKey === 'journals' && localStorage.getItem(flag) === '1') {
         localStorage.removeItem(flag);
         localStorage.setItem('__hesab_idb_abort_count', String(
           Number(localStorage.getItem('__hesab_idb_abort_count') || '0') + 1,
@@ -144,6 +147,7 @@ async function openInvoices(page: Page) {
   await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'فاکتورها و فروش', exact: true }).click();
   await expect(page.getByRole('button', { name: 'INV-TEST-IDB-ABORT-001 فاکتور فروش رسمی', exact: true })).toBeVisible();
+  await waitForStableLocalDatabase(page);
 }
 
 async function readLocalDatabase(page: Page) {
@@ -169,6 +173,20 @@ async function readLocalDatabase(page: Page) {
       db.close();
     }
   });
+}
+
+async function waitForStableLocalDatabase(page: Page) {
+  let previous = '';
+  let stableSamples = 0;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const snapshot = JSON.stringify(await readLocalDatabase(page));
+    if (snapshot === previous) stableSamples += 1;
+    else stableSamples = 0;
+    if (stableSamples >= 3) return;
+    previous = snapshot;
+    await page.waitForTimeout(300);
+  }
+  throw new Error('IndexedDB did not reach a stable post-bootstrap snapshot.');
 }
 
 test('IndexedDB transaction abort rolls back invoice, journal and outbox batch', async ({ page }) => {
@@ -206,6 +224,7 @@ test('new journal is committed to local-first IndexedDB before success is shown'
   await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
   
   await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  await waitForStableLocalDatabase(page);
 
   await page.keyboard.press('F3');
   const dialog = page.getByRole('dialog');
