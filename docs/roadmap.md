@@ -341,3 +341,15 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - This completes local event generation, durable storage and outbound packet inclusion only. Inbound STATE_DELTA/STATE_BATCH still rejects non-empty lifecycle event sets without ACK; receiver-side merge/application, atomic canonical filtering, legacy tombstone precedence, bootstrap lifecycle snapshots and stale outbox replay remain open. The 5,000-event history ceiling still requires a designed compaction/retention protocol; do not bypass the cap.
 - Required next phase: integrate event-set merge and canonical record resolution into both inbound handlers in the same transaction as the inbox marker; then cover duplicate/reordered delivery, conflicting event IDs, concurrent branches, bootstrap, stale replay and injected transaction failure. Physical two-manager-device acceptance and authenticated live Supabase backup integration remain independent release gates.
 - PR #94 remains Open/Draft and unmerged. Do not mark the candidate Production Ready.
+
+
+
+## Inbound lifecycle receiver audit — 2026-12-22
+
+- The exact-head CI for `f4ea9991e0cafae0d36ad7408957926b744b1d6c` passed both Candidate quality gates (run [50940633163](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50940633163)) and Google Chrome browser checks (run [50940633189](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50940633189)).
+- Receiver audit confirms both STATE_DELTA and STATE_BATCH intentionally reject non-empty lifecycle event sets without ACK. This remains the correct fail-closed behavior until causal history and canonical rows can be committed together.
+- Existing legacy tombstone filtering currently precedes lifecycle resolution in both receive paths. A restore-aware receiver must reverse this ordering by merging local and incoming event history before deciding whether a canonical record survives.
+- Exact legacy tombstone removal is not yet supported by the metadata transaction API: its current deletion primitive is prefix-based. Do not delete `peerTombstone:<key>:<id>` using a prefix that can accidentally match another record ID sharing that prefix.
+- `commitDurableStorageBatch` already accepts `receivedOperation` and writes the `peerInbox:<operationId>` marker in the same transaction as canonical records and tombstones. Lifecycle integration must extend this same transaction to event metadata and safe tombstone reconciliation; transport ACK remains strictly after commit.
+- No inbound lifecycle implementation was committed in this step. The protocol document now records the actual outbound namespace (`meshLifecycle:<eventId>`), the exact receiver findings, and the remaining transaction/legacy compatibility constraints.
+- PR #94 remains Open/Draft/unmerged. Do not claim cross-device delete/restore convergence or Production Ready status.
