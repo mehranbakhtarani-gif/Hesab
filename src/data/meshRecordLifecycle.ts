@@ -150,6 +150,22 @@ export function validateMeshRecordLifecycleEvents(
       }
     }
   }
+
+  // Validate causal graph integrity at the envelope boundary as well as in
+  // the lower-level resolver. This prevents cyclic histories from being
+  // persisted or forwarded merely because callers only merge events.
+  const scoped = new Map<string, MeshRecordLifecycleEvent[]>();
+  for (const event of byId.values()) {
+    const scope = JSON.stringify([event.storageKey, event.recordId]);
+    const group = scoped.get(scope) ?? [];
+    group.push(event);
+    scoped.set(scope, group);
+  }
+  for (const group of scoped.values()) {
+    resolveMeshRecordLifecycle(group.map(({ id, kind, supersedes }) => ({
+      id, kind, supersedes,
+    })));
+  }
 }
 
 /** Idempotently union immutable events; reusing an ID with different content is corruption. */
