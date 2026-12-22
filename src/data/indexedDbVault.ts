@@ -1,12 +1,14 @@
+import { sendPeerPacketToConnectedPeers } from './webrtcPeerTransport';
 import { PairedPeerRecord, PairingChallenge, PairingResponderOffer } from '../types';
 
 const DB_NAME = 'billion_hesab_vault_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_KV = 'state_kv';
 const STORE_SNAPSHOTS = 'auto_snapshots';
 const STORE_IDENTITY = 'mesh_identity';
 const STORE_CHALLENGES = 'mesh_challenges';
 const STORE_PEERS = 'mesh_peers';
+const STORE_CONFLICTS = 'mesh_conflicts';
 
 export const MESH_CHANNEL_NAME = 'billion_hesab_mesh';
 
@@ -67,6 +69,9 @@ function openVaultDb(): Promise<IDBDatabase | null> {
         }
         if (!db.objectStoreNames.contains(STORE_PEERS)) {
           db.createObjectStore(STORE_PEERS, { keyPath: 'deviceId' });
+        }
+        if (!db.objectStoreNames.contains(STORE_CONFLICTS)) {
+          db.createObjectStore(STORE_CONFLICTS, { keyPath: 'id' });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -226,7 +231,7 @@ export async function recoverMissingKeysFromIndexedDb(
 export async function clearIndexedDbVault(): Promise<void> {
   const db = await openVaultDb();
   if (!db) return;
-  const storeNames = [STORE_KV, STORE_SNAPSHOTS, STORE_CHALLENGES, STORE_PEERS];
+  const storeNames = [STORE_KV, STORE_SNAPSHOTS, STORE_CHALLENGES, STORE_PEERS, STORE_CONFLICTS];
   try {
     const tx = db.transaction(storeNames, 'readwrite');
     storeNames.forEach((s) => tx.objectStore(s).clear());
@@ -804,6 +809,7 @@ export interface MeshDeltaPacket {
 }
 
 export function broadcastMeshPacket(packet: MeshDeltaPacket): void {
+  sendPeerPacketToConnectedPeers(packet);
   if (typeof BroadcastChannel === 'undefined') return;
   try {
     const ch = new BroadcastChannel(MESH_CHANNEL_NAME);
@@ -814,260 +820,47 @@ export function broadcastMeshPacket(packet: MeshDeltaPacket): void {
   }
 }
 
-/* ============================================================================
- * LAN / NETWORK EXPRESS MESH RELAY CLIENT TRANSPORT
- * ============================================================================ */
 
-const RELAY_SECRET_STORAGE_KEY = 'bh_mesh_relay_device_secret_v1';
-
-export interface RelayEnqueuedEnvelope {
-  messageId: string;
+export interface DurablePeerConflict {
+  id: string;
+  storageKey: string;
   fromDeviceId: string;
   fromName: string;
-  targetDeviceId: string;
-  relayViaDeviceId?: string;
-  hopCount: number;
-  nonce: string;
-  type: MeshDeltaPacket['type'];
-  storageKey?: string;
-  payload?: unknown;
   sentAt: string;
-  enqueuedAt: string;
+  detectedAt: string;
+  localPayload: unknown;
+  remotePayload: unknown;
+  status: 'open' | 'resolved';
 }
 
-export interface MeshRelayHealthStatus {
-  ok: boolean;
-  deviceCount: number;
-  queuedMessagesCount: number;
-  timestamp: string;
+/** Persist both complete versions before declining an overlapping P2P update. */
+export async function saveDurablePeerConflict(
+  conflict: Omit<DurablePeerConflict, 'detectedAt' | 'status'>,
+): Promise<void> {
+  const db = await openVaultDb();
+  if (!db) throw new Error('ذخیرهٔ پایدار تعارض P2P در دسترس نیست.');
+  const tx = db.transaction(STORE_CONFLICTS, 'readwrite');
+  tx.objectStore(STORE_CONFLICTS).put({
+    ...conflict,
+    detectedAt: new Date().toISOString(),
+    status: 'open',
+  } satisfies DurablePeerConflict);
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('ثبت تعارض P2P ناموفق بود.'));
+    tx.onabort = () => reject(tx.error ?? new Error('ثبت تعارض P2P لغو شد.'));
+  });
 }
 
-export function normalizeRelayBaseUrl(raw?: string): string {
-  const trimmed = (raw || '/api/mesh').trim().replace(/\/+$/, '');
-  if (!trimmed) return '/api/mesh';
-  if (trimmed.startsWith('/')) return trimmed;
+export async function listDurablePeerConflicts(): Promise<DurablePeerConflict[]> {
+  const db = await openVaultDb();
+  if (!db) return [];
   try {
-    const u = new URL(trimmed);
-    if (u.protocol === 'http:' || u.protocol === 'https:') {
-      return u.toString().replace(/\/+$/, '');
-    }
+    const tx = db.transaction(STORE_CONFLICTS, 'readonly');
+    return (await idbReq<DurablePeerConflict[]>(tx.objectStore(STORE_CONFLICTS).getAll()))
+      .filter((row) => row?.status === 'open')
+      .sort((left, right) => right.detectedAt.localeCompare(left.detectedAt));
   } catch {
-    // fallback below
-  }
-  return '/api/mesh';
-}
-
-export function getOrCreateDeviceRelaySecret(): string {
-  if (typeof window === 'undefined') return 'server-fallback-secret-0000';
-  try {
-    const existing = window.localStorage.getItem(RELAY_SECRET_STORAGE_KEY);
-    if (existing && existing.length >= 24) return existing;
-    const bytes = new Uint8Array(24);
-    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-      crypto.getRandomValues(bytes);
-    } else {
-      for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
-    }
-    const created = `sec_${bytesToBase64(bytes).replace(/[^a-zA-Z0-9]/g, '')}`;
-    window.localStorage.setItem(RELAY_SECRET_STORAGE_KEY, created);
-    return created;
-  } catch {
-    return `sec_${Date.now()}_${Math.random().toString(36).slice(2, 16)}`;
+    return [];
   }
 }
-
-function buildRandomNonce(): string {
-  const bytes = new Uint8Array(12);
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    crypto.getRandomValues(bytes);
-  }
-  return `n_${Date.now()}_${bytesToBase64(bytes).replace(/[^a-zA-Z0-9]/g, '').slice(0, 14)}`;
-}
-
-export async function checkMeshRelayHealth(relayBaseUrl?: string): Promise<MeshRelayHealthStatus> {
-  const base = normalizeRelayBaseUrl(relayBaseUrl);
-  const resp = await fetch(`${base}/health`, {
-    method: 'GET',
-    signal: AbortSignal.timeout(4000),
-  });
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  return (await resp.json()) as MeshRelayHealthStatus;
-}
-
-export async function registerMeshRelayDevice(params: {
-  relayBaseUrl?: string;
-  deviceName: string;
-}): Promise<{ ok: boolean; deviceId: string; registeredDevices: number }> {
-  const base = normalizeRelayBaseUrl(params.relayBaseUrl);
-  const identity = await ensureLocalMeshIdentity();
-  const peers = await loadPairedPeersFromIdb();
-  const deviceToken = getOrCreateDeviceRelaySecret();
-  const pairedTokens = peers
-    .filter((p) => p.status === 'paired')
-    .flatMap((p) => [p.inboundToken, p.outboundToken])
-    .filter((t) => Boolean(t && t.length >= 16));
-
-  const resp = await fetch(`${base}/register`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${deviceToken}`,
-    },
-    body: JSON.stringify({
-      deviceId: identity.deviceId,
-      deviceName: params.deviceName,
-      publicKeyB64: identity.publicKeyB64,
-      fingerprint: identity.fingerprint,
-      deviceToken,
-      pairedTokens: Array.from(new Set(pairedTokens)),
-    }),
-    signal: AbortSignal.timeout(5000),
-  });
-  const data = (await resp.json()) as {
-    ok?: boolean;
-    error?: string;
-    deviceId?: string;
-    registeredDevices?: number;
-  };
-  if (!resp.ok || !data.ok) {
-    throw new Error(data.error || `Relay register failed (${resp.status})`);
-  }
-  return {
-    ok: true,
-    deviceId: data.deviceId ?? identity.deviceId,
-    registeredDevices: data.registeredDevices ?? 1,
-  };
-}
-
-export async function pushMeshRelayPacket(params: {
-  relayBaseUrl?: string;
-  fromDeviceId: string;
-  fromName: string;
-  targetDeviceId: string;
-  bearerToken: string;
-  relayViaDeviceId?: string;
-  type: MeshDeltaPacket['type'];
-  storageKey?: string;
-  payload?: unknown;
-}): Promise<{ ok: boolean; messageId: string }> {
-  const base = normalizeRelayBaseUrl(params.relayBaseUrl);
-  const resp = await fetch(`${base}/enqueue`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${params.bearerToken || getOrCreateDeviceRelaySecret()}`,
-    },
-    body: JSON.stringify({
-      fromDeviceId: params.fromDeviceId,
-      fromName: params.fromName,
-      targetDeviceId: params.targetDeviceId,
-      relayViaDeviceId: params.relayViaDeviceId,
-      nonce: buildRandomNonce(),
-      type: params.type,
-      storageKey: params.storageKey,
-      payload: params.payload,
-      sentAt: new Date().toISOString(),
-    }),
-    signal: AbortSignal.timeout(5000),
-  });
-  const data = (await resp.json()) as { ok?: boolean; error?: string; messageId?: string };
-  if (!resp.ok || !data.ok) {
-    throw new Error(data.error || `Relay enqueue failed (${resp.status})`);
-  }
-  return { ok: true, messageId: data.messageId ?? '' };
-}
-
-export async function pollMeshRelayInbox(params: {
-  relayBaseUrl?: string;
-  deviceId: string;
-}): Promise<RelayEnqueuedEnvelope[]> {
-  const base = normalizeRelayBaseUrl(params.relayBaseUrl);
-  const deviceToken = getOrCreateDeviceRelaySecret();
-  const resp = await fetch(
-    `${base}/inbox?deviceId=${encodeURIComponent(params.deviceId)}`,
-    {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${deviceToken}` },
-      signal: AbortSignal.timeout(5000),
-    }
-  );
-  if (!resp.ok) return [];
-  const data = (await resp.json()) as { ok?: boolean; messages?: RelayEnqueuedEnvelope[] };
-  return Array.isArray(data.messages) ? data.messages : [];
-}
-
-export async function ackMeshRelayMessages(params: {
-  relayBaseUrl?: string;
-  deviceId: string;
-  messageIds: string[];
-}): Promise<number> {
-  if (params.messageIds.length === 0) return 0;
-  const base = normalizeRelayBaseUrl(params.relayBaseUrl);
-  const deviceToken = getOrCreateDeviceRelaySecret();
-  const resp = await fetch(`${base}/ack`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${deviceToken}`,
-    },
-    body: JSON.stringify({
-      deviceId: params.deviceId,
-      messageIds: params.messageIds,
-    }),
-    signal: AbortSignal.timeout(5000),
-  });
-  if (!resp.ok) return 0;
-  const data = (await resp.json()) as { ackedCount?: number };
-  return data.ackedCount ?? 0;
-}
-
-export async function fetchMeshRelayAcks(params: {
-  relayBaseUrl?: string;
-  deviceId: string;
-  consume?: boolean;
-}): Promise<Array<{ messageId: string; ackedByDeviceId: string; ackedAt: string }>> {
-  const base = normalizeRelayBaseUrl(params.relayBaseUrl);
-  const deviceToken = getOrCreateDeviceRelaySecret();
-  const resp = await fetch(
-    `${base}/acks?deviceId=${encodeURIComponent(params.deviceId)}&consume=${params.consume ? '1' : '0'}`,
-    {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${deviceToken}` },
-      signal: AbortSignal.timeout(4000),
-    }
-  );
-  if (!resp.ok) return [];
-  const data = (await resp.json()) as {
-    acks?: Array<{ messageId: string; ackedByDeviceId: string; ackedAt: string }>;
-  };
-  return Array.isArray(data.acks) ? data.acks : [];
-}
-
-export async function revokeMeshRelayPeer(params: {
-  relayBaseUrl?: string;
-  deviceId: string;
-  targetDeviceId: string;
-  pairedToken?: string;
-}): Promise<boolean> {
-  const base = normalizeRelayBaseUrl(params.relayBaseUrl);
-  const deviceToken = getOrCreateDeviceRelaySecret();
-  try {
-    const resp = await fetch(`${base}/revoke`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${deviceToken}`,
-      },
-      body: JSON.stringify({
-        deviceId: params.deviceId,
-        targetDeviceId: params.targetDeviceId,
-        pairedToken: params.pairedToken,
-      }),
-      signal: AbortSignal.timeout(4000),
-    });
-    return resp.ok;
-  } catch {
-    return false;
-  }
-}
-

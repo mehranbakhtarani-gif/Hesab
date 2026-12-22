@@ -66,6 +66,7 @@ import {
 } from './localDatabase';
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 import type { PurchaseOrderRecord } from './purchaseOrders';
+import { writeWorkspaceFolderSnapshot } from './workspaceFolder';
 import {
   INITIAL_ACCOUNTS,
   INITIAL_BANK_LOANS,
@@ -169,6 +170,15 @@ export const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, SharedRecordKey>> =
  */
 let unresolvedStorageConflicts = new Set<string>();
 
+/** Mirror a committed local workspace snapshot into this device's selected folder, when supported. */
+function mirrorWorkspaceFolderAfterCommit(): void {
+  try {
+    void writeWorkspaceFolderSnapshot(createFullBackupSnapshot()).catch(() => undefined);
+  } catch {
+    // Folder access is optional and must never roll back an already committed local transaction.
+  }
+}
+
 export function setStorageConflictKeys(keys: string[]): void {
   unresolvedStorageConflicts = new Set(keys);
 }
@@ -267,10 +277,12 @@ export async function applyRemoteSharedRecord(record: SharedRecord): Promise<voi
         : record.record_key === 'invoiceSettings' ? DEFAULT_INVOICE_SETTINGS : [];
       window.localStorage.setItem(storageKey, JSON.stringify(fallback));
     }
+    mirrorWorkspaceFolderAfterCommit();
     return;
   }
   await writeRemoteLocalRecord(record.record_key, record.record_data, record.version);
   if (typeof window !== 'undefined') window.localStorage.setItem(storageKey, JSON.stringify(record.record_data));
+  mirrorWorkspaceFolderAfterCommit();
 }
 
 export async function applyResolvedSharedRecord(
@@ -284,6 +296,7 @@ export async function applyResolvedSharedRecord(
       : recordKey === 'invoiceSettings' ? DEFAULT_INVOICE_SETTINGS : [];
     window.localStorage.setItem(storageKey, JSON.stringify(deleted ? fallback : data));
   }
+  mirrorWorkspaceFolderAfterCommit();
 }
 
 export const MAX_BACKUP_SNAPSHOTS = 10;
@@ -319,7 +332,8 @@ export function saveStored<T>(key: string, value: T): void {
   // enqueues it after sync bootstrap, so first-run defaults stay local while
   // a genuinely new business record created later is not silently skipped.
   if (saved && recordKey && previous !== serialized) {
-    void persistLocalRecord(recordKey, storedValue, { enqueueForSync: true }).catch(() => undefined);
+    void persistLocalRecord(recordKey, storedValue, { enqueueForSync: true })
+      .then(() => mirrorWorkspaceFolderAfterCommit()).catch(() => undefined);
   }
 }
 
@@ -346,6 +360,7 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
   try {
     for (const [key, value] of serialized) { window.localStorage.setItem(key, value); written.push(key); }
     if (shared.length) await persistLocalRecords(shared);
+    if (shared.length) mirrorWorkspaceFolderAfterCommit();
   } catch (error) {
     for (const key of written.reverse()) {
       try {
@@ -513,6 +528,7 @@ export async function commitDurableStorageBatch(
       mirrorPendingKeys.push(item.key);
     }
   }
+  mirrorWorkspaceFolderAfterCommit();
 
   // Repair metadata lives in IndexedDB so a full localStorage quota cannot erase it.
   let repairMarkerSaved = true;

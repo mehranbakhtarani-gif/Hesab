@@ -98,6 +98,7 @@ export const ROLE_ALLOWED_TABS: Record<UserRole, NavTab[]> = {
     'parties',
     'settings',
   ],
+  supervisor: ['overview', 'reports', 'audit', 'settings'],
 };
 
 export function getRoleNavigationItems(role: UserRole): {

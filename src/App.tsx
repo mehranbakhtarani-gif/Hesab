@@ -39,7 +39,8 @@ const OverviewWorkspace = lazy(() => import('./components/OverviewWorkspace').th
 const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then((module) => ({ default: module.PartiesWorkspace })));
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
-import { isSupportedMeshDeltaPayload } from './data/meshSync';
+import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
+import { subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
@@ -82,22 +83,16 @@ import {
   upgradeLegacySingleLineJournals,
 } from './data/accountingCore';
 import {
-  ackMeshRelayMessages,
   broadcastMeshPacket,
   clearIndexedDbVault,
   createStorageRecoveryBundle,
-  ensureLocalMeshIdentity,
-  fetchMeshRelayAcks,
-  loadPairedPeersFromIdb,
   MESH_CHANNEL_NAME,
   MeshDeltaPacket,
   mirrorToIndexedDb,
-  pollMeshRelayInbox,
-  pushMeshRelayPacket,
   recoverMissingKeysFromIndexedDb,
-  registerMeshRelayDevice,
   revokePairedPeerInIdb,
   saveAutoSnapshotToIdb,
+  saveDurablePeerConflict,
 } from './data/indexedDbVault';
 import {
   DEFAULT_COMPANY_SETTINGS,
@@ -623,14 +618,14 @@ function HesabApp() {
   const [idbReady, setIdbReady] = useState(false);
   const [storageRecoveryConflicts, setStorageRecoveryConflicts] = useState<string[]>([]);
   const [storageRecoveryError, setStorageRecoveryError] = useState<string | null>(null);
+  const [backupRestoreRecoveryBlocked, setBackupRestoreRecoveryBlocked] = useState(false);
+  const [storagePersistenceEnabled, setStoragePersistenceEnabled] = useState(false);
   const [sharedSyncConflicts, setSharedSyncConflicts] = useState<LocalSyncConflict[]>([]);
   const [sharedSyncError, setSharedSyncError] = useState<string | null>(null);
   const [cashShiftCloseOpen, setCashShiftCloseOpen] = useState(false);
   const [periodCloseOpen, setPeriodCloseOpen] = useState(false);
   const undoTimerRef = useRef<number | null>(null);
   const localTabIdRef = useRef(`tab-${Math.random().toString(36).slice(2, 10)}`);
-  const relaySyncingRef = useRef(false);
-  const relayFailCountRef = useRef(0);
 
   const audioEnabled = userPrefs.audioFeedbackEnabled !== false;
 
@@ -732,7 +727,7 @@ function HesabApp() {
     };
   }, []);
 
-  // IndexedDB cache-wipe recovery on mount (before enabling write-through mirroring)
+  // Replay an interrupted backup restore before hydrating any localStorage-backed state.
   useEffect(() => {
     let active = true;
     recoverPendingBackupRestore()
@@ -741,11 +736,7 @@ function HesabApp() {
         const localFirstRecovery = await recoverMissingSharedRecordsFromLocalDatabase(Object.values(STORAGE_KEYS));
         if (!active) return;
         const conflictingKeys = [...new Set([...legacyRecovery.conflictingKeys, ...localFirstRecovery.conflictingKeys])];
-        const recoveredValues = {
-          ...backupRestoreRecovery.recoveredValues,
-          ...legacyRecovery.recoveredValues,
-          ...localFirstRecovery.recoveredValues,
-        };
+        const recoveredValues = { ...legacyRecovery.recoveredValues, ...localFirstRecovery.recoveredValues, ...backupRestoreRecovery.recoveredValues };
         // If either durable store disagrees with localStorage, do not hydrate
         // a competing copy into React state.
         for (const key of conflictingKeys) delete recoveredValues[key];
@@ -773,21 +764,25 @@ function HesabApp() {
           if (recoveredValues[STORAGE_KEYS.importDossiers]) setImportDossiers(recoveredValues[STORAGE_KEYS.importDossiers] as ImportDossier[]);
           if (recoveredValues[STORAGE_KEYS.subcontractJobs]) setSubcontractJobs(recoveredValues[STORAGE_KEYS.subcontractJobs] as SubcontractJob[]);
           if (recoveredValues[STORAGE_KEYS.operators]) setOperators(recoveredValues[STORAGE_KEYS.operators] as RbacOperatorRecord[]);
+          if (recoveredValues[STORAGE_KEYS.offlineQueue]) setOfflineQueue(recoveredValues[STORAGE_KEYS.offlineQueue] as OfflineQueueItem[]);
           if (recoveredValues[STORAGE_KEYS.snapshots]) setSnapshots(recoveredValues[STORAGE_KEYS.snapshots] as LocalSnapshotRecord[]);
           if (recoveredValues[STORAGE_KEYS.company]) setCompany(recoveredValues[STORAGE_KEYS.company] as CompanySettings);
           if (recoveredValues[STORAGE_KEYS.lockedFiscalYears]) setLockedFiscalYears(recoveredValues[STORAGE_KEYS.lockedFiscalYears] as string[]);
           if (recoveredValues[STORAGE_KEYS.invoiceSettings]) setInvoiceSettings(recoveredValues[STORAGE_KEYS.invoiceSettings] as InvoicePrintSettings);
           if (recoveredValues[STORAGE_KEYS.userPrefs]) setUserPrefs(recoveredValues[STORAGE_KEYS.userPrefs] as UserPreferences);
           if (recoveredValues[STORAGE_KEYS.role]) setRole(recoveredValues[STORAGE_KEYS.role] as UserRole);
-          if (recoveredValues[STORAGE_KEYS.offlineQueue]) setOfflineQueue(recoveredValues[STORAGE_KEYS.offlineQueue] as OfflineQueueItem[]);
           showToast(
             `${toPersianDigits(recoveredKeys.length)} کلید اطلاعاتی پس از پاک شدن کش مرورگر، به‌صورت خودکار از مخزن پایدار IndexedDB بازیابی شد.`
           );
         }
-        setIdbReady(true);
       })
-      .catch(() => {
-        if (active) setStorageRecoveryError('بازیابی خودکار اطلاعات محلی ناموفق بود؛ نشانگر بازیابی حفظ شده و برای جلوگیری از بازنویسی داده‌ها، فضای کاری تا رفع مشکل قفل می‌ماند.');
+      .catch((error) => {
+        if (!active) return;
+        setStorageRecoveryError(error instanceof Error ? error.message : 'بازیابی اطلاعات متوقف شد.');
+        setBackupRestoreRecoveryBlocked(true);
+      })
+      .finally(() => {
+        if (active) setIdbReady(true);
       });
     return () => {
       active = false;
@@ -814,8 +809,8 @@ function HesabApp() {
   const handleExportStorageRecoveryBundle = useCallback(async () => {
     try {
       const [legacyBundle, localFirstBundle] = await Promise.all([
-        createStorageRecoveryBundle(Object.values(STORAGE_KEYS)),
-        createLocalFirstStorageRecoveryBundle(Object.values(STORAGE_KEYS)),
+        createStorageRecoveryBundle(storageRecoveryConflicts),
+        createLocalFirstStorageRecoveryBundle(storageRecoveryConflicts),
       ]);
       const conflictsByKey = new Map<string, { key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; localFirstIndexedDbPresent?: boolean; localFirstIndexedDbValue?: unknown; store?: string }>(legacyBundle.conflicts.map((item) => [item.key, item]));
       for (const item of localFirstBundle.conflicts) {
@@ -842,13 +837,17 @@ function HesabApp() {
     }
   }, [storageRecoveryConflicts, showToast]);
 
+  useEffect(() => {
+    if (idbReady && !backupRestoreRecoveryBlocked) setStoragePersistenceEnabled(true);
+  }, [idbReady, backupRestoreRecoveryBlocked]);
+
   const persistDomainKey = useCallback(
     <T,>(key: string, value: T) => {
       // Do not let mount-time React effects write their localStorage snapshot
       // back into IndexedDB before the async recovery comparison has inspected
       // both copies. The callback identity changes when idbReady flips, so the
       // latest state is persisted after recovery has registered conflict keys.
-      if (!idbReady) return;
+      if (!idbReady || !storagePersistenceEnabled) return;
       if (storageRecoveryConflicts.includes(key)) {
         showToast('این بخش تا بررسی اختلاف نسخه‌های ذخیره‌سازی موقتاً قابل ثبت نیست.');
         return;
@@ -866,7 +865,7 @@ function HesabApp() {
         });
       }
     },
-    [idbReady, storageRecoveryConflicts, hasClosedPeriodMutation, showToast]
+    [idbReady, storagePersistenceEnabled, storageRecoveryConflicts, hasClosedPeriodMutation, showToast]
   );
 
   // Shared sync starts only after the legacy IndexedDB vault has recovered.
@@ -992,6 +991,40 @@ function HesabApp() {
           showToast('پیام همگام‌سازی P2P نامعتبر یا مربوط به کلید پشتیبانی‌نشده بود و کنار گذاشته شد.');
           return true;
         }
+        const localPayloadByKey: Record<string, unknown> = {
+          [STORAGE_KEYS.journals]: journals,
+          [STORAGE_KEYS.invoices]: invoices,
+          [STORAGE_KEYS.cheques]: cheques,
+          [STORAGE_KEYS.inventory]: inventory,
+          [STORAGE_KEYS.fifoLayers]: fifoLayers,
+          [STORAGE_KEYS.parties]: parties,
+          [STORAGE_KEYS.movements]: movements,
+          [STORAGE_KEYS.bankTxs]: bankTxs,
+          [STORAGE_KEYS.assets]: assets,
+          [STORAGE_KEYS.accounts]: accounts,
+          [STORAGE_KEYS.currencies]: currencies,
+        };
+        if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload)) {
+          try {
+            await saveDurablePeerConflict({
+              id: `p2p-${pkt.fromDeviceId || 'unknown'}-${pkt.storageKey}-${pkt.sentAt}`,
+              storageKey: pkt.storageKey,
+              fromDeviceId: pkt.fromDeviceId || 'unknown',
+              fromName: pkt.fromName || 'دستگاه همتا',
+              sentAt: pkt.sentAt,
+              localPayload: localPayloadByKey[pkt.storageKey],
+              remotePayload: pkt.payload,
+            });
+          } catch (error) {
+            showToast(error instanceof Error
+              ? `تعارض شناسایی شد اما ذخیرهٔ امن آن ناموفق بود؛ تغییر اعمال نشد: ${error.message}`
+              : 'تعارض شناسایی شد اما ذخیرهٔ امن آن ناموفق بود؛ تغییر اعمال نشد.');
+            return false;
+          }
+          showToast(`تغییر همزمان روی «${pkt.storageKey}» ذخیره و برای بررسی نگه داشته شد؛ هیچ نسخه‌ای جایگزین نشد.`);
+          return true;
+        }
+
         const policy = userPrefs.p2pConflictPolicy ?? 'lww';
         if (policy === 'manual') {
           setOfflineQueue((prev) => [
@@ -1081,95 +1114,11 @@ function HesabApp() {
     return () => ch.close();
   }, [applyIncomingMeshPacket]);
 
-  // Authenticated Express LAN/Network Mesh Relay delta polling & Ack tracking
-  const runMeshRelaySyncRound = useCallback(async () => {
-    if (!userPrefs.meshRelayEnabled || !isOnline || !idbReady) return;
-    if (relaySyncingRef.current) return;
-    relaySyncingRef.current = true;
-    try {
-      const deviceName = userPrefs.deviceName || userPrefs.displayName || 'ایستگاه حسابداری';
-      await registerMeshRelayDevice({
-        relayBaseUrl: userPrefs.meshRelayUrl,
-        deviceName,
-      });
-      const identity = await ensureLocalMeshIdentity();
-      const peers = await loadPairedPeersFromIdb();
-      const activePeerIds = new Set(peers.filter((p) => p.status === 'paired').map((p) => p.deviceId));
-
-      const inbox = await pollMeshRelayInbox({
-        relayBaseUrl: userPrefs.meshRelayUrl,
-        deviceId: identity.deviceId,
-      });
-
-      const ackIds: string[] = [];
-      for (const env of inbox) {
-        if (env.fromDeviceId === identity.deviceId) {
-          ackIds.push(env.messageId);
-          continue;
-        }
-        // Reject un-paired or revoked devices if peers list is populated
-        if (peers.length > 0 && !activePeerIds.has(env.fromDeviceId)) {
-          ackIds.push(env.messageId);
-          continue;
-        }
-        const applied = await applyIncomingMeshPacket({
-          type: env.type,
-          fromDeviceId: env.fromDeviceId,
-          fromName: env.fromName,
-          storageKey: env.storageKey,
-          payload: env.payload,
-          targetDeviceId: env.targetDeviceId,
-          sentAt: env.sentAt,
-        });
-        if (applied) ackIds.push(env.messageId);
-      }
-
-      if (ackIds.length > 0) {
-        await ackMeshRelayMessages({
-          relayBaseUrl: userPrefs.meshRelayUrl,
-          deviceId: identity.deviceId,
-          messageIds: ackIds,
-        });
-      }
-
-      const acks = await fetchMeshRelayAcks({
-        relayBaseUrl: userPrefs.meshRelayUrl,
-        deviceId: identity.deviceId,
-        consume: true,
-      });
-      if (acks.length > 0) {
-        setOfflineQueue((prev) =>
-          prev.map((q) => (q.status === 'pending' ? { ...q, status: 'synced' } : q))
-        );
-      }
-      relayFailCountRef.current = 0;
-    } catch {
-      relayFailCountRef.current = Math.min(6, relayFailCountRef.current + 1);
-    } finally {
-      relaySyncingRef.current = false;
-    }
-  }, [
-    userPrefs.meshRelayEnabled,
-    userPrefs.meshRelayUrl,
-    userPrefs.deviceName,
-    userPrefs.displayName,
-    isOnline,
-    idbReady,
-    applyIncomingMeshPacket,
-  ]);
-
   useEffect(() => {
-    if (!userPrefs.meshRelayEnabled || !isOnline || !idbReady) return;
-    void runMeshRelaySyncRound();
-    const tick = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      if (relayFailCountRef.current > 0 && Math.random() > 1 / Math.pow(2, relayFailCountRef.current)) {
-        return;
-      }
-      void runMeshRelaySyncRound();
-    }, 30_000);
-    return () => window.clearInterval(tick);
-  }, [userPrefs.meshRelayEnabled, isOnline, idbReady, runMeshRelaySyncRound]);
+    return subscribeToPeerPackets((packet) => {
+      void applyIncomingMeshPacket(packet);
+    });
+  }, [applyIncomingMeshPacket]);
 
   useEffect(() => {
     if (userPrefs.autoBackupOnClose === false) return;
@@ -1579,35 +1528,6 @@ function HesabApp() {
         payload,
         sentAt: new Date().toISOString(),
       });
-      if (userPrefs.meshRelayEnabled && isOnline) {
-        void (async () => {
-          try {
-            const [identity, peers] = await Promise.all([
-              ensureLocalMeshIdentity(),
-              loadPairedPeersFromIdb(),
-            ]);
-            const activePeers = peers.filter((p) => p.status === 'paired');
-            const relayBridge = activePeers.length >= 2 ? activePeers[0].deviceId : undefined;
-            await Promise.all(
-              activePeers.map((peer) =>
-                pushMeshRelayPacket({
-                  relayBaseUrl: userPrefs.meshRelayUrl,
-                  fromDeviceId: identity.deviceId,
-                  fromName,
-                  targetDeviceId: peer.deviceId,
-                  bearerToken: peer.outboundToken,
-                  relayViaDeviceId: relayBridge && relayBridge !== peer.deviceId ? relayBridge : undefined,
-                  type: 'STATE_DELTA',
-                  storageKey,
-                  payload,
-                })
-              )
-            );
-          } catch {
-            // relay best-effort
-          }
-        })();
-      }
     }
   };
 
@@ -1621,35 +1541,6 @@ function HesabApp() {
       payload,
       sentAt: new Date().toISOString(),
     });
-    if (userPrefs.meshRelayEnabled && isOnline) {
-      void (async () => {
-        try {
-          const [identity, peers] = await Promise.all([
-            ensureLocalMeshIdentity(),
-            loadPairedPeersFromIdb(),
-          ]);
-          const activePeers = peers.filter((p) => p.status === 'paired');
-          const relayBridge = activePeers.length >= 2 ? activePeers[0].deviceId : undefined;
-          await Promise.all(
-            activePeers.map((peer) =>
-              pushMeshRelayPacket({
-                relayBaseUrl: userPrefs.meshRelayUrl,
-                fromDeviceId: identity.deviceId,
-                fromName,
-                targetDeviceId: peer.deviceId,
-                bearerToken: peer.outboundToken,
-                relayViaDeviceId: relayBridge && relayBridge !== peer.deviceId ? relayBridge : undefined,
-                type: 'STATE_DELTA',
-                storageKey,
-                payload,
-              })
-            )
-          );
-        } catch {
-          // relay best-effort
-        }
-      })();
-    }
   };
 
   const handleUpdateJournal = async (updated: JournalEntry) => {
@@ -1971,6 +1862,12 @@ function HesabApp() {
       return false;
     }
 
+    // A user-approved folder/JSON restore is also offered to currently connected
+    // peers for the record families supported by the live WebRTC delta protocol.
+    for (const [storageKey, payload] of Object.entries(durableValues)) {
+      if (isSupportedMeshDeltaPayload(storageKey, payload)) broadcastDeltaSilently(storageKey, payload);
+    }
+
     if (snap.journals) setJournals(snap.journals);
     if (snap.invoices) setInvoices(snap.invoices);
     if (snap.cheques) setCheques(snap.cheques);
@@ -2285,12 +2182,24 @@ function HesabApp() {
   // compared the local copies and registered any unresolved conflicts.
   if (!idbReady) {
     return (
-      <div dir="rtl" role={storageRecoveryError ? "alert" : "status"} aria-live="assertive" className="min-h-screen grid place-items-center bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface p-6">
+      <div dir="rtl" role="status" aria-live="polite" className="min-h-screen grid place-items-center bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface p-6">
         <div className="text-center">
-          <div className="text-sm font-bold">{storageRecoveryError ? 'بازیابی اطلاعات متوقف شد' : 'در حال بررسی و بازیابی اطلاعات محلی…'}</div>
-          <p className="mt-2 text-xs opacity-70">{storageRecoveryError ?? 'تا پایان بررسی نسخه‌های localStorage و IndexedDB، فضای ثبت اطلاعات غیرفعال است.'}</p>
-          {storageRecoveryError ? <p className="mt-2 text-xs font-semibold text-red-600">هیچ نسخه‌ای خودکار جایگزین نمی‌شود. نشانگر بازیابی حفظ شده است؛ برنامه را نبندید و برای بازیابی امن اقدام کنید.</p> : null}
+          <div className="text-sm font-bold">در حال بررسی و بازیابی اطلاعات محلی…</div>
+          <p className="mt-2 text-xs opacity-70">تا پایان بررسی نسخه‌های localStorage و IndexedDB، فضای ثبت اطلاعات غیرفعال است.</p>
         </div>
+      </div>
+    );
+  }
+
+  if (backupRestoreRecoveryBlocked) {
+    return (
+      <div dir="rtl" className="min-h-screen grid place-items-center bg-light-surface dark:bg-dark-surface p-6">
+        <section role="alert" aria-live="assertive" className="w-full max-w-xl rounded-xl border border-red-500/50 bg-red-50 dark:bg-red-950/30 p-5 text-red-950 dark:text-red-100">
+          <p className="font-bold text-sm">بازیابی خودکار اطلاعات محلی ناموفق بود</p>
+          <p className="mt-2 text-sm leading-7">بازیابی اطلاعات متوقف شد. ژورنال بازیابی حفظ شده و هیچ نسخهٔ دیگری به‌صورت خودکار جایگزین نمی‌شود.</p>
+          <p className="mt-2 text-xs leading-6">{storageRecoveryError}</p>
+          <p className="mt-3 text-xs opacity-80">پس از رفع علت خطا، برنامه را دوباره بارگذاری کنید تا بازیابی امن دوباره تلاش شود.</p>
+        </section>
       </div>
     );
   }
@@ -4475,7 +4384,6 @@ function HesabApp() {
         }}
         compactHeaderNav={compactHeaderNav}
         onToggleCompactHeaderNav={() => setCompactHeaderNav((v) => !v)}
-        onSyncRelayNow={runMeshRelaySyncRound}
         onClose={() => setSettingsModalOpen(false)}
         onNotify={showToast}
       />}

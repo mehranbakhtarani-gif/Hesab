@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isSupportedMeshDeltaPayload } from './meshSync';
+import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './meshSync';
 import { STORAGE_KEYS } from './storage';
 
 const validRecords: Array<[string, Record<string, unknown>]> = [
@@ -62,4 +62,19 @@ test('rejects party records without the required price tier', () => {
   const party = validRecords[5][1];
   const { priceTier: _priceTier, ...partyWithoutPriceTier } = party;
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.parties, [partyWithoutPriceTier]), false);
+});
+
+test('allows independent P2P records and identical overlap', () => {
+  const local = [validRecords[0][1]];
+  const independent = [{ ...validRecords[0][1], id: 'j2', docNumber: 'DOC-2' }];
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.journals, local, independent), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.journals, local, [{ ...local[0] }]), false);
+});
+
+test('flags divergent edits to the same P2P business identity', () => {
+  const local = [validRecords[0][1]];
+  const remote = [{ ...validRecords[0][1], debit: 999 }];
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.journals, local, remote), true);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.journals, local, [{ id: 'j2' }]), false);
+  assert.equal(hasConflictingMeshRecordOverlap('unsupported-key', local, remote), true);
 });
