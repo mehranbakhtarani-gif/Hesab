@@ -146,7 +146,20 @@ test('two tabs serialize concurrent lifecycle commits into unique contiguous ori
     const { commitDurableStorageBatch } = await import('/src/data/storage.ts');
     const current = await readLocalRecord<Array<{ id: string; amount: number }>>('invoices') ?? [];
     if (!current.some((record) => record.id === targetId)) {
-      throw new Error(`Durable invoice ${targetId} disappeared before its tab committed`);
+      // A concurrent tab may already have committed this exact delete while
+      // this tab was waiting for the IndexedDB write lock. Treat it as
+      // idempotent success only when the durable v2 event proves that commit.
+      const { listLocalMetaEntries } = await import('/src/data/localDatabase.ts');
+      const events = await listLocalMetaEntries('meshLifecycleV2:event:');
+      const alreadyCommitted = events.some((entry) => {
+        const event = entry.value as {
+          storageKey?: string; recordId?: string; kind?: string;
+        };
+        return event.storageKey === storageKey && event.recordId === targetId &&
+          event.kind === 'delete';
+      });
+      if (alreadyCommitted) return true;
+      throw new Error(`Durable invoice ${targetId} disappeared without a committed lifecycle delete`);
     }
     await commitDurableStorageBatch({
       [storageKey]: current.filter((record) => record.id !== targetId),
