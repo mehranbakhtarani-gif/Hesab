@@ -537,3 +537,78 @@ test('durable P2P sender outbox carries matching schema-v1 and schema-v2 lifecyc
     await context.close();
   }
 });
+
+
+test('durable P2P STATE_BATCH carries v1/v2 lifecycle events for each changed collection', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await openSender(page);
+    const journal = journalRecord('sender-batch-v2-journal', 'sender-batch-v2');
+    const invoice = { id: 'sender-batch-v2-invoice', docNumber: 'sender-batch-v2-invoice', marker: 'sender-batch-v2' };
+    const result = await page.evaluate(async ({ journalsKey, invoicesKey, auditLogsKey, journal, invoice }) => {
+      const storageUrl = new URL('/src/data/storage.ts', location.origin).href;
+      const storage = await import(/* @vite-ignore */ storageUrl);
+      const vaultUrl = new URL('/src/data/indexedDbVault.ts', location.origin).href;
+      const vault = await import(/* @vite-ignore */ vaultUrl);
+      const databaseUrl = new URL('/src/data/localDatabase.ts', location.origin).href;
+      const database = await import(/* @vite-ignore */ databaseUrl);
+      const identity = await vault.ensureLocalMeshIdentity();
+      await vault.savePairedPeerToIdb({
+        deviceId: 'sender-batch-v2-peer',
+        deviceName: 'Batch Receiver',
+        publicKeyB64: 'test-public-key',
+        fingerprint: 'test-fingerprint',
+        outboundToken: 'test-outbound-token',
+        inboundToken: 'test-inbound-token',
+        pairedAt: new Date().toISOString(),
+        status: 'paired',
+      });
+      // Establish durable records, then delete and restore both collections
+      // in each commit. Two eligible collection changes force STATE_BATCH.
+      await database.seedLocalRecordIfMissing('journals', [journal]);
+      await database.seedLocalRecordIfMissing('invoices', [invoice]);
+      await database.seedLocalRecordIfMissing('auditLogs', []);
+      await storage.commitDurableStorageBatch({ [journalsKey]: [], [invoicesKey]: [] });
+      await storage.commitDurableStorageBatch({ [journalsKey]: [journal], [invoicesKey]: [invoice] });
+      const outbox = await database.listLocalMetaEntries('peerOutbox:');
+      const packets = outbox.map((entry) => entry.value)
+        .filter((entry) => entry.originDeviceId === identity.deviceId)
+        .map((entry: any) => entry.packet)
+        .filter((packet: any) => packet?.type === 'STATE_BATCH' &&
+          Array.isArray(packet.changes) &&
+          packet.changes.some((change: any) => change.storageKey === journalsKey) &&
+          packet.changes.some((change: any) => change.storageKey === invoicesKey));
+      return {
+        packets,
+        eventRows: await database.listLocalMetaEntries('meshLifecycleV2:event:'),
+      };
+    }, { journalsKey, invoicesKey: 'billion_hesab_invoices_v2', auditLogsKey, journal, invoice });
+    expect(result.packets).toHaveLength(1);
+    const packet = result.packets[0];
+    expect(packet.changes).toHaveLength(2);
+    const restoreEvents = packet.changes.flatMap((change: any) => {
+      const v1 = change.lifecycleEvents?.find((event: any) => event.kind === 'restore');
+      const v2 = change.lifecycleEventsV2?.find((event: any) => event.kind === 'restore');
+      expect(v1).toEqual(expect.objectContaining({
+        schemaVersion: 1, storageKey: change.storageKey, kind: 'restore',
+      }));
+      expect(v2).toEqual(expect.objectContaining({
+        schemaVersion: 2, id: v1.id, storageKey: change.storageKey, kind: 'restore',
+        originDeviceId: expect.any(String), originEpoch: expect.any(String),
+        originSequence: expect.any(Number), supersedes: v1.supersedes,
+      }));
+      return [v2];
+    });
+    expect(restoreEvents.map((event: any) => event.storageKey).sort()).toEqual([journalsKey, 'billion_hesab_invoices_v2'].sort());
+    expect(new Set(restoreEvents.map((event: any) => event.originSequence)).size).toBe(2);
+    for (const event of restoreEvents) {
+      expect(result.eventRows).toEqual(expect.arrayContaining([
+        expect.objectContaining({ value: event }),
+      ]));
+    }
+  } finally {
+    await context.close();
+  }
+});
