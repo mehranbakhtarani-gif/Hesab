@@ -274,9 +274,16 @@ test('actual App STATE_BATCH handler atomically persists multiple records and th
     await expect.poll(() => receiver.evaluate(() =>
       (window as Window & { __appPeerOperations?: unknown[] }).__appPeerOperations?.length ?? 0
     )).toBeGreaterThan(0);
-    await expect.poll(() => sender.evaluate(() =>
-      window.p2pHarness.acknowledgements.filter((ack) => ack.operationId === 'app-handler-batch-commit')
-    ), { timeout: 15_000 }).toHaveLength(1);
+    await expect.poll(async () => {
+      const acknowledgementCount = await sender.evaluate(() =>
+        window.p2pHarness.acknowledgements.filter((ack) => ack.operationId === 'app-handler-batch-commit').length
+      );
+      const receiverFailure = await receiver.evaluate(() => {
+        const text = document.body.innerText;
+        return text.match(/بستهٔ چندبخشی P2P ذخیره نشد؛ هیچ بخشی اعمال نشد[^\\n]*/)?.[0] ?? null;
+      });
+      return { acknowledgementCount, receiverFailure };
+    }, { timeout: 15_000 }).toMatchObject({ acknowledgementCount: 1, receiverFailure: null });
 
     const journals = await readReceiverJournal(receiver);
     expect(journals).toEqual(expect.arrayContaining([first, second]));
