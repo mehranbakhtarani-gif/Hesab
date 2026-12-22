@@ -40,7 +40,9 @@ const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
-import { subscribeToPeerPackets } from './data/webrtcPeerTransport';
+import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
+import { acknowledgePeerOperation, hasReceivedPeerOperation, recordReceivedPeerOperation } from './data/peerOperationJournal';
+import { flushDurableMeshOutbox, queueDurableMeshPacket } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
@@ -84,6 +86,7 @@ import {
 } from './data/accountingCore';
 import {
   broadcastMeshPacket,
+  broadcastMeshPacketToLocalTabs,
   clearIndexedDbVault,
   createStorageRecoveryBundle,
   MESH_CHANNEL_NAME,
@@ -988,14 +991,15 @@ function HesabApp() {
         showToast('دسترسی دستگاه همتا لغو و همگام شد.');
       } else if (pkt.type === 'STATE_DELTA' && pkt.storageKey && pkt.payload !== undefined) {
         if (!isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload)) {
-          showToast('پیام همگام‌سازی P2P نامعتبر یا مربوط به کلید پشتیبانی‌نشده بود و کنار گذاشته شد.');
-          return true;
+          showToast('پیام P2P نامعتبر یا پشتیبانی‌نشده بود؛ تأیید دریافت صادر نمی‌شود.');
+          return false;
         }
         const localPayloadByKey: Record<string, unknown> = {
           [STORAGE_KEYS.journals]: journals,
           [STORAGE_KEYS.invoices]: invoices,
           [STORAGE_KEYS.cheques]: cheques,
           [STORAGE_KEYS.inventory]: inventory,
+          [STORAGE_KEYS.purchaseOrders]: purchaseOrders,
           [STORAGE_KEYS.fifoLayers]: fifoLayers,
           [STORAGE_KEYS.parties]: parties,
           [STORAGE_KEYS.movements]: movements,
@@ -1059,6 +1063,9 @@ function HesabApp() {
         } else if (pkt.storageKey === STORAGE_KEYS.inventory) {
           nextValue = mergeRecordsByKey(inventory, pkt.payload as InventoryItem[], (r) => r.id);
           applyState = () => setInventory(nextValue as InventoryItem[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.purchaseOrders) {
+          nextValue = mergeRecordsByKey(purchaseOrders, pkt.payload as PurchaseOrderRecord[], (r) => r.id);
+          applyState = () => setPurchaseOrders(nextValue as PurchaseOrderRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.fifoLayers) {
           nextValue = mergeRecordsByKey(fifoLayers, pkt.payload as FifoCostLayer[], (r) => r.id);
           applyState = () => setFifoLayers(nextValue as FifoCostLayer[]);
@@ -1100,7 +1107,7 @@ function HesabApp() {
     [
       showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy,
       journals, invoices, cheques, inventory, fifoLayers, parties, movements, bankTxs,
-      assets, accounts, currencies,
+      assets, accounts, currencies, purchaseOrders,
     ]
   );
 
@@ -1119,6 +1126,40 @@ function HesabApp() {
       void applyIncomingMeshPacket(packet);
     });
   }, [applyIncomingMeshPacket]);
+
+
+  useEffect(() => {
+    return subscribeToPeerOperations(async (operationId, packet, fromDeviceId) => {
+      try {
+        if (await hasReceivedPeerOperation(operationId)) return true;
+        const applied = await applyIncomingMeshPacket(packet);
+        if (!applied) return false;
+        await recordReceivedPeerOperation(operationId, fromDeviceId);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  }, [applyIncomingMeshPacket]);
+
+  useEffect(() => {
+    return subscribeToPeerOperationAcks((operationId, fromDeviceId) => {
+      void acknowledgePeerOperation(operationId, fromDeviceId);
+    });
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const flush = () => { if (active) void flushDurableMeshOutbox().catch(() => undefined); };
+    flush();
+    const timer = window.setInterval(flush, 4000);
+    window.addEventListener('online', flush);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('online', flush);
+    };
+  }, []);
 
   useEffect(() => {
     if (userPrefs.autoBackupOnClose === false) return;
@@ -1520,26 +1561,26 @@ function HesabApp() {
     setOfflineQueue((prev) => [item, ...prev].slice(0, 60));
     if (storageKey) {
       const fromName = userPrefs.deviceName || userPrefs.displayName;
-      broadcastMeshPacket({
-        type: 'STATE_DELTA',
-        fromDeviceId: localTabIdRef.current,
-        fromName,
-        storageKey,
-        payload,
-        sentAt: new Date().toISOString(),
+      const packet: MeshDeltaPacket = {
+        type: 'STATE_DELTA', fromDeviceId: localTabIdRef.current, fromName,
+        storageKey, payload, sentAt: new Date().toISOString(),
+      };
+      broadcastMeshPacketToLocalTabs(packet);
+      void queueDurableMeshPacket(packet).catch((error) => {
+        showToast(error instanceof Error ? 'ثبت تغییر در صف P2P ناموفق بود: ' + error.message : 'ثبت تغییر در صف P2P ناموفق بود.');
       });
     }
   };
 
   const broadcastDeltaSilently = (storageKey: string, payload: unknown) => {
     const fromName = userPrefs.deviceName || userPrefs.displayName;
-    broadcastMeshPacket({
-      type: 'STATE_DELTA',
-      fromDeviceId: localTabIdRef.current,
-      fromName,
-      storageKey,
-      payload,
-      sentAt: new Date().toISOString(),
+    const packet: MeshDeltaPacket = {
+      type: 'STATE_DELTA', fromDeviceId: localTabIdRef.current, fromName,
+      storageKey, payload, sentAt: new Date().toISOString(),
+    };
+    broadcastMeshPacketToLocalTabs(packet);
+    void queueDurableMeshPacket(packet).catch((error) => {
+      showToast(error instanceof Error ? 'ثبت تغییر در صف P2P ناموفق بود: ' + error.message : 'ثبت تغییر در صف P2P ناموفق بود.');
     });
   };
 

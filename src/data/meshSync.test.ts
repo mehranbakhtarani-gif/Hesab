@@ -6,6 +6,7 @@ import { STORAGE_KEYS } from './storage';
 const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.journals, { id: 'j1', docNumber: 'DOC-1', date: '1404/01/01', description: 'journal', accountCode: '1000', accountName: 'cash', debit: 10, credit: 0, status: 'قطعی' }],
   [STORAGE_KEYS.invoices, { id: 'i1', invoiceNumber: 'INV-1', invoiceType: 'sale', partyName: 'customer', warehouse: 'main', date: '1404/01/01', dueDate: '1404/01/02', subtotal: 10, discountAmount: 0, vatAmount: 0, amount: 10, paidAmount: 0, creditAmount: 10, currencyCode: 'IRR', exchangeRate: 1, daysOverdue: 0, status: 'پیش‌نویس', paymentTerms: 'cash', items: [] }],
+  [STORAGE_KEYS.purchaseOrders, { id: 'po-1', orderNumber: 'PO-1', supplierName: 'supplier', createdAt: '1404/01/01', status: 'draft', notes: '', lines: [], estimatedTotal: 0 }],
   [STORAGE_KEYS.cheques, { id: 'c1', chequeNumber: 'CH-1', party: 'customer', bank: 'bank', dueDate: '1404/01/02', amount: 10, type: 'دریافتنی', status: 'در جریان' }],
   [STORAGE_KEYS.inventory, { id: 'inv1', sku: 'SKU-1', name: 'item', category: 'raw', warehouse: 'main', unit: 'kg', qtyOnHand: 1, reorderPoint: 0, fifoUnitCost: 10, totalValue: 10, lastBatchDate: '1404/01/01', lotNumber: 'LOT-1', cartonCount: 1 }],
   [STORAGE_KEYS.fifoLayers, { id: 'f1', sku: 'SKU-1', productName: 'item', warehouse: 'main', date: '1404/01/01', lotNumber: 'LOT-1', initialQty: 1, remainingQty: 1, unitCost: 10, sourceDoc: 'OPENING' }],
