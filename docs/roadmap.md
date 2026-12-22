@@ -147,3 +147,13 @@ Remove the self-hosted LAN/PostgreSQL/PostgREST/Docker/Caddy shared-sync server,
 - When sync is enabled, the canonical local record and its outbound operation are committed atomically.
 - Duplicate or reordered delivery never duplicates accounting effects; conflicting financial edits remain recoverable and are never silently resolved by arrival order.
 - No LAN PostgreSQL, Docker host, NAS or always-on laptop is required.
+
+## Verified execution log — 2026-12-23
+
+- PR #70 (durable master data and procurement workflows) is merged into the integration branch.
+- PR #92 (authenticated WebRTC foundation and LAN-track removal) is merged into the integration branch.
+- PR #93 (durable per-peer P2P operation journal) is merged into the integration branch after all checks on head `0ebef8db2eced120126a57c39692bd75696691ea` completed successfully. Merge commit: `dc50ca631640eec399641317a5ad22e1fd92c27e`.
+- PR #94 remains open. Its failing test exposed an unchecked error while revoking an earlier session for the same device slot. The login path now fails closed and refuses to issue a new session if revocation fails (commit `54a724fc373d86f7ba3652dbc04d8fba3b5aafe3`). CI for this exact head is pending; do not merge until all required checks pass.
+- PRs #42, #43 and #89 were closed without merge because they implement the retired self-hosted LAN/PostgreSQL backend.
+- PRs #47 and #53 were closed without merge. Their local-write-before-sync behavior remains a required invariant; re-verify that the merged local-first persistence path covers it with tests before declaring the local durability work complete.
+- PR #15 remains Draft. The roadmap update is present on its integration head; current integration, browser and migration checks must finish on the exact latest head before promotion.
