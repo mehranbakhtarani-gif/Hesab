@@ -106,3 +106,77 @@ test('aborted business transaction does not persist schema-v2 sequence or lifecy
   expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), invoiceStorageKey))
     .toEqual([{ id: 'lifecycle-v2-rollback-invoice', amount: 98000 }]);
 });
+
+
+test('two tabs serialize concurrent lifecycle commits into unique contiguous origin sequences', async ({ page, context }) => {
+  const secondTab = await context.newPage();
+  await Promise.all([openWorkspace(page), openWorkspace(secondTab)]);
+
+  await page.evaluate(async (storageKey) => {
+    const { persistLocalRecord } = await import('/src/data/localDatabase.ts');
+    const initial = [
+      { id: 'lifecycle-v2-tab-invoice-a', amount: 41000 },
+      { id: 'lifecycle-v2-tab-invoice-b', amount: 52000 },
+    ];
+    await persistLocalRecord('invoices', initial, { enqueueForSync: false });
+    localStorage.setItem(storageKey, JSON.stringify(initial));
+  }, invoiceStorageKey);
+
+  const deleteInvoiceFromTab = (tab: Page, recordId: string) => tab.evaluate(async ({ storageKey, targetId }) => {
+    const { readLocalRecord } = await import('/src/data/localDatabase.ts');
+    const { commitDurableStorageBatch } = await import('/src/data/storage.ts');
+    const current = await readLocalRecord<Array<{ id: string; amount: number }>>('invoices') ?? [];
+    if (!current.some((record) => record.id === targetId)) return false;
+    await commitDurableStorageBatch({
+      [storageKey]: current.filter((record) => record.id !== targetId),
+    });
+    return true;
+  }, { storageKey: invoiceStorageKey, targetId: recordId });
+
+  // Start independent business mutations from separate tabs at the same time.
+  // If the lifecycle-v1 baseline guard rejects the stale contender, retry only
+  // that mutation after it rereads the newly committed durable state.
+  const tabs = [page, secondTab];
+  const recordIds = ['lifecycle-v2-tab-invoice-a', 'lifecycle-v2-tab-invoice-b'];
+  const initialResults = await Promise.allSettled(
+    tabs.map((tab, index) => deleteInvoiceFromTab(tab, recordIds[index])),
+  );
+  for (let index = 0; index < initialResults.length; index += 1) {
+    const result = initialResults[index];
+    if (result.status === 'rejected') {
+      await deleteInvoiceFromTab(tabs[index], recordIds[index]);
+    }
+  }
+
+  const finalState = await readLifecycleState(page);
+  expect(finalState.invoices).toEqual([]);
+  const origin = finalState.metadata.find((entry) => entry.key === 'meshLifecycleV2:origin');
+  expect(origin?.value).toMatchObject({
+    deviceId: expect.any(String),
+    originEpoch: expect.any(String),
+  });
+  const sequence = finalState.metadata.find((entry) =>
+    entry.key.startsWith('meshLifecycleV2:sequence:'));
+  expect(sequence?.value).toBe(2);
+
+  const events = finalState.metadata
+    .filter((entry) => entry.key.startsWith('meshLifecycleV2:event:'))
+    .map((entry) => entry.value as {
+      originDeviceId: string;
+      originEpoch: string;
+      originSequence: number;
+      recordId: string;
+      kind: string;
+    })
+    .sort((left, right) => left.originSequence - right.originSequence);
+
+  expect(events).toHaveLength(2);
+  expect(events.map((event) => event.originSequence)).toEqual([1, 2]);
+  expect(events.map((event) => event.recordId).sort()).toEqual(recordIds.slice().sort());
+  expect(events.every((event) =>
+    event.originDeviceId === (origin?.value as { deviceId: string }).deviceId &&
+    event.originEpoch === (origin?.value as { originEpoch: string }).originEpoch &&
+    event.kind === 'delete')).toBe(true);
+
+  await secondTab.close();
+});
