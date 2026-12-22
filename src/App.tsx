@@ -1050,7 +1050,7 @@ function HesabApp() {
         if (incomingBatchLifecycleEvents.some((event) => !batchStorageKeys.has(event.storageKey))) return false;
         if (pkt.tombstones !== undefined && (
           !Array.isArray(pkt.tombstones) ||
-          pkt.tombstones.some((entry) => !entry || typeof entry.storageKey !== 'string' ||
+          pkt.tombstones.some((entry) => !entry || !batchStorageKeys.has(entry.storageKey) ||
             !isSupportedMeshDeltaPayload(entry.storageKey, [entry.record]))
         )) return false;
         const localBankReconciliation = await exportBankReconciliationBackup();
