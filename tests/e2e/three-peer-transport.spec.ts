@@ -173,7 +173,7 @@ test('P2P sender receives no ACK until the receiver durably commits the inbound 
     ]);
     expect(await sender.evaluate(() => window.p2pHarness.acknowledgements)).toEqual([]);
     expect(await receiver.evaluate(() => window.p2pHarness.journals())).toBeUndefined();
-    expect(await receiver.evaluate(() => window.p2pHarness.inbox(operationId))).toBeUndefined();
+    expect(await receiver.evaluate((id) => window.p2pHarness.inbox(id), operationId)).toBeUndefined();
     expect(await receiver.evaluate(() => window.p2pHarness.lifecycle())).toEqual([]);
 
     expect(await sender.evaluate(({ operationId, packet }) =>
@@ -190,7 +190,7 @@ test('P2P sender receives no ACK until the receiver durably commits the inbound 
     expect(await receiver.evaluate(() => window.p2pHarness.journals())).toEqual([
       { id: 'inbound-journal', marker: operationId },
     ]);
-    expect(await receiver.evaluate(() => window.p2pHarness.inbox(operationId))).toMatchObject({
+    expect(await receiver.evaluate((id) => window.p2pHarness.inbox(id), operationId)).toMatchObject({
       originDeviceId: 'peer-device',
     });
     expect(await receiver.evaluate(() => window.p2pHarness.lifecycle())).toEqual([
