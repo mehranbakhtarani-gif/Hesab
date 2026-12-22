@@ -212,9 +212,7 @@ test('new journal is committed to local-first IndexedDB before success is shown'
   await expect(dialog.getByText('ثبت سند حسابداری مرکب')).toBeVisible();
   await dialog.getByRole('button', { name: /اجاره دفتر/ }).click();
   await expect(dialog.getByText('تراز دوبل برقرار است')).toBeVisible();
-  // Arm the failure only for this exact journal mirror write, after all setup
-  // and dialog interactions have completed.
-  await page.evaluate((failureFlag) => localStorage.setItem(failureFlag, '1'), flag);
+  // This test verifies the successful canonical commit path without injecting a failure.
   await dialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
   await expect(dialog).toBeHidden({ timeout: 15_000 });
 
@@ -343,6 +341,9 @@ test('legacy vault mirror failure is not reported as a failed canonical business
   await expect(dialog.getByText('ثبت سند حسابداری مرکب')).toBeVisible();
   await dialog.getByRole('button', { name: /اجاره دفتر/ }).click();
   await expect(dialog.getByText('تراز دوبل برقرار است')).toBeVisible();
+  // Trigger only the legacy vault write for the journals key; canonical IndexedDB
+  // persistence and the compatibility localStorage mirror must still succeed.
+  await page.evaluate((failureFlag) => localStorage.setItem(failureFlag, '1'), flag);
   await dialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
   // Observe the transient recovery-mirror warning before waiting for dialog
   // teardown and IndexedDB inspection, which can outlast the toast lifetime.
