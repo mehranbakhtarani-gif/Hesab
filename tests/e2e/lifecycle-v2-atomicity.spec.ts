@@ -112,30 +112,62 @@ test('two tabs serialize concurrent lifecycle commits into unique contiguous ori
   const secondTab = await context.newPage();
   await Promise.all([openWorkspace(page), openWorkspace(secondTab)]);
 
-  await page.evaluate(async (storageKey) => {
+  const initial = [
+    { id: 'lifecycle-v2-tab-invoice-a', amount: 41000 },
+    { id: 'lifecycle-v2-tab-invoice-b', amount: 52000 },
+  ];
+  await page.evaluate(async ({ storageKey, records }) => {
     const { persistLocalRecord } = await import('/src/data/localDatabase.ts');
-    const initial = [
-      { id: 'lifecycle-v2-tab-invoice-a', amount: 41000 },
-      { id: 'lifecycle-v2-tab-invoice-b', amount: 52000 },
-    ];
-    await persistLocalRecord('invoices', initial, { enqueueForSync: false });
-    localStorage.setItem(storageKey, JSON.stringify(initial));
-  }, invoiceStorageKey);
+    await persistLocalRecord('invoices', records, { enqueueForSync: false });
+    localStorage.setItem(storageKey, JSON.stringify(records));
+  }, { storageKey: invoiceStorageKey, records: initial });
+
+  // Both tabs must observe the same durable fixture before either mutation
+  // starts. The app shell can render before startup hydration has settled.
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await expect.poll(async () => Promise.all([page, secondTab].map((tab) =>
+      tab.evaluate(async () => {
+        const { readLocalRecord } = await import('/src/data/localDatabase.ts');
+        return await readLocalRecord<Array<{ id: string; amount: number }>>('invoices') ?? [];
+      }),
+    ))).toEqual([initial, initial]);
+    await page.waitForTimeout(100);
+  }
+
+  const baseline = await readLifecycleState(page);
+  const originBefore = baseline.metadata.find((entry) => entry.key === 'meshLifecycleV2:origin');
+  const sequenceBefore = baseline.metadata.find((entry) =>
+    entry.key.startsWith('meshLifecycleV2:sequence:'));
+  const baselineSequence = typeof sequenceBefore?.value === 'number' ? sequenceBefore.value : 0;
+  const baselineOrigin = originBefore?.value as { deviceId?: string; originEpoch?: string } | undefined;
 
   const deleteInvoiceFromTab = (tab: Page, recordId: string) => tab.evaluate(async ({ storageKey, targetId }) => {
     const { readLocalRecord } = await import('/src/data/localDatabase.ts');
     const { commitDurableStorageBatch } = await import('/src/data/storage.ts');
     const current = await readLocalRecord<Array<{ id: string; amount: number }>>('invoices') ?? [];
-    if (!current.some((record) => record.id === targetId)) return false;
+    if (!current.some((record) => record.id === targetId)) {
+      throw new Error(`Durable invoice ${targetId} disappeared before its tab committed`);
+    }
     await commitDurableStorageBatch({
       [storageKey]: current.filter((record) => record.id !== targetId),
     });
     return true;
   }, { storageKey: invoiceStorageKey, targetId: recordId });
 
+  const retryLifecycleBaselineConflict = async (tab: Page, recordId: string) => {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        expect(await deleteInvoiceFromTab(tab, recordId)).toBe(true);
+        return;
+      } catch (error) {
+        const message = String(error);
+        if (!message.includes('تاریخچهٔ lifecycle هم‌زمان تغییر کرده')) throw error;
+      }
+    }
+    throw new Error(`Lifecycle baseline remained contended while deleting ${recordId}`);
+  };
+
   // Start independent business mutations from separate tabs at the same time.
-  // If the lifecycle-v1 baseline guard rejects the stale contender, retry only
-  // that mutation after it rereads the newly committed durable state.
   const tabs = [page, secondTab];
   const recordIds = ['lifecycle-v2-tab-invoice-a', 'lifecycle-v2-tab-invoice-b'];
   const initialResults = await Promise.allSettled(
@@ -143,21 +175,26 @@ test('two tabs serialize concurrent lifecycle commits into unique contiguous ori
   );
   for (let index = 0; index < initialResults.length; index += 1) {
     const result = initialResults[index];
-    if (result.status === 'rejected') {
-      await deleteInvoiceFromTab(tabs[index], recordIds[index]);
+    if (result.status === 'fulfilled') {
+      expect(result.value).toBe(true);
+      continue;
     }
+    if (!String(result.reason).includes('تاریخچهٔ lifecycle هم‌زمان تغییر کرده')) {
+      throw result.reason;
+    }
+    await retryLifecycleBaselineConflict(tabs[index], recordIds[index]);
   }
 
   const finalState = await readLifecycleState(page);
   expect(finalState.invoices).toEqual([]);
   const origin = finalState.metadata.find((entry) => entry.key === 'meshLifecycleV2:origin');
   expect(origin?.value).toMatchObject({
-    deviceId: expect.any(String),
-    originEpoch: expect.any(String),
+    deviceId: baselineOrigin?.deviceId ?? expect.any(String),
+    originEpoch: baselineOrigin?.originEpoch ?? expect.any(String),
   });
   const sequence = finalState.metadata.find((entry) =>
     entry.key.startsWith('meshLifecycleV2:sequence:'));
-  expect(sequence?.value).toBe(2);
+  expect(sequence?.value).toBe(baselineSequence + 2);
 
   const events = finalState.metadata
     .filter((entry) => entry.key.startsWith('meshLifecycleV2:event:'))
@@ -167,13 +204,18 @@ test('two tabs serialize concurrent lifecycle commits into unique contiguous ori
       originSequence: number;
       recordId: string;
       kind: string;
-    })
+    });
+  const targetEvents = events
+    .filter((event) => recordIds.includes(event.recordId))
     .sort((left, right) => left.originSequence - right.originSequence);
 
-  expect(events).toHaveLength(2);
-  expect(events.map((event) => event.originSequence)).toEqual([1, 2]);
-  expect(events.map((event) => event.recordId).sort()).toEqual(recordIds.slice().sort());
-  expect(events.every((event) =>
+  expect(targetEvents).toHaveLength(2);
+  expect(targetEvents.map((event) => event.originSequence)).toEqual([
+    baselineSequence + 1,
+    baselineSequence + 2,
+  ]);
+  expect(targetEvents.map((event) => event.recordId).sort()).toEqual(recordIds.slice().sort());
+  expect(targetEvents.every((event) =>
     event.originDeviceId === (origin?.value as { deviceId: string }).deviceId &&
     event.originEpoch === (origin?.value as { originEpoch: string }).originEpoch &&
     event.kind === 'delete')).toBe(true);
