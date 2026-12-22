@@ -672,6 +672,7 @@ function HesabApp() {
     metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }> = [],
     options: Parameters<typeof commitDurableStorageBatch>[2] = {},
     localValues: Record<string, unknown> = {},
+    broadcastToSiblingTabs = true,
   ) => {
     const run = auditCommitQueueRef.current.then(async () => {
       const entry: AuditLogEntry = {
@@ -702,16 +703,19 @@ function HesabApp() {
             [STORAGE_KEYS.auditLogs]: nextAuditLogs,
           }, metaEntries, localCommitOptions);
       // Notify sibling tabs only after the canonical IndexedDB transaction commits.
-      for (const [storageKey, payload] of Object.entries(values)) {
-        if (!isSupportedMeshDeltaPayload(storageKey, payload)) continue;
-        broadcastMeshPacketToLocalTabs({
-          type: 'STATE_DELTA',
-          fromDeviceId: localTabIdRef.current,
-          fromName: userPrefs.deviceName || userPrefs.displayName,
-          storageKey,
-          payload,
-          sentAt: new Date().toISOString(),
-        });
+      // Do not echo a BroadcastChannel-originated packet back to other tabs.
+      if (broadcastToSiblingTabs) {
+        for (const [storageKey, payload] of Object.entries(values)) {
+          if (!isSupportedMeshDeltaPayload(storageKey, payload)) continue;
+          broadcastMeshPacketToLocalTabs({
+            type: 'STATE_DELTA',
+            fromDeviceId: localTabIdRef.current,
+            fromName: userPrefs.deviceName || userPrefs.displayName,
+            storageKey,
+            payload,
+            sentAt: new Date().toISOString(),
+          });
+        }
       }
       auditLogsRef.current = nextAuditLogs;
       setAuditLogs(nextAuditLogs);
@@ -1388,6 +1392,8 @@ function HesabApp() {
             lifecycleBaselineRows = localLifecycleRows;
             mergedLifecycleEvents = mergeMeshRecordLifecycleEvents(
               localLifecycleRows.map((entry) => entry.value), incomingLifecycleEvents,
+            {},
+            !pkt.fromDeviceId.startsWith('tab-'),
             );
             for (const event of mergedLifecycleEvents.filter((item) => item.storageKey === pkt.storageKey)) {
               if (resolveMeshRecordLifecycleEvents(
@@ -1687,6 +1693,8 @@ function HesabApp() {
                   assertMeshLifecycleMetadataBaseline(existing, lifecycleBaselineRows, tombstoneBaselineRows);
                 } : undefined,
               },
+            {},
+            !pkt.fromDeviceId.startsWith('tab-'),
             );
             applyState();
           } catch (error) {
