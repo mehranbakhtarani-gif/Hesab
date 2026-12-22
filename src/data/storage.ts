@@ -773,9 +773,14 @@ export async function commitDurableStorageBatch(
       const identityField = P2P_RECORD_IDENTITY_FIELD[item.key];
       const id = record && typeof record === 'object' ? (record as Record<string, unknown>)[identityField] : null;
       if (typeof id === 'string') {
+        const lifecycleDelete = generatedLifecycleEvents.find((event) =>
+          event.storageKey === item.key && event.recordId === id && event.kind === 'delete');
         tombstoneMetaEntries.push({
           key: `peerTombstone:${item.key}:${id}`,
-          value: { storageKey: item.key, record, deletedAt: new Date().toISOString() },
+          value: {
+            storageKey: item.key, record, deletedAt: new Date().toISOString(),
+            ...(lifecycleDelete ? { lifecycleEventId: lifecycleDelete.id } : {}),
+          },
         });
       }
     }
