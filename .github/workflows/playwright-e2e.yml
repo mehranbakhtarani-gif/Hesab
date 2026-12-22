@@ -12,6 +12,7 @@ on:
       - feat/durable-p2p-outbox
       - fix/await-backup-restore-result
       - perf/ci-cache-and-cancel-stale-runs
+      - perf/ci-fast-pr-gates
   workflow_dispatch:
 
 permissions:
@@ -25,9 +26,8 @@ concurrency:
 
 jobs:
   browser-e2e:
-    # Pin the browser job to the supported 24.04 image. ubuntu-latest moved
-    # to 26.04, where the Chrome dependency installer currently hits a 403
-    # from packages.microsoft.com before Playwright starts.
+    # ubuntu-24.04 images include Google Chrome Stable and its OS dependencies.
+    # Pin the image so browser checks do not depend on ubuntu-latest migrations.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -43,20 +43,8 @@ jobs:
         run: npm ci --legacy-peer-deps
       - name: Install Playwright test runner
         run: npm install --no-save --legacy-peer-deps @playwright/test
-      - name: Resolve installed Playwright version
-        id: playwright-version
-        run: echo "version=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
-      - name: Cache Google Chrome Stable
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-chrome-stable-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-${{ hashFiles('package-lock.json') }}
-      - name: Install Google Chrome system dependencies
-        run: npx playwright install-deps chrome
-      - name: Install Google Chrome Stable
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install chrome
+      - name: Verify runner-provided Google Chrome Stable
+        run: google-chrome --version
       - name: Build production PWA
         run: npm run build
       - name: Run three-device WebRTC simulation
