@@ -15,6 +15,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     ...devices['Desktop Chrome'],
+    channel: 'chrome',
   },
   ...(deployedBaseURL ? {} : {
     webServer: {
