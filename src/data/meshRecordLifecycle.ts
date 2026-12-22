@@ -282,7 +282,7 @@ export function getMeshRecordLifecycleCausalAncestors(
  */
 export function getRestoredMeshLifecycleTombstoneKeys(
   events: readonly MeshRecordLifecycleEvent[],
-  tombstones: readonly Array<{ key: string; value: unknown }>,
+  tombstones: ReadonlyArray<{ key: string; value: unknown }>,
   storageKey: string,
   recordId: string,
 ): string[] {
