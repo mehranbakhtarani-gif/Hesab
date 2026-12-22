@@ -96,6 +96,20 @@ export function shouldQueueLocalSync(enqueueForSync: boolean, syncBootstrapped: 
   return enqueueForSync && syncBootstrapped;
 }
 
+/** Compare JSON-backed business values without treating object key order as a mutation. */
+export function isSameLocalRecordValue(
+  existing: Pick<LocalRecordRow, 'data' | 'deleted'> | undefined,
+  data: unknown,
+  deleted = false,
+): boolean {
+  if (!existing || (existing.deleted === true) !== deleted) return false;
+  try {
+    return JSON.stringify(existing.data) === JSON.stringify(data);
+  } catch {
+    return false;
+  }
+}
+
 /** Persist a local business record atomically with an optional sync outbox item. */
 export async function persistLocalRecord(
   recordKey: SharedRecordKey,
@@ -174,7 +188,7 @@ export async function persistLocalRecords(
   records: Array<{
     recordKey: SharedRecordKey;
     data: unknown;
-    options?: { expectedVersion?: number; enqueueForSync?: boolean; deleted?: boolean; allowConflictQueue?: boolean };
+    options?: { expectedVersion?: number; enqueueForSync?: boolean; deleted?: boolean; allowConflictQueue?: boolean; skipIfUnchanged?: boolean };
   }>,
   metaEntries: Array<{ key: string; value: unknown }> = [],
 ): Promise<Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }>> {
@@ -186,9 +200,15 @@ export async function persistLocalRecords(
   }
   const db = getDatabase();
   const now = new Date().toISOString();
-  const enqueueRecords = records.filter((record) => record.options?.enqueueForSync === true);
 
   return db.transaction('rw', db.records, db.outbox, db.meta, async () => {
+    const existingRows = new Map<SharedRecordKey, LocalRecordRow | undefined>();
+    for (const record of records) existingRows.set(record.recordKey, await db.records.get(record.recordKey));
+    const recordsToPersist = records.filter((record) =>
+      !(record.options?.skipIfUnchanged &&
+        isSameLocalRecordValue(existingRows.get(record.recordKey), record.data, record.options?.deleted === true)),
+    );
+    const enqueueRecords = recordsToPersist.filter((record) => record.options?.enqueueForSync === true);
     const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
     const shouldQueue = shouldQueueLocalSync(enqueueRecords.length > 0, syncReady);
     const deviceId = shouldQueue ? getActiveDeviceId() : null;
@@ -205,7 +225,11 @@ export async function persistLocalRecords(
     for (const record of records) {
       const { recordKey, data } = record;
       const options = record.options ?? {};
-      const existing = await db.records.get(recordKey);
+      const existing = existingRows.get(recordKey);
+      if (options.skipIfUnchanged && isSameLocalRecordValue(existing, data, options.deleted === true)) {
+        results.push({ recordKey, revision: existing?.revision ?? revision });
+        continue;
+      }
       revision += 1;
       await db.records.put({
         key: recordKey, data, updatedAt: now, revision,
@@ -246,7 +270,7 @@ export async function persistLocalRecords(
       }
       results.push({ recordKey, revision, ...(queuedId ? { outboxId: queuedId } : {}) });
     }
-    if (records.length) await db.meta.put({ key: 'localRevision', value: revision });
+    if (recordsToPersist.length) await db.meta.put({ key: 'localRevision', value: revision });
     for (const entry of metaEntries) {
       if (!entry.key || entry.key === 'localRevision') throw new Error('کلید فرادادهٔ ذخیره‌سازی معتبر نیست.');
       await db.meta.put({ key: entry.key, value: entry.value });
