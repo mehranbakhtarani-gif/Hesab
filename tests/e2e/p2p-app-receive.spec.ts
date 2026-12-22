@@ -50,6 +50,7 @@ async function openAppReceiver(page: Page) {
     const database = await import(/* @vite-ignore */ databaseUrl);
     const snapshot = async () => JSON.stringify({
       lifecycle: await database.listLocalMetaEntries('meshLifecycle:'),
+      lifecycleV2: await database.listLocalMetaEntries('meshLifecycleV2:event:'),
       tombstones: await database.listLocalMetaEntries('peerTombstone:'),
       auditLogs: await database.readLocalRecord('auditLogs'),
     });
