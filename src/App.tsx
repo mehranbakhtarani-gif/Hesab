@@ -1317,15 +1317,23 @@ function HesabApp() {
           const batchLifecycleMetaDeletes = [...batchLifecycleRestoreKeys].map((key) => ({
             key, deleteExact: true,
           }));
-          await commitDurableStorageBatch(durableValues, [...reconciliationMeta, ...batchLifecycleMetaDeletes], {
-            queueP2P: false,
-            receivedOperation,
-            receivedTombstones: receivedBatchTombstones,
-            receivedLifecycleEvents: incomingBatchLifecycleEvents,
-            validateMetaEntries: incomingBatchLifecycleEvents.length ? (existing) => {
-              assertMeshLifecycleMetadataBaseline(existing, batchLifecycleBaselineRows, batchTombstoneBaselineRows);
-            } : undefined,
-          });
+          await commitAuditedStorageBatch(
+            durableValues,
+            'دریافت تغییرات اتمیک از همتا',
+            'همگام‌سازی P2P',
+            `بستهٔ چندبخشی از «${pkt.fromName}» · ${changes.length} بخش · ${receivedOperation.id}`,
+            undefined,
+            [...reconciliationMeta, ...batchLifecycleMetaDeletes],
+            {
+              queueP2P: false,
+              receivedOperation,
+              receivedTombstones: receivedBatchTombstones,
+              receivedLifecycleEvents: incomingBatchLifecycleEvents,
+              validateMetaEntries: incomingBatchLifecycleEvents.length ? (existing) => {
+                assertMeshLifecycleMetadataBaseline(existing, batchLifecycleBaselineRows, batchTombstoneBaselineRows);
+              } : undefined,
+            },
+          );
           for (const change of changes) applyByKey[change.storageKey](nextValues[change.storageKey]);
         } catch (error) {
           showToast(error instanceof Error
@@ -1643,15 +1651,23 @@ function HesabApp() {
               }
             }
             const lifecycleMetaDeletes = [...lifecycleRestoreKeys].map((key) => ({ key, deleteExact: true }));
-            await commitDurableStorageBatch(values, [...meta, ...lifecycleMetaDeletes], {
-              queueP2P: false,
-              receivedOperation,
-              receivedTombstones: tombstoneGroups,
-              receivedLifecycleEvents: incomingLifecycleEvents,
-              validateMetaEntries: incomingLifecycleEvents.length ? (existing) => {
-                assertMeshLifecycleMetadataBaseline(existing, lifecycleBaselineRows, tombstoneBaselineRows);
-              } : undefined,
-            });
+            await commitAuditedStorageBatch(
+              values,
+              'دریافت تغییر از همتا',
+              'همگام‌سازی P2P',
+              `دلتای ${pkt.storageKey} از «${pkt.fromName}» · ${receivedOperation.id}`,
+              undefined,
+              [...meta, ...lifecycleMetaDeletes],
+              {
+                queueP2P: false,
+                receivedOperation,
+                receivedTombstones: tombstoneGroups,
+                receivedLifecycleEvents: incomingLifecycleEvents,
+                validateMetaEntries: incomingLifecycleEvents.length ? (existing) => {
+                  assertMeshLifecycleMetadataBaseline(existing, lifecycleBaselineRows, tombstoneBaselineRows);
+                } : undefined,
+              },
+            );
             applyState();
           } catch (error) {
             showToast(error instanceof Error
