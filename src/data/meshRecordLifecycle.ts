@@ -42,6 +42,26 @@ export function resolveMeshRecordLifecycle(
     byId.set(operation.id, operation);
   }
 
+  // A causal graph must be acyclic. Unknown predecessor IDs are allowed
+  // for out-of-order delivery, but cycles among operations already present
+  // make the history internally contradictory and must not be resolved.
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const visit = (id: string): void => {
+    if (visiting.has(id)) throw new Error('Cyclic record lifecycle history.');
+    if (visited.has(id)) return;
+    visiting.add(id);
+    const operation = byId.get(id);
+    if (operation) {
+      for (const predecessorId of operation.supersedes) {
+        if (byId.has(predecessorId)) visit(predecessorId);
+      }
+    }
+    visiting.delete(id);
+    visited.add(id);
+  };
+  for (const id of byId.keys()) visit(id);
+
   const dominated = new Set<string>();
   for (const operation of operations) {
     const visited = new Set<string>();
