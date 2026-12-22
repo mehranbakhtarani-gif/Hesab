@@ -381,8 +381,11 @@ test('saveStored commits the canonical IndexedDB journal before a localStorage q
       return nativeSetItem.call(this, storageKey, value);
     };
     try {
-      const storage = await import('/src/data/storage.ts');
-      await storage.saveStored(key, next);
+      const saveStored = (window as Window & {
+        __hesabTestSaveStored?: (storageKey: string, value: unknown) => Promise<void>;
+      }).__hesabTestSaveStored;
+      if (!saveStored) throw new Error('Playwright storage test hook was not enabled in the production build');
+      await saveStored(key, next);
     } finally {
       Storage.prototype.setItem = nativeSetItem;
     }
