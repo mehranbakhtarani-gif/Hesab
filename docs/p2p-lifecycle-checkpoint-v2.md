@@ -92,3 +92,14 @@ If any authorized peer is offline, corrupt, or cannot prove the same baseline, m
 Unit tests must cover sequence allocation rollback, duplicate sequence rejection, cross-origin concurrency, contiguous-frontier gaps, digest tampering, roster changes during proposal, stale peer epochs, revoked-peer replay, delayed v1 events, and exact-checkpoint ACK matching.
 
 Browser integration tests must cover three peers, one offline peer, revocation, re-pairing as a new epoch, crash between durable checkpoint and ACK, outbox replay, and bootstrap from a compacted checkpoint. Physical two-manager-device acceptance remains mandatory before enabling compaction in production.
+
+## Implementation status update
+
+The first schema-v2 validation primitives are now present in `src/data/meshLifecycleCheckpoint.ts`, with focused tests in `src/data/meshLifecycleCheckpoint.test.ts`:
+
+- strict v2 envelope validation and per-origin-epoch sequence collision detection;
+- validation that a same-origin causal predecessor has a lower sequence;
+- contiguous-prefix frontier validation with a bounded iteration guard;
+- a pure next-sequence calculation that rejects invalid/exhausted counters.
+
+These are validation primitives only. The durable allocator is not yet wired into the same IndexedDB transaction as lifecycle event + business record + audit + outbox persistence. Checkpoint proposal/ACK messages, roster persistence, migration barrier, receiver checkpoint storage, and compaction are not implemented. Do not emit schema-v2 events or compact schema-v1 history yet.
