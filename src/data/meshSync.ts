@@ -350,6 +350,28 @@ export function applyMeshRecordTombstones(
 }
 
 
+/** Filter durable tombstones while allowing only caller-proven exact causal restorations. */
+export function filterMeshRecordsByTombstoneEntries(
+  storageKey: string,
+  payload: unknown,
+  tombstones: ReadonlyArray<{ key: string; value: unknown }>,
+  excludedExactKeys: ReadonlySet<string> = new Set(),
+): unknown {
+  const identityField = getMeshRecordIdentityField(storageKey);
+  if (!identityField || !Array.isArray(payload)) return payload;
+  const prefix = `peerTombstone:${storageKey}:`;
+  const tombstonedIds = new Set(
+    tombstones
+      .filter(({ key }) => key.startsWith(prefix) && !excludedExactKeys.has(key))
+      .map(({ key }) => key.slice(prefix.length)),
+  );
+  return payload.filter((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return true;
+    const id = (row as Record<string, unknown>)[identityField];
+    return typeof id !== 'string' || !tombstonedIds.has(id);
+  });
+}
+
 /**
  * Apply causal lifecycle state to a validated collection before conflict
  * resolution. Unlike legacy tombstone filtering, a restore can supersede only
