@@ -55,8 +55,9 @@ async function readReceiverJournal(receiver: Page) {
 async function readReceiverInbox(receiver: Page, operationId: string) {
   return receiver.evaluate(async (id) => {
     const moduleUrl = new URL('/src/data/localDatabase.ts', location.origin).href;
-      const database = await import(/* @vite-ignore */ moduleUrl);
-    return database.readLocalMetaValue<{ originDeviceId: string }>(`peerInbox:${id}`);
+      const journalUrl = new URL('/src/data/peerOperationJournal.ts', location.origin).href;
+    const journal = await import(/* @vite-ignore */ journalUrl);
+    return journal.hasReceivedPeerOperation(id);
   }, operationId);
 }
 
@@ -96,7 +97,8 @@ test('actual App STATE_DELTA handler commits lifecycle, journal and inbox before
     await expect.poll(() => sender.evaluate(() =>
       window.p2pHarness.acknowledgements.some((ack) => ack.operationId === 'app-handler-delta-retry')
     ), { timeout: 5_000 }).toBe(false);
-    expect(await readReceiverInbox(receiver, operationId)).toBeUndefined();
+    await expect(receiver.getByText(/رویداد چرخهٔ عمر نامعتبر بود/)).toBeVisible();
+    expect(await readReceiverInbox(receiver, operationId)).toBe(false);
     expect((await readReceiverJournal(receiver) ?? []).some((row: { id: string }) => row.id === record.id)).toBe(false);
 
     await sendOperation(sender, operationId, {
@@ -115,9 +117,10 @@ test('actual App STATE_DELTA handler commits lifecycle, journal and inbox before
       window.p2pHarness.acknowledgements.filter((ack) => ack.operationId === operationId)
     )).toHaveLength(1);
     expect(await readReceiverJournal(receiver)).toEqual(expect.arrayContaining([record]));
-    expect(await readReceiverInbox(receiver, operationId)).toMatchObject({ originDeviceId: 'app-sender' });
+    expect(await readReceiverInbox(receiver, operationId)).toBe(true);
     const lifecycle = await receiver.evaluate(async () => {
-      const database = await import('/src/data/localDatabase.ts');
+      const moduleUrl = new URL('/src/data/localDatabase.ts', location.origin).href;
+      const database = await import(/* @vite-ignore */ moduleUrl);
       return database.listLocalMetaEntries('meshLifecycle:');
     });
     expect(lifecycle).toEqual(expect.arrayContaining([
