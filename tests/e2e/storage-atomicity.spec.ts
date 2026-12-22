@@ -420,6 +420,55 @@ test('saveStored commits the canonical IndexedDB journal before a localStorage q
   )).toBe(true);
 });
 
+test('saveStored does not advance canonical revision or duplicate outbox for an unchanged value', async ({ page }) => {
+  await seedAndInstallIndexedDbFailure(page);
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
+
+  const result = await page.evaluate(async () => {
+    const key = 'billion_hesab_journals_v2';
+    const value = [{ id: 'unchanged-save-stored', debit: 75, credit: 75 }];
+    const saveStored = (window as Window & {
+      __hesabTestSaveStored?: (storageKey: string, value: unknown) => Promise<void>;
+    }).__hesabTestSaveStored;
+    if (!saveStored) throw new Error('Playwright storage test hook was not enabled in the production build');
+    await saveStored(key, value);
+    const readState = async () => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('hesab-local-first-v1');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        return await new Promise<{ journal: any; outbox: any[]; revision: any }>((resolve, reject) => {
+          const tx = db.transaction(['records', 'outbox', 'meta'], 'readonly');
+          const journalRequest = tx.objectStore('records').get('journals');
+          const outboxRequest = tx.objectStore('outbox').getAll();
+          const revisionRequest = tx.objectStore('meta').get('localRevision');
+          tx.oncomplete = () => resolve({
+            journal: journalRequest.result,
+            outbox: outboxRequest.result.filter((row: any) => row.recordKey === 'journals'),
+            revision: revisionRequest.result?.value,
+          });
+          tx.onerror = () => reject(tx.error);
+        });
+      } finally {
+        db.close();
+      }
+    };
+    const first = await readState();
+    await saveStored(key, value);
+    const second = await readState();
+    return { first, second };
+  });
+
+  expect(result.second.journal.data).toEqual([{ id: 'unchanged-save-stored', debit: 75, credit: 75 }]);
+  expect(result.second.journal.revision).toBe(result.first.journal.revision);
+  expect(result.second.revision).toBe(result.first.revision);
+  expect(result.second.outbox).toHaveLength(1);
+  expect(result.second.outbox[0].id).toBe(result.first.outbox[0].id);
+});
+
 test('QuotaExceededError preserves the prior local journal and exports the new IndexedDB copy', async ({ page }) => {
   test.setTimeout(90_000);
   const pageErrors: string[] = [];
