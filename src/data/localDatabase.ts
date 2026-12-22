@@ -103,8 +103,8 @@ function getActiveDeviceId(): SharedDeviceId {
 }
 
 /** Device identity is required only when sync has completed its bootstrap. */
-export function shouldQueueLocalSync(enqueueForSync: boolean, syncBootstrapped: boolean): boolean {
-  return enqueueForSync && syncBootstrapped;
+export function shouldQueueLocalSync(enqueueForSync: boolean, syncBootstrapped: boolean, deviceIdAvailable = true): boolean {
+  return enqueueForSync && syncBootstrapped && deviceIdAvailable;
 }
 
 /** Follow-up notes currently replicate over P2P only; all other eligible shared records retain Supabase cloud sync. */
@@ -125,8 +125,15 @@ export async function persistLocalRecord(
 
   return db.transaction('rw', db.records, db.outbox, db.meta, async () => {
     const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
-    const shouldQueue = shouldQueueLocalSync(enqueueForSync, syncReady);
-    const deviceId = shouldQueue ? getActiveDeviceId() : null;
+    let deviceId: SharedDeviceId | null = null;
+    if (enqueueForSync && syncReady) {
+      try { deviceId = getActiveDeviceId(); }
+      catch {
+        // Missing sync identity must never block the device-local commit.
+        await db.meta.put({ key: 'syncBootstrapped', value: false });
+      }
+    }
+    const shouldQueue = shouldQueueLocalSync(enqueueForSync, syncReady, Boolean(deviceId));
     const outboxId = shouldQueue
       ? (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '')
       : undefined;
@@ -244,8 +251,15 @@ export async function persistLocalRecords(
       validateMetaEntries(existingMeta);
     }
     const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
-    const shouldQueue = shouldQueueLocalSync(enqueueRecords.length > 0, syncReady);
-    const deviceId = shouldQueue ? getActiveDeviceId() : null;
+    let deviceId: SharedDeviceId | null = null;
+    if (enqueueRecords.length > 0 && syncReady) {
+      try { deviceId = getActiveDeviceId(); }
+      catch {
+        // Fall back to local-first persistence and force a safe Supabase re-bootstrap later.
+        await db.meta.put({ key: 'syncBootstrapped', value: false });
+      }
+    }
+    const shouldQueue = shouldQueueLocalSync(enqueueRecords.length > 0, syncReady, Boolean(deviceId));
     const outboxIds = new Map<SharedRecordKey, string>();
     if (shouldQueue) {
       for (const record of enqueueRecords) {
