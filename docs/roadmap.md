@@ -194,3 +194,15 @@ This section supersedes earlier PR-state notes above where they conflict with th
 - `saveStored` is now asynchronous for shared keys. Its non-awaited call sites must be classified: shared business writes must await durable completion before reporting success or publishing state; device-local preferences may remain best-effort. The App persistence effect now awaits the promise, but the wider call-site audit is not complete.
 - Current open PR count: 19. PR #106 is one of them; no PR was merged in this audit pass.
 - Next gate: add focused `saveStored` quota-failure coverage, convert `saveStoredBatch` to an IndexedDB-first durable batch with replayable mirror repair, audit callers, then rerun all exact-head checks before considering merge.
+
+
+## Verified execution update — 2026-12-23 (IndexedDB-first PR #106 exact-head validation)
+
+- PR #106 remains open as Draft on branch `fix/indexeddb-first-domain-persistence`, exact head `5c061a6899dfec79eb590b8db43db6da6e05bc6f`, targeting `integration/final-main-merge-v2`.
+- GitHub reports the PR as mergeable with a clean merge state. All three checks attached to that exact head completed successfully: `browser-e2e`, `validate`, and `postgres-migration`.
+- The current patch makes shared-key `saveStored` and `saveStoredBatch` call the canonical IndexedDB durable commit before updating the localStorage compatibility mirror. Device-local preferences remain best-effort localStorage writes.
+- The added `saveStored` regression test currently verifies fail-closed behavior when IndexedDB is unavailable. It does **not** yet exercise a successful IndexedDB commit followed by a real localStorage `QuotaExceededError`; that direct API-level quota case remains a required test before merge.
+- Repository-wide call-site review using the available GitHub code-search index surfaced `saveStored` uses in ledger/party saved filters, overview display preferences, invoice/inventory column preferences, theme preferences, cheque-print calibration and follow-up notes. These are device-local preference paths rather than canonical shared business keys. The App domain-state persistence effect remains a separate asynchronous path and must not be mistaken for a synchronous business-operation commit gate.
+- No `saveStoredBatch` call site was returned by the code-search index; this is not proof that no indirect or unindexed caller exists. Keep the batch API audit open.
+- Current open PR count: 19. PR #106 is included in that count. No merge was performed in this validation pass.
+- Next gate: add a direct quota-failure test for `saveStored` with a functioning IndexedDB implementation, inspect the App domain-state effect and its business mutation callers, then rerun all required checks on the resulting exact head. Do not merge based on the current green CI alone.
