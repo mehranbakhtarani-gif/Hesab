@@ -30,6 +30,7 @@ The `persistDomainKey` fallback is also audited for keys present in `SHARED_STOR
 `tests/e2e/storage-atomicity.spec.ts` now asserts both sides of the audit invariant:
 1. A successful new journal operation leaves the corresponding `ثبت سند جدید` / `اسناد` audit entry in the durable IndexedDB auditLogs row.
 2. An injected IndexedDB transaction abort leaves the auditLogs row byte-for-byte equal to its pre-operation value, alongside the unchanged journal and outbox rows.
+3. The actual App STATE_DELTA receive E2E asserts that an invalid packet creates no audit entry and that an accepted packet persists the receive audit entry with its inbox/lifecycle/canonical commit.
 
 The existing undo E2E already asserts that the durable audit log contains the `بازگردانی عملیات` event after restoration.
 
