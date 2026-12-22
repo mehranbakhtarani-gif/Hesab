@@ -143,3 +143,60 @@ test('inbound P2P commit stores records, lifecycle history and inbox marker atom
   expect(await page.evaluate(() => window.p2pHarness.inbox('atomic-inbound-failure'))).toBeUndefined();
   expect(await page.evaluate(() => window.p2pHarness.lifecycle())).toEqual([]);
 });
+
+
+test('P2P sender receives no ACK until the receiver durably commits the inbound operation', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  const [sender, receiver] = await Promise.all(contexts.map((context) => context.newPage()));
+  const operationId = 'ack-after-durable-inbound';
+  const packet = (failCommit: boolean) => ({
+    type: 'STATE_DELTA',
+    fromDeviceId: 'peer-device',
+    fromName: 'Peer Device',
+    sentAt: new Date().toISOString(),
+    storageKey: 'billion_hesab_journals_v2',
+    payload: [{ id: 'inbound-journal', marker: operationId }],
+    __failCommit: failCommit,
+  });
+  try {
+    await Promise.all([openDevice(sender), openDevice(receiver)]);
+    await receiver.evaluate(() => window.p2pHarness.resetStores());
+    await pair(sender, receiver, 'peer-device', 'receiver-device');
+
+    expect(await sender.evaluate(({ operationId, packet }) =>
+      window.p2pHarness.send('receiver-device', operationId, packet), {
+        operationId, packet: packet(true),
+      })).toBe(true);
+    await expect.poll(() => receiver.evaluate(() => window.p2pHarness.inboundCommitResults)).toEqual([
+      { operationId, committed: false },
+    ]);
+    expect(await sender.evaluate(() => window.p2pHarness.acknowledgements)).toEqual([]);
+    expect(await receiver.evaluate(() => window.p2pHarness.journals())).toBeUndefined();
+    expect(await receiver.evaluate(() => window.p2pHarness.inbox(operationId))).toBeUndefined();
+    expect(await receiver.evaluate(() => window.p2pHarness.lifecycle())).toEqual([]);
+
+    expect(await sender.evaluate(({ operationId, packet }) =>
+      window.p2pHarness.send('receiver-device', operationId, packet), {
+        operationId, packet: packet(false),
+      })).toBe(true);
+    await expect.poll(() => receiver.evaluate(() => window.p2pHarness.inboundCommitResults)).toEqual([
+      { operationId, committed: false },
+      { operationId, committed: true },
+    ]);
+    await expect.poll(() => sender.evaluate(() => window.p2pHarness.acknowledgements)).toEqual([
+      { operationId, fromDeviceId: 'receiver-device' },
+    ]);
+    expect(await receiver.evaluate(() => window.p2pHarness.journals())).toEqual([
+      { id: 'inbound-journal', marker: operationId },
+    ]);
+    expect(await receiver.evaluate(() => window.p2pHarness.inbox(operationId))).toMatchObject({
+      originDeviceId: 'peer-device',
+    });
+    expect(await receiver.evaluate(() => window.p2pHarness.lifecycle())).toEqual([
+      expect.objectContaining({ key: `meshLifecycle:peer-device:${operationId}:delete` }),
+    ]);
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
+});
