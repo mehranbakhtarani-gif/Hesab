@@ -381,7 +381,7 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
   }
   const previous = new Map<string, string | null>();
   const serialized = new Map<string, string>();
-  const shared: Array<{ recordKey: SharedRecordKey; data: unknown; options: { enqueueForSync: false } }> = [];
+  const shared: Array<{ recordKey: SharedRecordKey; data: unknown; options: { enqueueForSync: true } }> = [];
   for (const [key, value] of Object.entries(values)) {
     const stored = key === STORAGE_KEYS.snapshots && Array.isArray(value) ? value.slice(0, MAX_BACKUP_SNAPSHOTS) : value;
     previous.set(key, window.localStorage.getItem(key));
@@ -389,7 +389,7 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
     const recordKey = SHARED_STORAGE_KEY_MAP[key];
     // The local database suppresses outbox writes until bootstrap is complete.
     // Include first inserts so newly created business records are not missed.
-    if (recordKey && previous.get(key) !== serialized.get(key)) shared.push({ recordKey, data: stored, options: { enqueueForSync: false } });
+    if (recordKey && previous.get(key) !== serialized.get(key)) shared.push({ recordKey, data: stored, options: { enqueueForSync: true } });
   }
   const written: string[] = [];
   try {
@@ -909,7 +909,7 @@ export async function commitDurableStorageBatch(
     options.validateMetaEntries?.(existing);
   };
   await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
-    recordKey, data: storedValue, options: { enqueueForSync: false as const },
+    recordKey, data: storedValue, options: { enqueueForSync: true as const },
   })), atomicMetaEntries, validateAtomicMetaEntries, (currentRecords) => {
     for (const current of currentRecords) {
       const snapshot = prepared.find((item) => item.recordKey === current.key);
