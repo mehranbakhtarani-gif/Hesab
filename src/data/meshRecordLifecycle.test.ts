@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMeshRecordLifecycleEventsForCollection, getMeshRecordLifecycleCausalAncestors, getRestoredMeshLifecycleTombstoneKeys, mergeMeshRecordLifecycleEvents, resolveMeshRecordLifecycle, resolveMeshRecordLifecycleEvents, validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent } from './meshRecordLifecycle';
+import { createMeshRecordLifecycleEventsForCollection, getMeshRecordLifecycleCausalAncestors, assertMeshLifecycleMetadataBaseline, getRestoredMeshLifecycleTombstoneKeys, mergeMeshRecordLifecycleEvents, resolveMeshRecordLifecycle, resolveMeshRecordLifecycleEvents, validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent } from './meshRecordLifecycle';
 
 test('a restore supersedes the exact delete it observed, independent of delivery order', () => {
   const deletion = { id: 'manager-a:delete-1', kind: 'delete' as const, supersedes: [] };
@@ -276,4 +276,25 @@ test('restore does not clear a tombstone when its delete is concurrent or unlink
     [{ ...tombstone, value: { storageKey: deletion.storageKey, record: { id: deletion.recordId } } }],
     deletion.storageKey, deletion.recordId,
   ), []);
+});
+
+
+test('inbound lifecycle baseline guard rejects concurrent lifecycle metadata changes', () => {
+  const lifecycle = [{ key: 'meshLifecycle:delete-1', value: { id: 'delete-1', kind: 'delete' } }];
+  const tombstones = [{ key: 'peerTombstone:invoices:invoice-1', value: { storageKey: 'invoices' } }];
+  assert.doesNotThrow(() => assertMeshLifecycleMetadataBaseline(
+    [...lifecycle, ...tombstones, { key: 'unrelated:metadata', value: 1 }],
+    lifecycle, tombstones,
+  ));
+  assert.throws(() => assertMeshLifecycleMetadataBaseline(
+    [...lifecycle, ...tombstones, { key: 'meshLifecycle:delete-2', value: { id: 'delete-2' } }],
+    lifecycle, tombstones,
+  ), /meshLifecycle/);
+  assert.throws(() => assertMeshLifecycleMetadataBaseline(
+    [...lifecycle, { key: 'peerTombstone:invoices:invoice-1', value: { storageKey: 'invoices', changed: true } }],
+    lifecycle, tombstones,
+  ), /peerTombstone/);
+  assert.throws(() => assertMeshLifecycleMetadataBaseline(
+    lifecycle, lifecycle, tombstones,
+  ), /peerTombstone/);
 });
