@@ -188,6 +188,73 @@ export function mergeMeshRecordLifecycleEvents(
   return result.sort((left, right) => left.id.localeCompare(right.id));
 }
 
+/**
+ * Derive one immutable lifecycle operation per identity transition in a
+ * collection commit. A newly present record becomes a restore only when local
+ * causal history proves it was deleted; legacy tombstones without event IDs
+ * are deliberately not guessed or converted.
+ */
+export function createMeshRecordLifecycleEventsForCollection(args: {
+  storageKey: string;
+  originDeviceId: string;
+  identityField: string;
+  previousRecords: unknown;
+  nextRecords: unknown;
+  existingEvents: readonly MeshRecordLifecycleEvent[];
+  createEventId: () => string;
+}): MeshRecordLifecycleEvent[] {
+  const { storageKey, originDeviceId, identityField, previousRecords, nextRecords,
+    existingEvents, createEventId } = args;
+  if (!storageKey.trim() || !originDeviceId.trim() || !identityField.trim() ||
+      !Array.isArray(previousRecords) || !Array.isArray(nextRecords) ||
+      typeof createEventId !== 'function') {
+    throw new Error('Invalid collection lifecycle transition input.');
+  }
+  validateMeshRecordLifecycleEvents(existingEvents);
+  const index = (rows: unknown[]): Map<string, unknown> => {
+    const result = new Map<string, unknown>();
+    for (const row of rows) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) {
+        throw new Error('Invalid record in lifecycle collection transition.');
+      }
+      const id = (row as Record<string, unknown>)[identityField];
+      if (typeof id !== 'string' || !id.trim() || result.has(id)) {
+        throw new Error('Invalid or duplicate record identity in lifecycle collection transition.');
+      }
+      result.set(id, row);
+    }
+    return result;
+  };
+  const previous = index(previousRecords);
+  const next = index(nextRecords);
+  const output: MeshRecordLifecycleEvent[] = [];
+  const changedIds = [...new Set([...previous.keys(), ...next.keys()])].sort();
+  const usedIds = new Set(existingEvents.map((event) => event.id));
+  for (const recordId of changedIds) {
+    const wasPresent = previous.has(recordId);
+    const isPresent = next.has(recordId);
+    if (wasPresent === isPresent) continue;
+    const history = existingEvents.filter((event) =>
+      event.storageKey === storageKey && event.recordId === recordId);
+    const resolution = resolveMeshRecordLifecycleEvents(history, storageKey, recordId);
+    const kind = !isPresent ? 'delete' :
+      (history.length > 0 && resolution.state !== 'present' ? 'restore' : null);
+    if (!kind) continue;
+    const id = createEventId();
+    if (typeof id !== 'string' || !id.trim() || usedIds.has(id)) {
+      throw new Error('Lifecycle event ID must be unique and non-empty.');
+    }
+    usedIds.add(id);
+    output.push({
+      id, originDeviceId, storageKey, recordId, kind,
+      supersedes: resolution.maximalOperationIds,
+      schemaVersion: 1,
+    });
+  }
+  validateMeshRecordLifecycleEvents(output);
+  return output;
+}
+
 /** Resolve only the event history belonging to the requested canonical identity. */
 export function resolveMeshRecordLifecycleEvents(
   events: readonly MeshRecordLifecycleEvent[],
