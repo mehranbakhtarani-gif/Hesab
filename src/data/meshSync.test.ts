@@ -1,7 +1,7 @@
 import { DEFAULT_COMPANY_SETTINGS, DEFAULT_INVOICE_SETTINGS } from './accountingData';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyMeshRecordTombstones, attachMeshTombstoneSnapshot, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './meshSync';
+import { applyMeshRecordLifecycleEvents, applyMeshRecordTombstones, attachMeshTombstoneSnapshot, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './meshSync';
 import { STORAGE_KEYS } from './storage';
 
 const validRecords: Array<[string, Record<string, unknown>]> = [
@@ -284,4 +284,52 @@ test('bootstrap tombstone snapshot is attached to matching changes and prevents 
   const merged = applyMeshRecordTombstones(STORAGE_KEYS.employees, withDeletes[0].payload, withDeletes[0].deletedRecords);
   assert.deepEqual(merged, [active]);
   assert.deepEqual(attachMeshTombstoneSnapshot(changes, []), changes);
+});
+
+
+test('causal lifecycle application keeps a record restored after the observed delete', () => {
+  const prior = validRecords.find(([key]) => key === STORAGE_KEYS.employees)![1];
+  const deletion = {
+    id: 'device-a:delete-employee-1', schemaVersion: 1 as const,
+    originDeviceId: 'device-a', storageKey: STORAGE_KEYS.employees,
+    recordId: 'e1', kind: 'delete' as const, supersedes: [],
+  };
+  const restoration = {
+    ...deletion, id: 'device-a:restore-employee-1',
+    kind: 'restore' as const, supersedes: [deletion.id],
+  };
+  assert.deepEqual(
+    applyMeshRecordLifecycleEvents(STORAGE_KEYS.employees, [prior], [restoration, deletion]),
+    [prior],
+  );
+});
+
+test('causal lifecycle application conservatively removes a record with concurrent delete and restore', () => {
+  const prior = validRecords.find(([key]) => key === STORAGE_KEYS.employees)![1];
+  const deletion = {
+    id: 'device-a:delete-concurrent', schemaVersion: 1 as const,
+    originDeviceId: 'device-a', storageKey: STORAGE_KEYS.employees,
+    recordId: 'e1', kind: 'delete' as const, supersedes: [],
+  };
+  const concurrentRestore = {
+    ...deletion, id: 'device-b:restore-concurrent',
+    originDeviceId: 'device-b', kind: 'restore' as const, supersedes: [],
+  };
+  assert.deepEqual(
+    applyMeshRecordLifecycleEvents(STORAGE_KEYS.employees, [prior], [deletion, concurrentRestore]),
+    [],
+  );
+});
+
+test('causal lifecycle application is scoped to the target storage key', () => {
+  const prior = validRecords.find(([key]) => key === STORAGE_KEYS.employees)![1];
+  const unrelated = {
+    id: 'device-a:delete-invoice', schemaVersion: 1 as const,
+    originDeviceId: 'device-a', storageKey: STORAGE_KEYS.invoices,
+    recordId: 'i1', kind: 'delete' as const, supersedes: [],
+  };
+  assert.deepEqual(
+    applyMeshRecordLifecycleEvents(STORAGE_KEYS.employees, [prior], [unrelated]),
+    [prior],
+  );
 });
