@@ -1,7 +1,7 @@
 import { DEFAULT_COMPANY_SETTINGS, DEFAULT_INVOICE_SETTINGS } from './accountingData';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyMeshRecordLifecycleEvents, applyMeshRecordTombstones, attachMeshLifecycleEventSnapshot, attachMeshTombstoneSnapshot, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './meshSync';
+import { applyMeshRecordLifecycleEvents, applyMeshRecordTombstones, attachMeshLifecycleEventSnapshot, attachMeshTombstoneSnapshot, filterMeshRecordsByTombstoneEntries, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './meshSync';
 import { STORAGE_KEYS } from './storage';
 
 const validRecords: Array<[string, Record<string, unknown>]> = [
@@ -355,4 +355,22 @@ test('lifecycle event snapshots attach only to matching batch changes and valida
   assert.equal(isSupportedMeshDeltaBatch([
     { ...attached[0], lifecycleEvents: [{ ...deletion, supersedes: [deletion.id] }] },
   ]), false);
+});
+
+
+test('lifecycle tombstone filtering excludes only caller-proven exact keys', () => {
+  const active = { ...validRecords.find(([key]) => key === STORAGE_KEYS.employees)![1], id: 'employee-active' };
+  const restored = { ...active, id: 'employee-restored' };
+  const tombstones = [
+    { key: `peerTombstone:${STORAGE_KEYS.employees}:employee-restored`, value: { storageKey: STORAGE_KEYS.employees } },
+    { key: `peerTombstone:${STORAGE_KEYS.employees}:employee-active`, value: { storageKey: STORAGE_KEYS.employees } },
+    { key: `peerTombstone:${STORAGE_KEYS.employees}:employee-restored-extra`, value: { storageKey: STORAGE_KEYS.employees } },
+    { key: `peerTombstone:${STORAGE_KEYS.invoices}:employee-restored`, value: { storageKey: STORAGE_KEYS.invoices } },
+  ];
+  const filtered = filterMeshRecordsByTombstoneEntries(
+    STORAGE_KEYS.employees, [restored, active],
+    tombstones,
+    new Set([`peerTombstone:${STORAGE_KEYS.employees}:employee-restored`]),
+  );
+  assert.deepEqual(filtered, [restored]);
 });
