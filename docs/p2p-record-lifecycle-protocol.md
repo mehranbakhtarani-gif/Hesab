@@ -68,6 +68,10 @@ The receiver must validate event shape, supported collection, record identity, u
 - Lifecycle-bearing conflicts with local overlapping record changes fail closed without ACK. A future conflict workflow must preserve the causal event graph and inbox/outbox replay guarantees before it can safely acknowledge such packets.
 - Legacy tombstones without `lifecycleEventId` cannot be causally mapped to an immutable delete event. They remain fail-closed and are not removed merely because a restore event exists.
 
+## Checkpoint v2 design decision
+
+The implementation must follow [P2P Lifecycle Checkpoint v2](./p2p-lifecycle-checkpoint-v2.md). Schema-v1 UUID events cannot be safely compacted into a bounded causal frontier because they have no origin sequence. The v2 design requires transactionally allocated per-origin sequence numbers, an immutable roster epoch, durable exact-digest acknowledgements, a coordinated v1 migration barrier, and stale-peer rejection. This is a design specification only: no checkpoint message, acknowledgement store, migration barrier, or distributed compaction is enabled by this document. The existing 5,000-event fail-closed policy remains authoritative until implementation and acceptance tests are complete.
+
 ## Retention and compaction policy
 
 The current release uses a strict, fail-closed retention policy at 5,000 unique lifecycle events:
