@@ -78,3 +78,17 @@ test('checkpoint frontier ignores events from another origin epoch', () => {
     originDeviceId: 'manager-a', originEpoch: 'install-epoch-1', coveredThroughSequence: 1,
   }), /sequence gap/);
 });
+
+test('same-origin causal predecessor must have a lower sequence', () => {
+  assert.throws(() => validateMeshRecordLifecycleEventsV2([
+    event({ id: 'later', originSequence: 2, kind: 'delete' }),
+    event({ id: 'earlier', originSequence: 1, kind: 'restore', supersedes: ['later'] }),
+  ]), /non-ancestor origin sequence/);
+});
+
+test('frontier validation rejects unbounded claims before iterating', () => {
+  assert.throws(() => validateMeshLifecycleContiguousFrontier([], {
+    originDeviceId: 'manager-a', originEpoch: 'install-epoch-1',
+    coveredThroughSequence: Number.MAX_SAFE_INTEGER,
+  }), /Invalid lifecycle checkpoint frontier/);
+});
