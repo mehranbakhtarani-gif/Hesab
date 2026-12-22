@@ -385,6 +385,20 @@ test('QuotaExceededError preserves the prior local journal and exports the new I
   expect(journalConflict.indexedDbValue).toHaveLength(1);
   expect(journalConflict.indexedDbValue[0].description).toBe('پرداخت اجاره ماهیانه دفتر مرکزی');
 
+  // Validate the persisted financial invariant, not merely that one row exists.
+  const persistedJournal = journalConflict.indexedDbValue[0] as {
+    debit?: number;
+    credit?: number;
+    lineItems?: Array<{ debit: number; credit: number }>;
+  };
+  const persistedDebit = persistedJournal.lineItems?.reduce((sum, line) => sum + Number(line.debit || 0), 0)
+    ?? Number(persistedJournal.debit || 0);
+  const persistedCredit = persistedJournal.lineItems?.reduce((sum, line) => sum + Number(line.credit || 0), 0)
+    ?? Number(persistedJournal.credit || 0);
+  expect(persistedDebit).toBeGreaterThan(0);
+  expect(persistedCredit).toBeGreaterThan(0);
+  expect(persistedDebit).toBe(persistedCredit);
+
   const afterReload = await page.evaluate(() => ({
     journals: localStorage.getItem('billion_hesab_journals_v2'),
   }));
