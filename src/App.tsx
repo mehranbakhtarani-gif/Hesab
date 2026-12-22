@@ -861,12 +861,13 @@ function HesabApp() {
         else if (key === STORAGE_KEYS.invoices) setInvoices(loadStored(STORAGE_KEYS.invoices, []));
         return;
       }
-      saveStored(key, value);
-      if (idbReady && !storageRecoveryConflicts.includes(key)) {
-        void mirrorToIndexedDb(key, value).catch(() => {
-          showToast('ذخیره پشتیبان در IndexedDB تأیید نشد؛ فوراً از اطلاعات نسخه پشتیبان تهیه کنید.');
+      void saveStored(key, value)
+        .then(() => {
+          if (idbReady) return mirrorToIndexedDb(key, value);
+        })
+        .catch(() => {
+          showToast('ذخیرهٔ پایدار محلی تأیید نشد؛ تغییر را موفق تلقی نکنید و بستهٔ بازیابی تهیه کنید.');
         });
-      }
     },
     [idbReady, storagePersistenceEnabled, storageRecoveryConflicts, hasClosedPeriodMutation, showToast]
   );
