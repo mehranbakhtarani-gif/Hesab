@@ -144,3 +144,21 @@ test('lifecycle event resolver does not let one record deletion affect another r
     [deletion, unrelatedRestore], deletion.storageKey, deletion.recordId,
   ), { state: 'deleted', maximalOperationIds: [deletion.id] });
 });
+
+
+test('versioned event validation and merge reject cyclic causal histories', () => {
+  const deletion = lifecycleEvent({
+    id: 'device-a:cycle-delete',
+    supersedes: ['device-a:cycle-restore'],
+  });
+  const restoration = lifecycleEvent({
+    id: 'device-a:cycle-restore',
+    kind: 'restore',
+    supersedes: [deletion.id],
+  });
+
+  assert.throws(() => validateMeshRecordLifecycleEvents([deletion, restoration]),
+    /Cyclic record lifecycle history/);
+  assert.throws(() => mergeMeshRecordLifecycleEvents([], [deletion, restoration]),
+    /Cyclic record lifecycle history/);
+});
