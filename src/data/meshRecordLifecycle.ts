@@ -86,3 +86,102 @@ export function resolveMeshRecordLifecycle(
   }
   return { state: 'conflict', maximalOperationIds };
 }
+
+
+/** Versioned wire/persistence envelope for one record lifecycle operation. */
+export interface MeshRecordLifecycleEvent extends MeshRecordLifecycleOperation {
+  schemaVersion: 1;
+  originDeviceId: string;
+  storageKey: string;
+  recordId: string;
+}
+
+function stableLifecycleEvent(event: MeshRecordLifecycleEvent): string {
+  return JSON.stringify({
+    id: event.id,
+    kind: event.kind,
+    supersedes: [...event.supersedes].sort(),
+    schemaVersion: event.schemaVersion,
+    originDeviceId: event.originDeviceId,
+    storageKey: event.storageKey,
+    recordId: event.recordId,
+  });
+}
+
+/** Validate untrusted lifecycle envelopes before merging or persisting them. */
+export function validateMeshRecordLifecycleEvents(
+  input: unknown,
+): asserts input is MeshRecordLifecycleEvent[] {
+  if (!Array.isArray(input) || input.length > 5000) {
+    throw new Error('Invalid record lifecycle event collection.');
+  }
+  const byId = new Map<string, MeshRecordLifecycleEvent>();
+  for (const candidate of input) {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+      throw new Error('Invalid record lifecycle event.');
+    }
+    const event = candidate as Record<string, unknown>;
+    if (event.schemaVersion !== 1 ||
+        typeof event.id !== 'string' || !event.id.trim() || event.id.length > 256 ||
+        typeof event.originDeviceId !== 'string' || !event.originDeviceId.trim() || event.originDeviceId.length > 128 ||
+        typeof event.storageKey !== 'string' || !event.storageKey.trim() || event.storageKey.length > 200 ||
+        typeof event.recordId !== 'string' || !event.recordId.trim() || event.recordId.length > 256 ||
+        (event.kind !== 'delete' && event.kind !== 'restore') ||
+        !Array.isArray(event.supersedes) || event.supersedes.length > 5000 ||
+        event.supersedes.some((id) => typeof id !== 'string' || !id.trim() || id.length > 256) ||
+        new Set(event.supersedes).size !== event.supersedes.length ||
+        event.supersedes.includes(event.id)) {
+      throw new Error('Invalid record lifecycle event.');
+    }
+    if (byId.has(event.id)) throw new Error('Duplicate record lifecycle event ID.');
+    byId.set(event.id, event as unknown as MeshRecordLifecycleEvent);
+  }
+
+  // A known causal predecessor must refer to the same canonical record.
+  // Unknown IDs remain valid for out-of-order transport delivery.
+  for (const event of byId.values()) {
+    for (const predecessorId of event.supersedes) {
+      const predecessor = byId.get(predecessorId);
+      if (predecessor && (
+        predecessor.storageKey !== event.storageKey ||
+        predecessor.recordId !== event.recordId
+      )) {
+        throw new Error('Lifecycle event cannot supersede a different record.');
+      }
+    }
+  }
+}
+
+/** Idempotently union immutable events; reusing an ID with different content is corruption. */
+export function mergeMeshRecordLifecycleEvents(
+  existing: readonly MeshRecordLifecycleEvent[],
+  incoming: readonly MeshRecordLifecycleEvent[],
+): MeshRecordLifecycleEvent[] {
+  validateMeshRecordLifecycleEvents(existing);
+  validateMeshRecordLifecycleEvents(incoming);
+  const merged = new Map<string, MeshRecordLifecycleEvent>();
+  for (const event of [...existing, ...incoming]) {
+    const prior = merged.get(event.id);
+    if (prior && stableLifecycleEvent(prior) !== stableLifecycleEvent(event)) {
+      throw new Error('Conflicting contents for a record lifecycle event ID.');
+    }
+    merged.set(event.id, event);
+  }
+  const result = [...merged.values()];
+  validateMeshRecordLifecycleEvents(result);
+  return result.sort((left, right) => left.id.localeCompare(right.id));
+}
+
+/** Resolve only the event history belonging to the requested canonical identity. */
+export function resolveMeshRecordLifecycleEvents(
+  events: readonly MeshRecordLifecycleEvent[],
+  storageKey: string,
+  recordId: string,
+): MeshRecordLifecycleResolution {
+  validateMeshRecordLifecycleEvents(events);
+  const scoped = events.filter((event) =>
+    event.storageKey === storageKey && event.recordId === recordId);
+  return resolveMeshRecordLifecycle(scoped.map(({ id, kind, supersedes }) => ({
+    id, kind, supersedes,
+  })));
+}
