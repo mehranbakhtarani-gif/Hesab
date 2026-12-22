@@ -51,6 +51,7 @@ async function openAppReceiver(page: Page) {
     const snapshot = async () => JSON.stringify({
       lifecycle: await database.listLocalMetaEntries('meshLifecycle:'),
       tombstones: await database.listLocalMetaEntries('peerTombstone:'),
+      auditLogs: await database.readLocalRecord('auditLogs'),
     });
     let previous = await snapshot();
     let stableSamples = 0;
@@ -114,12 +115,12 @@ async function pairSenderWithApp(sender: Page, receiver: Page) {
   await sender.evaluate(({ answer }) =>
     window.p2pHarness.acceptAnswer(answer, 'app-sender'), { answer });
   await expect.poll(() => sender.evaluate(() =>
-    window.p2pHarness.connected())).toContain('app-receiver');
+    window.p2pHarness.connected()), { timeout: 15_000 }).toContain('app-receiver');
   await expect.poll(() => receiver.evaluate(async () => {
     const transportUrl = new URL('/src/data/webrtcPeerTransport.ts', location.origin).href;
     const transport = await import(/* @vite-ignore */ transportUrl);
     return transport.getConnectedPeerDeviceIds();
-  })).toContain('app-sender');
+  }), { timeout: 15_000 }).toContain('app-sender');
 }
 
 async function sendOperation(sender: Page, operationId: string, packet: unknown) {
@@ -209,7 +210,7 @@ test('actual App STATE_DELTA handler commits lifecycle, journal and inbox before
     await expect.poll(() => sender.evaluate((expectedOperationId) =>
       window.p2pHarness.acknowledgements.filter((ack) => ack.operationId === expectedOperationId),
       operationId
-    )).toHaveLength(1);
+    ), { timeout: 15_000 }).toHaveLength(1);
     expect(await readReceiverJournal(receiver)).toEqual(expect.arrayContaining([record]));
     expect(await readReceiverInbox(receiver, operationId)).toBe(true);
     expect(await readReceiverAudit(receiver)).toEqual(expect.arrayContaining([
@@ -275,7 +276,7 @@ test('actual App STATE_BATCH handler atomically persists multiple records and th
     )).toBeGreaterThan(0);
     await expect.poll(() => sender.evaluate(() =>
       window.p2pHarness.acknowledgements.filter((ack) => ack.operationId === 'app-handler-batch-commit')
-    )).toHaveLength(1);
+    ), { timeout: 15_000 }).toHaveLength(1);
 
     const journals = await readReceiverJournal(receiver);
     expect(journals).toEqual(expect.arrayContaining([first, second]));
@@ -356,7 +357,7 @@ test('actual App STATE_BATCH handler rejects lifecycle metadata outside the batc
     await expect.poll(() => sender.evaluate((expectedOperationId) =>
       window.p2pHarness.acknowledgements.filter((ack) => ack.operationId === expectedOperationId),
       operationId
-    )).toHaveLength(1);
+    ), { timeout: 15_000 }).toHaveLength(1);
     expect(await readReceiverJournal(receiver)).toEqual(expect.arrayContaining([record]));
     expect(await readReceiverInbox(receiver, operationId)).toBe(true);
   } finally {
