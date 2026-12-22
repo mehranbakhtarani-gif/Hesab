@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveMeshRecordLifecycle } from './meshRecordLifecycle';
+import { mergeMeshRecordLifecycleEvents, resolveMeshRecordLifecycle, resolveMeshRecordLifecycleEvents, validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent } from './meshRecordLifecycle';
 
 test('a restore supersedes the exact delete it observed, independent of delivery order', () => {
   const deletion = { id: 'manager-a:delete-1', kind: 'delete' as const, supersedes: [] };
@@ -83,4 +83,64 @@ test('cyclic causal references are rejected instead of silently erasing all maxi
     { id: 'b:restore', kind: 'restore', supersedes: ['c:delete'] },
     { id: 'c:delete', kind: 'delete', supersedes: ['a:delete'] },
   ]), /Cyclic record lifecycle history/);
+});
+
+
+function lifecycleEvent(overrides: Partial<MeshRecordLifecycleEvent> = {}): MeshRecordLifecycleEvent {
+  return {
+    id: 'device-a:event-1',
+    schemaVersion: 1,
+    originDeviceId: 'device-a',
+    storageKey: 'billion_hesab_invoices_v2',
+    recordId: 'invoice-1',
+    kind: 'delete',
+    supersedes: [],
+    ...overrides,
+  };
+}
+
+test('versioned lifecycle event merge is idempotent and independent of delivery order', () => {
+  const deletion = lifecycleEvent();
+  const restoration = lifecycleEvent({
+    id: 'device-a:event-2', kind: 'restore', supersedes: [deletion.id],
+  });
+  assert.deepEqual(mergeMeshRecordLifecycleEvents([deletion], [restoration, deletion]), [
+    deletion, restoration,
+  ]);
+  assert.deepEqual(mergeMeshRecordLifecycleEvents([restoration], [deletion]), [
+    deletion, restoration,
+  ]);
+  assert.deepEqual(resolveMeshRecordLifecycleEvents(
+    [restoration, deletion], deletion.storageKey, deletion.recordId,
+  ), { state: 'present', maximalOperationIds: [restoration.id] });
+});
+
+test('lifecycle event merge rejects reuse of an immutable event ID with changed content', () => {
+  const deletion = lifecycleEvent();
+  const forged = lifecycleEvent({ kind: 'restore' });
+  assert.throws(() => mergeMeshRecordLifecycleEvents([deletion], [forged]),
+    /Conflicting contents for a record lifecycle event ID/);
+});
+
+test('lifecycle event validation rejects malformed scope and cross-record causal edges', () => {
+  const deletion = lifecycleEvent();
+  assert.throws(() => validateMeshRecordLifecycleEvents([
+    lifecycleEvent({ schemaVersion: 2 as 1 }),
+  ]), /Invalid record lifecycle event/);
+  assert.throws(() => validateMeshRecordLifecycleEvents([
+    deletion,
+    lifecycleEvent({
+      id: 'device-b:event-2', kind: 'restore', supersedes: [deletion.id], recordId: 'invoice-2',
+    }),
+  ]), /cannot supersede a different record/);
+});
+
+test('lifecycle event resolver does not let one record deletion affect another record', () => {
+  const deletion = lifecycleEvent();
+  const unrelatedRestore = lifecycleEvent({
+    id: 'device-b:event-2', kind: 'restore', recordId: 'invoice-2',
+  });
+  assert.deepEqual(resolveMeshRecordLifecycleEvents(
+    [deletion, unrelatedRestore], deletion.storageKey, deletion.recordId,
+  ), { state: 'deleted', maximalOperationIds: [deletion.id] });
 });
