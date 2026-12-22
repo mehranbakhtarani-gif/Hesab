@@ -44,7 +44,7 @@ import { clearLocalFirstDatabase, listLocalMetaEntries, readLocalRecord } from '
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { exportBankReconciliationBackup, prepareBankReconciliationBackupRestore, prepareBankReconciliationSessionSave } from './data/bankReconciliationStore';
 import type { BankReconciliationReport } from './data/bankReconciliation';
-import { getRestoredMeshLifecycleTombstoneKeys, mergeMeshRecordLifecycleEvents, validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent } from './data/meshRecordLifecycle';
+import { getRestoredMeshLifecycleTombstoneKeys, mergeMeshRecordLifecycleEvents, resolveMeshRecordLifecycleEvents, validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent } from './data/meshRecordLifecycle';
 import { writeWorkspaceFolderSnapshot } from './data/workspaceFolder';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
 import { hasClosedPeriodMutation as detectClosedPeriodMutation } from './data/closedPeriodMutation';
@@ -1456,17 +1456,30 @@ function HesabApp() {
 
         if (applyState && nextValue !== undefined) {
           try {
+            let effectiveDeletedRecords = [...(pkt.deletedRecords ?? [])];
+            if (incomingLifecycleEvents.length && identityFieldForLifecycle(pkt.storageKey)) {
+              effectiveDeletedRecords = effectiveDeletedRecords.filter((record) => {
+                if (!record || typeof record !== 'object' || Array.isArray(record)) return true;
+                const recordId = (record as Record<string, unknown>)[identityFieldForLifecycle(pkt.storageKey)!];
+                if (typeof recordId !== 'string') return true;
+                const lifecycleState = resolveMeshRecordLifecycleEvents(
+                  mergedLifecycleEvents, pkt.storageKey, recordId,
+                ).state;
+                if (lifecycleState === 'conflict') throw new Error('Conflicting lifecycle operations cannot be ACKed.');
+                return lifecycleState !== 'present';
+              });
+            }
             if (incomingLifecycleEvents.length) {
               nextValue = applyMeshRecordLifecycleEvents(pkt.storageKey, nextValue, mergedLifecycleEvents);
             }
-            nextValue = applyMeshRecordTombstones(pkt.storageKey, nextValue, pkt.deletedRecords ?? []);
+            nextValue = applyMeshRecordTombstones(pkt.storageKey, nextValue, effectiveDeletedRecords);
             const values = pkt.storageKey === STORAGE_KEYS.bankReconciliation ? {} : { [pkt.storageKey]: nextValue };
             const meta = pkt.storageKey === STORAGE_KEYS.bankReconciliation
               ? prepareBankReconciliationBackupRestore(nextValue)
               : [];
             const tombstoneGroups: Array<{ storageKey: string; records: unknown[]; lifecycleEventId?: string }> = [];
             const identityField = getMeshRecordIdentityField(pkt.storageKey);
-            const remainingDeleted = [...(pkt.deletedRecords ?? [])];
+            const remainingDeleted = [...effectiveDeletedRecords];
             if (identityField) {
               for (const event of incomingLifecycleEvents.filter((item) => item.kind === 'delete')) {
                 const index = remainingDeleted.findIndex((record) =>
