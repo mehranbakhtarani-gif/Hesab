@@ -1427,6 +1427,13 @@ function HesabApp() {
           [STORAGE_KEYS.installments]: installments,
         };
         if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], incomingPayload, pkt.deletedRecords ?? [])) {
+          if (incomingLifecycleEvents.length) {
+            // A lifecycle-bearing delta must not be ACKed after saving only a
+            // conflict snapshot: that would retire the sender's sole durable
+            // copy while dropping the causal events and inbox marker.
+            showToast('تعارض همراه با رویداد چرخهٔ عمر شناسایی شد؛ تا ثبت اتمیک تاریخچه و داده، تأیید دریافت صادر نمی‌شود.');
+            return false;
+          }
           try {
             await saveDurablePeerConflict({
               id: `p2p-${pkt.fromDeviceId || 'unknown'}-${pkt.storageKey}-${pkt.sentAt}`,
