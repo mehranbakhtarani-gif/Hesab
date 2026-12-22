@@ -2,7 +2,7 @@
 
 ## Product decision
 
-Hesab has one logical workspace replicated across up to three enrolled devices (Android phones and laptop/desktop PWA). Supabase is used **only for encrypted backup and restore**. It is not the workspace database, sync authority, signaling service, or realtime transport.
+Hesab has one logical workspace replicated across up to three enrolled devices (Android phones and laptop/desktop PWA). Every device keeps its own durable local copy. Cross-device synchronization has two supported paths: direct authenticated P2P/WebRTC when peers can connect, and Supabase shared sync when direct peers are unavailable or offline. Supabase also provides encrypted backup and restore. Neither path replaces local-first operation, and Supabase is not used for WebRTC signaling or as a transient relay.
 
 No LAN router, local PostgreSQL, Docker host, NAS, or always-on laptop is required.
 
@@ -36,16 +36,18 @@ No LAN router, local PostgreSQL, Docker host, NAS, or always-on laptop is requir
 - Tombstones and deletion propagation must be versioned and retained until all enrolled peers have acknowledged the relevant cursor (or an explicit retention/repair policy applies).
 - Full snapshot exchange is a repair/bootstrap path, not the normal sync mechanism.
 
-## Supabase boundary: backup only
+## Supabase cloud synchronization and backup
 
-- Supabase Storage contains encrypted backup objects and manifests only.
-- Client encrypts backup before upload. Encryption key is derived/protected separately and is never stored beside the ciphertext.
-- Manifest includes workspace identifier, backup ID, schema version, creation time, device ID, ciphertext size, and cryptographic digest.
+- Keep the existing authenticated Supabase Edge Function/shared-sync API and Postgres migrations as the cloud synchronization path for shared business records.
+- Supabase sync must be idempotent, versioned, device-authenticated and conflict-aware. It must not silently overwrite divergent accounting records or advance cursors before durable local commit.
+- Direct P2P and Supabase sync operate over the same logical operation/record model. Local commits remain available when either network path is unavailable; pending work is retried when connectivity returns.
+- Do not use Supabase as WebRTC signaling or as a transient packet relay. P2P signaling and ICE configuration are separate transport concerns.
+- Supabase Storage also contains encrypted backup objects and manifests. Client encrypts backup before upload; encryption keys are protected separately and never stored beside ciphertext.
+- Backup manifests include workspace identifier, backup ID, schema version, creation time, device ID, ciphertext size, and cryptographic digest.
 - Upload uses temporary object then verified finalization; incomplete uploads are not shown as valid backups.
 - Restore verifies manifest, digest, decryption, schema and accounting invariants before any local replacement.
-- Restore is transactional and creates a pre-restore safety snapshot.
-- Backup history, retention, delete and restore are explicit user-controlled actions.
-- Do not use Supabase Postgres tables, Realtime, Edge Functions, or Storage as a live record relay/workspace source of truth.
+- Restore is transactional and creates a pre-restore safety snapshot. Backup history, retention, delete and restore are explicit user-controlled actions.
+- Supabase availability is not a prerequisite for local reads, writes, or app startup.
 
 ## LAN implementation disposition
 
@@ -54,13 +56,13 @@ The self-hosted PostgreSQL / Docker / Caddy / local-LAN deployment track is out 
 ## Acceptance criteria
 
 1. Three peers (two Android phones and one laptop/desktop browser) pair without a LAN server.
-2. With ordinary mobile internet, a write on any peer reaches the other online peers without Supabase being used for live data.
+2. A write reaches other connected peers directly over P2P when possible; the same shared change can also synchronize through Supabase when peers are not directly reachable.
 3. Direct WebRTC is preferred; when direct ICE fails, TURN fallback connects and sync still succeeds.
 4. Offline edits remain durable through reload/app restart and converge after reconnect.
 5. Duplicate delivery, out-of-order delivery, reconnect, and replay do not duplicate records or accounting effects.
 6. Simultaneous edits and accounting invariants produce visible, recoverable conflicts; no silent overwrite or duplicate voucher allocation.
 7. Revoked devices cannot reconnect or submit operations.
-8. Supabase network inspection during live sync shows no accounting-record writes; only explicit backup/restore transfers use Supabase Storage.
+8. Supabase live-sync requests contain only authorized shared business changes and advance durable cursors idempotently; direct P2P operation remains functional without Supabase. Backup/restore uses encrypted Supabase Storage objects.
 9. Backup round-trip verifies ciphertext digest, decryption, schema validation, and exact restore.
 10. CI includes deterministic multi-peer browser tests; final acceptance includes two real Android devices and a laptop on ordinary internet/mobile data.
 
@@ -71,13 +73,13 @@ The self-hosted PostgreSQL / Docker / Caddy / local-LAN deployment track is out 
 3. Implement secure signaling and WebRTC direct/TURN fallback.
 4. Implement operation log, cursors, idempotent replay and domain conflict policies.
 5. Integrate all shared business record types, including bank reconciliation, without leaking local-only preferences or credentials.
-6. Implement encrypted Supabase Storage backup/restore as a separate subsystem.
+6. Harden Supabase shared sync as the cloud replication path, then complete encrypted Supabase Storage backup/restore as a separate subsystem.
 7. Add three-peer browser tests and run physical Android/laptop acceptance.
 
 ## Non-goals
 
 - No local PostgreSQL server, Docker, Caddy, router-hosted service, or LAN-only deployment.
-- No Supabase-hosted live workspace or live record synchronization.
+- No Supabase dependency for local accounting reads/writes or app startup; cloud sync may pause without affecting local work.
 - No assumption that one phone is always online or is a permanent server.
 
 
@@ -85,7 +87,7 @@ The self-hosted PostgreSQL / Docker / Caddy / local-LAN deployment track is out 
 
 - The two manager phones are equal-authority peers in one shared workspace. Neither is the permanent host or master.
 - A laptop/browser may be enrolled as a third peer; it is not required for operation.
-- Supabase is backup-only. It is not used for live record sync, rendezvous/signaling, relay, presence, or workspace state.
+- Supabase is the cloud shared-sync path and encrypted backup/restore service. It is not used for WebRTC rendezvous/signaling or transient packet relay.
 - Both phones must discover and synchronize with each other over a local network even when international internet is unavailable. LAN discovery should support mDNS/Bonjour where available, plus QR/manual local endpoint fallback; Android browser/PWA multicast limitations mean a small native companion or installed local agent may be needed for reliable discovery. Do not promise universal mDNS support from a browser-only PWA.
 - For internet connectivity (including domestic/national internet), use multiple rendezvous options: direct local discovery first, then configurable signaling endpoints reachable on that network, and WebRTC direct connectivity with STUN/TURN when reachable. Signaling/TURN are transport infrastructure only, not a canonical data store.
 - Critical constraint: domestic-only connectivity cannot reach infrastructure hosted outside that network. To keep internet P2P functioning during international-internet outages, discovery/signaling and TURN fallback must have endpoints hosted/reachable inside the domestic network, or direct LAN discovery must establish the session without them. The app must gracefully report unavailable peers rather than pretend to sync.
