@@ -77,7 +77,7 @@ import {
 } from './meshRecordLifecycle';
 import type { MeshRecordLifecycleEvent } from './meshRecordLifecycle';
 import { planMeshRecordLifecycleRetention } from './meshRecordLifecycleRetention';
-import { allocateMeshLifecycleV2EventBatch } from './meshLifecycleCheckpoint';
+import { allocateMeshLifecycleV2EventBatch, mergeMeshRecordLifecycleEventsV2 } from './meshLifecycleCheckpoint';
 import type { MeshRecordLifecycleEventV2 } from './meshLifecycleCheckpoint';
 import {
   INITIAL_ACCOUNTS,
@@ -636,6 +636,7 @@ export async function commitDurableStorageBatch(
     extraP2PChanges?: Array<{ storageKey: string; payload: unknown }>;
     receivedTombstones?: Array<{ storageKey: string; records: unknown[]; lifecycleEventId?: string }>;
     receivedLifecycleEvents?: MeshRecordLifecycleEvent[];
+    receivedLifecycleEventsV2?: MeshRecordLifecycleEventV2[];
     includeTombstoneSnapshot?: boolean;
     validateMetaEntries?: (existing: Array<{ key: string; value: unknown }>) => void;
   } = {},
@@ -684,7 +685,7 @@ export async function commitDurableStorageBatch(
   let awaitedLifecycleBaseline: Array<{ key: string; value: unknown }> = [];
   const lifecycleTrackingEnabled = options.queueP2P !== false &&
     p2pEligible.some((item) => Array.isArray(item.storedValue) && Boolean(P2P_RECORD_IDENTITY_FIELD[item.key]));
-  const lifecyclePersistenceEnabled = lifecycleTrackingEnabled || Boolean(options.receivedLifecycleEvents?.length);
+  const lifecyclePersistenceEnabled = lifecycleTrackingEnabled || Boolean(options.receivedLifecycleEvents?.length) || Boolean(options.receivedLifecycleEventsV2?.length);
   if (lifecyclePersistenceEnabled) {
     const storedLifecycleRows = await listLocalMetaEntries<MeshRecordLifecycleEvent>('meshLifecycle:');
     awaitedLifecycleBaseline = storedLifecycleRows.map((row) => ({ key: row.key, value: row.value }));
@@ -874,6 +875,20 @@ export async function commitDurableStorageBatch(
             entry.key !== expectedLifecycle[index]?.key ||
             JSON.stringify(entry.value) !== JSON.stringify(expectedLifecycle[index]?.value))) {
         throw new Error('تاریخچهٔ lifecycle هم‌زمان تغییر کرده است؛ عملیات برای جلوگیری از حذف رابطهٔ علّی متوقف شد. دوباره تلاش کنید.');
+      }
+    }
+    if (options.receivedLifecycleEventsV2?.length) {
+      const existingV2Events = existing
+        .filter((entry) => entry.key.startsWith('meshLifecycleV2:event:'))
+        .map((entry) => entry.value as MeshRecordLifecycleEventV2);
+      const mergedV2Events = mergeMeshRecordLifecycleEventsV2(
+        existingV2Events, options.receivedLifecycleEventsV2,
+      );
+      const existingV2Ids = new Set(existingV2Events.map((event) => event.id));
+      for (const event of mergedV2Events) {
+        if (!existingV2Ids.has(event.id)) {
+          atomicMetaEntries.push({ key: `meshLifecycleV2:event:${event.id}`, value: event });
+        }
       }
     }
     if (generatedLifecycleEvents.length) {
