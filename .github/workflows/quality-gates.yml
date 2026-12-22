@@ -5,6 +5,7 @@ on:
     branches:
       - integration/final-main-merge-v2
       - feat/durable-p2p-outbox
+      - feat/atomic-p2p-commit
   push:
     branches:
       - integration/final-main-merge-v2
