@@ -5,12 +5,14 @@ on:
     branches:
       - integration/final-main-merge-v2
       - feat/atomic-p2p-commit
+      - feat/p2p-lifecycle-v2-receiver-primitives
   pull_request:
     branches:
       - main
       - integration/final-main-merge-v2
       - feat/durable-p2p-outbox
       - feat/atomic-p2p-commit
+      - feat/p2p-lifecycle-v2-receiver-primitives
       - fix/await-backup-restore-result
       - perf/ci-cache-and-cancel-stale-runs
   workflow_dispatch:
