@@ -1312,7 +1312,7 @@ function HesabApp() {
             receivedOperation,
             receivedTombstones: receivedBatchTombstones,
             receivedLifecycleEvents: incomingBatchLifecycleEvents,
-            validateMetaEntries: (existing) => {
+            validateMetaEntries: incomingBatchLifecycleEvents.length ? (existing) => {
                           const compareNamespace = (prefix: string, expected: Array<{ key: string; value: unknown }>) => {
                             const actual = existing.filter((entry) => entry.key.startsWith(prefix))
                               .sort((left, right) => left.key.localeCompare(right.key));
@@ -1323,9 +1323,9 @@ function HesabApp() {
                               throw new Error(`فرادادهٔ ${prefix} هم‌زمان تغییر کرده است؛ بسته برای جلوگیری از اعمال تاریخچهٔ قدیمی رد شد.`);
                             }
                           };
-                          compareNamespace('meshLifecycle:', lifecycleBaselineRows);
-                          compareNamespace('peerTombstone:', tombstoneBaselineRows);
-                        },
+                          compareNamespace('meshLifecycle:', batchLifecycleBaselineRows);
+                          compareNamespace('peerTombstone:', batchTombstoneBaselineRows);
+                        } : undefined,
           });
           for (const change of changes) applyByKey[change.storageKey](nextValues[change.storageKey]);
         } catch (error) {
@@ -1642,7 +1642,7 @@ function HesabApp() {
               receivedOperation,
               receivedTombstones: tombstoneGroups,
               receivedLifecycleEvents: incomingLifecycleEvents,
-              validateMetaEntries: (existing) => {
+              validateMetaEntries: incomingLifecycleEvents.length ? (existing) => {
                 const compareNamespace = (prefix: string, expected: Array<{ key: string; value: unknown }>) => {
                   const actual = existing.filter((entry) => entry.key.startsWith(prefix))
                     .sort((left, right) => left.key.localeCompare(right.key));
@@ -1655,7 +1655,7 @@ function HesabApp() {
                 };
                 compareNamespace('meshLifecycle:', lifecycleBaselineRows);
                 compareNamespace('peerTombstone:', tombstoneBaselineRows);
-              },
+              } : undefined,
             });
             applyState();
           } catch (error) {
