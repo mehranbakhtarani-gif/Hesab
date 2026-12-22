@@ -36,7 +36,8 @@
     "tailwind-merge": "^3.7.3",
     "vite": "^8.3.0",
     "vite-plugin-pwa": "^2.0.0",
-    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "@fontsource/material-symbols-outlined": "^5.3.9"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
