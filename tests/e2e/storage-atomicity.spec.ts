@@ -889,7 +889,8 @@ test('exact metadata deletion preserves keys that only share its prefix', async 
   await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
 
   const result = await page.evaluate(async () => {
-    const localDatabase = await import('/src/data/localDatabase.ts');
+    const modulePath = '/src/data/localDatabase.ts';
+    const localDatabase = await import(modulePath);
     const exactKey = 'peerTombstone:employees:employee-1';
     const prefixCollisionKey = 'peerTombstone:employees:employee-10';
     await localDatabase.persistLocalRecords([], [
