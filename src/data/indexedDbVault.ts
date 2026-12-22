@@ -801,8 +801,9 @@ export async function getStorageHealthMetrics(): Promise<StorageHealthMetrics> {
 
 export interface MeshDeltaPacket {
   type: 'PING' | 'STATE_DELTA' | 'STATE_BATCH' | 'HEALTH_PING' | 'HEALTH_ACK' | 'REVOKE_PEER';
-  changes?: Array<{ storageKey: string; payload: unknown; deletedRecords?: unknown[] }>;
+  changes?: Array<{ storageKey: string; payload: unknown; deletedRecords?: unknown[]; lifecycleEvents?: unknown[] }>;
   deletedRecords?: unknown[];
+  lifecycleEvents?: unknown[];
   tombstones?: Array<{ storageKey: string; record: unknown }>;
   fromDeviceId?: string;
   fromName: string;
