@@ -1,6 +1,11 @@
 import { DEFAULT_COMPANY_SETTINGS, DEFAULT_INVOICE_SETTINGS } from './accountingData';
 import { isBankReconciliationBackupPayload } from './bankReconciliationStore';
 import { STORAGE_KEYS } from './storage';
+import {
+  resolveMeshRecordLifecycleEvents,
+  validateMeshRecordLifecycleEvents,
+  type MeshRecordLifecycleEvent,
+} from './meshRecordLifecycle';
 
 type FieldType = 'string' | 'number' | 'boolean' | 'array';
 
@@ -316,5 +321,41 @@ export function applyMeshRecordTombstones(
   return mergedPayload.filter((row) => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) return true;
     return !ids.has((row as Record<string, unknown>)[schema.identity] as string);
+  });
+}
+
+
+/**
+ * Apply causal lifecycle state to a validated collection before conflict
+ * resolution. Unlike legacy tombstone filtering, a restore can supersede only
+ * the exact delete operations it observed; concurrent deletes remain dominant.
+ */
+export function applyMeshRecordLifecycleEvents(
+  storageKey: string,
+  payload: unknown,
+  events: readonly MeshRecordLifecycleEvent[] = [],
+): unknown {
+  validateMeshRecordLifecycleEvents(events);
+  const identityField = getMeshRecordIdentityField(storageKey);
+  if (!identityField || !Array.isArray(payload) || events.some((event) =>
+    event.storageKey === storageKey && event.recordId.trim().length === 0)) {
+    if (events.length) throw new Error('Lifecycle events cannot be applied to this P2P collection.');
+    return payload;
+  }
+
+  const relevant = events.filter((event) => event.storageKey === storageKey);
+  if (!relevant.length) return payload;
+  const states = new Map<string, 'present' | 'deleted' | 'conflict'>();
+  for (const event of relevant) {
+    if (!states.has(event.recordId)) {
+      states.set(event.recordId,
+        resolveMeshRecordLifecycleEvents(relevant, storageKey, event.recordId).state);
+    }
+  }
+  return payload.filter((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return true;
+    const recordId = (row as Record<string, unknown>)[identityField];
+    if (typeof recordId !== 'string') return true;
+    return states.get(recordId) !== 'deleted';
   });
 }
