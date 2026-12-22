@@ -67,7 +67,10 @@ test('aborted business transaction does not persist schema-v2 sequence or lifecy
       const request = key === undefined
         ? nativePut.call(this, value)
         : nativePut.call(this, value, key);
-      if (this.name === 'records' && localStorage.getItem('__hesab_lifecycle_v2_abort') === '1') {
+      if (this.name === 'meta' && value && typeof value === 'object' &&
+        (value as { key?: unknown }).key &&
+        String((value as { key: unknown }).key).startsWith('meshLifecycleV2:event:') &&
+        localStorage.getItem('__hesab_lifecycle_v2_abort') === '1') {
         localStorage.removeItem('__hesab_lifecycle_v2_abort');
         localStorage.setItem('__hesab_lifecycle_v2_abort_count', String(
           Number(localStorage.getItem('__hesab_lifecycle_v2_abort_count') || '0') + 1,
