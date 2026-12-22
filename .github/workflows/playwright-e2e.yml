@@ -12,7 +12,6 @@ on:
       - feat/durable-p2p-outbox
       - fix/await-backup-restore-result
       - perf/ci-cache-and-cancel-stale-runs
-      - perf/ci-fast-pr-gates
   workflow_dispatch:
 
 permissions:
