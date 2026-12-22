@@ -1,7 +1,7 @@
 import { DEFAULT_COMPANY_SETTINGS, DEFAULT_INVOICE_SETTINGS } from './accountingData';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyMeshRecordLifecycleEvents, applyMeshRecordTombstones, attachMeshTombstoneSnapshot, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './meshSync';
+import { applyMeshRecordLifecycleEvents, applyMeshRecordTombstones, attachMeshLifecycleEventSnapshot, attachMeshTombstoneSnapshot, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaBatch, isSupportedMeshDeltaPayload } from './meshSync';
 import { STORAGE_KEYS } from './storage';
 
 const validRecords: Array<[string, Record<string, unknown>]> = [
@@ -332,4 +332,27 @@ test('causal lifecycle application is scoped to the target storage key', () => {
     applyMeshRecordLifecycleEvents(STORAGE_KEYS.employees, [prior], [unrelated]),
     [prior],
   );
+});
+
+
+test('lifecycle event snapshots attach only to matching batch changes and validate scope', () => {
+  const deletion = {
+    id: 'device-a:delete-employee-snapshot', schemaVersion: 1 as const,
+    originDeviceId: 'device-a', storageKey: STORAGE_KEYS.employees,
+    recordId: 'e1', kind: 'delete' as const, supersedes: [],
+  };
+  const changes = [
+    { storageKey: STORAGE_KEYS.employees, payload: [validRecords.find(([key]) => key === STORAGE_KEYS.employees)![1]] },
+    { storageKey: STORAGE_KEYS.invoices, payload: [validRecords.find(([key]) => key === STORAGE_KEYS.invoices)![1]] },
+  ];
+  const attached = attachMeshLifecycleEventSnapshot(changes, [deletion]);
+  assert.deepEqual(attached[0].lifecycleEvents, [deletion]);
+  assert.equal(attached[1].lifecycleEvents, undefined);
+  assert.equal(isSupportedMeshDeltaBatch(attached), true);
+  assert.equal(isSupportedMeshDeltaBatch([
+    { ...attached[0], lifecycleEvents: [{ ...deletion, storageKey: STORAGE_KEYS.invoices }] },
+  ]), false);
+  assert.equal(isSupportedMeshDeltaBatch([
+    { ...attached[0], lifecycleEvents: [{ ...deletion, supersedes: [deletion.id] }] },
+  ]), false);
 });
