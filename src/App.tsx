@@ -1321,7 +1321,7 @@ function HesabApp() {
             durableValues,
             'دریافت تغییرات اتمیک از همتا',
             'همگام‌سازی P2P',
-            `بستهٔ چندبخشی از «${pkt.fromName}» · ${changes.length} بخش · ${receivedOperation.id}`,
+            `بستهٔ چندبخشی از «${pkt.fromName}» · ${changes.length} بخش · ${(receivedOperation?.id ?? pkt.sentAt)}`,
             undefined,
             [...reconciliationMeta, ...batchLifecycleMetaDeletes],
             {
@@ -1655,7 +1655,7 @@ function HesabApp() {
               values,
               'دریافت تغییر از همتا',
               'همگام‌سازی P2P',
-              `دلتای ${pkt.storageKey} از «${pkt.fromName}» · ${receivedOperation.id}`,
+              `دلتای ${pkt.storageKey} از «${pkt.fromName}» · ${(receivedOperation?.id ?? pkt.sentAt)}`,
               undefined,
               [...meta, ...lifecycleMetaDeletes],
               {
