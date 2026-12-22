@@ -15,6 +15,7 @@
       const received = [];
       const acknowledgements = [];
       const conflicts = [];
+      const inboundCommitResults = [];
       const localJournals = [{ id: 'shared-conflict', description: 'baseline' }];
       transport.subscribeToPeerOperations(async (operationId, packet, fromDeviceId) => {
         received.push({ operationId, packet, fromDeviceId });
@@ -23,7 +24,9 @@
             packet.payload?.[0]?.id === 'inbound-journal') {
           try {
             await window.p2pHarness.commitInbound(operationId, Boolean(packet.__failCommit));
+            inboundCommitResults.push({ operationId, committed: true });
           } catch {
+            inboundCommitResults.push({ operationId, committed: false });
             return false;
           }
         }
@@ -44,6 +47,7 @@
         received,
         acknowledgements,
         conflicts,
+        inboundCommitResults,
         connected: () => transport.getConnectedPeerDeviceIds(),
         offer: (localDeviceId, localDeviceName, remoteDeviceId, sharedToken) =>
           transport.createPeerOffer({ localDeviceId, localDeviceName, remoteDeviceId, sharedToken }),
