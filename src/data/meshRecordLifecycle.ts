@@ -296,10 +296,11 @@ export function getRestoredMeshLifecycleTombstoneKeys(
   return tombstones.filter(({ key, value }) => {
     if (key !== exactKey || !value || typeof value !== 'object' || Array.isArray(value)) return false;
     const metadata = value as Record<string, unknown>;
-    if (metadata.storageKey !== storageKey || typeof metadata.lifecycleEventId !== 'string') return false;
+    const lifecycleEventId = metadata.lifecycleEventId;
+    if (metadata.storageKey !== storageKey || typeof lifecycleEventId !== 'string') return false;
     return restorations.some((restore) =>
-      getMeshRecordLifecycleCausalAncestors(scoped, restore.id).includes(metadata.lifecycleEventId!) &&
-      byId.get(metadata.lifecycleEventId!)?.kind === 'delete');
+      getMeshRecordLifecycleCausalAncestors(scoped, restore.id).includes(lifecycleEventId) &&
+      byId.get(lifecycleEventId)?.kind === 'delete');
   }).map(({ key }) => key);
 }
 
