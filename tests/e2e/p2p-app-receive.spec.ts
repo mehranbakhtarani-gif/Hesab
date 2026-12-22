@@ -458,3 +458,78 @@ test('actual App STATE_DELTA handler validates and durably stores matching schem
     await Promise.all([senderContext.close(), receiverContext.close()]);
   }
 });
+
+
+test('durable P2P sender outbox carries matching schema-v1 and schema-v2 lifecycle events', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await openSender(page);
+    const record = journalRecord('sender-outbox-v2-journal', 'sender-outbox-v2');
+    const result = await page.evaluate(async ({ journalsKey, auditLogsKey, record }) => {
+      const storageUrl = new URL('/src/data/storage.ts', location.origin).href;
+      const storage = await import(/* @vite-ignore */ storageUrl);
+      const vaultUrl = new URL('/src/data/indexedDbVault.ts', location.origin).href;
+      const vault = await import(/* @vite-ignore */ vaultUrl);
+      const databaseUrl = new URL('/src/data/localDatabase.ts', location.origin).href;
+      const database = await import(/* @vite-ignore */ databaseUrl);
+      const identity = await vault.ensureLocalMeshIdentity();
+      await vault.savePairedPeerToIdb({
+        deviceId: 'sender-outbox-v2-peer',
+        deviceName: 'Receiver',
+        publicKeyB64: 'test-public-key',
+        fingerprint: 'test-fingerprint',
+        outboundToken: 'test-outbound-token',
+        inboundToken: 'test-inbound-token',
+        pairedAt: new Date().toISOString(),
+        status: 'paired',
+      });
+      await storage.commitDurableStorageBatch({
+        [journalsKey]: [],
+        [auditLogsKey]: [],
+      }, [], { queueP2P: false });
+      await storage.commitDurableStorageBatch({
+        [journalsKey]: [record],
+      });
+      const outbox = await database.listLocalMetaEntries('peerOutbox:');
+      const matching = outbox.map((entry: { value: any }) => entry.value)
+        .filter((entry: any) => entry.originDeviceId === identity.deviceId)
+        .flatMap((entry: any) => {
+          const packet = entry.packet;
+          if (packet?.type === 'STATE_DELTA') return [{ packet, changes: [packet] }];
+          if (packet?.type === 'STATE_BATCH' && Array.isArray(packet.changes)) {
+            return [{ packet, changes: packet.changes }];
+          }
+          return [];
+        })
+        .flatMap((entry: any) => entry.changes.map((change: any) => ({
+          packetType: entry.packet.type,
+          change,
+        })))
+        .filter((entry: any) => entry.change.storageKey === journalsKey);
+      return { matching, eventRows: await database.listLocalMetaEntries('meshLifecycleV2:event:') };
+    }, { journalsKey, auditLogsKey, record });
+    expect(result.matching).toHaveLength(1);
+    const change = result.matching[0].change;
+    expect(change.lifecycleEvents).toEqual(expect.arrayContaining([
+      expect.objectContaining({ schemaVersion: 1, storageKey: journalsKey, recordId: record.id, kind: 'create' }),
+    ]));
+    expect(change.lifecycleEventsV2).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        schemaVersion: 2,
+        originDeviceId: expect.any(String),
+        originEpoch: expect.any(String),
+        originSequence: 1,
+        storageKey: journalsKey,
+        recordId: record.id,
+        kind: 'create',
+      }),
+    ]));
+    expect(result.eventRows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ value: change.lifecycleEventsV2[0] }),
+    ]));
+  } finally {
+    await context.close();
+  }
+});
