@@ -7,6 +7,12 @@ on:
       - integration/main-compatible
       - integration/final-main-merge
       - integration/final-main-merge-v2
+      - feat/internet-p2p-sync
+      - feat/durable-p2p-outbox
+      - feat/atomic-p2p-commit
+      - feat/p2p-lifecycle-v2-receiver-primitives
+      - feat/p2p-lifecycle-v2-receiver-persistence
+      - feat/p2p-lifecycle-v2-sender-emission
   pull_request:
     branches:
       - main
