@@ -300,3 +300,12 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Exact code head: `206a295a8809f634b9df9d3fb87adb599af4bf96`. Candidate quality gates passed on this exact SHA: [run 50930830412](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50930830412). Google Chrome browser checks passed on this exact SHA: [run 50930830587](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/50930830587).
 - Scope is limited to the pure lifecycle resolver and its unit tests. The resolver is not yet connected to durable tombstone metadata, STATE_DELTA/STATE_BATCH, bootstrap, outbox replay, or conflict resolution. No Undo/tombstone convergence fix is claimed.
 - PR #94 remains Open/Draft and unmerged. Continue protocol integration and the independent release gates: exhaustive mutation-handler audit, authenticated live Supabase backup integration, and physical two-manager-device acceptance. Do not mark the candidate Production Ready.
+
+
+## Causal P2P lifecycle protocol contract — 2026-12-22
+
+- Added `docs/p2p-record-lifecycle-protocol.md` as the implementation contract for immutable per-record delete/restore events, causal supersession, atomic IndexedDB persistence, versioned packet propagation, bootstrap, outbox replay, conflict resolution, and legacy compatibility.
+- The contract explicitly rejects timestamp/arrival-order resolution and explains why the existing bare `deletedRecords` format cannot be safely upgraded by inventing receiver-local event IDs.
+- Defined ten acceptance cases covering delete/restore convergence, out-of-order delivery, stale replay, subsequent delete, concurrent operations, duplicate delivery, bootstrap, conflict resolution, crash/retry, and physical-device validation.
+- This is a design/documentation commit only. It does not connect the lifecycle resolver to durable metadata or P2P packets and does not fix Undo/tombstone convergence. The next code phase must implement the full contract across all receive and send paths, with gated legacy compatibility.
+- Protocol contract commit: `9728a08c8f24ee00119f0592b99ab1c1ba5a2dc1`. PR #94 remains Open/Draft and unmerged; physical two-device acceptance and authenticated live Supabase backup integration remain release blockers. Do not mark the candidate Production Ready.
