@@ -49,7 +49,6 @@ import {
   INITIAL_NOTIFICATIONS,
 } from './accountingData';
 import {
-  persistLocalRecord,
   persistLocalRecords,
   reconcileLegacyLocalRecord,
   replaceLocalRecordWithRemote,
