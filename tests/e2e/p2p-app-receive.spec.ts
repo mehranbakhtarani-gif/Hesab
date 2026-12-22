@@ -23,6 +23,12 @@ async function openAppReceiver(page: Page) {
       return false;
     });
   });
+  // Wait until both the real App handler and this passive observer are registered.
+  await expect.poll(() => page.evaluate(async () => {
+    const transportUrl = new URL('/src/data/webrtcPeerTransport.ts', location.origin).href;
+    const transport = await import(/* @vite-ignore */ transportUrl);
+    return transport.getPeerOperationListenerCount();
+  }), { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
 }
 
 async function seedLifecycleDelete(context: BrowserContext, operationId: string, recordId: string) {
