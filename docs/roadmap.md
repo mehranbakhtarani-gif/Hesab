@@ -109,3 +109,41 @@ Hesab uses three complementary layers. These are not alternatives:
 - Receiving a duplicate operation must not duplicate business records or accounting entries.
 - Conflicting edits must be preserved for deterministic/domain-safe resolution; arrival order alone is not a resolution policy.
 - No LAN PostgreSQL, Docker host, NAS or always-on laptop is required.
+
+## Architecture decision and PR execution update — 2026-12-23
+
+The approved target remains exactly three complementary layers:
+
+- **Local-first (mandatory):** every device owns an independent durable IndexedDB database. Local reads, writes, startup and recovery must work with internet, P2P and Supabase all unavailable. A business write is successful only after its local durable transaction commits. Sync setup and network health must never gate local writes.
+- **P2P (device-to-device):** authenticated WebRTC transport with durable per-peer outbox/inbox, independent ACKs, retry/backoff, catch-up cursors, idempotency, tombstones and domain-aware conflict handling.
+- **Supabase (cloud):** retain the existing shared-sync Edge Function/API and migrations for cloud replication, plus encrypted backup/restore. P2P and Supabase must replicate the same logical operations; neither is the local source of truth.
+
+### Removal boundary
+
+Remove the self-hosted LAN/PostgreSQL/PostgREST/Docker/Caddy shared-sync server, LAN deployment workflow and HTTP spool-relay implementation, plus dependencies proven to be exclusive to those paths. Do not remove IndexedDB/Dexie, local recovery/export, P2P, Supabase live sync, Supabase backup/restore, or accounting features. Do not remove a shared dependency until repository-wide usage and build/test impact have been checked.
+
+### PR dependency order and gates
+
+1. **Foundation and scope:** PR #15 is the integration candidate; PR #1 is a separate, highly diverged capability source and must be selectively reconciled, not blindly merged. PR #92 is the P2P transport foundation and LAN-removal boundary.
+2. **Local durability:** retain and validate PRs #47/#53 and #70 plus the IndexedDB-first migration work. Resolve duplicate/stacked changes before merging; no sync-gated writes, no loss of local records, and restart/quota/conflict recovery must pass.
+3. **P2P delivery:** PR #93 (durable per-peer journal) depends on #92; PR #94 (atomic business commit + P2P outbox) depends on the journal; PRs #99 → #100 → #101 → #102 remain ordered lifecycle-v2 stages. Do not merge a downstream stage before its parent and exact-head CI are green.
+4. **Supabase cloud path:** audit the existing `src/data/sharedSync.ts`, Edge Function and migrations; prove local writes work without a session, and prove cloud catch-up, idempotency and conflicts work when P2P is unavailable. Complete encrypted Supabase Storage backup/restore separately.
+5. **Backup/recovery:** validate backup schema and entries, atomic restore, quota-failure recovery, interrupted restore replay and fail-closed behavior before merging the stacked backup PR chain.
+6. **Acceptance:** run offline-only local writes, P2P-only sync, Supabase-only sync, P2P-to-cloud recovery, duplicate/reordered delivery, concurrent accounting edits, device restart and encrypted backup round-trip. Publish preview only after the relevant CI and acceptance gates pass.
+
+### Current execution notes
+
+- PRs #42 and #43 (LAN/PostgreSQL implementation tracks) have been closed without merging. PR #89 is the same out-of-scope self-hosted PostgreSQL track and must remain unmerged; preserve any independently useful changes only after extracting and reviewing them.
+- PR #47 and #53 overlap on local-write gating; compare exact patches and retain one validated implementation rather than merging both copies.
+- PR #92 must preserve Supabase client, Edge Function and migration paths while removing only the LAN server/relay implementation.
+- PR #93 and #94 are sequential P2P dependencies. PR #94's latest reported browser receive/ACK failure must be fixed on the exact current head before it is considered merge-ready.
+- PRs #99–#102 are a strict dependency chain. Lifecycle compaction/deletion remains disabled until conflict-safe cross-device acceptance is proven.
+- CI status is assessed against the exact current PR head SHA; historical green runs do not satisfy a newer head.
+
+### Non-negotiable acceptance invariants
+
+- With internet, P2P and Supabase all disconnected, every enrolled device can start, read, create and update its own local business data; committed data survives reload and restart.
+- A local durable commit is never rolled back merely because sync is unavailable.
+- When sync is enabled, the canonical local record and its outbound operation are committed atomically.
+- Duplicate or reordered delivery never duplicates accounting effects; conflicting financial edits remain recoverable and are never silently resolved by arrival order.
+- No LAN PostgreSQL, Docker host, NAS or always-on laptop is required.
