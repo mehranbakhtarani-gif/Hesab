@@ -86,6 +86,7 @@ import {
 } from './data/accountingCore';
 import {
   broadcastMeshPacket,
+  broadcastMeshPacketToLocalTabs,
   clearIndexedDbVault,
   createStorageRecoveryBundle,
   MESH_CHANNEL_NAME,
@@ -972,7 +973,7 @@ function HesabApp() {
   }, [idbReady, journals.length, invoices.length, cheques.length, inventory.length, assets.length]);
 
   const applyIncomingMeshPacket = useCallback(
-    async (pkt: MeshDeltaPacket): Promise<boolean> => {
+    async (pkt: MeshDeltaPacket, receivedOperation?: { id: string; originDeviceId: string }): Promise<boolean> => {
       if (!pkt || pkt.fromDeviceId === localTabIdRef.current) return true;
       if (pkt.type === 'PING') {
         showToast(`پالس همگام‌سازی P2P از «${pkt.fromName || 'تب دیگر'}» دریافت شد.`);
@@ -990,7 +991,7 @@ function HesabApp() {
         showToast('دسترسی دستگاه همتا لغو و همگام شد.');
       } else if (pkt.type === 'STATE_DELTA' && pkt.storageKey && pkt.payload !== undefined) {
         if (!isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload)) {
-          showToast('پیام P2P نامعتبر یا پشتیبانی‌نشده بود؛ تأیید دریافت صادر نشد تا فرستنده آن را از صف حذف نکند.');
+          showToast('پیام P2P نامعتبر یا پشتیبانی‌نشده بود؛ تأیید دریافت صادر نمی‌شود.');
           return false;
         }
         const localPayloadByKey: Record<string, unknown> = {
@@ -1044,8 +1045,8 @@ function HesabApp() {
             },
             ...prev,
           ]);
-          showToast(`تداخل همگام‌سازی P2P از «${pkt.fromName}» نیازمند بررسی دستی است؛ تا ثبت پایدار تعارض، تأیید دریافت صادر نمی‌شود.`);
-          return false;
+          showToast(`تداخل همگام‌سازی P2P از «${pkt.fromName}» برای بررسی دستی ثبت شد.`);
+          return true;
         }
 
         let nextValue: unknown;
@@ -1062,15 +1063,15 @@ function HesabApp() {
         } else if (pkt.storageKey === STORAGE_KEYS.inventory) {
           nextValue = mergeRecordsByKey(inventory, pkt.payload as InventoryItem[], (r) => r.id);
           applyState = () => setInventory(nextValue as InventoryItem[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.purchaseOrders) {
+          nextValue = mergeRecordsByKey(purchaseOrders, pkt.payload as PurchaseOrderRecord[], (r) => r.id);
+          applyState = () => setPurchaseOrders(nextValue as PurchaseOrderRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.fifoLayers) {
           nextValue = mergeRecordsByKey(fifoLayers, pkt.payload as FifoCostLayer[], (r) => r.id);
           applyState = () => setFifoLayers(nextValue as FifoCostLayer[]);
         } else if (pkt.storageKey === STORAGE_KEYS.parties) {
           nextValue = mergeRecordsByKey(parties, pkt.payload as PartyRecord[], (r) => r.id);
           applyState = () => setParties(nextValue as PartyRecord[]);
-        } else if (pkt.storageKey === STORAGE_KEYS.purchaseOrders) {
-          nextValue = mergeRecordsByKey(purchaseOrders, pkt.payload as PurchaseOrderRecord[], (r) => r.id);
-          applyState = () => setPurchaseOrders(nextValue as PurchaseOrderRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.movements) {
           nextValue = mergeRecordsByKey(movements, pkt.payload as WarehouseMovement[], (r) => r.id);
           applyState = () => setMovements(nextValue as WarehouseMovement[]);
@@ -1126,11 +1127,12 @@ function HesabApp() {
     });
   }, [applyIncomingMeshPacket]);
 
+
   useEffect(() => {
     return subscribeToPeerOperations(async (operationId, packet, fromDeviceId) => {
       try {
         if (await hasReceivedPeerOperation(operationId)) return true;
-        const applied = await applyIncomingMeshPacket(packet);
+        const applied = await applyIncomingMeshPacket(packet, { id: operationId, originDeviceId: fromDeviceId });
         if (!applied) return false;
         await recordReceivedPeerOperation(operationId, fromDeviceId);
         return true;
@@ -1148,9 +1150,7 @@ function HesabApp() {
 
   useEffect(() => {
     let active = true;
-    const flush = () => {
-      if (active) void flushDurableMeshOutbox().catch(() => undefined);
-    };
+    const flush = () => { if (active) void flushDurableMeshOutbox().catch(() => undefined); };
     flush();
     const timer = window.setInterval(flush, 4000);
     window.addEventListener('online', flush);
@@ -1561,30 +1561,26 @@ function HesabApp() {
     setOfflineQueue((prev) => [item, ...prev].slice(0, 60));
     if (storageKey) {
       const fromName = userPrefs.deviceName || userPrefs.displayName;
-      void queueDurableMeshPacket({
-        type: 'STATE_DELTA',
-        fromDeviceId: localTabIdRef.current,
-        fromName,
-        storageKey,
-        payload,
-        sentAt: new Date().toISOString(),
-      }).catch((error) => {
-        showToast(error instanceof Error ? 'ثبت تغییر در صف همگام‌سازی ناموفق بود: ' + error.message : 'ثبت تغییر در صف همگام‌سازی ناموفق بود.');
+      const packet: MeshDeltaPacket = {
+        type: 'STATE_DELTA', fromDeviceId: localTabIdRef.current, fromName,
+        storageKey, payload, sentAt: new Date().toISOString(),
+      };
+      broadcastMeshPacketToLocalTabs(packet);
+      void queueDurableMeshPacket(packet).catch((error) => {
+        showToast(error instanceof Error ? 'ثبت تغییر در صف P2P ناموفق بود: ' + error.message : 'ثبت تغییر در صف P2P ناموفق بود.');
       });
     }
   };
 
   const broadcastDeltaSilently = (storageKey: string, payload: unknown) => {
     const fromName = userPrefs.deviceName || userPrefs.displayName;
-    void queueDurableMeshPacket({
-      type: 'STATE_DELTA',
-      fromDeviceId: localTabIdRef.current,
-      fromName,
-      storageKey,
-      payload,
-      sentAt: new Date().toISOString(),
-    }).catch((error) => {
-      showToast(error instanceof Error ? 'ثبت تغییر در صف همگام‌سازی ناموفق بود: ' + error.message : 'ثبت تغییر در صف همگام‌سازی ناموفق بود.');
+    const packet: MeshDeltaPacket = {
+      type: 'STATE_DELTA', fromDeviceId: localTabIdRef.current, fromName,
+      storageKey, payload, sentAt: new Date().toISOString(),
+    };
+    broadcastMeshPacketToLocalTabs(packet);
+    void queueDurableMeshPacket(packet).catch((error) => {
+      showToast(error instanceof Error ? 'ثبت تغییر در صف P2P ناموفق بود: ' + error.message : 'ثبت تغییر در صف P2P ناموفق بود.');
     });
   };
 
