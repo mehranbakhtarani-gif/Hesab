@@ -1046,6 +1046,8 @@ function HesabApp() {
         const incomingBatchLifecycleEvents = pkt.changes.flatMap((change) =>
           (change.lifecycleEvents ?? []) as MeshRecordLifecycleEvent[],
         );
+        const batchStorageKeys = new Set(pkt.changes.map((change) => change.storageKey));
+        if (incomingBatchLifecycleEvents.some((event) => !batchStorageKeys.has(event.storageKey))) return false;
         if (pkt.tombstones !== undefined && (
           !Array.isArray(pkt.tombstones) ||
           pkt.tombstones.some((entry) => !entry || typeof entry.storageKey !== 'string' ||
@@ -1341,7 +1343,7 @@ function HesabApp() {
               (!Array.isArray(pkt.deletedRecords) || !isSupportedMeshDeltaPayload(pkt.storageKey, pkt.deletedRecords))) ||
             (pkt.lifecycleEvents !== undefined && !Array.isArray(pkt.lifecycleEvents)) ||
             (pkt.tombstones !== undefined && (!Array.isArray(pkt.tombstones) ||
-              pkt.tombstones.some((entry) => !entry || typeof entry.storageKey !== 'string' ||
+              pkt.tombstones.some((entry) => !entry || entry.storageKey !== pkt.storageKey ||
                 !isSupportedMeshDeltaPayload(entry.storageKey, [entry.record]))))) {
           showToast('پیام P2P نامعتبر یا پشتیبانی‌نشده بود؛ تأیید دریافت صادر نشد تا فرستنده آن را از صف حذف نکند.');
           return false;
