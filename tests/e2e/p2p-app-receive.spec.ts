@@ -4,6 +4,7 @@ test.skip(process.env.P2P_E2E_DEV !== 'true', 'Runs against Vite dev so the actu
 
 const token = 'e2e-shared-pairing-token';
 const journalsKey = 'billion_hesab_journals_v2';
+const auditLogsKey = 'billion_hesab_audit_logs_v2';
 const journalRecord = (id: string, marker: string) => ({
   id,
   docNumber: id,
@@ -71,7 +72,7 @@ async function seedLifecycleDelete(context: BrowserContext, operationId: string,
   const page = await context.newPage();
   try {
     await openSender(page);
-    await page.evaluate(async ({ operationId, recordId, journalsKey }) => {
+    await page.evaluate(async ({ operationId, recordId, journalsKey, auditLogsKey }) => {
       const storageUrl = new URL('/src/data/storage.ts', location.origin).href;
       const storage = await import(/* @vite-ignore */ storageUrl);
       const eventId = `app-sender:${operationId}:delete-seed`;
@@ -84,7 +85,7 @@ async function seedLifecycleDelete(context: BrowserContext, operationId: string,
         kind: 'delete',
         supersedes: [],
       };
-      await storage.commitDurableStorageBatch({ [journalsKey]: [] }, [], {
+      await storage.commitDurableStorageBatch({ [journalsKey]: [], [auditLogsKey]: [] }, [], {
         queueP2P: false,
         receivedLifecycleEvents: [event],
         receivedTombstones: [{
@@ -93,7 +94,7 @@ async function seedLifecycleDelete(context: BrowserContext, operationId: string,
           lifecycleEventId: eventId,
         }],
       });
-    }, { operationId, recordId, journalsKey });
+    }, { operationId, recordId, journalsKey, auditLogsKey });
   } finally {
     await page.close();
   }
