@@ -77,6 +77,7 @@ import {
   validateMeshRecordLifecycleEvents,
 } from './meshRecordLifecycle';
 import type { MeshRecordLifecycleEvent } from './meshRecordLifecycle';
+import { planMeshRecordLifecycleRetention } from './meshRecordLifecycleRetention';
 import {
   INITIAL_ACCOUNTS,
   INITIAL_BANK_LOANS,
@@ -676,9 +677,13 @@ export async function commitDurableStorageBatch(
     awaitedLifecycleBaseline = storedLifecycleRows.map((row) => ({ key: row.key, value: row.value }));
     const storedLifecycleEvents = storedLifecycleRows.map((row) => row.value);
     validateMeshRecordLifecycleEvents(storedLifecycleEvents);
-    const existingLifecycleEvents = mergeMeshRecordLifecycleEvents(
+    const inboundRetentionPlan = planMeshRecordLifecycleRetention(
       storedLifecycleEvents, options.receivedLifecycleEvents ?? [],
     );
+    if (!inboundRetentionPlan.accepted) {
+      throw new Error('ظرفیت تاریخچهٔ چرخهٔ عمر به سقف امن رسیده است؛ تا دریافت تأیید checkpoint از همهٔ دستگاه‌های جفت‌شده، تغییر جدید پذیرفته نمی‌شود.');
+    }
+    const existingLifecycleEvents = inboundRetentionPlan.events;
     const storedEventIds = new Set(storedLifecycleEvents.map((event) => event.id));
     for (const event of options.receivedLifecycleEvents ?? []) {
       if (!storedEventIds.has(event.id)) {
@@ -708,7 +713,13 @@ export async function commitDurableStorageBatch(
       generatedLifecycleEvents.push(...generated);
       }
     }
-    lifecycleSnapshot = mergeMeshRecordLifecycleEvents(existingLifecycleEvents, generatedLifecycleEvents);
+    const localRetentionPlan = planMeshRecordLifecycleRetention(
+      existingLifecycleEvents, generatedLifecycleEvents,
+    );
+    if (!localRetentionPlan.accepted) {
+      throw new Error('ظرفیت تاریخچهٔ چرخهٔ عمر به سقف امن رسیده است؛ برای جلوگیری از حذف تاریخچهٔ لازم برای دستگاه‌های آفلاین، تغییر جدید متوقف شد.');
+    }
+    lifecycleSnapshot = localRetentionPlan.events;
     for (const event of generatedLifecycleEvents) {
       lifecycleMetaEntries.push({ key: `meshLifecycle:${event.id}`, value: event });
     }
