@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 test.skip(process.env.P2P_E2E_DEV !== 'true', 'Runs against Vite dev so the actual App receive handler and WebRTC transport are loaded.');
 
@@ -44,15 +44,16 @@ async function sendOperation(sender: Page, operationId: string, packet: unknown)
 
 async function readReceiverJournal(receiver: Page) {
   return receiver.evaluate(async () => {
-    const database = await import('/src/data/localDatabase.ts');
-    return database.readLocalRecord('journals');
+    const moduleUrl = new URL('/src/data/localDatabase.ts', location.origin).href;
+    const database = await import(/* @vite-ignore */ moduleUrl);
+    return database.readLocalRecord<Array<{ id: string; marker: string }>>('journals');
   });
 }
 
 async function readReceiverInbox(receiver: Page, operationId: string) {
   return receiver.evaluate(async (id) => {
     const database = await import('/src/data/localDatabase.ts');
-    return database.readLocalMetaValue(`peerInbox:${id}`);
+    return database.readLocalMetaValue<{ originDeviceId: string }>(`peerInbox:${id}`);
   }, operationId);
 }
 
