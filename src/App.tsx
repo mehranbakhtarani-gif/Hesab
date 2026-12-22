@@ -1006,7 +1006,9 @@ function HesabApp() {
     const timer = window.setInterval(() => void refresh(), 1500);
     return () => { active = false; window.clearInterval(timer); };
   }, [offlineQueueOpen]);
-  useEffect(() => { auditLogsRef.current = auditLogs; void persistDomainKey(STORAGE_KEYS.auditLogs, auditLogs); }, [auditLogs, persistDomainKey]);
+  // Audit logs are persisted only inside audited/remote atomic commits. Re-persisting
+  // them through persistDomainKey can create a second self-referential audit event.
+  useEffect(() => { auditLogsRef.current = auditLogs; }, [auditLogs]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.notifications, notifications), [notifications, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.filterPresets, savedFilterPresets), [savedFilterPresets, persistDomainKey]);
   useEffect(() => persistDomainKey(STORAGE_KEYS.company, company), [company, persistDomainKey]);
