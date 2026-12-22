@@ -304,7 +304,7 @@ export function attachMeshLifecycleEventSnapshot<
 >(
   changes: T[],
   events: readonly MeshRecordLifecycleEvent[],
-): T[] {
+): Array<T & { lifecycleEvents?: MeshRecordLifecycleEvent[] }> {
   validateMeshRecordLifecycleEvents(events);
   return changes.map((change) => {
     const scoped = events.filter((event) => event.storageKey === change.storageKey);
