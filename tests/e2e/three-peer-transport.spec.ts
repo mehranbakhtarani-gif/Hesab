@@ -113,6 +113,33 @@ declare global {
       outbox: () => Promise<Array<{ id: string; targetDeviceIds: string[]; acknowledgedDeviceIds: string[] }>>;
       resetStores: () => Promise<unknown>;
       flush: () => Promise<number>;
+      commitInbound: (operationId: string, failValidation?: boolean) => Promise<unknown>;
+      inbox: (operationId: string) => Promise<unknown>;
+      lifecycle: () => Promise<Array<{ key: string; value: unknown }>>;
+      journals: () => Promise<unknown>;
     };
   }
 }
+
+
+test('inbound P2P commit stores records, lifecycle history and inbox marker atomically', async ({ page }) => {
+  test.setTimeout(60_000);
+  await openDevice(page);
+  await page.evaluate(() => window.p2pHarness.resetStores());
+  await page.evaluate(() => window.p2pHarness.commitInbound('atomic-inbound-success'));
+  await expect.poll(() => page.evaluate(() => window.p2pHarness.journals())).toEqual([
+    { id: 'inbound-journal', marker: 'atomic-inbound-success' },
+  ]);
+  expect(await page.evaluate(() => window.p2pHarness.inbox('atomic-inbound-success'))).toMatchObject({
+    originDeviceId: 'peer-device',
+  });
+  expect(await page.evaluate(() => window.p2pHarness.lifecycle())).toEqual([
+    expect.objectContaining({ key: 'meshLifecycle:peer-device:atomic-inbound-success:delete' }),
+  ]);
+
+  await page.evaluate(() => window.p2pHarness.resetStores());
+  await page.evaluate(() => window.p2pHarness.commitInbound('atomic-inbound-failure', true).catch(() => undefined));
+  expect(await page.evaluate(() => window.p2pHarness.journals())).toBeUndefined();
+  expect(await page.evaluate(() => window.p2pHarness.inbox('atomic-inbound-failure'))).toBeUndefined();
+  expect(await page.evaluate(() => window.p2pHarness.lifecycle())).toEqual([]);
+});
