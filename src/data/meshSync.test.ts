@@ -58,6 +58,12 @@ test('rejects records with missing required fields or invalid primitive values',
 });
 
 
+test('rejects party records without the required price tier', () => {
+  const party = validRecords[5][1];
+  const { priceTier: _priceTier, ...partyWithoutPriceTier } = party;
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.parties, [partyWithoutPriceTier]), false);
+});
+
 test('allows independent P2P records and identical overlap', () => {
   const local = [validRecords[0][1]];
   const independent = [{ ...validRecords[0][1], id: 'j2', docNumber: 'DOC-2' }];
