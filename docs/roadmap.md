@@ -37,10 +37,7 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 ## Remaining
 
-- [ ] Complete reciprocal pairing: the public challenge is now registered through an operator-authenticated endpoint; a responder-side signed offer can be generated; the receiver validates the fingerprint/signature, consumes the challenge once, atomically installs credentials and refreshes its live allowlist. Still missing are reverse-direction credential installation, bilateral signed health confirmation, resumable partial-handshake handling and coordinated remote revocation. See [mesh-pairing-protocol.md](./mesh-pairing-protocol.md).
-- [ ] Add relay queue recovery and automated retry/backoff across process restarts; current one-hop forwarding is PWA-mediated and requires the PWA on the intermediary to be active.
 - [x] Add opt-in spool retention/compaction with a disabled-by-default retention window, mailbox count cap and durable deletion; add automated tests. Crash-recovery acceptance testing remains open.
-- [ ] Add background-capable native companion/service integration; a PWA timer cannot guarantee work while the OS suspends the app.
 - [ ] Validate all three pairwise links and fallback behavior on the intended Iranian mobile carriers and during international connectivity disruption.
 - [ ] Complete accounting conflict, duplicate delivery, missing-event, restart/retry and recovery acceptance tests.
 - [ ] Publish and verify a standalone PWA release after real-device acceptance tests.
@@ -49,6 +46,66 @@ Scope: bring the required Billion capabilities into Hesab. Existing Hesab busine
 
 - Each peer endpoint must be reachable over trusted HTTPS for direct transport.
 - Carrier CGNAT, firewalls, DNS and certificate trust can prevent inbound reachability; three independent nodes do not by themselves guarantee a network path.
-- A PWA-mediated one-hop route through one configured intermediary is implemented for three devices. It requires the origin-to-intermediary and intermediary-to-target links to be reachable; it is not an autonomous background relay.
-- The current Node service is a prototype. Do not expose it publicly or use it for real financial data until the remaining security and durability work is complete.
 - A green CI validates the tested code paths, not real-world carrier connectivity, mobile background behavior or production security.
+
+
+## Target data architecture (required)
+
+Hesab uses three complementary layers. These are not alternatives:
+
+1. **Local-first persistence — mandatory on every device**
+   - Every enrolled device owns an independent, durable local database (IndexedDB) and its own local workspace data.
+   - All business reads and writes must work without internet, P2P, or Supabase connectivity.
+   - A successful business operation is committed locally before the UI reports success. Sync availability must never gate local writes.
+   - Local outbox/journal state survives reloads, browser restarts and temporary storage/network failures. Recovery must detect divergent copies and must not silently overwrite accounting data.
+   - A selected device folder is an optional per-device export/mirror, not the transactional database and not a shared network mount.
+
+2. **Direct P2P synchronization**
+   - Paired devices exchange durable operations directly when reachable, using authenticated WebRTC DataChannels.
+   - The protocol must provide durable per-peer outbox/journal, acknowledgements, retry/backoff, cursors/catch-up, idempotency, tombstones, conflict preservation and safe domain-aware resolution.
+   - A device continues operating locally while peers are offline; queued changes are delivered when connectivity returns.
+   - Signaling/STUN/TURN may support connection establishment and transport fallback, but must not become an accounting database or persistent relay.
+
+3. **Supabase cloud synchronization and backup**
+   - Supabase remains an approved cloud path for shared-record synchronization when direct P2P is unavailable, and for encrypted backup/restore.
+   - Keep the existing Supabase migrations, Edge Function shared-sync API and required client dependencies unless a verified replacement is implemented and tested.
+   - Cloud sync must use the same durable operation semantics, authorization, idempotency and conflict-safety rules as P2P. Backup/restore must be encrypted, integrity-checked and recoverable.
+   - Supabase is not a replacement for each device's local database and must never be required for offline reads or writes.
+
+## Explicitly out of scope / remove
+
+- Remove the self-hosted LAN/PostgreSQL/Docker/Caddy shared-sync server and its deployment assets, CI workflow, obsolete HTTP spool-relay endpoints, and dependencies used only by those paths.
+- Do not remove device-local IndexedDB persistence, local recovery, local backups, P2P, Supabase live-sync, Supabase backup/restore, or accounting features.
+- Do not retain a second synchronization architecture that competes with P2P and Supabase.
+
+## Implementation roadmap
+
+- [x] Define the three-layer architecture and preserve device-local offline operation as a hard requirement.
+- [x] Remove the self-hosted LAN/PostgreSQL/Docker relay implementation from the P2P foundation branch.
+- [x] Add the initial authenticated WebRTC DataChannel transport for paired devices.
+- [ ] Verify and harden independent local persistence on every device: atomic commits, IndexedDB durability, quota/error handling, startup recovery and no sync-gated writes.
+- [ ] Complete the durable per-peer P2P operation journal and delivery/acknowledgement state.
+- [ ] Make business commits atomic with local records and the P2P outbox.
+- [ ] Complete lifecycle-v2 receive/merge, persistence, sender emission and resolver stages in dependency order.
+- [ ] Complete automatic signaling and reachable STUN/TURN configuration; validate carrier/NAT fallback.
+- [ ] Complete Supabase live-sync integration as the cloud synchronization path, including offline catch-up, idempotency and conflict safety.
+- [ ] Complete encrypted Supabase backup upload, read-back/integrity verification and exact restore.
+- [ ] Run cross-device acceptance tests: offline local writes, P2P-only sync, Supabase-only sync, P2P-to-cloud recovery, duplicate/reordered delivery, concurrent edits, device restart and restore.
+- [ ] Publish the PWA preview/release only after the above acceptance gates pass on real devices.
+
+## Current implementation status
+
+- PR #92 provides the initial authenticated WebRTC transport and removes the old LAN HTTP spool relay and LAN deployment assets. It is a foundation, not a production-complete sync implementation.
+- PR #93 adds the durable per-peer operation journal; PR #94 adds atomic business commits with the P2P outbox. These are dependent stages and must be validated in order.
+- PRs #99–#102 extend lifecycle-v2 receive, persistence, sender emission and resolution. Preserve their dependency chain.
+- The existing Supabase shared-sync API is retained as a cloud synchronization path. Its behavior must be reconciled with P2P rather than deleted.
+- Local-first persistence remains mandatory regardless of the state of either synchronization path.
+
+## Acceptance invariants
+
+- Disconnecting internet, P2P and Supabase must not prevent local reads or writes.
+- A successful write must exist in the device's durable local database after reload.
+- Sync failure must leave a durable pending operation, not roll back a committed local business record.
+- Receiving a duplicate operation must not duplicate business records or accounting entries.
+- Conflicting edits must be preserved for deterministic/domain-safe resolution; arrival order alone is not a resolution policy.
+- No LAN PostgreSQL, Docker host, NAS or always-on laptop is required.
