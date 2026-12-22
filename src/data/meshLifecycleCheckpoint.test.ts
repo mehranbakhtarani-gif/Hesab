@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  allocateMeshLifecycleV2EventBatch,
   nextMeshLifecycleOriginSequence,
   validateMeshLifecycleContiguousFrontier,
   validateMeshRecordLifecycleEventsV2,
@@ -21,6 +22,41 @@ function event(overrides: Partial<MeshRecordLifecycleEventV2> = {}): MeshRecordL
     ...overrides,
   };
 }
+
+
+test('schema-v2 batch allocation advances a durable counter snapshot contiguously', () => {
+  const batch = allocateMeshLifecycleV2EventBatch({
+    originDeviceId: 'manager-a',
+    originEpoch: 'install-epoch-1',
+    currentSequence: 4,
+    sourceEvents: [
+      { id: 'delete-1', storageKey: 'invoices', recordId: 'invoice-1', kind: 'delete', supersedes: [] },
+      { id: 'delete-2', storageKey: 'journals', recordId: 'journal-1', kind: 'delete', supersedes: [] },
+    ],
+  });
+  assert.deepEqual(batch.events.map((item) => item.originSequence), [5, 6]);
+  assert.equal(batch.nextSequence, 6);
+  assert.equal(batch.events[0].id, 'delete-1');
+});
+
+test('schema-v2 batch allocation rejects event ID reuse and sequence overflow', () => {
+  assert.throws(() => allocateMeshLifecycleV2EventBatch({
+    originDeviceId: 'manager-a',
+    originEpoch: 'install-epoch-1',
+    currentSequence: 0,
+    sourceEvents: [{ id: 'event-1', storageKey: 'invoices', recordId: 'invoice-1', kind: 'delete', supersedes: [] }],
+    existingEvents: [event()],
+  }), /Duplicate schema-v2 lifecycle event ID/);
+  assert.throws(() => allocateMeshLifecycleV2EventBatch({
+    originDeviceId: 'manager-a',
+    originEpoch: 'install-epoch-1',
+    currentSequence: Number.MAX_SAFE_INTEGER - 1,
+    sourceEvents: [
+      { id: 'event-2', storageKey: 'invoices', recordId: 'invoice-2', kind: 'delete', supersedes: [] },
+      { id: 'event-3', storageKey: 'invoices', recordId: 'invoice-3', kind: 'delete', supersedes: [] },
+    ],
+  }), /invalid or exhausted/);
+});
 
 test('origin sequence allocator starts at one and increments monotonically', () => {
   assert.equal(nextMeshLifecycleOriginSequence(undefined), 1);
