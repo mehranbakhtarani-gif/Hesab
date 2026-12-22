@@ -46,7 +46,7 @@ test('P2P delivery retry uses capped exponential backoff per peer', () => {
   assert.equal(peerOperationRetryDelayMs(1), 4000);
   assert.equal(peerOperationRetryDelayMs(2), 8000);
   assert.equal(peerOperationRetryDelayMs(3), 16000);
-  assert.equal(peerOperationRetryDelayMs(99), 64000);
+  assert.equal(peerOperationRetryDelayMs(99), 60000);
   const operation = { attemptsByDevice: { 'phone-b': 2 }, lastAttemptAtByDevice: { 'phone-b': '2026-12-22T00:00:00.000Z' } };
   const last = Date.parse('2026-12-22T00:00:00.000Z');
   assert.equal(shouldRetryPeerOperation(operation, 'phone-b', last + 7999), false);
