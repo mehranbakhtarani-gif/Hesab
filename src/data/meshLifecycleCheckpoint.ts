@@ -1,4 +1,10 @@
-import { validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent, type MeshRecordLifecycleKind } from './meshRecordLifecycle';
+import {
+  resolveMeshRecordLifecycle,
+  validateMeshRecordLifecycleEvents,
+  type MeshRecordLifecycleEvent,
+  type MeshRecordLifecycleKind,
+  type MeshRecordLifecycleResolution,
+} from './meshRecordLifecycle';
 
 /**
  * Schema-v2 lifecycle ordering primitives.
@@ -284,4 +290,41 @@ export function nextMeshLifecycleOriginSequence(current: unknown): number {
     throw new Error('Lifecycle origin sequence counter is invalid or exhausted.');
   }
   return (value as number) + 1;
+}
+
+
+/**
+ * Resolve schema-v2 history for one canonical record identity.
+ *
+ * The resolver validates the complete history and checks every record-scoped
+ * causal graph before returning a result. Per-origin sequence numbers detect
+ * reuse and same-origin inversions; the existing supersedes graph remains the
+ * authority for causality across different origins.
+ */
+export function resolveMeshRecordLifecycleEventsV2(
+  events: readonly MeshRecordLifecycleEventV2[],
+  storageKey: string,
+  recordId: string,
+): MeshRecordLifecycleResolution {
+  if (!isSafeIdentifier(storageKey, 200) || !isSafeIdentifier(recordId, 256)) {
+    throw new Error('Invalid schema-v2 lifecycle resolution identity.');
+  }
+  validateMeshRecordLifecycleEventsV2(events);
+  const grouped = new Map<string, MeshRecordLifecycleEventV2[]>();
+  for (const event of events) {
+    const scope = JSON.stringify([event.storageKey, event.recordId]);
+    const group = grouped.get(scope) ?? [];
+    group.push(event);
+    grouped.set(scope, group);
+  }
+
+  const targetScope = JSON.stringify([storageKey, recordId]);
+  let targetResolution: MeshRecordLifecycleResolution | null = null;
+  for (const [scope, group] of grouped) {
+    const resolution = resolveMeshRecordLifecycle(group.map(({ id, kind, supersedes }) => ({
+      id, kind, supersedes,
+    })));
+    if (scope === targetScope) targetResolution = resolution;
+  }
+  return targetResolution ?? resolveMeshRecordLifecycle([]);
 }
