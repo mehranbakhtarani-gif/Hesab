@@ -45,6 +45,7 @@ import { parseBackupRootSafely, validateBackupPayload } from './data/backupValid
 import { exportBankReconciliationBackup, prepareBankReconciliationBackupRestore, prepareBankReconciliationSessionSave } from './data/bankReconciliationStore';
 import type { BankReconciliationReport } from './data/bankReconciliation';
 import { assertMeshLifecycleMetadataBaseline, getRestoredMeshLifecycleTombstoneKeys, mergeMeshRecordLifecycleEvents, resolveMeshRecordLifecycleEvents, validateMeshRecordLifecycleEvents, type MeshRecordLifecycleEvent } from './data/meshRecordLifecycle';
+import { assertMeshLifecycleV2MatchesV1, assertMeshLifecycleV2MetadataBaseline, mergeMeshRecordLifecycleEventsV2, validateMeshRecordLifecycleEventsV2, type MeshRecordLifecycleEventV2 } from './data/meshLifecycleCheckpoint';
 import { writeWorkspaceFolderSnapshot } from './data/workspaceFolder';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
 import { hasClosedPeriodMutation as detectClosedPeriodMutation } from './data/closedPeriodMutation';
@@ -1061,8 +1062,28 @@ function HesabApp() {
         const incomingBatchLifecycleEvents = pkt.changes.flatMap((change) =>
           (change.lifecycleEvents ?? []) as MeshRecordLifecycleEvent[],
         );
+        const incomingBatchLifecycleEventsV2 = pkt.changes.flatMap((change) =>
+          (change.lifecycleEventsV2 ?? []) as MeshRecordLifecycleEventV2[],
+        );
         const batchStorageKeys = new Set(pkt.changes.map((change) => change.storageKey));
-        if (incomingBatchLifecycleEvents.some((event) => !batchStorageKeys.has(event.storageKey))) return false;
+        if (incomingBatchLifecycleEvents.some((event) => !batchStorageKeys.has(event.storageKey)) ||
+            incomingBatchLifecycleEventsV2.some((event) => !batchStorageKeys.has(event.storageKey))) return false;
+        let batchLifecycleV2BaselineRows: Array<{ key: string; value: unknown }> = [];
+        if (incomingBatchLifecycleEventsV2.length) {
+          try {
+            assertMeshLifecycleV2MatchesV1(incomingBatchLifecycleEvents, incomingBatchLifecycleEventsV2);
+            batchLifecycleV2BaselineRows = await listLocalMetaEntries('meshLifecycleV2:event:');
+            mergeMeshRecordLifecycleEventsV2(
+              batchLifecycleV2BaselineRows.map((entry) => entry.value as MeshRecordLifecycleEventV2),
+              incomingBatchLifecycleEventsV2,
+            );
+          } catch (error) {
+            showToast(error instanceof Error
+              ? `تاریخچهٔ lifecycle نسخهٔ ۲ در بستهٔ P2P نامعتبر بود: ${error.message}`
+              : 'تاریخچهٔ lifecycle نسخهٔ ۲ در بستهٔ P2P نامعتبر بود.');
+            return false;
+          }
+        }
         if (pkt.tombstones !== undefined && (
           !Array.isArray(pkt.tombstones) ||
           pkt.tombstones.some((entry) => !entry || !batchStorageKeys.has(entry.storageKey) ||
@@ -1336,8 +1357,14 @@ function HesabApp() {
               receivedOperation,
               receivedTombstones: receivedBatchTombstones,
               receivedLifecycleEvents: incomingBatchLifecycleEvents,
-              validateMetaEntries: incomingBatchLifecycleEvents.length ? (existing) => {
-                assertMeshLifecycleMetadataBaseline(existing, batchLifecycleBaselineRows, batchTombstoneBaselineRows);
+              receivedLifecycleEventsV2: incomingBatchLifecycleEventsV2,
+              validateMetaEntries: incomingBatchLifecycleEvents.length || incomingBatchLifecycleEventsV2.length ? (existing) => {
+                if (incomingBatchLifecycleEvents.length) {
+                  assertMeshLifecycleMetadataBaseline(existing, batchLifecycleBaselineRows, batchTombstoneBaselineRows);
+                }
+                if (incomingBatchLifecycleEventsV2.length) {
+                  assertMeshLifecycleV2MetadataBaseline(existing, batchLifecycleV2BaselineRows);
+                }
               } : undefined,
             },
           );
@@ -1354,6 +1381,7 @@ function HesabApp() {
             (pkt.deletedRecords !== undefined &&
               (!Array.isArray(pkt.deletedRecords) || !isSupportedMeshDeltaPayload(pkt.storageKey, pkt.deletedRecords))) ||
             (pkt.lifecycleEvents !== undefined && !Array.isArray(pkt.lifecycleEvents)) ||
+            (pkt.lifecycleEventsV2 !== undefined && !Array.isArray(pkt.lifecycleEventsV2)) ||
             (pkt.tombstones !== undefined && (!Array.isArray(pkt.tombstones) ||
               pkt.tombstones.some((entry) => !entry || entry.storageKey !== pkt.storageKey ||
                 !isSupportedMeshDeltaPayload(entry.storageKey, [entry.record]))))) {
@@ -1361,6 +1389,24 @@ function HesabApp() {
           return false;
         }
         const incomingLifecycleEvents = (pkt.lifecycleEvents ?? []) as MeshRecordLifecycleEvent[];
+        const incomingLifecycleEventsV2 = (pkt.lifecycleEventsV2 ?? []) as MeshRecordLifecycleEventV2[];
+        let lifecycleV2BaselineRows: Array<{ key: string; value: unknown }> = [];
+        if (incomingLifecycleEventsV2.length) {
+          try {
+            if (incomingLifecycleEventsV2.some((event) => event.storageKey !== pkt.storageKey)) return false;
+            assertMeshLifecycleV2MatchesV1(incomingLifecycleEvents, incomingLifecycleEventsV2);
+            lifecycleV2BaselineRows = await listLocalMetaEntries('meshLifecycleV2:event:');
+            mergeMeshRecordLifecycleEventsV2(
+              lifecycleV2BaselineRows.map((entry) => entry.value as MeshRecordLifecycleEventV2),
+              incomingLifecycleEventsV2,
+            );
+          } catch (error) {
+            showToast(error instanceof Error
+              ? `تاریخچهٔ lifecycle نسخهٔ ۲ نامعتبر بود؛ بسته رد شد: ${error.message}`
+              : 'تاریخچهٔ lifecycle نسخهٔ ۲ نامعتبر بود؛ بسته رد شد.');
+            return false;
+          }
+        }
         let mergedLifecycleEvents: MeshRecordLifecycleEvent[] = [];
         let lifecycleBaselineRows: Array<{ key: string; value: unknown }> = [];
         let tombstoneBaselineRows: Array<{ key: string; value: unknown }> = [];
@@ -1670,8 +1716,14 @@ function HesabApp() {
                 receivedOperation,
                 receivedTombstones: tombstoneGroups,
                 receivedLifecycleEvents: incomingLifecycleEvents,
-                validateMetaEntries: incomingLifecycleEvents.length ? (existing) => {
-                  assertMeshLifecycleMetadataBaseline(existing, lifecycleBaselineRows, tombstoneBaselineRows);
+                receivedLifecycleEventsV2: incomingLifecycleEventsV2,
+                validateMetaEntries: incomingLifecycleEvents.length || incomingLifecycleEventsV2.length ? (existing) => {
+                  if (incomingLifecycleEvents.length) {
+                    assertMeshLifecycleMetadataBaseline(existing, lifecycleBaselineRows, tombstoneBaselineRows);
+                  }
+                  if (incomingLifecycleEventsV2.length) {
+                    assertMeshLifecycleV2MetadataBaseline(existing, lifecycleV2BaselineRows);
+                  }
                 } : undefined,
               },
             );
