@@ -340,7 +340,7 @@ export function assertMeshLifecycleMetadataBaseline(
     if (actualRows.length !== expectedRows.length || actualRows.some((entry, index) =>
       entry.key !== expectedRows[index]?.key ||
       JSON.stringify(entry.value) !== JSON.stringify(expectedRows[index]?.value))) {
-      throw new Error(`فرادهٔ ${prefix} هم‌زمان تغییر کرده است؛ بسته برای جلوگیری از اعمال تاریخچهٔ قدیمی رد شد.`);
+      throw new Error(`فرادادهٔ ${prefix} هم‌زمان تغییر کرده است؛ بسته برای جلوگیری از اعمال تاریخچهٔ قدیمی رد شد.`);
     }
   };
   assertNamespaceUnchanged('meshLifecycle:', lifecycleBaseline);
