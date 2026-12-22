@@ -41,6 +41,28 @@ async function openAppReceiver(page: Page) {
     const transport = await import(/* @vite-ignore */ transportUrl);
     return transport.getPeerOperationListenerCount();
   }), { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+
+  // The App can still finish its initial local-first metadata hydration after
+  // the React shell and P2P listeners are visible. Lifecycle commits validate
+  // an exact metadata baseline, so do not race that bootstrap with the packet.
+  await expect.poll(() => page.evaluate(async () => {
+    const databaseUrl = new URL('/src/data/localDatabase.ts', location.origin).href;
+    const database = await import(/* @vite-ignore */ databaseUrl);
+    const snapshot = async () => JSON.stringify({
+      lifecycle: await database.listLocalMetaEntries('meshLifecycle:'),
+      tombstones: await database.listLocalMetaEntries('peerTombstone:'),
+    });
+    let previous = await snapshot();
+    let stableSamples = 0;
+    for (let attempt = 0; attempt < 24; attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 250));
+      const current = await snapshot();
+      stableSamples = current === previous ? stableSamples + 1 : 0;
+      if (stableSamples >= 3) return true;
+      previous = current;
+    }
+    return false;
+  }), { timeout: 12_000, intervals: [500] }).toBe(true);
 }
 
 async function seedLifecycleDelete(context: BrowserContext, operationId: string, recordId: string) {
