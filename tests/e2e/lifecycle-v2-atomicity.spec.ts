@@ -6,6 +6,9 @@ async function openWorkspace(page: Page) {
   await page.goto('/');
   await expect(page.locator('#root .relative.isolate.min-h-screen').first())
     .toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key) !== null, invoiceStorageKey), {
+    timeout: 30_000,
+  }).toBe(true);
 }
 
 async function readLifecycleState(page: Page) {
@@ -73,17 +76,23 @@ test('aborted business transaction does not persist schema-v2 sequence or lifecy
       const request = key === undefined
         ? nativePut.call(this, value)
         : nativePut.call(this, value, key);
-      const recordKey = value && typeof value === 'object'
-        ? (value as { key?: string }).key
-        : undefined;
-      if (this.name === 'records' && recordKey === 'invoices') {
-        IDBObjectStore.prototype.put = nativePut;
+      // Dexie may retain a native request reference before this hook is installed.
+      // Abort the first business-record write in the target transaction and
+      // assert the hook fired, rather than depending on a particular key shape.
+      if (this.name === 'records' && localStorage.getItem('__hesab_lifecycle_v2_abort') === '1') {
+        localStorage.removeItem('__hesab_lifecycle_v2_abort');
+        localStorage.setItem('__hesab_lifecycle_v2_abort_count', String(
+          Number(localStorage.getItem('__hesab_lifecycle_v2_abort_count') || '0') + 1,
+        ));
+        const transaction = this.transaction;
         queueMicrotask(() => {
-          try { this.transaction.abort(); } catch { /* transaction may already have completed */ }
+          try { transaction.abort(); } catch { /* transaction may already have completed */ }
         });
       }
       return request;
     };
+    localStorage.setItem('__hesab_lifecycle_v2_abort_count', '0');
+    localStorage.setItem('__hesab_lifecycle_v2_abort', '1');
   });
 
   await expect(page.evaluate(async (storageKey) => {
@@ -91,6 +100,7 @@ test('aborted business transaction does not persist schema-v2 sequence or lifecy
     await commitDurableStorageBatch({ [storageKey]: [] });
   }, invoiceStorageKey)).rejects.toThrow();
 
+  expect(await page.evaluate(() => localStorage.getItem('__hesab_lifecycle_v2_abort_count'))).toBe('1');
   const after = await readLifecycleState(page);
   expect(after).toEqual(before);
   expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), invoiceStorageKey))
