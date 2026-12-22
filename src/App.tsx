@@ -1457,10 +1457,11 @@ function HesabApp() {
         if (applyState && nextValue !== undefined) {
           try {
             let effectiveDeletedRecords = [...(pkt.deletedRecords ?? [])];
-            if (incomingLifecycleEvents.length && identityFieldForLifecycle(pkt.storageKey)) {
+            const lifecycleIdentityField = getMeshRecordIdentityField(pkt.storageKey);
+            if (incomingLifecycleEvents.length && lifecycleIdentityField) {
               effectiveDeletedRecords = effectiveDeletedRecords.filter((record) => {
                 if (!record || typeof record !== 'object' || Array.isArray(record)) return true;
-                const recordId = (record as Record<string, unknown>)[identityFieldForLifecycle(pkt.storageKey)!];
+                const recordId = (record as Record<string, unknown>)[lifecycleIdentityField];
                 if (typeof recordId !== 'string') return true;
                 const lifecycleState = resolveMeshRecordLifecycleEvents(
                   mergedLifecycleEvents, pkt.storageKey, recordId,
