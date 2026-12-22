@@ -24,7 +24,7 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Client-side AES-256-GCM backup encryption with PBKDF2-SHA-256 (310,000 iterations for new envelopes). New exports fail closed if WebCrypto is unavailable; legacy XOR envelopes remain import-readable only and are never generated.
 - Private Supabase Storage bucket `hesab-encrypted-backups`; only encrypted AES-GCM envelopes are accepted. The deployed Edge Function (version 9) handles backup upload/download and rejects legacy live-sync actions.
 - Bank reconciliation import, matching, duplicate/ambiguous/unmatched review, durable storage, backup/restore and P2P replication. Receivables follow-up notes are included in the shared-record model, durable P2P outbox, and full backup/restore validation.
-- Legacy cloud login gate removed from normal app startup; the workspace opens locally. Supabase credentials are requested only when the user explicitly connects the encrypted-backup feature.
+- Legacy cloud login gate removed from normal app startup; the workspace opens locally. Supabase connection is optional for local-first and P2P operation, and can be enabled explicitly for cloud shared-record synchronization and encrypted backup/restore.
 
 ## Acceptance gates still open
 
@@ -42,13 +42,67 @@ Scope: bring the required Billion accounting capabilities into Hesab. Existing H
 - Verify that large real-world datasets remain below the current 16 MiB per-operation transport ceiling.
 - Verify the deployed PWA startup and navigation on real Android browsers; do not treat a successful build as device acceptance.
 
-## Architecture constraints
+## Target data architecture (required)
 
-- No Docker, Caddy, LAN HTTP spool host, permanent master device, always-on computer, NAS or self-hosted database.
-- P2P is direct WebRTC DataChannel after manual QR/JSON signaling. No server is used for live records, signaling or relay.
-- Supabase is reserved for client-encrypted backup and restore. Legacy shared-record tables are left intact for data preservation, but live-sync endpoints return `410 LIVE_SYNC_DISABLED`.
-- Delivery retries run while the PWA is active/online. A closed or suspended browser cannot keep a WebRTC DataChannel alive; queued operations resume when the app is opened and peers reconnect.
-- CI verifies code paths and browser smoke behavior; it does not prove carrier NAT reachability, domestic outage behavior or background delivery.
+Hesab uses three complementary layers. These are not alternatives:
+
+1. **Local-first persistence — mandatory on every device**
+   - Every enrolled device owns an independent, durable local database (IndexedDB) and its own local workspace data.
+   - All business reads and writes must work without internet, P2P, or Supabase connectivity.
+   - A successful business operation is committed locally before the UI reports success. Sync availability must never gate local writes.
+   - Local outbox/journal state survives reloads, browser restarts and temporary storage/network failures. Recovery must detect divergent copies and must not silently overwrite accounting data.
+   - A selected device folder is an optional per-device export/mirror, not the transactional database and not a shared network mount.
+
+2. **Direct P2P synchronization**
+   - Paired devices exchange durable operations directly when reachable, using authenticated WebRTC DataChannels.
+   - The protocol must provide durable per-peer outbox/journal, acknowledgements, retry/backoff, cursors/catch-up, idempotency, tombstones, conflict preservation and safe domain-aware resolution.
+   - A device continues operating locally while peers are offline; queued changes are delivered when connectivity returns.
+   - Signaling/STUN/TURN may support connection establishment and transport fallback, but must not become an accounting database or persistent relay.
+
+3. **Supabase cloud synchronization and backup**
+   - Supabase remains an approved cloud path for shared-record synchronization when direct P2P is unavailable, and for encrypted backup/restore.
+   - Keep the existing Supabase migrations, Edge Function shared-sync API and required client dependencies unless a verified replacement is implemented and tested.
+   - Cloud sync must use the same durable operation semantics, authorization, idempotency and conflict-safety rules as P2P. Backup/restore must be encrypted, integrity-checked and recoverable.
+   - Supabase is not a replacement for each device's local database and must never be required for offline reads or writes.
+
+## Explicitly out of scope / remove
+
+- Remove the self-hosted LAN/PostgreSQL/Docker/Caddy shared-sync server and its deployment assets, CI workflow, obsolete HTTP spool-relay endpoints, and dependencies used only by those paths.
+- Do not remove device-local IndexedDB persistence, local recovery, local backups, P2P, Supabase live-sync, Supabase backup/restore, or accounting features.
+- Do not retain a second synchronization architecture that competes with P2P and Supabase.
+
+## Implementation roadmap
+
+- [x] Define the three-layer architecture and preserve device-local offline operation as a hard requirement.
+- [x] Remove the self-hosted LAN/PostgreSQL/Docker relay implementation from the P2P foundation branch.
+- [x] Add the initial authenticated WebRTC DataChannel transport for paired devices.
+- [ ] Verify and harden independent local persistence on every device: atomic commits, IndexedDB durability, quota/error handling, startup recovery and no sync-gated writes.
+- [ ] Complete the durable per-peer P2P operation journal and delivery/acknowledgement state.
+- [ ] Make business commits atomic with local records and the P2P outbox.
+- [ ] Complete lifecycle-v2 receive/merge, persistence, sender emission and resolver stages in dependency order.
+- [ ] Complete automatic signaling and reachable STUN/TURN configuration; validate carrier/NAT fallback.
+- [ ] Complete Supabase live-sync integration as the cloud synchronization path, including offline catch-up, idempotency and conflict safety.
+- [ ] Complete encrypted Supabase backup upload, read-back/integrity verification and exact restore.
+- [ ] Run cross-device acceptance tests: offline local writes, P2P-only sync, Supabase-only sync, P2P-to-cloud recovery, duplicate/reordered delivery, concurrent edits, device restart and restore.
+- [ ] Publish the PWA preview/release only after the above acceptance gates pass on real devices.
+
+## Current implementation status
+
+- PR #92 WebRTC foundation and LAN removal has been merged into `integration/final-main-merge-v2`.
+- PR #93 durable per-peer operation journal is under exact-head CI validation.
+- PR #94 atomic local + Supabase + P2P commit path is under correction and exact-head CI validation; it must not disable Supabase live sync.
+- PRs #99–#102 extend lifecycle-v2 receive, persistence, sender emission and resolution. Preserve their dependency chain.
+- The Supabase shared-sync API remains enabled as the cloud synchronization path alongside P2P; encrypted Supabase Storage backup/restore remains enabled. Both use the same local-first canonical records and conflict-safe semantics.
+- Local-first persistence remains mandatory regardless of the state of either synchronization path.
+
+## Acceptance invariants
+
+- Disconnecting internet, P2P and Supabase must not prevent local reads or writes.
+- A successful write must exist in the device's durable local database after reload.
+- Sync failure must leave a durable pending operation, not roll back a committed local business record.
+- Receiving a duplicate operation must not duplicate business records or accounting entries.
+- Conflicting edits must be preserved for deterministic/domain-safe resolution; arrival order alone is not a resolution policy.
+- No LAN PostgreSQL, Docker host, NAS or always-on laptop is required.
 
 
 ## Latest audit-log integrity update (2026-12-20)
