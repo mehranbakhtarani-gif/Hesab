@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   allocateMeshLifecycleV2EventBatch,
+  mergeMeshRecordLifecycleEventsV2,
   nextMeshLifecycleOriginSequence,
   validateMeshLifecycleContiguousFrontier,
   validateMeshRecordLifecycleEventsV2,
@@ -139,4 +140,57 @@ test('frontier validation rejects unbounded claims before iterating', () => {
     originDeviceId: 'manager-a', originEpoch: 'install-epoch-1',
     coveredThroughSequence: Number.MAX_SAFE_INTEGER,
   }), /Invalid lifecycle checkpoint frontier/);
+});
+
+
+test('schema-v2 receiver merge is idempotent across exact redelivery', () => {
+  const merged = mergeMeshRecordLifecycleEventsV2([event()], [event()]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].id, 'event-1');
+});
+
+test('schema-v2 receiver merge rejects reused event IDs with changed content', () => {
+  assert.throws(() => mergeMeshRecordLifecycleEventsV2(
+    [event()],
+    [event({ kind: 'restore' })],
+  ), /Conflicting schema-v2 lifecycle event ID/);
+});
+
+test('schema-v2 receiver merge rejects sequence collisions across batches', () => {
+  assert.throws(() => mergeMeshRecordLifecycleEventsV2(
+    [event()],
+    [event({ id: 'forged-event', recordId: 'invoice-2' })],
+  ), /sequence was reused/);
+});
+
+test('schema-v2 receiver merge validates causal references across batches', () => {
+  assert.throws(() => mergeMeshRecordLifecycleEventsV2(
+    [event({ storageKey: 'invoices', recordId: 'invoice-1' })],
+    [event({
+      id: 'restore-other-record',
+      originDeviceId: 'manager-b',
+      originEpoch: 'install-epoch-b',
+      originSequence: 1,
+      storageKey: 'journals',
+      recordId: 'journal-1',
+      kind: 'restore',
+      supersedes: ['event-1'],
+    })],
+  ), /different record/);
+});
+
+test('schema-v2 receiver merge rejects a same-origin sequence inversion across batches', () => {
+  assert.throws(() => mergeMeshRecordLifecycleEventsV2(
+    [event({ originSequence: 2 })],
+    [event({ id: 'earlier-event', originSequence: 1, kind: 'restore', supersedes: ['event-1'] })],
+  ), /non-ancestor origin sequence/);
+});
+
+
+test('schema-v2 receiver merge treats supersedes ordering as set-equivalent for immutable duplicates', () => {
+  const original = event({ supersedes: ['delete-a', 'delete-b'] });
+  const redelivery = event({ supersedes: ['delete-b', 'delete-a'] });
+  const merged = mergeMeshRecordLifecycleEventsV2([original], [redelivery]);
+  assert.equal(merged.length, 1);
+  assert.deepEqual(merged[0].supersedes, original.supersedes);
 });

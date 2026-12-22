@@ -107,6 +107,45 @@ export function validateMeshRecordLifecycleEventsV2(
   }
 }
 
+
+function stableLifecycleV2Event(event: MeshRecordLifecycleEventV2): string {
+  return JSON.stringify({
+    id: event.id,
+    schemaVersion: event.schemaVersion,
+    originDeviceId: event.originDeviceId,
+    originEpoch: event.originEpoch,
+    originSequence: event.originSequence,
+    storageKey: event.storageKey,
+    recordId: event.recordId,
+    kind: event.kind,
+    supersedes: [...event.supersedes].sort(),
+  });
+}
+
+/**
+ * Idempotently union receiver history with an incoming v2 batch. Validation
+ * runs over the complete union so cross-batch sequence collisions, causal
+ * scope violations, and same-origin sequence inversions cannot slip through.
+ */
+export function mergeMeshRecordLifecycleEventsV2(
+  existing: readonly MeshRecordLifecycleEventV2[],
+  incoming: readonly MeshRecordLifecycleEventV2[],
+): MeshRecordLifecycleEventV2[] {
+  validateMeshRecordLifecycleEventsV2(existing);
+  validateMeshRecordLifecycleEventsV2(incoming);
+  const merged = new Map<string, MeshRecordLifecycleEventV2>();
+  for (const event of [...existing, ...incoming]) {
+    const prior = merged.get(event.id);
+    if (prior && stableLifecycleV2Event(prior) !== stableLifecycleV2Event(event)) {
+      throw new Error('Conflicting schema-v2 lifecycle event ID.');
+    }
+    if (!prior) merged.set(event.id, event);
+  }
+  const result = [...merged.values()];
+  validateMeshRecordLifecycleEventsV2(result);
+  return result.sort((left, right) => left.id.localeCompare(right.id));
+}
+
 /**
  * A checkpoint may cover only a contiguous prefix. This rejects gaps rather
  * than mistaking a high sequence number for proof that earlier events arrived.
