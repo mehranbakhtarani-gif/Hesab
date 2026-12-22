@@ -615,6 +615,16 @@ export async function filterP2PTombstonedRecords(storageKey: string, payload: un
   return filterRecordsByTombstoneIds(storageKey, payload, tombstonedIds);
 }
 
+function stableStorageJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableStorageJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stableStorageJson(item)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'undefined';
+}
+
 export async function commitDurableStorageBatch(
   values: Record<string, unknown>,
   metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean; deleteExact?: boolean }> = [],
@@ -900,7 +910,15 @@ export async function commitDurableStorageBatch(
   };
   await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
     recordKey, data: storedValue, options: { enqueueForSync: false as const },
-  })), atomicMetaEntries, validateAtomicMetaEntries);
+  })), atomicMetaEntries, validateAtomicMetaEntries, (currentRecords) => {
+    for (const current of currentRecords) {
+      const snapshot = prepared.find((item) => item.recordKey === current.key);
+      if (!snapshot || current.exists !== (snapshot.previousDurableValue !== undefined) ||
+          stableStorageJson(current.data) !== stableStorageJson(snapshot.previousDurableValue)) {
+        throw new Error(`رکورد «${current.key}» هم‌زمان تغییر کرده است؛ برای جلوگیری از بازنویسی دادهٔ جدید، عملیات متوقف شد. دوباره تلاش کنید.`);
+      }
+    }
+  });
 
   const mirrorPendingKeys: string[] = [];
   for (const item of prepared) {
