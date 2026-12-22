@@ -78,6 +78,18 @@ test('schema-v2 validation accepts independent origin epochs and sequences', () 
   ]));
 });
 
+test('schema-v2 allocation rejects a counter behind its durable event history', () => {
+  assert.throws(() => allocateMeshLifecycleV2EventBatch({
+    originDeviceId: 'manager-a',
+    originEpoch: 'install-epoch-1',
+    currentSequence: 0,
+    sourceEvents: [
+      { id: 'event-2', storageKey: 'invoices', recordId: 'invoice-2', kind: 'delete', supersedes: [] },
+    ],
+    existingEvents: [event({ originSequence: 1 })],
+  }), /counter is behind/);
+});
+
 test('schema-v2 validation rejects sequence reuse within an origin epoch', () => {
   assert.throws(() => validateMeshRecordLifecycleEventsV2([
     event(),
