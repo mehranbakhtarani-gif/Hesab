@@ -107,6 +107,11 @@ export function shouldQueueLocalSync(enqueueForSync: boolean, syncBootstrapped: 
   return enqueueForSync && syncBootstrapped;
 }
 
+/** Follow-up notes currently replicate over P2P only; all other eligible shared records retain Supabase cloud sync. */
+export function shouldQueueSupabaseRecord(recordKey: SharedRecordKey, requested: boolean): boolean {
+  return requested && recordKey !== 'followupNotes';
+}
+
 /** Persist a local business record atomically with an optional sync outbox item. */
 export async function persistLocalRecord(
   recordKey: SharedRecordKey,
@@ -114,12 +119,9 @@ export async function persistLocalRecord(
   options: { expectedVersion?: number; enqueueForSync?: boolean; deleted?: boolean; allowConflictQueue?: boolean } = {},
 ): Promise<{ revision: number; outboxId?: string }> {
   if (!isSharedRecordKey(recordKey)) throw new Error('کلید داده برای ذخیره‌سازی مشترک مجاز نیست.');
-  if (recordKey === 'followupNotes' && options.enqueueForSync === true) {
-    throw new Error('یادداشت‌های پیگیری فقط از مسیر P2P محلی همگام می‌شوند و در صف همگام‌سازی ابری قرار نمی‌گیرند.');
-  }
   const db = getDatabase();
   const now = new Date().toISOString();
-  const enqueueForSync = options.enqueueForSync === true;
+  const enqueueForSync = shouldQueueSupabaseRecord(recordKey, options.enqueueForSync === true);
 
   return db.transaction('rw', db.records, db.outbox, db.meta, async () => {
     const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
@@ -225,10 +227,8 @@ export async function persistLocalRecords(
   }
   const db = getDatabase();
   const now = new Date().toISOString();
-  const enqueueRecords = records.filter((record) => record.options?.enqueueForSync === true);
-  if (enqueueRecords.some((record) => record.recordKey === 'followupNotes')) {
-    throw new Error('یادداشت‌های پیگیری فقط از مسیر P2P محلی همگام می‌شوند و در صف همگام‌سازی ابری قرار نمی‌گیرند.');
-  }
+  const enqueueRecords = records.filter((record) =>
+    shouldQueueSupabaseRecord(record.recordKey, record.options?.enqueueForSync === true));
 
   return db.transaction('rw', db.records, db.outbox, db.meta, async () => {
     if (validateRecords) {
@@ -266,7 +266,7 @@ export async function persistLocalRecords(
         ...(existing?.remoteVersion !== undefined ? { remoteVersion: existing.remoteVersion } : {}),
         deleted: options.deleted === true,
       });
-      const enqueue = options.enqueueForSync === true;
+      const enqueue = shouldQueueSupabaseRecord(recordKey, options.enqueueForSync === true);
       const pending = enqueue ? await db.outbox.where({ recordKey, status: 'pending' }).first() : undefined;
       const openConflicts = enqueue
         ? (await db.meta.toArray()).filter((row) => {
