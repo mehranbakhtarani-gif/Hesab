@@ -249,6 +249,10 @@ test('new journal is committed to local-first IndexedDB before success is shown'
   expect(journalRow.data[0].id).toBe(localJournals[0].id);
   expect(journalRow.data[0].debit).toBe(journalRow.data[0].credit);
 
+  const auditRow = database.records.find((item: { key: string }) => item.key === 'auditLogs');
+  expect(auditRow?.data).toEqual(expect.arrayContaining([
+    expect.objectContaining({ action: 'ثبت سند جدید', module: 'اسناد' }),
+  ]));
 });
 
 test('undo restores a finalized journal through an audited durable commit', async ({ page }) => {
@@ -305,6 +309,8 @@ test('failed durable journal commit keeps the form open and does not report succ
   const after = await readLocalDatabase(page);
   expect(after.records.find((item: { key: string }) => item.key === 'journals'))
     .toEqual(before.records.find((item: { key: string }) => item.key === 'journals'));
+  expect(after.records.find((item: { key: string }) => item.key === 'auditLogs'))
+    .toEqual(before.records.find((item: { key: string }) => item.key === 'auditLogs'));
   expect(after.outbox).toEqual(before.outbox);
 });
 
