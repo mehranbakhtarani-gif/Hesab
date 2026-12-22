@@ -26,6 +26,9 @@ async function openSender(page: Page) {
 async function openAppReceiver(page: Page) {
   await page.goto('./');
   await expect(page.locator('#root .relative.isolate.min-h-screen').first()).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => page.evaluate(() =>
+    document.documentElement.dataset.hesabStorageReady === 'true'
+  ), { timeout: 30_000 }).toBe(true);
   await page.evaluate(async () => {
     const transportUrl = new URL('/src/data/webrtcPeerTransport.ts', location.origin).href;
     const transport = await import(/* @vite-ignore */ transportUrl);
