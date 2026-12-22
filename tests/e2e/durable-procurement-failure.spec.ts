@@ -14,7 +14,10 @@ async function seedAndInstallIndexedDbFailure(page: Page) {
       const request = key === undefined
         ? nativePut.call(this, value)
         : nativePut.call(this, value, key);
-      if (this.name === 'records' && localStorage.getItem(flag) === '1') {
+      const recordKey = value && typeof value === 'object'
+        ? (value as { key?: string }).key
+        : undefined;
+      if (this.name === 'records' && recordKey === 'purchaseOrders' && localStorage.getItem(flag) === '1') {
         localStorage.removeItem(flag);
         localStorage.setItem('__hesab_idb_abort_count', String(
           Number(localStorage.getItem('__hesab_idb_abort_count') || '0') + 1,
@@ -77,6 +80,9 @@ test('failed durable purchase-order creation keeps the draft inputs and does not
     has: page.getByRole('heading', { name: 'سفارش‌های خرید' }),
   }).first();
   await expect(workspace).toBeVisible();
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]').length
+  ), { timeout: 30_000 }).toBeGreaterThan(0);
   const baseline = await page.evaluate(() => ({
     inventory: JSON.parse(localStorage.getItem('billion_hesab_inventory_v2') || '[]'),
     orders: localStorage.getItem('billion_hesab_purchase_orders_v1'),
