@@ -861,12 +861,20 @@ function HesabApp() {
         else if (key === STORAGE_KEYS.invoices) setInvoices(loadStored(STORAGE_KEYS.invoices, []));
         return;
       }
-      saveStored(key, value);
-      if (idbReady && !storageRecoveryConflicts.includes(key)) {
-        void mirrorToIndexedDb(key, value).catch(() => {
-          showToast('ذخیره پشتیبان در IndexedDB تأیید نشد؛ فوراً از اطلاعات نسخه پشتیبان تهیه کنید.');
+      void saveStored(key, value)
+        .then(() => {
+          if (!idbReady) return;
+          // The canonical local-first IndexedDB record and its localStorage
+          // compatibility mirror are already committed by saveStored. The
+          // older vault is an additional recovery mirror, not the commit
+          // boundary; its failure must not be reported as a failed business save.
+          return mirrorToIndexedDb(key, value).catch(() => {
+            showToast('داده در مخزن اصلی محلی ثبت شد؛ به‌روزرسانی نسخهٔ پشتیبان قدیمی ناموفق بود.');
+          });
+        })
+        .catch(() => {
+          showToast('ذخیرهٔ پایدار در مخزن اصلی محلی تأیید نشد؛ تغییر را موفق تلقی نکنید و بستهٔ بازیابی تهیه کنید.');
         });
-      }
     },
     [idbReady, storagePersistenceEnabled, storageRecoveryConflicts, hasClosedPeriodMutation, showToast]
   );
@@ -4567,6 +4575,12 @@ function HesabApp() {
   );
 }
 
+
+// Expose the storage entry point only in the dedicated Playwright build.
+// This keeps the production PWA surface free of test-only mutation hooks.
+if (import.meta.env.VITE_E2E_STORAGE_TESTS === 'true' && typeof window !== 'undefined') {
+  (window as Window & { __hesabTestSaveStored?: typeof saveStored }).__hesabTestSaveStored = saveStored;
+}
 
 /** Login gate for shared sessions; offline-first users can still enter locally. */
 export default function App() {

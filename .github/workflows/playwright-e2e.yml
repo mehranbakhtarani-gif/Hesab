@@ -64,6 +64,8 @@ jobs:
         run: npx playwright install chromium
       - name: Build production PWA
         run: npm run build
+        env:
+          VITE_E2E_STORAGE_TESTS: 'true'
       - name: Run Playwright browser checks
         run: npx playwright test
         env:

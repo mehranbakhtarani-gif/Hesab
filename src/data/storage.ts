@@ -49,7 +49,6 @@ import {
   INITIAL_NOTIFICATIONS,
 } from './accountingData';
 import {
-  persistLocalRecord,
   persistLocalRecords,
   reconcileLegacyLocalRecord,
   replaceLocalRecordWithRemote,
@@ -319,21 +318,27 @@ export function loadStored<T>(key: string, fallback: T): T {
   }
 }
 
-export function saveStored<T>(key: string, value: T): void {
+export async function saveStored<T>(key: string, value: T): Promise<void> {
   if (typeof window === 'undefined' || isStorageKeyWriteBlocked(key)) return;
   const storedValue = key === STORAGE_KEYS.snapshots && Array.isArray(value)
     ? value.slice(0, MAX_BACKUP_SNAPSHOTS) : value;
-  const serialized = JSON.stringify(storedValue);
-  const previous = window.localStorage.getItem(key);
-  let saved = false;
-  try { window.localStorage.setItem(key, serialized); saved = true; } catch { /* local copy is authoritative for the UI */ }
   const recordKey = SHARED_STORAGE_KEY_MAP[key];
-  // Persist every changed canonical key locally. The IndexedDB layer only
-  // enqueues it after sync bootstrap, so first-run defaults stay local while
-  // a genuinely new business record created later is not silently skipped.
-  if (saved && recordKey && previous !== serialized) {
-    void persistLocalRecord(recordKey, storedValue, { enqueueForSync: true })
-      .then(() => mirrorWorkspaceFolderAfterCommit()).catch(() => undefined);
+
+  // Shared business data is committed to canonical IndexedDB before touching
+  // the legacy localStorage compatibility mirror. If quota is exhausted, the
+  // durable record and its repair marker still survive.
+  if (recordKey) {
+    await commitDurableStorageBatch({ [key]: storedValue });
+    return;
+  }
+
+  // Device-local preferences that are not part of the shared record model
+  // remain localStorage-only.
+  try {
+    const serialized = JSON.stringify(storedValue);
+    if (serialized !== undefined) window.localStorage.setItem(key, serialized);
+  } catch {
+    // Preserve the existing best-effort behavior for non-business preferences.
   }
 }
 
@@ -344,33 +349,31 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
   if (blockedKeys.length > 0) {
     throw new Error(`ثبت گروهی متوقف شد؛ ابتدا اختلاف نسخه‌های ذخیره‌سازی این کلیدها را بررسی کنید: ${blockedKeys.join(', ')}`);
   }
-  const previous = new Map<string, string | null>();
-  const serialized = new Map<string, string>();
-  const shared: Array<{ recordKey: SharedRecordKey; data: unknown; options: { enqueueForSync: true } }> = [];
+
+  const sharedValues: Record<string, unknown> = {};
+  const deviceLocalEntries: Array<[string, unknown]> = [];
   for (const [key, value] of Object.entries(values)) {
-    const stored = key === STORAGE_KEYS.snapshots && Array.isArray(value) ? value.slice(0, MAX_BACKUP_SNAPSHOTS) : value;
-    previous.set(key, window.localStorage.getItem(key));
-    serialized.set(key, JSON.stringify(stored) ?? 'null');
-    const recordKey = SHARED_STORAGE_KEY_MAP[key];
-    // The local database suppresses outbox writes until bootstrap is complete.
-    // Include first inserts so newly created business records are not missed.
-    if (recordKey && previous.get(key) !== serialized.get(key)) shared.push({ recordKey, data: stored, options: { enqueueForSync: true } });
+    const storedValue = key === STORAGE_KEYS.snapshots && Array.isArray(value)
+      ? value.slice(0, MAX_BACKUP_SNAPSHOTS) : value;
+    if (SHARED_STORAGE_KEY_MAP[key]) sharedValues[key] = storedValue;
+    else deviceLocalEntries.push([key, storedValue]);
   }
-  const written: string[] = [];
-  try {
-    for (const [key, value] of serialized) { window.localStorage.setItem(key, value); written.push(key); }
-    if (shared.length) await persistLocalRecords(shared);
-    if (shared.length) mirrorWorkspaceFolderAfterCommit();
-  } catch (error) {
-    for (const key of written.reverse()) {
-      try {
-        if (window.localStorage.getItem(key) !== serialized.get(key)) continue;
-        const old = previous.get(key);
-        if (old === null || old === undefined) window.localStorage.removeItem(key);
-        else window.localStorage.setItem(key, old);
-      } catch { /* preserve original failure */ }
+
+  // Commit every shared record and its eligible outbox row in one canonical
+  // IndexedDB transaction. The durable helper updates compatibility mirrors
+  // only after that transaction and records failed mirror writes for repair.
+  if (Object.keys(sharedValues).length) await commitDurableStorageBatch(sharedValues);
+
+  // Device-only preferences are deliberately outside the shared-record model.
+  // Their legacy localStorage persistence remains best-effort and cannot undo
+  // or make a committed business batch appear to have failed.
+  for (const [key, value] of deviceLocalEntries) {
+    try {
+      const serialized = JSON.stringify(value);
+      if (serialized !== undefined) window.localStorage.setItem(key, serialized);
+    } catch {
+      // Device-local preferences have no canonical shared IndexedDB record.
     }
-    throw error;
   }
 }
 
@@ -517,7 +520,7 @@ export async function commitDurableStorageBatch(
 
   // One Dexie transaction commits all canonical records and any eligible outbox rows.
   await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
-    recordKey, data: storedValue, options: { enqueueForSync: true as const },
+    recordKey, data: storedValue, options: { enqueueForSync: true as const, skipIfUnchanged: true as const },
   })), metaEntries);
 
   const mirrorPendingKeys: string[] = [];
