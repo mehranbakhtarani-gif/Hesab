@@ -77,6 +77,8 @@ import {
 } from './meshRecordLifecycle';
 import type { MeshRecordLifecycleEvent } from './meshRecordLifecycle';
 import { planMeshRecordLifecycleRetention } from './meshRecordLifecycleRetention';
+import { allocateMeshLifecycleV2EventBatch } from './meshLifecycleCheckpoint';
+import type { MeshRecordLifecycleEventV2 } from './meshLifecycleCheckpoint';
 import {
   INITIAL_ACCOUNTS,
   INITIAL_BANK_LOANS,
@@ -664,8 +666,10 @@ export async function commitDurableStorageBatch(
 
   // Lifecycle history is durable even when no peer is currently connected:
   // a later pairing/bootstrap must still carry the causal delete/restore chain.
-  const lifecycleMetaEntries: Array<{ key: string; value: MeshRecordLifecycleEvent }> = [];
+  const lifecycleMetaEntries: Array<{ key: string; value: unknown }> = [];
   const generatedLifecycleEvents: MeshRecordLifecycleEvent[] = [];
+  let lifecycleOriginDeviceId: string | null = null;
+  let lifecycleOriginEpochCandidate: string | null = null;
   let lifecycleSnapshot: MeshRecordLifecycleEvent[] = [];
   let awaitedLifecycleBaseline: Array<{ key: string; value: unknown }> = [];
   const lifecycleTrackingEnabled = options.queueP2P !== false &&
@@ -691,6 +695,9 @@ export async function commitDurableStorageBatch(
     }
     if (lifecycleTrackingEnabled) {
       const lifecycleIdentity = await ensureLocalMeshIdentity();
+      lifecycleOriginDeviceId = lifecycleIdentity.deviceId;
+      if (!globalThis.crypto?.randomUUID) throw new Error('ساخت epoch نصب برای lifecycle ممکن نشد.');
+      lifecycleOriginEpochCandidate = crypto.randomUUID();
       for (const item of p2pEligible) {
       const identityField = P2P_RECORD_IDENTITY_FIELD[item.key];
       if (!identityField || !Array.isArray(item.storedValue)) continue;
@@ -855,11 +862,45 @@ export async function commitDurableStorageBatch(
         throw new Error('تاریخچهٔ lifecycle هم‌زمان تغییر کرده است؛ عملیات برای جلوگیری از حذف رابطهٔ علّی متوقف شد. دوباره تلاش کنید.');
       }
     }
+    if (generatedLifecycleEvents.length) {
+      if (!lifecycleOriginDeviceId || !lifecycleOriginEpochCandidate) {
+        throw new Error('هویت مبدأ lifecycle برای تخصیص sequence پایدار نیست.');
+      }
+      const originKey = 'meshLifecycleV2:origin';
+      const originRow = existing.find((entry) => entry.key === originKey)?.value as
+        { deviceId?: unknown; originEpoch?: unknown } | undefined;
+      const originEpoch = originRow?.deviceId === lifecycleOriginDeviceId &&
+        typeof originRow.originEpoch === 'string' && originRow.originEpoch.trim()
+        ? originRow.originEpoch : lifecycleOriginEpochCandidate;
+      const counterKey = `meshLifecycleV2:sequence:${lifecycleOriginDeviceId}:${originEpoch}`;
+      const currentSequence = existing.find((entry) => entry.key === counterKey)?.value;
+      const existingV2Events = existing
+        .filter((entry) => entry.key.startsWith('meshLifecycleV2:event:'))
+        .map((entry) => entry.value as MeshRecordLifecycleEventV2);
+      const allocation = allocateMeshLifecycleV2EventBatch({
+        originDeviceId: lifecycleOriginDeviceId,
+        originEpoch,
+        currentSequence,
+        sourceEvents: generatedLifecycleEvents,
+        existingEvents: existingV2Events,
+      });
+      lifecycleMetaEntries.push(
+        { key: originKey, value: { deviceId: lifecycleOriginDeviceId, originEpoch } },
+        { key: counterKey, value: allocation.nextSequence },
+        ...allocation.events.map((event) => ({
+          key: `meshLifecycleV2:event:${event.id}`, value: event,
+        })),
+      );
+    }
     options.validateMetaEntries?.(existing);
   };
+  const atomicMetaEntries = [
+    ...metaEntries, ...p2pMetaEntries, ...tombstoneMetaEntries,
+    ...receivedMetaEntries, ...lifecycleMetaEntries,
+  ];
   await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
     recordKey, data: storedValue, options: { enqueueForSync: false as const },
-  })), [...metaEntries, ...p2pMetaEntries, ...tombstoneMetaEntries, ...receivedMetaEntries, ...lifecycleMetaEntries], validateAtomicMetaEntries);
+  })), atomicMetaEntries, validateAtomicMetaEntries);
 
   const mirrorPendingKeys: string[] = [];
   for (const item of prepared) {
