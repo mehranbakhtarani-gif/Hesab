@@ -174,8 +174,9 @@ test('actual App STATE_DELTA handler commits lifecycle, journal and inbox before
         supersedes: ['app-sender:app-handler-delta-retry:delete-seed'],
       }],
     });
-    await expect.poll(() => sender.evaluate(() =>
-      window.p2pHarness.acknowledgements.filter((ack) => ack.operationId === operationId)
+    await expect.poll(() => sender.evaluate((expectedOperationId) =>
+      window.p2pHarness.acknowledgements.filter((ack) => ack.operationId === expectedOperationId),
+      operationId
     )).toHaveLength(1);
     expect(await readReceiverJournal(receiver)).toEqual(expect.arrayContaining([record]));
     expect(await readReceiverInbox(receiver, operationId)).toBe(true);
@@ -317,8 +318,9 @@ test('actual App STATE_BATCH handler rejects lifecycle metadata outside the batc
       sentAt: new Date().toISOString(),
       changes: [baseChange],
     });
-    await expect.poll(() => sender.evaluate(() =>
-      window.p2pHarness.acknowledgements.filter((ack) => ack.operationId === operationId)
+    await expect.poll(() => sender.evaluate((expectedOperationId) =>
+      window.p2pHarness.acknowledgements.filter((ack) => ack.operationId === expectedOperationId),
+      operationId
     )).toHaveLength(1);
     expect(await readReceiverJournal(receiver)).toEqual(expect.arrayContaining([record]));
     expect(await readReceiverInbox(receiver, operationId)).toBe(true);
