@@ -272,6 +272,10 @@ test('purchase order receipt is blocked in a locked fiscal year without changing
   const workspace = page.locator('section').filter({
     has: page.getByRole('heading', { name: 'سفارش‌های خرید' }),
   }).first();
+  await expect.poll(
+    () => page.evaluate(() => localStorage.getItem('billion_hesab_fifo_layers_v2')),
+    { timeout: 30_000 },
+  ).not.toBeNull();
   const baseline = await page.evaluate(() => ({
     inventory: localStorage.getItem('billion_hesab_inventory_v2'),
     fifoLayers: localStorage.getItem('billion_hesab_fifo_layers_v2'),
