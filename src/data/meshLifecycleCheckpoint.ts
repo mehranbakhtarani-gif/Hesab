@@ -157,7 +157,7 @@ export function allocateMeshLifecycleV2EventBatch(args: {
       !Array.isArray(args.sourceEvents) || args.sourceEvents.length > 5000) {
     throw new Error('Invalid lifecycle origin allocation request.');
   }
-  let sequence = args.currentSequence;
+  let sequence: number = args.currentSequence as number;
   const events = args.sourceEvents.map((source) => {
     sequence = nextMeshLifecycleOriginSequence(sequence);
     return {
@@ -173,7 +173,7 @@ export function allocateMeshLifecycleV2EventBatch(args: {
     };
   });
   validateMeshRecordLifecycleEventsV2([...(args.existingEvents ?? []), ...events]);
-  return { events, nextSequence: sequence as number };
+  return { events, nextSequence: sequence };
 }
 
 /** Return the next sequence; caller must persist it transactionally with its event. */
