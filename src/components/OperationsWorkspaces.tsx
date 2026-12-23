@@ -39,12 +39,12 @@ interface OperationsWorkspacesProps {
   onToggleRecurringActive: (id: string) => void;
   onExecuteRecurringVoucher: (rule: RecurringVoucherRule) => void;
   bankLoans: BankLoanRecord[];
-  onAddBankLoan: (loan: BankLoanRecord) => void;
+  onAddBankLoan: (loan: BankLoanRecord) => Promise<boolean>;
   onPayLoanInstallment: (id: string) => void;
   onCloseFiscalYear: (nextFiscalYear: string) => void;
   dyeLots: DyeLotRecord[];
-  onAddDyeLot: (lot: DyeLotRecord) => void;
-  onCycleDyeLotStatus: (id: string, status: DyeLotRecord['qualityStatus']) => void;
+  onAddDyeLot: (lot: DyeLotRecord) => Promise<boolean>;
+  onCycleDyeLotStatus: (id: string, status: DyeLotRecord['qualityStatus']) => Promise<boolean>;
   onPostDyeLotRework?: (id: string, reworkCostIrr: number) => void;
   warehouseSlips: WarehouseSlipRecord[];
   onAddWarehouseSlip: (slip: WarehouseSlipRecord) => Promise<boolean>;
@@ -458,14 +458,14 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
             </div>
 
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 if (!loanBank.trim()) return;
                 const principal = Math.max(10_000_000, Number(loanPrincipal) || 500_000_000);
                 const count = Math.max(1, Number(loanCount) || 24);
                 const rate = Math.max(0, Number(loanRate) || 18);
                 const installment = Math.round((principal * (1 + rate / 100)) / count);
-                onAddBankLoan({
+                const saved = await onAddBankLoan({
                   id: `loan-${Date.now()}`,
                   bankName: loanBank.trim(),
                   contractNumber: loanContract.trim() || `LN-${String(Date.now()).slice(-4)}`,
@@ -476,8 +476,10 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   monthlyInstallmentIrr: installment,
                   nextDueDate: getTodayShamsi(),
                 });
-                setLoanBank('');
-                setLoanContract('');
+                if (saved) {
+                  setLoanBank('');
+                  setLoanContract('');
+                }
               }}
               className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
@@ -620,7 +622,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <select
                       value={dl.qualityStatus}
-                      onChange={(e) => onCycleDyeLotStatus(dl.id, e.target.value as DyeLotRecord['qualityStatus'])}
+                      onChange={async (e) => { await onCycleDyeLotStatus(dl.id, e.target.value as DyeLotRecord['qualityStatus']); }}
                       className="px-2.5 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px] font-semibold"
                     >
                       <option value="تایید QC">تایید QC</option>
@@ -664,11 +666,11 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               ))}
             </div>
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 if (!lotCode.trim() || !lotShade.trim()) return;
                 const w = Math.max(10, Number(lotWeight) || 200);
-                onAddDyeLot({
+                const saved = await onAddDyeLot({
                   id: `lot-${Date.now()}`,
                   lotCode: lotCode.trim(),
                   shadeName: lotShade.trim(),
@@ -679,8 +681,10 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   cartonCount: Math.max(1, Math.round(w / 25)),
                   qualityStatus: 'در انتظار تست شید',
                 });
-                setLotCode('');
-                setLotShade('');
+                if (saved) {
+                  setLotCode('');
+                  setLotShade('');
+                }
               }}
               className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >

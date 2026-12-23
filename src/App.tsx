@@ -3808,10 +3808,18 @@ function HesabApp() {
               showToast(`سند دوطرفه تکرارشونده ${docNum} در دفتر روزنامه ثبت شد.`, undoSnap);
             }}
             bankLoans={bankLoans}
-            onAddBankLoan={(loan) => {
-              setBankLoans((prev) => [loan, ...prev]);
+            onAddBankLoan={async (loan): Promise<boolean> => {
+              const nextLoans = [loan, ...bankLoans];
+              try {
+                await commitDurableStorageBatch({ [STORAGE_KEYS.bankLoans]: nextLoans });
+              } catch (error) {
+                showToast(`ثبت قرارداد تسهیلات انجام نشد؛ اطلاعات قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+                return false;
+              }
+              setBankLoans(nextLoans);
               playAudioCue('success', audioEnabled);
-              showToast(`قرارداد تسهیلات ${loan.bankName} ثبت شد.`);
+              showToast(`قرارداد تسهیلات ${loan.bankName} پس از ثبت پایدار محلی ذخیره شد.`);
+              return true;
             }}
             onPayLoanInstallment={async (id) => {
               const targetLoan = bankLoans.find((l) => l.id === id);
@@ -3851,16 +3859,32 @@ function HesabApp() {
               );
             }}
             dyeLots={dyeLots}
-            onAddDyeLot={(lot) => {
-              setDyeLots((prev) => [lot, ...prev]);
+            onAddDyeLot={async (lot): Promise<boolean> => {
+              const nextDyeLots = [lot, ...dyeLots];
+              try {
+                await commitDurableStorageBatch({ [STORAGE_KEYS.dyeLots]: nextDyeLots });
+              } catch (error) {
+                showToast(`ثبت لات رنگرزی انجام نشد؛ اطلاعات قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+                return false;
+              }
+              setDyeLots(nextDyeLots);
               playAudioCue('success', audioEnabled);
-              showToast(`لات رنگرزی ${lot.lotCode} ثبت شد.`);
+              showToast(`لات رنگرزی ${lot.lotCode} پس از ثبت پایدار محلی ذخیره شد.`);
+              return true;
             }}
-            onCycleDyeLotStatus={(id, status) => {
-              setDyeLots((prev) =>
-                prev.map((d) => (d.id === id ? { ...d, qualityStatus: status } : d))
+            onCycleDyeLotStatus={async (id, status): Promise<boolean> => {
+              const nextDyeLots = dyeLots.map((lot) =>
+                lot.id === id ? { ...lot, qualityStatus: status } : lot
               );
-              showToast(`وضعیت QC لات رنگ به «${status}» تغییر یافت.`);
+              try {
+                await commitDurableStorageBatch({ [STORAGE_KEYS.dyeLots]: nextDyeLots });
+              } catch (error) {
+                showToast(`تغییر وضعیت QC ذخیره نشد؛ وضعیت قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+                return false;
+              }
+              setDyeLots(nextDyeLots);
+              showToast(`وضعیت QC لات رنگ پس از ثبت پایدار به «${status}» تغییر یافت.`);
+              return true;
             }}
             onPostDyeLotRework={async (id, reworkCostIrr) => {
               const targetLot = dyeLots.find((d) => d.id === id);
