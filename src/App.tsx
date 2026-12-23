@@ -1417,6 +1417,7 @@ function HesabApp() {
         readLocalRecord: typeof readLocalRecord;
         commitLocalRecord: typeof commitPeerConflictPayload;
         listConflicts: typeof listDurablePeerConflicts;
+        validateConflictPacket: (packet: MeshDeltaPacket, senderId: string, operationId: string) => Promise<boolean>;
         closePeer: typeof closePeerConnection;
       };
     };
@@ -1447,6 +1448,12 @@ function HesabApp() {
       readLocalRecord,
       commitLocalRecord: commitPeerConflictPayload,
       listConflicts: () => listDurablePeerConflicts(['open', 'resolving', 'resolved']),
+      validateConflictPacket: async (packet, senderId, operationId) => {
+        const identity = await ensureLocalMeshIdentity();
+        return Boolean(validatePeerConflictResolutionPacket(
+          packet, senderId, identity.deviceId, isSupportedMeshDeltaPayload, operationId,
+        ));
+      },
       closePeer: closePeerConnection,
     };
     return () => { delete testWindow.__hesabP2pTest; };
