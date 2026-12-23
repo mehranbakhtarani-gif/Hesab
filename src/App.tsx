@@ -1256,6 +1256,31 @@ function HesabApp() {
     return commit;
   }, [showToast]);
 
+  const updateRoleAndPrefsDurably = useCallback((
+    nextRole: UserRole,
+    update: (current: UserPreferences) => UserPreferences,
+  ): Promise<boolean> => {
+    pendingUserPrefsCommitsRef.current += 1;
+    const commit = userPrefsCommitQueueRef.current.then(async () => {
+      const nextPrefs = update(userPrefsRef.current);
+      await commitBackupRestoreBatch({}, {
+        [STORAGE_KEYS.role]: nextRole,
+        [STORAGE_KEYS.userPrefs]: nextPrefs,
+      });
+      userPrefsRef.current = nextPrefs;
+      setRole(nextRole);
+      setUserPrefs(nextPrefs);
+      return true;
+    }).catch((error: unknown) => {
+      showToast(`تغییر نشست ثبت نشد؛ مقادیر قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return false;
+    }).finally(() => {
+      pendingUserPrefsCommitsRef.current = Math.max(0, pendingUserPrefsCommitsRef.current - 1);
+    });
+    userPrefsCommitQueueRef.current = commit.then(() => undefined);
+    return commit;
+  }, [showToast]);
+
   const handleRunShortcutAction = useCallback(
     (actionId: string) => {
       switch (actionId) {
@@ -1597,22 +1622,12 @@ function HesabApp() {
   };
 
   const handleChangeRole = async (nextRole: UserRole): Promise<boolean> => {
-    const nextPrefs = {
-      ...userPrefs,
+    const saved = await updateRoleAndPrefsDurably(nextRole, (current) => ({
+      ...current,
       permissions: { ...RBAC_ROLE_PRESETS[nextRole] },
-    };
-    try {
-      await commitBackupRestoreBatch({}, {
-        [STORAGE_KEYS.role]: nextRole,
-        [STORAGE_KEYS.userPrefs]: nextPrefs,
-      });
-    } catch (error) {
-      showToast(`تغییر نقش ثبت نشد؛ نشست فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
-      return false;
-    }
-    setRole(nextRole);
-    setUserPrefs(nextPrefs);
-    if (!isTabAllowedForRole(activeTab, nextRole, Boolean(userPrefs.showAllModules))) {
+    }));
+    if (!saved) return false;
+    if (!isTabAllowedForRole(activeTab, nextRole, Boolean(userPrefsRef.current.showAllModules))) {
       setActiveTab('overview');
     }
     playAudioCue('click', audioEnabled);
@@ -1621,24 +1636,14 @@ function HesabApp() {
   };
 
   const handleSwitchOperator = async (op: RbacOperatorRecord): Promise<boolean> => {
-    const nextPrefs = {
-      ...userPrefs,
+    const saved = await updateRoleAndPrefsDurably(op.role, (current) => ({
+      ...current,
       displayName: op.fullName,
       email: op.email,
       permissions: { ...op.permissions },
-    };
-    try {
-      await commitBackupRestoreBatch({}, {
-        [STORAGE_KEYS.role]: op.role,
-        [STORAGE_KEYS.userPrefs]: nextPrefs,
-      });
-    } catch (error) {
-      showToast(`تغییر اپراتور ثبت نشد؛ نشست فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
-      return false;
-    }
-    setRole(op.role);
-    setUserPrefs(nextPrefs);
-    if (!isTabAllowedForRole(activeTab, op.role, Boolean(userPrefs.showAllModules))) {
+    }));
+    if (!saved) return false;
+    if (!isTabAllowedForRole(activeTab, op.role, Boolean(userPrefsRef.current.showAllModules))) {
       setActiveTab('overview');
     }
     appendAudit('تغییر اپراتور فعال', 'تنظیمات RBAC', `نشست به ${op.fullName} منتقل شد.`);
