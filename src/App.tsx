@@ -57,10 +57,10 @@ async function publishPeerConflictResolution(
     operationId?: string | null;
     localPayload?: unknown;
     remotePayload?: unknown;
+    detectedAt?: string;
   },
   choice: 'local' | 'remote',
   chosenPayload: unknown,
-  fromName: string,
 ): Promise<void> {
   const originDeviceId = conflict.originDeviceId;
   if (!originDeviceId || originDeviceId === 'unknown') return;
@@ -72,7 +72,9 @@ async function publishPeerConflictResolution(
   const operationId = createPeerConflictResolutionOperationId(conflict.id);
   const packet = {
     type: 'CONFLICT_RESOLUTION' as const,
-    fromName,
+    // These envelope fields must remain byte-for-byte stable when startup recovery
+    // republishes the same operation id after a crash.
+    fromName: 'Hesab device',
     targetDeviceId: originDeviceId,
     conflictId: conflict.id,
     resolutionOperationId: operationId,
@@ -83,7 +85,7 @@ async function publishPeerConflictResolution(
     resolverSnapshot: conflict.localPayload,
     choice,
     chosenPayload,
-    sentAt: new Date().toISOString(),
+    sentAt: conflict.detectedAt || '1970-01-01T00:00:00.000Z',
   };
   const queuedOperationId = await queueDurableMeshPacket(packet, operationId, [originDeviceId]);
   if (queuedOperationId !== operationId) {
@@ -733,7 +735,8 @@ function HesabApp() {
           operationId: request.operationId,
           localPayload: request.localPayload,
           remotePayload: request.remotePayload,
-        }, request.choice, request.chosenPayload, request.fromName || 'Hesab device'),
+          detectedAt: conflict.detectedAt,
+        }, request.choice, request.chosenPayload),
       });
 
       setDurablePeerConflicts(await listDurablePeerConflicts(['open', 'resolving']));
@@ -846,7 +849,7 @@ function HesabApp() {
           conflicts: resolvingPeerConflicts,
           isPayloadValid: isSupportedMeshDeltaPayload,
           commitPayload: commitPeerConflictPayload,
-          publishResolution: (conflict, choice, chosenPayload) => publishPeerConflictResolution(conflict, choice, chosenPayload, 'Hesab device'),
+          publishResolution: (conflict, choice, chosenPayload) => publishPeerConflictResolution(conflict, choice, chosenPayload),
           finalizeConflict: (conflictId) => finishDurablePeerConflictResolution(conflictId),
         });
         if (!active) return;
@@ -1464,7 +1467,7 @@ function HesabApp() {
           recordKey: input.recordKey,
           localPayload: input.localPayload,
           remotePayload: input.remotePayload,
-          detectedAt: new Date().toISOString(),
+          detectedAt: '2026-12-23T00:00:00.000Z',
         });
         const intent = await startDurablePeerConflictResolution(input.conflictId, input.choice);
         const chosenPayload = intent.resolution?.chosenPayload;
@@ -1476,7 +1479,7 @@ function HesabApp() {
         if (input.stage === 'published') {
           const packet = {
             type: 'CONFLICT_RESOLUTION' as const,
-            fromName: 'Hesab E2E resolver',
+            fromName: 'Hesab device',
             targetDeviceId: input.originDeviceId,
             conflictId: input.conflictId,
             resolutionOperationId,
@@ -1487,7 +1490,7 @@ function HesabApp() {
             resolverSnapshot: input.localPayload,
             choice: input.choice,
             chosenPayload,
-            sentAt: new Date().toISOString(),
+            sentAt: intent.detectedAt,
           };
           const queuedId = await queueDurableMeshPacket(packet, resolutionOperationId, [input.originDeviceId]);
           if (queuedId !== resolutionOperationId) throw new Error('E2E conflict resolution was not durably queued.');
