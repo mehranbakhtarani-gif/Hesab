@@ -43,7 +43,7 @@ const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
 import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePeerConflictResolution, hasReceivedPeerOperation, listDurablePeerConflicts, recordDurablePeerConflict, recordReceivedPeerOperation, startDurablePeerConflictResolution, type DurablePeerConflict } from './data/peerOperationJournal';
-import { recoverResolvingPeerConflicts } from './data/peerConflictRecovery';
+import { recoverResolvingPeerConflicts, resolveDurablePeerConflict } from './data/peerConflictRecovery';
 import { flushDurableMeshOutbox, queueDurableMeshPacket } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
@@ -665,19 +665,18 @@ function HesabApp() {
       const conflicts = await listDurablePeerConflicts(['open', 'resolving']);
       const conflict = conflicts.find((item) => item.id === conflictId);
       if (!conflict) throw new Error('تعارض پایدار موردنظر پیدا نشد.');
-      const requestedPayload = choice === 'local' ? conflict.localPayload : conflict.remotePayload;
-      if (!isSupportedMeshDeltaPayload(conflict.recordKey, requestedPayload)) {
-        throw new Error('نسخهٔ انتخاب‌شده با قرارداد دادهٔ این بخش سازگار نیست؛ هیچ تغییری اعمال نشد.');
-      }
-
-      // Persist the user's choice before touching the canonical business record.
-      const intent = await startDurablePeerConflictResolution(conflictId, choice);
-      const chosenPayload = intent.resolution?.chosenPayload;
-      if (!isSupportedMeshDeltaPayload(intent.recordKey, chosenPayload)) {
-        throw new Error('قصد بازیابی ذخیره‌شده معتبر نیست؛ دادهٔ محلی دست‌نخورده باقی ماند.');
-      }
-      await commitDurableStorageBatch({ [intent.recordKey]: chosenPayload });
-      await finishDurablePeerConflictResolution(conflictId);
+      await resolveDurablePeerConflict({
+        conflictId,
+        recordKey: conflict.recordKey,
+        localPayload: conflict.localPayload,
+        remotePayload: conflict.remotePayload,
+        choice,
+      }, {
+        isPayloadValid: isSupportedMeshDeltaPayload,
+        beginResolution: (id, selectedChoice) => startDurablePeerConflictResolution(id, selectedChoice),
+        commitPayload: (recordKey, payload) => commitDurableStorageBatch({ [recordKey]: payload }),
+        finalizeConflict: (id) => finishDurablePeerConflictResolution(id),
+      });
 
       setDurablePeerConflicts(await listDurablePeerConflicts(['open', 'resolving']));
       showToast('نسخهٔ انتخاب‌شده پایدار ذخیره شد؛ برنامه برای بارگذاری دادهٔ نهایی بازآوری می‌شود.');
