@@ -41,10 +41,10 @@ const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
-import { ensureLocalMeshIdentity } from './data/indexedDbVault';
+import { ensureLocalMeshIdentity, loadPairedPeersFromIdb, savePairedPeerToIdb } from './data/indexedDbVault';
 import { matchesPeerConflictOriginSnapshot, validatePeerConflictResolutionPacket } from './data/peerConflictResolutionProtocol';
-import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
-import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePeerConflictResolution, hasReceivedPeerOperation, listDurablePeerConflicts, recordDurablePeerConflict, recordReceivedPeerOperation, startDurablePeerConflictResolution, type DurablePeerConflict } from './data/peerOperationJournal';
+import { acceptPeerAnswer, acceptPeerOffer, closePeerConnection, createPeerOffer, getConnectedPeerDeviceIds, subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
+import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePeerConflictResolution, hasReceivedPeerOperation, listDurablePeerConflicts, listPendingPeerOperations, recordDurablePeerConflict, recordReceivedPeerOperation, startDurablePeerConflictResolution, type DurablePeerConflict } from './data/peerOperationJournal';
 import { createPeerConflictResolutionOperationId, recoverResolvingPeerConflicts, resolveDurablePeerConflict } from './data/peerConflictRecovery';
 import { flushDurableMeshOutbox, queueDurableMeshPacket } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
@@ -1370,6 +1370,12 @@ function HesabApp() {
         const applied = await applyIncomingMeshPacket(packet, operationId, fromDeviceId);
         if (!applied) return false;
         await recordReceivedPeerOperation(operationId, fromDeviceId);
+        // Test-only barrier proves the receiver's business record and inbox are
+        // durable before the transport is allowed to emit OPERATION_ACK.
+        if (import.meta.env.VITE_E2E_STORAGE_TESTS === 'true') {
+          const beforeAck = (window as Window & { __hesabP2pBeforeAck?: () => Promise<void> }).__hesabP2pBeforeAck;
+          if (beforeAck) await beforeAck();
+        }
         return true;
       } catch {
         return false;
@@ -1381,6 +1387,49 @@ function HesabApp() {
     return subscribeToPeerOperationAcks((operationId, fromDeviceId) => {
       void acknowledgePeerOperation(operationId, fromDeviceId);
     });
+  }, []);
+
+  useEffect(() => {
+    if (import.meta.env.VITE_E2E_STORAGE_TESTS !== 'true') return;
+    const testWindow = window as Window & {
+      __hesabP2pTest?: {
+        ensureIdentity: typeof ensureLocalMeshIdentity;
+        pairWith: (deviceId: string, deviceName: string, sharedToken: string) => Promise<void>;
+        createOffer: typeof createPeerOffer;
+        acceptOffer: typeof acceptPeerOffer;
+        acceptAnswer: typeof acceptPeerAnswer;
+        connectedPeers: typeof getConnectedPeerDeviceIds;
+        queuePacket: typeof queueDurableMeshPacket;
+        pendingFor: typeof listPendingPeerOperations;
+        hasReceived: typeof hasReceivedPeerOperation;
+        readLocalRecord: typeof readLocalRecord;
+        closePeer: typeof closePeerConnection;
+      };
+    };
+    testWindow.__hesabP2pTest = {
+      ensureIdentity: ensureLocalMeshIdentity,
+      pairWith: async (deviceId, deviceName, sharedToken) => {
+        await savePairedPeerToIdb({
+          deviceId, deviceName, publicKeyB64: '', fingerprint: '', outboundToken: sharedToken,
+          inboundToken: sharedToken, pairedAt: new Date().toISOString(), status: 'paired',
+          lastHealthCheckAt: new Date().toISOString(),
+        });
+        const peers = await loadPairedPeersFromIdb();
+        if (!peers.some((peer) => peer.deviceId === deviceId && peer.status === 'paired')) {
+          throw new Error('Playwright peer fixture was not durably stored.');
+        }
+      },
+      createOffer: createPeerOffer,
+      acceptOffer: acceptPeerOffer,
+      acceptAnswer: acceptPeerAnswer,
+      connectedPeers: getConnectedPeerDeviceIds,
+      queuePacket: queueDurableMeshPacket,
+      pendingFor: listPendingPeerOperations,
+      hasReceived: hasReceivedPeerOperation,
+      readLocalRecord,
+      closePeer: closePeerConnection,
+    };
+    return () => { delete testWindow.__hesabP2pTest; };
   }, []);
 
   const updateUserPrefsDurably = useCallback((
