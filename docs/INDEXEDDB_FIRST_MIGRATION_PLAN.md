@@ -187,3 +187,22 @@ The component preferences are mostly non-accounting UI state. Follow-up notes an
 - Remaining caveat: these handlers still need targeted quota/restart failure tests; their successful CI is not evidence that every failure/restart permutation is covered.
 - PR #112 moves invoice print settings to a durable-before-publish flow. Text fields use local draft state and commit on blur; select and logo changes commit before applying. Exact-head CI is pending.
 - The overall direct shared-state mutation audit remains incomplete. Synchronous localStorage initializers and post-render persistence fallback also remain; do not mark the IndexedDB-native initial-render migration complete.
+
+
+## Latest verified update — 2026-12-23 (PRs #109–#113)
+
+- PR #109 merged as `f10e1013f0342dfe60e244ee56d29272eed7fca0`. Bulk journal draft finalization and selective/full reset now persist their durable batch before publishing React state or success. Dedicated isolated quota/restart coverage for every handler is still outstanding.
+- PR #110 merged as `4be358248d0ef884b141a13740c96e7756e1e7ec`. Currency-rate edits keep a local draft and commit on blur before updating application state.
+- PR #111 merged as `975b8fb823b84541a9a732723a7c078ab3c3a8cc`. Bank-loan creation, dye-lot creation and QC status changes commit before publishing state.
+- PR #112 merged as `7738d62fe19874e0085beaefe3f5307280d6d8da`. Invoice print settings now commit before applying persisted changes; text fields use draft state and commit on blur.
+- PR #113 merged as `e93d9cf50fc7c5eb4243811b62d92e9b5646ba4c` after all three required workflows passed on exact head `90aad418b73d848c3cbfe64a0072ac36df4f21ef`. Retry now flushes the durable P2P outbox instead of marking legacy queue rows synced; online status is not treated as a delivery ACK, and fabricated initial queue entries were removed.
+- PR #113 deliberately does not complete the legacy queue migration: the activity projection remains separate from the durable per-peer operation journal, and manual conflict resolution is not yet a durable domain-aware reconciliation flow.
+
+## Remaining verified gaps after PR #113
+
+1. Complete the direct shared-state mutation inventory and migrate every business mutation to durable-before-UI semantics; add targeted quota, transaction-abort and restart tests for each handler family, including #109–#112 paths.
+2. Replace synchronous localStorage-based React initialization with IndexedDB-primary asynchronous hydration behind the boot barrier. Preserve tombstones and divergent-copy quarantine.
+3. Retire the post-render `persistDomainKey` fallback only after all business mutation paths have explicit durable commits.
+4. Replace the legacy offline activity projection with an ACK-backed view of the durable per-peer journal; implement durable, domain-aware manual conflict resolution. Never mark an operation delivered without a receiver's durable ACK.
+5. Keep P2P and Supabase independent of local commit success; complete Supabase convergence, encrypted backup/restore and real multi-device acceptance separately.
+6. Transfer reviewed changes to `pwa/preview` selectively only after branch-divergence review; verify the deployment workflow and published PWA URL before claiming preview is updated.
