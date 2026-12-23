@@ -41,7 +41,7 @@ const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWo
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
 import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
-import { acknowledgePeerOperation, hasReceivedPeerOperation, recordDurablePeerConflict, recordReceivedPeerOperation } from './data/peerOperationJournal';
+import { acknowledgePeerOperation, createDurablePeerConflictId, hasReceivedPeerOperation, recordDurablePeerConflict, recordReceivedPeerOperation } from './data/peerOperationJournal';
 import { flushDurableMeshOutbox, queueDurableMeshPacket } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
@@ -1006,7 +1006,7 @@ function HesabApp() {
   }, [idbReady, journals.length, invoices.length, cheques.length, inventory.length, assets.length]);
 
   const applyIncomingMeshPacket = useCallback(
-    async (pkt: MeshDeltaPacket): Promise<boolean> => {
+    async (pkt: MeshDeltaPacket, operationId?: string): Promise<boolean> => {
       if (!pkt || pkt.fromDeviceId === localTabIdRef.current) return true;
       if (pkt.type === 'PING') {
         showToast(`پالس همگام‌سازی P2P از «${pkt.fromName || 'تب دیگر'}» دریافت شد.`);
@@ -1043,9 +1043,15 @@ function HesabApp() {
         };
         if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload)) {
           try {
-            const conflictId = `p2p-${pkt.fromDeviceId || 'unknown'}-${pkt.storageKey}-${pkt.sentAt}`;
+            const conflictId = createDurablePeerConflictId({
+              operationId,
+              originDeviceId: pkt.fromDeviceId || 'unknown',
+              recordKey: pkt.storageKey,
+              detectedAt: pkt.sentAt,
+            });
             await recordDurablePeerConflict({
               id: conflictId,
+              operationId: operationId ?? null,
               originDeviceId: pkt.fromDeviceId || 'unknown',
               recordKey: pkt.storageKey,
               localPayload: localPayloadByKey[pkt.storageKey],
@@ -1074,21 +1080,29 @@ function HesabApp() {
 
         const policy = userPrefs.p2pConflictPolicy ?? 'lww';
         if (policy === 'manual') {
-          setOfflineQueue((prev) => [
-            {
-              id: `oq-conf-${Date.now()}`,
-              module: pkt.storageKey === STORAGE_KEYS.invoices ? 'invoices' : 'journals',
-              title: `تغییر همزمان از ${pkt.fromName}`,
-              timestamp: getTodayShamsi(),
-              status: 'conflict',
-              retryCount: 0,
-              payloadSummary: `تغییر دلتای P2P روی کلید ${pkt.storageKey}`,
-              localVersion: 'نسخه محلی فعلی',
-              serverVersion: `داده ارسالی ${pkt.fromName}`,
-            },
-            ...prev,
-          ]);
-          showToast(`تداخل همگام‌سازی P2P از «${pkt.fromName}» برای بررسی دستی ثبت شد.`);
+          try {
+            const conflictId = createDurablePeerConflictId({
+              operationId,
+              originDeviceId: pkt.fromDeviceId || 'unknown',
+              recordKey: pkt.storageKey,
+              detectedAt: pkt.sentAt,
+            });
+            await recordDurablePeerConflict({
+              id: conflictId,
+              operationId: operationId ?? null,
+              originDeviceId: pkt.fromDeviceId || 'unknown',
+              recordKey: pkt.storageKey,
+              localPayload: localPayloadByKey[pkt.storageKey],
+              remotePayload: pkt.payload,
+              detectedAt: pkt.sentAt,
+            });
+          } catch (error) {
+            showToast(error instanceof Error
+              ? `تعارض دستی در ژورنال پایدار ثبت نشد؛ ACK صادر نمی‌شود: ${error.message}`
+              : 'تعارض دستی در ژورنال پایدار ثبت نشد؛ ACK صادر نمی‌شود.');
+            return false;
+          }
+          showToast(`تعارض P2P از «${pkt.fromName}» در ژورنال پایدار ثبت شد؛ هیچ نسخه‌ای جایگزین نشد.`);
           return true;
         }
 
@@ -1175,7 +1189,7 @@ function HesabApp() {
     return subscribeToPeerOperations(async (operationId, packet, fromDeviceId) => {
       try {
         if (await hasReceivedPeerOperation(operationId)) return true;
-        const applied = await applyIncomingMeshPacket(packet);
+        const applied = await applyIncomingMeshPacket(packet, operationId);
         if (!applied) return false;
         await recordReceivedPeerOperation(operationId, fromDeviceId);
         return true;
