@@ -395,9 +395,11 @@ test('replays a persisted P2P conflict-resolution intent from IndexedDB after ap
     }));
   });
 
-  // Reload is the crash/restart boundary: startup must replay the intent,
-  // commit the chosen business payload, then finalize the peer journal row.
+  // Reload is the crash/restart boundary. The offline-entry gate may be shown
+  // again in an isolated browser context; pass through it before asserting recovery.
   await page.reload();
+  const offlineEntry = page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' });
+  if (await offlineEntry.isVisible({ timeout: 5_000 }).catch(() => false)) await offlineEntry.click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
   const recovered = await page.evaluate(async (id) => {
