@@ -333,6 +333,11 @@ export async function readLocalRecord<T = unknown>(recordKey: SharedRecordKey): 
   return row?.data as T | undefined;
 }
 
+/** Read the full canonical row so startup hydration can distinguish tombstones from values. */
+export async function readLocalRecordState(recordKey: SharedRecordKey): Promise<LocalRecordRow | undefined> {
+  return getDatabase().records.get(recordKey);
+}
+
 /** Seed a legacy localStorage value once without replacing a newer IndexedDB copy. */
 export async function seedLocalRecordIfMissing(recordKey: SharedRecordKey, data: unknown): Promise<boolean> {
   const db = getDatabase();
