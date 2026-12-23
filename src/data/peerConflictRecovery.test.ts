@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { recoverResolvingPeerConflicts, resolveDurablePeerConflict, type RecoveringPeerConflict } from './peerConflictRecovery';
+import { createPeerConflictResolutionOperationId, recoverResolvingPeerConflicts, resolveDurablePeerConflict, type RecoveringPeerConflict } from './peerConflictRecovery';
 
 function resolvingConflict(payload: unknown = [{ id: 'invoice-1', amount: 120 }]): RecoveringPeerConflict {
   return {
@@ -177,4 +177,13 @@ test('durable conflict resolution rejects a mismatched persisted choice before b
   }), /قصد بازیابی پایدار معتبر نیست/);
   assert.equal(commits, 0);
   assert.equal(finalizations, 0);
+});
+
+
+test('conflict resolution operation IDs are stable and reject blank conflict IDs', () => {
+  const first = createPeerConflictResolutionOperationId('conflict/42');
+  const retry = createPeerConflictResolutionOperationId(' conflict/42 ');
+  assert.equal(first, retry);
+  assert.equal(first, 'p2p-conflict-resolution-conflict%2F42');
+  assert.throws(() => createPeerConflictResolutionOperationId('   '), /شناسهٔ تعارض/);
 });

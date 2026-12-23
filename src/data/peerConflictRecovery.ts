@@ -109,3 +109,11 @@ export async function resolveDurablePeerConflict(
     chosenPayload,
   };
 }
+
+
+/** Stable outbound identity for retries of one user-approved conflict resolution. */
+export function createPeerConflictResolutionOperationId(conflictId: string): string {
+  const normalized = conflictId.trim();
+  if (!normalized) throw new Error('شناسهٔ تعارض برای انتشار نتیجهٔ حل الزامی است.');
+  return `p2p-conflict-resolution-${encodeURIComponent(normalized)}`;
+}
