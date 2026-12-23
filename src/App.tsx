@@ -1562,9 +1562,20 @@ function HesabApp() {
     };
   }, [journals, invoices, inventory, cheques]);
 
-  const handleCycleThemeMode = () => {
-    setThemeMode((prev) => (prev === 'light' ? 'dark' : prev === 'dark' ? 'aura' : 'light'));
+  const handleCycleThemeMode = async (): Promise<boolean> => {
+    const nextMode: ThemeMode = themeMode === 'light' ? 'dark' : themeMode === 'dark' ? 'aura' : 'light';
+    try {
+      await commitBackupRestoreBatch({}, {
+        [STORAGE_KEYS.themeMode]: nextMode,
+        [STORAGE_KEYS.theme]: nextMode !== 'light',
+      });
+    } catch (error) {
+      showToast(`تغییر پوسته ثبت نشد؛ پوستهٔ فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return false;
+    }
+    setThemeMode(nextMode);
     playAudioCue('click', audioEnabled);
+    return true;
   };
 
   const handleChangeRole = (nextRole: UserRole) => {
