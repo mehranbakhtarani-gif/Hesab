@@ -1587,7 +1587,7 @@ function HesabApp() {
       module,
       title,
       timestamp: getTodayShamsi(),
-      status: isOnline ? 'synced' : 'pending',
+      status: 'pending',
       retryCount: 0,
       payloadSummary,
     };
@@ -4411,12 +4411,18 @@ function HesabApp() {
       <OfflineQueueMonitorDrawer
         open={offlineQueueOpen}
         items={offlineQueue}
-        onRetryAll={() => {
-          setOfflineQueue((prev) =>
-            prev.map((q) => (q.status === 'pending' ? { ...q, status: 'synced' } : q))
-          );
-          playAudioCue('success', audioEnabled);
-          showToast('تمامی اقلام در صف آفلاین همگام‌سازی شدند.');
+        onRetryAll={async () => {
+          try {
+            const sent = await flushDurableMeshOutbox();
+            if (sent > 0) {
+              playAudioCue('success', audioEnabled);
+              showToast(`${toPersianDigits(sent)} عملیات برای دستگاه‌های متصل ارسال شد؛ تحویل فقط پس از دریافت ACK پایدار نهایی می‌شود.`);
+            } else {
+              showToast('عملیات معوقی برای ارسال به دستگاه متصل پیدا نشد؛ موارد بدون ACK در صف پایدار باقی می‌مانند.');
+            }
+          } catch (error) {
+            showToast(error instanceof Error ? `تلاش مجدد P2P ناموفق بود: ${error.message}` : 'تلاش مجدد P2P ناموفق بود.');
+          }
         }}
         onClearSynced={() => {
           setOfflineQueue((prev) => prev.filter((q) => q.status !== 'synced'));

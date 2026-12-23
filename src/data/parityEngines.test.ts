@@ -88,15 +88,27 @@ test('VAT readiness, financial heatmap, and offline queue conflict resolution wo
   assert.equal(cells.length, 30);
   assert.ok(cells.some((c) => c.txCount > 0));
 
-  const originalConflict = INITIAL_OFFLINE_QUEUE.find((i) => i.id === 'oq-3');
-  const resolvedLocal = resolveOfflineConflict(INITIAL_OFFLINE_QUEUE, 'oq-3', 'keep_local');
-  const localResult = resolvedLocal.find((i) => i.id === 'oq-3');
+  assert.deepEqual(INITIAL_OFFLINE_QUEUE, []);
+  const originalConflict = {
+    id: 'oq-test-conflict',
+    module: 'cheques' as const,
+    title: 'تداخل آزمایشی',
+    timestamp: '2026/12/23',
+    status: 'conflict' as const,
+    retryCount: 1,
+    payloadSummary: 'مغایرت نسخه',
+    localVersion: 'نسخه محلی',
+    serverVersion: 'نسخه همتا',
+  };
+  const fixture = [originalConflict];
+  const resolvedLocal = resolveOfflineConflict(fixture, originalConflict.id, 'keep_local');
+  const localResult = resolvedLocal.find((i) => i.id === originalConflict.id);
   assert.equal(localResult?.status, 'synced');
-  assert.ok(localResult?.payloadSummary.includes(originalConflict?.localVersion ?? ''));
-  assert.equal(originalConflict?.status, 'conflict');
-  assert.notEqual(resolvedLocal, INITIAL_OFFLINE_QUEUE);
+  assert.ok(localResult?.payloadSummary.includes(originalConflict.localVersion));
+  assert.equal(originalConflict.status, 'conflict');
+  assert.notEqual(resolvedLocal, fixture);
 
-  const resolvedServer = resolveOfflineConflict(INITIAL_OFFLINE_QUEUE, 'oq-3', 'keep_server');
-  assert.ok(resolvedServer.find((i) => i.id === 'oq-3')?.payloadSummary.includes(originalConflict?.serverVersion ?? ''));
-  assert.equal(resolveOfflineConflict(INITIAL_OFFLINE_QUEUE, 'missing-id', 'keep_local'), INITIAL_OFFLINE_QUEUE);
+  const resolvedServer = resolveOfflineConflict(fixture, originalConflict.id, 'keep_server');
+  assert.ok(resolvedServer.find((i) => i.id === originalConflict.id)?.payloadSummary.includes(originalConflict.serverVersion));
+  assert.equal(resolveOfflineConflict(fixture, 'missing-id', 'keep_local'), fixture);
 });

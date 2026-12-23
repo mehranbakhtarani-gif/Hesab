@@ -317,7 +317,7 @@ export const OfflineQueueMonitorDrawer: React.FC<{
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
           <div>
-            <h2 className="font-title text-[15px] font-bold">مانیتور صف همگام‌سازی آفلاین و تداخل نسخه‌ها</h2>
+            <h2 className="font-title text-[15px] font-bold">وضعیت فعالیت‌های آفلاین و تداخل نسخه‌ها</h2>
             <p className="text-[11px] text-light-on-surface-variant">
               {toPersianDigits(pendingCount)} مورد در انتظار ارسال · {toPersianDigits(conflictCount)} مورد دارای تداخل نسخه
             </p>
@@ -334,7 +334,7 @@ export const OfflineQueueMonitorDrawer: React.FC<{
             className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold cursor-pointer inline-flex items-center gap-1"
           >
             <span className="material-symbols-outlined text-[15px]">sync</span>
-            <span>ارسال مجدد موارد در انتظار</span>
+            <span>تلاش مجدد برای ارسال P2P</span>
           </button>
           <button
             type="button"
@@ -348,7 +348,7 @@ export const OfflineQueueMonitorDrawer: React.FC<{
         <div className="space-y-2">
           {items.length === 0 ? (
             <div className="p-6 text-center rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant">
-              صف آفلاین کاملاً خالی و همگام است.
+              فعالیت معوقی در این فهرست نیست؛ وضعیت تحویل واقعی در صف پایدار P2P نگهداری می‌شود.
             </div>
           ) : (
             items.map((item) => (
