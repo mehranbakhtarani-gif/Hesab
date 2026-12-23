@@ -240,3 +240,8 @@ Important distinction: `sharedSyncEngine.resolveSharedSyncConflict` is a separat
 - PR #117 merged as `34c0466792b7d96a78eaee85f0b165099ae392be` after Integration, PostgreSQL migration, and Playwright checks all passed on exact head `974c934405ec762ce4700083f4ad724dd9f8ba35`.
 - P2P receive now associates durable conflict snapshots with the received operation ID and derives stable conflict identity from that ID. Manual-policy conflicts use the canonical conflict journal; persistence failure prevents successful receive/ACK.
 - Remaining: durable conflict resolution is still not wired to business-record application. A `resolving` intent must be replayed after restart, with domain validation, durable commit, and idempotent finalization. Add crash-point tests before exposing resolution controls.
+
+
+## Full demo reset uses the durable local-settings journal
+
+`handleResetDemo` now splits shared business values from device-local reset values and passes both to `commitBackupRestoreBatch`. The replayable local-settings journal covers operators, snapshots, AI model preferences, offline activity projection, user preferences, and theme mode/legacy theme. The helper validates the local key allowlist and commits the journal with shared business records before state publication. Failure-injection coverage includes the expanded set; a browser restart acceptance test remains desirable.
