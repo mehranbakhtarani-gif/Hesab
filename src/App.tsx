@@ -151,6 +151,7 @@ import {
   setStorageConflictKeys,
   recoverMissingSharedRecordsFromLocalDatabase,
   createLocalFirstStorageRecoveryBundle,
+  commitBackupRestoreBatch,
   commitDurableStorageBatch,
   recoverPendingBackupRestore,
   repairPendingLocalStorageMirrors,
