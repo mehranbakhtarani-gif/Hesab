@@ -631,3 +631,65 @@ test('two-device stale conflict resolution is durably captured without overwriti
     await closeDevices([a, b]);
   }
 });
+
+
+test('conflict resolution saga recovers after reload at intent, commit, and durable publication stages', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    const stages = ['intent', 'committed', 'published'] as const;
+    for (const stage of stages) {
+      const conflictId = `e2e-saga-restart-${stage}`;
+      const original = [{
+        id: `e2e-saga-journal-${stage}`,
+        docNumber: `E2E-SAGA-${stage.toUpperCase()}`,
+        date: '2026-12-23',
+        description: 'origin snapshot before resolver choice',
+        accountCode: '1001',
+        accountName: 'صندوق',
+        debit: 140,
+        credit: 0,
+        status: 'قطعی',
+      }];
+      const chosen = [{ ...original[0], debit: 115, description: `selected payload recovered from ${stage}` }];
+
+      await a.page.evaluate((payload) =>
+        (window as any).__hesabP2pTest.commitLocalRecord('journals', payload), original);
+      const resolutionOperationId = await a.page.evaluate(
+        ({ conflictId, originDeviceId, original, chosen, stage }) =>
+          (window as any).__hesabP2pTest.seedConflictSagaStage({
+            conflictId,
+            originDeviceId,
+            recordKey: 'journals',
+            localPayload: chosen,
+            remotePayload: original,
+            choice: 'local',
+            stage,
+          }),
+        { conflictId, originDeviceId: b.id, original, chosen, stage },
+      );
+      expect(resolutionOperationId).toBe(`p2p-conflict-resolution-${encodeURIComponent(conflictId)}`);
+
+      // Terminate the resolver page at the selected durable boundary.
+      await a.page.reload();
+      await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+
+      await expect.poll(async () => a.page.evaluate(async (id) => {
+        const conflicts = await (window as any).__hesabP2pTest.listConflicts();
+        return conflicts.find((item: any) => item.id === id)?.status ?? null;
+      }, conflictId), { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe('resolved');
+
+      const recovered = await a.page.evaluate(() =>
+        (window as any).__hesabP2pTest.readLocalRecord('journals'));
+      expect(recovered).toEqual(chosen);
+
+      const pending = await a.page.evaluate((peerId) =>
+        (window as any).__hesabP2pTest.pendingFor(peerId), b.id);
+      expect(pending.filter((item: any) => item.id === resolutionOperationId)).toHaveLength(1);
+      expect(pending.filter((item: any) => item.packet?.type === 'CONFLICT_RESOLUTION' &&
+        item.packet?.conflictId === conflictId)).toHaveLength(1);
+    }
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
