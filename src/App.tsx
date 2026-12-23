@@ -41,7 +41,7 @@ const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
-import { ensureLocalMeshIdentity, savePairedPeerToIdb } from './data/indexedDbVault';
+import { ensureLocalMeshIdentity, loadPairedPeersFromIdb, savePairedPeerToIdb } from './data/indexedDbVault';
 import { matchesPeerConflictOriginSnapshot, validatePeerConflictResolutionPacket } from './data/peerConflictResolutionProtocol';
 import { acceptPeerAnswer, acceptPeerOffer, closePeerConnection, createPeerOffer, getConnectedPeerDeviceIds, subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePeerConflictResolution, hasReceivedPeerOperation, listDurablePeerConflicts, listPendingPeerOperations, recordDurablePeerConflict, recordReceivedPeerOperation, startDurablePeerConflictResolution, type DurablePeerConflict } from './data/peerOperationJournal';
@@ -1408,11 +1408,17 @@ function HesabApp() {
     };
     testWindow.__hesabP2pTest = {
       ensureIdentity: ensureLocalMeshIdentity,
-      pairWith: async (deviceId, deviceName, sharedToken) => savePairedPeerToIdb({
-        deviceId, deviceName, publicKeyB64: '', fingerprint: '', outboundToken: sharedToken,
-        inboundToken: sharedToken, pairedAt: new Date().toISOString(), status: 'paired',
-        lastHealthCheckAt: new Date().toISOString(),
-      }),
+      pairWith: async (deviceId, deviceName, sharedToken) => {
+        await savePairedPeerToIdb({
+          deviceId, deviceName, publicKeyB64: '', fingerprint: '', outboundToken: sharedToken,
+          inboundToken: sharedToken, pairedAt: new Date().toISOString(), status: 'paired',
+          lastHealthCheckAt: new Date().toISOString(),
+        });
+        const peers = await loadPairedPeersFromIdb();
+        if (!peers.some((peer) => peer.deviceId === deviceId && peer.status === 'paired')) {
+          throw new Error('Playwright peer fixture was not durably stored.');
+        }
+      },
       createOffer: createPeerOffer,
       acceptOffer: acceptPeerOffer,
       acceptAnswer: acceptPeerAnswer,
