@@ -344,6 +344,26 @@ Next: finish the legacy queue/conflict reconciliation against the durable P2P jo
 
 - PR #117 was squash-merged as `34c0466792b7d96a78eaee85f0b165099ae392be` after all three required workflows passed on exact head `974c934405ec762ce4700083f4ad724dd9f8ba35`.
 - The receive path now passes the durable operation ID into conflict capture. Conflict IDs are stable per operation, preventing retries from creating independent conflict entries.
+
+
+## Full demo reset durability follow-up
+
+- Full demo reset now separates shared business records from device-local settings (`operators`, `snapshots`, `aiModels`, `offlineQueue`, `userPrefs`, and theme mode/legacy theme). Both sets are committed through `commitBackupRestoreBatch`, so the local-settings replay journal and business records share one canonical IndexedDB transaction before React state changes.
+- The backup-restore journal allowlist includes these reset-only keys. The storage failure test now exercises the expanded key set and verifies no local mirror is changed when the durable commit fails.
+
+
+## Local-first reset durability follow-up
+
+- Selective settings reset now routes the local-only `userPrefs` value through `commitBackupRestoreBatch`, journaling it in canonical IndexedDB together with the shared company/invoice settings before React state changes. Other selective reset scopes retain the shared-record batch path.
+- Remaining: full demo reset still sends several device-local values through the best-effort localStorage path in `saveStoredBatch`; migrate those keys to a replayable local-settings journal before treating full reset as fully durable.
+
+
+## Backup restore atomicity — candidate
+
+- JSON backup restore now routes device-local backup settings (`operators`, `userPrefs`, `role`, `offlineQueue`) through `commitBackupRestoreBatch` instead of fire-and-forget `saveStored` calls after the business commit.
+- The helper commits shared business records and a replayable local-settings journal in the same canonical IndexedDB transaction. localStorage is only the compatibility mirror.
+- React state is updated only after the durable batch/journal commit succeeds. If localStorage mirroring is incomplete, the durable journal remains for startup replay and the UI reports that pending repair.
+- Candidate PR is separate from the P2P conflict recovery PR and is not merged until exact-head CI passes and owner approval is given.
 - Manual-policy conflicts are written to the canonical peer conflict journal; failure to persist the conflict returns a failed receive result so the transport must not ACK it.
 - This closes the gap between operation identity and durable conflict capture. It does not yet implement selected-payload application or restart recovery for conflicts left in `resolving`.
 - Next: build domain-aware resolution application and replay of `resolving` intents, with failure-injection tests around business-record commit and conflict finalization.
