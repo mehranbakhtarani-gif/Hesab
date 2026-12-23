@@ -799,12 +799,20 @@ export async function getStorageHealthMetrics(): Promise<StorageHealthMetrics> {
 }
 
 export interface MeshDeltaPacket {
-  type: 'PING' | 'STATE_DELTA' | 'HEALTH_PING' | 'HEALTH_ACK' | 'REVOKE_PEER';
+  type: 'PING' | 'STATE_DELTA' | 'HEALTH_PING' | 'HEALTH_ACK' | 'REVOKE_PEER' | 'CONFLICT_RESOLUTION';
   fromDeviceId?: string;
   fromName: string;
   storageKey?: string;
   payload?: unknown;
   targetDeviceId?: string;
+  conflictId?: string;
+  resolutionOperationId?: string;
+  originalOperationId?: string | null;
+  originalOriginDeviceId?: string;
+  originSnapshot?: unknown;
+  resolverSnapshot?: unknown;
+  choice?: 'local' | 'remote';
+  chosenPayload?: unknown;
   sentAt: string;
 }
 
