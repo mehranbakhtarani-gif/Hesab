@@ -320,3 +320,12 @@ This section supersedes earlier PR-state notes above where they conflict with th
 - The PWA preview branch has not been updated by these integration merges. Do not infer a deployed preview update from integration-branch changes.
 
 Next: finish the legacy queue/conflict reconciliation against the durable P2P journal, complete the remaining Local-first mutation/read migration, then continue Supabase sync/backup and real-device acceptance. Preview transfer remains a separate selective integration task.
+
+
+## Verified execution update — PR #114
+
+- PR #114 (`fix: prevent false offline conflict resolution success`) passed all three required workflows on exact head `232a9bca8da1d62e40aef1476a4f428a9903e49f`: PostgreSQL migration tests, Hesab integration checks, and Playwright browser checks.
+- PR #114 was squash-merged as `ce6dd052b53867ab7a1fd4c2440b96d6b196449a`.
+- The legacy offline activity projection no longer marks a conflict as synced when a user merely chooses a label. Its local/remote choice controls are disabled and the UI explicitly states that no version is applied.
+- This is a fail-safe guard, not completion of conflict resolution. A separate durable Supabase shared-record conflict flow already exists in `sharedSyncEngine.resolveSharedSyncConflict`; it commits the selected canonical local record before marking the conflict resolved. It must not be conflated with the legacy `OfflineQueueItem` activity projection or the P2P per-peer journal.
+- Follow-up: design a single, domain-aware resolution contract for the P2P journal, preserve peer-specific delivery/ACK semantics, and add crash/restart tests around resolution state transitions.
