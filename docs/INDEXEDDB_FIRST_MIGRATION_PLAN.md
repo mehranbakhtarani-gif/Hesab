@@ -248,3 +248,6 @@ Important distinction: `sharedSyncEngine.resolveSharedSyncConflict` is a separat
 
 
 Theme cycling also uses the replayable local-settings journal: canonical theme mode and its legacy boolean mirror are committed before React theme state changes. A failed local commit keeps the current theme visible.
+
+
+Full-reset cleanup now preserves the device-local keys that were just committed (`role`, theme mode and legacy theme, operators, snapshots, AI model preferences, offline queue, and user preferences). Previously `resetAllDemoData()` removed every localStorage key after the journal helper had completed, which could erase those freshly mirrored local settings. The helper accepts an explicit preserve list, and a regression test verifies preserved local settings while shared compatibility mirrors are cleared.
