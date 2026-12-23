@@ -1415,6 +1415,8 @@ function HesabApp() {
         ackCount: () => number;
         hasReceived: typeof hasReceivedPeerOperation;
         readLocalRecord: typeof readLocalRecord;
+        commitLocalRecord: typeof commitPeerConflictPayload;
+        listConflicts: typeof listDurablePeerConflicts;
         closePeer: typeof closePeerConnection;
       };
     };
@@ -1443,6 +1445,8 @@ function HesabApp() {
       ackCount: () => (window as Window & { __hesabP2pAckCount?: number }).__hesabP2pAckCount ?? 0,
       hasReceived: hasReceivedPeerOperation,
       readLocalRecord,
+      commitLocalRecord: commitPeerConflictPayload,
+      listConflicts: () => listDurablePeerConflicts(['open', 'resolving', 'resolved']),
       closePeer: closePeerConnection,
     };
     return () => { delete testWindow.__hesabP2pTest; };
