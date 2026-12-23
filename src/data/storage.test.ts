@@ -287,3 +287,38 @@ test('backup restore rolls back device-local settings when the durable business 
     else Reflect.deleteProperty(globalThis, 'indexedDB');
   }
 });
+
+
+test('device-local RBAC session changes remain unapplied when the durable settings journal cannot commit', async () => {
+  const values = new Map<string, string>([
+    [STORAGE_KEYS.role, '"chief_accountant"'],
+    [STORAGE_KEYS.userPrefs, '{"displayName":"نسخه قبلی"}'],
+  ]);
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    } },
+  });
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined });
+  try {
+    await assert.rejects(
+      () => commitBackupRestoreBatch({}, {
+        [STORAGE_KEYS.role]: 'inventory_manager',
+        [STORAGE_KEYS.userPrefs]: { displayName: 'اپراتور جدید' },
+      }),
+      /ذخیره‌سازی پایدار مرورگر/,
+    );
+    assert.equal(values.get(STORAGE_KEYS.role), '"chief_accountant"');
+    assert.equal(values.get(STORAGE_KEYS.userPrefs), '{"displayName":"نسخه قبلی"}');
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (previousIndexedDb) Object.defineProperty(globalThis, 'indexedDB', previousIndexedDb);
+    else Reflect.deleteProperty(globalThis, 'indexedDB');
+  }
+});
