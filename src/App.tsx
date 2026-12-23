@@ -43,9 +43,53 @@ const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
 import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePeerConflictResolution, hasReceivedPeerOperation, listDurablePeerConflicts, recordDurablePeerConflict, recordReceivedPeerOperation, startDurablePeerConflictResolution, type DurablePeerConflict } from './data/peerOperationJournal';
-import { recoverResolvingPeerConflicts, resolveDurablePeerConflict } from './data/peerConflictRecovery';
+import { createPeerConflictResolutionOperationId, recoverResolvingPeerConflicts, resolveDurablePeerConflict } from './data/peerConflictRecovery';
 import { flushDurableMeshOutbox, queueDurableMeshPacket } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
+
+async function publishPeerConflictResolution(
+  conflict: {
+    id: string;
+    recordKey: string;
+    originDeviceId?: string;
+    operationId?: string | null;
+    localPayload?: unknown;
+    remotePayload?: unknown;
+  },
+  choice: 'local' | 'remote',
+  chosenPayload: unknown,
+  fromName: string,
+): Promise<void> {
+  const originDeviceId = conflict.originDeviceId;
+  if (!originDeviceId || originDeviceId === 'unknown') return;
+  if (!isSupportedMeshDeltaPayload(conflict.recordKey, conflict.localPayload) ||
+      !isSupportedMeshDeltaPayload(conflict.recordKey, conflict.remotePayload) ||
+      !isSupportedMeshDeltaPayload(conflict.recordKey, chosenPayload)) {
+    throw new Error('نسخه‌های تعارض برای انتشار P2P معتبر نیستند.');
+  }
+  const operationId = createPeerConflictResolutionOperationId(conflict.id);
+  const packet = {
+    type: 'CONFLICT_RESOLUTION' as const,
+    fromName,
+    targetDeviceId: originDeviceId,
+    conflictId: conflict.id,
+    resolutionOperationId: operationId,
+    originalOperationId: conflict.operationId ?? null,
+    originalOriginDeviceId: originDeviceId,
+    storageKey: conflict.recordKey,
+    originSnapshot: conflict.remotePayload,
+    resolverSnapshot: conflict.localPayload,
+    choice,
+    chosenPayload,
+    sentAt: new Date().toISOString(),
+  };
+  const queuedOperationId = await queueDurableMeshPacket(packet, operationId, [originDeviceId]);
+  if (queuedOperationId !== operationId) {
+    throw new Error('پیام حل تعارض در صف پایدار دستگاه مقصد ثبت نشد.');
+  }
+}
+
+
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
 import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
@@ -671,11 +715,22 @@ function HesabApp() {
         localPayload: conflict.localPayload,
         remotePayload: conflict.remotePayload,
         choice,
+        originDeviceId: conflict.originDeviceId,
+        operationId: conflict.operationId,
+        fromName: userPrefs.deviceName || userPrefs.displayName || 'Hesab device',
       }, {
         isPayloadValid: isSupportedMeshDeltaPayload,
         beginResolution: (id, selectedChoice) => startDurablePeerConflictResolution(id, selectedChoice),
         commitPayload: (recordKey, payload) => commitDurableStorageBatch({ [recordKey]: payload }),
         finalizeConflict: (id) => finishDurablePeerConflictResolution(id),
+        publishResolution: (request) => publishPeerConflictResolution({
+          id: request.conflictId,
+          recordKey: request.recordKey,
+          originDeviceId: request.originDeviceId,
+          operationId: request.operationId,
+          localPayload: request.localPayload,
+          remotePayload: request.remotePayload,
+        }, request.choice, request.chosenPayload, request.fromName || 'Hesab device'),
       });
 
       setDurablePeerConflicts(await listDurablePeerConflicts(['open', 'resolving']));
@@ -788,6 +843,7 @@ function HesabApp() {
           conflicts: resolvingPeerConflicts,
           isPayloadValid: isSupportedMeshDeltaPayload,
           commitPayload: (recordKey, payload) => commitDurableStorageBatch({ [recordKey]: payload }),
+          publishResolution: (conflict, choice, chosenPayload) => publishPeerConflictResolution(conflict, choice, chosenPayload, 'Hesab device'),
           finalizeConflict: (conflictId) => finishDurablePeerConflictResolution(conflictId),
         });
         if (!active) return;
