@@ -160,3 +160,14 @@ The component preferences are mostly non-accounting UI state. Follow-up notes an
 - Do not activate a live shared database or LAN server as part of this migration.
 - Do not infer the newest copy from `updatedAt` alone.
 - Do not treat a green unit test as proof of physical LAN, backup/restore, or multi-device acceptance.
+
+
+## Verified execution update — 2026-12-23 (PR #109: bulk finalization and reset durability)
+
+- PR #109 merged into `integration/final-main-merge-v2` as `f10e1013f0342dfe60e244ee56d29272eed8fca0` after all exact-head checks passed (integration validation/unit tests/build, PostgreSQL migration tests, and Playwright browser checks).
+- Bulk draft journal finalization now commits the complete next journal collection through `commitDurableStorageBatch` before updating React state or reporting success. The assistant action awaits this asynchronous commit.
+- Selective reset uses `saveStoredBatch` and applies its React state changes only after the durable batch resolves.
+- Full demo reset writes the reset collections through one `saveStoredBatch` call before changing React state. Compatibility localStorage cleanup and legacy vault cleanup occur after the canonical reset commit; their failures are reported as secondary cleanup warnings.
+- On canonical commit failure, these handlers return without applying the reset/finalized React state or displaying success.
+- Scope caveat: this PR does not yet supply dedicated isolated quota/restart tests for each handler, and it does not prove that every shared-state mutation in the application has migrated. The post-render persistence fallback and synchronous localStorage initializers remain outstanding.
+- Next audit: enumerate remaining direct setters and their event handlers, verify each multi-key action uses one canonical transaction, and add failure/reload coverage before retiring the post-render fallback.
