@@ -19,14 +19,7 @@ async function openDevice(browser: Browser, name: string): Promise<Device> {
   return { context, page, id, name };
 }
 
-async function pairDevices(browser: Browser) {
-  const a = await openDevice(browser, 'device-a');
-  const b = await openDevice(browser, 'device-b');
-  const pair = async (device: Device, remote: Device) => device.page.evaluate(
-    ({ remoteId, remoteName, token }) => (window as any).__hesabP2pTest.pairWith(remoteId, remoteName, token),
-    { remoteId: remote.id, remoteName: remote.name, token: TOKEN },
-  );
-  await Promise.all([pair(a, b), pair(b, a)]);
+async function connectDevices(a: Device, b: Device) {
   const credentialsA = { localDeviceId: a.id, localDeviceName: a.name, remoteDeviceId: b.id, sharedToken: TOKEN };
   const credentialsB = { localDeviceId: b.id, localDeviceName: b.name, remoteDeviceId: a.id, sharedToken: TOKEN };
   const offer = await a.page.evaluate((credentials) => (window as any).__hesabP2pTest.createOffer(credentials), credentialsA);
@@ -40,6 +33,17 @@ async function pairDevices(browser: Browser) {
   await expect.poll(async () => b.page.evaluate((remoteId) =>
     (window as any).__hesabP2pTest.connectedPeers().includes(remoteId), a.id),
   { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+}
+
+async function pairDevices(browser: Browser) {
+  const a = await openDevice(browser, 'device-a');
+  const b = await openDevice(browser, 'device-b');
+  const pair = async (device: Device, remote: Device) => device.page.evaluate(
+    ({ remoteId, remoteName, token }) => (window as any).__hesabP2pTest.pairWith(remoteId, remoteName, token),
+    { remoteId: remote.id, remoteName: remote.name, token: TOKEN },
+  );
+  await Promise.all([pair(a, b), pair(b, a)]);
+  await connectDevices(a, b);
   return { a, b };
 }
 
@@ -126,6 +130,134 @@ test('sender outbox is ACKed only after receiver business record and inbox are d
     const finalRecord = await b.page.evaluate(() => (window as any).__hesabP2pTest.readLocalRecord('journals'));
     expect(JSON.stringify(finalRecord)).toContain('e2e-two-device-journal');
     expect(await b.page.evaluate((id) => (window as any).__hesabP2pTest.hasReceived(id), operationId)).toBe(true);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
+test('retransmitted operation is ACKed again without applying its business mutation twice', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    const operationId = 'e2e-two-device-idempotent-retry-001';
+    const journal = {
+      id: 'e2e-two-device-idempotent-journal',
+      docNumber: 'E2E-P2P-IDEMPOTENT',
+      date: '2026-12-23',
+      description: 'must be applied exactly once',
+      accountCode: '1001',
+      accountName: 'صندوق',
+      debit: 910,
+      credit: 0,
+      status: 'قطعی',
+    };
+    const packet = {
+      type: 'STATE_DELTA',
+      fromDeviceId: a.id,
+      fromName: 'device-a',
+      storageKey: JOURNALS_KEY,
+      payload: [journal],
+      sentAt: new Date().toISOString(),
+    };
+    await a.page.evaluate(({ packet, operationId, targetId }) =>
+      (window as any).__hesabP2pTest.queuePacket(packet, operationId, [targetId]),
+    { packet, operationId, targetId: b.id });
+
+    await expect.poll(async () => b.page.evaluate((id) =>
+      (window as any).__hesabP2pTest.hasReceived(id), operationId),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+    await expect.poll(async () => a.page.evaluate(() =>
+      (window as any).__hesabP2pTest.ackCount()),
+    { timeout: 20_000, intervals: [100, 250, 500, 1000] }).toBe(1);
+
+    expect(await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.appliedOperationCount())).toBe(1);
+    const before = await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.readLocalRecord('journals'));
+    expect((before as any[]).filter((row) => row.id === journal.id)).toHaveLength(1);
+
+    // Send the exact same immutable operation a second time over the real data channel.
+    const sent = await a.page.evaluate(({ targetId, operationId, packet }) =>
+      (window as any).__hesabP2pTest.sendOperation(targetId, operationId, packet),
+    { targetId: b.id, operationId, packet });
+    expect(sent).toBe(true);
+    await expect.poll(async () => a.page.evaluate(() =>
+      (window as any).__hesabP2pTest.ackCount()),
+    { timeout: 20_000, intervals: [100, 250, 500, 1000] }).toBe(2);
+
+    expect(await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.appliedOperationCount())).toBe(1);
+    const after = await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.readLocalRecord('journals'));
+    expect((after as any[]).filter((row) => row.id === journal.id)).toHaveLength(1);
+    expect(await b.page.evaluate((id) =>
+      (window as any).__hesabP2pTest.hasReceived(id), operationId)).toBe(true);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
+test('offline paired peer retains its durable outbox entry and catches up after reconnect', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    await expect.poll(async () => a.page.evaluate(() =>
+      (window as any).__hesabP2pTest.connectedPeers().length),
+    { timeout: 10_000 }).toBe(0);
+    await expect.poll(async () => b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.connectedPeers().length),
+    { timeout: 10_000 }).toBe(0);
+
+    const operationId = 'e2e-two-device-offline-catchup-001';
+    const journal = {
+      id: 'e2e-two-device-offline-journal',
+      docNumber: 'E2E-P2P-OFFLINE',
+      date: '2026-12-23',
+      description: 'queued while peer is disconnected',
+      accountCode: '1001',
+      accountName: 'صندوق',
+      debit: 1250,
+      credit: 0,
+      status: 'قطعی',
+    };
+    const packet = {
+      type: 'STATE_DELTA',
+      fromDeviceId: a.id,
+      fromName: 'device-a',
+      storageKey: JOURNALS_KEY,
+      payload: [journal],
+      sentAt: new Date().toISOString(),
+    };
+    await a.page.evaluate(({ packet, operationId, targetId }) =>
+      (window as any).__hesabP2pTest.queuePacket(packet, operationId, [targetId]),
+    { packet, operationId, targetId: b.id });
+
+    const offlinePending = await a.page.evaluate((peerId) =>
+      (window as any).__hesabP2pTest.pendingFor(peerId), b.id);
+    expect(offlinePending).toHaveLength(1);
+    expect(offlinePending[0].id).toBe(operationId);
+    expect(offlinePending[0].acknowledgedDeviceIds).not.toContain(b.id);
+    expect(offlinePending[0].attemptsByDevice[b.id] ?? 0).toBe(0);
+    expect(await b.page.evaluate((id) =>
+      (window as any).__hesabP2pTest.hasReceived(id), operationId)).toBe(false);
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+
+    await expect.poll(async () => b.page.evaluate(async ({ id, recordId }) => {
+      const api = (window as any).__hesabP2pTest;
+      const [received, records] = await Promise.all([api.hasReceived(id), api.readLocalRecord('journals')]);
+      return received && (records as any[]).some((row) => row.id === recordId);
+    }, { id: operationId, recordId: journal.id }),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 20_000, intervals: [100, 250, 500, 1000] }).toBe(0);
   } finally {
     await closeDevices([a, b]);
   }
