@@ -263,6 +263,36 @@ export async function createLocalFirstStorageRecoveryBundle(expectedKeys: string
   return { format: 'hesab-storage-recovery-v1', exportedAt: new Date().toISOString(), conflicts };
 }
 
+/** Update the legacy UI mirror only after the remote value is durable in IndexedDB. */
+async function mirrorRemoteRecordAfterCommit(storageKey: string, value: unknown): Promise<void> {
+  if (typeof window === 'undefined') return;
+  let expectedLocalStorageRaw: string | null | undefined;
+  try {
+    expectedLocalStorageRaw = window.localStorage.getItem(storageKey);
+  } catch {
+    // An unreadable baseline is unsafe for automatic repair; preserve the durable record.
+    expectedLocalStorageRaw = undefined;
+  }
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(value);
+    if (serialized === undefined) throw new Error('مقدار remote قابل تبدیل به JSON نیست.');
+    window.localStorage.setItem(storageKey, serialized);
+  } catch (mirrorError) {
+    try {
+      await markLocalStorageMirrorPending([{ key: storageKey, expectedLocalStorageRaw }]);
+    } catch (markerError) {
+      // The remote record is already durable. Make the missing recovery marker explicit.
+      throw new Error(
+        `رکورد در IndexedDB ثبت شد، اما mirror و نشانگر بازیابی هر دو ناموفق بودند: ${String(markerError)}`,
+        { cause: mirrorError },
+      );
+    }
+    return;
+  }
+  await clearLocalStorageMirrorPending([storageKey]);
+}
+
 export async function applyRemoteSharedRecord(record: SharedRecord): Promise<void> {
   const storageKey = Object.entries(SHARED_STORAGE_KEY_MAP).find(([, key]) => key === record.record_key)?.[0];
   if (!storageKey) throw new Error(`کلید ذخیره‌سازی ${record.record_key} شناخته‌شده نیست.`);
@@ -271,16 +301,14 @@ export async function applyRemoteSharedRecord(record: SharedRecord): Promise<voi
   }
   if (record.deleted_at) {
     await writeRemoteTombstone(record.record_key, record.version);
-    if (typeof window !== 'undefined') {
-      const fallback = record.record_key === 'company' ? DEFAULT_COMPANY_SETTINGS
-        : record.record_key === 'invoiceSettings' ? DEFAULT_INVOICE_SETTINGS : [];
-      window.localStorage.setItem(storageKey, JSON.stringify(fallback));
-    }
+    const fallback = record.record_key === 'company' ? DEFAULT_COMPANY_SETTINGS
+      : record.record_key === 'invoiceSettings' ? DEFAULT_INVOICE_SETTINGS : [];
+    await mirrorRemoteRecordAfterCommit(storageKey, fallback);
     mirrorWorkspaceFolderAfterCommit();
     return;
   }
   await writeRemoteLocalRecord(record.record_key, record.record_data, record.version);
-  if (typeof window !== 'undefined') window.localStorage.setItem(storageKey, JSON.stringify(record.record_data));
+  await mirrorRemoteRecordAfterCommit(storageKey, record.record_data);
   mirrorWorkspaceFolderAfterCommit();
 }
 
@@ -290,11 +318,9 @@ export async function applyResolvedSharedRecord(
   const storageKey = Object.entries(SHARED_STORAGE_KEY_MAP).find(([, key]) => key === recordKey)?.[0];
   if (!storageKey) throw new Error(`کلید ذخیره‌سازی ${recordKey} شناخته‌شده نیست.`);
   await replaceLocalRecordWithRemote(recordKey, data, version, deleted);
-  if (typeof window !== 'undefined') {
-    const fallback = recordKey === 'company' ? DEFAULT_COMPANY_SETTINGS
-      : recordKey === 'invoiceSettings' ? DEFAULT_INVOICE_SETTINGS : [];
-    window.localStorage.setItem(storageKey, JSON.stringify(deleted ? fallback : data));
-  }
+  const fallback = recordKey === 'company' ? DEFAULT_COMPANY_SETTINGS
+    : recordKey === 'invoiceSettings' ? DEFAULT_INVOICE_SETTINGS : [];
+  await mirrorRemoteRecordAfterCommit(storageKey, deleted ? fallback : data);
   mirrorWorkspaceFolderAfterCommit();
 }
 
