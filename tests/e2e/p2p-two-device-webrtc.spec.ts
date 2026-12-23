@@ -9,7 +9,9 @@ async function openDevice(browser: Browser, name: string): Promise<Device> {
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.addInitScript((journalsKey) => {
-    localStorage.setItem(journalsKey, '[]');
+    if (localStorage.getItem(journalsKey) === null) {
+      localStorage.setItem(journalsKey, '[]');
+    }
   }, JOURNALS_KEY);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
@@ -351,6 +353,115 @@ test('lost ACK keeps sender outbox durable and retries after reconnect without r
   }
 });
 
+
+
+test('two-device reload preserves sender outbox and receiver inbox across interrupted delivery', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    // Queue while both peers are disconnected so the sender's pending operation
+    // must survive a full page reload before the receiver has seen it.
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    const operationId = 'e2e-two-device-reload-outbox-inbox-001';
+    const journal = {
+      id: 'e2e-two-device-reload-journal',
+      docNumber: 'E2E-P2P-RELOAD',
+      date: '2026-12-23',
+      description: 'must survive sender and receiver reloads',
+      accountCode: '1001',
+      accountName: 'صندوق',
+      debit: 2460,
+      credit: 0,
+      status: 'قطعی',
+    };
+    const packet = {
+      type: 'STATE_DELTA',
+      fromDeviceId: a.id,
+      fromName: 'device-a',
+      storageKey: JOURNALS_KEY,
+      payload: [journal],
+      sentAt: new Date().toISOString(),
+    };
+    await a.page.evaluate(({ packet, operationId, targetId }) =>
+      (window as any).__hesabP2pTest.queuePacket(packet, operationId, [targetId]),
+    { packet, operationId, targetId: b.id });
+
+    // Reload both isolated devices while the operation exists only in durable Outbox.
+    await Promise.all([a.page.reload(), b.page.reload()]);
+    await Promise.all([a, b].map((device) =>
+      device.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 })));
+    const [identityA, identityB] = await Promise.all([
+      a.page.evaluate(() => (window as any).__hesabP2pTest.ensureIdentity()),
+      b.page.evaluate(() => (window as any).__hesabP2pTest.ensureIdentity()),
+    ]);
+    expect(identityA.deviceId).toBe(a.id);
+    expect(identityB.deviceId).toBe(b.id);
+
+    const restoredOutbox = await a.page.evaluate((peerId) =>
+      (window as any).__hesabP2pTest.pendingFor(peerId), b.id);
+    expect(restoredOutbox).toHaveLength(1);
+    expect(restoredOutbox[0].id).toBe(operationId);
+    expect(await b.page.evaluate((id) =>
+      (window as any).__hesabP2pTest.hasReceived(id), operationId)).toBe(false);
+
+    // Reconnect and hold the ACK after the receiver has committed its business
+    // record and Inbox marker. This creates a real crash/reload window.
+    await b.page.evaluate(() => {
+      (window as any).__releaseP2pAck = undefined;
+      (window as any).__hesabP2pBeforeAck = () => new Promise<void>((resolve) => {
+        (window as any).__releaseP2pAck = resolve;
+      });
+    });
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+
+    await expect.poll(async () => b.page.evaluate(async ({ id, recordId }) => {
+      const api = (window as any).__hesabP2pTest;
+      const [received, records] = await Promise.all([api.hasReceived(id), api.readLocalRecord('journals')]);
+      return received && (records as any[]).filter((row) => row.id === recordId).length === 1;
+    }, { id: operationId, recordId: journal.id }),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+    expect(await a.page.evaluate((peerId) =>
+      (window as any).__hesabP2pTest.pendingFor(peerId).then((rows: any[]) => rows.length), b.id)).toBe(1);
+    expect(await a.page.evaluate(() => (window as any).__hesabP2pTest.ackCount())).toBe(0);
+
+    // Simulate receiver process termination after durable Inbox+business commit,
+    // before ACK. The new page instance must recover the Inbox marker from IndexedDB.
+    await b.page.reload();
+    await b.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    expect((await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.ensureIdentity())).deviceId).toBe(b.id);
+    expect(await b.page.evaluate((id) =>
+      (window as any).__hesabP2pTest.hasReceived(id), operationId)).toBe(true);
+    const recoveredRecord = await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.readLocalRecord('journals'));
+    expect((recoveredRecord as any[]).filter((row) => row.id === journal.id)).toHaveLength(1);
+
+    // Tear down the stale channel, reconnect, and replay the same immutable
+    // Outbox operation. The durable Inbox marker must cause ACK without reapply.
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+    expect(await a.page.evaluate(() => (window as any).__hesabP2pTest.ackCount())).toBe(1);
+    expect(await b.page.evaluate((id) =>
+      (window as any).__hesabP2pTest.hasReceived(id), operationId)).toBe(true);
+    const finalRecord = await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.readLocalRecord('journals'));
+    expect((finalRecord as any[]).filter((row) => row.id === journal.id)).toHaveLength(1);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
 
 test('two-device conflict resolution commits the chosen canonical snapshot before ACK', async ({ browser }) => {
   test.setTimeout(180_000);
