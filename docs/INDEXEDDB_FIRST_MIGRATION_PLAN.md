@@ -225,3 +225,11 @@ Important distinction: `sharedSyncEngine.resolveSharedSyncConflict` is a separat
 5. Retire post-render persistence fallback only after all business mutation paths have explicit durable commits.
 6. Continue Supabase convergence, encrypted backup/restore, and real multi-device acceptance independently of local commit success.
 7. Transfer reviewed changes to `pwa/preview` selectively after branch-divergence review and verify the actual deployment before claiming Preview changed.
+
+
+## Verified execution update — PR #115 (durable P2P conflict journal)
+
+- PR #115 merged as `b45f59e58c0b64c0a321afec934b4243159abe26` after PostgreSQL migration, integration, and Playwright workflows passed on exact head `57f359de9e7c0f8764467ac25e00316b13c4e9bd`.
+- Peer journal schema v2 adds a dedicated durable conflict store. Conflict snapshots are idempotent and preserve both local and remote payloads. The state machine persists a selected resolution intent (`resolving`) before business-record application and only allows finalization after that intent exists.
+- Scope limitation: no user-facing resolution is enabled, and this does not provide an atomic transaction spanning the peer journal and canonical business database. A `resolving` conflict must be recovered after restart by reapplying the selected payload before finalization; that orchestration and its failure-injection tests are still required.
+- Next: implement recovery orchestration and domain-aware durable application, then add crash/restart tests for failures before commit, after commit but before finalization, and repeated resolution attempts.
