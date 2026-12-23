@@ -14,8 +14,8 @@ const packet = {
   fromName: 'Resolver',
   sentAt: '2026-12-23T12:00:00.000Z',
   targetDeviceId: 'device-origin',
-  conflictId: 'conflict-1',
-  resolutionOperationId: createPeerConflictResolutionOperationId('conflict-1'),
+  conflictId: 'p2p-operation-original-operation-1',
+  resolutionOperationId: createPeerConflictResolutionOperationId('p2p-operation-original-operation-1'),
   originalOperationId: 'original-operation-1',
   originalOriginDeviceId: 'device-origin',
   storageKey: 'invoices',
@@ -62,4 +62,15 @@ test('rejects invalid domain payloads and stale origin snapshots', () => {
     ...packet, storageKey: 'unsupported',
   }, 'device-resolver', 'device-origin', validPayload), null);
   assert.equal(matchesPeerConflictOriginSnapshot([{ id: 'invoice-1', amount: 125 }], packet), false);
+});
+
+
+test('rejects a packet whose stable resolution ID differs from the transport envelope', () => {
+  assert.equal(validatePeerConflictResolutionPacket(
+    packet,
+    'device-resolver',
+    'device-origin',
+    validPayload,
+    'different-transport-operation',
+  ), null);
 });

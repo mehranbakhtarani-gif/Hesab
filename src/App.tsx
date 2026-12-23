@@ -41,13 +41,59 @@ const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
+import { ensureLocalMeshIdentity } from './data/indexedDbVault';
+import { matchesPeerConflictOriginSnapshot, validatePeerConflictResolutionPacket } from './data/peerConflictResolutionProtocol';
 import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePeerConflictResolution, hasReceivedPeerOperation, listDurablePeerConflicts, recordDurablePeerConflict, recordReceivedPeerOperation, startDurablePeerConflictResolution, type DurablePeerConflict } from './data/peerOperationJournal';
-import { recoverResolvingPeerConflicts, resolveDurablePeerConflict } from './data/peerConflictRecovery';
+import { createPeerConflictResolutionOperationId, recoverResolvingPeerConflicts, resolveDurablePeerConflict } from './data/peerConflictRecovery';
 import { flushDurableMeshOutbox, queueDurableMeshPacket } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
+
+async function publishPeerConflictResolution(
+  conflict: {
+    id: string;
+    recordKey: string;
+    originDeviceId?: string;
+    operationId?: string | null;
+    localPayload?: unknown;
+    remotePayload?: unknown;
+  },
+  choice: 'local' | 'remote',
+  chosenPayload: unknown,
+  fromName: string,
+): Promise<void> {
+  const originDeviceId = conflict.originDeviceId;
+  if (!originDeviceId || originDeviceId === 'unknown') return;
+  if (!isSupportedMeshDeltaPayload(conflict.recordKey, conflict.localPayload) ||
+      !isSupportedMeshDeltaPayload(conflict.recordKey, conflict.remotePayload) ||
+      !isSupportedMeshDeltaPayload(conflict.recordKey, chosenPayload)) {
+    throw new Error('نسخه‌های تعارض برای انتشار P2P معتبر نیستند.');
+  }
+  const operationId = createPeerConflictResolutionOperationId(conflict.id);
+  const packet = {
+    type: 'CONFLICT_RESOLUTION' as const,
+    fromName,
+    targetDeviceId: originDeviceId,
+    conflictId: conflict.id,
+    resolutionOperationId: operationId,
+    originalOperationId: conflict.operationId ?? null,
+    originalOriginDeviceId: originDeviceId,
+    storageKey: conflict.recordKey,
+    originSnapshot: conflict.remotePayload,
+    resolverSnapshot: conflict.localPayload,
+    choice,
+    chosenPayload,
+    sentAt: new Date().toISOString(),
+  };
+  const queuedOperationId = await queueDurableMeshPacket(packet, operationId, [originDeviceId]);
+  if (queuedOperationId !== operationId) {
+    throw new Error('پیام حل تعارض در صف پایدار دستگاه مقصد ثبت نشد.');
+  }
+}
+
+
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
-import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
+import { listLocalSyncConflicts, readLocalRecord, type LocalSyncConflict } from './data/localDatabase';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
 import { hasClosedPeriodMutation as detectClosedPeriodMutation } from './data/closedPeriodMutation';
 import { getBulkInvoiceVoidBlockReason, getSingleInvoiceVoidBlockReason } from './data/invoiceVoidGuards';
@@ -158,6 +204,7 @@ import {
   recoverPendingBackupRestore,
   repairPendingLocalStorageMirrors,
   STORAGE_KEYS,
+  SHARED_STORAGE_KEY_MAP,
 } from './data/storage';
 import {
   AccountNode,
@@ -671,11 +718,22 @@ function HesabApp() {
         localPayload: conflict.localPayload,
         remotePayload: conflict.remotePayload,
         choice,
+        originDeviceId: conflict.originDeviceId,
+        operationId: conflict.operationId,
+        fromName: userPrefs.deviceName || userPrefs.displayName || 'Hesab device',
       }, {
         isPayloadValid: isSupportedMeshDeltaPayload,
         beginResolution: (id, selectedChoice) => startDurablePeerConflictResolution(id, selectedChoice),
         commitPayload: (recordKey, payload) => commitDurableStorageBatch({ [recordKey]: payload }),
         finalizeConflict: (id) => finishDurablePeerConflictResolution(id),
+        publishResolution: (request) => publishPeerConflictResolution({
+          id: request.conflictId,
+          recordKey: request.recordKey,
+          originDeviceId: request.originDeviceId,
+          operationId: request.operationId,
+          localPayload: request.localPayload,
+          remotePayload: request.remotePayload,
+        }, request.choice, request.chosenPayload, request.fromName || 'Hesab device'),
       });
 
       setDurablePeerConflicts(await listDurablePeerConflicts(['open', 'resolving']));
@@ -788,6 +846,7 @@ function HesabApp() {
           conflicts: resolvingPeerConflicts,
           isPayloadValid: isSupportedMeshDeltaPayload,
           commitPayload: (recordKey, payload) => commitDurableStorageBatch({ [recordKey]: payload }),
+          publishResolution: (conflict, choice, chosenPayload) => publishPeerConflictResolution(conflict, choice, chosenPayload, 'Hesab device'),
           finalizeConflict: (conflictId) => finishDurablePeerConflictResolution(conflictId),
         });
         if (!active) return;
@@ -1062,8 +1121,69 @@ function HesabApp() {
   }, [idbReady, journals.length, invoices.length, cheques.length, inventory.length, assets.length]);
 
   const applyIncomingMeshPacket = useCallback(
-    async (pkt: MeshDeltaPacket, operationId?: string): Promise<boolean> => {
+    async (pkt: MeshDeltaPacket, operationId?: string, authenticatedSenderId?: string): Promise<boolean> => {
       if (!pkt || pkt.fromDeviceId === localTabIdRef.current) return true;
+      if (pkt.type === 'CONFLICT_RESOLUTION') {
+        if (!operationId || !authenticatedSenderId) return false;
+        const localMeshIdentity = await ensureLocalMeshIdentity();
+        const resolution = validatePeerConflictResolutionPacket(
+          pkt,
+          authenticatedSenderId,
+          localMeshIdentity.deviceId,
+          isSupportedMeshDeltaPayload,
+          operationId,
+        );
+        if (!resolution) {
+          showToast('پیام حل تعارض P2P معتبر یا متعلق به این دستگاه نیست؛ ACK صادر نمی‌شود.');
+          return false;
+        }
+        const canonicalRecordKey = SHARED_STORAGE_KEY_MAP[resolution.storageKey];
+        if (!canonicalRecordKey) return false;
+        const currentCanonicalPayload = await readLocalRecord(canonicalRecordKey);
+        if (!matchesPeerConflictOriginSnapshot(currentCanonicalPayload, resolution)) {
+          try {
+            const conflictId = createDurablePeerConflictId({
+              operationId: resolution.resolutionOperationId,
+              originDeviceId: authenticatedSenderId,
+              recordKey: resolution.storageKey,
+              detectedAt: resolution.sentAt,
+            });
+            const durableConflict = await recordDurablePeerConflict({
+              id: conflictId,
+              operationId: resolution.resolutionOperationId,
+              originDeviceId: authenticatedSenderId,
+              recordKey: resolution.storageKey,
+              localPayload: currentCanonicalPayload ?? [],
+              remotePayload: resolution.chosenPayload,
+              detectedAt: resolution.sentAt,
+            });
+            setDurablePeerConflicts((current) => [...current.filter((item) => item.id !== durableConflict.id), durableConflict]);
+          } catch {
+            return false;
+          }
+          showToast('نسخهٔ مبدأ از زمان تعارض تغییر کرده است؛ پیام بدون اعمال، به‌عنوان تعارض پایدار ثبت شد و دریافت آن تأیید شد.');
+          return true;
+        }
+
+        await commitDurableStorageBatch({ [resolution.storageKey]: resolution.chosenPayload });
+        switch (resolution.storageKey) {
+          case STORAGE_KEYS.journals: setJournals(resolution.chosenPayload as JournalEntry[]); break;
+          case STORAGE_KEYS.invoices: setInvoices(resolution.chosenPayload as InvoiceRecord[]); break;
+          case STORAGE_KEYS.cheques: setCheques(resolution.chosenPayload as ChequeItem[]); break;
+          case STORAGE_KEYS.inventory: setInventory(resolution.chosenPayload as InventoryItem[]); break;
+          case STORAGE_KEYS.purchaseOrders: setPurchaseOrders(resolution.chosenPayload as PurchaseOrderRecord[]); break;
+          case STORAGE_KEYS.fifoLayers: setFifoLayers(resolution.chosenPayload as FifoCostLayer[]); break;
+          case STORAGE_KEYS.parties: setParties(resolution.chosenPayload as PartyRecord[]); break;
+          case STORAGE_KEYS.movements: setMovements(resolution.chosenPayload as WarehouseMovement[]); break;
+          case STORAGE_KEYS.bankTxs: setBankTxs(resolution.chosenPayload as BankTransaction[]); break;
+          case STORAGE_KEYS.assets: setAssets(resolution.chosenPayload as FixedAsset[]); break;
+          case STORAGE_KEYS.accounts: setAccounts(resolution.chosenPayload as AccountNode[]); break;
+          case STORAGE_KEYS.currencies: setCurrencies(resolution.chosenPayload as CurrencyRate[]); break;
+          default: return false;
+        }
+        showToast('نتیجهٔ حل تعارض از دستگاه همتا پس از تطبیق نسخهٔ مبدأ به‌صورت پایدار اعمال شد.');
+        return true;
+      }
       if (pkt.type === 'PING') {
         showToast(`پالس همگام‌سازی P2P از «${pkt.fromName || 'تب دیگر'}» دریافت شد.`);
       } else if (pkt.type === 'HEALTH_PING') {
@@ -1247,7 +1367,7 @@ function HesabApp() {
     return subscribeToPeerOperations(async (operationId, packet, fromDeviceId) => {
       try {
         if (await hasReceivedPeerOperation(operationId)) return true;
-        const applied = await applyIncomingMeshPacket(packet, operationId);
+        const applied = await applyIncomingMeshPacket(packet, operationId, fromDeviceId);
         if (!applied) return false;
         await recordReceivedPeerOperation(operationId, fromDeviceId);
         return true;
