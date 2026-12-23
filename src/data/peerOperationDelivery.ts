@@ -14,6 +14,7 @@ import {
 /** Persist the packet before any network send; offline paired peers remain targets. */
 export async function queueDurableMeshPacket(
   packet: MeshDeltaPacket,
+  stableOperationId?: string,
 ): Promise<string | null> {
   const identity = await ensureLocalMeshIdentity();
   const originDeviceId = identity.deviceId;
@@ -23,8 +24,10 @@ export async function queueDurableMeshPacket(
   if (peers.length > 2) {
     throw new Error('بیش از دو دستگاه همتای فعال ثبت شده است؛ سقف کل دستگاه‌های فضای کاری سه دستگاه است.');
   }
-  if (!globalThis.crypto?.randomUUID) throw new Error('ساخت شناسه یکتای عملیات ممکن نشد.');
-  const operationId = crypto.randomUUID();
+  const operationId = stableOperationId?.trim() || (globalThis.crypto?.randomUUID
+    ? crypto.randomUUID()
+    : '');
+  if (!operationId) throw new Error('ساخت شناسه یکتای عملیات ممکن نشد.');
   await enqueuePeerOperation({
     id: operationId,
     originDeviceId,
