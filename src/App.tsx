@@ -3746,7 +3746,17 @@ function HesabApp() {
             company={company}
             journals={journals}
             invoiceSettings={invoiceSettings}
-            onUpdateInvoiceSettings={setInvoiceSettings}
+            onUpdateInvoiceSettings={async (nextSettings) => {
+              try {
+                await commitDurableStorageBatch({ [STORAGE_KEYS.invoiceSettings]: nextSettings });
+              } catch (error) {
+                showToast(`ذخیره تنظیمات چاپ فاکتور ناموفق بود؛ نسخه قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+                return false;
+              }
+              setInvoiceSettings(nextSettings);
+              showToast('تنظیمات چاپ فاکتور پس از ثبت پایدار محلی اعمال شد.');
+              return true;
+            }}
             pettyCash={pettyCash}
             onAddPettyCash={async (fund) => {
               const nextPettyCash = [fund, ...pettyCash];
