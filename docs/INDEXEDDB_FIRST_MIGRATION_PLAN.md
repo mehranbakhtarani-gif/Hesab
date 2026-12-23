@@ -256,3 +256,7 @@ Keyboard shortcuts and AI preference controls now use the same durable user-pref
 
 
 Preference shortcut callbacks now track the current durable-update helper across renders. This avoids stale closures in the action palette and global keyboard shortcut listeners while keeping the same commit-before-state contract.
+
+## Serialize concurrent durable preference updates
+
+The RBAC/session settings change path now serializes preference mutations through a promise queue. Each queued update is derived from the latest successfully committed preference snapshot, then committed to the local-settings journal before React state changes. This prevents rapid consecutive toggles from overwriting one another when multiple updates originate from the same render.
