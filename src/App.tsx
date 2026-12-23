@@ -1419,6 +1419,7 @@ function HesabApp() {
         listConflicts: typeof listDurablePeerConflicts;
         validateConflictPacket: (packet: MeshDeltaPacket, senderId: string, operationId: string) => Promise<boolean>;
         closePeer: typeof closePeerConnection;
+        seedConflictSagaStage: (input: { conflictId: string; originDeviceId: string; recordKey: string; localPayload: unknown; remotePayload: unknown; choice: 'local' | 'remote'; stage: 'intent' | 'committed' | 'published' }) => Promise<string>;
       };
     };
     testWindow.__hesabP2pTest = {
@@ -1455,6 +1456,44 @@ function HesabApp() {
         ));
       },
       closePeer: closePeerConnection,
+      seedConflictSagaStage: async (input) => {
+        await recordDurablePeerConflict({
+          id: input.conflictId,
+          operationId: `e2e-original-${input.conflictId}`,
+          originDeviceId: input.originDeviceId,
+          recordKey: input.recordKey,
+          localPayload: input.localPayload,
+          remotePayload: input.remotePayload,
+          detectedAt: new Date().toISOString(),
+        });
+        const intent = await startDurablePeerConflictResolution(input.conflictId, input.choice);
+        const chosenPayload = intent.resolution?.chosenPayload;
+        if (!intent.resolution || chosenPayload === undefined) throw new Error('E2E conflict intent was not persisted.');
+        const resolutionOperationId = createPeerConflictResolutionOperationId(input.conflictId);
+        if (input.stage === 'committed' || input.stage === 'published') {
+          await commitPeerConflictPayload(input.recordKey, chosenPayload);
+        }
+        if (input.stage === 'published') {
+          const packet = {
+            type: 'CONFLICT_RESOLUTION' as const,
+            fromName: 'Hesab E2E resolver',
+            targetDeviceId: input.originDeviceId,
+            conflictId: input.conflictId,
+            resolutionOperationId,
+            originalOperationId: intent.operationId ?? null,
+            originalOriginDeviceId: input.originDeviceId,
+            storageKey: input.recordKey,
+            originSnapshot: input.remotePayload,
+            resolverSnapshot: input.localPayload,
+            choice: input.choice,
+            chosenPayload,
+            sentAt: new Date().toISOString(),
+          };
+          const queuedId = await queueDurableMeshPacket(packet, resolutionOperationId, [input.originDeviceId]);
+          if (queuedId !== resolutionOperationId) throw new Error('E2E conflict resolution was not durably queued.');
+        }
+        return resolutionOperationId;
+      },
     };
     return () => { delete testWindow.__hesabP2pTest; };
   }, []);
