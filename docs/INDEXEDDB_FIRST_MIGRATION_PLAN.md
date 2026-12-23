@@ -240,3 +240,8 @@ Important distinction: `sharedSyncEngine.resolveSharedSyncConflict` is a separat
 - PR #117 merged as `34c0466792b7d96a78eaee85f0b165099ae392be` after Integration, PostgreSQL migration, and Playwright checks all passed on exact head `974c934405ec762ce4700083f4ad724dd9f8ba35`.
 - P2P receive now associates durable conflict snapshots with the received operation ID and derives stable conflict identity from that ID. Manual-policy conflicts use the canonical conflict journal; persistence failure prevents successful receive/ACK.
 - Remaining: durable conflict resolution is still not wired to business-record application. A `resolving` intent must be replayed after restart, with domain validation, durable commit, and idempotent finalization. Add crash-point tests before exposing resolution controls.
+
+
+## Selective reset local-settings journal
+
+Selective settings reset now separates the local-only `userPrefs` value from shared company/invoice settings and commits both through `commitBackupRestoreBatch`. The local preference is represented by a replayable IndexedDB journal before React state is published. This does not yet close the separate full-demo-reset gap: `operators`, `snapshots`, `aiModels`, `offlineQueue`, `userPrefs`, and `themeMode` still need explicit durable local-settings treatment rather than best-effort `saveStoredBatch` writes.
