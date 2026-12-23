@@ -1228,6 +1228,20 @@ function HesabApp() {
     return () => window.removeEventListener('beforeunload', onUnload);
   }, [userPrefs.autoBackupOnClose, snapshots]);
 
+  const updateUserPrefsDurably = async (
+    update: (current: UserPreferences) => UserPreferences,
+  ): Promise<boolean> => {
+    const nextPrefs = update(userPrefs);
+    try {
+      await commitBackupRestoreBatch({}, { [STORAGE_KEYS.userPrefs]: nextPrefs });
+    } catch (error) {
+      showToast(`تنظیمات ذخیره نشد؛ مقدار قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return false;
+    }
+    setUserPrefs(nextPrefs);
+    return true;
+  };
+
   const handleRunShortcutAction = useCallback(
     (actionId: string) => {
       switch (actionId) {
@@ -1322,7 +1336,7 @@ function HesabApp() {
           break;
       }
     },
-    []
+    [updateUserPrefsDurably]
   );
 
   // Global keyboard shortcuts (Ctrl/Cmd+K, Ctrl/Cmd+J, Alt+P, Alt+G, Alt+F, F1-F10, Escape)
@@ -1515,6 +1529,7 @@ function HesabApp() {
     sendCustomerInvoice,
     printTarget,
     selectedAccount,
+    updateUserPrefsDurably,
   ]);
 
   // Idle auto-lock timer
@@ -1561,20 +1576,6 @@ function HesabApp() {
       audit: draftJournals + lowStock,
     };
   }, [journals, invoices, inventory, cheques]);
-
-  const updateUserPrefsDurably = async (
-    update: (current: UserPreferences) => UserPreferences,
-  ): Promise<boolean> => {
-    const nextPrefs = update(userPrefs);
-    try {
-      await commitBackupRestoreBatch({}, { [STORAGE_KEYS.userPrefs]: nextPrefs });
-    } catch (error) {
-      showToast(`تنظیمات ذخیره نشد؛ مقدار قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
-      return false;
-    }
-    setUserPrefs(nextPrefs);
-    return true;
-  };
 
   const handleCycleThemeMode = async (): Promise<boolean> => {
     const nextMode: ThemeMode = themeMode === 'light' ? 'dark' : themeMode === 'dark' ? 'aura' : 'light';
