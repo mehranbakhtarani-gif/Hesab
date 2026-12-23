@@ -145,6 +145,7 @@ import {
   createFullBackupSnapshot,
   FullBackupSnapshot,
   loadStored,
+  resetAllDemoData,
   saveStored,
   setStorageConflictKeys,
   recoverMissingSharedRecordsFromLocalDatabase,
@@ -2092,6 +2093,13 @@ function HesabApp() {
     } catch (error) {
       showToast(`بازنشانی کامل انجام نشد؛ وضعیت فعلی برنامه حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
       return;
+    }
+    try {
+      // Remove stale compatibility/device mirrors only after canonical IndexedDB
+      // has committed the reset. Startup recovery can rehydrate shared mirrors.
+      resetAllDemoData();
+    } catch {
+      showToast('داده‌های اصلی محلی بازنشانی شدند؛ پاک‌سازی برخی نسخه‌های سازگاری کامل نشد.');
     }
     try {
       await clearIndexedDbVault();
