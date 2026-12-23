@@ -3357,12 +3357,19 @@ function HesabApp() {
                   : 'دارایی فعال قابل استهلاک یافت نشد.'
               );
             }}
-            onUpdateCurrencyRate={(code: ForeignCurrencyCode, newRate: number) => {
-              setCurrencies((prev) =>
-                prev.map((c) =>
-                  c.code === code ? { ...c, rateToIrr: newRate, updatedAt: getTodayShamsi() } : c
-                )
+            onUpdateCurrencyRate={async (code: ForeignCurrencyCode, newRate: number) => {
+              const nextCurrencies = currencies.map((currency) =>
+                currency.code === code
+                  ? { ...currency, rateToIrr: newRate, updatedAt: getTodayShamsi() }
+                  : currency
               );
+              try {
+                await commitDurableStorageBatch({ [STORAGE_KEYS.currencies]: nextCurrencies });
+              } catch (error) {
+                showToast(`به‌روزرسانی نرخ ارز ثبت نشد؛ نرخ قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+                return;
+              }
+              setCurrencies(nextCurrencies);
               playAudioCue('click', audioEnabled);
             }}
             onOpenReconcile={() => setReconcileOpen(true)}
