@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { recoverResolvingPeerConflicts, type RecoveringPeerConflict } from './peerConflictRecovery';
+import { recoverResolvingPeerConflicts, resolveDurablePeerConflict, type RecoveringPeerConflict } from './peerConflictRecovery';
 
 function resolvingConflict(payload: unknown = [{ id: 'invoice-1', amount: 120 }]): RecoveringPeerConflict {
   return {
@@ -88,4 +88,93 @@ test('open and resolved conflicts are not replayed', async () => {
   });
   assert.equal(commits, 0);
   assert.deepEqual(result.replayedConflictIds, []);
+});
+
+
+test('durable conflict resolution persists intent before commit and finalizes only after commit', async () => {
+  const calls: string[] = [];
+  const payload = [{ id: 'invoice-1', amount: 120 }];
+  const result = await resolveDurablePeerConflict({
+    conflictId: 'conflict-ordered',
+    recordKey: 'billion_hesab_invoices_v2',
+    localPayload: [{ id: 'invoice-1', amount: 100 }],
+    remotePayload: payload,
+    choice: 'remote',
+  }, {
+    isPayloadValid: (_key, value) => Array.isArray(value),
+    beginResolution: async (id, choice) => {
+      calls.push('intent');
+      return {
+        id,
+        recordKey: 'billion_hesab_invoices_v2',
+        status: 'resolving',
+        resolution: { choice, chosenPayload: payload, startedAt: '2026-12-23T00:00:00.000Z' },
+      };
+    },
+    commitPayload: async (_key, value) => {
+      calls.push('commit');
+      assert.deepEqual(value, payload);
+    },
+    finalizeConflict: async () => { calls.push('finalize'); },
+  });
+
+  assert.deepEqual(calls, ['intent', 'commit', 'finalize']);
+  assert.deepEqual(result, {
+    conflictId: 'conflict-ordered',
+    recordKey: 'billion_hesab_invoices_v2',
+    choice: 'remote',
+    chosenPayload: payload,
+  });
+});
+
+test('durable conflict commit failure never finalizes the persisted intent', async () => {
+  const calls: string[] = [];
+  await assert.rejects(resolveDurablePeerConflict({
+    conflictId: 'conflict-retry',
+    recordKey: 'billion_hesab_invoices_v2',
+    localPayload: [{ id: 'invoice-1', amount: 100 }],
+    remotePayload: [{ id: 'invoice-1', amount: 120 }],
+    choice: 'local',
+  }, {
+    isPayloadValid: (_key, value) => Array.isArray(value),
+    beginResolution: async (id, choice) => {
+      calls.push('intent');
+      return {
+        id,
+        recordKey: 'billion_hesab_invoices_v2',
+        status: 'resolving',
+        resolution: { choice, chosenPayload: [{ id: 'invoice-1', amount: 100 }], startedAt: '2026-12-23T00:00:00.000Z' },
+      };
+    },
+    commitPayload: async () => {
+      calls.push('commit');
+      throw new Error('IndexedDB quota exceeded');
+    },
+    finalizeConflict: async () => { calls.push('finalize'); },
+  }), /quota exceeded/);
+  assert.deepEqual(calls, ['intent', 'commit']);
+});
+
+test('durable conflict resolution rejects a mismatched persisted choice before business commit', async () => {
+  let commits = 0;
+  let finalizations = 0;
+  await assert.rejects(resolveDurablePeerConflict({
+    conflictId: 'conflict-choice',
+    recordKey: 'billion_hesab_invoices_v2',
+    localPayload: [{ id: 'invoice-1', amount: 100 }],
+    remotePayload: [{ id: 'invoice-1', amount: 120 }],
+    choice: 'local',
+  }, {
+    isPayloadValid: (_key, value) => Array.isArray(value),
+    beginResolution: async (id) => ({
+      id,
+      recordKey: 'billion_hesab_invoices_v2',
+      status: 'resolving',
+      resolution: { choice: 'remote', chosenPayload: [{ id: 'invoice-1', amount: 120 }], startedAt: '2026-12-23T00:00:00.000Z' },
+    }),
+    commitPayload: async () => { commits += 1; },
+    finalizeConflict: async () => { finalizations += 1; },
+  }), /قصد بازیابی پایدار معتبر نیست/);
+  assert.equal(commits, 0);
+  assert.equal(finalizations, 0);
 });

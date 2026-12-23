@@ -58,3 +58,54 @@ export async function recoverResolvingPeerConflicts(
 
   return { replayedConflictIds, recoveredValues };
 }
+
+export interface DurablePeerConflictResolutionRequest {
+  conflictId: string;
+  recordKey: string;
+  localPayload: unknown;
+  remotePayload: unknown;
+  choice: 'local' | 'remote';
+}
+
+export interface DurablePeerConflictResolutionDependencies {
+  isPayloadValid: (recordKey: string, payload: unknown) => boolean;
+  beginResolution: (
+    conflictId: string,
+    choice: 'local' | 'remote',
+  ) => Promise<RecoveringPeerConflict>;
+  commitPayload: (recordKey: string, payload: unknown) => Promise<unknown>;
+  finalizeConflict: (conflictId: string) => Promise<unknown>;
+}
+
+/**
+ * Resolve a conflict as a durable saga: validate, persist the chosen intent,
+ * commit the canonical record, then finalize the journal. If either durable
+ * write fails, the resolving intent remains available for retry/restart.
+ */
+export async function resolveDurablePeerConflict(
+  request: DurablePeerConflictResolutionRequest,
+  dependencies: DurablePeerConflictResolutionDependencies,
+): Promise<{ conflictId: string; recordKey: string; choice: 'local' | 'remote'; chosenPayload: unknown }> {
+  const requestedPayload = request.choice === 'local' ? request.localPayload : request.remotePayload;
+  if (!dependencies.isPayloadValid(request.recordKey, requestedPayload)) {
+    throw new Error('نسخهٔ انتخاب‌شده با قرارداد دادهٔ این بخش سازگار نیست.');
+  }
+
+  const intent = await dependencies.beginResolution(request.conflictId, request.choice);
+  const chosenPayload = intent.resolution?.chosenPayload;
+  if (intent.id !== request.conflictId || intent.recordKey !== request.recordKey ||
+      intent.status !== 'resolving' || !intent.resolution ||
+      intent.resolution.choice !== request.choice ||
+      !dependencies.isPayloadValid(request.recordKey, chosenPayload)) {
+    throw new Error('قصد بازیابی پایدار معتبر نیست؛ هیچ داده‌ای اعمال نشد.');
+  }
+
+  await dependencies.commitPayload(request.recordKey, chosenPayload);
+  await dependencies.finalizeConflict(request.conflictId);
+  return {
+    conflictId: request.conflictId,
+    recordKey: request.recordKey,
+    choice: request.choice,
+    chosenPayload,
+  };
+}
