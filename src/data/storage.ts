@@ -246,7 +246,7 @@ export async function recoverMissingSharedRecordsFromLocalDatabase(
         continue;
       }
     }
-    recoveredKeys.push(storageKey);
+    if (raw === null) recoveredKeys.push(storageKey);
     recoveredValues[storageKey] = canonicalValue;
   }
   return { recoveredKeys, recoveredValues, conflictingKeys, seededKeys };
