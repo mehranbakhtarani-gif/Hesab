@@ -384,6 +384,7 @@ test('two-device conflict resolution commits the chosen canonical snapshot befor
     const operationId = `p2p-conflict-resolution-${encodeURIComponent(conflictId)}`;
     const packet = {
       type: 'CONFLICT_RESOLUTION',
+      fromDeviceId: b.id,
       fromName: 'device-b',
       targetDeviceId: a.id,
       conflictId,
@@ -397,6 +398,9 @@ test('two-device conflict resolution commits the chosen canonical snapshot befor
       chosenPayload: resolverSnapshot,
       sentAt: new Date().toISOString(),
     };
+    expect(await a.page.evaluate(({ packet, senderId, operationId }) =>
+      (window as any).__hesabP2pTest.validateConflictPacket(packet, senderId, operationId),
+    { packet, senderId: b.id, operationId })).toBe(true);
     await b.page.evaluate(({ packet, operationId, targetId }) =>
       (window as any).__hesabP2pTest.queuePacket(packet, operationId, [targetId]),
     { packet, operationId, targetId: a.id });
@@ -462,6 +466,7 @@ test('two-device stale conflict resolution is durably captured without overwriti
     const operationId = `p2p-conflict-resolution-${encodeURIComponent(conflictId)}`;
     const packet = {
       type: 'CONFLICT_RESOLUTION',
+      fromDeviceId: b.id,
       fromName: 'device-b',
       targetDeviceId: a.id,
       conflictId,
@@ -475,6 +480,9 @@ test('two-device stale conflict resolution is durably captured without overwriti
       chosenPayload: resolverSnapshot,
       sentAt: new Date().toISOString(),
     };
+    expect(await a.page.evaluate(({ packet, senderId, operationId }) =>
+      (window as any).__hesabP2pTest.validateConflictPacket(packet, senderId, operationId),
+    { packet, senderId: b.id, operationId })).toBe(true);
     await b.page.evaluate(({ packet, operationId, targetId }) =>
       (window as any).__hesabP2pTest.queuePacket(packet, operationId, [targetId]),
     { packet, operationId, targetId: a.id });
