@@ -294,3 +294,13 @@ This section supersedes earlier PR-state notes above where they conflict with th
 - Foreign-currency rate edits now remain in a component-local draft while typing and commit on blur. The App updates React state only after the canonical IndexedDB batch succeeds; a failed commit restores the last committed input value and reports the failure.
 - The full direct-mutation audit is still in progress. Invoice print settings, legacy offline-queue controls, and other remaining setters still require classification/migration. Preview/PWA remains unchanged.
 - Next: finish PR #111's bank-loan and dye-lot persistence checks, then continue with invoice print settings and remaining shared-state mutation paths.
+
+
+## Verified execution update — 2026-12-23 (PR #111 merged)
+
+- PR #111 `fix: make bank loan and dye lot mutations durable` passed all three required workflows on exact head `88104179ebcb21021bbee1596995c001add9bcd0`: Hesab integration checks, shared-sync PostgreSQL migration tests, and Playwright browser checks.
+- PR #111 was squash-merged. Merge commit: `975b8fb823b84541a9a732723a7c078ab3c3a8cc`.
+- Bank-loan creation, dye-lot creation and dye-lot QC status changes now commit the next collection to canonical IndexedDB before publishing React state. Form values clear only after a successful durable commit.
+- This closes those three mutation paths only; it does not complete the repository-wide direct-mutation audit or per-handler quota/restart coverage.
+- PR #112 is open to make invoice print settings durable before state publication. Its three exact-head CI workflows are pending; do not merge until all pass.
+- The open PR count at this checkpoint is 12. Several are stale/stacked CI or documentation proposals and require exact-base comparison before any merge.
