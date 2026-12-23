@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isSameLocalRecordValue, isSameOutboxRevision, shouldQueueLocalSync } from './localDatabase';
+import { isSameLocalRecordValue, isSameOutboxRevision, isSamePeerPublicationIntent, shouldQueueLocalSync } from './localDatabase';
 
 test('an unchanged outbox revision can be acknowledged', () => {
   assert.equal(isSameOutboxRevision(12, 12), true);
@@ -41,4 +41,19 @@ test('canonical value comparison treats tombstone changes as mutations', () => {
   const existing = { data: { id: 'journal-1' }, deleted: false };
   assert.equal(isSameLocalRecordValue(existing, { id: 'journal-1' }, true), false);
   assert.equal(isSameLocalRecordValue({ ...existing, deleted: true }, { id: 'journal-1' }, true), true);
+});
+
+
+test('a publication intent retry with the same stable ID and canonical packet is idempotent', () => {
+  const existing = { id: 'peer-op-1', packet: { type: 'STATE_DELTA', payload: { journals: [1], invoices: [2] } } };
+  const retry = { id: 'peer-op-1', packet: { payload: { invoices: [2], journals: [1] }, type: 'STATE_DELTA' } };
+  assert.equal(isSamePeerPublicationIntent(existing, retry), true);
+});
+
+test('a publication intent ID cannot be reused for a different packet', () => {
+  const existing = { id: 'peer-op-1', packet: { type: 'STATE_DELTA', payload: [1] } };
+  const changedPayload = { id: 'peer-op-1', packet: { type: 'STATE_DELTA', payload: [2] } };
+  const changedId = { id: 'peer-op-2', packet: existing.packet };
+  assert.equal(isSamePeerPublicationIntent(existing, changedPayload), false);
+  assert.equal(isSamePeerPublicationIntent(existing, changedId), false);
 });
