@@ -2110,11 +2110,24 @@ function HesabApp() {
       [STORAGE_KEYS.notifications]: INITIAL_NOTIFICATIONS,
       [STORAGE_KEYS.themeMode]: 'light',
     };
+    const localResetKeys = new Set<string>([
+      STORAGE_KEYS.operators,
+      STORAGE_KEYS.snapshots,
+      STORAGE_KEYS.aiModels,
+      STORAGE_KEYS.offlineQueue,
+      STORAGE_KEYS.userPrefs,
+      STORAGE_KEYS.themeMode,
+    ]);
+    const localResetValues: Record<string, unknown> = {};
+    const sharedResetValues: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(resetValues)) {
+      if (localResetKeys.has(key)) localResetValues[key] = value;
+      else sharedResetValues[key] = value;
+    }
     try {
-      // Shared business records commit atomically in canonical IndexedDB before
-      // any React state or success feedback is changed. Device-local settings
-      // are mirrored best-effort by saveStoredBatch after the shared commit.
-      await saveStoredBatch(resetValues);
+      // Shared business records and the replayable device-settings journal are
+      // committed in one canonical IndexedDB transaction before UI publication.
+      await commitBackupRestoreBatch(sharedResetValues, localResetValues);
     } catch (error) {
       showToast(`بازنشانی کامل انجام نشد؛ وضعیت فعلی برنامه حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
       return;
