@@ -63,3 +63,14 @@ test('rejects invalid domain payloads and stale origin snapshots', () => {
   }, 'device-resolver', 'device-origin', validPayload), null);
   assert.equal(matchesPeerConflictOriginSnapshot([{ id: 'invoice-1', amount: 125 }], packet), false);
 });
+
+
+test('rejects a packet whose stable resolution ID differs from the transport envelope', () => {
+  assert.equal(validatePeerConflictResolutionPacket(
+    packet,
+    'device-resolver',
+    'device-origin',
+    validPayload,
+    'different-transport-operation',
+  ), null);
+});
