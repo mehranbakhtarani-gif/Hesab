@@ -57,6 +57,7 @@ import {
   writeRemoteTombstone,
   markLocalStorageMirrorPending,
   clearLocalStorageMirrorPending,
+  type LocalPeerPublicationIntentRow,
   listLocalStorageMirrorPending,
   readLocalRecord,
   readLocalRecordState,
@@ -545,6 +546,7 @@ export async function recoverPendingBackupRestore(): Promise<{ recoveredKeys: st
 export async function commitDurableStorageBatch(
   values: Record<string, unknown>,
   metaEntries: Array<{ key: string; value: unknown }> = [],
+  peerPublicationIntent?: Pick<LocalPeerPublicationIntentRow, 'id' | 'packet'>,
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
   const entries = Object.entries(values);
@@ -570,7 +572,7 @@ export async function commitDurableStorageBatch(
   // One Dexie transaction commits all canonical records and any eligible outbox rows.
   await persistLocalRecords(prepared.map(({ recordKey, storedValue }) => ({
     recordKey, data: storedValue, options: { enqueueForSync: true as const, skipIfUnchanged: true as const },
-  })), metaEntries);
+  })), metaEntries, peerPublicationIntent);
 
   const mirrorPendingKeys: string[] = [];
   for (const item of prepared) {
