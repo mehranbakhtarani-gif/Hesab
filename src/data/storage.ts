@@ -738,7 +738,10 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
   };
 }
 
-export function resetAllDemoData(): void {
+export function resetAllDemoData(preserveKeys: readonly string[] = []): void {
   if (typeof window === 'undefined') return;
-  Object.values(STORAGE_KEYS).forEach((k) => window.localStorage.removeItem(k));
+  const preserved = new Set(preserveKeys);
+  Object.values(STORAGE_KEYS).forEach((key) => {
+    if (!preserved.has(key)) window.localStorage.removeItem(key);
+  });
 }
