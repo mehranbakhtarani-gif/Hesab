@@ -354,6 +354,3 @@ test('demo reset cleanup preserves explicitly committed device-local settings', 
     else Reflect.deleteProperty(globalThis, 'window');
   }
 });
-    else Reflect.deleteProperty(globalThis, 'indexedDB');
-  }
-});
