@@ -347,3 +347,9 @@ Next: finish the legacy queue/conflict reconciliation against the durable P2P jo
 - Manual-policy conflicts are written to the canonical peer conflict journal; failure to persist the conflict returns a failed receive result so the transport must not ACK it.
 - This closes the gap between operation identity and durable conflict capture. It does not yet implement selected-payload application or restart recovery for conflicts left in `resolving`.
 - Next: build domain-aware resolution application and replay of `resolving` intents, with failure-injection tests around business-record commit and conflict finalization.
+
+
+## Local-first reset durability follow-up
+
+- Selective settings reset now routes the local-only `userPrefs` value through `commitBackupRestoreBatch`, journaling it in canonical IndexedDB together with the shared company/invoice settings before React state changes. Other selective reset scopes retain the shared-record batch path.
+- Remaining: full demo reset still sends several device-local values through the best-effort localStorage path in `saveStoredBatch`; migrate those keys to a replayable local-settings journal before treating full reset as fully durable.
