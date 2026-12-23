@@ -5,14 +5,16 @@ type Device = { context: BrowserContext; page: Page; id: string; name: string };
 const TOKEN = 'playwright-two-device-shared-token';
 const JOURNALS_KEY = 'billion_hesab_journals_v2';
 
-async function openDevice(browser: Browser, name: string): Promise<Device> {
+async function openDevice(browser: Browser, name: string, seedEmptyJournals = true): Promise<Device> {
   const context = await browser.newContext();
   const page = await context.newPage();
-  await page.addInitScript((journalsKey) => {
-    if (localStorage.getItem(journalsKey) === null) {
-      localStorage.setItem(journalsKey, '[]');
-    }
-  }, JOURNALS_KEY);
+  if (seedEmptyJournals) {
+    await page.addInitScript((journalsKey) => {
+      if (localStorage.getItem(journalsKey) === null) {
+        localStorage.setItem(journalsKey, '[]');
+      }
+    }, JOURNALS_KEY);
+  }
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
@@ -640,21 +642,20 @@ test('conflict resolution saga recovers after reload at intent, commit, and dura
     const stages = ['intent', 'committed', 'published'] as const;
     for (const stage of stages) {
       const conflictId = `e2e-saga-restart-${stage}`;
-      const original = [{
+      const original = await a.page.evaluate(async () =>
+        (await (window as any).__hesabP2pTest.readLocalRecord('journals')) ?? []);
+      expect(Array.isArray(original)).toBe(true);
+      const chosen = [...original, {
         id: `e2e-saga-journal-${stage}`,
         docNumber: `E2E-SAGA-${stage.toUpperCase()}`,
         date: '2026-12-23',
-        description: 'origin snapshot before resolver choice',
+        description: `selected payload recovered from ${stage}`,
         accountCode: '1001',
         accountName: 'صندوق',
-        debit: 140,
+        debit: 115,
         credit: 0,
         status: 'قطعی',
       }];
-      const chosen = [{ ...original[0], debit: 115, description: `selected payload recovered from ${stage}` }];
-
-      await a.page.evaluate((payload) =>
-        (window as any).__hesabP2pTest.commitLocalRecord('journals', payload), original);
       const resolutionOperationId = await a.page.evaluate(
         ({ conflictId, originDeviceId, original, chosen, stage }) =>
           (window as any).__hesabP2pTest.seedConflictSagaStage({
