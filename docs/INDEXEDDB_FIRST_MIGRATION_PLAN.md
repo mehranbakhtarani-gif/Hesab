@@ -237,6 +237,47 @@ Important distinction: `sharedSyncEngine.resolveSharedSyncConflict` is a separat
 
 ## Verified execution update — PR #117 (operation-linked conflict capture)
 
+
+
+## RBAC session settings use durable local commits
+
+Role changes and operator switches now prepare the complete next role/user-preferences snapshot, commit both device-local keys through `commitBackupRestoreBatch`, and only then publish React state or success feedback. If the IndexedDB journal transaction fails, the current session remains active. A failure-injection test verifies that role and operator preferences remain unchanged when the durable local-settings journal cannot commit.
+
+
+## Header preferences commit before UI changes
+
+Header preferences (currency unit, table density, privacy blur, audio feedback, and show-all-modules) commit the complete next user-preferences snapshot before publishing it. Failed commits preserve the previous UI value.
+
+
+Keyboard shortcuts and AI preference controls now use the same durable user-preferences commit helper: density/privacy shortcuts, local model selection, ensemble mode, and voice output do not publish UI state until the complete preference snapshot is committed. Model-selection success feedback is emitted only after commit success.
+
+
+Preference shortcut callbacks now track the current durable-update helper across renders. This avoids stale closures in the action palette and global keyboard shortcut listeners while keeping the same commit-before-state contract.
+
+## Serialize concurrent durable preference updates
+
+The RBAC/session settings change path now serializes preference mutations through a promise queue. Each queued update is derived from the latest successfully committed preference snapshot, then committed to the local-settings journal before React state changes. This prevents rapid consecutive toggles from overwriting one another when multiple updates originate from the same render.
+
+
+## Full demo reset uses the durable local-settings journal
+
+`handleResetDemo` now splits shared business values from device-local reset values and passes both to `commitBackupRestoreBatch`. The replayable local-settings journal covers operators, snapshots, AI model preferences, offline activity projection, user preferences, and theme mode/legacy theme. The helper validates the local key allowlist and commits the journal with shared business records before state publication. Failure-injection coverage includes the expanded set; a browser restart acceptance test remains desirable.
+
+
+Theme cycling also uses the replayable local-settings journal: canonical theme mode and its legacy boolean mirror are committed before React theme state changes. A failed local commit keeps the current theme visible.
+
+
+Full-reset cleanup now preserves the device-local keys that were just committed (`role`, theme mode and legacy theme, operators, snapshots, AI model preferences, offline queue, and user preferences). Previously `resetAllDemoData()` removed every localStorage key after the journal helper had completed, which could erase those freshly mirrored local settings. The helper accepts an explicit preserve list, and a regression test verifies preserved local settings while shared compatibility mirrors are cleared.
+
+
+## Selective reset local-settings journal
+
+Selective settings reset now separates the local-only `userPrefs` value from shared company/invoice settings and commits both through `commitBackupRestoreBatch`. The local preference is represented by a replayable IndexedDB journal before React state is published. This does not yet close the separate full-demo-reset gap: `operators`, `snapshots`, `aiModels`, `offlineQueue`, `userPrefs`, and `themeMode` still need explicit durable local-settings treatment rather than best-effort `saveStoredBatch` writes.
+
+
+## Backup restore caller integration
+
+The JSON backup restore handler now uses `commitBackupRestoreBatch(sharedValues, localValues)`. Shared business records and the durable journal for device-local restore settings are committed in the same canonical IndexedDB transaction. The handler no longer invokes asynchronous best-effort `saveStored` for restored operators, user preferences, role, or offline activity after the shared commit. React state is published only after the combined durable commit succeeds. Any localStorage mirror failures remain recoverable through the existing startup journal replay.
 - PR #117 merged as `34c0466792b7d96a78eaee85f0b165099ae392be` after Integration, PostgreSQL migration, and Playwright checks all passed on exact head `974c934405ec762ce4700083f4ad724dd9f8ba35`.
 - P2P receive now associates durable conflict snapshots with the received operation ID and derives stable conflict identity from that ID. Manual-policy conflicts use the canonical conflict journal; persistence failure prevents successful receive/ACK.
 - Remaining: durable conflict resolution is still not wired to business-record application. A `resolving` intent must be replayed after restart, with domain validation, durable commit, and idempotent finalization. Add crash-point tests before exposing resolution controls.

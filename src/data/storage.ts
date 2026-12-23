@@ -446,6 +446,7 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
 const PENDING_BACKUP_RESTORE_META_KEY = 'pendingBackupRestoreV1';
 const BACKUP_RESTORE_LOCAL_KEYS = new Set<string>([
   STORAGE_KEYS.operators, STORAGE_KEYS.userPrefs, STORAGE_KEYS.role, STORAGE_KEYS.offlineQueue,
+  STORAGE_KEYS.snapshots, STORAGE_KEYS.aiModels, STORAGE_KEYS.themeMode, STORAGE_KEYS.theme,
 ]);
 
 interface PendingBackupRestoreJournal {
@@ -737,7 +738,11 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
   };
 }
 
-export function resetAllDemoData(): void {
+/** Clear shared demo mirrors while retaining device-local mirrors already journaled durably. */
+export function resetAllDemoData(preserveKeys: readonly string[] = []): void {
   if (typeof window === 'undefined') return;
-  Object.values(STORAGE_KEYS).forEach((k) => window.localStorage.removeItem(k));
+  const preserved = new Set(preserveKeys);
+  Object.values(STORAGE_KEYS).forEach((key) => {
+    if (!preserved.has(key)) window.localStorage.removeItem(key);
+  });
 }

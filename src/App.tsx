@@ -148,6 +148,7 @@ import {
   loadStored,
   resetAllDemoData,
   saveStored,
+  commitBackupRestoreBatch,
   saveStoredBatch,
   setStorageConflictKeys,
   recoverMissingSharedRecordsFromLocalDatabase,
@@ -461,12 +462,20 @@ function HesabApp() {
   const [company, setCompany] = useState<CompanySettings>(() =>
     loadStored(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS)
   );
+  const [userPrefs, setUserPrefs] = useState<UserPreferences>(() =>
+    loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES)
+  );
+  // Serialize durable preference writes so rapid toggles build on the latest
+  // committed snapshot instead of racing from the same render closure.
+  const userPrefsRef = useRef(userPrefs);
+  const pendingUserPrefsCommitsRef = useRef(0);
+  const userPrefsCommitQueueRef = useRef<Promise<void>>(Promise.resolve());
+  useEffect(() => {
+    if (pendingUserPrefsCommitsRef.current === 0) userPrefsRef.current = userPrefs;
+  }, [userPrefs]);
   const [lockedFiscalYears, setLockedFiscalYears] = useState<string[]>(() => loadStored(STORAGE_KEYS.lockedFiscalYears, []));
   const [invoiceSettings, setInvoiceSettings] = useState<InvoicePrintSettings>(() =>
     loadStored(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS)
-  );
-  const [userPrefs, setUserPrefs] = useState<UserPreferences>(() =>
-    loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES)
   );
   const [navLayoutMode, setNavLayoutMode] = useState<'topbar' | 'rail'>(() => {
     try {
@@ -1221,6 +1230,51 @@ function HesabApp() {
     });
   }, []);
 
+  const updateUserPrefsDurably = useCallback((
+    update: (current: UserPreferences) => UserPreferences,
+  ): Promise<boolean> => {
+    pendingUserPrefsCommitsRef.current += 1;
+    const commit = userPrefsCommitQueueRef.current.then(async () => {
+      const nextPrefs = update(userPrefsRef.current);
+      await commitBackupRestoreBatch({}, { [STORAGE_KEYS.userPrefs]: nextPrefs });
+      userPrefsRef.current = nextPrefs;
+      setUserPrefs(nextPrefs);
+      return true;
+    }).catch((error: unknown) => {
+      showToast(`تنظیمات ذخیره نشد؛ مقدار قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return false;
+    }).finally(() => {
+      pendingUserPrefsCommitsRef.current = Math.max(0, pendingUserPrefsCommitsRef.current - 1);
+    });
+    userPrefsCommitQueueRef.current = commit.then(() => undefined);
+    return commit;
+  }, [showToast]);
+
+  const updateRoleAndPrefsDurably = useCallback((
+    nextRole: UserRole,
+    update: (current: UserPreferences) => UserPreferences,
+  ): Promise<boolean> => {
+    pendingUserPrefsCommitsRef.current += 1;
+    const commit = userPrefsCommitQueueRef.current.then(async () => {
+      const nextPrefs = update(userPrefsRef.current);
+      await commitBackupRestoreBatch({}, {
+        [STORAGE_KEYS.role]: nextRole,
+        [STORAGE_KEYS.userPrefs]: nextPrefs,
+      });
+      userPrefsRef.current = nextPrefs;
+      setRole(nextRole);
+      setUserPrefs(nextPrefs);
+      return true;
+    }).catch((error: unknown) => {
+      showToast(`تغییر نشست ثبت نشد؛ مقادیر قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return false;
+    }).finally(() => {
+      pendingUserPrefsCommitsRef.current = Math.max(0, pendingUserPrefsCommitsRef.current - 1);
+    });
+    userPrefsCommitQueueRef.current = commit.then(() => undefined);
+    return commit;
+  }, [showToast]);
+
   useEffect(() => {
     let active = true;
     const flush = () => { if (active) void flushDurableMeshOutbox().catch(() => undefined); };
@@ -1324,20 +1378,20 @@ function HesabApp() {
           setCompactHeaderNav((v) => !v);
           break;
         case 'toggle_density':
-          setUserPrefs((prev) => ({
+          void updateUserPrefsDurably((prev) => ({
             ...prev,
             tableDensity: prev.tableDensity === 'compact' ? 'comfortable' : 'compact',
           }));
           break;
         case 'toggle_privacy':
-          setUserPrefs((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }));
+          void updateUserPrefsDurably((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }));
           break;
         case 'lock_session':
           setSessionLocked(true);
           break;
       }
     },
-    []
+    [updateUserPrefsDurably]
   );
 
   // Global keyboard shortcuts (Ctrl/Cmd+K, Ctrl/Cmd+J, Alt+P, Alt+G, Alt+F, F1-F10, Escape)
@@ -1393,12 +1447,12 @@ function HesabApp() {
       }
       if (e.altKey && lower === 'h') {
         e.preventDefault();
-        setUserPrefs((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }));
+        void updateUserPrefsDurably((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }));
         return;
       }
       if (e.altKey && lower === 'd') {
         e.preventDefault();
-        setUserPrefs((prev) => ({
+        void updateUserPrefsDurably((prev) => ({
           ...prev,
           tableDensity: prev.tableDensity === 'compact' ? 'comfortable' : 'compact',
         }));
@@ -1508,6 +1562,7 @@ function HesabApp() {
   }, [
     lastUndo,
     handlePerformUndo,
+    updateUserPrefsDurably,
     handleRunShortcutAction,
     activeTab,
     recentTabs,
@@ -1577,38 +1632,51 @@ function HesabApp() {
     };
   }, [journals, invoices, inventory, cheques]);
 
-  const handleCycleThemeMode = () => {
-    setThemeMode((prev) => (prev === 'light' ? 'dark' : prev === 'dark' ? 'aura' : 'light'));
+  const handleCycleThemeMode = async (): Promise<boolean> => {
+    const nextMode: ThemeMode = themeMode === 'light' ? 'dark' : themeMode === 'dark' ? 'aura' : 'light';
+    try {
+      await commitBackupRestoreBatch({}, {
+        [STORAGE_KEYS.themeMode]: nextMode,
+        [STORAGE_KEYS.theme]: nextMode !== 'light',
+      });
+    } catch (error) {
+      showToast(`تغییر پوسته ثبت نشد؛ پوستهٔ فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return false;
+    }
+    setThemeMode(nextMode);
     playAudioCue('click', audioEnabled);
+    return true;
   };
 
-  const handleChangeRole = (nextRole: UserRole) => {
-    setRole(nextRole);
-    setUserPrefs((prev) => ({
-      ...prev,
+  const handleChangeRole = async (nextRole: UserRole): Promise<boolean> => {
+    const saved = await updateRoleAndPrefsDurably(nextRole, (current) => ({
+      ...current,
       permissions: { ...RBAC_ROLE_PRESETS[nextRole] },
     }));
-    if (!isTabAllowedForRole(activeTab, nextRole, Boolean(userPrefs.showAllModules))) {
+    if (!saved) return false;
+    if (!isTabAllowedForRole(activeTab, nextRole, Boolean(userPrefsRef.current.showAllModules))) {
       setActiveTab('overview');
     }
     playAudioCue('click', audioEnabled);
-    showToast(`نقش فعال به «${USER_ROLE_LABELS[nextRole]}» تغییر یافت.`);
+    showToast(`نقش فعال پس از ثبت پایدار محلی به «${USER_ROLE_LABELS[nextRole]}» تغییر یافت.`);
+    return true;
   };
 
-  const handleSwitchOperator = (op: RbacOperatorRecord) => {
-    setRole(op.role);
-    setUserPrefs((prev) => ({
-      ...prev,
+  const handleSwitchOperator = async (op: RbacOperatorRecord): Promise<boolean> => {
+    const saved = await updateRoleAndPrefsDurably(op.role, (current) => ({
+      ...current,
       displayName: op.fullName,
       email: op.email,
       permissions: { ...op.permissions },
     }));
-    if (!isTabAllowedForRole(activeTab, op.role, Boolean(userPrefs.showAllModules))) {
+    if (!saved) return false;
+    if (!isTabAllowedForRole(activeTab, op.role, Boolean(userPrefsRef.current.showAllModules))) {
       setActiveTab('overview');
     }
     appendAudit('تغییر اپراتور فعال', 'تنظیمات RBAC', `نشست به ${op.fullName} منتقل شد.`);
     playAudioCue('success', audioEnabled);
-    showToast(`اپراتور فعال به «${op.fullName}» تغییر یافت.`);
+    showToast(`اپراتور فعال پس از ثبت پایدار محلی به «${op.fullName}» تغییر یافت.`);
+    return true;
   };
 
   const recordOfflineMutationAndBroadcast = (
@@ -1918,6 +1986,7 @@ function HesabApp() {
     return true;
   };
 
+    const localRestoreValues: Record<string, unknown> = {};
   const handleImportBackup = async (jsonText: string): Promise<boolean> => {
     let snap: Partial<FullBackupSnapshot>;
     try {
@@ -1969,8 +2038,17 @@ function HesabApp() {
     if (snap.invoiceSettings) durableValues[STORAGE_KEYS.invoiceSettings] = snap.invoiceSettings;
     if (snap.filterPresets) durableValues[STORAGE_KEYS.filterPresets] = snap.filterPresets;
 
-    try { await commitDurableStorageBatch(durableValues); }
-    catch (error) {
+    if (snap.operators) localRestoreValues[STORAGE_KEYS.operators] = snap.operators;
+    if (snap.userPrefs) localRestoreValues[STORAGE_KEYS.userPrefs] = snap.userPrefs;
+    if (snap.role) localRestoreValues[STORAGE_KEYS.role] = snap.role;
+    if (snap.offlineQueue) localRestoreValues[STORAGE_KEYS.offlineQueue] = snap.offlineQueue;
+
+    let backupRestoreCommit: Awaited<ReturnType<typeof commitBackupRestoreBatch>>;
+    try {
+      // The local-only settings journal and all shared business records commit
+      // in one canonical IndexedDB transaction. localStorage is only a mirror.
+      backupRestoreCommit = await commitBackupRestoreBatch(durableValues, localRestoreValues);
+    } catch (error) {
       playAudioCue('warning', audioEnabled);
       showToast(`بازیابی متوقف شد؛ نسخهٔ فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
       return false;
@@ -1998,7 +2076,7 @@ function HesabApp() {
     if (snap.costCenters) setCostCenters(snap.costCenters);
     if (snap.subcontractJobs) setSubcontractJobs(snap.subcontractJobs);
     if (snap.importDossiers) setImportDossiers(snap.importDossiers);
-    if (snap.operators) { saveStored(STORAGE_KEYS.operators, snap.operators); setOperators(snap.operators); }
+    if (snap.operators) setOperators(snap.operators);
     if (snap.voucherTemplates) setVoucherTemplates(snap.voucherTemplates);
     if (snap.pettyCash) setPettyCash(snap.pettyCash);
     if (snap.recurringVouchers) setRecurringVouchers(snap.recurringVouchers);
@@ -2013,13 +2091,15 @@ function HesabApp() {
     if (snap.company) setCompany(snap.company);
     if (snap.lockedFiscalYears) setLockedFiscalYears(snap.lockedFiscalYears);
     if (snap.invoiceSettings) setInvoiceSettings(snap.invoiceSettings);
-    if (snap.userPrefs) { saveStored(STORAGE_KEYS.userPrefs, snap.userPrefs); setUserPrefs(snap.userPrefs); }
-    if (snap.role) { saveStored(STORAGE_KEYS.role, snap.role); setRole(snap.role); }
+    if (snap.userPrefs) setUserPrefs(snap.userPrefs);
+    if (snap.role) setRole(snap.role);
     if (snap.filterPresets) setSavedFilterPresets(snap.filterPresets);
-    if (snap.offlineQueue) { saveStored(STORAGE_KEYS.offlineQueue, snap.offlineQueue); setOfflineQueue(snap.offlineQueue); }
+    if (snap.offlineQueue) setOfflineQueue(snap.offlineQueue);
     appendAudit('بازیابی پشتیبان JSON', 'تنظیمات', 'داده‌های کامل شامل لایه‌های FIFO از فایل پشتیبان بازیابی شد.');
     playAudioCue('success', audioEnabled);
-    showToast('فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
+    showToast(backupRestoreCommit.localPendingKeys.length > 0
+      ? `داده‌ها به‌صورت پایدار بازیابی شدند؛ همگام‌سازی نسخه‌های محلی ${toPersianDigits(backupRestoreCommit.localPendingKeys.length)} کلید برای راه‌اندازی بعدی ثبت شد.`
+      : 'فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
     return true;
   };
 
@@ -2063,7 +2143,17 @@ function HesabApp() {
       values[STORAGE_KEYS.userPrefs] = DEFAULT_USER_PREFERENCES;
     }
     try {
-      await saveStoredBatch(values);
+      if (scope === 'settings') {
+        // Device-local preferences must have a replayable IndexedDB journal;
+        // a best-effort localStorage write is not sufficient before publishing UI.
+        const { [STORAGE_KEYS.userPrefs]: localUserPrefs, ...sharedValues } = values;
+        await commitBackupRestoreBatch(
+          sharedValues,
+          { [STORAGE_KEYS.userPrefs]: localUserPrefs },
+        );
+      } else {
+        await saveStoredBatch(values);
+      }
     } catch (error) {
       showToast(`بازنشانی انجام نشد؛ داده‌های فعلی حفظ شدند: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
       return;
@@ -2125,12 +2215,29 @@ function HesabApp() {
       [STORAGE_KEYS.auditLogs]: INITIAL_AUDIT_LOGS,
       [STORAGE_KEYS.notifications]: INITIAL_NOTIFICATIONS,
       [STORAGE_KEYS.themeMode]: 'light',
+      [STORAGE_KEYS.theme]: false,
+      [STORAGE_KEYS.role]: role,
     };
+    const localResetKeys = new Set<string>([
+      STORAGE_KEYS.role,
+      STORAGE_KEYS.theme,
+      STORAGE_KEYS.operators,
+      STORAGE_KEYS.snapshots,
+      STORAGE_KEYS.aiModels,
+      STORAGE_KEYS.offlineQueue,
+      STORAGE_KEYS.userPrefs,
+      STORAGE_KEYS.themeMode,
+    ]);
+    const localResetValues: Record<string, unknown> = {};
+    const sharedResetValues: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(resetValues)) {
+      if (localResetKeys.has(key)) localResetValues[key] = value;
+      else sharedResetValues[key] = value;
+    }
     try {
-      // Shared business records commit atomically in canonical IndexedDB before
-      // any React state or success feedback is changed. Device-local settings
-      // are mirrored best-effort by saveStoredBatch after the shared commit.
-      await saveStoredBatch(resetValues);
+      // Shared business records and the replayable device-settings journal are
+      // committed in one canonical IndexedDB transaction before UI publication.
+      await commitBackupRestoreBatch(sharedResetValues, localResetValues);
     } catch (error) {
       showToast(`بازنشانی کامل انجام نشد؛ وضعیت فعلی برنامه حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
       return;
@@ -2138,7 +2245,7 @@ function HesabApp() {
     try {
       // Remove stale compatibility/device mirrors only after canonical IndexedDB
       // has committed the reset. Startup recovery can rehydrate shared mirrors.
-      resetAllDemoData();
+      resetAllDemoData([...localResetKeys]);
     } catch {
       showToast('داده‌های اصلی محلی بازنشانی شدند؛ پاک‌سازی برخی نسخه‌های سازگاری کامل نشد.');
     }
@@ -2423,39 +2530,40 @@ function HesabApp() {
           fiscalYear={company.fiscalYear}
           companyName={company.companyName}
           currencyUnit={userPrefs.currencyUnit}
-          onToggleCurrencyUnit={() =>
-            setUserPrefs((prev) => ({
+          onToggleCurrencyUnit={() => {
+            void updateUserPrefsDurably((prev) => ({
               ...prev,
               currencyUnit: prev.currencyUnit === 'IRR' ? 'IRT' : 'IRR',
-            }))
-          }
+            }));
+          }}
           tableDensity={userPrefs.tableDensity}
-          onToggleTableDensity={() =>
-            setUserPrefs((prev) => ({
+          onToggleTableDensity={() => {
+            void updateUserPrefsDurably((prev) => ({
               ...prev,
               tableDensity: prev.tableDensity === 'compact' ? 'comfortable' : 'compact',
-            }))
-          }
+            }));
+          }}
           privacyBlur={userPrefs.privacyBlur}
-          onTogglePrivacyBlur={() =>
-            setUserPrefs((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }))
-          }
+          onTogglePrivacyBlur={() => {
+            void updateUserPrefsDurably((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }));
+          }}
           audioEnabled={audioEnabled}
-          onToggleAudio={() =>
-            setUserPrefs((prev) => ({
+          onToggleAudio={() => {
+            void updateUserPrefsDurably((prev) => ({
               ...prev,
               audioFeedbackEnabled: prev.audioFeedbackEnabled === false,
-            }))
-          }
+            }));
+          }}
           topBarPrefs={userPrefs.topBarPrefs}
           compactHeaderNav={compactHeaderNav}
           showAllModules={Boolean(userPrefs.showAllModules)}
           onToggleShowAllModules={() => {
             const nextShowAll = !Boolean(userPrefs.showAllModules);
-            setUserPrefs((prev) => ({ ...prev, showAllModules: nextShowAll }));
-            if (!nextShowAll && !isTabAllowedForRole(activeTab, role, false)) {
-              setActiveTab('overview');
-            }
+            void updateUserPrefsDurably((prev) => ({ ...prev, showAllModules: nextShowAll })).then((saved) => {
+              if (saved && !nextShowAll && !isTabAllowedForRole(activeTab, role, false)) {
+                setActiveTab('overview');
+              }
+            });
           }}
           pendingOfflineCount={
             offlineQueue.filter((q) => q.status === 'pending' || q.status === 'conflict').length
@@ -2516,10 +2624,11 @@ function HesabApp() {
             showAllModules={Boolean(userPrefs.showAllModules)}
             onToggleShowAllModules={() => {
               const nextShowAll = !Boolean(userPrefs.showAllModules);
-              setUserPrefs((prev) => ({ ...prev, showAllModules: nextShowAll }));
-              if (!nextShowAll && !isTabAllowedForRole(activeTab, role, false)) {
-                setActiveTab('overview');
-              }
+              void updateUserPrefsDurably((prev) => ({ ...prev, showAllModules: nextShowAll })).then((saved) => {
+                if (saved && !nextShowAll && !isTabAllowedForRole(activeTab, role, false)) {
+                  setActiveTab('overview');
+                }
+              });
             }}
             pinned={sidebarPinned}
             onTogglePinned={toggleSidebarPinned}
@@ -4198,8 +4307,9 @@ function HesabApp() {
         ensembleEnabled={Boolean(userPrefs.aiEnsembleEnabled)}
         voiceOutputEnabled={Boolean(userPrefs.aiVoiceOutput)}
         onSelectModel={(id) => {
-          setUserPrefs((prev) => ({ ...prev, selectedLocalModelId: id }));
-          showToast('مدل بومی فعال هوش مصنوعی تغییر یافت.');
+          void updateUserPrefsDurably((prev) => ({ ...prev, selectedLocalModelId: id })).then((saved) => {
+            if (saved) showToast('مدل بومی فعال هوش مصنوعی تغییر یافت.');
+          });
         }}
         onToggleModel={(id) =>
           setAiModels((prev) => prev.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m)))
@@ -4214,12 +4324,12 @@ function HesabApp() {
           playAudioCue('success', audioEnabled);
           showToast(`مدل بومی «${model.name}» با موفقیت نصب و اضافه شد.`);
         }}
-        onToggleEnsemble={(enabled) =>
-          setUserPrefs((prev) => ({ ...prev, aiEnsembleEnabled: enabled }))
-        }
-        onToggleVoiceOutput={(enabled) =>
-          setUserPrefs((prev) => ({ ...prev, aiVoiceOutput: enabled }))
-        }
+        onToggleEnsemble={(enabled) => {
+          void updateUserPrefsDurably((prev) => ({ ...prev, aiEnsembleEnabled: enabled }));
+        }}
+        onToggleVoiceOutput={(enabled) => {
+          void updateUserPrefsDurably((prev) => ({ ...prev, aiVoiceOutput: enabled }));
+        }}
         onOpenTimeMachine={() => {
           setAiAssistantOpen(false);
           setTimeMachineOpen(true);
