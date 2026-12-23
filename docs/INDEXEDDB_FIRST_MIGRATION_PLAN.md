@@ -206,3 +206,22 @@ The component preferences are mostly non-accounting UI state. Follow-up notes an
 4. Replace the legacy offline activity projection with an ACK-backed view of the durable per-peer journal; implement durable, domain-aware manual conflict resolution. Never mark an operation delivered without a receiver's durable ACK.
 5. Keep P2P and Supabase independent of local commit success; complete Supabase convergence, encrypted backup/restore and real multi-device acceptance separately.
 6. Transfer reviewed changes to `pwa/preview` selectively only after branch-divergence review; verify the deployment workflow and published PWA URL before claiming preview is updated.
+
+
+## PR #114 — legacy conflict UI fail-safe (merged)
+
+PR #114 was squash-merged as `ce6dd052b53867ab7a1fd4c2440b96d6b196449a` after PostgreSQL migration, integration, and Playwright workflows all passed on exact head `232a9bca8da1d62e40aef1476a4f428a9903e49f`.
+
+The legacy `OfflineQueueItem` activity projection is not a canonical conflict record. Its prior resolver only changed display text and status, falsely implying that local/remote data had been applied. The resolver now leaves the projection unchanged; the modal actions are disabled and no success audit/toast is emitted. This safely prevents false resolution claims but does not implement P2P conflict reconciliation.
+
+Important distinction: `sharedSyncEngine.resolveSharedSyncConflict` is a separate, durable Supabase shared-record conflict path. It writes the selected local record plus outbox (or applies the remote record) before marking that conflict resolved. Do not treat it as the missing P2P peer-journal resolver. Add restart/failure-injection tests around the gap between canonical record application and conflict-status transition, and design P2P conflict resolution against peer-specific journal semantics.
+
+## Updated remaining gaps after PR #114
+
+1. Complete P2P peer-journal conflict reconciliation and expose only durable conflict actions; keep the legacy activity projection non-authoritative.
+2. Add quota, transaction-abort, and restart tests for mutation families migrated in PRs #109–#112 and for conflict resolution transitions.
+3. Finish the direct shared-state mutation inventory and durable-before-UI migration.
+4. Replace synchronous localStorage-based React initialization with IndexedDB-primary hydration; preserve tombstones and quarantine divergent copies.
+5. Retire post-render persistence fallback only after all business mutation paths have explicit durable commits.
+6. Continue Supabase convergence, encrypted backup/restore, and real multi-device acceptance independently of local commit success.
+7. Transfer reviewed changes to `pwa/preview` selectively after branch-divergence review and verify the actual deployment before claiming Preview changed.
