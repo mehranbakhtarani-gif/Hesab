@@ -41,7 +41,7 @@ const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWo
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
 import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
-import { acknowledgePeerOperation, hasReceivedPeerOperation, recordReceivedPeerOperation } from './data/peerOperationJournal';
+import { acknowledgePeerOperation, hasReceivedPeerOperation, recordDurablePeerConflict, recordReceivedPeerOperation } from './data/peerOperationJournal';
 import { flushDurableMeshOutbox, queueDurableMeshPacket } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
@@ -1043,8 +1043,18 @@ function HesabApp() {
         };
         if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload)) {
           try {
+            const conflictId = `p2p-${pkt.fromDeviceId || 'unknown'}-${pkt.storageKey}-${pkt.sentAt}`;
+            await recordDurablePeerConflict({
+              id: conflictId,
+              originDeviceId: pkt.fromDeviceId || 'unknown',
+              recordKey: pkt.storageKey,
+              localPayload: localPayloadByKey[pkt.storageKey],
+              remotePayload: pkt.payload,
+            });
+            // Keep the legacy settings projection during migration; the canonical journal
+            // write above must succeed first so conflict recovery is not tied to that vault.
             await saveDurablePeerConflict({
-              id: `p2p-${pkt.fromDeviceId || 'unknown'}-${pkt.storageKey}-${pkt.sentAt}`,
+              id: conflictId,
               storageKey: pkt.storageKey,
               fromDeviceId: pkt.fromDeviceId || 'unknown',
               fromName: pkt.fromName || 'دستگاه همتا',
