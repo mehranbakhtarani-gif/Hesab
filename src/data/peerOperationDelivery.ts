@@ -15,11 +15,18 @@ import {
 export async function queueDurableMeshPacket(
   packet: MeshDeltaPacket,
   stableOperationId?: string,
+  targetDeviceIds?: string[],
 ): Promise<string | null> {
   const identity = await ensureLocalMeshIdentity();
   const originDeviceId = identity.deviceId;
   const durablePacket = { ...packet, fromDeviceId: originDeviceId };
-  const peers = (await loadPairedPeersFromIdb()).filter((peer) => peer.status === 'paired');
+  const pairedPeers = (await loadPairedPeersFromIdb()).filter((peer) => peer.status === 'paired');
+  const peers = targetDeviceIds
+    ? pairedPeers.filter((peer) => targetDeviceIds.includes(peer.deviceId))
+    : pairedPeers;
+  if (targetDeviceIds && (targetDeviceIds.length < 1 || targetDeviceIds.some((id) => !peers.some((peer) => peer.deviceId === id)))) {
+    throw new Error('دستگاه مقصد حل تعارض در فهرست همتاهای جفت‌شده موجود نیست؛ نتیجه فقط محلی ذخیره شد و انتشار تکمیل نشد.');
+  }
   if (peers.length === 0) return null;
   if (peers.length > 2) {
     throw new Error('بیش از دو دستگاه همتای فعال ثبت شده است؛ سقف کل دستگاه‌های فضای کاری سه دستگاه است.');
