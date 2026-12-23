@@ -244,3 +244,16 @@ This section supersedes earlier PR-state notes above where they conflict with th
 - Repository state after merge: 18 open PRs (previously 19); PR #106 is no longer open.
 - Remaining caveat: this is an IndexedDB-first persistence milestone, not completion of the full Local-first read-path migration, P2P delivery/ACK acceptance, Supabase sync, encrypted backup/restore, or three-device testing.
 - Next: refresh the integration branch's post-merge head, review the stale backup/restore and PWA-related PRs selectively, then advance the canonical persistence/read-path and recovery roadmap. Preview remains a separate deployment task and is not claimed updated by this merge.
+
+
+
+## Verified execution update — 2026-12-23 (backup restore chain reconciled)
+
+- The integration branch now contains the complete backup-restore durability chain: shared records plus a versioned local-settings journal are committed together in IndexedDB; startup replays the journal before editable workspaces are exposed; the marker remains on quota/write failure and is cleared only after all settings are mirrored.
+- The integration E2E suite contains coverage for successful interrupted-restore replay, quota failure followed by next-startup retry, unsupported/corrupt journal fail-closed behavior, and invalid values rejected before any setting is overwritten.
+- The exact integration commit `f71b4bca74924d51c3e8bada8b6322adedee1f26` had successful browser E2E, validation and PostgreSQL migration check runs.
+- Open stacked PRs #80, #81, #83 and #84 were closed as superseded after GitHub commit comparison confirmed each branch head was already an ancestor of `integration/final-main-merge-v2` (zero unique commits ahead). Their implementation and tests remain in Integration; no changes were dropped.
+- Open PR count is now 14.
+- Updated `docs/INDEXEDDB_FIRST_MIGRATION_PLAN.md` to distinguish the completed IndexedDB-first write boundary from the still-incomplete IndexedDB-native read/hydration migration. `loadStored` still initializes React synchronously from localStorage; startup reconciliation and conflict gating reduce risk but do not complete the target read architecture.
+- Next implementation focus: exhaustive storage call-site and remote-record mirror-repair audit, then move domain hydration to canonical IndexedDB behind the existing startup barrier. After that, continue multi-key accounting atomicity and real P2P/Supabase acceptance.
+- Preview remains unchanged. Its branch is highly divergent from Integration; only a reviewed selective transfer is acceptable.
