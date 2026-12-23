@@ -338,3 +338,12 @@ Next: finish the legacy queue/conflict reconciliation against the durable P2P jo
 - Conflict snapshots are immutable/idempotent and preserve local/remote payloads. Resolution has explicit `open → resolving → resolved` transitions; the chosen payload and intent are persisted before business-record application, and finalization requires a resolving intent.
 - This is persistence/state-machine groundwork only. The PR intentionally does not activate conflict-resolution UI or claim atomicity across the peer journal and canonical business-record database. Restart orchestration that reapplies a selected payload and then finalizes the conflict remains outstanding.
 - Next: implement recoverable domain-aware resolution orchestration, expose durable conflicts in the UI only after that contract is complete, and add failure/restart tests across the journal/business-commit boundary.
+
+
+## Verified execution update — PR #117 (operation-linked conflict capture)
+
+- PR #117 was squash-merged as `34c0466792b7d96a78eaee85f0b165099ae392be` after all three required workflows passed on exact head `974c934405ec762ce4700083f4ad724dd9f8ba35`.
+- The receive path now passes the durable operation ID into conflict capture. Conflict IDs are stable per operation, preventing retries from creating independent conflict entries.
+- Manual-policy conflicts are written to the canonical peer conflict journal; failure to persist the conflict returns a failed receive result so the transport must not ACK it.
+- This closes the gap between operation identity and durable conflict capture. It does not yet implement selected-payload application or restart recovery for conflicts left in `resolving`.
+- Next: build domain-aware resolution application and replay of `resolving` intents, with failure-injection tests around business-record commit and conflict finalization.
