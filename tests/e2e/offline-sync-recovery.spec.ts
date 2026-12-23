@@ -400,7 +400,23 @@ test('replays a persisted P2P conflict-resolution intent from IndexedDB after ap
   await page.reload();
   const offlineEntry = page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' });
   if (await offlineEntry.isVisible({ timeout: 5_000 }).catch(() => false)) await offlineEntry.click();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  // Wait for the durable recovery saga itself, not a dashboard-specific heading.
+  // The intent is finalized only after its selected payload has been committed.
+  await expect.poll(async () => page.evaluate(async (id) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-peer-operation-journal-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const status = await new Promise<string | undefined>((resolve, reject) => {
+      const tx = db.transaction('conflicts', 'readonly');
+      const request = tx.objectStore('conflicts').get(id);
+      request.onsuccess = () => resolve(request.result?.status);
+      request.onerror = () => reject(request.error);
+      tx.oncomplete = () => db.close();
+    });
+    return status;
+  }, conflictId), { timeout: 30_000 }).toBe('resolved');
 
   const recovered = await page.evaluate(async (id) => {
     const peerDb = await new Promise<IDBDatabase>((resolve, reject) => {
