@@ -4,6 +4,7 @@ import { LoginScreen } from './components/LoginScreen';
 import { CashShiftCloseModal } from './components/CashShiftCloseModal';
 import { PeriodCloseModal } from './components/PeriodCloseModal';
 import { SyncConflictPanel } from './components/SyncConflictPanel';
+import { DurablePeerConflictPanel } from './components/DurablePeerConflictPanel';
 
 import { BackgroundScene } from './components/BackgroundScene';
 import { DesktopSidebar } from './components/DesktopSidebar';
@@ -41,7 +42,7 @@ const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWo
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
 import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
-import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePeerConflictResolution, hasReceivedPeerOperation, listDurablePeerConflicts, recordDurablePeerConflict, recordReceivedPeerOperation } from './data/peerOperationJournal';
+import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePeerConflictResolution, hasReceivedPeerOperation, listDurablePeerConflicts, recordDurablePeerConflict, recordReceivedPeerOperation, startDurablePeerConflictResolution, type DurablePeerConflict } from './data/peerOperationJournal';
 import { recoverResolvingPeerConflicts } from './data/peerConflictRecovery';
 import { flushDurableMeshOutbox, queueDurableMeshPacket } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
@@ -636,6 +637,7 @@ function HesabApp() {
   const [backupRestoreRecoveryBlocked, setBackupRestoreRecoveryBlocked] = useState(false);
   const [storagePersistenceEnabled, setStoragePersistenceEnabled] = useState(false);
   const [sharedSyncConflicts, setSharedSyncConflicts] = useState<LocalSyncConflict[]>([]);
+  const [durablePeerConflicts, setDurablePeerConflicts] = useState<DurablePeerConflict[]>([]);
   const [sharedSyncError, setSharedSyncError] = useState<string | null>(null);
   const [cashShiftCloseOpen, setCashShiftCloseOpen] = useState(false);
   const [periodCloseOpen, setPeriodCloseOpen] = useState(false);
@@ -657,6 +659,34 @@ function HesabApp() {
       setLastUndo(null);
     }, withUndo ? 5500 : 3400);
   }, []);
+
+  const handleResolveDurablePeerConflict = useCallback(async (conflictId: string, choice: 'local' | 'remote') => {
+    try {
+      const conflicts = await listDurablePeerConflicts(['open', 'resolving']);
+      const conflict = conflicts.find((item) => item.id === conflictId);
+      if (!conflict) throw new Error('تعارض پایدار موردنظر پیدا نشد.');
+      const requestedPayload = choice === 'local' ? conflict.localPayload : conflict.remotePayload;
+      if (!isSupportedMeshDeltaPayload(conflict.recordKey, requestedPayload)) {
+        throw new Error('نسخهٔ انتخاب‌شده با قرارداد دادهٔ این بخش سازگار نیست؛ هیچ تغییری اعمال نشد.');
+      }
+
+      // Persist the user's choice before touching the canonical business record.
+      const intent = await startDurablePeerConflictResolution(conflictId, choice);
+      const chosenPayload = intent.resolution?.chosenPayload;
+      if (!isSupportedMeshDeltaPayload(intent.recordKey, chosenPayload)) {
+        throw new Error('قصد بازیابی ذخیره‌شده معتبر نیست؛ دادهٔ محلی دست‌نخورده باقی ماند.');
+      }
+      await commitDurableStorageBatch({ [intent.recordKey]: chosenPayload });
+      await finishDurablePeerConflictResolution(conflictId);
+
+      setDurablePeerConflicts(await listDurablePeerConflicts(['open', 'resolving']));
+      showToast('نسخهٔ انتخاب‌شده پایدار ذخیره شد؛ برنامه برای بارگذاری دادهٔ نهایی بازآوری می‌شود.');
+      window.setTimeout(() => window.location.reload(), 700);
+    } catch (error) {
+      showToast(error instanceof Error ? `حل تعارض P2P انجام نشد: ${error.message}` : 'حل تعارض P2P انجام نشد؛ انتخاب و دادهٔ محلی حفظ شدند.');
+      setDurablePeerConflicts(await listDurablePeerConflicts(['open', 'resolving']).catch(() => []));
+    }
+  }, [showToast]);
 
   const handlePerformUndo = useCallback(async () => {
     if (!lastUndo) return;
@@ -761,6 +791,8 @@ function HesabApp() {
           commitPayload: (recordKey, payload) => commitDurableStorageBatch({ [recordKey]: payload }),
           finalizeConflict: (conflictId) => finishDurablePeerConflictResolution(conflictId),
         });
+        if (!active) return;
+        setDurablePeerConflicts(await listDurablePeerConflicts(['open', 'resolving']));
 
         const legacyRecovery = await recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS));
         const localFirstRecovery = await recoverMissingSharedRecordsFromLocalDatabase(Object.values(STORAGE_KEYS));
@@ -1074,7 +1106,7 @@ function HesabApp() {
               recordKey: pkt.storageKey,
               detectedAt: pkt.sentAt,
             });
-            await recordDurablePeerConflict({
+            const durableConflict = await recordDurablePeerConflict({
               id: conflictId,
               operationId: operationId ?? null,
               originDeviceId: pkt.fromDeviceId || 'unknown',
@@ -1082,6 +1114,7 @@ function HesabApp() {
               localPayload: localPayloadByKey[pkt.storageKey],
               remotePayload: pkt.payload,
             });
+            setDurablePeerConflicts((current) => [...current.filter((item) => item.id !== durableConflict.id), durableConflict]);
             // Keep the legacy settings projection during migration; the canonical journal
             // write above must succeed first so conflict recovery is not tied to that vault.
             await saveDurablePeerConflict({
@@ -1112,7 +1145,7 @@ function HesabApp() {
               recordKey: pkt.storageKey,
               detectedAt: pkt.sentAt,
             });
-            await recordDurablePeerConflict({
+            const durableConflict = await recordDurablePeerConflict({
               id: conflictId,
               operationId: operationId ?? null,
               originDeviceId: pkt.fromDeviceId || 'unknown',
@@ -1121,6 +1154,7 @@ function HesabApp() {
               remotePayload: pkt.payload,
               detectedAt: pkt.sentAt,
             });
+            setDurablePeerConflicts((current) => [...current.filter((item) => item.id !== durableConflict.id), durableConflict]);
           } catch (error) {
             showToast(error instanceof Error
               ? `تعارض دستی در ژورنال پایدار ثبت نشد؛ ACK صادر نمی‌شود: ${error.message}`
@@ -4846,6 +4880,10 @@ function HesabApp() {
           </div>
         </div>
       )}
+      <DurablePeerConflictPanel
+        conflicts={durablePeerConflicts}
+        onResolve={handleResolveDurablePeerConflict}
+      />
       <SyncConflictPanel
         conflicts={sharedSyncConflicts}
         onResolve={async (conflictId, choice) => {
