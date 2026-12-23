@@ -304,3 +304,19 @@ This section supersedes earlier PR-state notes above where they conflict with th
 - This closes those three mutation paths only; it does not complete the repository-wide direct-mutation audit or per-handler quota/restart coverage.
 - PR #112 is open to make invoice print settings durable before state publication. Its three exact-head CI workflows are pending; do not merge until all pass.
 - The open PR count at this checkpoint is 12. Several are stale/stacked CI or documentation proposals and require exact-base comparison before any merge.
+
+
+## Verified execution update — 2026-12-23 (PRs #109–#113)
+
+This section supersedes earlier PR-state notes above where they conflict with the current GitHub state.
+
+- PR #109 (bulk journal finalization and reset durability) is merged as `f10e1013f0342dfe60e244ee56d29272eed7fca0`.
+- PR #110 (durable currency-rate edits) is merged as `4be358248d0ef884b141a13740c96e7756e1e7ec`.
+- PR #111 (durable bank-loan and dye-lot mutations) is merged as `975b8fb823b84541a9a732723a7c078ab3c3a8cc`.
+- PR #112 (durable invoice print settings) is merged as `7738d62fe19874e0085beaefe3f5307280d6d8da`.
+- PR #113 (P2P retry/ACK semantics) passed all three required workflows on exact head `90aad418b73d848c3cbfe64a0072ac36df4f21ef` and was squash-merged as `e93d9cf50fc7c5eb4243811b62d92e9b5646ba4c`.
+- PR #113 prevents online connectivity or a manual retry action from falsely marking activity as delivered. Durable receiver acknowledgement remains the delivery criterion. The legacy activity projection is still separate from the per-peer operation journal; durable manual conflict resolution and a complete ACK-backed queue view remain open.
+- Local-first mutation coverage has improved, but the repository-wide direct-mutation audit, targeted quota/restart coverage for each migrated handler family, IndexedDB-native initial rendering, and retirement of post-render persistence fallback are not complete.
+- The PWA preview branch has not been updated by these integration merges. Do not infer a deployed preview update from integration-branch changes.
+
+Next: finish the legacy queue/conflict reconciliation against the durable P2P journal, complete the remaining Local-first mutation/read migration, then continue Supabase sync/backup and real-device acceptance. Preview transfer remains a separate selective integration task.
