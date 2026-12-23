@@ -731,7 +731,7 @@ function HesabApp() {
     };
   }, []);
 
-  // Replay an interrupted backup restore before hydrating any localStorage-backed state.
+  // Replay interrupted restores, reconcile mirrors, then hydrate shared React state from canonical IndexedDB.
   useEffect(() => {
     let active = true;
     recoverPendingBackupRestore()
@@ -779,7 +779,7 @@ function HesabApp() {
           if (recoveredValues[STORAGE_KEYS.userPrefs]) setUserPrefs(recoveredValues[STORAGE_KEYS.userPrefs] as UserPreferences);
           if (recoveredValues[STORAGE_KEYS.role]) setRole(recoveredValues[STORAGE_KEYS.role] as UserRole);
           showToast(
-            `${toPersianDigits(recoveredKeys.length)} کلید اطلاعاتی پس از پاک شدن کش مرورگر، به‌صورت خودکار از مخزن پایدار IndexedDB بازیابی شد.`
+            `${toPersianDigits(recoveredKeys.length)} بخش مشترک پس از تطبیق نسخه‌ها از مخزن اصلی IndexedDB بارگذاری شد.`
           );
         }
       })
