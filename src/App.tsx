@@ -145,7 +145,6 @@ import {
   createFullBackupSnapshot,
   FullBackupSnapshot,
   loadStored,
-  resetAllDemoData,
   saveStored,
   setStorageConflictKeys,
   recoverMissingSharedRecordsFromLocalDatabase,
@@ -2008,27 +2007,97 @@ function HesabApp() {
     showToast('اسنپ‌شات حذف شد.');
   };
 
-  const handleSelectiveReset = (scope: 'invoices' | 'journals' | 'settings') => {
+  const handleSelectiveReset = async (scope: 'invoices' | 'journals' | 'settings') => {
+    const values: Record<string, unknown> = {};
+    if (scope === 'invoices') {
+      values[STORAGE_KEYS.invoices] = INITIAL_INVOICES;
+      values[STORAGE_KEYS.pinnedInvoices] = [];
+    } else if (scope === 'journals') {
+      values[STORAGE_KEYS.journals] = INITIAL_JOURNAL_ENTRIES;
+      values[STORAGE_KEYS.voucherTemplates] = INITIAL_VOUCHER_TEMPLATES;
+    } else {
+      values[STORAGE_KEYS.company] = DEFAULT_COMPANY_SETTINGS;
+      values[STORAGE_KEYS.invoiceSettings] = DEFAULT_INVOICE_SETTINGS;
+      values[STORAGE_KEYS.userPrefs] = DEFAULT_USER_PREFERENCES;
+    }
+    try {
+      await saveStoredBatch(values);
+    } catch (error) {
+      showToast(`بازنشانی انجام نشد؛ داده‌های فعلی حفظ شدند: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return;
+    }
     if (scope === 'invoices') {
       setInvoices(INITIAL_INVOICES);
       setPinnedInvoices([]);
-      showToast('بخش فاکتورها به داده‌های نمونه بازنشانی شد.');
+      showToast('بخش فاکتورها پس از ثبت پایدار محلی بازنشانی شد.');
     } else if (scope === 'journals') {
       setJournals(INITIAL_JOURNAL_ENTRIES);
       setVoucherTemplates(INITIAL_VOUCHER_TEMPLATES);
-      showToast('بخش اسناد حسابداری بازنشانی شد.');
+      showToast('بخش اسناد حسابداری پس از ثبت پایدار محلی بازنشانی شد.');
     } else {
       setCompany(DEFAULT_COMPANY_SETTINGS);
       setInvoiceSettings(DEFAULT_INVOICE_SETTINGS);
       setUserPrefs(DEFAULT_USER_PREFERENCES);
-      showToast('تنظیمات شرکت، کاربر و فاکتور بازنشانی شد.');
+      showToast('تنظیمات شرکت، کاربر و فاکتور پس از ثبت محلی بازنشانی شد.');
     }
     playAudioCue('click', audioEnabled);
   };
 
-  const handleResetDemo = () => {
-    resetAllDemoData();
-    void clearIndexedDbVault();
+  const handleResetDemo = async () => {
+    const nextFifoLayers = seedInitialFifoLayers(INITIAL_INVENTORY);
+    const resetValues: Record<string, unknown> = {
+      [STORAGE_KEYS.journals]: INITIAL_JOURNAL_ENTRIES,
+      [STORAGE_KEYS.invoices]: INITIAL_INVOICES,
+      [STORAGE_KEYS.cheques]: INITIAL_CHEQUES,
+      [STORAGE_KEYS.assets]: INITIAL_ASSETS,
+      [STORAGE_KEYS.inventory]: INITIAL_INVENTORY,
+      [STORAGE_KEYS.purchaseOrders]: [],
+      [STORAGE_KEYS.lockedFiscalYears]: [],
+      [STORAGE_KEYS.fifoLayers]: nextFifoLayers,
+      [STORAGE_KEYS.movements]: INITIAL_MOVEMENTS,
+      [STORAGE_KEYS.bankTxs]: INITIAL_BANK_TXS,
+      [STORAGE_KEYS.currencies]: DEFAULT_CURRENCY_RATES,
+      [STORAGE_KEYS.parties]: INITIAL_PARTIES,
+      [STORAGE_KEYS.operators]: INITIAL_OPERATORS,
+      [STORAGE_KEYS.snapshots]: [],
+      [STORAGE_KEYS.aiModels]: DEFAULT_AI_MODELS,
+      [STORAGE_KEYS.voucherTemplates]: INITIAL_VOUCHER_TEMPLATES,
+      [STORAGE_KEYS.pettyCash]: INITIAL_PETTY_CASH,
+      [STORAGE_KEYS.recurringVouchers]: INITIAL_RECURRING_VOUCHERS,
+      [STORAGE_KEYS.bankLoans]: INITIAL_BANK_LOANS,
+      [STORAGE_KEYS.dyeLots]: INITIAL_DYE_LOTS,
+      [STORAGE_KEYS.warehouseSlips]: INITIAL_WAREHOUSE_SLIPS,
+      [STORAGE_KEYS.bomFormulas]: INITIAL_BOM_FORMULAS,
+      [STORAGE_KEYS.installments]: INITIAL_INSTALLMENT_PLANS,
+      [STORAGE_KEYS.pinnedInvoices]: [],
+      [STORAGE_KEYS.accounts]: INITIAL_ACCOUNTS,
+      [STORAGE_KEYS.employees]: INITIAL_EMPLOYEES,
+      [STORAGE_KEYS.costCenters]: INITIAL_COST_CENTERS,
+      [STORAGE_KEYS.subcontractJobs]: INITIAL_SUBCONTRACT_JOBS,
+      [STORAGE_KEYS.importDossiers]: INITIAL_IMPORT_DOSSIERS,
+      [STORAGE_KEYS.offlineQueue]: INITIAL_OFFLINE_QUEUE,
+      [STORAGE_KEYS.company]: DEFAULT_COMPANY_SETTINGS,
+      [STORAGE_KEYS.invoiceSettings]: DEFAULT_INVOICE_SETTINGS,
+      [STORAGE_KEYS.userPrefs]: DEFAULT_USER_PREFERENCES,
+      [STORAGE_KEYS.filterPresets]: DEFAULT_INVOICE_FILTER_PRESETS,
+      [STORAGE_KEYS.auditLogs]: INITIAL_AUDIT_LOGS,
+      [STORAGE_KEYS.notifications]: INITIAL_NOTIFICATIONS,
+      [STORAGE_KEYS.themeMode]: 'light',
+    };
+    try {
+      // Shared business records commit atomically in canonical IndexedDB before
+      // any React state or success feedback is changed. Device-local settings
+      // are mirrored best-effort by saveStoredBatch after the shared commit.
+      await saveStoredBatch(resetValues);
+    } catch (error) {
+      showToast(`بازنشانی کامل انجام نشد؛ وضعیت فعلی برنامه حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return;
+    }
+    try {
+      await clearIndexedDbVault();
+    } catch {
+      showToast('داده‌های اصلی محلی بازنشانی شدند؛ پاک‌سازی مخزن سازگاری قدیمی کامل نشد.');
+    }
     setJournals(INITIAL_JOURNAL_ENTRIES);
     setInvoices(INITIAL_INVOICES);
     setCheques(INITIAL_CHEQUES);
@@ -2036,7 +2105,7 @@ function HesabApp() {
     setInventory(INITIAL_INVENTORY);
     setPurchaseOrders([]);
     setLockedFiscalYears([]);
-    setFifoLayers(seedInitialFifoLayers(INITIAL_INVENTORY));
+    setFifoLayers(nextFifoLayers);
     setMovements(INITIAL_MOVEMENTS);
     setBankTxs(INITIAL_BANK_TXS);
     setCurrencies(DEFAULT_CURRENCY_RATES);
@@ -2067,30 +2136,34 @@ function HesabApp() {
     setNotifications(INITIAL_NOTIFICATIONS);
     setThemeMode('light');
     playAudioCue('success', audioEnabled);
-    showToast('تمام داده‌های برنامه و حافظه IndexedDB به حالت استاندارد بازنشانی شد.');
+    showToast('تمام داده‌ها پس از ثبت پایدار محلی به حالت استاندارد بازنشانی شدند.');
   };
 
-  const handleFinalizeAllDrafts = (): number => {
+  const handleFinalizeAllDrafts = async (): Promise<number> => {
     if (!userPrefs.permissions.canFinalizeVoucher) {
       showToast('شما مجوز قطعی‌سازی دسته‌ای اسناد را ندارید.');
       return 0;
     }
-    let finalizedCount = 0;
-    const undoSnap: UndoPayload = { label: 'قطعی‌سازی دسته‌ای اسناد', journals, invoices, cheques };
-    setJournals((prev) =>
-      prev.map((j) => {
-        if (j.status === 'پیش‌نویس' && j.debit === j.credit) {
-          finalizedCount += 1;
-          return { ...j, status: 'قطعی' };
-        }
-        return j;
-      })
+    const nextJournals = journals.map((journal) =>
+      journal.status === 'پیش‌نویس' && journal.debit === journal.credit
+        ? { ...journal, status: 'قطعی' as const }
+        : journal
     );
-    if (finalizedCount > 0) {
-      appendAudit('قطعی‌سازی دسته‌ای اسناد', 'دستیار هوشمند', `${toPersianDigits(finalizedCount)} سند تراز قطعی شد.`);
-      playAudioCue('success', audioEnabled);
-      showToast(`${toPersianDigits(finalizedCount)} سند تراز قطعی شد.`, undoSnap);
+    const finalizedCount = nextJournals.filter((journal, index) =>
+      journal !== journals[index]
+    ).length;
+    if (finalizedCount === 0) return 0;
+    const undoSnap: UndoPayload = { label: 'قطعی‌سازی دسته‌ای اسناد', journals, invoices, cheques };
+    try {
+      await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals });
+    } catch (error) {
+      showToast(`قطعی‌سازی انجام نشد؛ اسناد در وضعیت پیشین باقی ماندند: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return 0;
     }
+    setJournals(nextJournals);
+    appendAudit('قطعی‌سازی دسته‌ای اسناد', 'دستیار هوشمند', `${toPersianDigits(finalizedCount)} سند تراز قطعی شد.`);
+    playAudioCue('success', audioEnabled);
+    showToast(`${toPersianDigits(finalizedCount)} سند تراز پس از ثبت پایدار محلی قطعی شد.`, undoSnap);
     return finalizedCount;
   };
 
