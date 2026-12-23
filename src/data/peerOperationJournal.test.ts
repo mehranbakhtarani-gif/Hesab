@@ -53,3 +53,63 @@ test('P2P delivery retry uses capped exponential backoff per peer', () => {
   assert.equal(shouldRetryPeerOperation(operation, 'phone-b', last + 8000), true);
   assert.equal(shouldRetryPeerOperation(operation, 'phone-c', last), true);
 });
+
+
+test('P2P conflict resolution is a durable two-phase transition', async () => {
+  const { beginPeerConflictResolution, completePeerConflictResolution } = await import('./peerOperationJournal');
+  const conflict = {
+    id: 'conflict-1',
+    operationId: 'operation-1',
+    originDeviceId: 'phone-b',
+    recordKey: 'invoices',
+    detectedAt: '2026-12-23T00:00:00.000Z',
+    localPayload: [{ id: 'invoice-1', total: 100 }],
+    remotePayload: [{ id: 'invoice-1', total: 120 }],
+    status: 'open' as const,
+  };
+
+  const resolving = beginPeerConflictResolution(conflict, 'remote', '2026-12-23T00:01:00.000Z');
+  assert.equal(resolving.status, 'resolving');
+  assert.deepEqual(resolving.resolution?.chosenPayload, conflict.remotePayload);
+  assert.equal(resolving.resolution?.completedAt, undefined);
+
+  const resolved = completePeerConflictResolution(resolving, '2026-12-23T00:02:00.000Z');
+  assert.equal(resolved.status, 'resolved');
+  assert.equal(resolved.resolution?.completedAt, '2026-12-23T00:02:00.000Z');
+  assert.deepEqual(resolved.resolution?.chosenPayload, conflict.remotePayload);
+});
+
+test('P2P conflict cannot be marked resolved before a resolution intent exists', async () => {
+  const { completePeerConflictResolution } = await import('./peerOperationJournal');
+  const conflict = {
+    id: 'conflict-2',
+    operationId: null,
+    originDeviceId: 'phone-b',
+    recordKey: 'journals',
+    detectedAt: '2026-12-23T00:00:00.000Z',
+    localPayload: [],
+    remotePayload: [],
+    status: 'open' as const,
+  };
+  assert.throws(() => completePeerConflictResolution(conflict), /پیش از ثبت قصد حل/);
+});
+
+test('P2P conflict resolution is idempotent for the same choice and rejects a different choice', async () => {
+  const { beginPeerConflictResolution, completePeerConflictResolution } = await import('./peerOperationJournal');
+  const conflict = {
+    id: 'conflict-3',
+    operationId: 'operation-3',
+    originDeviceId: 'phone-b',
+    recordKey: 'cheques',
+    detectedAt: '2026-12-23T00:00:00.000Z',
+    localPayload: ['local'],
+    remotePayload: ['remote'],
+    status: 'open' as const,
+  };
+  const resolving = beginPeerConflictResolution(conflict, 'local', '2026-12-23T00:01:00.000Z');
+  assert.equal(beginPeerConflictResolution(resolving, 'local'), resolving);
+  assert.throws(() => beginPeerConflictResolution(resolving, 'remote'), /انتخاب متفاوت/);
+  const resolved = completePeerConflictResolution(resolving, '2026-12-23T00:02:00.000Z');
+  assert.equal(completePeerConflictResolution(resolved), resolved);
+  assert.throws(() => beginPeerConflictResolution(resolved, 'remote'), /قبلاً با نسخهٔ دیگری/);
+});
