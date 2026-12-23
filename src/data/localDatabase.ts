@@ -23,6 +23,12 @@ export interface LocalRecordRow {
   deleted?: boolean;
 }
 
+export interface LocalPeerPublicationIntentRow {
+  id: string;
+  packet: unknown;
+  createdAt: string;
+}
+
 export interface LocalOutboxRow {
   id: string;
   deviceId: SharedDeviceId;
@@ -55,6 +61,7 @@ class HesabLocalDatabase extends Dexie {
   outbox!: Table<LocalOutboxRow, string>;
   meta!: Table<LocalMetaRow, string>;
   syncBatches!: Table<PreparedSyncBatch, string>;
+  peerPublications!: Table<LocalPeerPublicationIntentRow, string>;
 
   constructor() {
     super('hesab-local-first-v1');
@@ -68,6 +75,13 @@ class HesabLocalDatabase extends Dexie {
       outbox: '&id, deviceId, localRevision, recordKey, status, createdAt, [status+localRevision]',
       meta: '&key',
       syncBatches: '&id, createdAt',
+    });
+    this.version(3).stores({
+      records: '&key, updatedAt, revision',
+      outbox: '&id, deviceId, localRevision, recordKey, status, createdAt, [status+localRevision]',
+      meta: '&key',
+      syncBatches: '&id, createdAt',
+      peerPublications: '&id, createdAt',
     });
   }
 }
@@ -201,6 +215,13 @@ export async function persistLocalRecord(
 
 
 /** Persist several related shared records and their outbox rows in one IndexedDB transaction. */
+export function isSamePeerPublicationIntent(
+  existing: Pick<LocalPeerPublicationIntentRow, 'id' | 'packet'>,
+  incoming: Pick<LocalPeerPublicationIntentRow, 'id' | 'packet'>,
+): boolean {
+  return existing.id === incoming.id && stableJsonValue(existing.packet) === stableJsonValue(incoming.packet);
+}
+
 export async function persistLocalRecords(
   records: Array<{
     recordKey: SharedRecordKey;
@@ -208,6 +229,7 @@ export async function persistLocalRecords(
     options?: { expectedVersion?: number; enqueueForSync?: boolean; deleted?: boolean; allowConflictQueue?: boolean; skipIfUnchanged?: boolean };
   }>,
   metaEntries: Array<{ key: string; value: unknown }> = [],
+  peerPublicationIntent?: { id: string; packet: unknown },
 ): Promise<Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }>> {
   if (!records.length && !metaEntries.length) return [];
   const keys = records.map((record) => record.recordKey);
@@ -215,10 +237,17 @@ export async function persistLocalRecords(
   if (records.some((record) => !isSharedRecordKey(record.recordKey))) {
     throw new Error('کلید داده برای ذخیره‌سازی مشترک مجاز نیست.');
   }
+  if (peerPublicationIntent) {
+    if (!peerPublicationIntent.id.trim()) throw new Error('شناسهٔ قصد انتشار P2P معتبر نیست.');
+    const serializedPacket = JSON.stringify(peerPublicationIntent.packet);
+    if (!serializedPacket || typeof peerPublicationIntent.packet !== 'object') {
+      throw new Error('بستهٔ قصد انتشار P2P باید یک شیء JSON معتبر باشد.');
+    }
+  }
   const db = getDatabase();
   const now = new Date().toISOString();
 
-  return db.transaction('rw', db.records, db.outbox, db.meta, async () => {
+  return db.transaction('rw', db.records, db.outbox, db.meta, db.peerPublications, async () => {
     const existingRows = new Map<SharedRecordKey, LocalRecordRow | undefined>();
     for (const record of records) existingRows.set(record.recordKey, await db.records.get(record.recordKey));
     const recordsToPersist = records.filter((record) =>
@@ -288,12 +317,36 @@ export async function persistLocalRecords(
       results.push({ recordKey, revision, ...(queuedId ? { outboxId: queuedId } : {}) });
     }
     if (recordsToPersist.length) await db.meta.put({ key: 'localRevision', value: revision });
+    if (peerPublicationIntent && recordsToPersist.length) {
+      const intent: LocalPeerPublicationIntentRow = {
+        id: peerPublicationIntent.id,
+        packet: peerPublicationIntent.packet,
+        createdAt: now,
+      };
+      const existingIntent = await db.peerPublications.get(intent.id);
+      if (existingIntent && !isSamePeerPublicationIntent(existingIntent, intent)) {
+        throw new Error('شناسهٔ قصد انتشار P2P قبلاً برای بستهٔ دیگری استفاده شده است.');
+      }
+      if (!existingIntent) await db.peerPublications.add(intent);
+    }
     for (const entry of metaEntries) {
       if (!entry.key || entry.key === 'localRevision') throw new Error('کلید فرادادهٔ ذخیره‌سازی معتبر نیست.');
       await db.meta.put({ key: entry.key, value: entry.value });
     }
     return results;
   });
+}
+
+/** List P2P publication intents committed atomically with canonical local records. */
+export async function listPendingPeerPublicationIntents(limit = 50): Promise<LocalPeerPublicationIntentRow[]> {
+  const safeLimit = Math.max(1, Math.min(500, Math.floor(limit)));
+  return getDatabase().peerPublications.orderBy('createdAt').limit(safeLimit).toArray();
+}
+
+/** Remove an intent only after its immutable packet is durable in the peer operation journal. */
+export async function deletePeerPublicationIntent(id: string): Promise<void> {
+  if (!id.trim()) throw new Error('شناسهٔ قصد انتشار P2P معتبر نیست.');
+  await getDatabase().peerPublications.delete(id);
 }
 
 /** Read or remove durable metadata used by startup recovery protocols. */
