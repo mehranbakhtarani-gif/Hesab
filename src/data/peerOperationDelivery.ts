@@ -24,7 +24,7 @@ export async function queueDurableMeshPacket(
   if (peers.length > 2) {
     throw new Error('بیش از دو دستگاه همتای فعال ثبت شده است؛ سقف کل دستگاه‌های فضای کاری سه دستگاه است.');
   }
-  const operationId = stableOperationId?.trim() || (globalThis.crypto?.randomUUID ? crypto.randomUUID() : '');
+  const operationId = stableOperationId?.trim() || crypto.randomUUID();
   if (!operationId) throw new Error('ساخت شناسه یکتای عملیات ممکن نشد.');
   await enqueuePeerOperation({
     id: operationId,
