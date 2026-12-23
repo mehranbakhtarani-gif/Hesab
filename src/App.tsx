@@ -747,13 +747,19 @@ function HesabApp() {
         // If either durable store disagrees with localStorage, do not hydrate
         // a competing copy into React state.
         for (const key of conflictingKeys) delete recoveredValues[key];
-        const recoveredKeys = Object.keys(recoveredValues);
+        const hydratedKeys = Object.keys(recoveredValues);
+        const recoveryCount = new Set([
+          ...Object.keys(legacyRecovery.recoveredValues),
+          ...localFirstRecovery.recoveredKeys,
+          ...localFirstRecovery.seededKeys,
+          ...Object.keys(backupRestoreRecovery.recoveredValues),
+        ]).size;
         setStorageConflictKeys(conflictingKeys);
         if (conflictingKeys.length > 0) {
           setStorageRecoveryConflicts(conflictingKeys);
           showToast(`${toPersianDigits(conflictingKeys.length)} کلید بین localStorage و IndexedDB اختلاف دارد؛ برای جلوگیری از حذف اطلاعات، نسخه‌ها خودکار جایگزین نمی‌شوند.`);
         }
-        if (recoveredKeys.length > 0) {
+        if (hydratedKeys.length > 0) {
           if (recoveredValues[STORAGE_KEYS.journals]) setJournals(recoveredValues[STORAGE_KEYS.journals] as JournalEntry[]);
           if (recoveredValues[STORAGE_KEYS.invoices]) setInvoices(recoveredValues[STORAGE_KEYS.invoices] as InvoiceRecord[]);
           if (recoveredValues[STORAGE_KEYS.cheques]) setCheques(recoveredValues[STORAGE_KEYS.cheques] as ChequeItem[]);
@@ -790,8 +796,10 @@ function HesabApp() {
           if (recoveredValues[STORAGE_KEYS.invoiceSettings]) setInvoiceSettings(recoveredValues[STORAGE_KEYS.invoiceSettings] as InvoicePrintSettings);
           if (recoveredValues[STORAGE_KEYS.userPrefs]) setUserPrefs(recoveredValues[STORAGE_KEYS.userPrefs] as UserPreferences);
           if (recoveredValues[STORAGE_KEYS.role]) setRole(recoveredValues[STORAGE_KEYS.role] as UserRole);
+        }
+        if (recoveryCount > 0) {
           showToast(
-            `${toPersianDigits(recoveredKeys.length)} بخش مشترک پس از تطبیق نسخه‌ها از مخزن اصلی IndexedDB بارگذاری شد.`
+            `${toPersianDigits(recoveryCount)} کلید اطلاعاتی از نسخهٔ پایدار محلی بازیابی یا به مخزن اصلی منتقل شد.`
           );
         }
       })
