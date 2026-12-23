@@ -129,3 +129,13 @@ test('P2P conflict identity is stable across retries of the same durable operati
     operationId: 'operation-456', originDeviceId: 'phone-b', recordKey: 'invoices', detectedAt: '2026-12-23T00:00:00.000Z',
   }), first);
 });
+
+
+test('P2P conflict resolution retries reuse a deterministic outbox operation ID', async () => {
+  const { createPeerConflictResolutionOperationId } = await import('./peerOperationJournal');
+  const first = createPeerConflictResolutionOperationId('p2p-operation-operation-123');
+  const retry = createPeerConflictResolutionOperationId('p2p-operation-operation-123');
+  assert.equal(first, retry);
+  assert.equal(first, 'p2p-conflict-resolution-p2p-operation-operation-123');
+  assert.throws(() => createPeerConflictResolutionOperationId('  '), /شناسهٔ تعارض/);
+});
