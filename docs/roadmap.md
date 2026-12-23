@@ -329,3 +329,12 @@ Next: finish the legacy queue/conflict reconciliation against the durable P2P jo
 - The legacy offline activity projection no longer marks a conflict as synced when a user merely chooses a label. Its local/remote choice controls are disabled and the UI explicitly states that no version is applied.
 - This is a fail-safe guard, not completion of conflict resolution. A separate durable Supabase shared-record conflict flow already exists in `sharedSyncEngine.resolveSharedSyncConflict`; it commits the selected canonical local record before marking the conflict resolved. It must not be conflated with the legacy `OfflineQueueItem` activity projection or the P2P per-peer journal.
 - Follow-up: design a single, domain-aware resolution contract for the P2P journal, preserve peer-specific delivery/ACK semantics, and add crash/restart tests around resolution state transitions.
+
+
+## Verified execution update — PR #115 (durable P2P conflict journal)
+
+- PR #115 was squash-merged as `b45f59e58c0b64c0a321afec934b4243159abe26` after all three required CI workflows passed on exact head `57f359de9e7c0f8764467ac25e00316b13c4e9bd`.
+- The peer operation journal database is now schema v2 with a durable conflict store. Incoming overlapping P2P records are written to this canonical journal before the legacy settings projection is updated.
+- Conflict snapshots are immutable/idempotent and preserve local/remote payloads. Resolution has explicit `open → resolving → resolved` transitions; the chosen payload and intent are persisted before business-record application, and finalization requires a resolving intent.
+- This is persistence/state-machine groundwork only. The PR intentionally does not activate conflict-resolution UI or claim atomicity across the peer journal and canonical business-record database. Restart orchestration that reapplies a selected payload and then finalizes the conflict remains outstanding.
+- Next: implement recoverable domain-aware resolution orchestration, expose durable conflicts in the UI only after that contract is complete, and add failure/restart tests across the journal/business-commit boundary.
