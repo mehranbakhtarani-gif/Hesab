@@ -25,6 +25,14 @@ test('accepts supported empty collections and structurally valid business record
   }
 });
 
+test('accepts canonical local-database record keys as aliases for legacy storage keys', () => {
+  const journal = validRecords[0][1];
+  assert.equal(isSupportedMeshDeltaPayload('journals', [journal]), true);
+  assert.equal(isSupportedMeshDeltaPayload('journals', []), true);
+  assert.equal(hasConflictingMeshRecordOverlap('journals', [journal], [{ ...journal, debit: 999 }]), true);
+  assert.equal(hasConflictingMeshRecordOverlap('journals', [journal], [{ ...journal, id: 'j2' }]), false);
+});
+
 test('rejects unknown keys, non-array payloads and malformed record elements', () => {
   assert.equal(isSupportedMeshDeltaPayload('unknown-storage-key', []), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.journals, null), false);
