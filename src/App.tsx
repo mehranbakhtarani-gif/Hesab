@@ -43,7 +43,7 @@ const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
 import { ensureLocalMeshIdentity, loadPairedPeersFromIdb, savePairedPeerToIdb } from './data/indexedDbVault';
 import { matchesPeerConflictOriginSnapshot, validatePeerConflictResolutionPacket } from './data/peerConflictResolutionProtocol';
-import { acceptPeerAnswer, acceptPeerOffer, closePeerConnection, createPeerOffer, getConnectedPeerDeviceIds, subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
+import { acceptPeerAnswer, acceptPeerOffer, closePeerConnection, createPeerOffer, getConnectedPeerDeviceIds, sendPeerOperationToDevice, subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePeerConflictResolution, hasReceivedPeerOperation, listDurablePeerConflicts, listPendingPeerOperations, recordDurablePeerConflict, recordReceivedPeerOperation, startDurablePeerConflictResolution, type DurablePeerConflict } from './data/peerOperationJournal';
 import { createPeerConflictResolutionOperationId, recoverResolvingPeerConflicts, resolveDurablePeerConflict } from './data/peerConflictRecovery';
 import { flushDurableMeshOutbox, queueDurableMeshPacket } from './data/peerOperationDelivery';
@@ -1367,6 +1367,10 @@ function HesabApp() {
     return subscribeToPeerOperations(async (operationId, packet, fromDeviceId) => {
       try {
         if (await hasReceivedPeerOperation(operationId)) return true;
+        if (import.meta.env.VITE_E2E_STORAGE_TESTS === 'true') {
+          const testWindow = window as Window & { __hesabP2pAppliedOperationCount?: number };
+          testWindow.__hesabP2pAppliedOperationCount = (testWindow.__hesabP2pAppliedOperationCount ?? 0) + 1;
+        }
         const applied = await applyIncomingMeshPacket(packet, operationId, fromDeviceId);
         if (!applied) return false;
         await recordReceivedPeerOperation(operationId, fromDeviceId);
@@ -1385,6 +1389,10 @@ function HesabApp() {
 
   useEffect(() => {
     return subscribeToPeerOperationAcks((operationId, fromDeviceId) => {
+      if (import.meta.env.VITE_E2E_STORAGE_TESTS === 'true') {
+        const testWindow = window as Window & { __hesabP2pAckCount?: number };
+        testWindow.__hesabP2pAckCount = (testWindow.__hesabP2pAckCount ?? 0) + 1;
+      }
       void acknowledgePeerOperation(operationId, fromDeviceId);
     });
   }, []);
@@ -1400,7 +1408,11 @@ function HesabApp() {
         acceptAnswer: typeof acceptPeerAnswer;
         connectedPeers: typeof getConnectedPeerDeviceIds;
         queuePacket: typeof queueDurableMeshPacket;
+        flushOutbox: typeof flushDurableMeshOutbox;
+        sendOperation: typeof sendPeerOperationToDevice;
         pendingFor: typeof listPendingPeerOperations;
+        appliedOperationCount: () => number;
+        ackCount: () => number;
         hasReceived: typeof hasReceivedPeerOperation;
         readLocalRecord: typeof readLocalRecord;
         closePeer: typeof closePeerConnection;
@@ -1424,7 +1436,11 @@ function HesabApp() {
       acceptAnswer: acceptPeerAnswer,
       connectedPeers: getConnectedPeerDeviceIds,
       queuePacket: queueDurableMeshPacket,
+      flushOutbox: flushDurableMeshOutbox,
+      sendOperation: sendPeerOperationToDevice,
       pendingFor: listPendingPeerOperations,
+      appliedOperationCount: () => (window as Window & { __hesabP2pAppliedOperationCount?: number }).__hesabP2pAppliedOperationCount ?? 0,
+      ackCount: () => (window as Window & { __hesabP2pAckCount?: number }).__hesabP2pAckCount ?? 0,
       hasReceived: hasReceivedPeerOperation,
       readLocalRecord,
       closePeer: closePeerConnection,
