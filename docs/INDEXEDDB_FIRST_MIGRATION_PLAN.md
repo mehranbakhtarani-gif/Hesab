@@ -253,3 +253,6 @@ Theme cycling now commits both the canonical theme mode and its legacy boolean m
 
 
 Keyboard shortcuts and AI preference controls now use the same durable user-preferences commit helper: density/privacy shortcuts, local model selection, ensemble mode, and voice output do not publish UI state until the complete preference snapshot is committed. Model-selection success feedback is emitted only after commit success.
+
+
+Preference shortcut callbacks now track the current durable-update helper across renders. This avoids stale closures in the action palette and global keyboard shortcut listeners while keeping the same commit-before-state contract.
