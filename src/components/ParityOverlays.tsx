@@ -401,7 +401,7 @@ export const SyncConflictResolutionModal: React.FC<{
   item: OfflineQueueItem | null;
   onResolve: (id: string, resolution: 'keep_local' | 'keep_server') => void;
   onClose: () => void;
-}> = ({ item, onResolve, onClose }) => {
+}> = ({ item, onClose }) => {
   if (!item) return null;
   return (
     <div
