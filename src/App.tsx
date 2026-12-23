@@ -5043,7 +5043,7 @@ if (import.meta.env.VITE_E2E_STORAGE_TESTS === 'true' && typeof window !== 'unde
 }
 
 /** Login gate for shared sessions; offline-first users can still enter locally. */
-export default async function commitPeerConflictPayload(recordKey: string, payload: unknown) {
+async function commitPeerConflictPayload(recordKey: string, payload: unknown) {
   // Conflict packets identify canonical local-database records (for example
   // "journals"), while the storage commit API accepts legacy storage keys.
   // Translate explicitly at this boundary so restart replay and interactive
@@ -5056,7 +5056,7 @@ export default async function commitPeerConflictPayload(recordKey: string, paylo
   return commitDurableStorageBatch({ [storageKey]: payload });
 }
 
-function App() {
+export default function App() {
   const [unlocked, setUnlocked] = useState(() => {
     const device = getSavedSharedDevice();
     return Boolean(getSavedSharedSession() || (device && isDeviceActivatedLocally(device)));
