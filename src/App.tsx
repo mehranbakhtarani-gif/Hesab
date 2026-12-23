@@ -2047,7 +2047,17 @@ function HesabApp() {
       values[STORAGE_KEYS.userPrefs] = DEFAULT_USER_PREFERENCES;
     }
     try {
-      await saveStoredBatch(values);
+      if (scope === 'settings') {
+        // Device-local preferences must have a replayable IndexedDB journal;
+        // a best-effort localStorage write is not sufficient before publishing UI.
+        const { [STORAGE_KEYS.userPrefs]: localUserPrefs, ...sharedValues } = values;
+        await commitBackupRestoreBatch(
+          sharedValues,
+          { [STORAGE_KEYS.userPrefs]: localUserPrefs },
+        );
+      } else {
+        await saveStoredBatch(values);
+      }
     } catch (error) {
       showToast(`بازنشانی انجام نشد؛ داده‌های فعلی حفظ شدند: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
       return;
