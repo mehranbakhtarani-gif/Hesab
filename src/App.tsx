@@ -5176,7 +5176,13 @@ async function commitPeerConflictPayload(recordKey: string, payload: unknown) {
   if (!storageKey) {
     throw new Error(`کلید رکورد P2P «${recordKey}» به کلید ذخیره‌سازی محلی نگاشت نشده است.`);
   }
-  return commitDurableStorageBatch({ [storageKey]: payload });
+  const committed = await commitDurableStorageBatch({ [storageKey]: payload });
+  // Keep the older IndexedDB recovery vault aligned with the canonical
+  // local-first record. Startup compares both compatibility mirrors; leaving
+  // this copy stale would make the next reload classify the selected payload
+  // as a storage conflict and block subsequent durable writes.
+  await mirrorToIndexedDb(storageKey, payload);
+  return committed;
 }
 
 export default function App() {
