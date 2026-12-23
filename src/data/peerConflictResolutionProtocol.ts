@@ -37,6 +37,7 @@ export function validatePeerConflictResolutionPacket(
   authenticatedSenderId: string,
   localDeviceId: string,
   isPayloadValid: (storageKey: string, payload: unknown) => boolean,
+  transportOperationId?: string,
 ): PeerConflictResolutionPacket | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const packet = value as Partial<PeerConflictResolutionPacket>;
@@ -48,6 +49,7 @@ export function validatePeerConflictResolutionPacket(
       packet.originalOriginDeviceId !== localDeviceId ||
       typeof packet.conflictId !== 'string' || !packet.conflictId.trim() ||
       packet.resolutionOperationId !== createPeerConflictResolutionOperationId(packet.conflictId) ||
+      (transportOperationId !== undefined && packet.resolutionOperationId !== transportOperationId) ||
       !(packet.originalOperationId === null || (typeof packet.originalOperationId === 'string' && packet.originalOperationId.length > 0)) ||
       (typeof packet.originalOperationId === 'string' && packet.conflictId !== `p2p-operation-${packet.originalOperationId}`) ||
       typeof packet.storageKey !== 'string' || !packet.storageKey ||
