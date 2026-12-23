@@ -347,3 +347,11 @@ Next: finish the legacy queue/conflict reconciliation against the durable P2P jo
 - Manual-policy conflicts are written to the canonical peer conflict journal; failure to persist the conflict returns a failed receive result so the transport must not ACK it.
 - This closes the gap between operation identity and durable conflict capture. It does not yet implement selected-payload application or restart recovery for conflicts left in `resolving`.
 - Next: build domain-aware resolution application and replay of `resolving` intents, with failure-injection tests around business-record commit and conflict finalization.
+
+
+## Backup restore atomicity — candidate
+
+- JSON backup restore now routes device-local backup settings (`operators`, `userPrefs`, `role`, `offlineQueue`) through `commitBackupRestoreBatch` instead of fire-and-forget `saveStored` calls after the business commit.
+- The helper commits shared business records and a replayable local-settings journal in the same canonical IndexedDB transaction. localStorage is only the compatibility mirror.
+- React state is updated only after the durable batch/journal commit succeeds. If localStorage mirroring is incomplete, the durable journal remains for startup replay and the UI reports that pending repair.
+- Candidate PR is separate from the P2P conflict recovery PR and is not merged until exact-head CI passes and owner approval is given.
