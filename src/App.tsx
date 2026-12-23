@@ -3357,7 +3357,7 @@ function HesabApp() {
                   : 'دارایی فعال قابل استهلاک یافت نشد.'
               );
             }}
-            onUpdateCurrencyRate={async (code: ForeignCurrencyCode, newRate: number) => {
+            onUpdateCurrencyRate={async (code: ForeignCurrencyCode, newRate: number): Promise<boolean> => {
               const nextCurrencies = currencies.map((currency) =>
                 currency.code === code
                   ? { ...currency, rateToIrr: newRate, updatedAt: getTodayShamsi() }
@@ -3367,10 +3367,11 @@ function HesabApp() {
                 await commitDurableStorageBatch({ [STORAGE_KEYS.currencies]: nextCurrencies });
               } catch (error) {
                 showToast(`به‌روزرسانی نرخ ارز ثبت نشد؛ نرخ قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
-                return;
+                return false;
               }
               setCurrencies(nextCurrencies);
               playAudioCue('click', audioEnabled);
+              return true;
             }}
             onOpenReconcile={() => setReconcileOpen(true)}
             companyName={company.companyName}
