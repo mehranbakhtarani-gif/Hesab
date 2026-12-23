@@ -347,3 +347,9 @@ Next: finish the legacy queue/conflict reconciliation against the durable P2P jo
 - Manual-policy conflicts are written to the canonical peer conflict journal; failure to persist the conflict returns a failed receive result so the transport must not ACK it.
 - This closes the gap between operation identity and durable conflict capture. It does not yet implement selected-payload application or restart recovery for conflicts left in `resolving`.
 - Next: build domain-aware resolution application and replay of `resolving` intents, with failure-injection tests around business-record commit and conflict finalization.
+
+
+## Full demo reset durability follow-up
+
+- Full demo reset now separates shared business records from device-local settings (`operators`, `snapshots`, `aiModels`, `offlineQueue`, `userPrefs`, and theme mode/legacy theme). Both sets are committed through `commitBackupRestoreBatch`, so the local-settings replay journal and business records share one canonical IndexedDB transaction before React state changes.
+- The backup-restore journal allowlist includes these reset-only keys. The storage failure test now exercises the expanded key set and verifies no local mirror is changed when the durable commit fails.
