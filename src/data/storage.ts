@@ -246,8 +246,15 @@ export async function recoverMissingSharedRecordsFromLocalDatabase(
         continue;
       }
     }
-    if (raw === null) recoveredKeys.push(storageKey);
-    recoveredValues[storageKey] = canonicalValue;
+    if (raw === null) {
+      recoveredKeys.push(storageKey);
+      recoveredValues[storageKey] = canonicalValue;
+    }
+    // When the compatibility mirror is present and byte-semantically equal,
+    // React's synchronous loadStored initializer already holds this exact value.
+    // Re-applying it after mount can overwrite derived startup state (for example
+    // FIFO layers rebuilt from inventory). IndexedDB remains the authority:
+    // missing mirrors hydrate from it, while divergent mirrors stay fail-closed.
   }
   return { recoveredKeys, recoveredValues, conflictingKeys, seededKeys };
 }
