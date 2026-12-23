@@ -45,7 +45,7 @@ interface AssetsWorkspaceProps {
   onAddBankTx: (tx: BankTransaction) => void;
   onFundTransfer: (fromAcc: string, toAcc: string, amountIrr: number, note: string) => void;
   onRunMonthlyDepreciation: () => void;
-  onUpdateCurrencyRate: (code: ForeignCurrencyCode, newRate: number) => void;
+  onUpdateCurrencyRate: (code: ForeignCurrencyCode, newRate: number) => Promise<boolean>;
   onOpenReconcile: () => void;
   companyName?: string;
   onDisposeAsset?: (payload: { assetId: string; disposalKind: 'sale' | 'scrap'; proceedsIrr: number }) => void;
@@ -74,6 +74,15 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
   onDisposeAsset,
 }) => {
   const [subTab, setSubTab] = useState<'cheques' | 'currencies' | 'assets'>(initialSubTab);
+  const [currencyRateDrafts, setCurrencyRateDrafts] = useState<Record<string, string>>(() =>
+    Object.fromEntries(currencies.map((currency) => [currency.code, String(currency.rateToIrr)]))
+  );
+
+  useEffect(() => {
+    setCurrencyRateDrafts(Object.fromEntries(
+      currencies.map((currency) => [currency.code, String(currency.rateToIrr)])
+    ));
+  }, [currencies]);
 
   useEffect(() => {
     setSubTab(initialSubTab);
@@ -736,8 +745,20 @@ export const AssetsWorkspace: React.FC<AssetsWorkspaceProps> = ({
                         <input
                           type="number"
                           disabled={!permissions.canManageCurrencies}
-                          value={cur.rateToIrr}
-                          onChange={(e) => onUpdateCurrencyRate(cur.code, Number(e.target.value) || 0)}
+                          value={currencyRateDrafts[cur.code] ?? String(cur.rateToIrr)}
+                          onChange={(e) => setCurrencyRateDrafts((prev) => ({ ...prev, [cur.code]: e.target.value }))}
+                          onBlur={async () => {
+                            const draft = currencyRateDrafts[cur.code] ?? String(cur.rateToIrr);
+                            const nextRate = Number(draft) || 0;
+                            if (nextRate === cur.rateToIrr) {
+                              setCurrencyRateDrafts((prev) => ({ ...prev, [cur.code]: String(cur.rateToIrr) }));
+                              return;
+                            }
+                            const saved = await onUpdateCurrencyRate(cur.code, nextRate);
+                            if (!saved) {
+                              setCurrencyRateDrafts((prev) => ({ ...prev, [cur.code]: String(cur.rateToIrr) }));
+                            }
+                          }}
                           className="w-28 sm:w-32 px-2 py-1 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[12px] text-end"
                         />
                       </td>
