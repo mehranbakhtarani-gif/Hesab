@@ -41,6 +41,7 @@ const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
+import { matchesPeerConflictOriginSnapshot, validatePeerConflictResolutionPacket } from './data/peerConflictResolutionProtocol';
 import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePeerConflictResolution, hasReceivedPeerOperation, listDurablePeerConflicts, recordDurablePeerConflict, recordReceivedPeerOperation, startDurablePeerConflictResolution, type DurablePeerConflict } from './data/peerOperationJournal';
 import { createPeerConflictResolutionOperationId, recoverResolvingPeerConflicts, resolveDurablePeerConflict } from './data/peerConflictRecovery';
@@ -91,7 +92,7 @@ async function publishPeerConflictResolution(
 
 
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
-import { listLocalSyncConflicts, type LocalSyncConflict } from './data/localDatabase';
+import { listLocalSyncConflicts, readLocalRecord, type LocalSyncConflict } from './data/localDatabase';
 import { isFiscalYearLocked as isFiscalYearLockedInYears, normalizeFiscalYear } from './data/periodClose';
 import { hasClosedPeriodMutation as detectClosedPeriodMutation } from './data/closedPeriodMutation';
 import { getBulkInvoiceVoidBlockReason, getSingleInvoiceVoidBlockReason } from './data/invoiceVoidGuards';
@@ -202,6 +203,7 @@ import {
   recoverPendingBackupRestore,
   repairPendingLocalStorageMirrors,
   STORAGE_KEYS,
+  SHARED_STORAGE_KEY_MAP,
 } from './data/storage';
 import {
   AccountNode,
@@ -1118,8 +1120,67 @@ function HesabApp() {
   }, [idbReady, journals.length, invoices.length, cheques.length, inventory.length, assets.length]);
 
   const applyIncomingMeshPacket = useCallback(
-    async (pkt: MeshDeltaPacket, operationId?: string): Promise<boolean> => {
+    async (pkt: MeshDeltaPacket, operationId?: string, authenticatedSenderId?: string): Promise<boolean> => {
       if (!pkt || pkt.fromDeviceId === localTabIdRef.current) return true;
+      if (pkt.type === 'CONFLICT_RESOLUTION') {
+        if (!operationId || !authenticatedSenderId) return false;
+        const resolution = validatePeerConflictResolutionPacket(
+          pkt,
+          authenticatedSenderId,
+          localTabIdRef.current,
+          isSupportedMeshDeltaPayload,
+        );
+        if (!resolution) {
+          showToast('پیام حل تعارض P2P معتبر یا متعلق به این دستگاه نیست؛ ACK صادر نمی‌شود.');
+          return false;
+        }
+        const canonicalRecordKey = SHARED_STORAGE_KEY_MAP[resolution.storageKey];
+        if (!canonicalRecordKey) return false;
+        const currentCanonicalPayload = await readLocalRecord(canonicalRecordKey);
+        if (!matchesPeerConflictOriginSnapshot(currentCanonicalPayload, resolution)) {
+          try {
+            const conflictId = createDurablePeerConflictId({
+              operationId: resolution.resolutionOperationId,
+              originDeviceId: authenticatedSenderId,
+              recordKey: resolution.storageKey,
+              detectedAt: resolution.sentAt,
+            });
+            const durableConflict = await recordDurablePeerConflict({
+              id: conflictId,
+              operationId: resolution.resolutionOperationId,
+              originDeviceId: authenticatedSenderId,
+              recordKey: resolution.storageKey,
+              localPayload: currentCanonicalPayload ?? [],
+              remotePayload: resolution.chosenPayload,
+              detectedAt: resolution.sentAt,
+            });
+            setDurablePeerConflicts((current) => [...current.filter((item) => item.id !== durableConflict.id), durableConflict]);
+          } catch {
+            return false;
+          }
+          showToast('نسخهٔ مبدأ از زمان تعارض تغییر کرده است؛ پیام حل تعارض بدون اعمال رد و برای بررسی ثبت شد.');
+          return false;
+        }
+
+        await commitDurableStorageBatch({ [resolution.storageKey]: resolution.chosenPayload });
+        switch (resolution.storageKey) {
+          case STORAGE_KEYS.journals: setJournals(resolution.chosenPayload as JournalEntry[]); break;
+          case STORAGE_KEYS.invoices: setInvoices(resolution.chosenPayload as InvoiceRecord[]); break;
+          case STORAGE_KEYS.cheques: setCheques(resolution.chosenPayload as ChequeItem[]); break;
+          case STORAGE_KEYS.inventory: setInventory(resolution.chosenPayload as InventoryItem[]); break;
+          case STORAGE_KEYS.purchaseOrders: setPurchaseOrders(resolution.chosenPayload as PurchaseOrderRecord[]); break;
+          case STORAGE_KEYS.fifoLayers: setFifoLayers(resolution.chosenPayload as FifoCostLayer[]); break;
+          case STORAGE_KEYS.parties: setParties(resolution.chosenPayload as PartyRecord[]); break;
+          case STORAGE_KEYS.movements: setMovements(resolution.chosenPayload as WarehouseMovement[]); break;
+          case STORAGE_KEYS.bankTxs: setBankTxs(resolution.chosenPayload as BankTransaction[]); break;
+          case STORAGE_KEYS.assets: setAssets(resolution.chosenPayload as FixedAsset[]); break;
+          case STORAGE_KEYS.accounts: setAccounts(resolution.chosenPayload as AccountNode[]); break;
+          case STORAGE_KEYS.currencies: setCurrencies(resolution.chosenPayload as CurrencyRate[]); break;
+          default: return false;
+        }
+        showToast('نتیجهٔ حل تعارض از دستگاه همتا پس از تطبیق نسخهٔ مبدأ به‌صورت پایدار اعمال شد.');
+        return true;
+      }
       if (pkt.type === 'PING') {
         showToast(`پالس همگام‌سازی P2P از «${pkt.fromName || 'تب دیگر'}» دریافت شد.`);
       } else if (pkt.type === 'HEALTH_PING') {
@@ -1303,7 +1364,7 @@ function HesabApp() {
     return subscribeToPeerOperations(async (operationId, packet, fromDeviceId) => {
       try {
         if (await hasReceivedPeerOperation(operationId)) return true;
-        const applied = await applyIncomingMeshPacket(packet, operationId);
+        const applied = await applyIncomingMeshPacket(packet, operationId, fromDeviceId);
         if (!applied) return false;
         await recordReceivedPeerOperation(operationId, fromDeviceId);
         return true;
