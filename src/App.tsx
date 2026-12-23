@@ -1562,9 +1562,34 @@ function HesabApp() {
     };
   }, [journals, invoices, inventory, cheques]);
 
-  const handleCycleThemeMode = () => {
-    setThemeMode((prev) => (prev === 'light' ? 'dark' : prev === 'dark' ? 'aura' : 'light'));
+  const updateUserPrefsDurably = async (
+    update: (current: UserPreferences) => UserPreferences,
+  ): Promise<boolean> => {
+    const nextPrefs = update(userPrefs);
+    try {
+      await commitBackupRestoreBatch({}, { [STORAGE_KEYS.userPrefs]: nextPrefs });
+    } catch (error) {
+      showToast(`تنظیمات ذخیره نشد؛ مقدار قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return false;
+    }
+    setUserPrefs(nextPrefs);
+    return true;
+  };
+
+  const handleCycleThemeMode = async (): Promise<boolean> => {
+    const nextMode: ThemeMode = themeMode === 'light' ? 'dark' : themeMode === 'dark' ? 'aura' : 'light';
+    try {
+      await commitBackupRestoreBatch({}, {
+        [STORAGE_KEYS.themeMode]: nextMode,
+        [STORAGE_KEYS.theme]: nextMode !== 'light',
+      });
+    } catch (error) {
+      showToast(`تغییر پوسته ثبت نشد؛ پوستهٔ فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return false;
+    }
+    setThemeMode(nextMode);
     playAudioCue('click', audioEnabled);
+    return true;
   };
 
   const handleChangeRole = async (nextRole: UserRole): Promise<boolean> => {
@@ -2430,39 +2455,40 @@ function HesabApp() {
           fiscalYear={company.fiscalYear}
           companyName={company.companyName}
           currencyUnit={userPrefs.currencyUnit}
-          onToggleCurrencyUnit={() =>
-            setUserPrefs((prev) => ({
+          onToggleCurrencyUnit={() => {
+            void updateUserPrefsDurably((prev) => ({
               ...prev,
               currencyUnit: prev.currencyUnit === 'IRR' ? 'IRT' : 'IRR',
-            }))
-          }
+            }));
+          }}
           tableDensity={userPrefs.tableDensity}
-          onToggleTableDensity={() =>
-            setUserPrefs((prev) => ({
+          onToggleTableDensity={() => {
+            void updateUserPrefsDurably((prev) => ({
               ...prev,
               tableDensity: prev.tableDensity === 'compact' ? 'comfortable' : 'compact',
-            }))
-          }
+            }));
+          }}
           privacyBlur={userPrefs.privacyBlur}
-          onTogglePrivacyBlur={() =>
-            setUserPrefs((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }))
-          }
+          onTogglePrivacyBlur={() => {
+            void updateUserPrefsDurably((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }));
+          }}
           audioEnabled={audioEnabled}
-          onToggleAudio={() =>
-            setUserPrefs((prev) => ({
+          onToggleAudio={() => {
+            void updateUserPrefsDurably((prev) => ({
               ...prev,
               audioFeedbackEnabled: prev.audioFeedbackEnabled === false,
-            }))
-          }
+            }));
+          }}
           topBarPrefs={userPrefs.topBarPrefs}
           compactHeaderNav={compactHeaderNav}
           showAllModules={Boolean(userPrefs.showAllModules)}
           onToggleShowAllModules={() => {
             const nextShowAll = !Boolean(userPrefs.showAllModules);
-            setUserPrefs((prev) => ({ ...prev, showAllModules: nextShowAll }));
-            if (!nextShowAll && !isTabAllowedForRole(activeTab, role, false)) {
-              setActiveTab('overview');
-            }
+            void updateUserPrefsDurably((prev) => ({ ...prev, showAllModules: nextShowAll })).then((saved) => {
+              if (saved && !nextShowAll && !isTabAllowedForRole(activeTab, role, false)) {
+                setActiveTab('overview');
+              }
+            });
           }}
           pendingOfflineCount={
             offlineQueue.filter((q) => q.status === 'pending' || q.status === 'conflict').length
@@ -2523,10 +2549,11 @@ function HesabApp() {
             showAllModules={Boolean(userPrefs.showAllModules)}
             onToggleShowAllModules={() => {
               const nextShowAll = !Boolean(userPrefs.showAllModules);
-              setUserPrefs((prev) => ({ ...prev, showAllModules: nextShowAll }));
-              if (!nextShowAll && !isTabAllowedForRole(activeTab, role, false)) {
-                setActiveTab('overview');
-              }
+              void updateUserPrefsDurably((prev) => ({ ...prev, showAllModules: nextShowAll })).then((saved) => {
+                if (saved && !nextShowAll && !isTabAllowedForRole(activeTab, role, false)) {
+                  setActiveTab('overview');
+                }
+              });
             }}
             pinned={sidebarPinned}
             onTogglePinned={toggleSidebarPinned}
