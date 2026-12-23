@@ -1161,8 +1161,8 @@ function HesabApp() {
           } catch {
             return false;
           }
-          showToast('نسخهٔ مبدأ از زمان تعارض تغییر کرده است؛ پیام حل تعارض بدون اعمال رد و برای بررسی ثبت شد.');
-          return false;
+          showToast('نسخهٔ مبدأ از زمان تعارض تغییر کرده است؛ پیام بدون اعمال، به‌عنوان تعارض پایدار ثبت شد و دریافت آن تأیید شد.');
+          return true;
         }
 
         await commitDurableStorageBatch({ [resolution.storageKey]: resolution.chosenPayload });
