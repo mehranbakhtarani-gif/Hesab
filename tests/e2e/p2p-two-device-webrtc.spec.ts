@@ -350,3 +350,165 @@ test('lost ACK keeps sender outbox durable and retries after reconnect without r
     await closeDevices([a, b]);
   }
 });
+
+
+test('two-device conflict resolution commits the chosen canonical snapshot before ACK', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    const originSnapshot = [{
+      id: 'e2e-conflict-resolution-journal',
+      docNumber: 'E2E-P2P-RESOLVE',
+      date: '2026-12-23',
+      description: 'origin snapshot before resolution',
+      accountCode: '1001',
+      accountName: 'صندوق',
+      debit: 120,
+      credit: 0,
+      status: 'قطعی',
+    }];
+    const resolverSnapshot = [{ ...originSnapshot[0], debit: 100, description: 'resolver selected snapshot' }];
+    await a.page.evaluate((payload) =>
+      (window as any).__hesabP2pTest.commitLocalRecord('journals', payload), originSnapshot);
+    expect(await a.page.evaluate(() =>
+      (window as any).__hesabP2pTest.readLocalRecord('journals'))).toEqual(originSnapshot);
+
+    await a.page.evaluate(() => {
+      (window as any).__releaseP2pAck = undefined;
+      (window as any).__hesabP2pBeforeAck = () => new Promise<void>((resolve) => {
+        (window as any).__releaseP2pAck = resolve;
+      });
+    });
+
+    const conflictId = 'p2p-operation-e2e-original-conflict-operation';
+    const operationId = `p2p-conflict-resolution-${encodeURIComponent(conflictId)}`;
+    const packet = {
+      type: 'CONFLICT_RESOLUTION',
+      fromName: 'device-b',
+      targetDeviceId: a.id,
+      conflictId,
+      resolutionOperationId: operationId,
+      originalOperationId: 'e2e-original-conflict-operation',
+      originalOriginDeviceId: a.id,
+      storageKey: 'journals',
+      originSnapshot,
+      resolverSnapshot,
+      choice: 'local',
+      chosenPayload: resolverSnapshot,
+      sentAt: new Date().toISOString(),
+    };
+    await b.page.evaluate(({ packet, operationId, targetId }) =>
+      (window as any).__hesabP2pTest.queuePacket(packet, operationId, [targetId]),
+    { packet, operationId, targetId: a.id });
+
+    await expect.poll(async () => a.page.evaluate(async ({ id, recordId }) => {
+      const api = (window as any).__hesabP2pTest;
+      const [received, records] = await Promise.all([api.hasReceived(id), api.readLocalRecord('journals')]);
+      return received && (records as any[]).some((row) =>
+        row.id === recordId && row.debit === 100 && row.description === 'resolver selected snapshot');
+    }, { id: operationId, recordId: originSnapshot[0].id }),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+
+    const pendingBeforeAck = await b.page.evaluate((peerId) =>
+      (window as any).__hesabP2pTest.pendingFor(peerId), a.id);
+    expect(pendingBeforeAck).toHaveLength(1);
+    expect(pendingBeforeAck[0].id).toBe(operationId);
+    expect(await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.ackCount())).toBe(0);
+
+    await a.page.evaluate(() => (window as any).__releaseP2pAck?.());
+    await expect.poll(async () => b.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, a.id),
+    { timeout: 20_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+    expect(await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.ackCount())).toBe(1);
+    expect(await a.page.evaluate(() =>
+      (window as any).__hesabP2pTest.readLocalRecord('journals'))).toEqual(resolverSnapshot);
+    expect(await a.page.evaluate((id) =>
+      (window as any).__hesabP2pTest.hasReceived(id), operationId)).toBe(true);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
+test('two-device stale conflict resolution is durably captured without overwriting the origin record', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    const originSnapshot = [{
+      id: 'e2e-stale-conflict-journal',
+      docNumber: 'E2E-P2P-STALE',
+      date: '2026-12-23',
+      description: 'original source snapshot',
+      accountCode: '1001',
+      accountName: 'صندوق',
+      debit: 120,
+      credit: 0,
+      status: 'قطعی',
+    }];
+    const changedAtOrigin = [{ ...originSnapshot[0], debit: 135, description: 'newer origin edit' }];
+    const resolverSnapshot = [{ ...originSnapshot[0], debit: 100, description: 'older resolver choice' }];
+    await a.page.evaluate((payload) =>
+      (window as any).__hesabP2pTest.commitLocalRecord('journals', payload), changedAtOrigin);
+
+    await a.page.evaluate(() => {
+      (window as any).__releaseP2pAck = undefined;
+      (window as any).__hesabP2pBeforeAck = () => new Promise<void>((resolve) => {
+        (window as any).__releaseP2pAck = resolve;
+      });
+    });
+
+    const conflictId = 'p2p-operation-e2e-stale-origin-operation';
+    const operationId = `p2p-conflict-resolution-${encodeURIComponent(conflictId)}`;
+    const packet = {
+      type: 'CONFLICT_RESOLUTION',
+      fromName: 'device-b',
+      targetDeviceId: a.id,
+      conflictId,
+      resolutionOperationId: operationId,
+      originalOperationId: 'e2e-stale-origin-operation',
+      originalOriginDeviceId: a.id,
+      storageKey: 'journals',
+      originSnapshot,
+      resolverSnapshot,
+      choice: 'local',
+      chosenPayload: resolverSnapshot,
+      sentAt: new Date().toISOString(),
+    };
+    await b.page.evaluate(({ packet, operationId, targetId }) =>
+      (window as any).__hesabP2pTest.queuePacket(packet, operationId, [targetId]),
+    { packet, operationId, targetId: a.id });
+
+    const durableConflictId = `p2p-operation-${operationId}`;
+    await expect.poll(async () => a.page.evaluate(async ({ id, conflictId }) => {
+      const api = (window as any).__hesabP2pTest;
+      const [received, conflicts] = await Promise.all([api.hasReceived(id), api.listConflicts()]);
+      return received && conflicts.some((conflict: any) =>
+        conflict.id === conflictId && conflict.status === 'open' &&
+        JSON.stringify(conflict.localPayload).includes('"debit":135') &&
+        JSON.stringify(conflict.remotePayload).includes('"debit":100'));
+    }, { id: operationId, conflictId: durableConflictId }),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+
+    expect(await a.page.evaluate(() =>
+      (window as any).__hesabP2pTest.readLocalRecord('journals'))).toEqual(changedAtOrigin);
+    const pendingBeforeAck = await b.page.evaluate((peerId) =>
+      (window as any).__hesabP2pTest.pendingFor(peerId), a.id);
+    expect(pendingBeforeAck).toHaveLength(1);
+    expect(await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.ackCount())).toBe(0);
+
+    await a.page.evaluate(() => (window as any).__releaseP2pAck?.());
+    await expect.poll(async () => b.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, a.id),
+    { timeout: 20_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+    expect(await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.ackCount())).toBe(1);
+    expect(await a.page.evaluate(() =>
+      (window as any).__hesabP2pTest.readLocalRecord('journals'))).toEqual(changedAtOrigin);
+    expect(await a.page.evaluate((id) =>
+      (window as any).__hesabP2pTest.hasReceived(id), operationId)).toBe(true);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
