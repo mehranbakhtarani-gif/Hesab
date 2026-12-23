@@ -240,3 +240,8 @@ Important distinction: `sharedSyncEngine.resolveSharedSyncConflict` is a separat
 - PR #117 merged as `34c0466792b7d96a78eaee85f0b165099ae392be` after Integration, PostgreSQL migration, and Playwright checks all passed on exact head `974c934405ec762ce4700083f4ad724dd9f8ba35`.
 - P2P receive now associates durable conflict snapshots with the received operation ID and derives stable conflict identity from that ID. Manual-policy conflicts use the canonical conflict journal; persistence failure prevents successful receive/ACK.
 - Remaining: durable conflict resolution is still not wired to business-record application. A `resolving` intent must be replayed after restart, with domain validation, durable commit, and idempotent finalization. Add crash-point tests before exposing resolution controls.
+
+
+## Backup restore caller integration
+
+The JSON backup restore handler now uses `commitBackupRestoreBatch(sharedValues, localValues)`. Shared business records and the durable journal for device-local restore settings are committed in the same canonical IndexedDB transaction. The handler no longer invokes asynchronous best-effort `saveStored` for restored operators, user preferences, role, or offline activity after the shared commit. React state is published only after the combined durable commit succeeds. Any localStorage mirror failures remain recoverable through the existing startup journal replay.
