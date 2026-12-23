@@ -19,6 +19,7 @@ async function openDevice(browser: Browser, name: string, seedEmptyJournals = tr
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+  await page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
   const id = await page.evaluate(async () => (window as any).__hesabP2pTest.ensureIdentity().then((identity: { deviceId: string }) => identity.deviceId));
   return { context, page, id, name };
 }
