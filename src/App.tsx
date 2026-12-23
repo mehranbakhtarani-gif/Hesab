@@ -770,6 +770,18 @@ function HesabApp() {
           if (recoveredValues[STORAGE_KEYS.costCenters]) setCostCenters(recoveredValues[STORAGE_KEYS.costCenters] as CostCenterRecord[]);
           if (recoveredValues[STORAGE_KEYS.importDossiers]) setImportDossiers(recoveredValues[STORAGE_KEYS.importDossiers] as ImportDossier[]);
           if (recoveredValues[STORAGE_KEYS.subcontractJobs]) setSubcontractJobs(recoveredValues[STORAGE_KEYS.subcontractJobs] as SubcontractJob[]);
+          if (recoveredValues[STORAGE_KEYS.auditLogs]) setAuditLogs(recoveredValues[STORAGE_KEYS.auditLogs] as AuditLogEntry[]);
+          if (recoveredValues[STORAGE_KEYS.notifications]) setNotifications(recoveredValues[STORAGE_KEYS.notifications] as NotificationItem[]);
+          if (recoveredValues[STORAGE_KEYS.filterPresets]) setSavedFilterPresets(recoveredValues[STORAGE_KEYS.filterPresets] as SavedInvoiceFilterPreset[]);
+          if (recoveredValues[STORAGE_KEYS.voucherTemplates]) setVoucherTemplates(recoveredValues[STORAGE_KEYS.voucherTemplates] as VoucherTemplateRecord[]);
+          if (recoveredValues[STORAGE_KEYS.pettyCash]) setPettyCash(recoveredValues[STORAGE_KEYS.pettyCash] as PettyCashFund[]);
+          if (recoveredValues[STORAGE_KEYS.recurringVouchers]) setRecurringVouchers(recoveredValues[STORAGE_KEYS.recurringVouchers] as RecurringVoucherRule[]);
+          if (recoveredValues[STORAGE_KEYS.bankLoans]) setBankLoans(recoveredValues[STORAGE_KEYS.bankLoans] as BankLoanRecord[]);
+          if (recoveredValues[STORAGE_KEYS.dyeLots]) setDyeLots(recoveredValues[STORAGE_KEYS.dyeLots] as DyeLotRecord[]);
+          if (recoveredValues[STORAGE_KEYS.warehouseSlips]) setWarehouseSlips(recoveredValues[STORAGE_KEYS.warehouseSlips] as WarehouseSlipRecord[]);
+          if (recoveredValues[STORAGE_KEYS.bomFormulas]) setBomFormulas(recoveredValues[STORAGE_KEYS.bomFormulas] as BomFormulaRecord[]);
+          if (recoveredValues[STORAGE_KEYS.installments]) setInstallments(recoveredValues[STORAGE_KEYS.installments] as InstallmentPlanRecord[]);
+          if (recoveredValues[STORAGE_KEYS.pinnedInvoices]) setPinnedInvoices(recoveredValues[STORAGE_KEYS.pinnedInvoices] as string[]);
           if (recoveredValues[STORAGE_KEYS.operators]) setOperators(recoveredValues[STORAGE_KEYS.operators] as RbacOperatorRecord[]);
           if (recoveredValues[STORAGE_KEYS.offlineQueue]) setOfflineQueue(recoveredValues[STORAGE_KEYS.offlineQueue] as OfflineQueueItem[]);
           if (recoveredValues[STORAGE_KEYS.snapshots]) setSnapshots(recoveredValues[STORAGE_KEYS.snapshots] as LocalSnapshotRecord[]);
