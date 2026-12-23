@@ -4434,12 +4434,11 @@ function HesabApp() {
 
       <SyncConflictResolutionModal
         item={conflictItemTarget}
-        onResolve={(id, resolution) => {
-          setOfflineQueue((prev) => resolveOfflineConflict(prev, id, resolution));
-          setConflictItemTarget(null);
-          appendAudit('رفع تداخل همگام‌سازی آفلاین', 'P2P / آفلاین', `آیتم ${id} (${resolution})`);
-          playAudioCue('success', audioEnabled);
-          showToast('تداخل نسخه برطرف و وضعیت به همگام‌شده تغییر یافت.');
+        onResolve={(id, _resolution) => {
+          // The legacy activity row is not a durable P2P conflict. Keep it open
+          // until a canonical domain mutation and peer-journal reconciliation exist.
+          setOfflineQueue((prev) => resolveOfflineConflict(prev, id, _resolution));
+          showToast('این تداخل هنوز به فرایند حل تعارض پایدار متصل نیست؛ هیچ نسخه‌ای اعمال یا همگام‌شده علامت‌گذاری نشد.');
         }}
         onClose={() => setConflictItemTarget(null)}
       />

@@ -103,12 +103,13 @@ test('VAT readiness, financial heatmap, and offline queue conflict resolution wo
   const fixture = [originalConflict];
   const resolvedLocal = resolveOfflineConflict(fixture, originalConflict.id, 'keep_local');
   const localResult = resolvedLocal.find((i) => i.id === originalConflict.id);
-  assert.equal(localResult?.status, 'synced');
-  assert.ok(localResult?.payloadSummary.includes(originalConflict.localVersion));
+  assert.equal(localResult?.status, 'conflict');
+  assert.equal(localResult?.payloadSummary, originalConflict.payloadSummary);
   assert.equal(originalConflict.status, 'conflict');
-  assert.notEqual(resolvedLocal, fixture);
+  assert.equal(resolvedLocal, fixture);
 
   const resolvedServer = resolveOfflineConflict(fixture, originalConflict.id, 'keep_server');
-  assert.ok(resolvedServer.find((i) => i.id === originalConflict.id)?.payloadSummary.includes(originalConflict.serverVersion));
+  assert.equal(resolvedServer.find((i) => i.id === originalConflict.id)?.status, 'conflict');
+  assert.equal(resolvedServer.find((i) => i.id === originalConflict.id)?.payloadSummary, originalConflict.payloadSummary);
   assert.equal(resolveOfflineConflict(fixture, 'missing-id', 'keep_local'), fixture);
 });

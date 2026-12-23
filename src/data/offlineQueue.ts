@@ -4,21 +4,16 @@ import type { OfflineQueueItem } from '../types';
 // Start empty; real delivery obligations live in peerOperationJournal.
 export const INITIAL_OFFLINE_QUEUE: OfflineQueueItem[] = [];
 
+/**
+ * The legacy activity projection has no durable conflict-resolution contract.
+ * Keep the item conflicted until a domain-aware operation is committed to the
+ * canonical local database and the peer journal. Never infer delivery/resolution
+ * from a UI selection.
+ */
 export function resolveOfflineConflict(
   queue: OfflineQueueItem[],
   itemId: string,
-  resolution: 'keep_local' | 'keep_server'
+  _resolution: 'keep_local' | 'keep_server'
 ): OfflineQueueItem[] {
-  if (!queue.some((item) => item.id === itemId)) return queue;
-  return queue.map((item) => {
-    if (item.id !== itemId) return item;
-    return {
-      ...item,
-      status: 'synced',
-      payloadSummary:
-        resolution === 'keep_local'
-          ? `اعمال نسخه محلی: ${item.localVersion ?? item.payloadSummary}`
-          : `اعمال نسخه سرور/همکار: ${item.serverVersion ?? item.payloadSummary}`,
-    };
-  });
+  return queue.some((item) => item.id === itemId) ? queue : queue;
 }
