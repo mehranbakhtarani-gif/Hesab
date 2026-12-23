@@ -928,7 +928,12 @@ function HesabApp() {
         setBackupRestoreRecoveryBlocked(true);
       })
       .finally(() => {
-        if (active) setIdbReady(true);
+        if (active) {
+          setIdbReady(true);
+          if (import.meta.env.VITE_E2E_STORAGE_TESTS === 'true') {
+            (window as Window & { __hesabStorageReady?: boolean }).__hesabStorageReady = true;
+          }
+        }
       });
     return () => {
       active = false;
