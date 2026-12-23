@@ -151,6 +151,7 @@ import {
   setStorageConflictKeys,
   recoverMissingSharedRecordsFromLocalDatabase,
   createLocalFirstStorageRecoveryBundle,
+  commitBackupRestoreBatch,
   commitDurableStorageBatch,
   recoverPendingBackupRestore,
   repairPendingLocalStorageMirrors,
@@ -1566,33 +1567,55 @@ function HesabApp() {
     playAudioCue('click', audioEnabled);
   };
 
-  const handleChangeRole = (nextRole: UserRole) => {
-    setRole(nextRole);
-    setUserPrefs((prev) => ({
-      ...prev,
+  const handleChangeRole = async (nextRole: UserRole): Promise<boolean> => {
+    const nextPrefs = {
+      ...userPrefs,
       permissions: { ...RBAC_ROLE_PRESETS[nextRole] },
-    }));
+    };
+    try {
+      await commitBackupRestoreBatch({}, {
+        [STORAGE_KEYS.role]: nextRole,
+        [STORAGE_KEYS.userPrefs]: nextPrefs,
+      });
+    } catch (error) {
+      showToast(`تغییر نقش ثبت نشد؛ نشست فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return false;
+    }
+    setRole(nextRole);
+    setUserPrefs(nextPrefs);
     if (!isTabAllowedForRole(activeTab, nextRole, Boolean(userPrefs.showAllModules))) {
       setActiveTab('overview');
     }
     playAudioCue('click', audioEnabled);
-    showToast(`نقش فعال به «${USER_ROLE_LABELS[nextRole]}» تغییر یافت.`);
+    showToast(`نقش فعال پس از ثبت پایدار محلی به «${USER_ROLE_LABELS[nextRole]}» تغییر یافت.`);
+    return true;
   };
 
-  const handleSwitchOperator = (op: RbacOperatorRecord) => {
-    setRole(op.role);
-    setUserPrefs((prev) => ({
-      ...prev,
+  const handleSwitchOperator = async (op: RbacOperatorRecord): Promise<boolean> => {
+    const nextPrefs = {
+      ...userPrefs,
       displayName: op.fullName,
       email: op.email,
       permissions: { ...op.permissions },
-    }));
+    };
+    try {
+      await commitBackupRestoreBatch({}, {
+        [STORAGE_KEYS.role]: op.role,
+        [STORAGE_KEYS.userPrefs]: nextPrefs,
+      });
+    } catch (error) {
+      showToast(`تغییر اپراتور ثبت نشد؛ نشست فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return false;
+    }
+    setRole(op.role);
+    setUserPrefs(nextPrefs);
     if (!isTabAllowedForRole(activeTab, op.role, Boolean(userPrefs.showAllModules))) {
       setActiveTab('overview');
     }
     appendAudit('تغییر اپراتور فعال', 'تنظیمات RBAC', `نشست به ${op.fullName} منتقل شد.`);
     playAudioCue('success', audioEnabled);
-    showToast(`اپراتور فعال به «${op.fullName}» تغییر یافت.`);
+    showToast(`اپراتور فعال پس از ثبت پایدار محلی به «${op.fullName}» تغییر یافت.`);
+    return true;
   };
 
   const recordOfflineMutationAndBroadcast = (
