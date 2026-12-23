@@ -738,6 +738,7 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
   };
 }
 
+/** Clear shared demo mirrors while retaining device-local mirrors already journaled durably. */
 export function resetAllDemoData(preserveKeys: readonly string[] = []): void {
   if (typeof window === 'undefined') return;
   const preserved = new Set(preserveKeys);
