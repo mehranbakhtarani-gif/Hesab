@@ -238,9 +238,12 @@ export async function persistLocalRecords(
     throw new Error('کلید داده برای ذخیره‌سازی مشترک مجاز نیست.');
   }
   if (peerPublicationIntent) {
-    if (!peerPublicationIntent.id.trim()) throw new Error('شناسهٔ قصد انتشار P2P معتبر نیست.');
+    if (!peerPublicationIntent.id.trim() || peerPublicationIntent.id !== peerPublicationIntent.id.trim()) {
+      throw new Error('شناسهٔ قصد انتشار P2P معتبر نیست.');
+    }
     const serializedPacket = JSON.stringify(peerPublicationIntent.packet);
-    if (!serializedPacket || typeof peerPublicationIntent.packet !== 'object') {
+    if (!serializedPacket || !peerPublicationIntent.packet ||
+        typeof peerPublicationIntent.packet !== 'object' || Array.isArray(peerPublicationIntent.packet)) {
       throw new Error('بستهٔ قصد انتشار P2P باید یک شیء JSON معتبر باشد.');
     }
   }
