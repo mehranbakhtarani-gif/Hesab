@@ -59,6 +59,7 @@ import {
   clearLocalStorageMirrorPending,
   listLocalStorageMirrorPending,
   readLocalRecord,
+  readLocalRecordState,
   listLocalRecords,
   readLocalMetaValue,
   deleteLocalMetaValue,
@@ -196,10 +197,17 @@ function stableLocalRecordJson(value: unknown): string {
   return JSON.stringify(value) ?? String(value);
 }
 
-/** Compare canonical local-first records with the legacy localStorage UI copy.
- * Missing legacy copies are returned for React hydration; divergent copies are
- * never overwritten automatically. Existing legacy data seeds an empty local
- * first record once, preserving the original migration path.
+/** Resolve the UI fallback for a remotely deleted shared record. */
+function getDeletedSharedRecordFallback(storageKey: string): unknown {
+  if (storageKey === STORAGE_KEYS.company) return DEFAULT_COMPANY_SETTINGS;
+  if (storageKey === STORAGE_KEYS.invoiceSettings) return DEFAULT_INVOICE_SETTINGS;
+  return [];
+}
+
+/**
+ * Compare legacy mirrors with canonical IndexedDB rows, then hydrate React from
+ * IndexedDB for every matching shared key. Divergent copies remain blocked for
+ * manual recovery. Legacy-only values are copied once into IndexedDB first.
  */
 export async function recoverMissingSharedRecordsFromLocalDatabase(
   expectedKeys: string[],
@@ -215,24 +223,31 @@ export async function recoverMissingSharedRecordsFromLocalDatabase(
     const recordKey = SHARED_STORAGE_KEY_MAP[storageKey];
     if (!recordKey) continue;
     const raw = window.localStorage.getItem(storageKey);
-    const durableValue = await readLocalRecord(recordKey);
-    if (durableValue === undefined) {
+    let durableRow = await readLocalRecordState(recordKey);
+    if (!durableRow) {
       if (raw === null) continue;
       let legacyValue: unknown;
       try { legacyValue = JSON.parse(raw); } catch { continue; }
       if (await seedLocalRecordIfMissing(recordKey, legacyValue)) seededKeys.push(storageKey);
-      continue;
+      durableRow = await readLocalRecordState(recordKey);
+      if (!durableRow) continue;
     }
-    if (raw === null) {
-      recoveredKeys.push(storageKey);
-      recoveredValues[storageKey] = durableValue;
-      continue;
+    const canonicalValue = durableRow.deleted
+      ? getDeletedSharedRecordFallback(storageKey)
+      : durableRow.data;
+    if (raw !== null) {
+      try {
+        if (stableLocalRecordJson(JSON.parse(raw)) !== stableLocalRecordJson(canonicalValue)) {
+          conflictingKeys.push(storageKey);
+          continue;
+        }
+      } catch {
+        conflictingKeys.push(storageKey);
+        continue;
+      }
     }
-    try {
-      if (stableLocalRecordJson(JSON.parse(raw)) !== stableLocalRecordJson(durableValue)) conflictingKeys.push(storageKey);
-    } catch {
-      conflictingKeys.push(storageKey);
-    }
+    recoveredKeys.push(storageKey);
+    recoveredValues[storageKey] = canonicalValue;
   }
   return { recoveredKeys, recoveredValues, conflictingKeys, seededKeys };
 }
