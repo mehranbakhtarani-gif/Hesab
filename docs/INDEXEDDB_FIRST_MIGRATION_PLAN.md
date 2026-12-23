@@ -240,3 +240,12 @@ Important distinction: `sharedSyncEngine.resolveSharedSyncConflict` is a separat
 - PR #117 merged as `34c0466792b7d96a78eaee85f0b165099ae392be` after Integration, PostgreSQL migration, and Playwright checks all passed on exact head `974c934405ec762ce4700083f4ad724dd9f8ba35`.
 - P2P receive now associates durable conflict snapshots with the received operation ID and derives stable conflict identity from that ID. Manual-policy conflicts use the canonical conflict journal; persistence failure prevents successful receive/ACK.
 - Remaining: durable conflict resolution is still not wired to business-record application. A `resolving` intent must be replayed after restart, with domain validation, durable commit, and idempotent finalization. Add crash-point tests before exposing resolution controls.
+
+
+## Candidate implementation — replay P2P conflict-resolution intents
+
+The candidate branch `fix/p2p-resolving-conflict-recovery` adds a startup replay step after compatibility-mirror repair and before local/React hydration. It selects only peer-journal rows with status `resolving`, validates each selected payload using the existing mesh schema for its record key, awaits `commitDurableStorageBatch`, and only then finalizes the peer conflict journal row. The replayed payload is included in startup hydration so the visible state reflects the durable choice.
+
+The peer conflict journal and canonical business records use separate IndexedDB databases. Therefore, the implementation is deliberately an idempotent recovery saga rather than claiming a single atomic transaction across both databases. If the business commit fails, the intent remains `resolving`. If the business commit succeeds but journal finalization fails or the browser closes, startup repeats the same durable commit and retries finalization. Invalid or unsupported selected payloads fail closed.
+
+The candidate includes isolated tests for failure before commit, interruption after commit but before finalization, repeated replay, invalid payloads, and ignoring non-resolving rows. This is a proposed change only until CI passes on the exact PR head and merge is explicitly approved.
