@@ -1309,13 +1309,13 @@ function HesabApp() {
           setCompactHeaderNav((v) => !v);
           break;
         case 'toggle_density':
-          setUserPrefs((prev) => ({
+          void updateUserPrefsDurably((prev) => ({
             ...prev,
             tableDensity: prev.tableDensity === 'compact' ? 'comfortable' : 'compact',
           }));
           break;
         case 'toggle_privacy':
-          setUserPrefs((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }));
+          void updateUserPrefsDurably((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }));
           break;
         case 'lock_session':
           setSessionLocked(true);
@@ -1378,12 +1378,12 @@ function HesabApp() {
       }
       if (e.altKey && lower === 'h') {
         e.preventDefault();
-        setUserPrefs((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }));
+        void updateUserPrefsDurably((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }));
         return;
       }
       if (e.altKey && lower === 'd') {
         e.preventDefault();
-        setUserPrefs((prev) => ({
+        void updateUserPrefsDurably((prev) => ({
           ...prev,
           tableDensity: prev.tableDensity === 'compact' ? 'comfortable' : 'compact',
         }));
@@ -4232,8 +4232,9 @@ function HesabApp() {
         ensembleEnabled={Boolean(userPrefs.aiEnsembleEnabled)}
         voiceOutputEnabled={Boolean(userPrefs.aiVoiceOutput)}
         onSelectModel={(id) => {
-          setUserPrefs((prev) => ({ ...prev, selectedLocalModelId: id }));
-          showToast('مدل بومی فعال هوش مصنوعی تغییر یافت.');
+          void updateUserPrefsDurably((prev) => ({ ...prev, selectedLocalModelId: id })).then((saved) => {
+            if (saved) showToast('مدل بومی فعال هوش مصنوعی تغییر یافت.');
+          });
         }}
         onToggleModel={(id) =>
           setAiModels((prev) => prev.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m)))
@@ -4248,12 +4249,12 @@ function HesabApp() {
           playAudioCue('success', audioEnabled);
           showToast(`مدل بومی «${model.name}» با موفقیت نصب و اضافه شد.`);
         }}
-        onToggleEnsemble={(enabled) =>
-          setUserPrefs((prev) => ({ ...prev, aiEnsembleEnabled: enabled }))
-        }
-        onToggleVoiceOutput={(enabled) =>
-          setUserPrefs((prev) => ({ ...prev, aiVoiceOutput: enabled }))
-        }
+        onToggleEnsemble={(enabled) => {
+          void updateUserPrefsDurably((prev) => ({ ...prev, aiEnsembleEnabled: enabled }));
+        }}
+        onToggleVoiceOutput={(enabled) => {
+          void updateUserPrefsDurably((prev) => ({ ...prev, aiVoiceOutput: enabled }));
+        }}
         onOpenTimeMachine={() => {
           setAiAssistantOpen(false);
           setTimeMachineOpen(true);
