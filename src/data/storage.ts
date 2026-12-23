@@ -446,7 +446,6 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
 const PENDING_BACKUP_RESTORE_META_KEY = 'pendingBackupRestoreV1';
 const BACKUP_RESTORE_LOCAL_KEYS = new Set<string>([
   STORAGE_KEYS.operators, STORAGE_KEYS.userPrefs, STORAGE_KEYS.role, STORAGE_KEYS.offlineQueue,
-  STORAGE_KEYS.themeMode, STORAGE_KEYS.theme,
 ]);
 
 interface PendingBackupRestoreJournal {
