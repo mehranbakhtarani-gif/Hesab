@@ -2121,8 +2121,12 @@ function HesabApp() {
       [STORAGE_KEYS.auditLogs]: INITIAL_AUDIT_LOGS,
       [STORAGE_KEYS.notifications]: INITIAL_NOTIFICATIONS,
       [STORAGE_KEYS.themeMode]: 'light',
+      [STORAGE_KEYS.theme]: false,
+      [STORAGE_KEYS.role]: role,
     };
     const localResetKeys = new Set<string>([
+      STORAGE_KEYS.role,
+      STORAGE_KEYS.theme,
       STORAGE_KEYS.operators,
       STORAGE_KEYS.snapshots,
       STORAGE_KEYS.aiModels,
@@ -2147,7 +2151,7 @@ function HesabApp() {
     try {
       // Remove stale compatibility/device mirrors only after canonical IndexedDB
       // has committed the reset. Startup recovery can rehydrate shared mirrors.
-      resetAllDemoData();
+      resetAllDemoData([...localResetKeys]);
     } catch {
       showToast('داده‌های اصلی محلی بازنشانی شدند؛ پاک‌سازی برخی نسخه‌های سازگاری کامل نشد.');
     }
