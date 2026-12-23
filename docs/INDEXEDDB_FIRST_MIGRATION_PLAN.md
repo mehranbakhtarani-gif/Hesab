@@ -1,3 +1,21 @@
+## Latest verified update — 2026-12-23 (PR #108 merged: IndexedDB recovery hydration)
+
+- PR #108 `feat: hydrate shared React state from canonical IndexedDB` was squash-merged after all three workflows passed on exact head `da57c8b0034e18369b8d4d60c9e3cb736a8e82fa`:
+  - Hesab integration checks: success.
+  - Shared sync PostgreSQL migration tests: success.
+  - Playwright browser checks: success.
+- Merge commit: `965493def78c5106ae3e987b19707fd6167289da`.
+- Startup now reads canonical IndexedDB rows (including tombstone state) during the recovery gate. Missing localStorage mirrors hydrate from IndexedDB; legacy-only values seed an absent canonical row; divergent copies remain conflict-blocked and are not overwritten.
+- A follow-up correction prevents re-applying an equal mirror over state already initialized at startup. This avoids disturbing derived startup state such as FIFO layers. The correction was validated by all three exact-head workflows before merge.
+- This is not yet a pure IndexedDB-only initial render: React still has synchronous `loadStored` initializers, with canonical IndexedDB comparison/hydration behind the boot barrier. The migration to async IndexedDB-native initial state is still open.
+- PRs #75 and #76 were closed as superseded after verifying their backup validation implementation/tests and remaining small validation changes were already present in Integration. No code was discarded.
+
+## Remaining verified gaps
+
+- `persistDomainKey` remains a post-render effect. Many high-impact handlers now await `commitDurableStorageBatch` before publishing success/UI state, but the effect is still a fallback persistence path and some direct state mutation paths (for example bulk draft finalization and reset flows) need conversion to explicit durable commits.
+- Complete a call-site inventory of all shared-state setters and direct `saveStored` callers; classify every mutation as durable-before-UI or explicitly non-business/UI-only.
+- Add failure/restart tests for each remaining mutation family before changing the centralized persistence contract. Do not remove the fallback effect until every mutation path is migrated.
+
 # Current verified status — 2026-12-23
 
 This status block supersedes the earlier "Current verified architecture" snapshot below where it conflicts with the latest implementation.
