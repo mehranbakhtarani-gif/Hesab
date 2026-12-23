@@ -284,7 +284,13 @@ test('backup restore rolls back device-local settings when the durable business 
     assert.equal(values.get(STORAGE_KEYS.role), '"chief_accountant"');
     assert.equal(values.has(STORAGE_KEYS.offlineQueue), false);
     assert.equal(values.has(STORAGE_KEYS.journals), false);
-
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (previousIndexedDb) Object.defineProperty(globalThis, 'indexedDB', previousIndexedDb);
+    else Reflect.deleteProperty(globalThis, 'indexedDB');
+  }
+});
 
 test('device-local RBAC session changes remain unapplied when the durable settings journal cannot commit', async () => {
   const values = new Map<string, string>([
@@ -319,12 +325,6 @@ test('device-local RBAC session changes remain unapplied when the durable settin
     else Reflect.deleteProperty(globalThis, 'indexedDB');
   }
 });
-  } finally {
-    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
-    else Reflect.deleteProperty(globalThis, 'window');
-    if (previousIndexedDb) Object.defineProperty(globalThis, 'indexedDB', previousIndexedDb);
-
-
 test('demo reset cleanup preserves explicitly committed device-local settings', () => {
   const values = new Map<string, string>([
     [STORAGE_KEYS.role, '"inventory_manager"'],
