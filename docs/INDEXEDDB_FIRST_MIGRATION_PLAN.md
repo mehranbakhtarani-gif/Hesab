@@ -233,3 +233,10 @@ Important distinction: `sharedSyncEngine.resolveSharedSyncConflict` is a separat
 - Peer journal schema v2 adds a dedicated durable conflict store. Conflict snapshots are idempotent and preserve both local and remote payloads. The state machine persists a selected resolution intent (`resolving`) before business-record application and only allows finalization after that intent exists.
 - Scope limitation: no user-facing resolution is enabled, and this does not provide an atomic transaction spanning the peer journal and canonical business database. A `resolving` conflict must be recovered after restart by reapplying the selected payload before finalization; that orchestration and its failure-injection tests are still required.
 - Next: implement recovery orchestration and domain-aware durable application, then add crash/restart tests for failures before commit, after commit but before finalization, and repeated resolution attempts.
+
+
+## Verified execution update — PR #117 (operation-linked conflict capture)
+
+- PR #117 merged as `34c0466792b7d96a78eaee85f0b165099ae392be` after Integration, PostgreSQL migration, and Playwright checks all passed on exact head `974c934405ec762ce4700083f4ad724dd9f8ba35`.
+- P2P receive now associates durable conflict snapshots with the received operation ID and derives stable conflict identity from that ID. Manual-policy conflicts use the canonical conflict journal; persistence failure prevents successful receive/ACK.
+- Remaining: durable conflict resolution is still not wired to business-record application. A `resolving` intent must be replayed after restart, with domain validation, durable commit, and idempotent finalization. Add crash-point tests before exposing resolution controls.
