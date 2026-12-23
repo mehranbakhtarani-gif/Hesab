@@ -332,3 +332,121 @@ test('a newer local edit made during an in-flight batch survives acknowledgement
   // cycle. The acknowledged edit must remain at least as new as its pending revision.
   expect(finalState.outbox.localRevision).toBeGreaterThanOrEqual(afterFirstAck.outbox.localRevision);
 });
+
+
+test('replays a persisted P2P conflict-resolution intent from IndexedDB after app reload', async ({ page }) => {
+  test.setTimeout(90_000);
+  await enterOfflineDashboard(page);
+
+  const conflictId = 'e2e-p2p-resolution-restart';
+  const recordKey = 'journals';
+  const localPayload = journalData;
+  const chosenPayload = [{
+    ...journalData[0],
+    description: 'remote choice replayed after browser restart',
+    debit: 240,
+  }];
+
+  // Seed the durable peer journal exactly as it would look if the browser
+  // stopped after persisting the user's choice but before finalization.
+  await page.evaluate(async ({ conflictId, recordKey, localPayload, chosenPayload }) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-peer-operation-journal-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    if (!db.objectStoreNames.contains('conflicts')) {
+      db.close();
+      throw new Error('Peer conflict store was not initialized by the application');
+    }
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('conflicts', 'readwrite');
+      tx.objectStore('conflicts').put({
+        id: conflictId,
+        operationId: null,
+        originDeviceId: 'unknown',
+        recordKey,
+        detectedAt: new Date().toISOString(),
+        localPayload,
+        remotePayload: chosenPayload,
+        status: 'resolving',
+        resolution: {
+          choice: 'remote',
+          chosenPayload,
+          startedAt: new Date().toISOString(),
+        },
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('Peer conflict fixture transaction aborted'));
+    });
+    db.close();
+  }, { conflictId, recordKey, localPayload, chosenPayload });
+
+  // Persist the offline device session as it would exist on a returning device.
+  // The dashboard entry button only establishes the current UI session; without
+  // this durable session fixture, reload correctly returns to the welcome screen.
+  await page.evaluate(() => {
+    localStorage.setItem('hesab_shared_session_v1', JSON.stringify({
+      token: 'playwright-isolated-session',
+      expiresAt: '2099-12-31T23:59:59.000Z',
+      deviceId: 'mehran_mobile',
+      deviceLabel: 'موبایل مهران',
+    }));
+  });
+
+  // Reload is the crash/restart boundary. The offline-entry gate may be shown
+  // again in an isolated browser context; pass through it before asserting recovery.
+  await page.reload();
+  const offlineEntry = page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' });
+  if (await offlineEntry.isVisible({ timeout: 5_000 }).catch(() => false)) await offlineEntry.click();
+  // Wait for the durable recovery saga itself, not a dashboard-specific heading.
+  // The intent is finalized only after its selected payload has been committed.
+  await expect.poll(async () => page.evaluate(async (id) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-peer-operation-journal-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const status = await new Promise<string | undefined>((resolve, reject) => {
+      const tx = db.transaction('conflicts', 'readonly');
+      const request = tx.objectStore('conflicts').get(id);
+      request.onsuccess = () => resolve(request.result?.status);
+      request.onerror = () => reject(request.error);
+      tx.oncomplete = () => db.close();
+    });
+    return status;
+  }, conflictId), { timeout: 30_000 }).toBe('resolved');
+
+  const recovered = await page.evaluate(async (id) => {
+    const peerDb = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-peer-operation-journal-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const localDb = await (window as any).__openLocalDatabase();
+    const result = await new Promise<{ conflict: any; record: any }>((resolve, reject) => {
+      const tx = peerDb.transaction('conflicts', 'readonly');
+      const request = tx.objectStore('conflicts').get(id);
+      request.onsuccess = () => {
+        const conflict = request.result;
+        const localTx = localDb.transaction('records', 'readonly');
+        const recordRequest = localTx.objectStore('records').get('journals');
+        localTx.oncomplete = () => resolve({ conflict, record: recordRequest.result });
+        localTx.onerror = () => reject(localTx.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+    peerDb.close();
+    localDb.close();
+    return result;
+  }, conflictId);
+
+  expect(recovered.conflict.status).toBe('resolved');
+  expect(recovered.conflict.resolution.choice).toBe('remote');
+  expect(recovered.conflict.resolution.completedAt).toBeTruthy();
+  expect(recovered.record.data).toEqual(chosenPayload);
+  await expect.poll(
+    () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), 'billion_hesab_journals_v2'),
+  ).toEqual(chosenPayload);
+});

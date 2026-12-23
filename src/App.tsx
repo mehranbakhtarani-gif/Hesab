@@ -724,7 +724,7 @@ function HesabApp() {
       }, {
         isPayloadValid: isSupportedMeshDeltaPayload,
         beginResolution: (id, selectedChoice) => startDurablePeerConflictResolution(id, selectedChoice),
-        commitPayload: (recordKey, payload) => commitDurableStorageBatch({ [recordKey]: payload }),
+        commitPayload: commitPeerConflictPayload,
         finalizeConflict: (id) => finishDurablePeerConflictResolution(id),
         publishResolution: (request) => publishPeerConflictResolution({
           id: request.conflictId,
@@ -845,7 +845,7 @@ function HesabApp() {
         const peerConflictRecovery = await recoverResolvingPeerConflicts({
           conflicts: resolvingPeerConflicts,
           isPayloadValid: isSupportedMeshDeltaPayload,
-          commitPayload: (recordKey, payload) => commitDurableStorageBatch({ [recordKey]: payload }),
+          commitPayload: commitPeerConflictPayload,
           publishResolution: (conflict, choice, chosenPayload) => publishPeerConflictResolution(conflict, choice, chosenPayload, 'Hesab device'),
           finalizeConflict: (conflictId) => finishDurablePeerConflictResolution(conflictId),
         });
@@ -5043,6 +5043,19 @@ if (import.meta.env.VITE_E2E_STORAGE_TESTS === 'true' && typeof window !== 'unde
 }
 
 /** Login gate for shared sessions; offline-first users can still enter locally. */
+async function commitPeerConflictPayload(recordKey: string, payload: unknown) {
+  // Conflict packets identify canonical local-database records (for example
+  // "journals"), while the storage commit API accepts legacy storage keys.
+  // Translate explicitly at this boundary so restart replay and interactive
+  // resolution both commit to the same canonical IndexedDB record.
+  const storageKey = Object.entries(SHARED_STORAGE_KEY_MAP)
+    .find(([, canonicalRecordKey]) => canonicalRecordKey === recordKey)?.[0];
+  if (!storageKey) {
+    throw new Error(`کلید رکورد P2P «${recordKey}» به کلید ذخیره‌سازی محلی نگاشت نشده است.`);
+  }
+  return commitDurableStorageBatch({ [storageKey]: payload });
+}
+
 export default function App() {
   const [unlocked, setUnlocked] = useState(() => {
     const device = getSavedSharedDevice();
