@@ -458,7 +458,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
             </div>
 
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 if (!loanBank.trim()) return;
                 const principal = Math.max(10_000_000, Number(loanPrincipal) || 500_000_000);
@@ -666,7 +666,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               ))}
             </div>
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 if (!lotCode.trim() || !lotShade.trim()) return;
                 const w = Math.max(10, Number(lotWeight) || 200);
