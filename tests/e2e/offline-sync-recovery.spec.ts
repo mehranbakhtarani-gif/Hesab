@@ -383,6 +383,18 @@ test('replays a persisted P2P conflict-resolution intent from IndexedDB after ap
     db.close();
   }, { conflictId, recordKey, localPayload, chosenPayload });
 
+  // Persist the offline device session as it would exist on a returning device.
+  // The dashboard entry button only establishes the current UI session; without
+  // this durable session fixture, reload correctly returns to the welcome screen.
+  await page.evaluate(() => {
+    localStorage.setItem('hesab_shared_session_v1', JSON.stringify({
+      token: 'playwright-isolated-session',
+      expiresAt: '2099-12-31T23:59:59.000Z',
+      deviceId: 'mehran_mobile',
+      deviceLabel: 'موبایل مهران',
+    }));
+  });
+
   // Reload is the crash/restart boundary: startup must replay the intent,
   // commit the chosen business payload, then finalize the peer journal row.
   await page.reload();
