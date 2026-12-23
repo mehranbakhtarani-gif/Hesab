@@ -1,4 +1,4 @@
-import { STORAGE_KEYS } from './storage';
+import { SHARED_STORAGE_KEY_MAP, STORAGE_KEYS } from './storage';
 
 type FieldType = 'string' | 'number' | 'boolean' | 'array';
 
@@ -62,7 +62,15 @@ const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
   [STORAGE_KEYS.currencies, { identity: 'code', required: {
     title: 'string', rateToIrr: 'number', changePct: 'number', updatedAt: 'string',
   } }],
-]);
+]); 
+
+function getMeshRecordSchema(storageKey: string): MeshRecordSchema | undefined {
+  const direct = MESH_DELTA_SCHEMAS.get(storageKey);
+  if (direct) return direct;
+  const legacyStorageKey = Object.entries(SHARED_STORAGE_KEY_MAP)
+    .find(([, canonicalRecordKey]) => canonicalRecordKey === storageKey)?.[0];
+  return legacyStorageKey ? MESH_DELTA_SCHEMAS.get(legacyStorageKey) : undefined;
+}
 
 function hasValidField(value: unknown, type: FieldType): boolean {
   if (type === 'string') return typeof value === 'string';
@@ -76,7 +84,7 @@ function hasValidField(value: unknown, type: FieldType): boolean {
  * durable local storage. Empty arrays are valid (for an empty collection).
  */
 export function isSupportedMeshDeltaPayload(storageKey: string, payload: unknown): boolean {
-  const schema = MESH_DELTA_SCHEMAS.get(storageKey);
+  const schema = getMeshRecordSchema(storageKey);
   if (!schema || !Array.isArray(payload)) return false;
 
   const seen = new Set<string>();
@@ -114,7 +122,7 @@ export function hasConflictingMeshRecordOverlap(
   localPayload: unknown,
   incomingPayload: unknown,
 ): boolean {
-  const schema = MESH_DELTA_SCHEMAS.get(storageKey);
+  const schema = getMeshRecordSchema(storageKey);
   if (!schema || !Array.isArray(localPayload) || !Array.isArray(incomingPayload)) return true;
   const localById = new Map<string, unknown>();
   for (const row of localPayload) {
