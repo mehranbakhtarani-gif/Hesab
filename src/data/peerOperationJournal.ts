@@ -291,6 +291,12 @@ export interface DurablePeerConflict {
 
 export type PeerConflictResolutionChoice = 'local' | 'remote';
 
+/** Stable outbox identity lets startup recovery retry enqueue after a crash without duplicating delivery. */
+export function createPeerConflictResolutionOperationId(conflictId: string): string {
+  if (!conflictId || !conflictId.trim()) throw new Error('شناسهٔ تعارض برای ساخت عملیات انتشار معتبر نیست.');
+  return `p2p-conflict-resolution-${conflictId}`;
+}
+
 /** Stable conflict identity: retries of one P2P operation update the same journal row. */
 export function createDurablePeerConflictId(input: {
   operationId?: string | null;
