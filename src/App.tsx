@@ -462,6 +462,9 @@ function HesabApp() {
   const [company, setCompany] = useState<CompanySettings>(() =>
     loadStored(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS)
   );
+  const [userPrefs, setUserPrefs] = useState<UserPreferences>(() =>
+    loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES)
+  );
   // Serialize durable preference writes so rapid toggles build on the latest
   // committed snapshot instead of racing from the same render closure.
   const userPrefsRef = useRef(userPrefs);
@@ -473,9 +476,6 @@ function HesabApp() {
   const [lockedFiscalYears, setLockedFiscalYears] = useState<string[]>(() => loadStored(STORAGE_KEYS.lockedFiscalYears, []));
   const [invoiceSettings, setInvoiceSettings] = useState<InvoicePrintSettings>(() =>
     loadStored(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS)
-  );
-  const [userPrefs, setUserPrefs] = useState<UserPreferences>(() =>
-    loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES)
   );
   const [navLayoutMode, setNavLayoutMode] = useState<'topbar' | 'rail'>(() => {
     try {
