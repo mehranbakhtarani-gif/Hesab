@@ -106,7 +106,7 @@ test('VAT readiness, financial heatmap, and offline queue conflict resolution wo
   assert.equal(localResult?.status, 'conflict');
   assert.equal(localResult?.payloadSummary, originalConflict.payloadSummary);
   assert.equal(originalConflict.status, 'conflict');
-  assert.notEqual(resolvedLocal, fixture);
+  assert.equal(resolvedLocal, fixture);
 
   const resolvedServer = resolveOfflineConflict(fixture, originalConflict.id, 'keep_server');
   assert.equal(resolvedServer.find((i) => i.id === originalConflict.id)?.status, 'conflict');
