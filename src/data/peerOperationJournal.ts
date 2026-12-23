@@ -30,9 +30,10 @@ interface ReceivedOperation {
 }
 
 const DB_NAME = 'hesab-peer-operation-journal-v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const OUTBOX = 'outbox';
 const INBOX = 'inbox';
+const CONFLICTS = 'conflicts';
 const MAX_REMOTE_TARGETS = 2;
 
 function openJournal(): Promise<IDBDatabase> {
@@ -50,6 +51,11 @@ function openJournal(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(INBOX)) {
         const store = db.createObjectStore(INBOX, { keyPath: 'id' });
         store.createIndex('receivedAt', 'receivedAt');
+      }
+      if (!db.objectStoreNames.contains(CONFLICTS)) {
+        const store = db.createObjectStore(CONFLICTS, { keyPath: 'id' });
+        store.createIndex('status', 'status');
+        store.createIndex('detectedAt', 'detectedAt');
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -263,4 +269,159 @@ export function shouldRetryPeerOperation(
   if (!Number.isFinite(lastAttempt)) return true;
   const attempts = Math.max(1, Number(operation.attemptsByDevice[peerDeviceId] ?? 1));
   return nowMs - lastAttempt >= peerOperationRetryDelayMs(attempts);
+}
+
+
+export interface DurablePeerConflict {
+  id: string;
+  operationId: string | null;
+  originDeviceId: string;
+  recordKey: string;
+  detectedAt: string;
+  localPayload: unknown;
+  remotePayload: unknown;
+  status: 'open' | 'resolving' | 'resolved';
+  resolution?: {
+    choice: 'local' | 'remote';
+    chosenPayload: unknown;
+    startedAt: string;
+    completedAt?: string;
+  };
+}
+
+export type PeerConflictResolutionChoice = 'local' | 'remote';
+
+/** Pure transition guard shared by the persistence API and unit tests. */
+export function beginPeerConflictResolution(
+  conflict: DurablePeerConflict,
+  choice: PeerConflictResolutionChoice,
+  startedAt = new Date().toISOString(),
+): DurablePeerConflict {
+  if (conflict.status === 'resolved') {
+    if (conflict.resolution?.choice !== choice) {
+      throw new Error('این تعارض قبلاً با نسخهٔ دیگری حل شده است.');
+    }
+    return conflict;
+  }
+  if (conflict.status === 'resolving') {
+    if (conflict.resolution?.choice !== choice) {
+      throw new Error('برای این تعارض یک عملیات بازیابی در حال اجرا با انتخاب متفاوت وجود دارد.');
+    }
+    return conflict;
+  }
+  return {
+    ...conflict,
+    status: 'resolving',
+    resolution: {
+      choice,
+      chosenPayload: choice === 'local' ? conflict.localPayload : conflict.remotePayload,
+      startedAt,
+    },
+  };
+}
+
+/** A conflict is resolved only after its chosen business payload has been durably committed. */
+export function completePeerConflictResolution(
+  conflict: DurablePeerConflict,
+  completedAt = new Date().toISOString(),
+): DurablePeerConflict {
+  if (conflict.status === 'resolved') return conflict;
+  if (conflict.status !== 'resolving' || !conflict.resolution) {
+    throw new Error('تعارض پیش از ثبت قصد حل، قابل نهایی‌سازی نیست.');
+  }
+  return {
+    ...conflict,
+    status: 'resolved',
+    resolution: { ...conflict.resolution, completedAt },
+  };
+}
+
+/** Store conflict snapshots in the same durable journal database as the P2P inbox/outbox. */
+export async function recordDurablePeerConflict(input: {
+  id: string;
+  operationId?: string | null;
+  originDeviceId: string;
+  recordKey: string;
+  localPayload: unknown;
+  remotePayload: unknown;
+  detectedAt?: string;
+}): Promise<DurablePeerConflict> {
+  if (!input.id || !input.originDeviceId || !input.recordKey) {
+    throw new Error('شناسهٔ تعارض، دستگاه مبدأ و کلید رکورد الزامی هستند.');
+  }
+  const db = await openJournal();
+  const tx = db.transaction(CONFLICTS, 'readwrite');
+  const store = tx.objectStore(CONFLICTS);
+  const existing = await complete(store.get(input.id)) as DurablePeerConflict | undefined;
+  if (existing) {
+    await transactionDone(tx);
+    const same = existing.originDeviceId === input.originDeviceId &&
+      existing.recordKey === input.recordKey &&
+      existing.operationId === (input.operationId ?? null) &&
+      stablePeerJson(existing.localPayload) === stablePeerJson(input.localPayload) &&
+      stablePeerJson(existing.remotePayload) === stablePeerJson(input.remotePayload);
+    if (!same) throw new Error('شناسهٔ تعارض P2P با محتوای متفاوت دوباره استفاده شده است.');
+    return existing;
+  }
+  const row: DurablePeerConflict = {
+    id: input.id,
+    operationId: input.operationId ?? null,
+    originDeviceId: input.originDeviceId,
+    recordKey: input.recordKey,
+    detectedAt: input.detectedAt ?? new Date().toISOString(),
+    localPayload: input.localPayload,
+    remotePayload: input.remotePayload,
+    status: 'open',
+  };
+  store.add(row);
+  await transactionDone(tx);
+  return row;
+}
+
+export async function listDurablePeerConflicts(
+  statuses: DurablePeerConflict['status'][] = ['open', 'resolving'],
+): Promise<DurablePeerConflict[]> {
+  const db = await openJournal();
+  const tx = db.transaction(CONFLICTS, 'readonly');
+  const rows = await complete(tx.objectStore(CONFLICTS).getAll()) as DurablePeerConflict[];
+  await transactionDone(tx);
+  return rows.filter((row) => statuses.includes(row.status))
+    .sort((left, right) => left.detectedAt.localeCompare(right.detectedAt));
+}
+
+/** Persist the chosen version as a recoverable intent before committing the business record. */
+export async function startDurablePeerConflictResolution(
+  conflictId: string,
+  choice: PeerConflictResolutionChoice,
+): Promise<DurablePeerConflict> {
+  const db = await openJournal();
+  const tx = db.transaction(CONFLICTS, 'readwrite');
+  const store = tx.objectStore(CONFLICTS);
+  const current = await complete(store.get(conflictId)) as DurablePeerConflict | undefined;
+  if (!current) {
+    await transactionDone(tx);
+    throw new Error('تعارض P2P موردنظر پیدا نشد.');
+  }
+  const next = beginPeerConflictResolution(current, choice);
+  if (next !== current) store.put(next);
+  await transactionDone(tx);
+  return next;
+}
+
+/** Call only after the selected business payload is durably committed locally. */
+export async function finishDurablePeerConflictResolution(
+  conflictId: string,
+): Promise<DurablePeerConflict> {
+  const db = await openJournal();
+  const tx = db.transaction(CONFLICTS, 'readwrite');
+  const store = tx.objectStore(CONFLICTS);
+  const current = await complete(store.get(conflictId)) as DurablePeerConflict | undefined;
+  if (!current) {
+    await transactionDone(tx);
+    throw new Error('تعارض P2P موردنظر پیدا نشد.');
+  }
+  const next = completePeerConflictResolution(current);
+  if (next !== current) store.put(next);
+  await transactionDone(tx);
+  return next;
 }
