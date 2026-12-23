@@ -240,3 +240,8 @@ Important distinction: `sharedSyncEngine.resolveSharedSyncConflict` is a separat
 - PR #117 merged as `34c0466792b7d96a78eaee85f0b165099ae392be` after Integration, PostgreSQL migration, and Playwright checks all passed on exact head `974c934405ec762ce4700083f4ad724dd9f8ba35`.
 - P2P receive now associates durable conflict snapshots with the received operation ID and derives stable conflict identity from that ID. Manual-policy conflicts use the canonical conflict journal; persistence failure prevents successful receive/ACK.
 - Remaining: durable conflict resolution is still not wired to business-record application. A `resolving` intent must be replayed after restart, with domain validation, durable commit, and idempotent finalization. Add crash-point tests before exposing resolution controls.
+
+
+## RBAC session settings use durable local commits
+
+Role changes and operator switches now prepare the complete next role/user-preferences snapshot, commit both device-local keys through `commitBackupRestoreBatch`, and only then publish React state or success feedback. If the IndexedDB journal transaction fails, the current session remains active. A failure-injection test verifies that role and operator preferences remain unchanged when the durable local-settings journal cannot commit.
