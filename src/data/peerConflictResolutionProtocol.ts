@@ -49,6 +49,7 @@ export function validatePeerConflictResolutionPacket(
       typeof packet.conflictId !== 'string' || !packet.conflictId.trim() ||
       packet.resolutionOperationId !== createPeerConflictResolutionOperationId(packet.conflictId) ||
       !(packet.originalOperationId === null || (typeof packet.originalOperationId === 'string' && packet.originalOperationId.length > 0)) ||
+      (typeof packet.originalOperationId === 'string' && packet.conflictId !== `p2p-operation-${packet.originalOperationId}`) ||
       typeof packet.storageKey !== 'string' || !packet.storageKey ||
       (packet.choice !== 'local' && packet.choice !== 'remote') ||
       !isPayloadValid(packet.storageKey, packet.originSnapshot) ||
