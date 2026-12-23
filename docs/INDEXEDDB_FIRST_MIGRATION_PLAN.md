@@ -250,3 +250,6 @@ Role changes and operator switches now prepare the complete next role/user-prefe
 ## Theme and header preferences commit before UI changes
 
 Theme cycling now commits both the canonical theme mode and its legacy boolean mirror through the replayable local-settings journal before updating React state. Header preferences (currency unit, table density, privacy blur, audio feedback, and show-all-modules) now commit the complete next user-preferences snapshot before publishing it. Failed commits preserve the previous UI value. The local-settings journal allowlist and failure-injection test cover theme mode and the legacy theme key.
+
+
+Keyboard shortcuts and AI preference controls now use the same durable user-preferences commit helper: density/privacy shortcuts, local model selection, ensemble mode, and voice output do not publish UI state until the complete preference snapshot is committed. Model-selection success feedback is emitted only after commit success.
