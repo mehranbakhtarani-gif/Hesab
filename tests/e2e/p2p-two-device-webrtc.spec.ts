@@ -809,3 +809,89 @@ test('conflict resolution saga recovers after reload at intent, commit, and dura
     await closeDevices([a, b]);
   }
 });
+
+
+async function readLocalPeerPublicationState(page: Page) {
+  return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const transaction = db.transaction(['records', 'peerPublications'], 'readonly');
+      const read = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const [records, intents] = await Promise.all([
+        read(transaction.objectStore('records').getAll()),
+        read(transaction.objectStore('peerPublications').getAll()),
+      ]);
+      return { records, intents };
+    } finally {
+      db.close();
+    }
+  });
+}
+
+test('business commit and P2P publication intent survive reload before peer-journal handoff', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    await expect.poll(async () => a.page.evaluate(() =>
+      (window as any).__hesabP2pTest.connectedPeers().length), { timeout: 10_000 }).toBe(0);
+
+    const operationId = 'e2e-transactional-peer-publication-001';
+    const journal = {
+      id: 'e2e-transactional-peer-publication-journal',
+      docNumber: 'E2E-P2P-ATOMIC-INTENT',
+      date: '2026-12-24',
+      description: 'business record and publication intent commit together',
+      accountCode: '1001',
+      accountName: 'صندوق',
+      debit: 1700,
+      credit: 0,
+      status: 'قطعی',
+    };
+    await a.page.evaluate(({ storageKey, payload, operationId }) =>
+      (window as any).__hesabP2pTest.commitWithPeerIntent(storageKey, payload, operationId),
+    { storageKey: JOURNALS_KEY, payload: [journal], operationId });
+
+    const committed = await readLocalPeerPublicationState(a.page);
+    const canonical = committed.records.find((row: { key: string }) => row.key === 'journals');
+    expect(canonical.data).toContainEqual(expect.objectContaining({ id: journal.id }));
+    expect(committed.intents).toContainEqual(expect.objectContaining({ id: operationId }));
+
+    // Simulate process death after the canonical transaction but before the
+    // normal peer-journal handoff. Startup recovery must complete that handoff.
+    await a.page.reload();
+    await expect(a.page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+    await a.page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+
+    await expect.poll(async () => {
+      const state = await readLocalPeerPublicationState(a.page);
+      const pending = await a.page.evaluate((peerId) =>
+        (window as any).__hesabP2pTest.pendingFor(peerId), b.id);
+      return { intents: state.intents.length, pending: pending.some((row: { id: string }) => row.id === operationId) };
+    }, { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toEqual({ intents: 0, pending: true });
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+    await expect.poll(async () => b.page.evaluate(async (journalId) => {
+      const records = await (window as any).__hesabP2pTest.readLocalRecord('journals');
+      return (records as any[]).some((row) => row.id === journalId);
+    }, journal.id), { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 20_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
