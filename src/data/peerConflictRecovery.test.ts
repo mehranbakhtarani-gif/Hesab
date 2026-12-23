@@ -223,7 +223,7 @@ test('resolution publication is durably queued after business commit and before 
 test('restart recovery republishes with the same stable conflict identity before finalization', async () => {
   const calls: string[] = [];
   const conflict = {
-    ...resolvingConflict([{ id: 'invoice-1', amount: 100 }]),
+    ...resolvingConflict([{ id: 'invoice-1', amount: 120 }]),
     originDeviceId: 'origin-device',
     operationId: 'origin-1',
     localPayload: [{ id: 'invoice-1', amount: 100 }],
