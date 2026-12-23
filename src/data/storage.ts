@@ -273,11 +273,11 @@ async function mirrorRemoteRecordAfterCommit(storageKey: string, value: unknown)
     // An unreadable baseline is unsafe for automatic repair; preserve the durable record.
     expectedLocalStorageRaw = undefined;
   }
+  let serialized: string;
   try {
-    const serialized = JSON.stringify(value);
+    serialized = JSON.stringify(value);
     if (serialized === undefined) throw new Error('مقدار remote قابل تبدیل به JSON نیست.');
     window.localStorage.setItem(storageKey, serialized);
-    await clearLocalStorageMirrorPending([storageKey]);
   } catch (mirrorError) {
     try {
       await markLocalStorageMirrorPending([{ key: storageKey, expectedLocalStorageRaw }]);
@@ -288,7 +288,9 @@ async function mirrorRemoteRecordAfterCommit(storageKey: string, value: unknown)
         { cause: mirrorError },
       );
     }
+    return;
   }
+  await clearLocalStorageMirrorPending([storageKey]);
 }
 
 export async function applyRemoteSharedRecord(record: SharedRecord): Promise<void> {
