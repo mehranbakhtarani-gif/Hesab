@@ -268,3 +268,18 @@ This section supersedes earlier PR-state notes above where they conflict with th
 - PRs #75 and #76 were closed as superseded after their backup validation implementation and remaining validation changes were confirmed in Integration.
 - Next: migrate remaining direct shared-state mutation paths (starting with bulk journal finalization and reset operations) to durable-before-UI transactions, add quota/restart coverage, then retire the post-render persistence fallback only after exhaustive call-site verification.
 - Preview/PWA remains unchanged; no deployment is claimed.
+
+
+## Verified execution update — 2026-12-23 (PR #109 merged: durable bulk finalization and reset)
+
+- PR #109: https://github.com/mehranbakhtarani-gif/Hesab/pull/109
+- Exact validated head: `c4c5821a8eef9cf3a596c331a09384ca252100f8`.
+- Squash merge commit: `f10e1013f0342dfe60e244ee56d29272eed8fca0`.
+- All three exact-head checks passed: Hesab integration checks (TypeScript, unit tests and production build), Shared sync PostgreSQL migration tests, and Playwright browser checks.
+- Bulk draft journal finalization now builds the next journal collection, commits it through the canonical durable batch API, and only then updates React state and shows success. The AI assistant action awaits this asynchronous result and no longer announces a count before commit.
+- Selective reset now persists its affected keys as one durable batch before updating React state.
+- Full demo reset now persists the shared business collections and reset values as one durable batch before changing React state. Legacy localStorage and vault cleanup runs only after the canonical commit; cleanup failures are reported separately and do not misrepresent the canonical commit as failed.
+- A failed canonical batch commit leaves the current React state unchanged and reports failure. P2P/cloud delivery is not required for local success.
+- This closes the first three direct-mutation priorities (bulk finalization, selective reset, full demo reset), but does not complete the exhaustive direct-mutation audit or add dedicated quota/restart regression cases specifically for each handler.
+- Current open PR count at this check: 12. Preview/PWA remains unchanged.
+- Next: audit remaining direct shared-state mutation paths and add targeted failure/restart tests for the three newly migrated handlers; then migrate the remaining initial read/hydration path to canonical IndexedDB.
