@@ -443,10 +443,10 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
  * IndexedDB and localStorage cannot participate in one browser transaction;
  * the durable journal makes a process crash between the stores recoverable.
  */
-  STORAGE_KEYS.snapshots, STORAGE_KEYS.aiModels, STORAGE_KEYS.themeMode, STORAGE_KEYS.theme,
 const PENDING_BACKUP_RESTORE_META_KEY = 'pendingBackupRestoreV1';
 const BACKUP_RESTORE_LOCAL_KEYS = new Set<string>([
   STORAGE_KEYS.operators, STORAGE_KEYS.userPrefs, STORAGE_KEYS.role, STORAGE_KEYS.offlineQueue,
+  STORAGE_KEYS.snapshots, STORAGE_KEYS.aiModels, STORAGE_KEYS.themeMode, STORAGE_KEYS.theme,
 ]);
 
 interface PendingBackupRestoreJournal {
