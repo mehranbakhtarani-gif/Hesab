@@ -1006,7 +1006,7 @@ function HesabApp() {
   }, [idbReady, journals.length, invoices.length, cheques.length, inventory.length, assets.length]);
 
   const applyIncomingMeshPacket = useCallback(
-    async (pkt: MeshDeltaPacket): Promise<boolean> => {
+    async (pkt: MeshDeltaPacket, operationId?: string): Promise<boolean> => {
       if (!pkt || pkt.fromDeviceId === localTabIdRef.current) return true;
       if (pkt.type === 'PING') {
         showToast(`پالس همگام‌سازی P2P از «${pkt.fromName || 'تب دیگر'}» دریافت شد.`);
@@ -1043,9 +1043,12 @@ function HesabApp() {
         };
         if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload)) {
           try {
-            const conflictId = `p2p-${pkt.fromDeviceId || 'unknown'}-${pkt.storageKey}-${pkt.sentAt}`;
+            const conflictId = operationId
+              ? `p2p-op-${operationId}`
+              : `p2p-${pkt.fromDeviceId || 'unknown'}-${pkt.storageKey}-${pkt.sentAt}`;
             await recordDurablePeerConflict({
               id: conflictId,
+              operationId: operationId ?? null,
               originDeviceId: pkt.fromDeviceId || 'unknown',
               recordKey: pkt.storageKey,
               localPayload: localPayloadByKey[pkt.storageKey],
@@ -1175,7 +1178,7 @@ function HesabApp() {
     return subscribeToPeerOperations(async (operationId, packet, fromDeviceId) => {
       try {
         if (await hasReceivedPeerOperation(operationId)) return true;
-        const applied = await applyIncomingMeshPacket(packet);
+        const applied = await applyIncomingMeshPacket(packet, operationId);
         if (!applied) return false;
         await recordReceivedPeerOperation(operationId, fromDeviceId);
         return true;
