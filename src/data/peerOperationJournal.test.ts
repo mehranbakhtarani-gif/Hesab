@@ -113,3 +113,19 @@ test('P2P conflict resolution is idempotent for the same choice and rejects a di
   assert.equal(completePeerConflictResolution(resolved), resolved);
   assert.throws(() => beginPeerConflictResolution(resolved, 'remote'), /قبلاً با نسخهٔ دیگری/);
 });
+
+
+test('P2P conflict identity is stable across retries of the same durable operation', async () => {
+  const { createDurablePeerConflictId } = await import('./peerOperationJournal');
+  const first = createDurablePeerConflictId({
+    operationId: 'operation-123', originDeviceId: 'phone-b', recordKey: 'invoices', detectedAt: '2026-12-23T00:00:00.000Z',
+  });
+  const retry = createDurablePeerConflictId({
+    operationId: 'operation-123', originDeviceId: 'phone-b', recordKey: 'invoices', detectedAt: '2026-12-23T00:00:04.000Z',
+  });
+  assert.equal(first, retry);
+  assert.equal(first, 'p2p-operation-operation-123');
+  assert.notEqual(createDurablePeerConflictId({
+    operationId: 'operation-456', originDeviceId: 'phone-b', recordKey: 'invoices', detectedAt: '2026-12-23T00:00:00.000Z',
+  }), first);
+});
