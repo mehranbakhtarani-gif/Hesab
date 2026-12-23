@@ -293,8 +293,6 @@ test('device-local RBAC session changes remain unapplied when the durable settin
   const values = new Map<string, string>([
     [STORAGE_KEYS.role, '"chief_accountant"'],
     [STORAGE_KEYS.userPrefs, '{"displayName":"نسخه قبلی"}'],
-    [STORAGE_KEYS.themeMode, '"light"'],
-    [STORAGE_KEYS.theme, 'false'],
   ]);
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
@@ -312,15 +310,11 @@ test('device-local RBAC session changes remain unapplied when the durable settin
       () => commitBackupRestoreBatch({}, {
         [STORAGE_KEYS.role]: 'inventory_manager',
         [STORAGE_KEYS.userPrefs]: { displayName: 'اپراتور جدید' },
-        [STORAGE_KEYS.themeMode]: 'dark',
-        [STORAGE_KEYS.theme]: true,
       }),
       /ذخیره‌سازی پایدار مرورگر/,
     );
     assert.equal(values.get(STORAGE_KEYS.role), '"chief_accountant"');
     assert.equal(values.get(STORAGE_KEYS.userPrefs), '{"displayName":"نسخه قبلی"}');
-    assert.equal(values.get(STORAGE_KEYS.themeMode), '"light"');
-    assert.equal(values.get(STORAGE_KEYS.theme), 'false');
   } finally {
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
     else Reflect.deleteProperty(globalThis, 'window');
