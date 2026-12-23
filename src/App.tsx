@@ -41,6 +41,7 @@ const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
+import { ensureLocalMeshIdentity } from './data/indexedDbVault';
 import { matchesPeerConflictOriginSnapshot, validatePeerConflictResolutionPacket } from './data/peerConflictResolutionProtocol';
 import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePeerConflictResolution, hasReceivedPeerOperation, listDurablePeerConflicts, recordDurablePeerConflict, recordReceivedPeerOperation, startDurablePeerConflictResolution, type DurablePeerConflict } from './data/peerOperationJournal';
@@ -1124,10 +1125,11 @@ function HesabApp() {
       if (!pkt || pkt.fromDeviceId === localTabIdRef.current) return true;
       if (pkt.type === 'CONFLICT_RESOLUTION') {
         if (!operationId || !authenticatedSenderId) return false;
+        const localMeshIdentity = await ensureLocalMeshIdentity();
         const resolution = validatePeerConflictResolutionPacket(
           pkt,
           authenticatedSenderId,
-          localTabIdRef.current,
+          localMeshIdentity.deviceId,
           isSupportedMeshDeltaPayload,
         );
         if (!resolution) {
