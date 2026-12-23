@@ -41,7 +41,8 @@ const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWo
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
 import { subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
-import { acknowledgePeerOperation, createDurablePeerConflictId, hasReceivedPeerOperation, recordDurablePeerConflict, recordReceivedPeerOperation } from './data/peerOperationJournal';
+import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePeerConflictResolution, hasReceivedPeerOperation, listDurablePeerConflicts, recordDurablePeerConflict, recordReceivedPeerOperation } from './data/peerOperationJournal';
+import { recoverResolvingPeerConflicts } from './data/peerConflictRecovery';
 import { flushDurableMeshOutbox, queueDurableMeshPacket } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import { resolveSharedSyncConflict, runSharedSyncCycle } from './data/sharedSyncEngine';
@@ -740,11 +741,26 @@ function HesabApp() {
         // Retry only mirror writes whose legacy baseline is unchanged. The repair
         // helper preserves divergent copies for the conflict gate below.
         await repairPendingLocalStorageMirrors();
+
+        // A crash may leave a peer conflict in 'resolving' after its selected
+        // payload was recorded but before the journal was finalized. Replay the
+        // same validated durable commit before any React state is hydrated.
+        const resolvingPeerConflicts = await listDurablePeerConflicts(['resolving']);
+        const peerConflictRecovery = await recoverResolvingPeerConflicts({
+          conflicts: resolvingPeerConflicts,
+          isPayloadValid: isSupportedMeshDeltaPayload,
+          commitPayload: (recordKey, payload) => commitDurableStorageBatch({ [recordKey]: payload }),
+          finalizeConflict: (conflictId) => finishDurablePeerConflictResolution(conflictId),
+        });
+
         const legacyRecovery = await recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS));
         const localFirstRecovery = await recoverMissingSharedRecordsFromLocalDatabase(Object.values(STORAGE_KEYS));
         if (!active) return;
         const conflictingKeys = [...new Set([...legacyRecovery.conflictingKeys, ...localFirstRecovery.conflictingKeys])];
         const recoveredValues = { ...legacyRecovery.recoveredValues, ...localFirstRecovery.recoveredValues, ...backupRestoreRecovery.recoveredValues };
+        // A replayed resolution is the persisted user choice. It takes precedence
+        // over compatibility-vault projections during startup hydration.
+        Object.assign(recoveredValues, peerConflictRecovery.recoveredValues);
         // If either durable store disagrees with localStorage, do not hydrate
         // a competing copy into React state.
         for (const key of conflictingKeys) delete recoveredValues[key];
