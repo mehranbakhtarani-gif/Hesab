@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFullBackupSnapshot, isStorageKeyWriteBlocked, saveStored, saveStoredBatch, commitDurableStorageBatch, commitBackupRestoreBatch, setStorageConflictKeys, SHARED_STORAGE_KEY_MAP, STORAGE_KEYS } from './storage';
+import { createFullBackupSnapshot, isStorageKeyWriteBlocked, saveStored, saveStoredBatch, commitDurableStorageBatch, commitBackupRestoreBatch, setStorageConflictKeys, SHARED_STORAGE_KEY_MAP, STORAGE_KEYS, resetAllDemoData } from './storage';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
 
 test('version 5 backup includes purchase orders and enterprise collections, excluding device PIN credentials', () => {
@@ -289,5 +289,36 @@ test('backup restore rolls back device-local settings when the durable business 
     else Reflect.deleteProperty(globalThis, 'window');
     if (previousIndexedDb) Object.defineProperty(globalThis, 'indexedDB', previousIndexedDb);
     else Reflect.deleteProperty(globalThis, 'indexedDB');
+  }
+});
+
+
+test('demo reset cleanup preserves explicitly committed device-local settings', () => {
+  const values = new Map<string, string>([
+    [STORAGE_KEYS.role, '"inventory_manager"'],
+    [STORAGE_KEYS.userPrefs, '{"displayName":"اپراتور"}'],
+    [STORAGE_KEYS.themeMode, '"dark"'],
+    [STORAGE_KEYS.theme, 'true'],
+    [STORAGE_KEYS.journals, '[]'],
+  ]);
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    } },
+  });
+  try {
+    resetAllDemoData([STORAGE_KEYS.role, STORAGE_KEYS.userPrefs, STORAGE_KEYS.themeMode, STORAGE_KEYS.theme]);
+    assert.equal(values.get(STORAGE_KEYS.role), '"inventory_manager"');
+    assert.equal(values.get(STORAGE_KEYS.userPrefs), '{"displayName":"اپراتور"}');
+    assert.equal(values.get(STORAGE_KEYS.themeMode), '"dark"');
+    assert.equal(values.get(STORAGE_KEYS.theme), 'true');
+    assert.equal(values.has(STORAGE_KEYS.journals), false);
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
   }
 });
