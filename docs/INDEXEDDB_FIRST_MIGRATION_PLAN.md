@@ -171,3 +171,10 @@ The component preferences are mostly non-accounting UI state. Follow-up notes an
 - On canonical commit failure, these handlers return without applying the reset/finalized React state or displaying success.
 - Scope caveat: this PR does not yet supply dedicated isolated quota/restart tests for each handler, and it does not prove that every shared-state mutation in the application has migrated. The post-render persistence fallback and synchronous localStorage initializers remain outstanding.
 - Next audit: enumerate remaining direct setters and their event handlers, verify each multi-key action uses one canonical transaction, and add failure/reload coverage before retiring the post-render fallback.
+
+
+## Verified execution update — 2026-12-23 (PR #110: durable currency-rate edits)
+
+- PR #110 merged as `4be358248d0ef884b141a13740c96e7756e1e7ec` after exact-head TypeScript/unit/build, PostgreSQL migration, and Playwright checks all passed.
+- Currency-rate editing now uses a local draft during typing and commits the changed rate to canonical IndexedDB on blur. App state changes only after the durable commit resolves; failures restore the prior value.
+- Remaining direct mutation audit is not complete. Invoice print settings and legacy offline-queue controls are known candidates for further review. Synchronous localStorage initialization and the post-render persistence fallback remain outstanding.
