@@ -269,6 +269,118 @@ test('offline paired peer retains its durable outbox entry and catches up after 
 });
 
 
+
+test('transient WebRTC send failure retains durable outbox and retries after backoff', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    await expect.poll(async () => a.page.evaluate(() =>
+      (window as any).__hesabP2pTest.connectedPeers().length), { timeout: 10_000 }).toBe(0);
+
+    const operationId = 'e2e-two-device-transient-send-failure-001';
+    const journal = {
+      id: 'e2e-two-device-transient-send-journal',
+      docNumber: 'E2E-P2P-TRANSIENT-FAILURE',
+      date: '2026-12-23',
+      description: 'delivery retries after a transient local send failure',
+      accountCode: '1001',
+      accountName: 'صندوق',
+      debit: 1430,
+      credit: 0,
+      status: 'قطعی',
+    };
+    const packet = {
+      type: 'STATE_DELTA',
+      fromDeviceId: a.id,
+      fromName: 'device-a',
+      storageKey: JOURNALS_KEY,
+      payload: [journal],
+      sentAt: new Date().toISOString(),
+    };
+    await a.page.evaluate(({ packet, operationId, targetId }) =>
+      (window as any).__hesabP2pTest.queuePacket(packet, operationId, [targetId]),
+    { packet, operationId, targetId: b.id });
+
+    const offline = await a.page.evaluate((peerId) =>
+      (window as any).__hesabP2pTest.pendingFor(peerId), b.id);
+    expect(offline).toHaveLength(1);
+    expect(offline[0].attemptsByDevice[b.id] ?? 0).toBe(0);
+
+    // Fail exactly the first OPERATION send at the RTCDataChannel boundary.
+    // AUTH/AUTH_ACK traffic and subsequent retransmissions remain untouched.
+    await a.page.evaluate(() => {
+      const prototype = RTCDataChannel.prototype;
+      const originalSend = prototype.send;
+      let failed = false;
+      prototype.send = function (data: string | Blob | ArrayBuffer | ArrayBufferView) {
+        if (!failed && typeof data === 'string') {
+          try {
+            if (JSON.parse(data).kind === 'OPERATION') {
+              failed = true;
+              (window as any).__p2pTransientSendFailed = true;
+              throw new Error('simulated transient RTCDataChannel send failure');
+            }
+          } catch (error) {
+            if (failed) throw error;
+          }
+        }
+        return originalSend.call(this, data);
+      };
+      (window as any).__restoreP2pTransientSend = () => { prototype.send = originalSend; };
+    });
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) => {
+      const api = (window as any).__hesabP2pTest;
+      const [rows, failed] = await Promise.all([
+        api.pendingFor(peerId),
+        Promise.resolve((window as any).__p2pTransientSendFailed === true),
+      ]);
+      return { attempts: rows[0]?.attemptsByDevice[peerId] ?? 0, failed };
+    }, b.id), { timeout: 15_000, intervals: [100, 250, 500, 1000] }).toEqual({ attempts: 1, failed: true });
+
+    expect(await b.page.evaluate((id) =>
+      (window as any).__hesabP2pTest.hasReceived(id), operationId)).toBe(false);
+    const retained = await a.page.evaluate((peerId) =>
+      (window as any).__hesabP2pTest.pendingFor(peerId), b.id);
+    expect(retained).toHaveLength(1);
+    expect(retained[0].acknowledgedDeviceIds).not.toContain(b.id);
+
+    await a.page.evaluate(() => (window as any).__restoreP2pTransientSend?.());
+
+    // The app's periodic outbox worker retries after the persisted 4s first-attempt
+    // backoff. The receiver must durably apply and ACK the exact same operation.
+    await expect.poll(async () => b.page.evaluate(async ({ id, recordId }) => {
+      const api = (window as any).__hesabP2pTest;
+      const [received, records] = await Promise.all([
+        api.hasReceived(id),
+        api.readLocalRecord('journals'),
+      ]);
+      return received && (records as any[]).some((row) => row.id === recordId);
+    }, { id: operationId, recordId: journal.id }),
+    { timeout: 20_000, intervals: [250, 500, 1000] }).toBe(true);
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 20_000, intervals: [250, 500, 1000] }).toBe(0);
+
+    expect(await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.appliedOperationCount())).toBe(1);
+    const finalRecord = await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.readLocalRecord('journals'));
+    expect((finalRecord as any[]).filter((row) => row.id === journal.id)).toHaveLength(1);
+  } finally {
+    await a.page.evaluate(() => (window as any).__restoreP2pTransientSend?.()).catch(() => undefined);
+    await closeDevices([a, b]);
+  }
+});
+
 test('lost ACK keeps sender outbox durable and retries after reconnect without reapplying receiver commit', async ({ browser }) => {
   test.setTimeout(180_000);
   const { a, b } = await pairDevices(browser);
