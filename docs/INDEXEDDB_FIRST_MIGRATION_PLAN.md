@@ -245,3 +245,6 @@ Important distinction: `sharedSyncEngine.resolveSharedSyncConflict` is a separat
 ## Full demo reset uses the durable local-settings journal
 
 `handleResetDemo` now splits shared business values from device-local reset values and passes both to `commitBackupRestoreBatch`. The replayable local-settings journal covers operators, snapshots, AI model preferences, offline activity projection, user preferences, and theme mode/legacy theme. The helper validates the local key allowlist and commits the journal with shared business records before state publication. Failure-injection coverage includes the expanded set; a browser restart acceptance test remains desirable.
+
+
+Theme cycling also uses the replayable local-settings journal: canonical theme mode and its legacy boolean mirror are committed before React theme state changes. A failed local commit keeps the current theme visible.
