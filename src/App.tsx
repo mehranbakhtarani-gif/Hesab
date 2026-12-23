@@ -1424,6 +1424,7 @@ function HesabApp() {
         hasReceived: typeof hasReceivedPeerOperation;
         readLocalRecord: typeof readLocalRecord;
         commitLocalRecord: typeof commitPeerConflictPayload;
+        commitWithPeerIntent: (storageKey: string, payload: unknown, operationId: string) => Promise<void>;
         listConflicts: typeof listDurablePeerConflicts;
         validateConflictPacket: (packet: MeshDeltaPacket, senderId: string, operationId: string) => Promise<boolean>;
         closePeer: typeof closePeerConnection;
@@ -1456,6 +1457,18 @@ function HesabApp() {
       hasReceived: hasReceivedPeerOperation,
       readLocalRecord,
       commitLocalRecord: commitPeerConflictPayload,
+      commitWithPeerIntent: async (storageKey, payload, operationId) => {
+        const identity = await ensureLocalMeshIdentity();
+        const packet: MeshDeltaPacket = {
+          type: 'STATE_DELTA',
+          fromDeviceId: identity.deviceId,
+          fromName: 'Hesab P2P test device',
+          storageKey,
+          payload,
+          sentAt: new Date().toISOString(),
+        };
+        await commitDurableStorageBatch({ [storageKey]: payload }, [], { id: operationId, packet });
+      },
       listConflicts: () => listDurablePeerConflicts(['open', 'resolving', 'resolved']),
       validateConflictPacket: async (packet, senderId, operationId) => {
         const identity = await ensureLocalMeshIdentity();
