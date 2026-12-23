@@ -11,6 +11,10 @@ export interface RecoveringPeerConflict {
   id: string;
   recordKey: string;
   status: 'open' | 'resolving' | 'resolved';
+  originDeviceId?: string;
+  operationId?: string | null;
+  localPayload?: unknown;
+  remotePayload?: unknown;
   resolution?: {
     choice: 'local' | 'remote';
     chosenPayload: unknown;
@@ -24,6 +28,7 @@ export interface PeerConflictRecoveryDependencies {
   isPayloadValid: (recordKey: string, payload: unknown) => boolean;
   commitPayload: (recordKey: string, payload: unknown) => Promise<unknown>;
   finalizeConflict: (conflictId: string) => Promise<unknown>;
+  publishResolution?: (conflict: RecoveringPeerConflict, choice: 'local' | 'remote', chosenPayload: unknown) => Promise<unknown>;
 }
 
 export interface PeerConflictRecoveryResult {
@@ -50,6 +55,10 @@ export async function recoverResolvingPeerConflicts(
     }
 
     await dependencies.commitPayload(conflict.recordKey, resolution.chosenPayload);
+    if (conflict.originDeviceId && conflict.originDeviceId !== 'unknown') {
+      if (!dependencies.publishResolution) throw new Error(`انتشار نتیجهٔ تعارض «${conflict.id}» برای دستگاه مبدأ پیکربندی نشده است.`);
+      await dependencies.publishResolution(conflict, resolution.choice, resolution.chosenPayload);
+    }
     await dependencies.finalizeConflict(conflict.id);
 
     recoveredValues[conflict.recordKey] = resolution.chosenPayload;
@@ -65,6 +74,9 @@ export interface DurablePeerConflictResolutionRequest {
   localPayload: unknown;
   remotePayload: unknown;
   choice: 'local' | 'remote';
+  originDeviceId?: string;
+  operationId?: string | null;
+  fromName?: string;
 }
 
 export interface DurablePeerConflictResolutionDependencies {
@@ -75,6 +87,7 @@ export interface DurablePeerConflictResolutionDependencies {
   ) => Promise<RecoveringPeerConflict>;
   commitPayload: (recordKey: string, payload: unknown) => Promise<unknown>;
   finalizeConflict: (conflictId: string) => Promise<unknown>;
+  publishResolution?: (request: DurablePeerConflictResolutionRequest & { chosenPayload: unknown }) => Promise<unknown>;
 }
 
 /**
@@ -101,6 +114,10 @@ export async function resolveDurablePeerConflict(
   }
 
   await dependencies.commitPayload(request.recordKey, chosenPayload);
+  if (request.originDeviceId && request.originDeviceId !== 'unknown') {
+    if (!dependencies.publishResolution) throw new Error('انتشار نتیجهٔ حل تعارض برای دستگاه مبدأ پیکربندی نشده است.');
+    await dependencies.publishResolution({ ...request, chosenPayload });
+  }
   await dependencies.finalizeConflict(request.conflictId);
   return {
     conflictId: request.conflictId,
