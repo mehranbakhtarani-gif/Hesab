@@ -257,3 +257,14 @@ This section supersedes earlier PR-state notes above where they conflict with th
 - Updated `docs/INDEXEDDB_FIRST_MIGRATION_PLAN.md` to distinguish the completed IndexedDB-first write boundary from the still-incomplete IndexedDB-native read/hydration migration. `loadStored` still initializes React synchronously from localStorage; startup reconciliation and conflict gating reduce risk but do not complete the target read architecture.
 - Next implementation focus: exhaustive storage call-site and remote-record mirror-repair audit, then move domain hydration to canonical IndexedDB behind the existing startup barrier. After that, continue multi-key accounting atomicity and real P2P/Supabase acceptance.
 - Preview remains unchanged. Its branch is highly divergent from Integration; only a reviewed selective transfer is acceptable.
+
+
+## Verified execution update — 2026-12-23 (PR #108 merged; recovery hydration gate advanced)
+
+- PR #108 merged as `965493def78c5106ae3e987b19707fd6167289da` after exact-head integration, PostgreSQL migration and Playwright workflows all passed.
+- Canonical IndexedDB row state, including tombstones, is now inspected during startup recovery. Missing compatibility mirrors hydrate from canonical rows; legacy-only data seeds missing rows; divergent copies remain blocked for manual recovery.
+- A follow-up fix avoids overwriting equal startup values after React has initialized, protecting derived state such as FIFO layers. All three CI workflows passed on the exact corrected head before merge.
+- This does not yet remove synchronous localStorage initializers. IndexedDB-native initial state and complete direct-mutation coverage remain open.
+- PRs #75 and #76 were closed as superseded after their backup validation implementation and remaining validation changes were confirmed in Integration.
+- Next: migrate remaining direct shared-state mutation paths (starting with bulk journal finalization and reset operations) to durable-before-UI transactions, add quota/restart coverage, then retire the post-render persistence fallback only after exhaustive call-site verification.
+- Preview/PWA remains unchanged; no deployment is claimed.
