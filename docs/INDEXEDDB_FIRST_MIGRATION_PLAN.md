@@ -1,3 +1,35 @@
+# Current verified status — 2026-12-23
+
+This status block supersedes the earlier "Current verified architecture" snapshot below where it conflicts with the latest implementation.
+
+## Implemented since the original plan
+
+- Shared-key `saveStored` and `saveStoredBatch` now commit through the canonical `hesab-local-first-v1` IndexedDB records/outbox transaction before writing the localStorage compatibility mirror.
+- A failed compatibility mirror write is recorded in IndexedDB repair metadata; the durable business commit is not rolled back or reported as failed merely because localStorage quota is exhausted.
+- Unchanged JSON-backed shared values do not advance the local revision or create duplicate outbox rows. Object key order is ignored; tombstone changes remain mutations.
+- The App startup recovery gate runs pending backup-restore journal replay, legacy-vault recovery and local-first record comparison before exposing editable accounting workspaces. Divergent non-empty copies are not silently overwritten; unresolved keys remain write-blocked.
+- Backup restore now commits shared records and a versioned device-local-settings recovery journal in the same IndexedDB transaction. Startup replays the journal and clears it only after every local setting is written. A quota failure retains the journal for a later startup; malformed/unsupported journals fail closed without partially overwriting settings.
+- PR #106 is merged into `integration/final-main-merge-v2` (merge commit `c9d77076202c11589700aabb009187105def2f60`). Exact source-head validation passed: 49 Playwright tests, integration checks and PostgreSQL migration tests.
+- Backup-restore PRs #80, #81, #83 and #84 were closed as superseded, not discarded: each exact head was already an ancestor of the integration branch (zero commits ahead), and its code/tests are present there.
+
+## Current boundary — what is not complete
+
+- `loadStored` still synchronously reads localStorage to initialize React state. The startup gate reconciles/reconstructs missing mirrors from IndexedDB and blocks conflicting keys, but React has not yet been migrated to hydrate all domain state directly from IndexedDB as its primary read source.
+- The app therefore has an IndexedDB-first durable write boundary, not yet a fully IndexedDB-native read/hydration architecture.
+- Remote shared-record application paths need a dedicated audit for post-commit localStorage mirror failures and repair-marker coverage.
+- Direct domain mutation handlers still need an exhaustive audit proving that multi-key accounting operations commit all affected records atomically and await durability before success/UI publication.
+- Physical-device P2P acceptance, Supabase sync/backup acceptance and preview deployment are not complete.
+
+## Next implementation gates
+
+1. Complete a repository-wide storage call-site inventory against the current integration branch, including direct `localStorage` writes, remote record application, `saveStored`, `saveStoredBatch` and domain mutation handlers.
+2. Finish the IndexedDB-first read/hydration migration behind the existing boot barrier; keep conflict preservation and old-version migration safe.
+3. Prove atomic multi-record accounting operations and all remote mirror-repair paths with failure/restart tests.
+4. Complete P2P and Supabase convergence, encrypted backup/restore and real multi-device acceptance.
+5. Transfer the reviewed changes selectively to `pwa/preview`, run its deployment workflow and verify the published URL. Do not merge the divergent preview branch wholesale.
+
+---
+
 # IndexedDB-First Persistence Migration Plan
 
 Status: implementation plan only; no runtime behavior changes in this document.
