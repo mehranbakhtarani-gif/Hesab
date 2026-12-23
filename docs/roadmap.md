@@ -283,3 +283,14 @@ This section supersedes earlier PR-state notes above where they conflict with th
 - This closes the first three direct-mutation priorities (bulk finalization, selective reset, full demo reset), but does not complete the exhaustive direct-mutation audit or add dedicated quota/restart regression cases specifically for each handler.
 - Current open PR count at this check: 12. Preview/PWA remains unchanged.
 - Next: audit remaining direct shared-state mutation paths and add targeted failure/restart tests for the three newly migrated handlers; then migrate the remaining initial read/hydration path to canonical IndexedDB.
+
+
+## Verified execution update — 2026-12-23 (PR #110 merged: durable foreign-currency rate edits)
+
+- PR #110: https://github.com/mehranbakhtarani-gif/Hesab/pull/110
+- Exact validated head: `9101cb9bcc1faf08aa3508b8bc8fc5981a0e3b75`.
+- Squash merge commit: `4be358248d0ef884b141a13740c96e7756e1e7ec`.
+- Exact-head Hesab integration checks, PostgreSQL migration tests and Playwright browser checks all passed.
+- Foreign-currency rate edits now remain in a component-local draft while typing and commit on blur. The App updates React state only after the canonical IndexedDB batch succeeds; a failed commit restores the last committed input value and reports the failure.
+- The full direct-mutation audit is still in progress. Invoice print settings, legacy offline-queue controls, and other remaining setters still require classification/migration. Preview/PWA remains unchanged.
+- Next: finish PR #111's bank-loan and dye-lot persistence checks, then continue with invoice print settings and remaining shared-state mutation paths.
