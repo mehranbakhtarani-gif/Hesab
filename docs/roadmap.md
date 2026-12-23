@@ -347,3 +347,13 @@ Next: finish the legacy queue/conflict reconciliation against the durable P2P jo
 - Manual-policy conflicts are written to the canonical peer conflict journal; failure to persist the conflict returns a failed receive result so the transport must not ACK it.
 - This closes the gap between operation identity and durable conflict capture. It does not yet implement selected-payload application or restart recovery for conflicts left in `resolving`.
 - Next: build domain-aware resolution application and replay of `resolving` intents, with failure-injection tests around business-record commit and conflict finalization.
+
+
+## Recovery implementation candidate — P2P resolving conflicts
+
+- Candidate branch `fix/p2p-resolving-conflict-recovery` replays durable peer-conflict rows in `resolving` during startup, before React state hydration.
+- Replay validates the selected payload against the existing mesh record schema, commits it through the canonical IndexedDB-first batch API, then finalizes the peer journal row.
+- The peer journal and business database remain separate IndexedDB databases; recovery is an idempotent two-phase saga, not a cross-database atomic transaction.
+- Failure before business commit leaves the intent unresolved. Failure after business commit but before finalization is recovered by repeating the idempotent commit and then finalizing.
+- Invalid payloads fail closed and prevent startup hydration from treating the resolution as complete.
+- Candidate tests cover commit failure, post-commit/pre-finalization interruption, repeated replay, invalid payload rejection, and status filtering. This candidate is not merged until exact-head CI is green and the owner explicitly approves merge.
