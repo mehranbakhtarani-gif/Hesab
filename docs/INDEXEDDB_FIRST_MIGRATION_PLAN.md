@@ -247,9 +247,9 @@ Important distinction: `sharedSyncEngine.resolveSharedSyncConflict` is a separat
 Role changes and operator switches now prepare the complete next role/user-preferences snapshot, commit both device-local keys through `commitBackupRestoreBatch`, and only then publish React state or success feedback. If the IndexedDB journal transaction fails, the current session remains active. A failure-injection test verifies that role and operator preferences remain unchanged when the durable local-settings journal cannot commit.
 
 
-## Theme and header preferences commit before UI changes
+## Header preferences commit before UI changes
 
-Theme cycling now commits both the canonical theme mode and its legacy boolean mirror through the replayable local-settings journal before updating React state. Header preferences (currency unit, table density, privacy blur, audio feedback, and show-all-modules) now commit the complete next user-preferences snapshot before publishing it. Failed commits preserve the previous UI value. The local-settings journal allowlist and failure-injection test cover theme mode and the legacy theme key.
+Header preferences (currency unit, table density, privacy blur, audio feedback, and show-all-modules) commit the complete next user-preferences snapshot before publishing it. Failed commits preserve the previous UI value.
 
 
 Keyboard shortcuts and AI preference controls now use the same durable user-preferences commit helper: density/privacy shortcuts, local model selection, ensemble mode, and voice output do not publish UI state until the complete preference snapshot is committed. Model-selection success feedback is emitted only after commit success.
