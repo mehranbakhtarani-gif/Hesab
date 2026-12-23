@@ -443,6 +443,7 @@ export async function saveStoredBatch(values: Record<string, unknown>): Promise<
  * IndexedDB and localStorage cannot participate in one browser transaction;
  * the durable journal makes a process crash between the stores recoverable.
  */
+  STORAGE_KEYS.snapshots, STORAGE_KEYS.aiModels, STORAGE_KEYS.themeMode, STORAGE_KEYS.theme,
 const PENDING_BACKUP_RESTORE_META_KEY = 'pendingBackupRestoreV1';
 const BACKUP_RESTORE_LOCAL_KEYS = new Set<string>([
   STORAGE_KEYS.operators, STORAGE_KEYS.userPrefs, STORAGE_KEYS.role, STORAGE_KEYS.offlineQueue,
@@ -737,7 +738,11 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
   };
 }
 
-export function resetAllDemoData(): void {
+/** Clear shared demo mirrors while retaining device-local mirrors already journaled durably. */
+export function resetAllDemoData(preserveKeys: readonly string[] = []): void {
   if (typeof window === 'undefined') return;
-  Object.values(STORAGE_KEYS).forEach((k) => window.localStorage.removeItem(k));
+  const preserved = new Set(preserveKeys);
+  Object.values(STORAGE_KEYS).forEach((key) => {
+    if (!preserved.has(key)) window.localStorage.removeItem(key);
+  });
 }
