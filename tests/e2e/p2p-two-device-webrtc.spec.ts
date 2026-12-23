@@ -262,3 +262,91 @@ test('offline paired peer retains its durable outbox entry and catches up after 
     await closeDevices([a, b]);
   }
 });
+
+
+test('lost ACK keeps sender outbox durable and retries after reconnect without reapplying receiver commit', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await b.page.evaluate(() => {
+      (window as any).__releaseP2pAck = undefined;
+      (window as any).__hesabP2pBeforeAck = () => new Promise<void>((resolve) => {
+        (window as any).__releaseP2pAck = resolve;
+      });
+    });
+
+    const operationId = 'e2e-two-device-lost-ack-retry-001';
+    const journal = {
+      id: 'e2e-two-device-lost-ack-journal',
+      docNumber: 'E2E-P2P-LOST-ACK',
+      date: '2026-12-23',
+      description: 'receiver commits before connection drops',
+      accountCode: '1001',
+      accountName: 'صندوق',
+      debit: 1875,
+      credit: 0,
+      status: 'قطعی',
+    };
+    const packet = {
+      type: 'STATE_DELTA',
+      fromDeviceId: a.id,
+      fromName: 'device-a',
+      storageKey: JOURNALS_KEY,
+      payload: [journal],
+      sentAt: new Date().toISOString(),
+    };
+    await a.page.evaluate(({ packet, operationId, targetId }) =>
+      (window as any).__hesabP2pTest.queuePacket(packet, operationId, [targetId]),
+    { packet, operationId, targetId: b.id });
+
+    await expect.poll(async () => b.page.evaluate(async ({ id, recordId }) => {
+      const api = (window as any).__hesabP2pTest;
+      const [received, records] = await Promise.all([api.hasReceived(id), api.readLocalRecord('journals')]);
+      return received && (records as any[]).some((row) => row.id === recordId);
+    }, { id: operationId, recordId: journal.id }),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+
+    const beforeDrop = await a.page.evaluate((peerId) =>
+      (window as any).__hesabP2pTest.pendingFor(peerId), b.id);
+    expect(beforeDrop).toHaveLength(1);
+    expect(beforeDrop[0].attemptsByDevice[b.id]).toBe(1);
+    expect(await a.page.evaluate(() =>
+      (window as any).__hesabP2pTest.ackCount())).toBe(0);
+    expect(await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.appliedOperationCount())).toBe(1);
+
+    // Drop the transport while the receiver is paused after durable business+inbox commit.
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    await b.page.evaluate(() => (window as any).__releaseP2pAck?.());
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) => {
+      const rows = await (window as any).__hesabP2pTest.pendingFor(peerId);
+      return rows.length === 1 && rows[0].acknowledgedDeviceIds.includes(peerId) === false;
+    }, b.id), { timeout: 10_000 }).toBe(true);
+    expect(await a.page.evaluate(() =>
+      (window as any).__hesabP2pTest.ackCount())).toBe(0);
+
+    // Reconnect the same enrolled devices. The retry worker replays the immutable
+    // outbox row; the receiver sees its durable inbox marker and ACKs without reapplying.
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+    expect(await a.page.evaluate(() =>
+      (window as any).__hesabP2pTest.ackCount())).toBe(1);
+    expect(await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.appliedOperationCount())).toBe(1);
+    const finalRecord = await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.readLocalRecord('journals'));
+    expect((finalRecord as any[]).filter((row) => row.id === journal.id)).toHaveLength(1);
+    expect(await b.page.evaluate((id) =>
+      (window as any).__hesabP2pTest.hasReceived(id), operationId)).toBe(true);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
