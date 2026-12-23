@@ -71,13 +71,19 @@ export async function recoverPendingPeerPublicationIntents(limit = 50): Promise<
   let recovered = 0;
   let retained = 0;
   for (const intent of intents) {
-    const operationId = await queueDurableMeshPacket(intent.packet as MeshDeltaPacket, intent.id);
-    if (operationId === intent.id) {
-      await deletePeerPublicationIntent(intent.id);
-      recovered += 1;
-    } else {
-      // No paired peers are currently available. Keep the durable intent so a
-      // later pairing/reconnect can publish it without losing the local commit.
+    try {
+      const operationId = await queueDurableMeshPacket(intent.packet as MeshDeltaPacket, intent.id);
+      if (operationId === intent.id) {
+        await deletePeerPublicationIntent(intent.id);
+        recovered += 1;
+      } else {
+        // No paired peers are currently available. Keep the durable intent so a
+        // later pairing/reconnect can publish it without losing the local commit.
+        retained += 1;
+      }
+    } catch {
+      // A malformed or temporarily inaccessible intent must not block recovery
+      // of later rows. Retain it for inspection and retry on the next pass.
       retained += 1;
     }
   }
