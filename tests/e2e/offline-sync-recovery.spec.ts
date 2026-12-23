@@ -332,3 +332,91 @@ test('a newer local edit made during an in-flight batch survives acknowledgement
   // cycle. The acknowledged edit must remain at least as new as its pending revision.
   expect(finalState.outbox.localRevision).toBeGreaterThanOrEqual(afterFirstAck.outbox.localRevision);
 });
+
+
+test('replays a persisted P2P conflict-resolution intent from IndexedDB after app reload', async ({ page }) => {
+  test.setTimeout(90_000);
+  await enterOfflineDashboard(page);
+
+  const conflictId = 'e2e-p2p-resolution-restart';
+  const recordKey = 'billion_hesab_journals_v2';
+  const localPayload = journalData;
+  const chosenPayload = [{
+    ...journalData[0],
+    description: 'remote choice replayed after browser restart',
+    debit: 240,
+  }];
+
+  // Seed the durable peer journal exactly as it would look if the browser
+  // stopped after persisting the user's choice but before finalization.
+  await page.evaluate(async ({ conflictId, recordKey, localPayload, chosenPayload }) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-peer-operation-journal-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    if (!db.objectStoreNames.contains('conflicts')) {
+      db.close();
+      throw new Error('Peer conflict store was not initialized by the application');
+    }
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('conflicts', 'readwrite');
+      tx.objectStore('conflicts').put({
+        id: conflictId,
+        operationId: null,
+        originDeviceId: 'unknown',
+        recordKey,
+        detectedAt: new Date().toISOString(),
+        localPayload,
+        remotePayload: chosenPayload,
+        status: 'resolving',
+        resolution: {
+          choice: 'remote',
+          chosenPayload,
+          startedAt: new Date().toISOString(),
+        },
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('Peer conflict fixture transaction aborted'));
+    });
+    db.close();
+  }, { conflictId, recordKey, localPayload, chosenPayload });
+
+  // Reload is the crash/restart boundary: startup must replay the intent,
+  // commit the chosen business payload, then finalize the peer journal row.
+  await page.reload();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  const recovered = await page.evaluate(async (id) => {
+    const peerDb = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-peer-operation-journal-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const localDb = await (window as any).__openLocalDatabase();
+    const result = await new Promise<{ conflict: any; record: any }>((resolve, reject) => {
+      const tx = peerDb.transaction('conflicts', 'readonly');
+      const request = tx.objectStore('conflicts').get(id);
+      request.onsuccess = () => {
+        const conflict = request.result;
+        const localTx = localDb.transaction('records', 'readonly');
+        const recordRequest = localTx.objectStore('records').get('billion_hesab_journals_v2');
+        localTx.oncomplete = () => resolve({ conflict, record: recordRequest.result });
+        localTx.onerror = () => reject(localTx.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+    peerDb.close();
+    localDb.close();
+    return result;
+  }, conflictId);
+
+  expect(recovered.conflict.status).toBe('resolved');
+  expect(recovered.conflict.resolution.choice).toBe('remote');
+  expect(recovered.conflict.resolution.completedAt).toBeTruthy();
+  expect(recovered.record.data).toEqual(chosenPayload);
+  await expect.poll(
+    () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), 'billion_hesab_journals_v2'),
+  ).toEqual(chosenPayload);
+});
