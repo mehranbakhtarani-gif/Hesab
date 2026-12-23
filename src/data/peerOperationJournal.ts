@@ -291,6 +291,17 @@ export interface DurablePeerConflict {
 
 export type PeerConflictResolutionChoice = 'local' | 'remote';
 
+/** Stable conflict identity: retries of one P2P operation update the same journal row. */
+export function createDurablePeerConflictId(input: {
+  operationId?: string | null;
+  originDeviceId: string;
+  recordKey: string;
+  detectedAt: string;
+}): string {
+  if (input.operationId) return `p2p-operation-${input.operationId}`;
+  return `p2p-${input.originDeviceId}-${input.recordKey}-${input.detectedAt}`;
+}
+
 /** Pure transition guard shared by the persistence API and unit tests. */
 export function beginPeerConflictResolution(
   conflict: DurablePeerConflict,
