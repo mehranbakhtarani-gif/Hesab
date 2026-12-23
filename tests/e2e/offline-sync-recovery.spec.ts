@@ -339,7 +339,7 @@ test('replays a persisted P2P conflict-resolution intent from IndexedDB after ap
   await enterOfflineDashboard(page);
 
   const conflictId = 'e2e-p2p-resolution-restart';
-  const recordKey = 'billion_hesab_journals_v2';
+  const recordKey = 'journals';
   const localPayload = journalData;
   const chosenPayload = [{
     ...journalData[0],
@@ -401,7 +401,7 @@ test('replays a persisted P2P conflict-resolution intent from IndexedDB after ap
       request.onsuccess = () => {
         const conflict = request.result;
         const localTx = localDb.transaction('records', 'readonly');
-        const recordRequest = localTx.objectStore('records').get('billion_hesab_journals_v2');
+        const recordRequest = localTx.objectStore('records').get('journals');
         localTx.oncomplete = () => resolve({ conflict, record: recordRequest.result });
         localTx.onerror = () => reject(localTx.error);
       };
