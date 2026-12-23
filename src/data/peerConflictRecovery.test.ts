@@ -187,3 +187,60 @@ test('conflict resolution operation IDs are stable and reject blank conflict IDs
   assert.equal(first, 'p2p-conflict-resolution-conflict%2F42');
   assert.throws(() => createPeerConflictResolutionOperationId('   '), /شناسهٔ تعارض/);
 });
+
+
+test('resolution publication is durably queued after business commit and before finalization', async () => {
+  const calls: string[] = [];
+  const localPayload = [{ id: 'invoice-1', amount: 100 }];
+  const remotePayload = [{ id: 'invoice-1', amount: 120 }];
+  await resolveDurablePeerConflict({
+    conflictId: 'p2p-operation-origin-1',
+    recordKey: 'billion_hesab_invoices_v2',
+    localPayload,
+    remotePayload,
+    choice: 'local',
+    originDeviceId: 'origin-device',
+    operationId: 'origin-1',
+  }, {
+    isPayloadValid: (_key, value) => Array.isArray(value),
+    beginResolution: async (id, choice) => ({
+      id,
+      recordKey: 'billion_hesab_invoices_v2',
+      status: 'resolving',
+      resolution: { choice, chosenPayload: localPayload, startedAt: '2026-12-23T00:00:00.000Z' },
+    }),
+    commitPayload: async () => { calls.push('commit'); },
+    publishResolution: async (request) => {
+      calls.push('publish');
+      assert.equal(request.originDeviceId, 'origin-device');
+      assert.deepEqual(request.chosenPayload, localPayload);
+    },
+    finalizeConflict: async () => { calls.push('finalize'); },
+  });
+  assert.deepEqual(calls, ['commit', 'publish', 'finalize']);
+});
+
+test('restart recovery republishes with the same stable conflict identity before finalization', async () => {
+  const calls: string[] = [];
+  const conflict = {
+    ...resolvingConflict([{ id: 'invoice-1', amount: 100 }]),
+    originDeviceId: 'origin-device',
+    operationId: 'origin-1',
+    localPayload: [{ id: 'invoice-1', amount: 100 }],
+    remotePayload: [{ id: 'invoice-1', amount: 120 }],
+  };
+  const result = await recoverResolvingPeerConflicts({
+    conflicts: [conflict],
+    isPayloadValid: () => true,
+    commitPayload: async () => { calls.push('commit'); },
+    publishResolution: async (item, choice, payload) => {
+      calls.push('publish');
+      assert.equal(item.id, conflict.id);
+      assert.equal(choice, 'remote');
+      assert.deepEqual(payload, [{ id: 'invoice-1', amount: 120 }]);
+    },
+    finalizeConflict: async () => { calls.push('finalize'); },
+  });
+  assert.deepEqual(calls, ['commit', 'publish', 'finalize']);
+  assert.deepEqual(result.replayedConflictIds, [conflict.id]);
+});
