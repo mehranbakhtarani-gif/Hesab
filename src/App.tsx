@@ -738,7 +738,7 @@ function HesabApp() {
       .then(async (backupRestoreRecovery) => {
         // Retry only mirror writes whose legacy baseline is unchanged. The repair
         // helper preserves divergent copies for the conflict gate below.
-        const mirrorRepair = await repairPendingLocalStorageMirrors();
+        await repairPendingLocalStorageMirrors();
         const legacyRecovery = await recoverMissingKeysFromIndexedDb(Object.values(STORAGE_KEYS));
         const localFirstRecovery = await recoverMissingSharedRecordsFromLocalDatabase(Object.values(STORAGE_KEYS));
         if (!active) return;
