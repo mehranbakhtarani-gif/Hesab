@@ -468,6 +468,14 @@ function HesabApp() {
   const [userPrefs, setUserPrefs] = useState<UserPreferences>(() =>
     loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES)
   );
+  // Serialize durable preference writes so rapid toggles build on the latest
+  // committed snapshot instead of racing from the same render closure.
+  const userPrefsRef = useRef(userPrefs);
+  const pendingUserPrefsCommitsRef = useRef(0);
+  const userPrefsCommitQueueRef = useRef<Promise<void>>(Promise.resolve());
+  useEffect(() => {
+    if (pendingUserPrefsCommitsRef.current === 0) userPrefsRef.current = userPrefs;
+  }, [userPrefs]);
   const [navLayoutMode, setNavLayoutMode] = useState<'topbar' | 'rail'>(() => {
     try {
       return window.localStorage.getItem('bh_nav_layout_mode_v2') === 'topbar' ? 'topbar' : 'rail';
@@ -1228,19 +1236,25 @@ function HesabApp() {
     return () => window.removeEventListener('beforeunload', onUnload);
   }, [userPrefs.autoBackupOnClose, snapshots]);
 
-  const updateUserPrefsDurably = async (
+  const updateUserPrefsDurably = useCallback((
     update: (current: UserPreferences) => UserPreferences,
   ): Promise<boolean> => {
-    const nextPrefs = update(userPrefs);
-    try {
+    pendingUserPrefsCommitsRef.current += 1;
+    const commit = userPrefsCommitQueueRef.current.then(async () => {
+      const nextPrefs = update(userPrefsRef.current);
       await commitBackupRestoreBatch({}, { [STORAGE_KEYS.userPrefs]: nextPrefs });
-    } catch (error) {
+      userPrefsRef.current = nextPrefs;
+      setUserPrefs(nextPrefs);
+      return true;
+    }).catch((error: unknown) => {
       showToast(`تنظیمات ذخیره نشد؛ مقدار قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
       return false;
-    }
-    setUserPrefs(nextPrefs);
-    return true;
-  };
+    }).finally(() => {
+      pendingUserPrefsCommitsRef.current = Math.max(0, pendingUserPrefsCommitsRef.current - 1);
+    });
+    userPrefsCommitQueueRef.current = commit.then(() => undefined);
+    return commit;
+  }, [showToast]);
 
   const handleRunShortcutAction = useCallback(
     (actionId: string) => {
