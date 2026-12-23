@@ -39,9 +39,9 @@ async function connectDevices(a: Device, b: Device) {
   { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(true);
 }
 
-async function pairDevices(browser: Browser) {
-  const a = await openDevice(browser, 'device-a');
-  const b = await openDevice(browser, 'device-b');
+async function pairDevices(browser: Browser, seedEmptyJournals = true) {
+  const a = await openDevice(browser, 'device-a', seedEmptyJournals);
+  const b = await openDevice(browser, 'device-b', seedEmptyJournals);
   const pair = async (device: Device, remote: Device) => device.page.evaluate(
     ({ remoteId, remoteName, token }) => (window as any).__hesabP2pTest.pairWith(remoteId, remoteName, token),
     { remoteId: remote.id, remoteName: remote.name, token: TOKEN },
@@ -637,7 +637,9 @@ test('two-device stale conflict resolution is durably captured without overwriti
 
 test('conflict resolution saga recovers after reload at intent, commit, and durable publication stages', async ({ browser }) => {
   test.setTimeout(240_000);
-  const { a, b } = await pairDevices(browser);
+  // This scenario seeds canonical IndexedDB records directly; do not inject a
+  // synthetic empty legacy mirror that would create a false startup conflict.
+  const { a, b } = await pairDevices(browser, false);
   try {
     const stages = ['intent', 'committed', 'published'] as const;
     for (const stage of stages) {
