@@ -178,3 +178,12 @@ The component preferences are mostly non-accounting UI state. Follow-up notes an
 - PR #110 merged as `4be358248d0ef884b141a13740c96e7756e1e7ec` after exact-head TypeScript/unit/build, PostgreSQL migration, and Playwright checks all passed.
 - Currency-rate editing now uses a local draft during typing and commits the changed rate to canonical IndexedDB on blur. App state changes only after the durable commit resolves; failures restore the prior value.
 - Remaining direct mutation audit is not complete. Invoice print settings and legacy offline-queue controls are known candidates for further review. Synchronous localStorage initialization and the post-render persistence fallback remain outstanding.
+
+
+## Latest verified update — 2026-12-23 (PR #111 merged; invoice settings follow-up)
+
+- PR #111 was squash-merged as `975b8fb823b84541a9a732723a7c078ab3c3a8cc` after the Hesab integration, PostgreSQL migration and Playwright workflows all passed on exact head `88104179ebcb21021bbee1596995c001add9bcd0`.
+- Bank-loan creation, dye-lot creation and QC status changes now await `commitDurableStorageBatch` before updating React state. The UI preserves prior state on local commit failure.
+- Remaining caveat: these handlers still need targeted quota/restart failure tests; their successful CI is not evidence that every failure/restart permutation is covered.
+- PR #112 moves invoice print settings to a durable-before-publish flow. Text fields use local draft state and commit on blur; select and logo changes commit before applying. Exact-head CI is pending.
+- The overall direct shared-state mutation audit remains incomplete. Synchronous localStorage initializers and post-render persistence fallback also remain; do not mark the IndexedDB-native initial-render migration complete.
