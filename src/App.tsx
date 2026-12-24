@@ -48,7 +48,13 @@ import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePee
 import { createPeerConflictResolutionOperationId, recoverResolvingPeerConflicts, resolveDurablePeerConflict } from './data/peerConflictRecovery';
 import { flushDurableMeshOutbox, queueDurableMeshPacket, recoverPendingPeerPublicationIntents } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
-import { exportBankReconciliationBackup, prepareBankReconciliationBackupRestore } from './data/bankReconciliationStore';
+import {
+  exportBankReconciliationBackup,
+  loadLastBankReconciliationSession,
+  mergeIncomingBankReconciliationSession,
+  prepareBankReconciliationBackupRestore,
+  saveBankReconciliationSession,
+} from './data/bankReconciliationStore';
 
 async function publishPeerConflictResolution(
   conflict: {
@@ -1200,6 +1206,22 @@ function HesabApp() {
         showToast('نتیجهٔ حل تعارض از دستگاه همتا پس از تطبیق نسخهٔ مبدأ به‌صورت پایدار اعمال شد.');
         return true;
       }
+      if (pkt.type === 'BANK_RECONCILIATION_SESSION') {
+        if (!operationId || !authenticatedSenderId || pkt.fromDeviceId !== authenticatedSenderId) return false;
+        try {
+          const result = await mergeIncomingBankReconciliationSession(pkt.payload);
+          window.dispatchEvent(new CustomEvent('hesab:bank-reconciliation-updated'));
+          showToast(result.conflictRowIds.length
+            ? `گزارش تطبیق بانکی دریافت شد؛ ${result.conflictRowIds.length} ردیف دارای تصمیم هم‌زمان است و برای بازبینی نگه داشته شد.`
+            : 'گزارش و سابقهٔ تصمیم‌های تطبیق بانکی پس از ذخیرهٔ پایدار از دستگاه همتا دریافت شد.');
+          return true;
+        } catch (error) {
+          showToast(error instanceof Error
+            ? `گزارش تطبیق بانکی همتا ذخیره نشد و ACK صادر نمی‌شود: ${error.message}`
+            : 'گزارش تطبیق بانکی همتا ذخیره نشد و ACK صادر نمی‌شود.');
+          return false;
+        }
+      }
       if (pkt.type === 'PING') {
         showToast(`پالس همگام‌سازی P2P از «${pkt.fromName || 'تب دیگر'}» دریافت شد.`);
       } else if (pkt.type === 'HEALTH_PING') {
@@ -1437,6 +1459,8 @@ function HesabApp() {
         listConflicts: typeof listDurablePeerConflicts;
         validateConflictPacket: (packet: MeshDeltaPacket, senderId: string, operationId: string) => Promise<boolean>;
         closePeer: typeof closePeerConnection;
+        saveBankReconciliationSession: typeof saveBankReconciliationSession;
+        loadLastBankReconciliationSession: typeof loadLastBankReconciliationSession;
         seedConflictSagaStage: (input: { conflictId: string; originDeviceId: string; recordKey: string; localPayload: unknown; remotePayload: unknown; choice: 'local' | 'remote'; stage: 'intent' | 'committed' | 'published' }) => Promise<string>;
       };
     };
@@ -1501,6 +1525,8 @@ function HesabApp() {
         ));
       },
       closePeer: closePeerConnection,
+      saveBankReconciliationSession,
+      loadLastBankReconciliationSession,
       seedConflictSagaStage: async (input) => {
         await recordDurablePeerConflict({
           id: input.conflictId,
