@@ -2137,8 +2137,8 @@ test('sender restart preserves an unacknowledged P2P operation and delivers it a
     expect(beforeRestart[0].acknowledgedDeviceIds).not.toContain(b.id);
 
     await a.page.reload();
-    await expect(a.page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
-    await a.page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+    // A returning device may resume directly into the dashboard rather than
+    // showing the first-run welcome screen again.
     await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
     await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
 
