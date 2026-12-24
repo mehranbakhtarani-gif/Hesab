@@ -1405,12 +1405,12 @@ test('warehouse slip, BOM formula and subcontract records recover and sync with 
       const api = (window as any).__hesabP2pTest;
       return api.commitWithPeerIntents({
         billion_hesab_journals_v2: [journal],
-        billion_hesab_warehouse_slips_v2: [slip],
+        billion_hesab_slips_v2: [slip],
         billion_hesab_bom_v2: [bom],
         billion_hesab_subcontract_jobs_v2: [subcontract],
       }, [
         { storageKey: 'billion_hesab_journals_v2', payload: [journal], operationId: 'e2e-ops-journal-op' },
-        { storageKey: 'billion_hesab_warehouse_slips_v2', payload: [slip], operationId: 'e2e-ops-slip-op' },
+        { storageKey: 'billion_hesab_slips_v2', payload: [slip], operationId: 'e2e-ops-slip-op' },
         { storageKey: 'billion_hesab_bom_v2', payload: [bom], operationId: 'e2e-ops-bom-op' },
         { storageKey: 'billion_hesab_subcontract_jobs_v2', payload: [subcontract], operationId: 'e2e-ops-subcontract-op' },
       ]);
