@@ -1321,3 +1321,146 @@ test('canonical local-first IndexedDB data hydrates startup when the localStorag
   }, { timeout: 30_000 }).toBe(true);
   await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toHaveCount(0);
 });
+
+
+test('all shared collection domains hydrate from canonical IndexedDB when their localStorage mirrors are missing', async ({ page }) => {
+  test.setTimeout(120_000);
+  const sharedCollectionKeys = [
+    'billion_hesab_journals_v2',
+    'billion_hesab_invoices_v2',
+    'billion_hesab_cheques_v2',
+    'billion_hesab_assets_v2',
+    'billion_hesab_inventory_v2',
+    'billion_hesab_movements_v2',
+    'billion_hesab_purchase_orders_v1',
+    'billion_hesab_fifo_layers_v2',
+    'billion_hesab_bank_txs_v2',
+    'billion_hesab_audit_logs_v2',
+    'billion_hesab_notifications_v2',
+    'billion_hesab_currencies_v2',
+    'billion_hesab_filter_presets_v2',
+    'billion_hesab_parties_v2',
+    'billion_hesab_cost_centers_v2',
+    'billion_hesab_accounts_v2',
+    'billion_hesab_employees_v2',
+    'billion_hesab_import_dossiers_v2',
+    'billion_hesab_voucher_tpls_v2',
+    'billion_hesab_petty_cash_v2',
+    'billion_hesab_recurring_v2',
+    'billion_hesab_loans_v2',
+    'billion_hesab_dyelots_v2',
+    'billion_hesab_slips_v2',
+    'billion_hesab_bom_v2',
+    'billion_hesab_subcontract_jobs_v2',
+    'billion_hesab_installments_v2',
+    'hesab_locked_fiscal_years',
+  ];
+  const journalDescription = 'بازیابی چنددامنه‌ای از IndexedDB';
+  await page.addInitScript(async ({ keys, description }) => {
+    for (const key of keys) localStorage.removeItem(key);
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 3);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        const records = db.createObjectStore('records', { keyPath: 'key' });
+        records.createIndex('updatedAt', 'updatedAt');
+        records.createIndex('revision', 'revision');
+        const outbox = db.createObjectStore('outbox', { keyPath: 'id' });
+        outbox.createIndex('deviceId', 'deviceId');
+        outbox.createIndex('localRevision', 'localRevision');
+        outbox.createIndex('recordKey', 'recordKey');
+        outbox.createIndex('status', 'status');
+        outbox.createIndex('createdAt', 'createdAt');
+        outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        db.createObjectStore('meta', { keyPath: 'key' });
+        const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
+        batches.createIndex('createdAt', 'createdAt');
+        const publications = db.createObjectStore('peerPublications', { keyPath: 'id' });
+        publications.createIndex('createdAt', 'createdAt');
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction(['records', 'meta'], 'readwrite');
+        tx.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
+        for (const key of keys) {
+          const recordKey = ({
+            billion_hesab_journals_v2: 'journals',
+            billion_hesab_invoices_v2: 'invoices',
+            billion_hesab_cheques_v2: 'cheques',
+            billion_hesab_assets_v2: 'assets',
+            billion_hesab_inventory_v2: 'inventory',
+            billion_hesab_movements_v2: 'movements',
+            billion_hesab_purchase_orders_v1: 'purchaseOrders',
+            billion_hesab_fifo_layers_v2: 'fifoLayers',
+            billion_hesab_bank_txs_v2: 'bankTxs',
+            billion_hesab_audit_logs_v2: 'auditLogs',
+            billion_hesab_notifications_v2: 'notifications',
+            billion_hesab_currencies_v2: 'currencies',
+            billion_hesab_filter_presets_v2: 'filterPresets',
+            billion_hesab_parties_v2: 'parties',
+            billion_hesab_cost_centers_v2: 'costCenters',
+            billion_hesab_accounts_v2: 'accounts',
+            billion_hesab_employees_v2: 'employees',
+            billion_hesab_import_dossiers_v2: 'importDossiers',
+            billion_hesab_voucher_tpls_v2: 'voucherTemplates',
+            billion_hesab_petty_cash_v2: 'pettyCash',
+            billion_hesab_recurring_v2: 'recurringVouchers',
+            billion_hesab_loans_v2: 'bankLoans',
+            billion_hesab_dyelots_v2: 'dyeLots',
+            billion_hesab_slips_v2: 'warehouseSlips',
+            billion_hesab_bom_v2: 'bomFormulas',
+            billion_hesab_subcontract_jobs_v2: 'subcontractJobs',
+            billion_hesab_installments_v2: 'installments',
+            hesab_locked_fiscal_years: 'lockedFiscalYears',
+          } as Record<string, string>)[key];
+          tx.objectStore('records').put({
+            key: recordKey,
+            data: key === 'billion_hesab_journals_v2' ? [{
+              id: 'durable-multi-domain-recovery-journal',
+              docNumber: 'LF-MULTI-001',
+              date: '1405/09/30',
+              description,
+              accountCode: '1001',
+              accountName: 'صندوق',
+              debit: 250000,
+              credit: 250000,
+              status: 'قطعی',
+              lineItems: [],
+            }] : [],
+            updatedAt: new Date().toISOString(),
+            revision: 10,
+            remoteVersion: 0,
+            deleted: false,
+          });
+        }
+        tx.oncomplete = () => {
+          localStorage.setItem('__hesab_test_db_ready', '1');
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+  }, { keys: sharedCollectionKeys, description: journalDescription });
+
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect.poll(async () => page.evaluate((keys) =>
+    keys.every((key) => localStorage.getItem(key) !== null), sharedCollectionKeys
+  ), { timeout: 45_000 }).toBe(true);
+  const restored = await page.evaluate((keys) => Object.fromEntries(
+    keys.map((key) => [key, JSON.parse(localStorage.getItem(key) ?? 'null')])
+  ), sharedCollectionKeys);
+  expect(restored['billion_hesab_journals_v2']).toEqual([
+    expect.objectContaining({ id: 'durable-multi-domain-recovery-journal', description: journalDescription }),
+  ]);
+  for (const key of sharedCollectionKeys.slice(1)) {
+    expect(restored[key], key).toEqual([]);
+  }
+  await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toHaveCount(0);
+});
