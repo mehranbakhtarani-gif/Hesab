@@ -2018,8 +2018,8 @@ test('full demo reset publishes durable tombstones to a paired device and preser
       (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
     { timeout: 45_000, intervals: [100, 250, 500, 1000] }).toBeGreaterThan(0);
 
-    const pendingBeforeReconnect = await a.page.evaluate((peerId) =>
-      (window as any).__hesabP2pTest.pendingFor(peerId).map((row: any) => ({
+    const pendingBeforeReconnect = await a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => ({
         id: row.id,
         storageKey: row.packet?.storageKey,
         deletedRecordIds: row.packet?.deletedRecordIds ?? [],
