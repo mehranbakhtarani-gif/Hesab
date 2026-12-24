@@ -7,7 +7,7 @@ create table public.hesab_cloud_backups (
   byte_size bigint not null check (byte_size > 0 and byte_size <= 20971520),
   algorithm text not null check (algorithm = 'AES-GCM-PBKDF2'),
   kdf_algorithm text not null check (kdf_algorithm = 'PBKDF2-SHA256'),
-  kdf_iterations integer not null check (kdf_iterations = 60000),
+  kdf_iterations integer not null check (kdf_iterations = 100000),
   salt text not null check (length(salt) = 24),
   iv text not null check (length(iv) = 16),
   format text not null check (format = 'BILLION_HESAB_ENC_V1'),
