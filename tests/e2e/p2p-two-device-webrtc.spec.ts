@@ -897,3 +897,113 @@ test('business commit and P2P publication intent survive reload before peer-jour
     await closeDevices([a, b]);
   }
 });
+
+
+test('multi-record accounting batch recovers every P2P publication intent after sender reload', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    const journal = {
+      id: 'e2e-invoice-batch-journal',
+      docNumber: 'E2E-INVOICE-BATCH',
+      date: '2026-12-24',
+      description: 'atomic invoice batch journal',
+      accountCode: '1001',
+      accountName: 'صندوق',
+      debit: 500,
+      credit: 0,
+      status: 'قطعی',
+    };
+    const invoice = {
+      id: 'e2e-invoice-batch-invoice',
+      invoiceNumber: 'E2E-INVOICE-BATCH',
+      invoiceType: 'sale',
+      partyName: 'P2P batch customer',
+      warehouse: 'main',
+      date: '2026-12-24',
+      dueDate: '2026-12-24',
+      subtotal: 500,
+      discountAmount: 0,
+      vatAmount: 0,
+      amount: 500,
+      paidAmount: 0,
+      creditAmount: 500,
+      currencyCode: 'IRR',
+      exchangeRate: 1,
+      daysOverdue: 0,
+      status: 'issued',
+      paymentTerms: 'cash',
+      items: [],
+    };
+    const inventory = {
+      id: 'e2e-invoice-batch-item',
+      sku: 'E2E-BATCH-SKU',
+      name: 'P2P batch item',
+      category: 'test',
+      warehouse: 'main',
+      unit: 'عدد',
+      qtyOnHand: 9,
+      reorderPoint: 1,
+      fifoUnitCost: 50,
+      totalValue: 450,
+      lastBatchDate: '2026-12-24',
+      lotNumber: 'E2E-BATCH-LOT',
+      cartonCount: 1,
+    };
+    await a.page.evaluate(({ journal, invoice, inventory }) => {
+      const api = (window as any).__hesabP2pTest;
+      return api.commitWithPeerIntents({
+        [JOURNALS_KEY]: [journal],
+        billion_hesab_invoices_v2: [invoice],
+        billion_hesab_inventory_v2: [inventory],
+      }, [
+        { storageKey: JOURNALS_KEY, payload: [journal], operationId: 'e2e-invoice-batch-journal-op' },
+        { storageKey: 'billion_hesab_invoices_v2', payload: [invoice], operationId: 'e2e-invoice-batch-invoice-op' },
+        { storageKey: 'billion_hesab_inventory_v2', payload: [inventory], operationId: 'e2e-invoice-batch-inventory-op' },
+      ]);
+    }, { journal, invoice, inventory });
+
+    // Simulate a crash after the canonical batch + all intents commit, before
+    // any intent has been handed to the per-peer operation journal.
+    await a.page.reload();
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => row.id).sort(), b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toEqual([
+      'e2e-invoice-batch-inventory-op',
+      'e2e-invoice-batch-invoice-op',
+      'e2e-invoice-batch-journal-op',
+    ]);
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const api = (window as any).__hesabP2pTest;
+      const [journals, invoices, inventory] = await Promise.all([
+        api.readLocalRecord('journals'),
+        api.readLocalRecord('invoices'),
+        api.readLocalRecord('inventory'),
+      ]);
+      return {
+        journal: (journals as any[]).some((row) => row.id === 'e2e-invoice-batch-journal'),
+        invoice: (invoices as any[]).some((row) => row.id === 'e2e-invoice-batch-invoice'),
+        inventory: (inventory as any[]).some((row) => row.id === 'e2e-invoice-batch-item'),
+      };
+    }), { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toEqual({
+      journal: true, invoice: true, inventory: true,
+    });
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
