@@ -24,6 +24,9 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.warehouseSlips, { id: 'slip-1', slipNumber: 'SLIP-1', date: '1404/01/01', slipType: 'حواله خروج', partyName: 'customer', warehouse: 'main', totalWeightKg: 20, driverName: 'driver', status: 'صادر شده' }],
   [STORAGE_KEYS.bomFormulas, { id: 'bom-1', outputSku: 'OUT-1', outputName: 'fabric', batchSizeKg: 100, wastePct: 2, components: [{ sku: 'RAW-1', name: 'raw', qtyPerBatch: 102 }] }],
   [STORAGE_KEYS.subcontractJobs, { id: 'sub-1', orderNumber: 'SUB-1', contractorName: 'contractor', processType: 'رنگرزی', inputWeightKg: 20, outputWeightKg: 19, wagePerKgIrr: 5000, dueDate: '1404/02/01', status: 'در حال تولید' }],
+  [STORAGE_KEYS.pettyCash, { id: 'pc-1', title: 'Main petty cash', custodianName: 'Treasurer', accountCode: '1010', ceilingIrr: 1000000, balanceIrr: 500000, lastReplenished: '1404/01/01' }],
+  [STORAGE_KEYS.bankLoans, { id: 'loan-1', bankName: 'Bank', contractNumber: 'LN-1', principalIrr: 10000000, interestRatePct: 18, totalInstallments: 12, paidInstallments: 0, monthlyInstallmentIrr: 900000, nextDueDate: '1404/02/01' }],
+  [STORAGE_KEYS.recurringVouchers, { id: 'rv-1', title: 'Monthly rent', dayOfMonth: 1, accountCode: '6100', accountName: 'Rent expense', amountIrr: 500000, costCenter: '', active: true }],
 ];
 
 test('accepts supported empty collections and structurally valid business records', () => {
@@ -117,4 +120,17 @@ test('flags divergent edits to the same P2P business identity', () => {
   assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.journals, local, remote), true);
   assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.journals, local, [{ id: 'j2' }]), false);
   assert.equal(hasConflictingMeshRecordOverlap('unsupported-key', local, remote), true);
+});
+
+
+test('rejects malformed petty-cash, bank-loan and recurring-voucher deltas', () => {
+  const pettyCash = validRecords.find(([key]) => key === STORAGE_KEYS.pettyCash)![1];
+  const bankLoan = validRecords.find(([key]) => key === STORAGE_KEYS.bankLoans)![1];
+  const recurring = validRecords.find(([key]) => key === STORAGE_KEYS.recurringVouchers)![1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.pettyCash, [{ ...pettyCash, balanceIrr: Number.NaN }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.pettyCash, [{ ...pettyCash, title: '   ' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.bankLoans, [{ ...bankLoan, totalInstallments: '12' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.bankLoans, [{ ...bankLoan, contractNumber: '' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.recurringVouchers, [{ ...recurring, active: 'true' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.recurringVouchers, [{ ...recurring, accountName: ' ' }]), false);
 });

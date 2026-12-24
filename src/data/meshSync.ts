@@ -52,6 +52,19 @@ const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
     date: 'string', bankName: 'string', description: 'string', amount: 'number',
     type: 'string', reconciled: 'boolean',
   } }],
+  [STORAGE_KEYS.pettyCash, { identity: 'id', nonEmpty: ['title', 'accountCode'], required: {
+    title: 'string', custodianName: 'string', accountCode: 'string',
+    ceilingIrr: 'number', balanceIrr: 'number', lastReplenished: 'string',
+  } }],
+  [STORAGE_KEYS.bankLoans, { identity: 'id', nonEmpty: ['bankName', 'contractNumber'], required: {
+    bankName: 'string', contractNumber: 'string', principalIrr: 'number',
+    interestRatePct: 'number', totalInstallments: 'number', paidInstallments: 'number',
+    monthlyInstallmentIrr: 'number', nextDueDate: 'string',
+  } }],
+  [STORAGE_KEYS.recurringVouchers, { identity: 'id', nonEmpty: ['title', 'accountCode', 'accountName'], required: {
+    title: 'string', dayOfMonth: 'number', accountCode: 'string', accountName: 'string',
+    amountIrr: 'number', costCenter: 'string', active: 'boolean',
+  } }],
   [STORAGE_KEYS.assets, { identity: 'id', required: {
     code: 'string', name: 'string', category: 'string', acquisitionDate: 'string',
     cost: 'number', accumulatedDepreciation: 'number', usefulLifeYears: 'number',
