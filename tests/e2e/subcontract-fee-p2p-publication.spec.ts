@@ -2,7 +2,6 @@ import { test, expect } from '@playwright/test';
 
 test('subcontract fee posting atomically persists P2P intents for journal and subcontract order', async ({ page }) => {
   test.setTimeout(120_000);
-  await page.setViewportSize({ width: 390, height: 844 });
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
 
@@ -32,7 +31,7 @@ test('subcontract fee posting atomically persists P2P intents for journal and su
   await sidebar.getByRole('button', { name: 'بازرگانی و واردات', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'بازرگانی خارجی، پرونده کوتاژ گمرکی و برون‌سپاری کارمزدی' })).toBeVisible();
 
-  const job = page.locator('.bh-mobile-card').filter({ hasText: 'SUB-P2P-001' });
+  const job = page.locator('tr').filter({ hasText: 'SUB-P2P-001' });
   await expect(job).toBeVisible();
   await job.getByRole('button', { name: 'صدور سند کارمزد' }).click();
 
