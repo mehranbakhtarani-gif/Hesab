@@ -1,5 +1,6 @@
 import { ensureLocalMeshIdentity, loadPairedPeersFromIdb } from './indexedDbVault';
 import type { MeshDeltaPacket } from './indexedDbVault';
+import { deletePeerPublicationIntent, listPendingPeerPublicationIntents } from './localDatabase';
 import {
   enqueuePeerOperation,
   listPendingPeerOperations,
@@ -56,4 +57,35 @@ export async function flushDurableMeshOutbox(): Promise<number> {
     }
   }
   return sent;
+}
+
+
+/**
+ * Recover publication intents that were committed in the same Dexie transaction
+ * as their canonical business records. The stable ID makes the handoff
+ * idempotent if the app crashes after enqueueing in the peer journal but before
+ * deleting the source intent.
+ */
+export async function recoverPendingPeerPublicationIntents(limit = 50): Promise<{ recovered: number; retained: number }> {
+  const intents = await listPendingPeerPublicationIntents(limit);
+  let recovered = 0;
+  let retained = 0;
+  for (const intent of intents) {
+    try {
+      const operationId = await queueDurableMeshPacket(intent.packet as MeshDeltaPacket, intent.id);
+      if (operationId === intent.id) {
+        await deletePeerPublicationIntent(intent.id);
+        recovered += 1;
+      } else {
+        // No paired peers are currently available. Keep the durable intent so a
+        // later pairing/reconnect can publish it without losing the local commit.
+        retained += 1;
+      }
+    } catch {
+      // A malformed or temporarily inaccessible intent must not block recovery
+      // of later rows. Retain it for inspection and retry on the next pass.
+      retained += 1;
+    }
+  }
+  return { recovered, retained };
 }

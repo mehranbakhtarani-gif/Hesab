@@ -46,7 +46,7 @@ import { matchesPeerConflictOriginSnapshot, validatePeerConflictResolutionPacket
 import { acceptPeerAnswer, acceptPeerOffer, closePeerConnection, createPeerOffer, getConnectedPeerDeviceIds, sendPeerOperationToDevice, subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
 import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePeerConflictResolution, hasReceivedPeerOperation, listDurablePeerConflicts, listPendingPeerOperations, recordDurablePeerConflict, recordReceivedPeerOperation, startDurablePeerConflictResolution, type DurablePeerConflict } from './data/peerOperationJournal';
 import { createPeerConflictResolutionOperationId, recoverResolvingPeerConflicts, resolveDurablePeerConflict } from './data/peerConflictRecovery';
-import { flushDurableMeshOutbox, queueDurableMeshPacket } from './data/peerOperationDelivery';
+import { flushDurableMeshOutbox, queueDurableMeshPacket, recoverPendingPeerPublicationIntents } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 
 async function publishPeerConflictResolution(
@@ -1424,6 +1424,7 @@ function HesabApp() {
         hasReceived: typeof hasReceivedPeerOperation;
         readLocalRecord: typeof readLocalRecord;
         commitLocalRecord: typeof commitPeerConflictPayload;
+        commitWithPeerIntent: (storageKey: string, payload: unknown, operationId: string) => Promise<void>;
         listConflicts: typeof listDurablePeerConflicts;
         validateConflictPacket: (packet: MeshDeltaPacket, senderId: string, operationId: string) => Promise<boolean>;
         closePeer: typeof closePeerConnection;
@@ -1456,6 +1457,18 @@ function HesabApp() {
       hasReceived: hasReceivedPeerOperation,
       readLocalRecord,
       commitLocalRecord: commitPeerConflictPayload,
+      commitWithPeerIntent: async (storageKey, payload, operationId) => {
+        const identity = await ensureLocalMeshIdentity();
+        const packet: MeshDeltaPacket = {
+          type: 'STATE_DELTA',
+          fromDeviceId: identity.deviceId,
+          fromName: 'Hesab P2P test device',
+          storageKey,
+          payload,
+          sentAt: new Date().toISOString(),
+        };
+        await commitDurableStorageBatch({ [storageKey]: payload }, [], { id: operationId, packet });
+      },
       listConflicts: () => listDurablePeerConflicts(['open', 'resolving', 'resolved']),
       validateConflictPacket: async (packet, senderId, operationId) => {
         const identity = await ensureLocalMeshIdentity();
@@ -1553,7 +1566,15 @@ function HesabApp() {
 
   useEffect(() => {
     let active = true;
-    const flush = () => { if (active) void flushDurableMeshOutbox().catch(() => undefined); };
+    let flushing = false;
+    const flush = () => {
+      if (!active || flushing) return;
+      flushing = true;
+      void recoverPendingPeerPublicationIntents()
+        .then(() => flushDurableMeshOutbox())
+        .catch(() => undefined)
+        .finally(() => { flushing = false; });
+    };
     flush();
     const timer = window.setInterval(flush, 4000);
     window.addEventListener('online', flush);
@@ -1955,12 +1976,25 @@ function HesabApp() {
     return true;
   };
 
+  const createPeerPublicationIntent = (storageKey: string, payload: unknown) => ({
+    id: crypto.randomUUID(),
+    packet: {
+      type: 'STATE_DELTA' as const,
+      fromDeviceId: localTabIdRef.current,
+      fromName: userPrefs.deviceName || userPrefs.displayName,
+      storageKey,
+      payload,
+      sentAt: new Date().toISOString(),
+    },
+  });
+
   const recordOfflineMutationAndBroadcast = (
     module: OfflineQueueItem['module'],
     title: string,
     payloadSummary: string,
     storageKey?: string,
-    payload?: unknown
+    payload?: unknown,
+    peerIntentPersisted = false
   ) => {
     if (storageKey && hasClosedPeriodMutation(storageKey, payload)) {
       showToast('این دوره مالی بسته است؛ تغییرات سند یا فاکتور در سال قفل‌شده منتشر نمی‌شود.');
@@ -1983,9 +2017,11 @@ function HesabApp() {
         storageKey, payload, sentAt: new Date().toISOString(),
       };
       broadcastMeshPacketToLocalTabs(packet);
-      void queueDurableMeshPacket(packet).catch((error) => {
-        showToast(error instanceof Error ? 'ثبت تغییر در صف P2P ناموفق بود: ' + error.message : 'ثبت تغییر در صف P2P ناموفق بود.');
-      });
+      if (!peerIntentPersisted) {
+        void queueDurableMeshPacket(packet).catch((error) => {
+          showToast(error instanceof Error ? 'ثبت تغییر در صف P2P ناموفق بود: ' + error.message : 'ثبت تغییر در صف P2P ناموفق بود.');
+        });
+      }
     }
   };
 
@@ -2009,9 +2045,10 @@ function HesabApp() {
     const nextJ = journals.map((j) => (j.id === updated.id ? updated : j));
     // Keep the edit form and current UI state intact until IndexedDB confirms
     // the canonical journal array and eligible sync outbox row are committed.
+    const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJ);
     const durableResult = await commitDurableStorageBatch({
       [STORAGE_KEYS.journals]: nextJ,
-    });
+    }, [], peerIntent);
     setJournals(nextJ);
     setEditingJournal(null);
     appendAudit('ویرایش سند حسابداری', 'اسناد', `${updated.docNumber}: ${updated.description}`);
@@ -2020,7 +2057,8 @@ function HesabApp() {
       `ویرایش سند ${updated.docNumber}`,
       updated.description,
       STORAGE_KEYS.journals,
-      nextJ
+      nextJ,
+      true
     );
     playAudioCue('success', audioEnabled);
     showToast(
@@ -2043,9 +2081,10 @@ function HesabApp() {
     try {
       // A reversal is an accounting mutation: do not publish it to React,
       // audit, or peer devices until the durable journal transaction commits.
+      const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJ);
       const durableResult = await commitDurableStorageBatch({
         [STORAGE_KEYS.journals]: nextJ,
-      });
+      }, [], peerIntent);
       setJournals(nextJ);
       appendAudit(
         'صدور سند معکوس / برگشتی',
@@ -2057,7 +2096,8 @@ function HesabApp() {
         `سند برگشتی ${reversed.docNumber}`,
         reversed.description,
         STORAGE_KEYS.journals,
-        nextJ
+        nextJ,
+        true
       );
       playAudioCue('success', audioEnabled);
       showToast(
