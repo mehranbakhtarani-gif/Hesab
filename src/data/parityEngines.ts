@@ -26,6 +26,8 @@ export interface EncryptedBackupEnvelope {
   iv: string;
   ciphertext: string;
   createdAt: string;
+  /** PBKDF2 rounds; optional only for backwards compatibility with existing V1 files. */
+  iterations?: number;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -52,11 +54,14 @@ export function isEncryptedBackupEnvelope(obj: unknown): obj is EncryptedBackupE
     rec.format === 'BILLION_HESAB_ENC_V1' &&
     typeof rec.ciphertext === 'string' &&
     typeof rec.salt === 'string' &&
-    typeof rec.iv === 'string'
+    typeof rec.iv === 'string' &&
+    (rec.iterations === undefined || (
+      Number.isInteger(rec.iterations) && Number(rec.iterations) >= 60_000 && Number(rec.iterations) <= 1_000_000
+    ))
   );
 }
 
-async function deriveAesKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
+async function deriveAesKey(password: string, salt: Uint8Array, iterations = 60_000): Promise<CryptoKey> {
   const enc = new TextEncoder();
   const baseKey = await globalThis.crypto.subtle.importKey(
     'raw',
@@ -69,7 +74,7 @@ async function deriveAesKey(password: string, salt: Uint8Array): Promise<CryptoK
     {
       name: 'PBKDF2',
       salt: salt as BufferSource,
-      iterations: 60000,
+      iterations,
       hash: 'SHA-256',
     },
     baseKey,
@@ -102,6 +107,7 @@ export async function encryptBackupPayload(
     return {
       format: 'BILLION_HESAB_ENC_V1',
       alg: 'AES-GCM-PBKDF2',
+      iterations: 60_000,
       salt: bytesToBase64(salt),
       iv: bytesToBase64(iv),
       ciphertext: bytesToBase64(new Uint8Array(cipherBuf)),
@@ -144,7 +150,7 @@ export async function decryptBackupPayload(
       const salt = base64ToBytes(envelope.salt);
       const iv = base64ToBytes(envelope.iv);
       const cipherBytes = base64ToBytes(envelope.ciphertext);
-      const key = await deriveAesKey(cleanPass, salt);
+      const key = await deriveAesKey(cleanPass, salt, envelope.iterations ?? 60_000);
       const plainBuf = await globalThis.crypto.subtle.decrypt(
         { name: 'AES-GCM', iv: iv as BufferSource },
         key,
