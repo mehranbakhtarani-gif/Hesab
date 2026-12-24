@@ -44,7 +44,7 @@ test('cheque lifecycle status persists locally with its journal and both P2P int
     localStorage.setItem('billion_hesab_journals_v2', JSON.stringify([]));
   });
   await openTreasury(page);
-  await expect(page.getByText('E2E-CHQ-001').first()).toBeVisible();
+  await expect(page.getByText('E2E-CHQ-001').last()).toBeVisible();
   await page.getByRole('button', { name: 'پاس', exact: true }).click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_cheques_v2') || '[]')[0]?.status)).toBe('پاس شده');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_journals_v2') || '[]').length)).toBe(1);
@@ -69,7 +69,7 @@ test('monthly depreciation commits the asset and journal once per fiscal month',
   });
   await openTreasury(page);
   await page.getByRole('button', { name: /دارایی‌های ثابت/ }).click();
-  await expect(page.getByText('دارایی ثابت آزمون').first()).toBeVisible();
+  await expect(page.getByText('دارایی ثابت آزمون').last()).toBeVisible();
   await page.getByRole('button', { name: 'اجرای استهلاک ماه جاری' }).click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_journals_v2') || '[]').filter((entry: { voucherType?: string }) => entry.voucherType === 'استهلاک').length)).toBe(1);
   const firstAccumulated = await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_assets_v2') || '[]')[0]?.accumulatedDepreciation);
