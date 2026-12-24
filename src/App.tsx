@@ -4680,8 +4680,9 @@ function HesabApp() {
                   ? { ...s, status: s.status === 'صادر شده' ? 'تحویل مشتری' : 'صادر شده' }
                   : s
               );
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.warehouseSlips, nextSlips);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.warehouseSlips]: nextSlips });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.warehouseSlips]: nextSlips }, [], peerIntent);
               } catch (error) {
                 showToast(`تغییر وضعیت حواله ذخیره نشد. ${error instanceof Error ? error.message : ''}`);
                 return;
@@ -4692,8 +4693,9 @@ function HesabApp() {
             inventory={inventory}
             onAddBomFormula={async (bom) => {
               const nextFormulas = [bom, ...bomFormulas];
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.bomFormulas, nextFormulas);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.bomFormulas]: nextFormulas });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.bomFormulas]: nextFormulas }, [], peerIntent);
               } catch (error) {
                 showToast(`ذخیرهٔ فرمول ساخت ناموفق بود. ${error instanceof Error ? error.message : ''}`);
                 return false;
