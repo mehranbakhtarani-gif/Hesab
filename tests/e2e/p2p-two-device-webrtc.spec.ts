@@ -1621,6 +1621,65 @@ test('voucher templates, petty cash, recurring vouchers, bank loans and fiscal l
   }
 });
 
+
+test('P2P deletion tombstones preserve receiver data and create a durable conflict before ACK', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    const costCenter = {
+      id: 'e2e-p2p-delete-cost-center-001', code: 'E2E-DELETE-CC',
+      name: 'Deletion conflict fixture', manager: '',
+      monthlyBudgetIrr: 1_000_000, actualExpenseIrr: 0, status: 'فعال',
+    };
+    await a.page.evaluate((row) => (window as any).__hesabP2pTest.commitWithPeerIntents({
+      billion_hesab_cost_centers_v2: [row],
+    }, [{
+      storageKey: 'billion_hesab_cost_centers_v2',
+      payload: [row],
+      operationId: 'e2e-p2p-cost-center-create-for-delete',
+    }]), costCenter);
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const rows = await (window as any).__hesabP2pTest.readLocalRecord('costCenters');
+      return (rows as any[]).some((row) => row.id === 'e2e-p2p-delete-cost-center-001');
+    }), { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.commitWithPeerIntents({
+      billion_hesab_cost_centers_v2: [],
+    }, [{
+      storageKey: 'billion_hesab_cost_centers_v2',
+      payload: [],
+      operationId: 'e2e-p2p-cost-center-delete',
+      deletedRecordIds: ['e2e-p2p-delete-cost-center-001'],
+    }]));
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const conflicts = await (window as any).__hesabP2pTest.listConflicts();
+      return conflicts.some((row: any) =>
+        row.recordKey === 'billion_hesab_cost_centers_v2' &&
+        Array.isArray(row.remotePayload) && row.remotePayload.length === 0 &&
+        (row.localPayload as any[]).some((item) => item.id === 'e2e-p2p-delete-cost-center-001')
+      );
+    }), { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const rows = await (window as any).__hesabP2pTest.readLocalRecord('costCenters');
+      return (rows as any[]).some((row) => row.id === 'e2e-p2p-delete-cost-center-001');
+    }), { timeout: 10_000 }).toBe(true);
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
 test('bank reconciliation review events sync durably and concurrent peer decisions require a later explicit resolution', async ({ browser }) => {
   test.setTimeout(210_000);
   const { a, b } = await pairDevices(browser);
