@@ -89,7 +89,7 @@ const dayIndexCache = new Map<string, number | null>();
 const dayIndex = (raw: string): number | null => {
   const normalized = cleanDate(raw);
   if (dayIndexCache.has(normalized)) return dayIndexCache.get(normalized) ?? null;
-  const match = /^(\\d{4})\\/(\\d{1,2})\\/(\\d{1,2})$/.exec(normalized);
+  const match = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(normalized);
   if (!match) { dayIndexCache.set(normalized, null); return null; }
   const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
   if (year < 1200 || year > 1600 || month < 1 || month > 12 || day < 1 || day > 31) {
@@ -126,7 +126,7 @@ const dayIndex = (raw: string): number | null => {
   return null;
 };
 const parseDate = (raw: string): [number, number, number] | null => {
-  const m = cleanDate(raw).match(/^(\\d{4})\\/(\\d{1,2})\\/(\\d{1,2})$/);
+  const m = cleanDate(raw).match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
   if (!m || dayIndex(raw) === null) return null;
   return [Number(m[1]), Number(m[2]), Number(m[3])];
 };
