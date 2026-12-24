@@ -1199,7 +1199,7 @@ test('matching localStorage mirror does not override canonical IndexedDB startup
   ]));
 
   await page.getByLabel('اسناد حسابداری', { exact: true }).click();
-  await expect(page.getByText('CANONICAL-IDB-001')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'CANONICAL-IDB-001', exact: true })).toBeVisible();
   await expect(page.getByText('STALE-LOCAL-001')).toHaveCount(0);
   await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toHaveCount(0);
 });
