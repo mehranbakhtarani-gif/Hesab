@@ -40,7 +40,7 @@ const OverviewWorkspace = lazy(() => import('./components/OverviewWorkspace').th
 const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then((module) => ({ default: module.PartiesWorkspace })));
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
-import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload, mergeInvoiceSettings } from './data/meshSync';
+import { getMeshRecordIdentityField, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload, mergeInvoiceSettings } from './data/meshSync';
 import { ensureLocalMeshIdentity, loadPairedPeersFromIdb, savePairedPeerToIdb } from './data/indexedDbVault';
 import { matchesPeerConflictOriginSnapshot, validatePeerConflictResolutionPacket } from './data/peerConflictResolutionProtocol';
 import { acceptPeerAnswer, acceptPeerOffer, closePeerConnection, createPeerOffer, getConnectedPeerDeviceIds, sendPeerOperationToDevice, subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
@@ -205,7 +205,6 @@ import {
   resetAllDemoData,
   saveStored,
   commitBackupRestoreBatch,
-  saveStoredBatch,
   setStorageConflictKeys,
   recoverMissingSharedRecordsFromLocalDatabase,
   createLocalFirstStorageRecoveryBundle,
@@ -382,14 +381,20 @@ function generateNextDocNumber(journals: JournalEntry[], offset = 0): string {
   return `DOC-1404-${String(nextSeq).padStart(4, '0')}`;
 }
 
-function mergeRecordsByKey<T>(local: T[], incoming: T[], getKey: (item: T) => string): T[] {
+function mergeRecordsByKey<T>(
+  local: T[],
+  incoming: T[],
+  getKey: (item: T) => string,
+  deletedRecordIds: string[] = [],
+): T[] {
   if (!Array.isArray(incoming)) return local;
+  const deleted = new Set(deletedRecordIds);
   const merged: T[] = [];
   const seen = new Set<string>();
   for (const item of incoming) {
     if (!item || typeof item !== 'object') continue;
     const key = getKey(item);
-    if (!seen.has(key)) {
+    if (!deleted.has(key) && !seen.has(key)) {
       merged.push(item);
       seen.add(key);
     }
@@ -397,7 +402,7 @@ function mergeRecordsByKey<T>(local: T[], incoming: T[], getKey: (item: T) => st
   for (const item of local) {
     if (!item || typeof item !== 'object') continue;
     const key = getKey(item);
-    if (!seen.has(key)) {
+    if (!deleted.has(key) && !seen.has(key)) {
       merged.push(item);
       seen.add(key);
     }
@@ -1242,7 +1247,8 @@ function HesabApp() {
           case STORAGE_KEYS.recurringVouchers: setRecurringVouchers(resolution.chosenPayload as typeof recurringVouchers); break;
           case STORAGE_KEYS.bankLoans: setBankLoans(resolution.chosenPayload as typeof bankLoans); break;
           case STORAGE_KEYS.lockedFiscalYears: setLockedFiscalYears(resolvedPayload as typeof lockedFiscalYears); break;
-          case STORAGE_KEYS.invoiceSettings: setInvoiceSettings(resolution.chosenPayload as InvoicePrintSettings); break;
+          case STORAGE_KEYS.company: setCompany(resolution.chosenPayload as CompanySettings); break;
+      case STORAGE_KEYS.invoiceSettings: setInvoiceSettings(resolution.chosenPayload as InvoicePrintSettings); break;
           default: return false;
         }
         showToast('نتیجهٔ حل تعارض از دستگاه همتا پس از تطبیق نسخهٔ مبدأ به‌صورت پایدار اعمال شد.');
@@ -1316,6 +1322,7 @@ function HesabApp() {
           [STORAGE_KEYS.recurringVouchers]: recurringVouchers,
           [STORAGE_KEYS.bankLoans]: bankLoans,
           [STORAGE_KEYS.lockedFiscalYears]: lockedFiscalYears,
+          [STORAGE_KEYS.company]: company,
           [STORAGE_KEYS.invoiceSettings]: invoiceSettings,
         };
         if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload, pkt.deletedRecordIds ?? [])) {
@@ -1388,77 +1395,80 @@ function HesabApp() {
         let nextValue: unknown;
         let applyState: (() => void) | null = null;
         if (pkt.storageKey === STORAGE_KEYS.journals) {
-          nextValue = mergeRecordsByKey(journals, pkt.payload as JournalEntry[], (r) => r.id);
+          nextValue = mergeRecordsByKey(journals, pkt.payload as JournalEntry[], (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setJournals(nextValue as JournalEntry[]);
         } else if (pkt.storageKey === STORAGE_KEYS.invoices) {
-          nextValue = mergeRecordsByKey(invoices, pkt.payload as InvoiceRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(invoices, pkt.payload as InvoiceRecord[], (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setInvoices(nextValue as InvoiceRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.cheques) {
-          nextValue = mergeRecordsByKey(cheques, pkt.payload as ChequeItem[], (r) => r.id);
+          nextValue = mergeRecordsByKey(cheques, pkt.payload as ChequeItem[], (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setCheques(nextValue as ChequeItem[]);
         } else if (pkt.storageKey === STORAGE_KEYS.inventory) {
-          nextValue = mergeRecordsByKey(inventory, pkt.payload as InventoryItem[], (r) => r.id);
+          nextValue = mergeRecordsByKey(inventory, pkt.payload as InventoryItem[], (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setInventory(nextValue as InventoryItem[]);
         } else if (pkt.storageKey === STORAGE_KEYS.purchaseOrders) {
-          nextValue = mergeRecordsByKey(purchaseOrders, pkt.payload as PurchaseOrderRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(purchaseOrders, pkt.payload as PurchaseOrderRecord[], (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setPurchaseOrders(nextValue as PurchaseOrderRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.fifoLayers) {
-          nextValue = mergeRecordsByKey(fifoLayers, pkt.payload as FifoCostLayer[], (r) => r.id);
+          nextValue = mergeRecordsByKey(fifoLayers, pkt.payload as FifoCostLayer[], (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setFifoLayers(nextValue as FifoCostLayer[]);
         } else if (pkt.storageKey === STORAGE_KEYS.parties) {
-          nextValue = mergeRecordsByKey(parties, pkt.payload as PartyRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(parties, pkt.payload as PartyRecord[], (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setParties(nextValue as PartyRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.movements) {
-          nextValue = mergeRecordsByKey(movements, pkt.payload as WarehouseMovement[], (r) => r.id);
+          nextValue = mergeRecordsByKey(movements, pkt.payload as WarehouseMovement[], (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setMovements(nextValue as WarehouseMovement[]);
         } else if (pkt.storageKey === STORAGE_KEYS.bankTxs) {
-          nextValue = mergeRecordsByKey(bankTxs, pkt.payload as BankTransaction[], (r) => r.id);
+          nextValue = mergeRecordsByKey(bankTxs, pkt.payload as BankTransaction[], (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setBankTxs(nextValue as BankTransaction[]);
         } else if (pkt.storageKey === STORAGE_KEYS.assets) {
-          nextValue = mergeRecordsByKey(assets, pkt.payload as FixedAsset[], (r) => r.id);
+          nextValue = mergeRecordsByKey(assets, pkt.payload as FixedAsset[], (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setAssets(nextValue as FixedAsset[]);
         } else if (pkt.storageKey === STORAGE_KEYS.accounts) {
-          nextValue = mergeRecordsByKey(accounts, pkt.payload as AccountNode[], (r) => r.code);
+          nextValue = mergeRecordsByKey(accounts, pkt.payload as AccountNode[], (r) => r.code, pkt.deletedRecordIds ?? []);
           applyState = () => setAccounts(nextValue as AccountNode[]);
         } else if (pkt.storageKey === STORAGE_KEYS.currencies) {
-          nextValue = mergeRecordsByKey(currencies, pkt.payload as CurrencyRate[], (r) => r.code);
+          nextValue = mergeRecordsByKey(currencies, pkt.payload as CurrencyRate[], (r) => r.code, pkt.deletedRecordIds ?? []);
           applyState = () => setCurrencies(nextValue as CurrencyRate[]);
         } else if (pkt.storageKey === STORAGE_KEYS.dyeLots) {
-          nextValue = mergeRecordsByKey(dyeLots, pkt.payload as DyeLotRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(dyeLots, pkt.payload as DyeLotRecord[], (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setDyeLots(nextValue as DyeLotRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.installments) {
-          nextValue = mergeRecordsByKey(installments, pkt.payload as InstallmentPlanRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(installments, pkt.payload as InstallmentPlanRecord[], (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setInstallments(nextValue as InstallmentPlanRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.warehouseSlips) {
-          nextValue = mergeRecordsByKey(warehouseSlips, pkt.payload as WarehouseSlipRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(warehouseSlips, pkt.payload as WarehouseSlipRecord[], (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setWarehouseSlips(nextValue as WarehouseSlipRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.bomFormulas) {
-          nextValue = mergeRecordsByKey(bomFormulas, pkt.payload as BomFormulaRecord[], (r) => r.id);
+          nextValue = mergeRecordsByKey(bomFormulas, pkt.payload as BomFormulaRecord[], (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setBomFormulas(nextValue as BomFormulaRecord[]);
         } else if (pkt.storageKey === STORAGE_KEYS.subcontractJobs) {
-          nextValue = mergeRecordsByKey(subcontractJobs, pkt.payload as SubcontractJob[], (r) => r.id);
+          nextValue = mergeRecordsByKey(subcontractJobs, pkt.payload as SubcontractJob[], (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setSubcontractJobs(nextValue as SubcontractJob[]);
         } else if (pkt.storageKey === STORAGE_KEYS.employees) {
-          nextValue = mergeRecordsByKey(employees, pkt.payload as typeof employees, (r) => r.id);
+          nextValue = mergeRecordsByKey(employees, pkt.payload as typeof employees, (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setEmployees(nextValue as typeof employees);
         } else if (pkt.storageKey === STORAGE_KEYS.costCenters) {
-          nextValue = mergeRecordsByKey(costCenters, pkt.payload as typeof costCenters, (r) => r.id);
+          nextValue = mergeRecordsByKey(costCenters, pkt.payload as typeof costCenters, (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setCostCenters(nextValue as typeof costCenters);
         } else if (pkt.storageKey === STORAGE_KEYS.importDossiers) {
-          nextValue = mergeRecordsByKey(importDossiers, pkt.payload as typeof importDossiers, (r) => r.id);
+          nextValue = mergeRecordsByKey(importDossiers, pkt.payload as typeof importDossiers, (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setImportDossiers(nextValue as typeof importDossiers);
         } else if (pkt.storageKey === STORAGE_KEYS.voucherTemplates) {
-          nextValue = mergeRecordsByKey(voucherTemplates, pkt.payload as typeof voucherTemplates, (r) => r.id);
+          nextValue = mergeRecordsByKey(voucherTemplates, pkt.payload as typeof voucherTemplates, (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setVoucherTemplates(nextValue as typeof voucherTemplates);
         } else if (pkt.storageKey === STORAGE_KEYS.pettyCash) {
-          nextValue = mergeRecordsByKey(pettyCash, pkt.payload as typeof pettyCash, (r) => r.id);
+          nextValue = mergeRecordsByKey(pettyCash, pkt.payload as typeof pettyCash, (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setPettyCash(nextValue as typeof pettyCash);
         } else if (pkt.storageKey === STORAGE_KEYS.recurringVouchers) {
-          nextValue = mergeRecordsByKey(recurringVouchers, pkt.payload as typeof recurringVouchers, (r) => r.id);
+          nextValue = mergeRecordsByKey(recurringVouchers, pkt.payload as typeof recurringVouchers, (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setRecurringVouchers(nextValue as typeof recurringVouchers);
         } else if (pkt.storageKey === STORAGE_KEYS.bankLoans) {
-          nextValue = mergeRecordsByKey(bankLoans, pkt.payload as typeof bankLoans, (r) => r.id);
+          nextValue = mergeRecordsByKey(bankLoans, pkt.payload as typeof bankLoans, (r) => r.id, pkt.deletedRecordIds ?? []);
           applyState = () => setBankLoans(nextValue as typeof bankLoans);
+        } else if (pkt.storageKey === STORAGE_KEYS.company) {
+          nextValue = pkt.payload;
+          applyState = () => setCompany(nextValue as CompanySettings);
         } else if (pkt.storageKey === STORAGE_KEYS.invoiceSettings) {
           nextValue = mergeInvoiceSettings(invoiceSettings, pkt.payload);
           applyState = () => setInvoiceSettings(nextValue as InvoicePrintSettings);
@@ -2134,13 +2144,23 @@ function HesabApp() {
   };
 
   const createPeerPublicationIntent = (storageKey: string, payload: unknown, previousPayload?: unknown) => {
+    const identityField = getMeshRecordIdentityField(storageKey);
+    const getIdentity = (row: unknown): string | null => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+      const identity = (row as Record<string, unknown>)[identityField];
+      return typeof identity === 'string' && identity.trim().length > 0 ? identity : null;
+    };
     const nextIds = new Set(Array.isArray(payload)
-      ? payload.flatMap((row) => row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string'
-        ? [(row as { id: string }).id] : [])
+      ? payload.flatMap((row) => {
+        const identity = getIdentity(row);
+        return identity ? [identity] : [];
+      })
       : []);
     const deletedRecordIds = Array.isArray(previousPayload)
-      ? previousPayload.flatMap((row) => row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string'
-        && !nextIds.has((row as { id: string }).id) ? [(row as { id: string }).id] : [])
+      ? previousPayload.flatMap((row) => {
+        const identity = getIdentity(row);
+        return identity && !nextIds.has(identity) ? [identity] : [];
+      })
       : [];
     return {
       id: crypto.randomUUID(),
@@ -2650,14 +2670,42 @@ function HesabApp() {
     try {
       if (scope === 'settings') {
         // Device-local preferences must have a replayable IndexedDB journal;
-        // a best-effort localStorage write is not sufficient before publishing UI.
+        // shared settings and their P2P intents commit in the same transaction.
         const { [STORAGE_KEYS.userPrefs]: localUserPrefs, ...sharedValues } = values;
+        const peerIntents = Object.entries(sharedValues)
+          .filter(([key, payload]) => isSupportedMeshDeltaPayload(key, payload))
+          .map(([key, payload]) => createPeerPublicationIntent(key, payload, key === STORAGE_KEYS.company ? company : invoiceSettings));
         await commitBackupRestoreBatch(
           sharedValues,
           { [STORAGE_KEYS.userPrefs]: localUserPrefs },
+          [],
+          peerIntents,
         );
+        for (const [key, payload] of Object.entries(sharedValues)) {
+          if (peerIntents.some((intent) => (intent.packet as { storageKey?: string }).storageKey === key)) {
+            broadcastDeltaSilently(key, payload, true);
+          }
+        }
       } else {
-        await saveStoredBatch(values);
+        const sharedValues = Object.fromEntries(Object.entries(values)
+          .filter(([key]) => Boolean(SHARED_STORAGE_KEY_MAP[key])));
+        const localValues = Object.fromEntries(Object.entries(values)
+          .filter(([key]) => !SHARED_STORAGE_KEY_MAP[key]));
+        const peerIntents = Object.entries(sharedValues)
+          .filter(([key, payload]) => isSupportedMeshDeltaPayload(key, payload))
+          .map(([key, payload]) => createPeerPublicationIntent(
+            key,
+            payload,
+            key === STORAGE_KEYS.invoices ? invoices
+              : key === STORAGE_KEYS.journals ? journals
+                : key === STORAGE_KEYS.voucherTemplates ? voucherTemplates : undefined,
+          ));
+        await commitBackupRestoreBatch(sharedValues, localValues, [], peerIntents);
+        for (const [key, payload] of Object.entries(sharedValues)) {
+          if (peerIntents.some((intent) => (intent.packet as { storageKey?: string }).storageKey === key)) {
+            broadcastDeltaSilently(key, payload, true);
+          }
+        }
       }
     } catch (error) {
       showToast(`بازنشانی انجام نشد؛ داده‌های فعلی حفظ شدند: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
@@ -2689,7 +2737,6 @@ function HesabApp() {
       [STORAGE_KEYS.assets]: INITIAL_ASSETS,
       [STORAGE_KEYS.inventory]: INITIAL_INVENTORY,
       [STORAGE_KEYS.purchaseOrders]: [],
-      [STORAGE_KEYS.lockedFiscalYears]: [],
       [STORAGE_KEYS.fifoLayers]: nextFifoLayers,
       [STORAGE_KEYS.movements]: INITIAL_MOVEMENTS,
       [STORAGE_KEYS.bankTxs]: INITIAL_BANK_TXS,
@@ -2741,9 +2788,54 @@ function HesabApp() {
       else sharedResetValues[key] = value;
     }
     try {
-      // Shared business records and the replayable device-settings journal are
-      // committed in one canonical IndexedDB transaction before UI publication.
-      await commitBackupRestoreBatch(sharedResetValues, localResetValues);
+      // Publish every reset domain with a validated receiver schema. The local
+      // transaction, recovery journal and durable peer intents commit atomically.
+      // Fiscal-year locks are deliberately preserved: peer lock sets are monotonic
+      // and this reset must not silently unlock a period on only one device.
+      const previousSharedValues: Record<string, unknown> = {
+        [STORAGE_KEYS.journals]: journals,
+        [STORAGE_KEYS.invoices]: invoices,
+        [STORAGE_KEYS.cheques]: cheques,
+        [STORAGE_KEYS.assets]: assets,
+        [STORAGE_KEYS.inventory]: inventory,
+        [STORAGE_KEYS.purchaseOrders]: purchaseOrders,
+        [STORAGE_KEYS.fifoLayers]: fifoLayers,
+        [STORAGE_KEYS.movements]: movements,
+        [STORAGE_KEYS.bankTxs]: bankTxs,
+        [STORAGE_KEYS.currencies]: currencies,
+        [STORAGE_KEYS.parties]: parties,
+        [STORAGE_KEYS.voucherTemplates]: voucherTemplates,
+        [STORAGE_KEYS.pettyCash]: pettyCash,
+        [STORAGE_KEYS.recurringVouchers]: recurringVouchers,
+        [STORAGE_KEYS.bankLoans]: bankLoans,
+        [STORAGE_KEYS.dyeLots]: dyeLots,
+        [STORAGE_KEYS.warehouseSlips]: warehouseSlips,
+        [STORAGE_KEYS.bomFormulas]: bomFormulas,
+        [STORAGE_KEYS.installments]: installments,
+        [STORAGE_KEYS.accounts]: accounts,
+        [STORAGE_KEYS.employees]: employees,
+        [STORAGE_KEYS.costCenters]: costCenters,
+        [STORAGE_KEYS.subcontractJobs]: subcontractJobs,
+        [STORAGE_KEYS.importDossiers]: importDossiers,
+        [STORAGE_KEYS.company]: company,
+        [STORAGE_KEYS.invoiceSettings]: invoiceSettings,
+      };
+      const peerResetEntries = Object.entries(sharedResetValues)
+        .filter(([key]) => Object.prototype.hasOwnProperty.call(previousSharedValues, key));
+      const invalidPeerResetKeys = peerResetEntries
+        .filter(([key, payload]) => !isSupportedMeshDeltaPayload(key, payload))
+        .map(([key]) => key);
+      if (invalidPeerResetKeys.length > 0) {
+        throw new Error(`بازنشانی همگام‌شده برای داده‌های نامعتبر متوقف شد: ${invalidPeerResetKeys.join(', ')}`);
+      }
+      const peerIntents = peerResetEntries.map(([key, payload]) =>
+        createPeerPublicationIntent(key, payload, previousSharedValues[key]));
+      await commitBackupRestoreBatch(sharedResetValues, localResetValues, [], peerIntents);
+      for (const [key, payload] of Object.entries(sharedResetValues)) {
+        if (peerIntents.some((intent) => (intent.packet as { storageKey?: string }).storageKey === key)) {
+          broadcastDeltaSilently(key, payload, true);
+        }
+      }
     } catch (error) {
       showToast(`بازنشانی کامل انجام نشد؛ وضعیت فعلی برنامه حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
       return;
@@ -2766,7 +2858,6 @@ function HesabApp() {
     setAssets(INITIAL_ASSETS);
     setInventory(INITIAL_INVENTORY);
     setPurchaseOrders([]);
-    setLockedFiscalYears([]);
     setFifoLayers(nextFifoLayers);
     setMovements(INITIAL_MOVEMENTS);
     setBankTxs(INITIAL_BANK_TXS);
@@ -3025,6 +3116,38 @@ function HesabApp() {
       </div>
     );
   }
+
+  const handleCommitCompanySettings = async (nextCompany: CompanySettings): Promise<boolean> => {
+    const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.company, nextCompany);
+    try {
+      await commitDurableStorageBatch({ [STORAGE_KEYS.company]: nextCompany }, [], peerIntent);
+      setCompany(nextCompany);
+      broadcastDeltaSilently(STORAGE_KEYS.company, nextCompany, true);
+      return true;
+    } catch (error) {
+      showToast(`ذخیره تنظیمات شرکت انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return false;
+    }
+  };
+
+  const handleCommitInvoiceSettings = async (nextSettings: InvoicePrintSettings): Promise<boolean> => {
+    const currentSequence = Number.isFinite(invoiceSettings.nextInvoiceSeq) ? Math.floor(invoiceSettings.nextInvoiceSeq) : 1;
+    const requestedSequence = Number.isFinite(nextSettings.nextInvoiceSeq) ? Math.floor(nextSettings.nextInvoiceSeq) : 1;
+    const durableSettings = {
+      ...nextSettings,
+      nextInvoiceSeq: Math.max(1, currentSequence, requestedSequence),
+    };
+    const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.invoiceSettings, durableSettings);
+    try {
+      await commitDurableStorageBatch({ [STORAGE_KEYS.invoiceSettings]: durableSettings }, [], peerIntent);
+      setInvoiceSettings(durableSettings);
+      broadcastDeltaSilently(STORAGE_KEYS.invoiceSettings, durableSettings, true);
+      return true;
+    } catch (error) {
+      showToast(`ذخیره تنظیمات فاکتور انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return false;
+    }
+  };
 
   return (
     <div
@@ -5461,9 +5584,9 @@ function HesabApp() {
         userPrefs={userPrefs}
         onUpdateUserPrefs={setUserPrefs}
         company={company}
-        onUpdateCompany={setCompany}
+        onUpdateCompany={handleCommitCompanySettings}
         invoiceSettings={invoiceSettings}
-        onUpdateInvoiceSettings={setInvoiceSettings}
+        onUpdateInvoiceSettings={handleCommitInvoiceSettings}
         snapshots={snapshots}
         onCreateSnapshot={handleCreateSnapshot}
         onRestoreSnapshot={handleRestoreSnapshot}

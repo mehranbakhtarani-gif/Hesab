@@ -78,9 +78,9 @@ interface SettingsModalProps {
   userPrefs: UserPreferences;
   onUpdateUserPrefs: (next: UserPreferences) => void;
   company: CompanySettings;
-  onUpdateCompany: (next: CompanySettings) => void;
+  onUpdateCompany: (next: CompanySettings) => Promise<boolean>;
   invoiceSettings: InvoicePrintSettings;
-  onUpdateInvoiceSettings: (next: InvoicePrintSettings) => void;
+  onUpdateInvoiceSettings: (next: InvoicePrintSettings) => Promise<boolean>;
   snapshots: LocalSnapshotRecord[];
   onCreateSnapshot: (label: string) => void;
   onRestoreSnapshot: (snap: LocalSnapshotRecord) => void;
@@ -141,10 +141,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateOperatorPin,
   userPrefs,
   onUpdateUserPrefs,
-  company,
-  onUpdateCompany,
-  invoiceSettings,
-  onUpdateInvoiceSettings,
+  company: persistedCompany,
+  onUpdateCompany: commitCompanySettings,
+  invoiceSettings: persistedInvoiceSettings,
+  onUpdateInvoiceSettings: commitInvoiceSettings,
   snapshots,
   onCreateSnapshot,
   onRestoreSnapshot,
@@ -160,6 +160,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onNotify,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTabKey>(initialTab);
+  const [companyDraft, setCompanyDraft] = useState(persistedCompany);
+  const [invoiceSettingsDraft, setInvoiceSettingsDraft] = useState(persistedInvoiceSettings);
+  const [savingCompany, setSavingCompany] = useState(false);
+  const [savingInvoiceSettings, setSavingInvoiceSettings] = useState(false);
+  const company = companyDraft;
+  const invoiceSettings = invoiceSettingsDraft;
+  const onUpdateCompany = (next: CompanySettings) => setCompanyDraft(next);
+  const onUpdateInvoiceSettings = (next: InvoicePrintSettings) => setInvoiceSettingsDraft(next);
+  const companyDirty = JSON.stringify(companyDraft) !== JSON.stringify(persistedCompany);
+  const invoiceSettingsDirty = JSON.stringify(invoiceSettingsDraft) !== JSON.stringify(persistedInvoiceSettings);
+
+  useEffect(() => setCompanyDraft(persistedCompany), [persistedCompany]);
+  useEffect(() => setInvoiceSettingsDraft(persistedInvoiceSettings), [persistedInvoiceSettings]);
+
+  const handleSaveCompany = async () => {
+    if (!companyDirty || savingCompany) return;
+    setSavingCompany(true);
+    try {
+      if (await commitCompanySettings(companyDraft)) {
+        onNotify('تنظیمات شرکت پس از ثبت پایدار محلی ذخیره شد.');
+      }
+    } finally {
+      setSavingCompany(false);
+    }
+  };
+
+  const handleSaveInvoiceSettings = async () => {
+    if (!invoiceSettingsDirty || savingInvoiceSettings) return;
+    setSavingInvoiceSettings(true);
+    try {
+      if (await commitInvoiceSettings(invoiceSettingsDraft)) {
+        onNotify('تنظیمات فاکتور به‌صورت پایدار ثبت شد و قصد انتشار P2P در صف محلی ذخیره شد.');
+      }
+    } finally {
+      setSavingInvoiceSettings(false);
+    }
+  };
+
   useEffect(() => {
     if (role === 'supervisor' && activeTab !== 'backup') setActiveTab('backup');
   }, [role, activeTab]);
@@ -451,7 +489,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           onNotify('تصویر پروفایل اپراتور ذخیره شد.');
         } else {
           onUpdateInvoiceSettings({ ...invoiceSettings, logoDataUrl: reader.result });
-          onNotify('لوگوی اختصاصی فاکتور ذخیره شد.');
+          onNotify('لوگو به پیش‌نویس فاکتور اضافه شد؛ برای ثبت پایدار، ذخیره تنظیمات فاکتور را بزنید.');
         }
       }
     };
@@ -1302,6 +1340,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <span className="font-semibold">مشخصات حساب بانکی و شبا جهت درج در فاکتور</span>
               <input type="text" value={company.bankInfo} onChange={(e) => onUpdateCompany({ ...company, bankInfo: e.target.value })} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
             </label>
+            <div className="sm:col-span-2 flex items-center justify-between gap-3 pt-2 border-t border-light-outline-variant">
+              <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                تغییرات تا زمان ذخیره، فقط پیش‌نویس همین پنجره هستند.
+              </span>
+              <button type="button" disabled={!companyDirty || savingCompany} onClick={() => void handleSaveCompany()} className="px-4 py-2 rounded-xl bg-light-primary text-white font-semibold disabled:opacity-40">
+                {savingCompany ? 'در حال ذخیره…' : 'ذخیره تنظیمات شرکت'}
+              </button>
+            </div>
           </div>
         )}
 
@@ -1451,6 +1497,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button type="button" onClick={() => moveInvoiceCol(idx, 1)} className="px-0.5 cursor-pointer">›</button>
                 </div>
               ))}
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-3 border-t border-light-outline-variant">
+              <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                تغییرات طراحی فاکتور تا زمان ذخیره، فقط پیش‌نویس هستند.
+              </span>
+              <button type="button" disabled={!invoiceSettingsDirty || savingInvoiceSettings} onClick={() => void handleSaveInvoiceSettings()} className="px-4 py-2 rounded-xl bg-light-primary text-white font-semibold disabled:opacity-40">
+                {savingInvoiceSettings ? 'در حال ذخیره…' : 'ذخیره تنظیمات فاکتور'}
+              </button>
             </div>
           </div>
         )}

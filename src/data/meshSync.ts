@@ -122,6 +122,18 @@ function isInvoiceSettingsKey(storageKey: string): boolean {
   return storageKey === STORAGE_KEYS.invoiceSettings || storageKey === 'invoiceSettings';
 }
 
+function isCompanySettingsKey(storageKey: string): boolean {
+  return storageKey === STORAGE_KEYS.company || storageKey === 'company';
+}
+
+function isValidCompanySettingsPayload(payload: unknown): payload is Record<string, unknown> {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
+  const value = payload as Record<string, unknown>;
+  const stringFields = ['companyName', 'nationalId', 'economicCode', 'registrationNumber', 'fiscalYear', 'invoicePrefix', 'moadianMemoryId', 'address', 'phone', 'bankInfo'];
+  return stringFields.every((field) => typeof value[field] === 'string') &&
+    typeof value.taxRate === 'number' && Number.isFinite(value.taxRate);
+}
+
 function isValidInvoiceSettingsPayload(payload: unknown): payload is Record<string, unknown> {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
   const value = payload as Record<string, unknown>;
@@ -151,6 +163,10 @@ function isLockedFiscalYearsKey(storageKey: string): boolean {
   return storageKey === STORAGE_KEYS.lockedFiscalYears || storageKey === 'lockedFiscalYears';
 }
 
+export function getMeshRecordIdentityField(storageKey: string): 'id' | 'code' {
+  return getMeshRecordSchema(storageKey)?.identity ?? 'id';
+}
+
 function getMeshRecordSchema(storageKey: string): MeshRecordSchema | undefined {
   const direct = MESH_DELTA_SCHEMAS.get(storageKey);
   if (direct) return direct;
@@ -171,6 +187,7 @@ function hasValidField(value: unknown, type: FieldType): boolean {
  * durable local storage. Empty arrays are valid (for an empty collection).
  */
 export function isSupportedMeshDeltaPayload(storageKey: string, payload: unknown): boolean {
+  if (isCompanySettingsKey(storageKey)) return isValidCompanySettingsPayload(payload);
   if (isInvoiceSettingsKey(storageKey)) return isValidInvoiceSettingsPayload(payload);
   if (isLockedFiscalYearsKey(storageKey)) {
     if (!Array.isArray(payload)) return false;
@@ -224,6 +241,10 @@ export function hasConflictingMeshRecordOverlap(
   deletedRecordIds: string[] = [],
 ): boolean {
   if (isLockedFiscalYearsKey(storageKey)) return false;
+  if (isCompanySettingsKey(storageKey)) {
+    return !isValidCompanySettingsPayload(localPayload) || !isValidCompanySettingsPayload(incomingPayload) ||
+      stableMeshJson(localPayload) !== stableMeshJson(incomingPayload);
+  }
   if (isInvoiceSettingsKey(storageKey)) {
     if (!isValidInvoiceSettingsPayload(localPayload) || !isValidInvoiceSettingsPayload(incomingPayload)) return true;
     const { nextInvoiceSeq: _localSequence, ...localPreferences } = localPayload;
