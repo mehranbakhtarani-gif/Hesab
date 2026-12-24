@@ -143,3 +143,19 @@ test('rejects malformed voucher-template P2P deltas', () => {
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.voucherTemplates, [{ ...template, label: '  ' }]), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.voucherTemplates, [{ ...template, voucherType: 42 }]), false);
 });
+
+
+test('treats locked fiscal years as a validated monotonic set rather than business records', async () => {
+  const { mergeLockedFiscalYears } = await import('./meshSync');
+  const key = STORAGE_KEYS.lockedFiscalYears;
+  assert.equal(isSupportedMeshDeltaPayload(key, []), true);
+  assert.equal(isSupportedMeshDeltaPayload('lockedFiscalYears', ['1404', '1405']), true);
+  assert.equal(isSupportedMeshDeltaPayload(key, ['1404', '1404']), false);
+  assert.equal(isSupportedMeshDeltaPayload(key, ['1404', '  ']), false);
+  assert.equal(isSupportedMeshDeltaPayload(key, [1404]), false);
+  assert.deepEqual(mergeLockedFiscalYears(['1404'], ['1405', '1404']), ['1404', '1405']);
+  assert.deepEqual(mergeLockedFiscalYears(['1404', '1405'], []), ['1404', '1405']);
+  assert.equal(hasConflictingMeshRecordOverlap(key, ['1404'], ['1405']), false);
+  assert.equal(hasConflictingMeshRecordOverlap(key, ['1404'], ['1404', '1405']), false);
+  assert.equal(hasConflictingMeshRecordOverlap(key, ['1404'], ['']), true);
+});
