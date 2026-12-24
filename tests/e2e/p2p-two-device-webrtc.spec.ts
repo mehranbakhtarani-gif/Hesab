@@ -2039,36 +2039,56 @@ test('full demo reset publishes durable tombstones to a paired device and preser
     const operationIds = pendingBeforeReconnect.map((row: any) => row.id);
     const receiverState = await b.page.evaluate(async (ids: string[]) => {
       const api = (window as any).__hesabP2pTest;
-      const [journals, locks, received] = await Promise.all([
+      const [journals, locks, received, conflicts] = await Promise.all([
         api.readLocalRecord('journals'),
         api.readLocalRecord('lockedFiscalYears'),
         Promise.all(ids.map((id) => api.hasReceived(id))),
+        api.listConflicts(),
       ]);
       return {
         hasRemovedJournal: (journals as any[]).some((row) => row.id === 'e2e-demo-reset-removed-journal'),
         locks,
         allReceived: received.every(Boolean),
+        journalDeletionConflict: conflicts.some((item: any) =>
+          item.recordKey === 'billion_hesab_journals_v2' &&
+          item.status !== 'resolved' &&
+          item.localPayload?.some?.((row: any) => row.id === 'e2e-demo-reset-removed-journal')),
       };
     }, operationIds);
-    expect(receiverState).toEqual({ hasRemovedJournal: false, locks: ['1404'], allReceived: true });
+    expect(receiverState).toEqual({
+      hasRemovedJournal: true,
+      locks: ['1404'],
+      allReceived: true,
+      journalDeletionConflict: true,
+    });
 
     await b.page.reload();
     await b.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
     await b.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
     const recovered = await b.page.evaluate(async (ids: string[]) => {
       const api = (window as any).__hesabP2pTest;
-      const [journals, locks, received] = await Promise.all([
+      const [journals, locks, received, conflicts] = await Promise.all([
         api.readLocalRecord('journals'),
         api.readLocalRecord('lockedFiscalYears'),
         Promise.all(ids.map((id) => api.hasReceived(id))),
+        api.listConflicts(),
       ]);
       return {
         hasRemovedJournal: (journals as any[]).some((row) => row.id === 'e2e-demo-reset-removed-journal'),
         locks,
         allReceived: received.every(Boolean),
+        journalDeletionConflict: conflicts.some((item: any) =>
+          item.recordKey === 'billion_hesab_journals_v2' &&
+          item.status !== 'resolved' &&
+          item.localPayload?.some?.((row: any) => row.id === 'e2e-demo-reset-removed-journal')),
       };
     }, operationIds);
-    expect(recovered).toEqual({ hasRemovedJournal: false, locks: ['1404'], allReceived: true });
+    expect(recovered).toEqual({
+      hasRemovedJournal: true,
+      locks: ['1404'],
+      allReceived: true,
+      journalDeletionConflict: true,
+    });
   } finally {
     await closeDevices([a, b]);
   }
