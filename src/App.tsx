@@ -3658,13 +3658,19 @@ function HesabApp() {
               }
               const nextJournals = varJournal ? [varJournal, ...journals] : journals;
 
+              const inventoryPeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.inventory, nextInv),
+                createPeerPublicationIntent(STORAGE_KEYS.fifoLayers, fifoRes.nextFifoLayers),
+                createPeerPublicationIntent(STORAGE_KEYS.movements, nextMovements),
+                ...(varJournal ? [createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals)] : []),
+              ];
               try {
                 await commitDurableStorageBatch({
                   [STORAGE_KEYS.inventory]: nextInv,
                   [STORAGE_KEYS.fifoLayers]: fifoRes.nextFifoLayers,
                   [STORAGE_KEYS.movements]: nextMovements,
                   ...(varJournal ? { [STORAGE_KEYS.journals]: nextJournals } : {}),
-                });
+                }, [], inventoryPeerIntents);
               } catch (error) {
                 showToast(`ثبت حرکت انبار انجام نشد؛ وضعیت قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return false;
@@ -3685,8 +3691,12 @@ function HesabApp() {
                 source === 'stocktake' ? `انبارگردانی ${target.name}` : `${type} انبار ${target.name}`,
                 `${toPersianDigits(qty)} ${target.unit}`,
                 STORAGE_KEYS.inventory,
-                nextInv
+                nextInv,
+                true
               );
+              broadcastDeltaSilently(STORAGE_KEYS.fifoLayers, fifoRes.nextFifoLayers, true);
+              broadcastDeltaSilently(STORAGE_KEYS.movements, nextMovements, true);
+              if (varJournal) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals, true);
               playAudioCue('success', audioEnabled);
               showToast(
                 varJournal
@@ -3701,13 +3711,15 @@ function HesabApp() {
               const nextInventory = exists
                 ? inventory.map((x) => (x.id === item.id ? item : x))
                 : [item, ...inventory];
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.inventory, nextInventory);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory }, [], peerIntent);
               } catch (error) {
                 showToast(`ذخیرهٔ کالا ناموفق بود؛ اطلاعات قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return false;
               }
               setInventory(nextInventory);
+              broadcastDeltaSilently(STORAGE_KEYS.inventory, nextInventory, true);
               appendAudit('ثبت/ویرایش کالا', 'انبار FIFO', `${item.sku} - ${item.name}`);
               playAudioCue('success', audioEnabled);
               showToast(`مشخصات کالای «${item.name}» ذخیره شد.`);
