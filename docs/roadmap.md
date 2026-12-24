@@ -377,3 +377,31 @@ Next: finish the legacy queue/conflict reconciliation against the durable P2P jo
 - Failure before business commit leaves the intent unresolved. Failure after business commit but before finalization is recovered by repeating the idempotent commit and then finalizing.
 - Invalid payloads fail closed and prevent startup hydration from treating the resolution as complete.
 - Candidate tests cover commit failure, post-commit/pre-finalization interruption, repeated replay, invalid payload rejection, and status filtering. This candidate is not merged until exact-head CI is green and the owner explicitly approves merge.
+
+
+## Verified execution update — 2026-12-24 (P2P publication and release reconciliation)
+
+This update records verified repository state. The earlier **25/31 (81%)** milestone snapshot above has not been recalculated after the later P2P, cloud-backup and production-workflow changes; it is historical and must not be presented as the current completion percentage.
+
+### Merged into Integration
+
+- PR #190 — P2P publication and receive/apply coverage for textile dye lots and installment contracts. Merge commit: `7238ea4b7b5ece25c0d17709fd9bebe01ddae253`.
+- PR #192 — P2P publication and receive/apply coverage for warehouse slips, BOM formulas and subcontract jobs. Merge commit: `63ab51e6e8d557642b2623a717837ad9adc64167`.
+- PR #193 — durable publication intents for four previously uncovered shared-write paths: purchase invoice/order linking, corrective invoice creation, FIFO inventory valuation updates and invoice-send status. Its exact head `efb3d6edb746c143db37b0217582e26eb5cf5eb0` passed browser-e2e, PostgreSQL migration and integration validation checks. Squash merge: `6f2a6806537d9eb80255425395e3cfe4caced6c0`.
+
+### Preview and Main release gates
+
+- Preview branch `pwa/preview` remains at `9cc9bc0a6b3c8eae9dbb82ad7ad3dca6d0927d69` at this verification point. It does not yet include the above Integration commits.
+- Promotion PR #194 is Draft and currently has merge conflicts (`mergeable_state=dirty`). It covers 17 commits and 22 files (1,981 additions, 88 deletions). Do not merge it until Preview-only changes are reconciled and every changed file is reviewed.
+- Root Integration PR #15 remains Draft against `main`; it is a broad integration candidate (644 commits, 172 changed files) and is not approved for wholesale merge.
+
+### Remaining acceptance gates
+
+1. Complete a per-domain audit of all shared business mutation paths. Publication must be atomic with the local commit, and every receiving domain must validate, persist, deduplicate, surface conflicts and ACK only after durable apply.
+2. Finish the IndexedDB-primary startup/hydration audit. Startup must preserve legacy migration, empty collections, tombstones, conflict blocking and crash recovery.
+3. Execute real authenticated encrypted cloud-backup upload, object read-back/digest verification, wrong-passphrase rejection and restore. The connected project currently has no verified backup objects/manifests; CI alone does not close this gate.
+4. Decide and complete the Supabase live-sync path; the legacy `snapshot`, `pull` and `apply` endpoints remain intentionally disabled (HTTP 410), while P2P is the current live-sync path.
+5. Validate P2P across physical Android devices, three devices and different carrier/NAT conditions.
+6. Reconcile Preview without discarding its 14 Preview-only commits, run deployed-PWA acceptance, and only then prepare a reviewed Main release.
+
+No overall architecture completion percentage is asserted by this update. Capability milestone counts, implementation progress and production acceptance are separate measures.

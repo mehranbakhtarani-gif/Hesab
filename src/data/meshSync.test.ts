@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './meshSync';
+import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload, mergeInvoiceSettings } from './meshSync';
 import { STORAGE_KEYS } from './storage';
+import { DEFAULT_INVOICE_SETTINGS } from './accountingData';
 
 const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.journals, { id: 'j1', docNumber: 'DOC-1', date: '1404/01/01', description: 'journal', accountCode: '1000', accountName: 'cash', debit: 10, credit: 0, status: 'قطعی' }],
@@ -15,7 +16,19 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.bankTxs, { id: 'b1', date: '1404/01/01', bankName: 'bank', description: 'deposit', amount: 10, type: 'واریز', reconciled: false }],
   [STORAGE_KEYS.assets, { id: 'a1', code: 'A1', name: 'asset', category: 'تجهیزات IT', acquisitionDate: '1404/01/01', cost: 10, accumulatedDepreciation: 0, usefulLifeYears: 5, method: 'خط مستقیم', status: 'فعال' }],
   [STORAGE_KEYS.accounts, { code: '1000', title: 'cash', level: 'kol', group: 'دارایی', normalSide: 'بد' }],
+  [STORAGE_KEYS.importDossiers, { id: 'dos-1', cotageNumber: 'COT-1', supplierName: 'supplier', customsOffice: 'customs', goodsDescription: 'fabric', currencyCode: 'USD', foreignTotal: 100, customsDutyIrr: 10, etaDate: '1404/02/01', status: 'در مسیر دریایی' }],
+  [STORAGE_KEYS.employees, { id: 'emp-1', personnelCode: 'E-1', fullName: 'Employee', nationalId: '', department: 'finance', roleTitle: 'accountant', baseMonthlySalaryIrr: 1000000, housingAllowanceIrr: 0, groceryBonusIrr: 0, childrenCount: 0, active: true }],
+  [STORAGE_KEYS.costCenters, { id: 'cc-1', code: 'CC-1', name: 'Operations', manager: '', monthlyBudgetIrr: 1000000, actualExpenseIrr: 0, status: 'فعال' }],
   [STORAGE_KEYS.currencies, { code: 'IRR', title: 'rial', rateToIrr: 1, changePct: 0, updatedAt: '1404/01/01' }],
+  [STORAGE_KEYS.dyeLots, { id: 'dye-1', lotCode: 'DYE-1', shadeName: 'navy', shadeHex: '#112233', productName: 'fabric', dyeHouse: 'house', weightKg: 20, cartonCount: 2, qualityStatus: 'تایید QC' }],
+  [STORAGE_KEYS.installments, { id: 'ins-1', contractNumber: 'INS-1', customerName: 'customer', totalAmountIrr: 1000, downPaymentIrr: 200, installmentsCount: 4, paidCount: 0, monthlyAmountIrr: 200, nextDueDate: '1404/02/01' }],
+  [STORAGE_KEYS.warehouseSlips, { id: 'slip-1', slipNumber: 'SLIP-1', date: '1404/01/01', slipType: 'حواله خروج', partyName: 'customer', warehouse: 'main', totalWeightKg: 20, driverName: 'driver', status: 'صادر شده' }],
+  [STORAGE_KEYS.bomFormulas, { id: 'bom-1', outputSku: 'OUT-1', outputName: 'fabric', batchSizeKg: 100, wastePct: 2, components: [{ sku: 'RAW-1', name: 'raw', qtyPerBatch: 102 }] }],
+  [STORAGE_KEYS.subcontractJobs, { id: 'sub-1', orderNumber: 'SUB-1', contractorName: 'contractor', processType: 'رنگرزی', inputWeightKg: 20, outputWeightKg: 19, wagePerKgIrr: 5000, dueDate: '1404/02/01', status: 'در حال تولید' }],
+  [STORAGE_KEYS.voucherTemplates, { id: 'tpl-1', label: 'Rent', accountCode: '6100', accountName: 'Rent expense', voucherType: 'expense', costCenter: '', description: '', amount: 500000 }],
+  [STORAGE_KEYS.pettyCash, { id: 'pc-1', title: 'Main petty cash', custodianName: 'Treasurer', accountCode: '1010', ceilingIrr: 1000000, balanceIrr: 500000, lastReplenished: '1404/01/01' }],
+  [STORAGE_KEYS.bankLoans, { id: 'loan-1', bankName: 'Bank', contractNumber: 'LN-1', principalIrr: 10000000, interestRatePct: 18, totalInstallments: 12, paidInstallments: 0, monthlyInstallmentIrr: 900000, nextDueDate: '1404/02/01' }],
+  [STORAGE_KEYS.recurringVouchers, { id: 'rv-1', title: 'Monthly rent', dayOfMonth: 1, accountCode: '6100', accountName: 'Rent expense', amountIrr: 500000, costCenter: '', active: true }],
 ];
 
 test('accepts supported empty collections and structurally valid business records', () => {
@@ -64,8 +77,47 @@ test('rejects records with missing required fields or invalid primitive values',
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.parties, [partyWithoutPriceTier]), false);
   const currency = validRecords[10][1];
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.currencies, [{ ...currency, rateToIrr: Infinity }]), false);
+  const dyeLot = validRecords[12][1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.dyeLots, [{ ...dyeLot, weightKg: Number.NaN }]), false);
+  const installment = validRecords[13][1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.installments, [{ ...installment, paidCount: 'zero' }]), false);
+  const slip = validRecords[14][1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.warehouseSlips, [{ ...slip, totalWeightKg: Infinity }]), false);
+  const bom = validRecords[15][1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.bomFormulas, [{ ...bom, components: null }]), false);
+  const subcontract = validRecords[16][1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.subcontractJobs, [{ ...subcontract, wagePerKgIrr: Number.NaN }]), false);
 });
 
+
+
+test('rejects incomplete employee, cost-center and customs dossier deltas', () => {
+  const employee = validRecords.find(([key]) => key === STORAGE_KEYS.employees)![1];
+  const costCenter = validRecords.find(([key]) => key === STORAGE_KEYS.costCenters)![1];
+  const dossier = validRecords.find(([key]) => key === STORAGE_KEYS.importDossiers)![1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.employees, [{ ...employee, personnelCode: undefined }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.employees, [{ ...employee, active: 'yes' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.costCenters, [{ ...costCenter, monthlyBudgetIrr: '1000' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.costCenters, [{ ...costCenter, name: undefined }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.importDossiers, [{ ...dossier, cotageNumber: undefined }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.importDossiers, [{ ...dossier, foreignTotal: Number.NaN }]), false);
+});
+
+
+test('validates fiscal-year lock sets as unique non-empty year strings', () => {
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.lockedFiscalYears, ['1404', '1405']), true);
+  assert.equal(isSupportedMeshDeltaPayload('lockedFiscalYears', []), true);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.lockedFiscalYears, ['1404', '1404']), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.lockedFiscalYears, ['']), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.lockedFiscalYears, [1404]), false);
+});
+
+test('tombstones for existing local records require explicit conflict resolution', () => {
+  const costCenter = validRecords.find(([key]) => key === STORAGE_KEYS.costCenters)![1];
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.costCenters, [costCenter], [], ['cc-1']), true);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.costCenters, [], [], ['cc-1']), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.costCenters, [costCenter], [], ['cc-2']), false);
+});
 
 test('rejects party records without the required price tier', () => {
   const party = validRecords[5][1];
@@ -86,4 +138,38 @@ test('flags divergent edits to the same P2P business identity', () => {
   assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.journals, local, remote), true);
   assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.journals, local, [{ id: 'j2' }]), false);
   assert.equal(hasConflictingMeshRecordOverlap('unsupported-key', local, remote), true);
+});
+
+
+test('rejects malformed petty-cash, bank-loan and recurring-voucher deltas', () => {
+  const pettyCash = validRecords.find(([key]) => key === STORAGE_KEYS.pettyCash)![1];
+  const bankLoan = validRecords.find(([key]) => key === STORAGE_KEYS.bankLoans)![1];
+  const recurring = validRecords.find(([key]) => key === STORAGE_KEYS.recurringVouchers)![1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.pettyCash, [{ ...pettyCash, balanceIrr: Number.NaN }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.pettyCash, [{ ...pettyCash, title: '   ' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.bankLoans, [{ ...bankLoan, totalInstallments: '12' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.bankLoans, [{ ...bankLoan, contractNumber: '' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.recurringVouchers, [{ ...recurring, active: 'true' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.recurringVouchers, [{ ...recurring, accountName: ' ' }]), false);
+});
+
+
+test('rejects malformed voucher-template P2P deltas', () => {
+  const template = validRecords.find(([key]) => key === STORAGE_KEYS.voucherTemplates)![1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.voucherTemplates, [{ ...template, amount: Number.NaN }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.voucherTemplates, [{ ...template, label: '  ' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.voucherTemplates, [{ ...template, voucherType: 42 }]), false);
+});
+
+
+test('synchronizes invoice numbering monotonically without overwriting divergent print preferences', () => {
+  const local = { ...DEFAULT_INVOICE_SETTINGS, nextInvoiceSeq: 120 };
+  const remote = { ...DEFAULT_INVOICE_SETTINGS, nextInvoiceSeq: 124 };
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.invoiceSettings, remote), true);
+  assert.deepEqual(mergeInvoiceSettings(local, remote), { ...local, nextInvoiceSeq: 124 });
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.invoiceSettings, local, remote), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.invoiceSettings, local, { ...remote, invoicePrefix: 'ALT-' }), true);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.invoiceSettings, { ...remote, nextInvoiceSeq: 0 }), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.invoiceSettings, { ...remote, nextInvoiceSeq: 1.5 }), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.invoiceSettings, { ...remote, showSku: 'yes' }), false);
 });

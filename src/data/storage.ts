@@ -160,7 +160,6 @@ export const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, SharedRecordKey>> =
   [STORAGE_KEYS.bomFormulas]: 'bomFormulas',
   [STORAGE_KEYS.subcontractJobs]: 'subcontractJobs',
   [STORAGE_KEYS.installments]: 'installments',
-  [STORAGE_KEYS.pinnedInvoices]: 'pinnedInvoices',
   [STORAGE_KEYS.purchaseOrders]: 'purchaseOrders',
   [STORAGE_KEYS.lockedFiscalYears]: 'lockedFiscalYears',
 };
@@ -448,6 +447,7 @@ const PENDING_BACKUP_RESTORE_META_KEY = 'pendingBackupRestoreV1';
 const BACKUP_RESTORE_LOCAL_KEYS = new Set<string>([
   STORAGE_KEYS.operators, STORAGE_KEYS.userPrefs, STORAGE_KEYS.role, STORAGE_KEYS.offlineQueue,
   STORAGE_KEYS.snapshots, STORAGE_KEYS.aiModels, STORAGE_KEYS.themeMode, STORAGE_KEYS.theme,
+  STORAGE_KEYS.pinnedInvoices,
 ]);
 
 interface PendingBackupRestoreJournal {

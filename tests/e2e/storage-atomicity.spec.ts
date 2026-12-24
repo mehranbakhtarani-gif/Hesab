@@ -230,6 +230,30 @@ test('new journal is committed to local-first IndexedDB before success is shown'
   const journalRow = database.records.find((item: { key: string }) => item.key === 'journals');
   expect(journalRow.data[0].id).toBe(localJournals[0].id);
   expect(journalRow.data[0].debit).toBe(journalRow.data[0].credit);
+
+  const publicationIntents = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<Array<{ id: string; packet: { storageKey: string; payload: unknown } }>>((resolve, reject) => {
+        const transaction = db.transaction('peerPublications', 'readonly');
+        const request = transaction.objectStore('peerPublications').getAll();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+  expect(publicationIntents).toContainEqual(expect.objectContaining({
+    packet: expect.objectContaining({
+      storageKey: journalStorageKey,
+      payload: expect.arrayContaining([expect.objectContaining({ id: localJournals[0].id })]),
+    }),
+  }));
 });
 
 test('failed durable journal commit keeps the form open and does not report success', async ({ page }) => {
