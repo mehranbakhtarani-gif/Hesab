@@ -1743,4 +1743,22 @@ test('canonical IndexedDB startup hydration survives a blocked localStorage gett
       credit: 185000,
     }),
   ]);
+
+  // A blocked mirror read must not disable new local business writes. The
+  // journal transaction still commits to canonical IndexedDB before success.
+  await page.keyboard.press('F3');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('ثبت سند حسابداری مرکب')).toBeVisible();
+  await dialog.getByRole('button', { name: /اجاره دفتر/ }).click();
+  await expect(dialog.getByText('تراز دوبل برقرار است')).toBeVisible();
+  await dialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+
+  const afterLocalWrite = await readLocalDatabase(page);
+  const updatedCanonical = afterLocalWrite.records.find((row: { key: string }) => row.key === 'journals');
+  expect(updatedCanonical?.data).toHaveLength(2);
+  expect(updatedCanonical?.data).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'blocked-mirror-canonical-journal' }),
+    expect.objectContaining({ debit: expect.any(Number), credit: expect.any(Number) }),
+  ]));
 });
