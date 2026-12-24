@@ -319,8 +319,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleUploadEncryptedCloudBackup = async () => {
-    if (backupPassphrase.trim().length < 4) {
-      setBackupNotice('برای بکاپ ابری ابتدا رمز عبور حداقل ۴ نویسه‌ای وارد کنید.');
+    if (backupPassphrase.trim().length < 12) {
+      setBackupNotice('برای بکاپ ابری رمز عبور قوی حداقل ۱۲ نویسه‌ای وارد کنید.');
       return;
     }
     setCloudBackupBusy(true);
@@ -1555,7 +1555,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   dir="ltr"
                   value={backupPassphrase}
                   onChange={(e) => setBackupPassphrase(e.target.value)}
-                  placeholder="رمز عبور رمزگذاری (حداقل ۴ کاراکتر)"
+                  placeholder="رمز عبور رمزگذاری (حداقل ۱۲ نویسه برای بکاپ ابری)"
                   className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px]"
                 />
                 <button
@@ -1577,7 +1577,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button type="button" disabled={cloudBackupBusy} onClick={() => void handleRefreshEncryptedCloudBackups()} className="px-3 py-1.5 rounded-lg border border-light-outline-variant text-xs font-semibold disabled:opacity-50">به‌روزرسانی فهرست</button>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" disabled={cloudBackupBusy || backupPassphrase.trim().length < 4} onClick={() => void handleUploadEncryptedCloudBackup()} className="px-4 py-1.5 rounded-lg bg-sky-700 text-white text-xs font-semibold disabled:opacity-50">{cloudBackupBusy ? 'در حال پردازش…' : 'رمزگذاری و آپلود بکاپ'}</button>
+                <button type="button" disabled={cloudBackupBusy || backupPassphrase.trim().length < 12} onClick={() => void handleUploadEncryptedCloudBackup()} className="px-4 py-1.5 rounded-lg bg-sky-700 text-white text-xs font-semibold disabled:opacity-50">{cloudBackupBusy ? 'در حال پردازش…' : 'رمزگذاری و آپلود بکاپ'}</button>
                 <input type="password" dir="ltr" value={restorePassphrase} onChange={(e) => setRestorePassphrase(e.target.value)} placeholder="رمز بازیابی بکاپ انتخاب‌شده" className="w-full sm:flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-xs" />
               </div>
               {!getSavedSharedSession() && <div className="text-[11px] text-amber-700 dark:text-amber-300">برای بکاپ ابری ابتدا به فضای کاری مشترک وارد شوید. عملیات محلی بدون این اتصال همچنان فعال است.</div>}
