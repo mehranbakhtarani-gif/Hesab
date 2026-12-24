@@ -3769,18 +3769,33 @@ function HesabApp() {
                 playAudioCue('success', audioEnabled); showToast(`${toPersianDigits(targets.length)} فاکتور به‌صورت اتمی تسویه شد.`); return;
               }
               const undoSnap: UndoPayload = { label: `تغییر وضعیت گروهی فاکتورها`, journals, invoices, cheques };
-              setInvoices((prev) =>
-                prev.map((inv) =>
-                  idSet.has(inv.id)
-                    ? {
-                        ...inv,
-                        status,
-                        paidAmount: inv.paidAmount,
-                        creditAmount: inv.creditAmount,
-                      }
-                    : inv
-                )
+              const nextInvoices = invoices.map((inv) =>
+                idSet.has(inv.id)
+                  ? {
+                      ...inv,
+                      status,
+                      paidAmount: inv.paidAmount,
+                      creditAmount: inv.creditAmount,
+                    }
+                  : inv
               );
+              if (hasClosedPeriodMutation(STORAGE_KEYS.invoices, nextInvoices)) {
+                showToast('تغییر وضعیت گروهی به دلیل قفل بودن دوره مالی انجام نشد.');
+                return;
+              }
+              try {
+                await commitDurableStorageBatch(
+                  { [STORAGE_KEYS.invoices]: nextInvoices },
+                  [],
+                  createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices)
+                );
+              } catch (error) {
+                showToast(error instanceof Error
+                  ? `تغییر وضعیت گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}`
+                  : 'تغییر وضعیت گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد.');
+                return;
+              }
+              setInvoices(nextInvoices);
               appendAudit(
                 'تغییر وضعیت گروهی فاکتورها',
                 'فاکتورها',
