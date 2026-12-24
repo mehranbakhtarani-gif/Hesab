@@ -16,6 +16,8 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.assets, { id: 'a1', code: 'A1', name: 'asset', category: 'تجهیزات IT', acquisitionDate: '1404/01/01', cost: 10, accumulatedDepreciation: 0, usefulLifeYears: 5, method: 'خط مستقیم', status: 'فعال' }],
   [STORAGE_KEYS.accounts, { code: '1000', title: 'cash', level: 'kol', group: 'دارایی', normalSide: 'بد' }],
   [STORAGE_KEYS.currencies, { code: 'IRR', title: 'rial', rateToIrr: 1, changePct: 0, updatedAt: '1404/01/01' }],
+  [STORAGE_KEYS.dyeLots, { id: 'dye-1', lotCode: 'DYE-1', shadeName: 'navy', shadeHex: '#112233', productName: 'fabric', dyeHouse: 'house', weightKg: 20, cartonCount: 2, qualityStatus: 'تایید QC' }],
+  [STORAGE_KEYS.installments, { id: 'ins-1', contractNumber: 'INS-1', customerName: 'customer', totalAmountIrr: 1000, downPaymentIrr: 200, installmentsCount: 4, paidCount: 0, monthlyAmountIrr: 200, nextDueDate: '1404/02/01' }],
 ];
 
 test('accepts supported empty collections and structurally valid business records', () => {
@@ -64,6 +66,10 @@ test('rejects records with missing required fields or invalid primitive values',
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.parties, [partyWithoutPriceTier]), false);
   const currency = validRecords[10][1];
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.currencies, [{ ...currency, rateToIrr: Infinity }]), false);
+  const dyeLot = validRecords[12][1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.dyeLots, [{ ...dyeLot, weightKg: Number.NaN }]), false);
+  const installment = validRecords[13][1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.installments, [{ ...installment, paidCount: 'zero' }]), false);
 });
 
 
