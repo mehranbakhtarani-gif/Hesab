@@ -1340,6 +1340,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <span className="font-semibold">مشخصات حساب بانکی و شبا جهت درج در فاکتور</span>
               <input type="text" value={company.bankInfo} onChange={(e) => onUpdateCompany({ ...company, bankInfo: e.target.value })} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
             </label>
+            <div className="sm:col-span-2 flex items-center justify-between gap-3 pt-2 border-t border-light-outline-variant">
+              <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                تغییرات تا زمان ذخیره، فقط پیش‌نویس همین پنجره هستند.
+              </span>
+              <button type="button" disabled={!companyDirty || savingCompany} onClick={() => void handleSaveCompany()} className="px-4 py-2 rounded-xl bg-light-primary text-white font-semibold disabled:opacity-40">
+                {savingCompany ? 'در حال ذخیره…' : 'ذخیره تنظیمات شرکت'}
+              </button>
+            </div>
           </div>
         )}
 
@@ -1489,6 +1497,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button type="button" onClick={() => moveInvoiceCol(idx, 1)} className="px-0.5 cursor-pointer">›</button>
                 </div>
               ))}
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-3 border-t border-light-outline-variant">
+              <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                تغییرات طراحی فاکتور تا زمان ذخیره، فقط پیش‌نویس هستند.
+              </span>
+              <button type="button" disabled={!invoiceSettingsDirty || savingInvoiceSettings} onClick={() => void handleSaveInvoiceSettings()} className="px-4 py-2 rounded-xl bg-light-primary text-white font-semibold disabled:opacity-40">
+                {savingInvoiceSettings ? 'در حال ذخیره…' : 'ذخیره تنظیمات فاکتور'}
+              </button>
             </div>
           </div>
         )}
