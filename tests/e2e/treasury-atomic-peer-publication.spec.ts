@@ -35,7 +35,7 @@ test('petty cash and bank-loan installment batches persist all P2P publication i
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'عملیات مالی و خزانه' }).click();
+  await page.getByRole('button', { name: 'عملیات مالی و خزانه', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'عملیات مالی، تنخواه‌گردان، اسناد تکرارشونده و تسهیلات' })).toBeVisible();
 
   await page.getByRole('button', { name: 'شارژ تنخواه (+ سند)' }).click();
