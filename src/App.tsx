@@ -3286,7 +3286,8 @@ function HesabApp() {
                   order, invoice, existingInvoices: invoices, supplierParty,
                 });
                 const nextInvoices = invoices.map((candidate) => candidate.id === invoiceId ? linked : candidate);
-                await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices });
+                const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices);
+                await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices }, [], peerIntent);
                 setInvoices(nextInvoices);
                 appendAudit('تطبیق فاکتور خرید با سفارش', 'تدارکات و حساب‌های پرداختنی', `${invoice.invoiceNumber} ← ${order.orderNumber}`);
                 showToast('فاکتور خرید پس از تطبیق تأمین‌کننده و مقدار دریافت‌شده به سفارش متصل شد.');
@@ -3652,7 +3653,12 @@ function HesabApp() {
               const nextInvoices = [corrective, ...invoices];
               const nextSettings = { ...invoiceSettings, nextInvoiceSeq: invoiceSettings.nextInvoiceSeq + 1 };
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.invoiceSettings]: nextSettings });
+                const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices);
+                await commitDurableStorageBatch(
+                  { [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.invoiceSettings]: nextSettings },
+                  [],
+                  peerIntent,
+                );
               } catch (error) {
                 showToast(`صدور صورتحساب اصلاحی ذخیره نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`);
                 return;
@@ -4393,7 +4399,8 @@ function HesabApp() {
                 return;
               }
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory });
+                const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.inventory, nextInventory);
+                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory }, [], peerIntent);
               } catch (error) {
                 showToast(`همگام‌سازی ارزش FIFO ذخیره نشد؛ وضعیت قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return;
@@ -5389,7 +5396,10 @@ function HesabApp() {
             sentAt: getTodayShamsi(),
             sentVia: channelLabel,
           } : inv);
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices }); }
+          try {
+            const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices);
+            await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices }, [], peerIntent);
+          }
           catch (error) { showToast(`ثبت ارسال فاکتور ناموفق بود: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
           setInvoices(nextInvoices);
           appendAudit('ارسال فاکتور به مشتری', 'فاکتورها', `فاکتور از طریق ${channelLabel} ارسال شد.`);

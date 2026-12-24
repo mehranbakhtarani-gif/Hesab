@@ -1605,3 +1605,94 @@ test('bank reconciliation review events sync durably and concurrent peer decisio
     await closeDevices([a, b]);
   }
 });
+
+
+test('invoice and FIFO inventory publication intents survive reload and apply on the paired device', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    const invoice = {
+      id: 'e2e-p2p-invoice-publication',
+      invoiceNumber: 'E2E-P2P-INV-001',
+      invoiceType: 'فروش',
+      partyName: 'P2P test customer',
+      warehouse: 'انبار مرکزی',
+      date: '2026-12-24',
+      dueDate: '2027-01-24',
+      subtotal: 1000,
+      discountAmount: 0,
+      vatAmount: 0,
+      amount: 1000,
+      paidAmount: 0,
+      creditAmount: 0,
+      currencyCode: 'IRR',
+      exchangeRate: 1,
+      daysOverdue: 0,
+      status: 'ارسال شده',
+      paymentTerms: 'نقدی',
+      items: [],
+    };
+    const inventoryItem = {
+      id: 'e2e-p2p-fifo-inventory',
+      sku: 'E2E-P2P-FIFO-001',
+      name: 'P2P FIFO test item',
+      category: 'مواد اولیه',
+      warehouse: 'انبار مرکزی',
+      unit: 'کیلوگرم',
+      qtyOnHand: 12,
+      reorderPoint: 2,
+      fifoUnitCost: 25,
+      totalValue: 300,
+      lastBatchDate: '2026-12-24',
+      lotNumber: 'E2E-FIFO-LOT-001',
+      cartonCount: 1,
+    };
+    await a.page.evaluate(({ invoice, inventoryItem }) => {
+      const api = (window as any).__hesabP2pTest;
+      return api.commitWithPeerIntents({
+        billion_hesab_invoices_v2: [invoice],
+        billion_hesab_inventory_v2: [inventoryItem],
+      }, [
+        { storageKey: 'billion_hesab_invoices_v2', payload: [invoice], operationId: 'e2e-invoice-publication-op' },
+        { storageKey: 'billion_hesab_inventory_v2', payload: [inventoryItem], operationId: 'e2e-fifo-inventory-publication-op' },
+      ]);
+    }, { invoice, inventoryItem });
+
+    await a.page.reload();
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => row.id).sort(), b.id),
+    { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toEqual([
+      'e2e-fifo-inventory-publication-op',
+      'e2e-invoice-publication-op',
+    ]);
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const api = (window as any).__hesabP2pTest;
+      const [invoices, inventory] = await Promise.all([
+        api.readLocalRecord('invoices'),
+        api.readLocalRecord('inventory'),
+      ]);
+      return {
+        invoice: (invoices as any[]).some((row) => row.id === 'e2e-p2p-invoice-publication'),
+        inventory: (inventory as any[]).some((row) => row.id === 'e2e-p2p-fifo-inventory'),
+      };
+    }), { timeout: 45_000, intervals: [100, 250, 500, 1000] }).toEqual({
+      invoice: true,
+      inventory: true,
+    });
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
