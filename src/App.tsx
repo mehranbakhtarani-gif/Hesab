@@ -2460,19 +2460,23 @@ function HesabApp() {
   };
 
   const handleCreateSnapshot = async (label: string) => {
-    const snapObj = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
-    const record: LocalSnapshotRecord = {
-      id: `snap-${Date.now()}`,
-      createdAt: getTodayShamsi(),
-      label,
-      journalCount: journals.length,
-      invoiceCount: invoices.length,
-      payloadJson: JSON.stringify(snapObj),
-    };
-    setSnapshots((prev) => [record, ...prev].slice(0, 12));
-    appendAudit('ثبت اسنپ‌شات محلی', 'تنظیمات', label);
-    playAudioCue('success', audioEnabled);
-    showToast(`نقطه بازیابی «${label}» با موفقیت ذخیره شد.`);
+    try {
+      const snapObj = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
+      const record: LocalSnapshotRecord = {
+        id: `snap-${Date.now()}`,
+        createdAt: getTodayShamsi(),
+        label,
+        journalCount: journals.length,
+        invoiceCount: invoices.length,
+        payloadJson: JSON.stringify(snapObj),
+      };
+      setSnapshots((prev) => [record, ...prev].slice(0, 12));
+      appendAudit('ثبت اسنپ‌شات محلی', 'تنظیمات', label);
+      playAudioCue('success', audioEnabled);
+      showToast(`نقطه بازیابی «${label}» با موفقیت ذخیره شد.`);
+    } catch (error) {
+      showToast(`اسنپ‌شات ایجاد نشد: ${error instanceof Error ? error.message : 'خطای پشتیبان‌گیری'}`);
+    }
   };
 
   const handleRestoreSnapshot = async (snap: LocalSnapshotRecord) => {
