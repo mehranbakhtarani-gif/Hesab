@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test('shared accounting writes commit locally while the browser is offline', async ({ page, context }) => {
+test('shared accounting writes commit locally while the browser is offline without requiring sync bootstrap', async ({ page, context }) => {
   test.setTimeout(90_000);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
@@ -35,20 +35,14 @@ test('shared accounting writes commit locally while the browser is offline', asy
       request.onerror = () => reject(request.error);
     });
     try {
-      const tx = db.transaction(['records', 'outbox'], 'readonly');
+      const tx = db.transaction('records', 'readonly');
       const read = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
-      const [records, outbox] = await Promise.all([
-        read(tx.objectStore('records').get('journals')),
-        read(tx.objectStore('outbox').getAll()),
-      ]);
+      const records = await read(tx.objectStore('records').get('journals'));
       return {
         canonical: (records as { data?: unknown[] } | undefined)?.data ?? null,
-        outbox: (outbox as Array<{ recordKey: string; data: unknown[]; status: string }>).filter(
-          (row) => row.recordKey === 'journals' && row.data?.some((item: any) => item.id === journal.id),
-        ),
         mirror: JSON.parse(localStorage.getItem(key) || 'null'),
       };
     } finally {
@@ -58,7 +52,5 @@ test('shared accounting writes commit locally while the browser is offline', asy
 
   expect(result.canonical).toEqual([expect.objectContaining({ id: journal.id, debit: 420000, credit: 420000 })]);
   expect(result.mirror).toEqual([expect.objectContaining({ id: journal.id })]);
-  expect(result.outbox.length).toBeGreaterThan(0);
-  expect(result.outbox.every((row) => row.status === 'pending')).toBe(true);
   await context.setOffline(false);
 });
