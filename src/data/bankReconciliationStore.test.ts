@@ -103,7 +103,23 @@ test('review decisions become validated, versioned audit events and survive back
   assert.equal(isBankReconciliationReviewEvent({ ...event, eventId: '' }), false);
   assert.equal(isBankReconciliationReviewEvent({ ...event, linkedVoucherId: undefined }), false);
   assert.equal(isBankReconciliationReviewEvent({ ...event, sessionId: 's-2' }), true);
-  const audited = { ...session('s-1'), reviewEvents: [event] };
+  const base = session('s-1');
+  const audited = {
+    ...base,
+    report: {
+      ...base.report,
+      rows: [{
+        statementLine: { id: 'bank-line-1', rowIndex: 1, date: '1404/09/27', description: 'test', depositIrr: 100, withdrawalIrr: 0 },
+        confidence: 'exact_date_amount' as const,
+        alternativeCandidates: [],
+        isDuplicateInStatement: false,
+        duplicateOfRowIds: [],
+        reviewStatus: 'confirmed' as const,
+        linkedVoucherId: 'voucher-42',
+      }],
+    },
+    reviewEvents: [event],
+  };
   assert.equal(isStoredBankReconciliationSession(audited), true);
   assert.equal(isStoredBankReconciliationSession({ ...audited, reviewEvents: [event, event] }), false);
   assert.equal(isStoredBankReconciliationSession({ ...audited, reviewEvents: [{ ...event, sessionId: 's-2' }] }), false);
