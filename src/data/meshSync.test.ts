@@ -27,6 +27,7 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.pettyCash, { id: 'pc-1', title: 'Main petty cash', custodianName: 'Treasurer', accountCode: '1010', ceilingIrr: 1000000, balanceIrr: 500000, lastReplenished: '1404/01/01' }],
   [STORAGE_KEYS.bankLoans, { id: 'loan-1', bankName: 'Bank', contractNumber: 'LN-1', principalIrr: 10000000, interestRatePct: 18, totalInstallments: 12, paidInstallments: 0, monthlyInstallmentIrr: 900000, nextDueDate: '1404/02/01' }],
   [STORAGE_KEYS.recurringVouchers, { id: 'rv-1', title: 'Monthly rent', dayOfMonth: 1, accountCode: '6100', accountName: 'Rent expense', amountIrr: 500000, costCenter: '', active: true }],
+  [STORAGE_KEYS.voucherTemplates, { id: 'tpl-1', label: 'Cash expense', accountCode: '6100', accountName: 'Expense', voucherType: 'expense', costCenter: '', description: 'template', amount: 100 }],
 ];
 
 test('accepts supported empty collections and structurally valid business records', () => {
@@ -99,6 +100,25 @@ test('rejects incomplete employee, cost-center and customs dossier deltas', () =
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.costCenters, [{ ...costCenter, name: undefined }]), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.importDossiers, [{ ...dossier, cotageNumber: undefined }]), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.importDossiers, [{ ...dossier, foreignTotal: Number.NaN }]), false);
+});
+
+
+test('validates voucher templates and fiscal-year lock sets', () => {
+  const template = validRecords.find(([key]) => key === STORAGE_KEYS.voucherTemplates)![1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.voucherTemplates, [template]), true);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.voucherTemplates, [{ ...template, amount: '100' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.lockedFiscalYears, ['1404', '1405']), true);
+  assert.equal(isSupportedMeshDeltaPayload('lockedFiscalYears', []), true);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.lockedFiscalYears, ['1404', '1404']), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.lockedFiscalYears, ['']), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.lockedFiscalYears, [1404]), false);
+});
+
+test('tombstones for existing local records require explicit conflict resolution', () => {
+  const costCenter = validRecords.find(([key]) => key === STORAGE_KEYS.costCenters)![1];
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.costCenters, [costCenter], [], ['cc-1']), true);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.costCenters, [], [], ['cc-1']), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.costCenters, [costCenter], [], ['cc-2']), false);
 });
 
 test('rejects party records without the required price tier', () => {
