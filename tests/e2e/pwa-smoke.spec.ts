@@ -977,7 +977,7 @@ test('bank reconciliation review survives a browser reload through IndexedDB', a
 
   const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
   await sidebar.hover();
-  await sidebar.getByRole('button', { name: 'ثبت سریع' }).click();
+  await sidebar.getByRole('button', { name: 'ثبت سریع', exact: true }).click();
   await page.getByRole('button', { name: 'تطبیق بانکی فوری' }).click();
   const dialog = page.getByRole('dialog', { name: 'تطبیق صورت‌حساب بانکی' });
   await expect(dialog).toBeVisible();
@@ -1014,14 +1014,14 @@ test('full JSON backup restores the complete bank reconciliation session namespa
   const openReconciliation = async () => {
     const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
     await sidebar.hover();
-    await sidebar.getByRole('button', { name: 'ثبت سریع' }).click();
+    await sidebar.getByRole('button', { name: 'ثبت سریع', exact: true }).click();
     await page.getByRole('button', { name: 'تطبیق بانکی فوری' }).click();
     return page.getByRole('dialog', { name: 'تطبیق صورت‌حساب بانکی' });
   };
   const openBackupSettings = async () => {
     const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
     await sidebar.hover();
-    await sidebar.getByRole('button', { name: 'کنترل و سیستم' }).click();
+    await sidebar.getByRole('button', { name: 'کنترل و سیستم', exact: true }).click();
     await sidebar.getByRole('button', { name: 'تنظیمات سیستم', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'تنظیمات کاربری، شرکت و فاکتور' });
     await expect(settings).toBeVisible();
