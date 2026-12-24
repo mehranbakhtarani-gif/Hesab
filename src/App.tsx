@@ -2672,8 +2672,12 @@ function HesabApp() {
           }
         }
       } else {
-        const peerIntents = Object.entries(values)
-          .filter(([key, payload]) => key !== STORAGE_KEYS.pinnedInvoices && isSupportedMeshDeltaPayload(key, payload))
+        const sharedValues = Object.fromEntries(Object.entries(values)
+          .filter(([key]) => Boolean(SHARED_STORAGE_KEY_MAP[key])));
+        const localValues = Object.fromEntries(Object.entries(values)
+          .filter(([key]) => !SHARED_STORAGE_KEY_MAP[key]));
+        const peerIntents = Object.entries(sharedValues)
+          .filter(([key, payload]) => isSupportedMeshDeltaPayload(key, payload))
           .map(([key, payload]) => createPeerPublicationIntent(
             key,
             payload,
@@ -2681,8 +2685,8 @@ function HesabApp() {
               : key === STORAGE_KEYS.journals ? journals
                 : key === STORAGE_KEYS.voucherTemplates ? voucherTemplates : undefined,
           ));
-        await commitDurableStorageBatch(values, [], peerIntents);
-        for (const [key, payload] of Object.entries(values)) {
+        await commitBackupRestoreBatch(sharedValues, localValues, [], peerIntents);
+        for (const [key, payload] of Object.entries(sharedValues)) {
           if (peerIntents.some((intent) => (intent.packet as { storageKey?: string }).storageKey === key)) {
             broadcastDeltaSilently(key, payload, true);
           }
