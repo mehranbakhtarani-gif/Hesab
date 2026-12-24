@@ -82,7 +82,7 @@ test('company and invoice settings remain drafts until their durable commits suc
   // The invoice settings row and its P2P publication intent are committed together.
   expect((await readLocalSettings(page)).invoiceSettings?.template).toBe(originalTemplate);
   await settings.getByRole('button', { name: 'ذخیره تنظیمات فاکتور' }).click();
-  await expect(page.getByText('تنظیمات فاکتور پس از ثبت پایدار محلی و انتشار P2P ذخیره شد.')).toBeVisible();
+  await expect(page.getByText('تنظیمات فاکتور به‌صورت پایدار ثبت شد و قصد انتشار P2P در صف محلی ذخیره شد.')).toBeVisible();
 
   const saved = await readLocalSettings(page);
   expect(saved.invoiceSettings?.template).toBe(nextTemplate);
