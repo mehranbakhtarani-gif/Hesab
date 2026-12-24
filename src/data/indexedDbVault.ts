@@ -211,8 +211,11 @@ export async function recoverMissingKeysFromIndexedDb(
   const allIdb = await loadAllIndexedDbKv();
   const recoveredKeys: string[] = [];
   const recoveredValues: Record<string, unknown> = {};
-  const localValues: Record<string, string | null> = {};
-  for (const key of expectedKeys) localValues[key] = window.localStorage.getItem(key);
+  const localValues: Record<string, string | null | undefined> = {};
+  for (const key of expectedKeys) {
+    try { localValues[key] = window.localStorage.getItem(key); }
+    catch { localValues[key] = undefined; }
+  }
   const conflictingKeys = findDivergentStorageKeys(expectedKeys, localValues, allIdb);
 
   for (const k of expectedKeys) {
