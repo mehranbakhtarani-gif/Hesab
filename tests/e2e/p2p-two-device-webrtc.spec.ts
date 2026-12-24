@@ -1927,7 +1927,7 @@ test('invoice numbering settings synchronize monotonically across two durable br
     await a.page.evaluate(async ({ storageKey, payload, operationId }) => {
       await (window as any).__hesabP2pTest.commitWithPeerIntent(storageKey, payload, operationId);
       await (window as any).__hesabP2pTest.flushOutbox();
-    }, { storageKey: STORAGE_KEYS.invoiceSettings, payload: senderSettings, operationId });
+    }, { storageKey: 'billion_hesab_invoice_settings_v2', payload: senderSettings, operationId });
 
     await expect.poll(async () => b.page.evaluate(async (key) => {
       const value = await (window as any).__hesabP2pTest.readLocalRecord(key);
