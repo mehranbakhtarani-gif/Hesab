@@ -188,7 +188,7 @@ function rebuildReportFromReviewEvents(
   const rows = baseline.rows.map((row) => {
     const rowId = row.statementLine.id;
     const event = eventByRow.get(rowId);
-    if (!event || conflictedRows.has(rowId)) {
+    if (conflictedRows.has(rowId)) {
       return {
         ...row,
         reviewStatus: 'pending_review' as const,
@@ -198,6 +198,8 @@ function rebuildReportFromReviewEvents(
         reviewNote: undefined,
       };
     }
+    // Preserve legacy reviewed rows that predate the append-only event log.
+    if (!event) return row;
     if (event.reviewStatus === 'confirmed') {
       const allowed = [row.suggestedMatch, ...row.alternativeCandidates]
         .some((candidate) => candidate?.voucherId === event.linkedVoucherId);
