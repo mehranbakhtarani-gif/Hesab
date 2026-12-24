@@ -26,22 +26,34 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
   useEffect(() => {
     if (!open) return;
     let active = true;
+    const refresh = async () => {
+      try {
+        const saved = await loadLastBankReconciliationSession();
+        if (!active) return;
+        if (saved) {
+          setReport(saved.report);
+          setAccountCode(saved.report.bankAccountCode);
+          setSourceFileName(saved.sourceFileName);
+          setReviewConflictRowIds(getBankReconciliationReviewConflicts(saved));
+          setChoices(Object.fromEntries(saved.report.rows.filter(row => row.linkedVoucherId).map(row => [row.statementLine.id, row.linkedVoucherId as string])));
+          setNotes(Object.fromEntries(saved.report.rows.filter(row => row.reviewNote).map(row => [row.statementLine.id, row.reviewNote as string])));
+          setMessage('آخرین تطبیق و رویدادهای بازبین از IndexedDB بازیابی شدند.');
+        } else {
+          setReport(null);
+          setReviewConflictRowIds([]);
+          setMessage('هنوز گزارشی ذخیره نشده است.');
+        }
+      } catch (error) {
+        if (active) setMessage(error instanceof Error ? error.message : 'بازیابی تطبیق ذخیره‌شده ناموفق بود.');
+      }
+    };
     setMessage('در حال بازیابی آخرین تطبیق ذخیره‌شده…');
-    void loadLastBankReconciliationSession().then((saved) => {
-      if (!active) return;
-      if (saved) {
-        setReport(saved.report);
-        setAccountCode(saved.report.bankAccountCode);
-        setSourceFileName(saved.sourceFileName);
-        setReviewConflictRowIds(getBankReconciliationReviewConflicts(saved));
-        setChoices(Object.fromEntries(saved.report.rows.filter(row => row.linkedVoucherId).map(row => [row.statementLine.id, row.linkedVoucherId as string])));
-        setNotes(Object.fromEntries(saved.report.rows.filter(row => row.reviewNote).map(row => [row.statementLine.id, row.reviewNote as string])));
-        setMessage('آخرین تطبیق از IndexedDB همین دستگاه بازیابی شد.');
-      } else setMessage('هنوز گزارشی ذخیره نشده است.');
-    }).catch((error) => {
-      if (active) setMessage(error instanceof Error ? error.message : 'بازیابی تطبیق ذخیره‌شده ناموفق بود.');
-    });
-    return () => { active = false; };
+    void refresh();
+    window.addEventListener('hesab:bank-reconciliation-updated', refresh);
+    return () => {
+      active = false;
+      window.removeEventListener('hesab:bank-reconciliation-updated', refresh);
+    };
   }, [open]);
   const bankAccounts = useMemo(() => {
     const byCode = new Map<string, string>();
