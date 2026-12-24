@@ -1026,6 +1026,7 @@ test('purchase order publication intent survives sender reload and reaches the p
       status: 'draft',
       createdAt: '2026-12-24T12:00:00.000Z',
       notes: 'durable purchase order publication test',
+      estimatedTotal: 375,
       lines: [{
         inventoryItemId: 'item-p2p-001',
         quantity: 3,
