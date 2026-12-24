@@ -33,3 +33,21 @@ Baseline: `fe7345ff47107fc0240d3855ea188851b780d9bf`.
 - Reload and browser restart retain all canonical data.
 
 Do not remove compatibility mirrors until telemetry/tests and a migration policy prove they are no longer required.
+
+
+## Verified follow-up — 2026-12-24 (current Integration head)
+
+- Current audited Integration head at this checkpoint: `0436c467ca2bca683c14bf9938552eaa6fd5da76`.
+- `src/App.tsx` still initializes journals, invoices, cheques, assets, inventory and the other shared React collections through synchronous `loadStored(...)` calls backed by localStorage. The application does not expose editable workspaces until the asynchronous startup recovery finishes (`idbReady` boot barrier).
+- The current recovery sequence therefore protects users from editing against an unverified initial projection, but it is not equivalent to a pure IndexedDB-native first render. This remains an explicit migration gap.
+- `src/data/storage.ts` now routes mapped shared-key `saveStored` calls through `commitDurableStorageBatch` before updating the localStorage compatibility mirror. The durable helper commits canonical records, eligible outbox rows and peer publication intents in one IndexedDB transaction, then records mirror-repair metadata when localStorage writes fail.
+- The App-level `persistDomainKey` effect still calls `saveStored` after React state changes. It is a fallback persistence path, not proof that every user mutation awaits durability before state publication. Continue the per-handler inventory and convert any remaining business mutations to explicit awaited durable commits; do not remove the fallback until that inventory and failure/restart coverage are complete.
+- The latest treasury regression PR #223 adds exact browser coverage for cheque status/journal publication and fixed-asset depreciation/duplicate prevention. It closes only those two tested flows, not all treasury or all-domain mutations.
+- Exact-head CI for candidate `0436c467...` passed integration validation, Playwright browser E2E, PostgreSQL migration and dependency audit. These checks validate tested code paths, not cold-start recovery on physical devices or storage-quota behavior on every browser.
+
+### Remaining acceptance work
+
+1. Move shared business initial hydration to canonical IndexedDB behind the existing boot barrier, retaining safe one-time legacy migration and explicit empty-value semantics.
+2. Add table-driven recovery coverage for every shared key: canonical present/mirror absent, canonical empty/mirror populated, legacy-only migration, tombstones, divergence, interrupted startup and quota failures.
+3. Inventory every shared business setter, direct `saveStored` call and remote-apply path. Verify all multi-key business operations await a single durable transaction containing every related record and publication intent before reporting success.
+4. Exercise reload/restart and quota/error recovery in supported desktop and Android browsers before removing compatibility or legacy-vault paths.
