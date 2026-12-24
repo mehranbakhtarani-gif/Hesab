@@ -1075,6 +1075,105 @@ test('invalid backup restore journal value is rejected before any local setting 
 });
 
 
+test('matching localStorage mirror does not override canonical IndexedDB startup hydration', async ({ page }) => {
+  const journalsKey = 'billion_hesab_journals_v2';
+  await page.addInitScript(async ({ key }) => {
+    const canonical = [{
+      id: 'canonical-journal-idb',
+      docNumber: 'CANONICAL-IDB-001',
+      date: '1405/01/01',
+      description: 'نسخه مرجع IndexedDB',
+      accountCode: '1001',
+      accountName: 'صندوق',
+      debit: 100,
+      credit: 100,
+      status: 'قطعی',
+      lineItems: [],
+    }];
+    const staleInitialState = [{
+      id: 'stale-react-initializer',
+      docNumber: 'STALE-LOCAL-001',
+      date: '1405/01/01',
+      description: 'مقدار اولیه قدیمی React',
+      accountCode: '1001',
+      accountName: 'صندوق',
+      debit: 50,
+      credit: 50,
+      status: 'قطعی',
+      lineItems: [],
+    }];
+    localStorage.setItem(key, JSON.stringify(canonical));
+
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 3);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains('records')) {
+          const records = db.createObjectStore('records', { keyPath: 'key' });
+          records.createIndex('updatedAt', 'updatedAt');
+          records.createIndex('revision', 'revision');
+        }
+        if (!db.objectStoreNames.contains('outbox')) {
+          const outbox = db.createObjectStore('outbox', { keyPath: 'id' });
+          outbox.createIndex('deviceId', 'deviceId');
+          outbox.createIndex('localRevision', 'localRevision');
+          outbox.createIndex('recordKey', 'recordKey');
+          outbox.createIndex('status', 'status');
+          outbox.createIndex('createdAt', 'createdAt');
+          outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        }
+        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+        if (!db.objectStoreNames.contains('syncBatches')) {
+          const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
+          batches.createIndex('createdAt', 'createdAt');
+        }
+        if (!db.objectStoreNames.contains('peerPublications')) {
+          const publications = db.createObjectStore('peerPublications', { keyPath: 'id' });
+          publications.createIndex('createdAt', 'createdAt');
+        }
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('records', 'readwrite');
+        tx.objectStore('records').put({
+          key: 'journals',
+          data: canonical,
+          updatedAt: new Date().toISOString(),
+          revision: 1,
+          deleted: false,
+        });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+
+    // React's synchronous initializer sees a stale compatibility value once;
+    // startup recovery then sees the mirror equal to the canonical IndexedDB row.
+    const nativeGetItem = Storage.prototype.getItem;
+    let firstRead = true;
+    Storage.prototype.getItem = function(storageKey: string) {
+      if (this === localStorage && storageKey === key && firstRead) {
+        firstRead = false;
+        return JSON.stringify(staleInitialState);
+      }
+      return nativeGetItem.call(this, storageKey);
+    };
+  }, { key: journalsKey });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'اسناد حسابداری', exact: true }).click();
+
+  await expect(page.getByText('CANONICAL-IDB-001')).toBeVisible();
+  await expect(page.getByText('STALE-LOCAL-001')).toHaveCount(0);
+  await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toHaveCount(0);
+});
+
+
 test('canonical IndexedDB tombstones hydrate their domain fallback without a false storage conflict', async ({ page }) => {
   const journalsKey = 'billion_hesab_journals_v2';
   await page.addInitScript(async ({ key }) => {
