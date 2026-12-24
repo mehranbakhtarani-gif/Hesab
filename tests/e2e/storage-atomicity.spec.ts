@@ -1535,8 +1535,8 @@ test('legacy-only localStorage data is migrated to canonical IndexedDB and survi
   // sufficient to recover the same accounting entry on the next application boot.
   await page.evaluate((key) => localStorage.removeItem(key), journalsKey);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  // Returning users can land directly on the dashboard after reload; do not
+  // assume the first-run welcome screen is shown a second time.
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => page.evaluate((key, id) => {
     const value = JSON.parse(localStorage.getItem(key) || '[]');
