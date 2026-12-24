@@ -4228,7 +4228,8 @@ function HesabApp() {
             defaultFxRate={currencies.find((c) => c.code === 'USD')?.rateToIrr ?? 685_000}
             onAddImportDossier={async (dossier) => {
               const nextDossiers = [dossier, ...importDossiers];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.importDossiers]: nextDossiers }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.importDossiers, nextDossiers);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.importDossiers]: nextDossiers }, [], peerIntent); }
               catch (error) { showToast(`ثبت پرونده گمرکی انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setImportDossiers(nextDossiers);
               appendAudit('ثبت پرونده کوتاژ گمرکی', 'بازرگانی', dossier.cotageNumber);
