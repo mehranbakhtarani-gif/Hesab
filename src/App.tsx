@@ -3048,6 +3048,7 @@ function HesabApp() {
     try {
       await commitDurableStorageBatch({ [STORAGE_KEYS.invoiceSettings]: durableSettings }, [], peerIntent);
       setInvoiceSettings(durableSettings);
+      broadcastDeltaSilently(STORAGE_KEYS.invoiceSettings, durableSettings, true);
       return true;
     } catch (error) {
       showToast(`ذخیره تنظیمات فاکتور انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
