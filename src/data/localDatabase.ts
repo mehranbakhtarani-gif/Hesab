@@ -228,7 +228,7 @@ export async function persistLocalRecords(
     data: unknown;
     options?: { expectedVersion?: number; enqueueForSync?: boolean; deleted?: boolean; allowConflictQueue?: boolean; skipIfUnchanged?: boolean };
   }>,
-  metaEntries: Array<{ key: string; value: unknown }> = [],
+  metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }> = [],
   peerPublicationIntents: Array<{ id: string; packet: unknown }> | { id: string; packet: unknown } = [],
 ): Promise<Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }>> {
   const normalizedPeerPublicationIntents = Array.isArray(peerPublicationIntents) ? peerPublicationIntents : [peerPublicationIntents];
@@ -339,6 +339,12 @@ export async function persistLocalRecords(
     }
     for (const entry of metaEntries) {
       if (!entry.key || entry.key === 'localRevision') throw new Error('کلید فرادادهٔ ذخیره‌سازی معتبر نیست.');
+      if (entry.deletePrefix) {
+        if ('value' in entry) throw new Error('حذف پیشوند فراداده نباید هم‌زمان مقدار داشته باشد.');
+        await db.meta.where('key').startsWith(entry.key).delete();
+        continue;
+      }
+      if (!('value' in entry)) throw new Error('مقدار فراداده برای ذخیره‌سازی الزامی است.');
       await db.meta.put({ key: entry.key, value: entry.value });
     }
     return results;
@@ -357,9 +363,33 @@ export async function deletePeerPublicationIntent(id: string): Promise<void> {
   await getDatabase().peerPublications.delete(id);
 }
 
+/** Atomically validate and persist device-local metadata, including cross-record invariants. */
+export async function persistLocalMetaEntriesAtomically(
+  entries: Array<{ key: string; value: unknown }>,
+  validate?: (existing: Array<{ key: string; value: unknown }>) => void,
+): Promise<void> {
+  if (!entries.length) return;
+  if (entries.some((entry) => !entry.key || entry.key === 'localRevision')) {
+    throw new Error('کلید فرادادهٔ ذخیره‌سازی معتبر نیست.');
+  }
+  const db = getDatabase();
+  await db.transaction('rw', db.meta, async () => {
+    const existing = (await db.meta.toArray()).map(({ key, value }) => ({ key, value }));
+    validate?.(existing);
+    for (const entry of entries) await db.meta.put(entry);
+  });
+}
+
 /** Read or remove durable metadata used by startup recovery protocols. */
 export async function readLocalMetaValue<T = unknown>(key: string): Promise<T | undefined> {
   return (await getDatabase().meta.get(key))?.value as T | undefined;
+}
+
+/** Read a bounded set of metadata entries by namespace for backup/export workflows. */
+export async function listLocalMetaEntries(prefix: string): Promise<Array<{ key: string; value: unknown }>> {
+  if (!prefix || prefix.length > 200) throw new Error('پیشوند فراداده معتبر نیست.');
+  const rows = await getDatabase().meta.where('key').startsWith(prefix).toArray();
+  return rows.map(({ key, value }) => ({ key, value }));
 }
 
 export async function deleteLocalMetaValue(key: string): Promise<void> {

@@ -464,6 +464,7 @@ interface PendingBackupRestoreJournal {
 export async function commitBackupRestoreBatch(
   sharedValues: Record<string, unknown>,
   localValues: Record<string, unknown>,
+  additionalMetaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }> = [],
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean; localKeys: string[]; localPendingKeys: string[] }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
   const localEntries = Object.entries(localValues);
@@ -481,9 +482,10 @@ export async function commitBackupRestoreBatch(
     values,
   };
   // The journal and shared records are committed atomically in IndexedDB.
-  const result = await commitDurableStorageBatch(sharedValues, localEntries.length
-    ? [{ key: PENDING_BACKUP_RESTORE_META_KEY, value: journal }]
-    : []);
+  const result = await commitDurableStorageBatch(sharedValues, [
+    ...additionalMetaEntries,
+    ...(localEntries.length ? [{ key: PENDING_BACKUP_RESTORE_META_KEY, value: journal }] : []),
+  ]);
 
   const localPendingKeys: string[] = [];
   for (const [key, value] of localEntries) {
@@ -545,7 +547,7 @@ export async function recoverPendingBackupRestore(): Promise<{ recoveredKeys: st
 
 export async function commitDurableStorageBatch(
   values: Record<string, unknown>,
-  metaEntries: Array<{ key: string; value: unknown }> = [],
+  metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }> = [],
   peerPublicationIntents: Array<Pick<LocalPeerPublicationIntentRow, 'id' | 'packet'>> | Pick<LocalPeerPublicationIntentRow, 'id' | 'packet'> = [],
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
@@ -692,6 +694,7 @@ export interface FullBackupSnapshot {
   installments: InstallmentPlanRecord[];
   offlineQueue: OfflineQueueItem[];
   lockedFiscalYears: string[];
+  bankReconciliation?: unknown;
 }
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {

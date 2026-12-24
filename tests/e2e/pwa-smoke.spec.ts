@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 async function enterOfflineDashboard(page: import('@playwright/test').Page) {
   await page.goto('./');
@@ -965,4 +966,160 @@ test('Persian typography and Material Symbols remain readable and available offl
   });
   expect(offline.fontFaceLoaded).toBe(true);
   expect(offline.bodyFamily).toContain('Vazirmatn');
+});
+
+
+test('bank reconciliation review survives a browser reload through IndexedDB', async ({ page }) => {
+  test.setTimeout(120_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await enterOfflineDashboard(page);
+
+  const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
+  await sidebar.hover();
+  await sidebar.getByRole('button', { name: 'ثبت سریع', exact: true }).click();
+  await page.getByRole('button', { name: 'تطبیق بانکی فوری' }).click();
+  const dialog = page.getByRole('dialog', { name: 'تطبیق صورت‌حساب بانکی' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('هنوز گزارشی ذخیره نشده است.')).toBeVisible();
+
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: 'bank-statement.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('1404/09/27,واریز پایا,42800000,0,SH-88412', 'utf8'),
+  });
+  await expect(dialog.getByText(/ردیف وارد و گزارش در IndexedDB همین دستگاه ذخیره شد/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'تأیید تطبیق' }).click();
+  await expect(dialog.getByText('تطبیق تأیید و در IndexedDB همین دستگاه ذخیره شد.')).toBeVisible();
+  await expect(dialog.getByText('وضعیت: تأییدشده')).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await sidebar.hover();
+  await page.getByRole('button', { name: 'ثبت سریع' }).click();
+  await page.getByRole('button', { name: 'تطبیق بانکی فوری' }).click();
+  const recoveredDialog = page.getByRole('dialog', { name: 'تطبیق صورت‌حساب بانکی' });
+  await expect(recoveredDialog.getByText('آخرین تطبیق از IndexedDB همین دستگاه بازیابی شد.')).toBeVisible();
+  await expect(recoveredDialog.getByText('وضعیت: تأییدشده')).toBeVisible();
+  expect(pageErrors).toEqual([]);
+});
+
+
+test('full JSON backup restores the complete bank reconciliation session namespace', async ({ page }) => {
+  test.setTimeout(180_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await enterOfflineDashboard(page);
+
+  const openReconciliation = async () => {
+    const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
+    await sidebar.hover();
+    await sidebar.getByRole('button', { name: 'ثبت سریع', exact: true }).click();
+    await page.getByRole('button', { name: 'تطبیق بانکی فوری' }).click();
+    return page.getByRole('dialog', { name: 'تطبیق صورت‌حساب بانکی' });
+  };
+  const openBackupSettings = async () => {
+    // Make the accordion state deterministic instead of depending on hover timing
+    // or a previously persisted sidebar preference from another browser test.
+    await page.evaluate(() => {
+      window.localStorage.setItem('bh_sidebar_groups', JSON.stringify({
+        core: true,
+        commercial: true,
+        enterprise: true,
+        system: true,
+      }));
+    });
+    await page.reload();
+    await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+    const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
+    await sidebar.hover();
+    const settingsEntry = sidebar.getByRole('button', { name: 'تنظیمات سیستم', exact: true });
+    await expect(settingsEntry).toBeVisible();
+    await settingsEntry.click();
+    const settings = page.getByRole('dialog', { name: 'تنظیمات کاربری، شرکت و فاکتور' });
+    await expect(settings).toBeVisible();
+    await settings.getByRole('button', { name: 'اسنپ‌شات محلی و پشتیبان' }).click();
+    return settings;
+  };
+  const readReconciliationMeta = async () => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const entries = await new Promise<Array<{ key: string; value: unknown }>>((resolve, reject) => {
+      const tx = db.transaction('meta', 'readonly');
+      const request = tx.objectStore('meta').getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+      tx.oncomplete = () => db.close();
+    });
+    return entries.filter((entry) => entry.key.startsWith('bankReconciliation:session:'));
+  });
+
+  // Create and confirm the first report, then export a full backup containing it.
+  let dialog = await openReconciliation();
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: 'first-bank-statement.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('1404/09/27,واریز پایا,42800000,0,SH-88412', 'utf8'),
+  });
+  await expect(dialog.getByText(/ردیف وارد و گزارش در IndexedDB همین دستگاه ذخیره شد/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'تأیید تطبیق' }).click();
+  await expect(dialog.getByText('وضعیت: تأییدشده')).toBeVisible();
+  const firstSessions = await readReconciliationMeta();
+  expect(firstSessions).toHaveLength(1);
+  const firstSessionId = firstSessions[0].key.slice('bankReconciliation:session:'.length);
+
+  await dialog.getByRole('button', { name: 'بستن' }).click();
+  await expect(dialog).toBeHidden();
+  const settings = await openBackupSettings();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    settings.getByRole('button', { name: 'دانلود فایل پشتیبان JSON' }).click(),
+  ]);
+  const backupPath = await download.path();
+  if (!backupPath) throw new Error('Playwright did not provide the downloaded backup path.');
+  const backupBytes = await readFile(backupPath);
+  const backupPayload = JSON.parse(backupBytes.toString('utf8')) as {
+    bankReconciliation?: { lastSessionId?: string; sessions?: unknown[] };
+  };
+  expect(backupPayload.bankReconciliation?.lastSessionId).toBe(firstSessionId);
+  expect(backupPayload.bankReconciliation?.sessions).toHaveLength(1);
+  await settings.getByRole('button', { name: 'بستن تنظیمات' }).click();
+
+  // Create a second, pending report after the backup. It must be removed by restore.
+  await page.reload();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  dialog = await openReconciliation();
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: 'second-bank-statement.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('1404/09/28,برداشت آزمایشی,0,125000,SECOND-991', 'utf8'),
+  });
+  await expect(dialog.getByText(/ردیف وارد و گزارش در IndexedDB همین دستگاه ذخیره شد/)).toBeVisible();
+  const beforeRestore = await readReconciliationMeta();
+  expect(beforeRestore).toHaveLength(2);
+
+  await dialog.getByRole('button', { name: 'بستن' }).click();
+  await expect(dialog).toBeHidden();
+  const restoreSettings = await openBackupSettings();
+  const backupInput = restoreSettings.locator('label').filter({ hasText: 'انتخاب فایل پشتیبان' }).locator('input[type="file"]');
+  await backupInput.setInputFiles({
+    name: 'reconciliation-roundtrip.json',
+    mimeType: 'application/json',
+    buffer: backupBytes,
+  });
+  await expect(restoreSettings.getByText('فایل پشتیبان با موفقیت بازیابی شد.')).toBeVisible({ timeout: 30_000 });
+
+  const afterRestore = await readReconciliationMeta();
+  expect(afterRestore).toHaveLength(1);
+  expect(afterRestore[0].key).toBe(`bankReconciliation:session:${firstSessionId}`);
+  await restoreSettings.getByRole('button', { name: 'بستن تنظیمات' }).click();
+  await page.reload();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  dialog = await openReconciliation();
+  await expect(dialog.getByText('آخرین تطبیق از IndexedDB همین دستگاه بازیابی شد.')).toBeVisible();
+  await expect(dialog.getByText('وضعیت: تأییدشده')).toBeVisible();
+  expect(pageErrors).toEqual([]);
 });
