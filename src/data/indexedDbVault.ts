@@ -231,7 +231,10 @@ export async function recoverMissingKeysFromIndexedDb(
 export async function clearIndexedDbVault(): Promise<void> {
   const db = await openVaultDb();
   if (!db) return;
-  const storeNames = [STORE_KV, STORE_SNAPSHOTS, STORE_CHALLENGES, STORE_PEERS, STORE_CONFLICTS];
+  // Demo reset may clear legacy vault data, but pairing identities and durable
+  // conflict records are P2P protocol state. Keep them so publication intents
+  // committed by the reset can still be handed off to the paired devices.
+  const storeNames = [STORE_KV, STORE_SNAPSHOTS, STORE_CHALLENGES];
   try {
     const tx = db.transaction(storeNames, 'readwrite');
     storeNames.forEach((s) => tx.objectStore(s).clear());
