@@ -191,7 +191,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setSavingInvoiceSettings(true);
     try {
       if (await commitInvoiceSettings(invoiceSettingsDraft)) {
-        onNotify('تنظیمات فاکتور پس از ثبت پایدار محلی و انتشار P2P ذخیره شد.');
+        onNotify('تنظیمات فاکتور به‌صورت پایدار ثبت شد و قصد انتشار P2P در صف محلی ذخیره شد.');
       }
     } finally {
       setSavingInvoiceSettings(false);
