@@ -1618,6 +1618,9 @@ test('empty canonical IndexedDB collection is never replaced by a stale non-empt
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  // Startup reports the divergence as soon as canonical recovery completes;
+  // assert before the short-lived toast is dismissed by the UI timer.
+  await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
   const state = await page.evaluate(async (key) => {
@@ -1644,5 +1647,4 @@ test('empty canonical IndexedDB collection is never replaced by a stale non-empt
 
   expect(state.canonical).toEqual([]);
   expect(state.mirror).toEqual([expect.objectContaining({ id: staleJournal.id })]);
-  await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toBeVisible();
 });
