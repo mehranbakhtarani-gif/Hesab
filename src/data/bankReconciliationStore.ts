@@ -33,7 +33,8 @@ export function isBankReconciliationReviewEvent(value: unknown): value is BankRe
     ['pending_review', 'confirmed', 'rejected', 'adjusted'].includes(String(event.reviewStatus)) &&
     typeof event.reviewedBy === 'string' && event.reviewedBy.trim().length > 0 &&
     typeof event.reviewedAt === 'string' && event.reviewedAt.trim().length > 0 &&
-    (event.linkedVoucherId === undefined || typeof event.linkedVoucherId === 'string') &&
+    (event.reviewStatus !== 'confirmed' || (typeof event.linkedVoucherId === 'string' && event.linkedVoucherId.trim().length > 0)) &&
+    (event.linkedVoucherId === undefined || (typeof event.linkedVoucherId === 'string' && event.linkedVoucherId.trim().length > 0)) &&
     (event.reviewNote === undefined || typeof event.reviewNote === 'string');
 }
 
@@ -72,7 +73,10 @@ export function isStoredBankReconciliationSession(value: unknown): value is Stor
   if (item.reviewEvents === undefined) return true;
   if (!Array.isArray(item.reviewEvents) || !item.reviewEvents.every(isBankReconciliationReviewEvent)) return false;
   const eventIds = item.reviewEvents.map((event) => event.eventId);
-  return new Set(eventIds).size === eventIds.length && item.reviewEvents.every((event) => event.sessionId === item.report?.sessionId);
+  return new Set(eventIds).size === eventIds.length && item.reviewEvents.every((event) =>
+    event.sessionId === item.report?.sessionId &&
+    item.report?.rows.some((row) => row.statementLine.id === event.statementRowId),
+  );
 }
 
 /** Save a device-local reconciliation session and its recovery pointer atomically in IndexedDB. */
