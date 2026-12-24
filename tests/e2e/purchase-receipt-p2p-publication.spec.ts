@@ -52,6 +52,25 @@ test('purchase receipt atomically persists P2P intents for order, inventory, FIF
   await orderCard.getByRole('button', { name: 'ثبت سفارش نزد فروشنده' }).click();
   await expect(orderCard.getByText('سفارش‌گذاری‌شده')).toBeVisible();
 
+
+  const publicationIdsBeforeReceipt = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<string[]>((resolve, reject) => {
+        const transaction = db.transaction('peerPublications', 'readonly');
+        const request = transaction.objectStore('peerPublications').getAllKeys();
+        request.onsuccess = () => resolve(request.result.map(String));
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   await orderCard.getByRole('button', { name: 'انتخاب برای دریافت' }).click();
   await workspace.locator('input[placeholder="مقدار دریافت"]').fill('2');
   await workspace.locator('input[placeholder="بهای واقعی واحد"]').fill('700');
@@ -107,7 +126,8 @@ test('purchase receipt atomically persists P2P intents for order, inventory, FIF
     'billion_hesab_fifo_layers_v2',
     'billion_hesab_movements_v2',
   ];
-  const receiptIntents = intents.filter((intent) => receiptKeys.includes(intent.packet.storageKey));
+  const priorIntentIds = new Set(publicationIdsBeforeReceipt);
+  const receiptIntents = intents.filter((intent) => !priorIntentIds.has(intent.id) && receiptKeys.includes(intent.packet.storageKey));
   expect(receiptIntents).toHaveLength(4);
   expect(new Set(receiptIntents.map((intent) => intent.id)).size).toBe(4);
   for (const intent of receiptIntents) expect(intent.packet.payload).toBeTruthy();
