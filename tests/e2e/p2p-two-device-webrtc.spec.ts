@@ -1256,6 +1256,98 @@ test('chart-of-accounts publication intent survives reload and reaches the paire
   }
 });
 
+
+test('dye lot, installment and journal records publish as one durable multi-domain recovery batch', async ({ browser }) => {
+  test.setTimeout(210_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    const journal = {
+      id: 'e2e-enterprise-batch-journal',
+      docNumber: 'E2E-ENTERPRISE-BATCH',
+      date: '2026-12-24',
+      description: 'enterprise batch posting',
+      accountCode: '1001',
+      accountName: 'cash',
+      debit: 1000,
+      credit: 0,
+      status: 'قطعی',
+    };
+    const dyeLot = {
+      id: 'e2e-dye-lot-001',
+      lotCode: 'DYE-P2P-001',
+      shadeName: 'navy',
+      shadeHex: '#112233',
+      productName: 'test fabric',
+      dyeHouse: 'P2P dye house',
+      weightKg: 20,
+      cartonCount: 2,
+      qualityStatus: 'تایید QC',
+    };
+    const installment = {
+      id: 'e2e-installment-001',
+      contractNumber: 'INS-P2P-001',
+      customerName: 'P2P installment customer',
+      totalAmountIrr: 12000,
+      downPaymentIrr: 2000,
+      installmentsCount: 5,
+      paidCount: 0,
+      monthlyAmountIrr: 2000,
+      nextDueDate: '2027-01-24',
+    };
+    await a.page.evaluate(({ journal, dyeLot, installment }) => {
+      const api = (window as any).__hesabP2pTest;
+      return api.commitWithPeerIntents({
+        billion_hesab_journals_v2: [journal],
+        billion_hesab_dyelots_v2: [dyeLot],
+        billion_hesab_installments_v2: [installment],
+      }, [
+        { storageKey: 'billion_hesab_journals_v2', payload: [journal], operationId: 'e2e-enterprise-journal-op' },
+        { storageKey: 'billion_hesab_dyelots_v2', payload: [dyeLot], operationId: 'e2e-enterprise-dye-op' },
+        { storageKey: 'billion_hesab_installments_v2', payload: [installment], operationId: 'e2e-enterprise-installment-op' },
+      ]);
+    }, { journal, dyeLot, installment });
+
+    await a.page.reload();
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => row.id).sort(), b.id),
+    { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toEqual([
+      'e2e-enterprise-dye-op',
+      'e2e-enterprise-installment-op',
+      'e2e-enterprise-journal-op',
+    ]);
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const api = (window as any).__hesabP2pTest;
+      const [journals, dyeLots, installments] = await Promise.all([
+        api.readLocalRecord('journals'),
+        api.readLocalRecord('dyeLots'),
+        api.readLocalRecord('installments'),
+      ]);
+      return {
+        journal: (journals as any[]).some((row) => row.id === 'e2e-enterprise-batch-journal'),
+        dyeLot: (dyeLots as any[]).some((row) => row.id === 'e2e-dye-lot-001'),
+        installment: (installments as any[]).some((row) => row.id === 'e2e-installment-001'),
+      };
+    }), { timeout: 45_000, intervals: [100, 250, 500, 1000] }).toEqual({
+      journal: true, dyeLot: true, installment: true,
+    });
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
 test('bank reconciliation review events sync durably and concurrent peer decisions require a later explicit resolution', async ({ browser }) => {
   test.setTimeout(210_000);
   const { a, b } = await pairDevices(browser);
