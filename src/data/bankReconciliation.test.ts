@@ -64,6 +64,21 @@ test('confirmation only accepts a suggested voucher and prevents duplicate alloc
   assert.throws(() => applyReconciliationDecision(first, { statementRowId: 's-2', reviewStatus: 'confirmed', linkedVoucherId: 'j-1', reviewedBy: 'auditor', reviewedAt: '2026-12-20T00:01:00Z' }));
 });
 
+
+test('validates Esfand leap days and computes exact day distance across Jalali year boundaries', () => {
+  const invalidEsfand = parseBankStatementInput('1404/12/30,نامعتبر,100,0,INV-1');
+  assert.equal(invalidEsfand.length, 0);
+  const leapDay = parseBankStatementInput('1403/12/30,روز کبیسه,100,0,LEAP-1');
+  assert.equal(leapDay.length, 1);
+  const book = { lineKey: 'year-edge', voucherId: 'year-edge', voucherNumber: 'Y-1', date: '1403/12/30', description: 'تراکنش پایان سال', debitIrr: 100, creditIrr: 0 };
+  const report = reconcileBankStatement({
+    statementLines: [{ id: 'new-year', rowIndex: 1, date: '1404/01/01', description: 'روز اول سال', depositIrr: 100, withdrawalIrr: 0 }],
+    bookLines: [book], bankAccountCode: '10201', maxDateDiffDays: 1,
+  });
+  assert.equal(report.rows[0].suggestedMatch?.dateDiffDays, 1);
+  assert.equal(report.rows[0].confidence, 'similar_near_date');
+});
+
 test('rejects signed, decimal, and mixed-text amounts instead of silently turning them positive', () => {
   const parsed = parseBankStatementInput(JSON.stringify([
     { date: '1405/02/10', deposit: '-500' },
