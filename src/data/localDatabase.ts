@@ -231,13 +231,13 @@ export async function persistLocalRecords(
   metaEntries: Array<{ key: string; value: unknown }> = [],
   peerPublicationIntents: Array<{ id: string; packet: unknown }> | { id: string; packet: unknown } = [],
 ): Promise<Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }>> {
+  const normalizedPeerPublicationIntents = Array.isArray(peerPublicationIntents) ? peerPublicationIntents : [peerPublicationIntents];
   if (!records.length && !metaEntries.length && !normalizedPeerPublicationIntents.length) return [];
   const keys = records.map((record) => record.recordKey);
   if (new Set(keys).size !== keys.length) throw new Error('هر کلید مشترک باید فقط یک‌بار در بسته ذخیره‌سازی باشد.');
   if (records.some((record) => !isSharedRecordKey(record.recordKey))) {
     throw new Error('کلید داده برای ذخیره‌سازی مشترک مجاز نیست.');
   }
-  const normalizedPeerPublicationIntents = Array.isArray(peerPublicationIntents) ? peerPublicationIntents : [peerPublicationIntents];
   const intentIds = new Set<string>();
   for (const intent of normalizedPeerPublicationIntents) {
     if (!intent.id.trim() || intent.id !== intent.id.trim() || intentIds.has(intent.id)) {
