@@ -4539,8 +4539,9 @@ function HesabApp() {
             dyeLots={dyeLots}
             onAddDyeLot={async (lot): Promise<boolean> => {
               const nextDyeLots = [lot, ...dyeLots];
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.dyeLots, nextDyeLots);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.dyeLots]: nextDyeLots });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.dyeLots]: nextDyeLots }, [], peerIntent);
               } catch (error) {
                 showToast(`ثبت لات رنگرزی انجام نشد؛ اطلاعات قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
                 return false;
@@ -4554,8 +4555,9 @@ function HesabApp() {
               const nextDyeLots = dyeLots.map((lot) =>
                 lot.id === id ? { ...lot, qualityStatus: status } : lot
               );
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.dyeLots, nextDyeLots);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.dyeLots]: nextDyeLots });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.dyeLots]: nextDyeLots }, [], peerIntent);
               } catch (error) {
                 showToast(`تغییر وضعیت QC ذخیره نشد؛ وضعیت قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
                 return false;
@@ -4579,7 +4581,11 @@ function HesabApp() {
               });
               const nextJournals = [dyeJournal, ...journals];
               const nextDyeLots = dyeLots.map((d) => d.id === id ? { ...d, reworkCostIrr, wasteJournalDocNumber: docNum } : d);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.dyeLots]: nextDyeLots }); }
+              const dyeReworkPeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals),
+                createPeerPublicationIntent(STORAGE_KEYS.dyeLots, nextDyeLots),
+              ];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.dyeLots]: nextDyeLots }, [], dyeReworkPeerIntents); }
               catch (error) { showToast(`ثبت هزینه تکرار رنگ انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals); setDyeLots(nextDyeLots);
               appendAudit('ثبت هزینه تکرار رنگ', 'تولید و رنگرزی', `${targetLot.lotCode} · سند ${docNum}`);
@@ -4768,7 +4774,8 @@ function HesabApp() {
             installments={installments}
             onAddInstallmentPlan={async (plan) => {
               const nextInstallments = [plan, ...installments];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.installments]: nextInstallments }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.installments, nextInstallments);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.installments]: nextInstallments }, [], peerIntent); }
               catch (error) { showToast(`ثبت قرارداد اقساط انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setInstallments(nextInstallments);
               playAudioCue('success', audioEnabled);
@@ -4793,7 +4800,11 @@ function HesabApp() {
                 docNumber: generateNextDocNumber(journals),
               });
               const nextJournals = [instJournal, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.installments]: nextInstallments, [STORAGE_KEYS.journals]: nextJournals }); }
+              const installmentPeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.installments, nextInstallments),
+                createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals),
+              ];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.installments]: nextInstallments, [STORAGE_KEYS.journals]: nextJournals }, [], installmentPeerIntents); }
               catch (error) { showToast(`وصول قسط ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setInstallments(nextInstallments); setJournals(nextJournals);
               appendAudit(
