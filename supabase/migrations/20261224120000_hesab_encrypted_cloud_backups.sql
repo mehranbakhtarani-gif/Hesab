@@ -23,19 +23,28 @@ alter table public.hesab_cloud_backups enable row level security;
 revoke all on public.hesab_cloud_backups from public, anon, authenticated;
 grant all on public.hesab_cloud_backups to service_role;
 
--- The Edge Function is the only access path; clients never receive Storage credentials.
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values (
-  'hesab-encrypted-backups',
-  'hesab-encrypted-backups',
-  false,
-  20971520,
-  array['application/json']
-)
-on conflict (id) do update
-set public = false,
-    file_size_limit = 20971520,
-    allowed_mime_types = array['application/json'];
+-- Supabase provides storage.buckets. Local PostgreSQL migration tests intentionally
+-- omit the Storage extension, so create the private bucket only when it is installed.
+do $$
+begin
+  if to_regclass('storage.buckets') is not null then
+    execute $bucket$
+      insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+      values (
+        'hesab-encrypted-backups',
+        'hesab-encrypted-backups',
+        false,
+        20971520,
+        array['application/json']
+      )
+      on conflict (id) do update
+      set public = false,
+          file_size_limit = 20971520,
+          allowed_mime_types = array['application/json']
+    $bucket$;
+  end if;
+end
+$$;
 
 -- No policies are granted to anon/authenticated. The Edge Function uses service_role
 -- after validating the app's own device session and always encrypts client-side.
