@@ -191,6 +191,7 @@ export function hasConflictingMeshRecordOverlap(
   storageKey: string,
   localPayload: unknown,
   incomingPayload: unknown,
+  deletedRecordIds: string[] = [],
 ): boolean {
   if (isLockedFiscalYearsKey(storageKey)) return false;
   const schema = getMeshRecordSchema(storageKey);
@@ -201,6 +202,7 @@ export function hasConflictingMeshRecordOverlap(
     const id = (row as Record<string, unknown>)[schema.identity];
     if (typeof id === 'string') localById.set(id, row);
   }
+  if (deletedRecordIds.some((id) => localById.has(id))) return true;
   for (const row of incomingPayload) {
     if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
     const id = (row as Record<string, unknown>)[schema.identity];
