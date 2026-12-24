@@ -169,4 +169,8 @@ test('peer review events retain concurrent decisions until a later explicit deci
   assert.deepEqual(getBankReconciliationReviewConflicts(resolved), []);
   assert.equal(isBankReconciliationReviewEvent(resolution), true);
   assert.equal(isBankReconciliationReviewEvent({ ...resolution, resolvesEventIds: ['event-a', 'event-a'] }), false);
+  assert.equal(isStoredBankReconciliationSession({
+    ...resolved,
+    reviewEvents: [{ ...resolution, resolvesEventIds: ['missing-event'] }],
+  }), false);
 });
