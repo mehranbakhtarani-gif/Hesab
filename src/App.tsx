@@ -4077,7 +4077,8 @@ function HesabApp() {
               const docNumber = generateNextDocNumber(journals);
               const j = buildCommissionSettlementJournal({ brokerName, amountIrr, ratePct: 2, docNumber });
               const nextJournals = [j, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
               catch (error) { showToast(`تسویه پورسانت انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
               appendAudit('تسویه پورسانت واسطه / بازاریاب', 'طرف‌حساب‌ها', `${brokerName} · ${docNumber} · ${amountIrr.toLocaleString('en-US')} ریال`);
@@ -4103,7 +4104,8 @@ function HesabApp() {
             onSettleCommission={async ({ brokerName, amountIrr, ratePct }) => {
               const j = buildCommissionSettlementJournal({ brokerName, amountIrr, ratePct, docNumber: generateNextDocNumber(journals) });
               const nextJournals = [j, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
               catch (error) { showToast(`تسویه پورسانت ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
               appendAudit('تسویه پورسانت واسطه / بازاریاب', 'کمیسیون‌ها', `${brokerName} · ${j.docNumber} · ${amountIrr.toLocaleString('en-US')} ریال`);
@@ -4153,7 +4155,8 @@ function HesabApp() {
               const payJournal = buildPayrollRunJournal({ employees, docNumber: generateNextDocNumber(journals) });
               if (!payJournal) { showToast('پرسنل فعالی برای صدور سند حقوق یافت نشد.'); return; }
               const nextJournals = [payJournal, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
               catch (error) { showToast(`صدور سند حقوق انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
               appendAudit('صدور سند حقوق و دستمزد', 'حقوق و دستمزد', `${payJournal.docNumber} — ${payJournal.debit.toLocaleString('en-US')} ریال`);
@@ -5395,10 +5398,11 @@ function HesabApp() {
         currencyUnit={userPrefs.currencyUnit}
         onCreateJournal={async (entry) => {
           const nextJournals = [entry, ...journals];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+          const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
           catch (error) { showToast(`ثبت سند بستن شیفت صندوق انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); throw error; }
           setJournals(nextJournals);
-          recordOfflineMutationAndBroadcast('journals', 'ثبت سند تعدیل بستن شیفت صندوق', entry.description, STORAGE_KEYS.journals, nextJournals);
+          recordOfflineMutationAndBroadcast('journals', 'ثبت سند تعدیل بستن شیفت صندوق', entry.description, STORAGE_KEYS.journals, nextJournals, true);
         }}
         onAudit={(action, details) => appendAudit(action, 'خزانه و صندوق', details)}
         onNotify={showToast}
