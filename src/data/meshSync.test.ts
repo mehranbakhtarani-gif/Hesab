@@ -129,6 +129,23 @@ test('rejects malformed financial support records', () => {
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.bankLoans, [{ ...loan, paidInstallments: 'one' }]), false);
 });
 
+
+test('tombstones for existing local records require explicit conflict resolution', () => {
+  const costCenter = validRecords.find(([key]) => key === STORAGE_KEYS.costCenters)![1];
+  assert.equal(
+    hasConflictingMeshRecordOverlap(STORAGE_KEYS.costCenters, [costCenter], [], ['cc-1']),
+    true,
+  );
+  assert.equal(
+    hasConflictingMeshRecordOverlap(STORAGE_KEYS.costCenters, [], [], ['cc-1']),
+    false,
+  );
+  assert.equal(
+    hasConflictingMeshRecordOverlap(STORAGE_KEYS.costCenters, [costCenter], [], ['cc-2']),
+    false,
+  );
+});
+
 test('rejects party records without the required price tier', () => {
   const party = validRecords[5][1];
   const { priceTier: _priceTier, ...partyWithoutPriceTier } = party;
