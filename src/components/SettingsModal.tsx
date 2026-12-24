@@ -489,7 +489,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           onNotify('تصویر پروفایل اپراتور ذخیره شد.');
         } else {
           onUpdateInvoiceSettings({ ...invoiceSettings, logoDataUrl: reader.result });
-          onNotify('لوگوی اختصاصی فاکتور ذخیره شد.');
+          onNotify('لوگو به پیش‌نویس فاکتور اضافه شد؛ برای ثبت پایدار، ذخیره تنظیمات فاکتور را بزنید.');
         }
       }
     };
