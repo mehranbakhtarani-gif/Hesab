@@ -4486,6 +4486,14 @@ function HesabApp() {
                 }
               }
               const nextSlips: WarehouseSlipRecord[] = [{ ...slip, fifoDeducted: fifoApplied }, ...warehouseSlips];
+              const slipPeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.warehouseSlips, nextSlips),
+                ...(fifoApplied ? [
+                  createPeerPublicationIntent(STORAGE_KEYS.inventory, nextInventory),
+                  createPeerPublicationIntent(STORAGE_KEYS.fifoLayers, nextFifoLayers),
+                  createPeerPublicationIntent(STORAGE_KEYS.movements, nextMovements),
+                ] : []),
+              ];
               try {
                 await commitDurableStorageBatch({
                   [STORAGE_KEYS.warehouseSlips]: nextSlips,
@@ -4494,7 +4502,7 @@ function HesabApp() {
                     [STORAGE_KEYS.fifoLayers]: nextFifoLayers,
                     [STORAGE_KEYS.movements]: nextMovements,
                   } : {}),
-                });
+                }, [], slipPeerIntents);
               } catch (error) {
                 showToast(`صدور حواله ثبت نشد؛ وضعیت قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return false;
@@ -4505,6 +4513,12 @@ function HesabApp() {
                 setMovements(nextMovements);
               }
               setWarehouseSlips(nextSlips);
+              broadcastDeltaSilently(STORAGE_KEYS.warehouseSlips, nextSlips, true);
+              if (fifoApplied) {
+                broadcastDeltaSilently(STORAGE_KEYS.inventory, nextInventory, true);
+                broadcastDeltaSilently(STORAGE_KEYS.fifoLayers, nextFifoLayers, true);
+                broadcastDeltaSilently(STORAGE_KEYS.movements, nextMovements, true);
+              }
               appendAudit(
                 'صدور حواله انبار',
                 'انبار و لجستیک',
@@ -5066,6 +5080,14 @@ function HesabApp() {
             },
             ...warehouseSlips,
           ];
+          const quickSlipPeerIntents = [
+            createPeerPublicationIntent(STORAGE_KEYS.warehouseSlips, nextSlips),
+            ...(targetItem ? [
+              createPeerPublicationIntent(STORAGE_KEYS.inventory, nextInventory),
+              createPeerPublicationIntent(STORAGE_KEYS.fifoLayers, nextFifoLayers),
+              createPeerPublicationIntent(STORAGE_KEYS.movements, nextMovements),
+            ] : []),
+          ];
           try {
             await commitDurableStorageBatch({
               [STORAGE_KEYS.warehouseSlips]: nextSlips,
@@ -5074,7 +5096,7 @@ function HesabApp() {
                 [STORAGE_KEYS.fifoLayers]: nextFifoLayers,
                 [STORAGE_KEYS.movements]: nextMovements,
               } : {}),
-            });
+            }, [], quickSlipPeerIntents);
           } catch (error) {
             showToast(`ثبت حواله سریع ناموفق بود؛ موجودی قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
             return;
@@ -5085,6 +5107,12 @@ function HesabApp() {
             setMovements(nextMovements);
           }
           setWarehouseSlips(nextSlips);
+          broadcastDeltaSilently(STORAGE_KEYS.warehouseSlips, nextSlips, true);
+          if (targetItem) {
+            broadcastDeltaSilently(STORAGE_KEYS.inventory, nextInventory, true);
+            broadcastDeltaSilently(STORAGE_KEYS.fifoLayers, nextFifoLayers, true);
+            broadcastDeltaSilently(STORAGE_KEYS.movements, nextMovements, true);
+          }
           playAudioCue('success', audioEnabled);
           showToast(`حواله خروج ${slipNum} ثبت و موجودی FIFO کسر شد.`);
         }}
