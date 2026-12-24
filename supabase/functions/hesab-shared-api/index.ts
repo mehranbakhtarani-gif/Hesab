@@ -300,7 +300,7 @@ Deno.serve(async (req: Request) => {
   if (!body) return json(req, { error: "درخواست نامعتبر است یا از سقف حجم عبور کرده است." }, 400);
   const action = String(body.action ?? "");
   const requestBytes = new TextEncoder().encode(JSON.stringify(body)).length;
-  if (!action.startsWith("cloud_backup_") && requestBytes > 2_500_000) {
+  if (action !== "cloud_backup_upload" && requestBytes > 2_500_000) {
     return json(req, { error: "حجم درخواست از سقف مجاز بیشتر است." }, 413);
   }
 
