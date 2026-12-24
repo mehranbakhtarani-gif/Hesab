@@ -371,13 +371,18 @@ export async function persistLocalMetaEntriesAtomically(
     existing: Array<{ key: string; value: unknown }>,
     proposed: Array<{ key: string; value: unknown }>,
   ) => Array<{ key: string; value: unknown }>,
+  resolvePeerPublicationIntents?: (
+    existing: Array<{ key: string; value: unknown }>,
+    proposed: Array<{ key: string; value: unknown }>,
+    resolved: Array<{ key: string; value: unknown }>,
+  ) => LocalPeerPublicationIntentRow[],
 ): Promise<void> {
   if (!entries.length) return;
   if (entries.some((entry) => !entry.key || entry.key === 'localRevision')) {
     throw new Error('کلید فرادادهٔ ذخیره‌سازی معتبر نیست.');
   }
   const db = getDatabase();
-  await db.transaction('rw', db.meta, async () => {
+  await db.transaction('rw', db.meta, db.peerPublications, async () => {
     const existing = (await db.meta.toArray()).map(({ key, value }) => ({ key, value }));
     validate?.(existing);
     const resolvedEntries = resolveEntries?.(existing, entries) ?? entries;
@@ -385,6 +390,16 @@ export async function persistLocalMetaEntriesAtomically(
       throw new Error('کلید فرادادهٔ ذخیره‌سازی معتبر نیست.');
     }
     for (const entry of resolvedEntries) await db.meta.put(entry);
+    const publicationIntents = resolvePeerPublicationIntents?.(existing, entries, resolvedEntries) ?? [];
+    const intentIds = new Set<string>();
+    for (const intent of publicationIntents) {
+      if (!intent.id?.trim() || !intent.createdAt?.trim() || !intent.packet ||
+          typeof intent.packet !== 'object' || intentIds.has(intent.id)) {
+        throw new Error('قصد انتشار P2P برای فرادادهٔ محلی معتبر نیست.');
+      }
+      intentIds.add(intent.id);
+      await db.peerPublications.add(intent);
+    }
   });
 }
 
