@@ -1948,7 +1948,7 @@ test('invoice numbering settings synchronize monotonically across two durable br
     await expect.poll(async () => b.page.evaluate(async (key) => {
       const value = await (window as any).__hesabP2pTest.readLocalRecord(key);
       return value?.nextInvoiceSeq ?? null;
-    }, STORAGE_KEYS.invoiceSettings), { timeout: 30_000, intervals: [100, 250, 500, 1000] })
+    }, 'invoiceSettings'), { timeout: 30_000, intervals: [100, 250, 500, 1000] })
       .toBe(senderSettings.nextInvoiceSeq);
   } finally {
     await closeDevices([a, b]);
