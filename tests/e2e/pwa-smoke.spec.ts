@@ -988,9 +988,9 @@ test('bank reconciliation review survives a browser reload through IndexedDB', a
     mimeType: 'text/csv',
     buffer: Buffer.from('1404/09/27,واریز پایا,42800000,0,SH-88412', 'utf8'),
   });
-  await expect(dialog.getByText(/ردیف وارد و گزارش در IndexedDB همین دستگاه ذخیره شد/)).toBeVisible();
+  await expect(dialog.getByText(/ردیف وارد شد؛ گزارش محلی و قصد انتشار P2P به‌صورت پایدار ثبت شدند/)).toBeVisible();
   await dialog.getByRole('button', { name: 'تأیید تطبیق' }).click();
-  await expect(dialog.getByText('تطبیق تأیید و در IndexedDB همین دستگاه ذخیره شد.')).toBeVisible();
+  await expect(dialog.getByText('تطبیق تأیید شد؛ رویداد ممیزی و قصد انتشار P2P پایدار ثبت شدند.')).toBeVisible();
   await expect(dialog.getByText('وضعیت: تأییدشده')).toBeVisible();
 
   await page.reload();
@@ -1064,7 +1064,7 @@ test('full JSON backup restores the complete bank reconciliation session namespa
     mimeType: 'text/csv',
     buffer: Buffer.from('1404/09/27,واریز پایا,42800000,0,SH-88412', 'utf8'),
   });
-  await expect(dialog.getByText(/ردیف وارد و گزارش در IndexedDB همین دستگاه ذخیره شد/)).toBeVisible();
+  await expect(dialog.getByText(/ردیف وارد شد؛ گزارش محلی و قصد انتشار P2P به‌صورت پایدار ثبت شدند/)).toBeVisible();
   await dialog.getByRole('button', { name: 'تأیید تطبیق' }).click();
   await expect(dialog.getByText('وضعیت: تأییدشده')).toBeVisible();
   const firstSessions = await readReconciliationMeta();
@@ -1097,7 +1097,7 @@ test('full JSON backup restores the complete bank reconciliation session namespa
     mimeType: 'text/csv',
     buffer: Buffer.from('1404/09/28,برداشت آزمایشی,0,125000,SECOND-991', 'utf8'),
   });
-  await expect(dialog.getByText(/ردیف وارد و گزارش در IndexedDB همین دستگاه ذخیره شد/)).toBeVisible();
+  await expect(dialog.getByText(/ردیف وارد شد؛ گزارش محلی و قصد انتشار P2P به‌صورت پایدار ثبت شدند/)).toBeVisible();
   const beforeRestore = await readReconciliationMeta();
   expect(beforeRestore).toHaveLength(2);
 
