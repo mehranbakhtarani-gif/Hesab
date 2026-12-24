@@ -957,7 +957,7 @@ test('multi-record accounting batch recovers every P2P publication intent after 
     await a.page.evaluate(({ journal, invoice, inventory }) => {
       const api = (window as any).__hesabP2pTest;
       return api.commitWithPeerIntents({
-        [JOURNALS_KEY]: [journal],
+        billion_hesab_journals_v2: [journal],
         billion_hesab_invoices_v2: [invoice],
         billion_hesab_inventory_v2: [inventory],
       }, [
