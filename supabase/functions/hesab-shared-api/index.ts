@@ -210,7 +210,7 @@ async function cloudBackupUpload(req: Request, body: Record<string, unknown>, de
   const objectPath = deviceId + "/" + backupId + ".json";
   const uploaded = await admin.storage.from(CLOUD_BACKUP_BUCKET).upload(
     objectPath,
-    new Blob([bytes], { type: "application/json" }),
+    new Blob([serialized], { type: "application/json" }),
     { contentType: "application/json", upsert: false },
   );
   if (uploaded.error) {
