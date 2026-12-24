@@ -1262,6 +1262,11 @@ function HesabApp() {
           [STORAGE_KEYS.assets]: assets,
           [STORAGE_KEYS.accounts]: accounts,
           [STORAGE_KEYS.currencies]: currencies,
+          [STORAGE_KEYS.dyeLots]: dyeLots,
+          [STORAGE_KEYS.installments]: installments,
+          [STORAGE_KEYS.warehouseSlips]: warehouseSlips,
+          [STORAGE_KEYS.bomFormulas]: bomFormulas,
+          [STORAGE_KEYS.subcontractJobs]: subcontractJobs,
         };
         if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload)) {
           try {
@@ -1368,6 +1373,21 @@ function HesabApp() {
         } else if (pkt.storageKey === STORAGE_KEYS.currencies) {
           nextValue = mergeRecordsByKey(currencies, pkt.payload as CurrencyRate[], (r) => r.code);
           applyState = () => setCurrencies(nextValue as CurrencyRate[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.dyeLots) {
+          nextValue = mergeRecordsByKey(dyeLots, pkt.payload as DyeLotRecord[], (r) => r.id);
+          applyState = () => setDyeLots(nextValue as DyeLotRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.installments) {
+          nextValue = mergeRecordsByKey(installments, pkt.payload as InstallmentPlanRecord[], (r) => r.id);
+          applyState = () => setInstallments(nextValue as InstallmentPlanRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.warehouseSlips) {
+          nextValue = mergeRecordsByKey(warehouseSlips, pkt.payload as WarehouseSlipRecord[], (r) => r.id);
+          applyState = () => setWarehouseSlips(nextValue as WarehouseSlipRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.bomFormulas) {
+          nextValue = mergeRecordsByKey(bomFormulas, pkt.payload as BomFormulaRecord[], (r) => r.id);
+          applyState = () => setBomFormulas(nextValue as BomFormulaRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.subcontractJobs) {
+          nextValue = mergeRecordsByKey(subcontractJobs, pkt.payload as SubcontractJob[], (r) => r.id);
+          applyState = () => setSubcontractJobs(nextValue as SubcontractJob[]);
         }
 
         if (applyState && nextValue !== undefined) {
@@ -1388,7 +1408,7 @@ function HesabApp() {
     [
       showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy,
       journals, invoices, cheques, inventory, fifoLayers, parties, movements, bankTxs,
-      assets, accounts, currencies, purchaseOrders,
+      assets, accounts, currencies, purchaseOrders, dyeLots, installments, warehouseSlips, bomFormulas, subcontractJobs,
     ]
   );
 
