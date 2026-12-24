@@ -366,3 +366,42 @@ test('mixed settlement is blocked in a locked fiscal year without creating a che
   expect(persistedJournals).toHaveLength(0);
   expect(persistedCheques).toHaveLength(0);
 });
+
+
+test('single invoice void persists its invoice publication intent before reporting success', async ({ page }) => {
+  const row = invoice('test-p2p-void', 'INV-TEST-P2P-VOID-001', false);
+  await seedIsolatedInvoices(page, [row]);
+  await openInvoices(page);
+
+  await page.getByRole('button', { name: 'INV-TEST-P2P-VOID-001 فاکتور فروش رسمی', exact: true }).click();
+  await page.getByRole('button', { name: 'ابطال فاکتور', exact: true }).click();
+  await expect(page.getByText('فاکتور INV-TEST-P2P-VOID-001 با ثبت اتمی ابطال شد.')).toBeVisible();
+
+  const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
+  expect(persistedInvoices[0].status).toBe('ابطال‌شده');
+
+  const intents = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<Array<{ packet: { storageKey: string; payload: unknown } }>>((resolve, reject) => {
+        const transaction = db.transaction('peerPublications', 'readonly');
+        const request = transaction.objectStore('peerPublications').getAll();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+  expect(intents.some((intent) =>
+    intent.packet.storageKey === invoiceStorageKey &&
+    Array.isArray(intent.packet.payload) &&
+    intent.packet.payload.some((item: { id: string; status: string }) =>
+      item.id === 'test-p2p-void' && item.status === 'ابطال‌شده'
+    )
+  )).toBe(true);
+});
