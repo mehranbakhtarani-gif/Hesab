@@ -84,7 +84,8 @@ export function isStoredBankReconciliationSession(value: unknown): value is Stor
   const eventIds = item.reviewEvents.map((event) => event.eventId);
   return new Set(eventIds).size === eventIds.length && item.reviewEvents.every((event) =>
     event.sessionId === item.report?.sessionId &&
-    item.report?.rows.some((row) => row.statementLine.id === event.statementRowId),
+    item.report?.rows.some((row) => row.statementLine.id === event.statementRowId) &&
+    (event.resolvesEventIds ?? []).every((resolvedId) => resolvedId !== event.eventId && eventIds.includes(resolvedId)),
   );
 }
 
