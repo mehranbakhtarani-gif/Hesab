@@ -2731,7 +2731,6 @@ function HesabApp() {
       [STORAGE_KEYS.assets]: INITIAL_ASSETS,
       [STORAGE_KEYS.inventory]: INITIAL_INVENTORY,
       [STORAGE_KEYS.purchaseOrders]: [],
-      [STORAGE_KEYS.lockedFiscalYears]: [],
       [STORAGE_KEYS.fifoLayers]: nextFifoLayers,
       [STORAGE_KEYS.movements]: INITIAL_MOVEMENTS,
       [STORAGE_KEYS.bankTxs]: INITIAL_BANK_TXS,
