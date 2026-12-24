@@ -24,6 +24,10 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.warehouseSlips, { id: 'slip-1', slipNumber: 'SLIP-1', date: '1404/01/01', slipType: 'حواله خروج', partyName: 'customer', warehouse: 'main', totalWeightKg: 20, driverName: 'driver', status: 'صادر شده' }],
   [STORAGE_KEYS.bomFormulas, { id: 'bom-1', outputSku: 'OUT-1', outputName: 'fabric', batchSizeKg: 100, wastePct: 2, components: [{ sku: 'RAW-1', name: 'raw', qtyPerBatch: 102 }] }],
   [STORAGE_KEYS.subcontractJobs, { id: 'sub-1', orderNumber: 'SUB-1', contractorName: 'contractor', processType: 'رنگرزی', inputWeightKg: 20, outputWeightKg: 19, wagePerKgIrr: 5000, dueDate: '1404/02/01', status: 'در حال تولید' }],
+  [STORAGE_KEYS.voucherTemplates, { id: 'tpl-1', label: 'template', accountCode: '1000', accountName: 'cash', voucherType: 'expense', costCenter: 'ops', description: 'test', amount: 100 }],
+  [STORAGE_KEYS.pettyCash, { id: 'pc-1', title: 'fund', custodianName: 'custodian', accountCode: '1000', ceilingIrr: 1000, balanceIrr: 500, lastReplenished: '1404/01/01' }],
+  [STORAGE_KEYS.recurringVouchers, { id: 'rv-1', title: 'monthly', dayOfMonth: 1, accountCode: '1000', accountName: 'cash', amountIrr: 100, costCenter: 'ops', active: true }],
+  [STORAGE_KEYS.bankLoans, { id: 'loan-1', bankName: 'bank', contractNumber: 'L-1', principalIrr: 10000, interestRatePct: 18, totalInstallments: 12, paidInstallments: 1, monthlyInstallmentIrr: 900, nextDueDate: '1404/02/01' }],
 ];
 
 test('accepts supported empty collections and structurally valid business records', () => {
@@ -96,6 +100,33 @@ test('rejects incomplete employee, cost-center and customs dossier deltas', () =
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.costCenters, [{ ...costCenter, name: undefined }]), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.importDossiers, [{ ...dossier, cotageNumber: undefined }]), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.importDossiers, [{ ...dossier, foreignTotal: Number.NaN }]), false);
+});
+
+
+test('validates financial support collections and fiscal-year lock sets', () => {
+  for (const [key, record] of validRecords.filter(([key]) =>
+    [STORAGE_KEYS.voucherTemplates, STORAGE_KEYS.pettyCash, STORAGE_KEYS.recurringVouchers, STORAGE_KEYS.bankLoans].includes(key as any)
+  )) {
+    assert.equal(isSupportedMeshDeltaPayload(key, [record]), true, key);
+    assert.equal(isSupportedMeshDeltaPayload(key, []), true, key);
+  }
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.lockedFiscalYears, ['1404', '1405']), true);
+  assert.equal(isSupportedMeshDeltaPayload('lockedFiscalYears', []), true);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.lockedFiscalYears, ['1404', '1404']), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.lockedFiscalYears, ['']), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.lockedFiscalYears, [1404]), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.lockedFiscalYears, ['1404'], ['1405']), false);
+});
+
+test('rejects malformed financial support records', () => {
+  const template = validRecords.find(([key]) => key === STORAGE_KEYS.voucherTemplates)![1];
+  const pettyCash = validRecords.find(([key]) => key === STORAGE_KEYS.pettyCash)![1];
+  const recurring = validRecords.find(([key]) => key === STORAGE_KEYS.recurringVouchers)![1];
+  const loan = validRecords.find(([key]) => key === STORAGE_KEYS.bankLoans)![1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.voucherTemplates, [{ ...template, amount: '100' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.pettyCash, [{ ...pettyCash, balanceIrr: Number.NaN }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.recurringVouchers, [{ ...recurring, active: 1 }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.bankLoans, [{ ...loan, paidInstallments: 'one' }]), false);
 });
 
 test('rejects party records without the required price tier', () => {
