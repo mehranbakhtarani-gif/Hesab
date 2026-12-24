@@ -15,7 +15,7 @@ export interface CloudBackupManifest {
   byte_size: number;
   algorithm: 'AES-GCM-PBKDF2';
   kdf_algorithm: 'PBKDF2-SHA256';
-  kdf_iterations: 60000;
+  kdf_iterations: 100000;
   salt: string;
   iv: string;
   format: 'BILLION_HESAB_ENC_V1';
@@ -31,7 +31,7 @@ export function isCloudBackupManifest(value: unknown): value is CloudBackupManif
     typeof item.sha256 === 'string' && /^[0-9a-f]{64}$/.test(item.sha256) &&
     Number.isSafeInteger(item.byte_size) && Number(item.byte_size) > 0 && Number(item.byte_size) <= 20 * 1024 * 1024 &&
     item.algorithm === 'AES-GCM-PBKDF2' &&
-    item.kdf_algorithm === 'PBKDF2-SHA256' && item.kdf_iterations === 60000 &&
+    item.kdf_algorithm === 'PBKDF2-SHA256' && item.kdf_iterations === 100000 &&
     typeof item.salt === 'string' && item.salt.length === 24 && typeof item.iv === 'string' && item.iv.length === 16 &&
     item.format === 'BILLION_HESAB_ENC_V1' &&
     typeof item.created_at === 'string' && Number.isFinite(Date.parse(item.created_at));
@@ -71,7 +71,7 @@ async function sha256Hex(value: string): Promise<string> {
 }
 
 function assertStrongEncryptedEnvelope(envelope: EncryptedBackupEnvelope): void {
-  if (!isEncryptedBackupEnvelope(envelope) || envelope.alg !== 'AES-GCM-PBKDF2') {
+  if (!isEncryptedBackupEnvelope(envelope) || envelope.alg !== 'AES-GCM-PBKDF2' || envelope.iterations !== 100000) {
     throw new Error('بکاپ ابری فقط از قالب AES-256-GCM با PBKDF2 پشتیبانی می‌کند؛ الگوریتم جایگزین ناامن پذیرفته نیست.');
   }
   if (!globalThis.crypto?.subtle) {
