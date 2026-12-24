@@ -78,9 +78,9 @@ interface SettingsModalProps {
   userPrefs: UserPreferences;
   onUpdateUserPrefs: (next: UserPreferences) => void;
   company: CompanySettings;
-  onUpdateCompany: (next: CompanySettings) => void;
+  onUpdateCompany: (next: CompanySettings) => Promise<boolean>;
   invoiceSettings: InvoicePrintSettings;
-  onUpdateInvoiceSettings: (next: InvoicePrintSettings) => void;
+  onUpdateInvoiceSettings: (next: InvoicePrintSettings) => Promise<boolean>;
   snapshots: LocalSnapshotRecord[];
   onCreateSnapshot: (label: string) => void;
   onRestoreSnapshot: (snap: LocalSnapshotRecord) => void;
@@ -141,10 +141,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateOperatorPin,
   userPrefs,
   onUpdateUserPrefs,
-  company,
-  onUpdateCompany,
-  invoiceSettings,
-  onUpdateInvoiceSettings,
+  company: persistedCompany,
+  onUpdateCompany: commitCompanySettings,
+  invoiceSettings: persistedInvoiceSettings,
+  onUpdateInvoiceSettings: commitInvoiceSettings,
   snapshots,
   onCreateSnapshot,
   onRestoreSnapshot,
@@ -160,6 +160,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onNotify,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTabKey>(initialTab);
+  const [companyDraft, setCompanyDraft] = useState(persistedCompany);
+  const [invoiceSettingsDraft, setInvoiceSettingsDraft] = useState(persistedInvoiceSettings);
+  const [savingCompany, setSavingCompany] = useState(false);
+  const [savingInvoiceSettings, setSavingInvoiceSettings] = useState(false);
+  const company = companyDraft;
+  const invoiceSettings = invoiceSettingsDraft;
+  const onUpdateCompany = (next: CompanySettings) => setCompanyDraft(next);
+  const onUpdateInvoiceSettings = (next: InvoicePrintSettings) => setInvoiceSettingsDraft(next);
+  const companyDirty = JSON.stringify(companyDraft) !== JSON.stringify(persistedCompany);
+  const invoiceSettingsDirty = JSON.stringify(invoiceSettingsDraft) !== JSON.stringify(persistedInvoiceSettings);
+
+  useEffect(() => setCompanyDraft(persistedCompany), [persistedCompany]);
+  useEffect(() => setInvoiceSettingsDraft(persistedInvoiceSettings), [persistedInvoiceSettings]);
+
+  const handleSaveCompany = async () => {
+    if (!companyDirty || savingCompany) return;
+    setSavingCompany(true);
+    try {
+      if (await commitCompanySettings(companyDraft)) {
+        onNotify('تنظیمات شرکت پس از ثبت پایدار محلی ذخیره شد.');
+      }
+    } finally {
+      setSavingCompany(false);
+    }
+  };
+
+  const handleSaveInvoiceSettings = async () => {
+    if (!invoiceSettingsDirty || savingInvoiceSettings) return;
+    setSavingInvoiceSettings(true);
+    try {
+      if (await commitInvoiceSettings(invoiceSettingsDraft)) {
+        onNotify('تنظیمات فاکتور پس از ثبت پایدار محلی و انتشار P2P ذخیره شد.');
+      }
+    } finally {
+      setSavingInvoiceSettings(false);
+    }
+  };
+
   useEffect(() => {
     if (role === 'supervisor' && activeTab !== 'backup') setActiveTab('backup');
   }, [role, activeTab]);
