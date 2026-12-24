@@ -2752,7 +2752,8 @@ function HesabApp() {
         notes: input.notes,
       });
       const nextOrders = [order, ...purchaseOrders];
-      await commitDurableStorageBatch({ [STORAGE_KEYS.purchaseOrders]: nextOrders });
+      const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.purchaseOrders, nextOrders);
+      await commitDurableStorageBatch({ [STORAGE_KEYS.purchaseOrders]: nextOrders }, [], peerIntent);
       setPurchaseOrders(nextOrders);
       appendAudit('ایجاد سفارش خرید', 'تدارکات', `${order.orderNumber} · ${supplier.name} · ${toPersianDigits(order.lines.length)} قلم`);
       showToast(`سفارش خرید ${order.orderNumber} به‌صورت پیش‌نویس ثبت شد؛ هنوز موجودی یا بدهی ایجاد نشده است.`);
@@ -2773,7 +2774,8 @@ function HesabApp() {
     try {
       const updated = approvePurchaseOrder(order, new Date().toISOString());
       const nextOrders = purchaseOrders.map((candidate) => candidate.id === orderId ? updated : candidate);
-      await commitDurableStorageBatch({ [STORAGE_KEYS.purchaseOrders]: nextOrders });
+      const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.purchaseOrders, nextOrders);
+      await commitDurableStorageBatch({ [STORAGE_KEYS.purchaseOrders]: nextOrders }, [], peerIntent);
       setPurchaseOrders(nextOrders);
       appendAudit('تأیید سفارش خرید', 'تدارکات', orderId);
       showToast('سفارش خرید تأیید شد؛ هنوز بدهی حسابداری ایجاد نشده است.');
@@ -2792,7 +2794,8 @@ function HesabApp() {
     try {
       const updated = markPurchaseOrderOrdered(order, new Date().toISOString(), expectedDate || undefined);
       const nextOrders = purchaseOrders.map((candidate) => candidate.id === orderId ? updated : candidate);
-      await commitDurableStorageBatch({ [STORAGE_KEYS.purchaseOrders]: nextOrders });
+      const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.purchaseOrders, nextOrders);
+      await commitDurableStorageBatch({ [STORAGE_KEYS.purchaseOrders]: nextOrders }, [], peerIntent);
       setPurchaseOrders(nextOrders);
       appendAudit('ارسال سفارش خرید به تأمین‌کننده', 'تدارکات', orderId);
       showToast('وضعیت سفارش به سفارش‌گذاری‌شده تغییر کرد.');
@@ -2811,7 +2814,8 @@ function HesabApp() {
     try {
       const updated = cancelPurchaseOrder(order);
       const nextOrders = purchaseOrders.map((candidate) => candidate.id === orderId ? updated : candidate);
-      await commitDurableStorageBatch({ [STORAGE_KEYS.purchaseOrders]: nextOrders });
+      const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.purchaseOrders, nextOrders);
+      await commitDurableStorageBatch({ [STORAGE_KEYS.purchaseOrders]: nextOrders }, [], peerIntent);
       setPurchaseOrders(nextOrders);
       appendAudit('لغو سفارش خرید', 'تدارکات', orderId);
       showToast('سفارش خرید لغو شد؛ رسیدهای ثبت‌شده قابل لغو خودکار نیستند.');
