@@ -1168,6 +1168,50 @@ test('party publication intent survives reload and is durably applied by the pai
   }
 });
 
+
+test('currency rate publication intent survives reload and reaches the paired device', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    const currency = {
+      code: 'EUR',
+      title: 'یورو',
+      rateToIrr: 720000,
+      changePct: 0,
+      updatedAt: '2026-12-24',
+    };
+    await a.page.evaluate((value) =>
+      (window as any).__hesabP2pTest.commitWithPeerIntent(
+        'billion_hesab_currencies_v2',
+        [value],
+        'e2e-currency-rate-op',
+      ), currency);
+
+    await a.page.reload();
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => row.id), b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toContain('e2e-currency-rate-op');
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const rows = await (window as any).__hesabP2pTest.readLocalRecord('currencies');
+      return (rows as any[]).some((row) => row.code === 'EUR' && row.rateToIrr === 720000);
+    }), { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
 test('bank reconciliation review events sync durably and concurrent peer decisions require a later explicit resolution', async ({ browser }) => {
   test.setTimeout(210_000);
   const { a, b } = await pairDevices(browser);
