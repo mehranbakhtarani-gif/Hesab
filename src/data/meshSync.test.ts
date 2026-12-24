@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload, mergeInvoiceSettings } from './meshSync';
 import { STORAGE_KEYS } from './storage';
-import { DEFAULT_INVOICE_SETTINGS } from './accountingData';
+import { DEFAULT_COMPANY_SETTINGS, DEFAULT_INVOICE_SETTINGS } from './accountingData';
 
 const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.journals, { id: 'j1', docNumber: 'DOC-1', date: '1404/01/01', description: 'journal', accountCode: '1000', accountName: 'cash', debit: 10, credit: 0, status: 'قطعی' }],
@@ -161,6 +161,13 @@ test('rejects malformed voucher-template P2P deltas', () => {
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.voucherTemplates, [{ ...template, voucherType: 42 }]), false);
 });
 
+
+test('keeps company singleton settings outside the current P2P delta contract', () => {
+  // Company settings remain in the durable local/cloud record batch. They are
+  // intentionally not queued as P2P until singleton conflict/merge semantics
+  // are implemented; the receiver must reject this unsupported object payload.
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS), false);
+});
 
 test('synchronizes invoice numbering monotonically without overwriting divergent print preferences', () => {
   const local = { ...DEFAULT_INVOICE_SETTINGS, nextInvoiceSeq: 120 };

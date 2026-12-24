@@ -4659,8 +4659,10 @@ function HesabApp() {
               });
               const nextCompany = { ...company, fiscalYear: nextYear };
               const nextJournals = [closing.openingNextYearVoucher, closing.closingTempVoucher, ...journals];
+              // Company settings are a singleton object and are not part of the
+              // current P2P delta contract. Keep them in the durable local/cloud
+              // batch, but publish only the supported journal collection here.
               const fiscalClosePeerIntents = [
-                createPeerPublicationIntent(STORAGE_KEYS.company, nextCompany),
                 createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals),
               ];
               try { await commitDurableStorageBatch({ [STORAGE_KEYS.company]: nextCompany, [STORAGE_KEYS.journals]: nextJournals }, [], fiscalClosePeerIntents); }
