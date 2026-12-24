@@ -40,7 +40,7 @@ const OverviewWorkspace = lazy(() => import('./components/OverviewWorkspace').th
 const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then((module) => ({ default: module.PartiesWorkspace })));
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
-import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
+import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload, mergeLockedFiscalYears } from './data/meshSync';
 import { ensureLocalMeshIdentity, loadPairedPeersFromIdb, savePairedPeerToIdb } from './data/indexedDbVault';
 import { matchesPeerConflictOriginSnapshot, validatePeerConflictResolutionPacket } from './data/peerConflictResolutionProtocol';
 import { acceptPeerAnswer, acceptPeerOffer, closePeerConnection, createPeerOffer, getConnectedPeerDeviceIds, sendPeerOperationToDevice, subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
@@ -1367,6 +1367,9 @@ function HesabApp() {
         } else if (pkt.storageKey === STORAGE_KEYS.movements) {
           nextValue = mergeRecordsByKey(movements, pkt.payload as WarehouseMovement[], (r) => r.id);
           applyState = () => setMovements(nextValue as WarehouseMovement[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.lockedFiscalYears) {
+          nextValue = mergeLockedFiscalYears(lockedFiscalYears, pkt.payload);
+          applyState = () => setLockedFiscalYears(nextValue as string[]);
         } else if (pkt.storageKey === STORAGE_KEYS.bankTxs) {
           nextValue = mergeRecordsByKey(bankTxs, pkt.payload as BankTransaction[], (r) => r.id);
           applyState = () => setBankTxs(nextValue as BankTransaction[]);
@@ -1423,7 +1426,7 @@ function HesabApp() {
     [
       showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy,
       journals, invoices, cheques, inventory, fifoLayers, parties, movements, bankTxs,
-      assets, accounts, currencies, purchaseOrders, dyeLots, installments, warehouseSlips, bomFormulas, subcontractJobs,
+      assets, accounts, currencies, purchaseOrders, dyeLots, installments, warehouseSlips, bomFormulas, subcontractJobs, lockedFiscalYears,
       employees, costCenters, importDossiers,
     ]
   );
@@ -5450,7 +5453,8 @@ function HesabApp() {
         onLockPeriod={async () => {
           const year = normalizeFiscalYear(company.fiscalYear);
           const nextLockedYears = lockedFiscalYears.some((item) => normalizeFiscalYear(item) === year) ? lockedFiscalYears : [...lockedFiscalYears, year];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.lockedFiscalYears]: nextLockedYears }); }
+          const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.lockedFiscalYears, nextLockedYears);
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.lockedFiscalYears]: nextLockedYears }, [], peerIntent); }
           catch (error) { showToast(`قفل دوره مالی ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setLockedFiscalYears(nextLockedYears);
           appendAudit('قفل دوره مالی', 'عملیات پایان دوره', `سال مالی ${company.fiscalYear}`);
