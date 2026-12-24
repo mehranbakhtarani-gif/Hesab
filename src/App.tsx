@@ -3727,13 +3727,15 @@ function HesabApp() {
             }}
             onBulkImportItems={async (newItems) => {
               const nextInventory = [...newItems, ...inventory];
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.inventory, nextInventory);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory }, [], peerIntent);
               } catch (error) {
                 showToast(`ورود گروهی کالا ناموفق بود؛ اطلاعات قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return;
               }
               setInventory(nextInventory);
+              broadcastDeltaSilently(STORAGE_KEYS.inventory, nextInventory, true);
               appendAudit('ورود گروهی CSV انبار', 'انبار FIFO', `${toPersianDigits(newItems.length)} کالا وارد شد.`);
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(newItems.length)} کالا از فایل CSV به انبار اضافه شد.`);
@@ -3750,13 +3752,15 @@ function HesabApp() {
                   salePriceVip: Math.round((it.salePriceVip ?? it.fifoUnitCost * 1.1) * factor),
                 };
               });
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.inventory, nextInventory);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory }, [], peerIntent);
               } catch (error) {
                 showToast(`به‌روزرسانی قیمت‌ها ناموفق بود؛ اطلاعات قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return;
               }
               setInventory(nextInventory);
+              broadcastDeltaSilently(STORAGE_KEYS.inventory, nextInventory, true);
               appendAudit('به‌روزرسانی گروهی نرخ فروش', 'انبار FIFO', `${toPersianDigits(pctDelta)}٪ در دسته ${category}`);
               playAudioCue('success', audioEnabled);
               showToast(`لیست قیمت ${category} به میزان ${toPersianDigits(pctDelta)}٪ به‌روزرسانی شد.`);
