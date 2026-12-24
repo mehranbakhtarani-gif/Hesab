@@ -246,7 +246,8 @@ export async function mergeIncomingBankReconciliationSession(
   );
   const baseline = existing?.report ?? incoming.report;
   const report = rebuildReportFromReviewEvents(baseline, events);
-  const savedAt = [existing?.savedAt, incoming.savedAt].filter((value): value is string => Boolean(value)).sort().at(-1) ?? incoming.savedAt;
+  const savedAtCandidates = [existing?.savedAt, incoming.savedAt].filter((value): value is string => Boolean(value)).sort();
+  const savedAt = savedAtCandidates[savedAtCandidates.length - 1] ?? incoming.savedAt;
   const sourceFileName = incoming.savedAt >= (existing?.savedAt ?? '') ? incoming.sourceFileName : (existing?.sourceFileName ?? incoming.sourceFileName);
   mergedSession = { version: 1, report, sourceFileName, savedAt, reviewEvents: events };
   const confirmedVoucherIds = new Set(report.rows
