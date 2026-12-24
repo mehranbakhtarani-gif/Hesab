@@ -5,6 +5,7 @@ type FieldType = 'string' | 'number' | 'boolean' | 'array';
 interface MeshRecordSchema {
   identity: 'id' | 'code';
   required: Record<string, FieldType>;
+  nonEmpty?: string[];
 }
 
 const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
@@ -59,17 +60,17 @@ const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
   [STORAGE_KEYS.accounts, { identity: 'code', required: {
     title: 'string', level: 'string', group: 'string', normalSide: 'string',
   } }],
-  [STORAGE_KEYS.importDossiers, { identity: 'id', required: {
+  [STORAGE_KEYS.importDossiers, { identity: 'id', nonEmpty: ['cotageNumber', 'supplierName', 'customsOffice', 'goodsDescription', 'currencyCode', 'status'], required: {
     cotageNumber: 'string', supplierName: 'string', customsOffice: 'string',
     goodsDescription: 'string', currencyCode: 'string', foreignTotal: 'number',
     customsDutyIrr: 'number', etaDate: 'string', status: 'string',
   } }],
-  [STORAGE_KEYS.employees, { identity: 'id', required: {
+  [STORAGE_KEYS.employees, { identity: 'id', nonEmpty: ['personnelCode', 'fullName', 'department', 'roleTitle'], required: {
     personnelCode: 'string', fullName: 'string', nationalId: 'string', department: 'string',
     roleTitle: 'string', baseMonthlySalaryIrr: 'number', housingAllowanceIrr: 'number',
     groceryBonusIrr: 'number', childrenCount: 'number', active: 'boolean',
   } }],
-  [STORAGE_KEYS.costCenters, { identity: 'id', required: {
+  [STORAGE_KEYS.costCenters, { identity: 'id', nonEmpty: ['code', 'name', 'status'], required: {
     code: 'string', name: 'string', manager: 'string', monthlyBudgetIrr: 'number',
     actualExpenseIrr: 'number', status: 'string',
   } }],
@@ -131,6 +132,9 @@ export function isSupportedMeshDeltaPayload(storageKey: string, payload: unknown
     if (typeof identity !== 'string' || identity.trim().length === 0 || seen.has(identity)) return false;
     for (const [field, type] of Object.entries(schema.required)) {
       if (!hasValidField(value[field], type)) return false;
+    }
+    for (const field of schema.nonEmpty ?? []) {
+      if (typeof value[field] !== 'string' || value[field].trim().length === 0) return false;
     }
     seen.add(identity);
   }
