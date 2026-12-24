@@ -59,6 +59,15 @@ const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
   [STORAGE_KEYS.accounts, { identity: 'code', required: {
     title: 'string', level: 'string', group: 'string', normalSide: 'string',
   } }],
+  [STORAGE_KEYS.employees, { identity: 'id', required: {
+    personnelCode: 'string', fullName: 'string', nationalId: 'string', department: 'string',
+    roleTitle: 'string', baseMonthlySalaryIrr: 'number', housingAllowanceIrr: 'number',
+    groceryBonusIrr: 'number', childrenCount: 'number', active: 'boolean',
+  } }],
+  [STORAGE_KEYS.costCenters, { identity: 'id', required: {
+    code: 'string', name: 'string', manager: 'string', monthlyBudgetIrr: 'number',
+    actualExpenseIrr: 'number', status: 'string',
+  } }],
   [STORAGE_KEYS.currencies, { identity: 'code', required: {
     title: 'string', rateToIrr: 'number', changePct: 'number', updatedAt: 'string',
   } }],
