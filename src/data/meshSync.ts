@@ -62,6 +62,15 @@ const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
   [STORAGE_KEYS.currencies, { identity: 'code', required: {
     title: 'string', rateToIrr: 'number', changePct: 'number', updatedAt: 'string',
   } }],
+  [STORAGE_KEYS.dyeLots, { identity: 'id', required: {
+    lotCode: 'string', shadeName: 'string', shadeHex: 'string', productName: 'string',
+    dyeHouse: 'string', weightKg: 'number', cartonCount: 'number', qualityStatus: 'string',
+  } }],
+  [STORAGE_KEYS.installments, { identity: 'id', required: {
+    contractNumber: 'string', customerName: 'string', totalAmountIrr: 'number',
+    downPaymentIrr: 'number', installmentsCount: 'number', paidCount: 'number',
+    monthlyAmountIrr: 'number', nextDueDate: 'string',
+  } }],
 ]); 
 
 function getMeshRecordSchema(storageKey: string): MeshRecordSchema | undefined {
