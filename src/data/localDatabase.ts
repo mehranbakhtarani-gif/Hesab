@@ -367,6 +367,10 @@ export async function deletePeerPublicationIntent(id: string): Promise<void> {
 export async function persistLocalMetaEntriesAtomically(
   entries: Array<{ key: string; value: unknown }>,
   validate?: (existing: Array<{ key: string; value: unknown }>) => void,
+  resolveEntries?: (
+    existing: Array<{ key: string; value: unknown }>,
+    proposed: Array<{ key: string; value: unknown }>,
+  ) => Array<{ key: string; value: unknown }>,
 ): Promise<void> {
   if (!entries.length) return;
   if (entries.some((entry) => !entry.key || entry.key === 'localRevision')) {
@@ -376,7 +380,11 @@ export async function persistLocalMetaEntriesAtomically(
   await db.transaction('rw', db.meta, async () => {
     const existing = (await db.meta.toArray()).map(({ key, value }) => ({ key, value }));
     validate?.(existing);
-    for (const entry of entries) await db.meta.put(entry);
+    const resolvedEntries = resolveEntries?.(existing, entries) ?? entries;
+    if (resolvedEntries.some((entry) => !entry.key || entry.key === 'localRevision')) {
+      throw new Error('کلید فرادادهٔ ذخیره‌سازی معتبر نیست.');
+    }
+    for (const entry of resolvedEntries) await db.meta.put(entry);
   });
 }
 
