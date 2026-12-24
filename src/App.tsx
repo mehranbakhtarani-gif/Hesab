@@ -3797,11 +3797,15 @@ function HesabApp() {
                 cheque: target, nextStatus: status, docNumber: generateNextDocNumber(journals),
               }) : null;
               const nextJournals = chkJournal ? [chkJournal, ...journals] : journals;
+              const chequePeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.cheques, nextCheques),
+                ...(chkJournal ? [createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals)] : []),
+              ];
               try {
                 await commitDurableStorageBatch({
                   [STORAGE_KEYS.cheques]: nextCheques,
                   ...(chkJournal ? { [STORAGE_KEYS.journals]: nextJournals } : {}),
-                });
+                }, [], chequePeerIntents);
               } catch (error) { showToast(`ثبت وضعیت چک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setCheques(nextCheques);
               if (chkJournal) setJournals(nextJournals);
@@ -3852,7 +3856,8 @@ function HesabApp() {
               const docNum = generateNextDocNumber(journals);
               const trJournal = buildFundTransferJournal({ fromAccountName: fromAcc, toAccountName: toAcc, amountIrr, note, docNumber: docNum });
               const nextJournals = [trJournal, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              const transferPeerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], transferPeerIntent); }
               catch (error) { showToast(`انتقال وجه ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
               appendAudit('انتقال وجه بین‌حسابی', 'خزانه', `${fromAcc} ← ${toAcc} · سند ${docNum}`);
@@ -3889,11 +3894,15 @@ function HesabApp() {
                 return inc > 0 ? { ...a, accumulatedDepreciation: Math.min(a.cost, a.accumulatedDepreciation + inc) } : a;
               });
               const nextJournals = journal ? [journal, ...journals] : journals;
+              const depreciationPeerIntents = journal ? [
+                createPeerPublicationIntent(STORAGE_KEYS.assets, nextAssets),
+                createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals),
+              ] : [];
               try {
                 await commitDurableStorageBatch({
                   [STORAGE_KEYS.assets]: nextAssets,
                   ...(journal ? { [STORAGE_KEYS.journals]: nextJournals } : {}),
-                });
+                }, [], depreciationPeerIntents);
               } catch (error) { showToast(`ثبت استهلاک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setAssets(nextAssets);
               if (journal) setJournals(nextJournals);
@@ -3942,7 +3951,11 @@ function HesabApp() {
               const nextJournals = [journal, ...journals];
               const nextAssets = assets.map((a) => a.id === assetId
                 ? { ...a, status: 'خارج از رده' as const, accumulatedDepreciation: a.cost } : a);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.assets]: nextAssets }); }
+              const disposalPeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals),
+                createPeerPublicationIntent(STORAGE_KEYS.assets, nextAssets),
+              ];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.assets]: nextAssets }, [], disposalPeerIntents); }
               catch (error) { showToast(`واگذاری دارایی ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
               setAssets(nextAssets);
@@ -4350,7 +4363,11 @@ function HesabApp() {
               const docNum = generateNextDocNumber(journals);
               const pcJournal = buildPettyCashJournal({ fundTitle: targetPc?.title ?? 'تنخواه مرکزی', deltaIrr, reason, docNumber: docNum });
               const nextJournals = [pcJournal, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.pettyCash]: nextPettyCash, [STORAGE_KEYS.journals]: nextJournals }); }
+              const pettyCashPeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.pettyCash, nextPettyCash),
+                createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals),
+              ];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.pettyCash]: nextPettyCash, [STORAGE_KEYS.journals]: nextJournals }, [], pettyCashPeerIntents); }
               catch (error) { showToast(`عملیات تنخواه ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setPettyCash(nextPettyCash); setJournals(nextJournals);
               appendAudit('عملیات تنخواه', 'خزانه', `${targetPc?.title ?? 'تنخواه'} · سند ${docNum}`);
@@ -4411,7 +4428,11 @@ function HesabApp() {
               const nextLoans = bankLoans.map((l) => l.id === id ? { ...l, paidInstallments: Math.min(l.totalInstallments, l.paidInstallments + 1) } : l);
               const loanJournal = buildLoanInstallmentJournal({ loan: targetLoan, docNumber: generateNextDocNumber(journals) });
               const nextJournals = [loanJournal, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankLoans]: nextLoans, [STORAGE_KEYS.journals]: nextJournals }); }
+              const loanPaymentPeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.bankLoans, nextLoans),
+                createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals),
+              ];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankLoans]: nextLoans, [STORAGE_KEYS.journals]: nextJournals }, [], loanPaymentPeerIntents); }
               catch (error) { showToast(`پرداخت قسط تسهیلات ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setBankLoans(nextLoans); setJournals(nextJournals);
               playAudioCue('success', audioEnabled);
@@ -4428,7 +4449,11 @@ function HesabApp() {
               });
               const nextCompany = { ...company, fiscalYear: nextYear };
               const nextJournals = [closing.openingNextYearVoucher, closing.closingTempVoucher, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.company]: nextCompany, [STORAGE_KEYS.journals]: nextJournals }); }
+              const fiscalClosePeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.company, nextCompany),
+                createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals),
+              ];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.company]: nextCompany, [STORAGE_KEYS.journals]: nextJournals }, [], fiscalClosePeerIntents); }
               catch (error) { showToast(`بستن سال مالی ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setCompany(nextCompany);
               setJournals(nextJournals);
