@@ -2093,3 +2093,77 @@ test('full demo reset publishes durable tombstones to a paired device and preser
     await closeDevices([a, b]);
   }
 });
+
+
+test('sender restart preserves an unacknowledged P2P operation and delivers it after reconnect', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    await expect.poll(async () => a.page.evaluate(() =>
+      (window as any).__hesabP2pTest.connectedPeers().length), { timeout: 10_000 }).toBe(0);
+
+    const operationId = 'e2e-p2p-sender-restart-001';
+    const journal = {
+      id: 'e2e-p2p-sender-restart-journal',
+      docNumber: 'E2E-P2P-RESTART',
+      date: '2026-12-24',
+      description: 'durable sender outbox survives a full page restart',
+      accountCode: '1001',
+      accountName: 'صندوق',
+      debit: 1850,
+      credit: 0,
+      status: 'قطعی',
+    };
+    const packet = {
+      type: 'STATE_DELTA',
+      fromDeviceId: a.id,
+      fromName: 'device-a',
+      storageKey: JOURNALS_KEY,
+      payload: [journal],
+      sentAt: new Date().toISOString(),
+    };
+    await a.page.evaluate(({ packet, operationId, targetId }) =>
+      (window as any).__hesabP2pTest.queuePacket(packet, operationId, [targetId]),
+    { packet, operationId, targetId: b.id });
+
+    const beforeRestart = await a.page.evaluate((peerId) =>
+      (window as any).__hesabP2pTest.pendingFor(peerId), b.id);
+    expect(beforeRestart).toHaveLength(1);
+    expect(beforeRestart[0].id).toBe(operationId);
+    expect(beforeRestart[0].acknowledgedDeviceIds).not.toContain(b.id);
+
+    await a.page.reload();
+    await expect(a.page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+    await a.page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+
+    const afterRestart = await a.page.evaluate((peerId) =>
+      (window as any).__hesabP2pTest.pendingFor(peerId), b.id);
+    expect(afterRestart).toHaveLength(1);
+    expect(afterRestart[0].id).toBe(operationId);
+    expect(afterRestart[0].acknowledgedDeviceIds).not.toContain(b.id);
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+
+    await expect.poll(async () => b.page.evaluate(async ({ id, recordId }) => {
+      const api = (window as any).__hesabP2pTest;
+      const [received, records] = await Promise.all([api.hasReceived(id), api.readLocalRecord('journals')]);
+      return received && (records as any[]).some((row) => row.id === recordId);
+    }, { id: operationId, recordId: journal.id }), { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 20_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+    const received = await b.page.evaluate(() =>
+      (window as any).__hesabP2pTest.readLocalRecord('journals'));
+    expect((received as any[]).filter((row) => row.id === journal.id)).toHaveLength(1);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
