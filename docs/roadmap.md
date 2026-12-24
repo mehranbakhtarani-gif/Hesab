@@ -439,3 +439,13 @@ This section supersedes earlier dated status notes above where they conflict wit
 5. Review and promote the broad Integration candidate to Main only after the above acceptance gates and release review.
 
 No new overall completion percentage is asserted. Local-first implementation, P2P feature coverage, cloud-backup implementation, Preview deployment and real-device production acceptance remain separate measures.
+
+
+## Verified execution update — 2026-12-24 (treasury local-first regression coverage)
+
+- PR #223, `test(treasury): cover durable cheque and depreciation workflows`, is merged into `integration/final-main-merge-v2` as `cf4e742228f7ba3e12035643e6145c8cd107f945`.
+- The exact PR head `515347d7064279a0fdd90dfc3468113180cab076` passed all three required CI workflows: browser Playwright, integration validation and PostgreSQL migration tests. Browser job `browser-e2e` completed successfully; its production PWA build and Playwright test step both passed.
+- New browser regressions verify that cheque status transition to «پاس شده» commits the cheque and journal locally and creates durable P2P publication intents for both records; fixed-asset monthly depreciation commits the asset and journal, creates both publication intents, and prevents a duplicate depreciation voucher for the same month.
+- This closes a focused treasury test-coverage gap. It does not prove all treasury mutation paths, real-device P2P delivery, Supabase live sync, or authenticated cloud backup/restore.
+- PR #15 automatically advanced to candidate head `cf4e742228f7ba3e12035643e6145c8cd107f945`; it remains Draft and unmerged. `main` is unchanged. No release promotion is implied by merging this test-only PR.
+- The historical `25/31 (81%)` progress snapshot earlier in this file remains stale and is not a current completion percentage. Do not use it as an overall roadmap or production-readiness score.
