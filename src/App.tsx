@@ -1262,6 +1262,8 @@ function HesabApp() {
           [STORAGE_KEYS.assets]: assets,
           [STORAGE_KEYS.accounts]: accounts,
           [STORAGE_KEYS.currencies]: currencies,
+          [STORAGE_KEYS.dyeLots]: dyeLots,
+          [STORAGE_KEYS.installments]: installments,
         };
         if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload)) {
           try {
@@ -1368,6 +1370,12 @@ function HesabApp() {
         } else if (pkt.storageKey === STORAGE_KEYS.currencies) {
           nextValue = mergeRecordsByKey(currencies, pkt.payload as CurrencyRate[], (r) => r.code);
           applyState = () => setCurrencies(nextValue as CurrencyRate[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.dyeLots) {
+          nextValue = mergeRecordsByKey(dyeLots, pkt.payload as DyeLotRecord[], (r) => r.id);
+          applyState = () => setDyeLots(nextValue as DyeLotRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.installments) {
+          nextValue = mergeRecordsByKey(installments, pkt.payload as InstallmentPlanRecord[], (r) => r.id);
+          applyState = () => setInstallments(nextValue as InstallmentPlanRecord[]);
         }
 
         if (applyState && nextValue !== undefined) {
@@ -1388,7 +1396,7 @@ function HesabApp() {
     [
       showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy,
       journals, invoices, cheques, inventory, fifoLayers, parties, movements, bankTxs,
-      assets, accounts, currencies, purchaseOrders,
+      assets, accounts, currencies, purchaseOrders, dyeLots, installments,
     ]
   );
 
