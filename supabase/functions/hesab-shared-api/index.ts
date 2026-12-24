@@ -173,6 +173,7 @@ function decodeBase64(value: string): Uint8Array | null {
 function isAesBackupEnvelope(value: unknown): value is {
   format: "BILLION_HESAB_ENC_V1";
   alg: "AES-GCM-PBKDF2";
+  iterations: 60000;
   salt: string;
   iv: string;
   ciphertext: string;
@@ -181,7 +182,7 @@ function isAesBackupEnvelope(value: unknown): value is {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
   if (item.format !== "BILLION_HESAB_ENC_V1" || item.alg !== "AES-GCM-PBKDF2" ||
-      typeof item.createdAt !== "string" || !Number.isFinite(Date.parse(item.createdAt)) ||
+      item.iterations !== 60000 || typeof item.createdAt !== "string" || !Number.isFinite(Date.parse(item.createdAt)) ||
       typeof item.salt !== "string" || typeof item.iv !== "string" || typeof item.ciphertext !== "string") return false;
   const salt = decodeBase64(item.salt);
   const iv = decodeBase64(item.iv);
@@ -366,6 +367,81 @@ Deno.serve(async (req: Request) => {
   if (action === "cloud_backup_list") return await cloudBackupList(req);
   if (action === "cloud_backup_download") return await cloudBackupDownload(req, body);
   if (action === "cloud_backup_delete") return await cloudBackupDelete(req, body, session.deviceId);
+
+  // Preserve the deployed v9 single-latest encrypted backup contract while
+  // the versioned cloud-backup API adds immutable history and manifests.
+  if (action === "backup_upload") {
+    const envelope = body.envelope;
+    if (!envelope || typeof envelope !== "object" || Array.isArray(envelope)) {
+      return json(req, { error: "ساختار پشتیبان رمزگذاری‌شده معتبر نیست." }, 400);
+    }
+    const value = envelope as Record<string, unknown>;
+    if (value.format !== "BILLION_HESAB_ENC_V1" || value.alg !== "AES-GCM-PBKDF2" ||
+        typeof value.salt !== "string" || value.salt.length > 128 ||
+        typeof value.iv !== "string" || value.iv.length > 64 ||
+        typeof value.ciphertext !== "string" || value.ciphertext.length < 32 ||
+        value.ciphertext.length > 24_000_000 ||
+        typeof value.createdAt !== "string" || !Number.isFinite(Date.parse(value.createdAt)) ||
+        !Number.isInteger(value.iterations === undefined ? 60_000 : Number(value.iterations)) ||
+        Number(value.iterations ?? 60_000) < 60_000 || Number(value.iterations ?? 60_000) > 1_000_000) {
+      return json(req, { error: "فقط envelope معتبر AES-GCM برای ذخیره ابری پذیرفته می‌شود." }, 400);
+    }
+    const serialized = JSON.stringify(value);
+    const uploaded = await admin.storage.from("hesab-encrypted-backups").upload(
+      "workspace/latest.json",
+      serialized,
+      { contentType: "application/json", cacheControl: "0", upsert: true },
+    );
+    if (uploaded.error) return json(req, { error: "ذخیرهٔ پشتیبان رمزگذاری‌شده در فضای ابری انجام نشد." }, 500);
+    await admin.from("hesab_audit_events").insert({
+      device_id: session.deviceId,
+      action: "encrypted_backup_uploaded",
+      entity_key: "workspace/latest.json",
+      metadata: { size_bytes: new TextEncoder().encode(serialized).byteLength, algorithm: "AES-GCM-PBKDF2" },
+    });
+    return json(req, {
+      success: true,
+      stored_at: new Date().toISOString(),
+      size_bytes: new TextEncoder().encode(serialized).byteLength,
+    });
+  }
+
+  if (action === "backup_download") {
+    const downloaded = await admin.storage.from("hesab-encrypted-backups").download("workspace/latest.json");
+    if (downloaded.error || !downloaded.data) {
+      return json(req, { error: "هنوز پشتیبان ابری در دسترس نیست." }, 404);
+    }
+    const raw = await downloaded.data.text();
+    if (raw.length > 30_000_000) return json(req, { error: "حجم پشتیبان ابری از حد مجاز بیشتر است." }, 413);
+    let envelope: unknown;
+    try { envelope = JSON.parse(raw); } catch { return json(req, { error: "فایل پشتیبان ابری مخدوش است." }, 500); }
+    if (!envelope || typeof envelope !== "object" ||
+        (envelope as Record<string, unknown>).format !== "BILLION_HESAB_ENC_V1" ||
+        (envelope as Record<string, unknown>).alg !== "AES-GCM-PBKDF2" ||
+        typeof (envelope as Record<string, unknown>).salt !== "string" ||
+        typeof (envelope as Record<string, unknown>).iv !== "string" ||
+        typeof (envelope as Record<string, unknown>).ciphertext !== "string" ||
+        ((envelope as Record<string, unknown>).ciphertext as string).length > 24_000_000 ||
+        typeof (envelope as Record<string, unknown>).createdAt !== "string" ||
+        !Number.isInteger((envelope as Record<string, unknown>).iterations === undefined ? 60_000 : Number((envelope as Record<string, unknown>).iterations)) ||
+        Number((envelope as Record<string, unknown>).iterations ?? 60_000) < 60_000 ||
+        Number((envelope as Record<string, unknown>).iterations ?? 60_000) > 1_000_000) {
+      return json(req, { error: "فایل ذخیره‌شده پشتیبان رمزگذاری‌شده معتبر نیست." }, 500);
+    }
+    await admin.from("hesab_audit_events").insert({
+      device_id: session.deviceId,
+      action: "encrypted_backup_downloaded",
+      entity_key: "workspace/latest.json",
+      metadata: { algorithm: "AES-GCM-PBKDF2" },
+    });
+    return json(req, { success: true, envelope });
+  }
+
+  // The currently deployed contract deliberately disables server-side shared-record
+  // sync; keep P2P as the only live sync transport.
+  if (action === "snapshot" || action === "pull" || action === "apply") {
+    return json(req, { error: "همگام‌سازی زندهٔ ابری غیرفعال است؛ همگام‌سازی فقط مستقیم P2P انجام می‌شود.", code: "LIVE_SYNC_DISABLED" }, 410);
+  }
 
   if (action === "snapshot") {
     const records = await admin.from("hesab_records")
