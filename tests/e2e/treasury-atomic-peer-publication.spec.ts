@@ -72,7 +72,8 @@ test('petty cash and bank-loan installment batches persist all P2P publication i
   for (const key of expectedKeys) {
     expect(matched.some((intent) => intent.packet.storageKey === key), `missing durable P2P intent for ${key}`).toBe(true);
   }
-  expect(new Set(matched.map((intent) => intent.id)).size).toBe(3);
+  // Petty cash and loan repayment each publish their own journal intent.
+  expect(new Set(matched.map((intent) => intent.id)).size).toBe(4);
   for (const intent of matched) expect(intent.packet.payload).toBeTruthy();
   expect(pageErrors).toEqual([]);
 });
