@@ -1260,7 +1260,10 @@ function HesabApp() {
             (pkt.deletedRecordIds !== undefined &&
               (!Array.isArray(pkt.deletedRecordIds) ||
                 pkt.deletedRecordIds.some((id) => typeof id !== 'string' || id.trim().length === 0) ||
-                new Set(pkt.deletedRecordIds).size !== pkt.deletedRecordIds.length))) {
+                new Set(pkt.deletedRecordIds).size !== pkt.deletedRecordIds.length ||
+                pkt.deletedRecordIds.some((id) => (pkt.payload as unknown[]).some((row) =>
+                  row && typeof row === 'object' && !Array.isArray(row) &&
+                  (row as { id?: unknown }).id === id))))) {
           showToast('پیام P2P نامعتبر یا پشتیبانی‌نشده بود؛ تأیید دریافت صادر نمی‌شود.');
           return false;
         }
