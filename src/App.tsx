@@ -205,7 +205,6 @@ import {
   resetAllDemoData,
   saveStored,
   commitBackupRestoreBatch,
-  saveStoredBatch,
   setStorageConflictKeys,
   recoverMissingSharedRecordsFromLocalDatabase,
   createLocalFirstStorageRecoveryBundle,
@@ -2655,14 +2654,42 @@ function HesabApp() {
     try {
       if (scope === 'settings') {
         // Device-local preferences must have a replayable IndexedDB journal;
-        // a best-effort localStorage write is not sufficient before publishing UI.
+        // shared settings and their P2P intents commit in the same transaction.
         const { [STORAGE_KEYS.userPrefs]: localUserPrefs, ...sharedValues } = values;
+        const peerIntents = Object.entries(sharedValues)
+          .filter(([key, payload]) => isSupportedMeshDeltaPayload(key, payload))
+          .map(([key, payload]) => createPeerPublicationIntent(key, payload, key === STORAGE_KEYS.company ? company : invoiceSettings));
         await commitBackupRestoreBatch(
           sharedValues,
           { [STORAGE_KEYS.userPrefs]: localUserPrefs },
+          [],
+          peerIntents,
         );
+        for (const [key, payload] of Object.entries(sharedValues)) {
+          if (peerIntents.some((intent) => (intent.packet as { storageKey?: string }).storageKey === key)) {
+            broadcastDeltaSilently(key, payload, true);
+          }
+        }
       } else {
-        await saveStoredBatch(values);
+        const sharedValues = Object.fromEntries(Object.entries(values)
+          .filter(([key]) => Boolean(SHARED_STORAGE_KEY_MAP[key])));
+        const localValues = Object.fromEntries(Object.entries(values)
+          .filter(([key]) => !SHARED_STORAGE_KEY_MAP[key]));
+        const peerIntents = Object.entries(sharedValues)
+          .filter(([key, payload]) => isSupportedMeshDeltaPayload(key, payload))
+          .map(([key, payload]) => createPeerPublicationIntent(
+            key,
+            payload,
+            key === STORAGE_KEYS.invoices ? invoices
+              : key === STORAGE_KEYS.journals ? journals
+                : key === STORAGE_KEYS.voucherTemplates ? voucherTemplates : undefined,
+          ));
+        await commitBackupRestoreBatch(sharedValues, localValues, [], peerIntents);
+        for (const [key, payload] of Object.entries(sharedValues)) {
+          if (peerIntents.some((intent) => (intent.packet as { storageKey?: string }).storageKey === key)) {
+            broadcastDeltaSilently(key, payload, true);
+          }
+        }
       }
     } catch (error) {
       showToast(`بازنشانی انجام نشد؛ داده‌های فعلی حفظ شدند: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
