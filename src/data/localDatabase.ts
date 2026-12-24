@@ -229,16 +229,17 @@ export async function persistLocalRecords(
     options?: { expectedVersion?: number; enqueueForSync?: boolean; deleted?: boolean; allowConflictQueue?: boolean; skipIfUnchanged?: boolean };
   }>,
   metaEntries: Array<{ key: string; value: unknown }> = [],
-  peerPublicationIntents: Array<{ id: string; packet: unknown }> = [],
+  peerPublicationIntents: Array<{ id: string; packet: unknown }> | { id: string; packet: unknown } = [],
 ): Promise<Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }>> {
-  if (!records.length && !metaEntries.length && !peerPublicationIntents.length) return [];
+  if (!records.length && !metaEntries.length && !normalizedPeerPublicationIntents.length) return [];
   const keys = records.map((record) => record.recordKey);
   if (new Set(keys).size !== keys.length) throw new Error('هر کلید مشترک باید فقط یک‌بار در بسته ذخیره‌سازی باشد.');
   if (records.some((record) => !isSharedRecordKey(record.recordKey))) {
     throw new Error('کلید داده برای ذخیره‌سازی مشترک مجاز نیست.');
   }
+  const normalizedPeerPublicationIntents = Array.isArray(peerPublicationIntents) ? peerPublicationIntents : [peerPublicationIntents];
   const intentIds = new Set<string>();
-  for (const intent of peerPublicationIntents) {
+  for (const intent of normalizedPeerPublicationIntents) {
     if (!intent.id.trim() || intent.id !== intent.id.trim() || intentIds.has(intent.id)) {
       throw new Error('شناسهٔ قصد انتشار P2P معتبر یا یکتا نیست.');
     }
@@ -322,8 +323,8 @@ export async function persistLocalRecords(
       results.push({ recordKey, revision, ...(queuedId ? { outboxId: queuedId } : {}) });
     }
     if (recordsToPersist.length) await db.meta.put({ key: 'localRevision', value: revision });
-    if (peerPublicationIntents.length && recordsToPersist.length) {
-      for (const peerPublicationIntent of peerPublicationIntents) {
+    if (normalizedPeerPublicationIntents.length && recordsToPersist.length) {
+      for (const peerPublicationIntent of normalizedPeerPublicationIntents) {
         const intent: LocalPeerPublicationIntentRow = {
           id: peerPublicationIntent.id,
           packet: peerPublicationIntent.packet,
