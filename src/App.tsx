@@ -50,8 +50,10 @@ import { flushDurableMeshOutbox, queueDurableMeshPacket, recoverPendingPeerPubli
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
 import {
   exportBankReconciliationBackup,
+  loadLastBankReconciliationSession,
   mergeIncomingBankReconciliationSession,
   prepareBankReconciliationBackupRestore,
+  saveBankReconciliationSession,
 } from './data/bankReconciliationStore';
 
 async function publishPeerConflictResolution(
@@ -1456,6 +1458,8 @@ function HesabApp() {
         listConflicts: typeof listDurablePeerConflicts;
         validateConflictPacket: (packet: MeshDeltaPacket, senderId: string, operationId: string) => Promise<boolean>;
         closePeer: typeof closePeerConnection;
+        saveBankReconciliationSession: typeof saveBankReconciliationSession;
+        loadLastBankReconciliationSession: typeof loadLastBankReconciliationSession;
         seedConflictSagaStage: (input: { conflictId: string; originDeviceId: string; recordKey: string; localPayload: unknown; remotePayload: unknown; choice: 'local' | 'remote'; stage: 'intent' | 'committed' | 'published' }) => Promise<string>;
       };
     };
@@ -1520,6 +1524,8 @@ function HesabApp() {
         ));
       },
       closePeer: closePeerConnection,
+      saveBankReconciliationSession,
+      loadLastBankReconciliationSession,
       seedConflictSagaStage: async (input) => {
         await recordDurablePeerConflict({
           id: input.conflictId,
