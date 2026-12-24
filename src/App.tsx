@@ -4112,7 +4112,8 @@ function HesabApp() {
             accounts={accounts}
             onAddAccount={async (node) => {
               const nextAccounts = [...accounts, node];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.accounts]: nextAccounts }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.accounts, nextAccounts);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.accounts]: nextAccounts }, [], peerIntent); }
               catch (error) { showToast(`تعریف حساب انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setAccounts(nextAccounts);
               appendAudit('تعریف حساب جدید', 'کدینگ حساب‌ها', `${node.code} - ${node.title}`);
