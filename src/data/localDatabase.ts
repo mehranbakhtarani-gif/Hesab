@@ -229,21 +229,23 @@ export async function persistLocalRecords(
     options?: { expectedVersion?: number; enqueueForSync?: boolean; deleted?: boolean; allowConflictQueue?: boolean; skipIfUnchanged?: boolean };
   }>,
   metaEntries: Array<{ key: string; value: unknown }> = [],
-  peerPublicationIntent?: { id: string; packet: unknown },
+  peerPublicationIntents: Array<{ id: string; packet: unknown }> = [],
 ): Promise<Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }>> {
-  if (!records.length && !metaEntries.length) return [];
+  if (!records.length && !metaEntries.length && !peerPublicationIntents.length) return [];
   const keys = records.map((record) => record.recordKey);
   if (new Set(keys).size !== keys.length) throw new Error('هر کلید مشترک باید فقط یک‌بار در بسته ذخیره‌سازی باشد.');
   if (records.some((record) => !isSharedRecordKey(record.recordKey))) {
     throw new Error('کلید داده برای ذخیره‌سازی مشترک مجاز نیست.');
   }
-  if (peerPublicationIntent) {
-    if (!peerPublicationIntent.id.trim() || peerPublicationIntent.id !== peerPublicationIntent.id.trim()) {
-      throw new Error('شناسهٔ قصد انتشار P2P معتبر نیست.');
+  const intentIds = new Set<string>();
+  for (const intent of peerPublicationIntents) {
+    if (!intent.id.trim() || intent.id !== intent.id.trim() || intentIds.has(intent.id)) {
+      throw new Error('شناسهٔ قصد انتشار P2P معتبر یا یکتا نیست.');
     }
-    const serializedPacket = JSON.stringify(peerPublicationIntent.packet);
-    if (!serializedPacket || !peerPublicationIntent.packet ||
-        typeof peerPublicationIntent.packet !== 'object' || Array.isArray(peerPublicationIntent.packet)) {
+    intentIds.add(intent.id);
+    const serializedPacket = JSON.stringify(intent.packet);
+    if (!serializedPacket || !intent.packet ||
+        typeof intent.packet !== 'object' || Array.isArray(intent.packet)) {
       throw new Error('بستهٔ قصد انتشار P2P باید یک شیء JSON معتبر باشد.');
     }
   }
@@ -320,17 +322,19 @@ export async function persistLocalRecords(
       results.push({ recordKey, revision, ...(queuedId ? { outboxId: queuedId } : {}) });
     }
     if (recordsToPersist.length) await db.meta.put({ key: 'localRevision', value: revision });
-    if (peerPublicationIntent && recordsToPersist.length) {
-      const intent: LocalPeerPublicationIntentRow = {
-        id: peerPublicationIntent.id,
-        packet: peerPublicationIntent.packet,
-        createdAt: now,
-      };
-      const existingIntent = await db.peerPublications.get(intent.id);
-      if (existingIntent && !isSamePeerPublicationIntent(existingIntent, intent)) {
-        throw new Error('شناسهٔ قصد انتشار P2P قبلاً برای بستهٔ دیگری استفاده شده است.');
+    if (peerPublicationIntents.length && recordsToPersist.length) {
+      for (const peerPublicationIntent of peerPublicationIntents) {
+        const intent: LocalPeerPublicationIntentRow = {
+          id: peerPublicationIntent.id,
+          packet: peerPublicationIntent.packet,
+          createdAt: now,
+        };
+        const existingIntent = await db.peerPublications.get(intent.id);
+        if (existingIntent && !isSamePeerPublicationIntent(existingIntent, intent)) {
+          throw new Error('شناسهٔ قصد انتشار P2P قبلاً برای بستهٔ دیگری استفاده شده است.');
+        }
+        if (!existingIntent) await db.peerPublications.add(intent);
       }
-      if (!existingIntent) await db.peerPublications.add(intent);
     }
     for (const entry of metaEntries) {
       if (!entry.key || entry.key === 'localRevision') throw new Error('کلید فرادادهٔ ذخیره‌سازی معتبر نیست.');
