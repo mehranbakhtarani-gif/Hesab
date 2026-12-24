@@ -1348,6 +1348,114 @@ test('dye lot, installment and journal records publish as one durable multi-doma
   }
 });
 
+
+test('warehouse slip, BOM formula and subcontract records recover and sync with their linked journal', async ({ browser }) => {
+  test.setTimeout(210_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    const journal = {
+      id: 'e2e-ops-batch-journal',
+      docNumber: 'E2E-OPS-BATCH',
+      date: '2026-12-24',
+      description: 'subcontract fee and operations journal',
+      accountCode: '1001',
+      accountName: 'cash',
+      debit: 500,
+      credit: 0,
+      status: 'قطعی',
+    };
+    const slip = {
+      id: 'e2e-warehouse-slip-001',
+      slipNumber: 'SLIP-P2P-001',
+      date: '2026-12-24',
+      slipType: 'حواله خروج',
+      partyName: 'P2P customer',
+      warehouse: 'main',
+      totalWeightKg: 20,
+      driverName: 'Test driver',
+      status: 'صادر شده',
+      linkedSku: 'E2E-SKU',
+      linkedQty: 2,
+      fifoDeducted: true,
+    };
+    const bom = {
+      id: 'e2e-bom-001',
+      outputSku: 'E2E-OUT',
+      outputName: 'P2P fabric',
+      batchSizeKg: 100,
+      wastePct: 2,
+      components: [{ sku: 'E2E-RAW', name: 'raw material', qtyPerBatch: 102 }],
+    };
+    const subcontract = {
+      id: 'e2e-subcontract-001',
+      orderNumber: 'SUB-P2P-001',
+      contractorName: 'P2P contractor',
+      processType: 'رنگرزی',
+      inputWeightKg: 20,
+      outputWeightKg: 19,
+      wagePerKgIrr: 5000,
+      dueDate: '2027-01-15',
+      status: 'در حال تولید',
+    };
+    await a.page.evaluate(({ journal, slip, bom, subcontract }) => {
+      const api = (window as any).__hesabP2pTest;
+      return api.commitWithPeerIntents({
+        billion_hesab_journals_v2: [journal],
+        billion_hesab_slips_v2: [slip],
+        billion_hesab_bom_v2: [bom],
+        billion_hesab_subcontract_jobs_v2: [subcontract],
+      }, [
+        { storageKey: 'billion_hesab_journals_v2', payload: [journal], operationId: 'e2e-ops-journal-op' },
+        { storageKey: 'billion_hesab_slips_v2', payload: [slip], operationId: 'e2e-ops-slip-op' },
+        { storageKey: 'billion_hesab_bom_v2', payload: [bom], operationId: 'e2e-ops-bom-op' },
+        { storageKey: 'billion_hesab_subcontract_jobs_v2', payload: [subcontract], operationId: 'e2e-ops-subcontract-op' },
+      ]);
+    }, { journal, slip, bom, subcontract });
+
+    await a.page.reload();
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => row.id).sort(), b.id),
+    { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toEqual([
+      'e2e-ops-bom-op',
+      'e2e-ops-journal-op',
+      'e2e-ops-slip-op',
+      'e2e-ops-subcontract-op',
+    ]);
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const api = (window as any).__hesabP2pTest;
+      const [journals, slips, formulas, jobs] = await Promise.all([
+        api.readLocalRecord('journals'),
+        api.readLocalRecord('warehouseSlips'),
+        api.readLocalRecord('bomFormulas'),
+        api.readLocalRecord('subcontractJobs'),
+      ]);
+      return {
+        journal: (journals as any[]).some((row) => row.id === 'e2e-ops-batch-journal'),
+        slip: (slips as any[]).some((row) => row.id === 'e2e-warehouse-slip-001'),
+        bom: (formulas as any[]).some((row) => row.id === 'e2e-bom-001'),
+        subcontract: (jobs as any[]).some((row) => row.id === 'e2e-subcontract-001'),
+      };
+    }), { timeout: 45_000, intervals: [100, 250, 500, 1000] }).toEqual({
+      journal: true, slip: true, bom: true, subcontract: true,
+    });
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
 test('bank reconciliation review events sync durably and concurrent peer decisions require a later explicit resolution', async ({ browser }) => {
   test.setTimeout(210_000);
   const { a, b } = await pairDevices(browser);
