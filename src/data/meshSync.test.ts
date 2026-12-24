@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload, mergeInvoiceSettings } from './meshSync';
+import { getMeshRecordIdentityField, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload, mergeInvoiceSettings } from './meshSync';
 import { STORAGE_KEYS } from './storage';
 import { DEFAULT_COMPANY_SETTINGS, DEFAULT_INVOICE_SETTINGS } from './accountingData';
 
@@ -190,4 +190,12 @@ test('synchronizes invoice numbering monotonically without overwriting divergent
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.invoiceSettings, { ...remote, nextInvoiceSeq: 0 }), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.invoiceSettings, { ...remote, nextInvoiceSeq: 1.5 }), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.invoiceSettings, { ...remote, showSku: 'yes' }), false);
+});
+
+
+test('resolves P2P deletion identity fields for code-keyed master data', () => {
+  assert.equal(getMeshRecordIdentityField(STORAGE_KEYS.accounts), 'code');
+  assert.equal(getMeshRecordIdentityField(STORAGE_KEYS.currencies), 'code');
+  assert.equal(getMeshRecordIdentityField(STORAGE_KEYS.journals), 'id');
+  assert.equal(getMeshRecordIdentityField(STORAGE_KEYS.parties), 'id');
 });
