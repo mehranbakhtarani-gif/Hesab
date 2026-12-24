@@ -62,7 +62,7 @@ test('BOM production atomically persists P2P intents for inventory, FIFO, moveme
   await formula.getByRole('button', { name: 'اجرای دستور تولید و صدور سند' }).click();
   await expect(page.getByText(/دستور تولید اجرا شد/)).toBeVisible({ timeout: 15_000 });
 
-  const intents = await expect.poll(() => page.evaluate(async () => {
+  const readIntents = () => page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('hesab-local-first-v1');
       request.onsuccess = () => resolve(request.result);
@@ -78,23 +78,17 @@ test('BOM production atomically persists P2P intents for inventory, FIFO, moveme
     } finally {
       db.close();
     }
-  })).toPass({ timeout: 15_000 }).then(async () => page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('hesab-local-first-v1');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    try {
-      return await new Promise<Array<{ id: string; packet: { storageKey: string; payload: unknown } }>>((resolve, reject) => {
-        const transaction = db.transaction('peerPublications', 'readonly');
-        const request = transaction.objectStore('peerPublications').getAll();
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-    } finally {
-      db.close();
-    }
-  }));
+  });
+  await expect.poll(async () => {
+    const rows = await readIntents();
+    return rows.filter((intent) => [
+      'billion_hesab_inventory_v2',
+      'billion_hesab_fifo_layers_v2',
+      'billion_hesab_movements_v2',
+      'billion_hesab_journals_v2',
+    ].includes(intent.packet.storageKey)).length;
+  }, { timeout: 15_000 }).toBe(4);
+  const intents = await readIntents();
 
   const expectedKeys = [
     'billion_hesab_inventory_v2',
