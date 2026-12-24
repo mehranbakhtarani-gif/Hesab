@@ -2462,8 +2462,8 @@ function HesabApp() {
     return true;
   };
 
-    const localRestoreValues: Record<string, unknown> = {};
   const handleImportBackup = async (jsonText: string): Promise<boolean> => {
+    const localRestoreValues: Record<string, unknown> = {};
     let snap: Partial<FullBackupSnapshot>;
     try {
       const parsed = parseBackupRootSafely(jsonText);
@@ -2506,7 +2506,7 @@ function HesabApp() {
     if (snap.warehouseSlips) durableValues[STORAGE_KEYS.warehouseSlips] = snap.warehouseSlips;
     if (snap.bomFormulas) durableValues[STORAGE_KEYS.bomFormulas] = snap.bomFormulas;
     if (snap.installments) durableValues[STORAGE_KEYS.installments] = snap.installments;
-    if (snap.pinnedInvoices) durableValues[STORAGE_KEYS.pinnedInvoices] = snap.pinnedInvoices;
+    if (snap.pinnedInvoices) localRestoreValues[STORAGE_KEYS.pinnedInvoices] = snap.pinnedInvoices;
     if (snap.auditLogs) durableValues[STORAGE_KEYS.auditLogs] = snap.auditLogs;
     if (snap.notifications) durableValues[STORAGE_KEYS.notifications] = snap.notifications;
     if (snap.company) durableValues[STORAGE_KEYS.company] = snap.company;
@@ -2710,6 +2710,7 @@ function HesabApp() {
       STORAGE_KEYS.offlineQueue,
       STORAGE_KEYS.userPrefs,
       STORAGE_KEYS.themeMode,
+      STORAGE_KEYS.pinnedInvoices,
     ]);
     const localResetValues: Record<string, unknown> = {};
     const sharedResetValues: Record<string, unknown> = {};
@@ -3345,8 +3346,7 @@ function HesabApp() {
             pinnedIds={pinnedInvoices}
             onTogglePin={async (id) => {
               const nextPinned = pinnedInvoices.includes(id) ? pinnedInvoices.filter((p) => p !== id) : [...pinnedInvoices, id];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.pinnedInvoices]: nextPinned }); }
-              catch (error) { showToast(`تغییر سنجاق فاکتور ذخیره نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              await saveStored(STORAGE_KEYS.pinnedInvoices, nextPinned);
               setPinnedInvoices(nextPinned);
             }}
             openComposerSignal={invoiceComposerSignal}
