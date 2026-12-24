@@ -300,7 +300,7 @@ test('journal edits wait for durable commit and preserve the draft on IndexedDB 
   await createDialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
   await expect(createDialog).toBeHidden({ timeout: 15_000 });
 
-  await page.getByRole('button', { name: 'اسناد حسابداری', exact: true }).click();
+  await page.getByLabel('اسناد حسابداری', { exact: true }).click();
   const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), journalStorageKey);
   expect(stored).toHaveLength(1);
   const editButtonName = `ویرایش سند ${stored[0].docNumber}`;
