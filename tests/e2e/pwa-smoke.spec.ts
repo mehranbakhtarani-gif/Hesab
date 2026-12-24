@@ -1021,10 +1021,12 @@ test('full JSON backup restores the complete bank reconciliation session namespa
   const openBackupSettings = async () => {
     const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
     await sidebar.hover();
-    const systemGroup = page.getByRole('button', { name: 'کنترل و سیستم', exact: true });
-    await expect(systemGroup).toBeVisible();
-    await systemGroup.click();
-    const settingsEntry = page.getByRole('button', { name: 'تنظیمات سیستم', exact: true });
+    const settingsEntry = sidebar.getByRole('button', { name: 'تنظیمات سیستم', exact: true });
+    if ((await settingsEntry.count()) === 0) {
+      // In expanded mode the system group may start collapsed; in compact mode
+      // its module buttons are already rendered without a group heading.
+      await sidebar.getByRole('button', { name: 'کنترل و سیستم', exact: true }).click();
+    }
     await expect(settingsEntry).toBeVisible();
     await settingsEntry.click();
     const settings = page.getByRole('dialog', { name: 'تنظیمات کاربری، شرکت و فاکتور' });
