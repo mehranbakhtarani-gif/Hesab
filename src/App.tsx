@@ -1216,7 +1216,7 @@ function HesabApp() {
           case STORAGE_KEYS.pettyCash: setPettyCash(resolution.chosenPayload as typeof pettyCash); break;
           case STORAGE_KEYS.recurringVouchers: setRecurringVouchers(resolution.chosenPayload as typeof recurringVouchers); break;
           case STORAGE_KEYS.bankLoans: setBankLoans(resolution.chosenPayload as typeof bankLoans); break;
-          case STORAGE_KEYS.lockedFiscalYears: setLockedFiscalYears(resolution.chosenPayload as typeof lockedFiscalYears); break;
+          case STORAGE_KEYS.lockedFiscalYears: setLockedFiscalYears(Array.from(new Set([...lockedFiscalYears, ...(resolution.chosenPayload as string[])]))); break;
           default: return false;
         }
         showToast('نتیجهٔ حل تعارض از دستگاه همتا پس از تطبیق نسخهٔ مبدأ به‌صورت پایدار اعمال شد.');
