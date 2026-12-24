@@ -1210,6 +1210,7 @@ function HesabApp() {
         if (!operationId || !authenticatedSenderId || pkt.fromDeviceId !== authenticatedSenderId) return false;
         try {
           const result = await mergeIncomingBankReconciliationSession(pkt.payload);
+          window.dispatchEvent(new CustomEvent('hesab:bank-reconciliation-updated'));
           showToast(result.conflictRowIds.length
             ? `گزارش تطبیق بانکی دریافت شد؛ ${result.conflictRowIds.length} ردیف دارای تصمیم هم‌زمان است و برای بازبینی نگه داشته شد.`
             : 'گزارش و سابقهٔ تصمیم‌های تطبیق بانکی پس از ذخیرهٔ پایدار از دستگاه همتا دریافت شد.');
