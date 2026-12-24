@@ -1942,7 +1942,7 @@ test('invoice numbering settings synchronize monotonically across two durable br
     // Re-open the receiver from its own persisted browser profile. The merged
     // sequence must survive a full page reload, not merely React state updates.
     await b.page.reload();
-    await expect(b.page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+    await expect(b.page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
     await b.page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
     await b.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
     await expect.poll(async () => b.page.evaluate(async (key) => {
