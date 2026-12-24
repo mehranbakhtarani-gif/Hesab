@@ -3026,6 +3026,36 @@ function HesabApp() {
     );
   }
 
+  const handleCommitCompanySettings = async (nextCompany: CompanySettings): Promise<boolean> => {
+    try {
+      await commitDurableStorageBatch({ [STORAGE_KEYS.company]: nextCompany });
+      setCompany(nextCompany);
+      return true;
+    } catch (error) {
+      showToast(`ذخیره تنظیمات شرکت انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return false;
+    }
+  };
+
+  const handleCommitInvoiceSettings = async (nextSettings: InvoicePrintSettings): Promise<boolean> => {
+    const currentSequence = Number.isFinite(invoiceSettings.nextInvoiceSeq) ? Math.floor(invoiceSettings.nextInvoiceSeq) : 1;
+    const requestedSequence = Number.isFinite(nextSettings.nextInvoiceSeq) ? Math.floor(nextSettings.nextInvoiceSeq) : 1;
+    const durableSettings = {
+      ...nextSettings,
+      nextInvoiceSeq: Math.max(1, currentSequence, requestedSequence),
+    };
+    const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.invoiceSettings, durableSettings);
+    try {
+      await commitDurableStorageBatch({ [STORAGE_KEYS.invoiceSettings]: durableSettings }, [], peerIntent);
+      setInvoiceSettings(durableSettings);
+      broadcastDeltaSilently(STORAGE_KEYS.invoiceSettings, durableSettings, true);
+      return true;
+    } catch (error) {
+      showToast(`ذخیره تنظیمات فاکتور انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+      return false;
+    }
+  };
+
   return (
     <div
       dir="rtl"
@@ -5461,9 +5491,9 @@ function HesabApp() {
         userPrefs={userPrefs}
         onUpdateUserPrefs={setUserPrefs}
         company={company}
-        onUpdateCompany={setCompany}
+        onUpdateCompany={handleCommitCompanySettings}
         invoiceSettings={invoiceSettings}
-        onUpdateInvoiceSettings={setInvoiceSettings}
+        onUpdateInvoiceSettings={handleCommitInvoiceSettings}
         snapshots={snapshots}
         onCreateSnapshot={handleCreateSnapshot}
         onRestoreSnapshot={handleRestoreSnapshot}
