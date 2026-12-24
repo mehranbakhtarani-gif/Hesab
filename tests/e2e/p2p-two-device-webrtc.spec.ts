@@ -961,7 +961,7 @@ test('multi-record accounting batch recovers every P2P publication intent after 
         billion_hesab_invoices_v2: [invoice],
         billion_hesab_inventory_v2: [inventory],
       }, [
-        { storageKey: JOURNALS_KEY, payload: [journal], operationId: 'e2e-invoice-batch-journal-op' },
+        { storageKey: 'billion_hesab_journals_v2', payload: [journal], operationId: 'e2e-invoice-batch-journal-op' },
         { storageKey: 'billion_hesab_invoices_v2', payload: [invoice], operationId: 'e2e-invoice-batch-invoice-op' },
         { storageKey: 'billion_hesab_inventory_v2', payload: [inventory], operationId: 'e2e-invoice-batch-inventory-op' },
       ]);
