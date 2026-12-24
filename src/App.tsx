@@ -3315,14 +3315,18 @@ function HesabApp() {
                     (settlement && hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals))) {
                   showToast('تسویه فاکتور به دلیل قفل بودن دوره مالی متوقف شد.'); return;
                 }
+                const settlementPeerIntents = [
+                  createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices),
+                  ...(settlement ? [createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals)] : []),
+                ];
                 try {
-                  await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals });
+                  await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals }, [], settlementPeerIntents);
                 } catch (error) {
                   showToast(error instanceof Error ? `تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
                 }
                 setInvoices(nextInvoices); if (settlement) setJournals(nextJournals);
-                recordOfflineMutationAndBroadcast('invoices', `تسویه فاکتور ${target.invoiceNumber}`, target.partyName, STORAGE_KEYS.invoices, nextInvoices);
-                if (settlement) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+                recordOfflineMutationAndBroadcast('invoices', `تسویه فاکتور ${target.invoiceNumber}`, target.partyName, STORAGE_KEYS.invoices, nextInvoices, true);
+                if (settlement) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals, true);
                 appendAudit(`تسویه فاکتور و ثبت سند ${settlementVerb}`, 'فاکتورها', target.invoiceNumber);
                 playAudioCue('success', audioEnabled); showToast(`فاکتور ${target.invoiceNumber} با ثبت اتمی تسویه شد.`); return;
               }
@@ -3448,14 +3452,18 @@ function HesabApp() {
                     (newEntries.length > 0 && hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals))) {
                   showToast('تسویه گروهی به دلیل قفل بودن دوره مالی متوقف شد.'); return;
                 }
+                const bulkSettlementPeerIntents = [
+                  createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices),
+                  ...(newEntries.length ? [createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals)] : []),
+                ];
                 try {
-                  await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals });
+                  await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals }, [], bulkSettlementPeerIntents);
                 } catch (error) {
                   showToast(error instanceof Error ? `تسویه گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
                 }
                 setInvoices(nextInvoices); if (newEntries.length) setJournals(nextJournals);
-                recordOfflineMutationAndBroadcast('invoices', 'تسویه گروهی فاکتورها', `${targets.length} فاکتور`, STORAGE_KEYS.invoices, nextInvoices);
-                if (newEntries.length) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+                recordOfflineMutationAndBroadcast('invoices', 'تسویه گروهی فاکتورها', `${targets.length} فاکتور`, STORAGE_KEYS.invoices, nextInvoices, true);
+                if (newEntries.length) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals, true);
                 appendAudit('تسویه گروهی و ثبت اسناد تسویه', 'فاکتورها', `${toPersianDigits(targets.length)} فاکتور — ${toPersianDigits(newEntries.length)} سند`);
                 playAudioCue('success', audioEnabled); showToast(`${toPersianDigits(targets.length)} فاکتور به‌صورت اتمی تسویه شد.`); return;
               }
@@ -3511,18 +3519,23 @@ function HesabApp() {
                   (chequeIrr > 0 && hasClosedPeriodMutation(STORAGE_KEYS.cheques, nextCheques))) {
                 showToast('تسویه به دلیل قفل بودن دوره مالی متوقف شد.'); return;
               }
+              const mixedSettlementPeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices),
+                createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals),
+                ...(chequeIrr > 0 ? [createPeerPublicationIntent(STORAGE_KEYS.cheques, nextCheques)] : []),
+              ];
               try {
                 await commitDurableStorageBatch({
                   [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals,
                   ...(chequeIrr > 0 ? { [STORAGE_KEYS.cheques]: nextCheques } : {}),
-                });
+                }, [], mixedSettlementPeerIntents);
               } catch (error) {
                 showToast(error instanceof Error ? `تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
               }
               setInvoices(nextInvoices); setJournals(nextJournals); if (chequeIrr > 0) setCheques(nextCheques);
-              recordOfflineMutationAndBroadcast('invoices', `تسویه فاکتور ${target.invoiceNumber}`, target.partyName, STORAGE_KEYS.invoices, nextInvoices);
-              broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
-              if (chequeIrr > 0) broadcastDeltaSilently(STORAGE_KEYS.cheques, nextCheques);
+              recordOfflineMutationAndBroadcast('invoices', `تسویه فاکتور ${target.invoiceNumber}`, target.partyName, STORAGE_KEYS.invoices, nextInvoices, true);
+              broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals, true);
+              if (chequeIrr > 0) broadcastDeltaSilently(STORAGE_KEYS.cheques, nextCheques, true);
               appendAudit(`تسویه ترکیبی و ثبت سند ${isOutgoingSettlement ? 'پرداخت' : 'دریافت'}`, 'فاکتورها', `${target.invoiceNumber} به مبلغ ${totalPaidNow} ریال`);
               playAudioCue('success', audioEnabled); showToast(`تسویه ترکیبی فاکتور ${target.invoiceNumber} به‌صورت اتمی ثبت شد.`);
             }}
