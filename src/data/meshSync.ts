@@ -52,6 +52,10 @@ const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
     date: 'string', bankName: 'string', description: 'string', amount: 'number',
     type: 'string', reconciled: 'boolean',
   } }],
+  [STORAGE_KEYS.voucherTemplates, { identity: 'id', nonEmpty: ['label', 'accountCode', 'accountName'], required: {
+    label: 'string', accountCode: 'string', accountName: 'string', voucherType: 'string',
+    costCenter: 'string', description: 'string', amount: 'number',
+  } }],
   [STORAGE_KEYS.pettyCash, { identity: 'id', nonEmpty: ['title', 'accountCode'], required: {
     title: 'string', custodianName: 'string', accountCode: 'string',
     ceilingIrr: 'number', balanceIrr: 'number', lastReplenished: 'string',
