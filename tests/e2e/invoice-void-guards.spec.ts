@@ -373,7 +373,7 @@ test('mixed settlement is blocked in a locked fiscal year without creating a che
 
 test('single invoice void persists its invoice publication intent before reporting success', async ({ page }) => {
   const row = invoice('test-p2p-void', 'INV-TEST-P2P-VOID-001', false);
-  await seedIsolatedInvoices(page, [row], [], [{ id: 'j-inv-test-p2p-void-original' }]);
+  await seedIsolatedInvoices(page, [row], [], [{ id: 'j-inv-test-p2p-void-original', docNumber: 'JV-TEST-001', date: '۱۴۰۴/۰۹/۱۲', description: 'سند اولیه فاکتور آزمایشی', accountCode: '30101', accountName: 'حساب‌های دریافتنی', debit: 100000, credit: 100000, status: 'قطعی', lineItems: [{ accountCode: '30101', accountName: 'حساب‌های دریافتنی', description: 'فاکتور آزمایشی', debit: 100000, credit: 0 }, { accountCode: '40101', accountName: 'فروش', description: 'فاکتور آزمایشی', debit: 0, credit: 100000 }] }]);
   await openInvoices(page);
 
   await page.getByRole('button', { name: 'INV-TEST-P2P-VOID-001 فاکتور فروش رسمی', exact: true }).click();
