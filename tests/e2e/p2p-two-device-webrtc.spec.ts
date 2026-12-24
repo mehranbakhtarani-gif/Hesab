@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { DEFAULT_INVOICE_SETTINGS } from '../../src/data/accountingData';
 
 type Device = { context: BrowserContext; page: Page; id: string; name: string };
 
@@ -1256,6 +1257,425 @@ test('chart-of-accounts publication intent survives reload and reaches the paire
   }
 });
 
+
+test('dye lot, installment and journal records publish as one durable multi-domain recovery batch', async ({ browser }) => {
+  test.setTimeout(210_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    const journal = {
+      id: 'e2e-enterprise-batch-journal',
+      docNumber: 'E2E-ENTERPRISE-BATCH',
+      date: '2026-12-24',
+      description: 'enterprise batch posting',
+      accountCode: '1001',
+      accountName: 'cash',
+      debit: 1000,
+      credit: 0,
+      status: 'قطعی',
+    };
+    const dyeLot = {
+      id: 'e2e-dye-lot-001',
+      lotCode: 'DYE-P2P-001',
+      shadeName: 'navy',
+      shadeHex: '#112233',
+      productName: 'test fabric',
+      dyeHouse: 'P2P dye house',
+      weightKg: 20,
+      cartonCount: 2,
+      qualityStatus: 'تایید QC',
+    };
+    const installment = {
+      id: 'e2e-installment-001',
+      contractNumber: 'INS-P2P-001',
+      customerName: 'P2P installment customer',
+      totalAmountIrr: 12000,
+      downPaymentIrr: 2000,
+      installmentsCount: 5,
+      paidCount: 0,
+      monthlyAmountIrr: 2000,
+      nextDueDate: '2027-01-24',
+    };
+    await a.page.evaluate(({ journal, dyeLot, installment }) => {
+      const api = (window as any).__hesabP2pTest;
+      return api.commitWithPeerIntents({
+        billion_hesab_journals_v2: [journal],
+        billion_hesab_dyelots_v2: [dyeLot],
+        billion_hesab_installments_v2: [installment],
+      }, [
+        { storageKey: 'billion_hesab_journals_v2', payload: [journal], operationId: 'e2e-enterprise-journal-op' },
+        { storageKey: 'billion_hesab_dyelots_v2', payload: [dyeLot], operationId: 'e2e-enterprise-dye-op' },
+        { storageKey: 'billion_hesab_installments_v2', payload: [installment], operationId: 'e2e-enterprise-installment-op' },
+      ]);
+    }, { journal, dyeLot, installment });
+
+    await a.page.reload();
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => row.id).sort(), b.id),
+    { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toEqual([
+      'e2e-enterprise-dye-op',
+      'e2e-enterprise-installment-op',
+      'e2e-enterprise-journal-op',
+    ]);
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const api = (window as any).__hesabP2pTest;
+      const [journals, dyeLots, installments] = await Promise.all([
+        api.readLocalRecord('journals'),
+        api.readLocalRecord('dyeLots'),
+        api.readLocalRecord('installments'),
+      ]);
+      return {
+        journal: (journals as any[]).some((row) => row.id === 'e2e-enterprise-batch-journal'),
+        dyeLot: (dyeLots as any[]).some((row) => row.id === 'e2e-dye-lot-001'),
+        installment: (installments as any[]).some((row) => row.id === 'e2e-installment-001'),
+      };
+    }), { timeout: 45_000, intervals: [100, 250, 500, 1000] }).toEqual({
+      journal: true, dyeLot: true, installment: true,
+    });
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
+
+test('warehouse slip, BOM formula and subcontract records recover and sync with their linked journal', async ({ browser }) => {
+  test.setTimeout(210_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    const journal = {
+      id: 'e2e-ops-batch-journal',
+      docNumber: 'E2E-OPS-BATCH',
+      date: '2026-12-24',
+      description: 'subcontract fee and operations journal',
+      accountCode: '1001',
+      accountName: 'cash',
+      debit: 500,
+      credit: 0,
+      status: 'قطعی',
+    };
+    const slip = {
+      id: 'e2e-warehouse-slip-001',
+      slipNumber: 'SLIP-P2P-001',
+      date: '2026-12-24',
+      slipType: 'حواله خروج',
+      partyName: 'P2P customer',
+      warehouse: 'main',
+      totalWeightKg: 20,
+      driverName: 'Test driver',
+      status: 'صادر شده',
+      linkedSku: 'E2E-SKU',
+      linkedQty: 2,
+      fifoDeducted: true,
+    };
+    const bom = {
+      id: 'e2e-bom-001',
+      outputSku: 'E2E-OUT',
+      outputName: 'P2P fabric',
+      batchSizeKg: 100,
+      wastePct: 2,
+      components: [{ sku: 'E2E-RAW', name: 'raw material', qtyPerBatch: 102 }],
+    };
+    const subcontract = {
+      id: 'e2e-subcontract-001',
+      orderNumber: 'SUB-P2P-001',
+      contractorName: 'P2P contractor',
+      processType: 'رنگرزی',
+      inputWeightKg: 20,
+      outputWeightKg: 19,
+      wagePerKgIrr: 5000,
+      dueDate: '2027-01-15',
+      status: 'در حال تولید',
+    };
+    await a.page.evaluate(({ journal, slip, bom, subcontract }) => {
+      const api = (window as any).__hesabP2pTest;
+      return api.commitWithPeerIntents({
+        billion_hesab_journals_v2: [journal],
+        billion_hesab_slips_v2: [slip],
+        billion_hesab_bom_v2: [bom],
+        billion_hesab_subcontract_jobs_v2: [subcontract],
+      }, [
+        { storageKey: 'billion_hesab_journals_v2', payload: [journal], operationId: 'e2e-ops-journal-op' },
+        { storageKey: 'billion_hesab_slips_v2', payload: [slip], operationId: 'e2e-ops-slip-op' },
+        { storageKey: 'billion_hesab_bom_v2', payload: [bom], operationId: 'e2e-ops-bom-op' },
+        { storageKey: 'billion_hesab_subcontract_jobs_v2', payload: [subcontract], operationId: 'e2e-ops-subcontract-op' },
+      ]);
+    }, { journal, slip, bom, subcontract });
+
+    await a.page.reload();
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => row.id).sort(), b.id),
+    { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toEqual([
+      'e2e-ops-bom-op',
+      'e2e-ops-journal-op',
+      'e2e-ops-slip-op',
+      'e2e-ops-subcontract-op',
+    ]);
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const api = (window as any).__hesabP2pTest;
+      const [journals, slips, formulas, jobs] = await Promise.all([
+        api.readLocalRecord('journals'),
+        api.readLocalRecord('warehouseSlips'),
+        api.readLocalRecord('bomFormulas'),
+        api.readLocalRecord('subcontractJobs'),
+      ]);
+      return {
+        journal: (journals as any[]).some((row) => row.id === 'e2e-ops-batch-journal'),
+        slip: (slips as any[]).some((row) => row.id === 'e2e-warehouse-slip-001'),
+        bom: (formulas as any[]).some((row) => row.id === 'e2e-bom-001'),
+        subcontract: (jobs as any[]).some((row) => row.id === 'e2e-subcontract-001'),
+      };
+    }), { timeout: 45_000, intervals: [100, 250, 500, 1000] }).toEqual({
+      journal: true, slip: true, bom: true, subcontract: true,
+    });
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
+
+test('employee, cost-center and customs dossier deltas are durably applied and ACKed by a peer', async ({ browser }) => {
+  test.setTimeout(210_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    const employee = {
+      id: 'e2e-p2p-employee-001', personnelCode: 'E2E-EMP-001', fullName: 'P2P Employee',
+      nationalId: '', department: 'finance', roleTitle: 'accountant',
+      baseMonthlySalaryIrr: 1_000_000, housingAllowanceIrr: 0,
+      groceryBonusIrr: 0, childrenCount: 0, active: true,
+    };
+    const costCenter = {
+      id: 'e2e-p2p-cost-center-001', code: 'E2E-CC-001', name: 'P2P Operations',
+      manager: '', monthlyBudgetIrr: 2_000_000, actualExpenseIrr: 0, status: 'فعال',
+    };
+    const dossier = {
+      id: 'e2e-p2p-import-dossier-001', cotageNumber: 'E2E-COT-001',
+      supplierName: 'P2P supplier', customsOffice: 'Bandar Abbas',
+      goodsDescription: 'fabric', currencyCode: 'USD', foreignTotal: 100,
+      customsDutyIrr: 10_000, etaDate: '2026-12-30', status: 'در مسیر دریایی',
+    };
+    await a.page.evaluate(({ employee, costCenter, dossier }) => {
+      const api = (window as any).__hesabP2pTest;
+      return api.commitWithPeerIntents({
+        billion_hesab_employees_v2: [employee],
+        billion_hesab_cost_centers_v2: [costCenter],
+        billion_hesab_import_dossiers_v2: [dossier],
+      }, [
+        { storageKey: 'billion_hesab_employees_v2', payload: [employee], operationId: 'e2e-p2p-employee-op' },
+        { storageKey: 'billion_hesab_cost_centers_v2', payload: [costCenter], operationId: 'e2e-p2p-cost-center-op' },
+        { storageKey: 'billion_hesab_import_dossiers_v2', payload: [dossier], operationId: 'e2e-p2p-import-dossier-op' },
+      ]);
+    }, { employee, costCenter, dossier });
+
+    await a.page.reload();
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => row.id).sort(), b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toEqual([
+      'e2e-p2p-cost-center-op', 'e2e-p2p-employee-op', 'e2e-p2p-import-dossier-op',
+    ]);
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const api = (window as any).__hesabP2pTest;
+      const [employees, costCenters, importDossiers] = await Promise.all([
+        api.readLocalRecord('employees'),
+        api.readLocalRecord('costCenters'),
+        api.readLocalRecord('importDossiers'),
+      ]);
+      return {
+        employee: (employees as any[]).some((row) => row.id === 'e2e-p2p-employee-001'),
+        costCenter: (costCenters as any[]).some((row) => row.id === 'e2e-p2p-cost-center-001'),
+        dossier: (importDossiers as any[]).some((row) => row.id === 'e2e-p2p-import-dossier-001'),
+      };
+    }), { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toEqual({
+      employee: true, costCenter: true, dossier: true,
+    });
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
+
+test('financial supporting records and fiscal-year locks reach a paired device after reload', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    const template = {
+      id: 'e2e-p2p-voucher-template-001', label: 'P2P template',
+      accountCode: '1000', accountName: 'Cash', voucherType: 'expense',
+      costCenter: 'ops', description: 'P2P durable template', amount: 125_000,
+    };
+    const pettyCash = {
+      id: 'e2e-p2p-petty-cash-001', title: 'P2P petty cash',
+      custodianName: 'Test custodian', accountCode: '1000',
+      ceilingIrr: 1_000_000, balanceIrr: 500_000, lastReplenished: '2026-12-24',
+    };
+    const recurring = {
+      id: 'e2e-p2p-recurring-001', title: 'P2P recurring',
+      dayOfMonth: 1, accountCode: '1000', accountName: 'Cash',
+      amountIrr: 250_000, costCenter: 'ops', active: true,
+    };
+    const loan = {
+      id: 'e2e-p2p-bank-loan-001', bankName: 'P2P Bank',
+      contractNumber: 'E2E-LOAN-001', principalIrr: 10_000_000,
+      interestRatePct: 18, totalInstallments: 12, paidInstallments: 2,
+      monthlyInstallmentIrr: 950_000, nextDueDate: '2027-01-24',
+    };
+    const lockedYears = ['1404'];
+    await a.page.evaluate(({ template, pettyCash, recurring, loan, lockedYears }) => {
+      const api = (window as any).__hesabP2pTest;
+      return api.commitWithPeerIntents({
+        billion_hesab_voucher_tpls_v2: [template],
+        billion_hesab_petty_cash_v2: [pettyCash],
+        billion_hesab_recurring_v2: [recurring],
+        billion_hesab_loans_v2: [loan],
+        hesab_locked_fiscal_years: lockedYears,
+      }, [
+        { storageKey: 'billion_hesab_voucher_tpls_v2', payload: [template], operationId: 'e2e-p2p-template-op' },
+        { storageKey: 'billion_hesab_petty_cash_v2', payload: [pettyCash], operationId: 'e2e-p2p-petty-cash-op' },
+        { storageKey: 'billion_hesab_recurring_v2', payload: [recurring], operationId: 'e2e-p2p-recurring-op' },
+        { storageKey: 'billion_hesab_loans_v2', payload: [loan], operationId: 'e2e-p2p-bank-loan-op' },
+        { storageKey: 'hesab_locked_fiscal_years', payload: lockedYears, operationId: 'e2e-p2p-fiscal-lock-op' },
+      ]);
+    }, { template, pettyCash, recurring, loan, lockedYears });
+
+    await a.page.reload();
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => row.id).sort(), b.id),
+    { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toEqual([
+      'e2e-p2p-bank-loan-op', 'e2e-p2p-fiscal-lock-op', 'e2e-p2p-petty-cash-op',
+      'e2e-p2p-recurring-op', 'e2e-p2p-template-op',
+    ]);
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const api = (window as any).__hesabP2pTest;
+      const [templates, pettyCash, recurring, loans, lockedYears] = await Promise.all([
+        api.readLocalRecord('voucherTemplates'), api.readLocalRecord('pettyCash'),
+        api.readLocalRecord('recurringVouchers'), api.readLocalRecord('bankLoans'),
+        api.readLocalRecord('lockedFiscalYears'),
+      ]);
+      return {
+        template: (templates as any[]).some((row) => row.id === 'e2e-p2p-voucher-template-001'),
+        pettyCash: (pettyCash as any[]).some((row) => row.id === 'e2e-p2p-petty-cash-001'),
+        recurring: (recurring as any[]).some((row) => row.id === 'e2e-p2p-recurring-001'),
+        loan: (loans as any[]).some((row) => row.id === 'e2e-p2p-bank-loan-001'),
+        fiscalLock: (lockedYears as string[]).includes('1404'),
+      };
+    }), { timeout: 45_000, intervals: [100, 250, 500, 1000] }).toEqual({
+      template: true, pettyCash: true, recurring: true, loan: true, fiscalLock: true,
+    });
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
+test('P2P deletion tombstones preserve receiver data and create a durable conflict before ACK', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    const costCenter = {
+      id: 'e2e-p2p-delete-cost-center-001', code: 'E2E-DELETE-CC',
+      name: 'Deletion conflict fixture', manager: '',
+      monthlyBudgetIrr: 1_000_000, actualExpenseIrr: 0, status: 'فعال',
+    };
+    await a.page.evaluate((row) => (window as any).__hesabP2pTest.commitWithPeerIntents({
+      billion_hesab_cost_centers_v2: [row],
+    }, [{
+      storageKey: 'billion_hesab_cost_centers_v2',
+      payload: [row],
+      operationId: 'e2e-p2p-cost-center-create-for-delete',
+    }]), costCenter);
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const rows = await (window as any).__hesabP2pTest.readLocalRecord('costCenters');
+      return (rows as any[]).some((row) => row.id === 'e2e-p2p-delete-cost-center-001');
+    }), { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.commitWithPeerIntents({
+      billion_hesab_cost_centers_v2: [],
+    }, [{
+      storageKey: 'billion_hesab_cost_centers_v2',
+      payload: [],
+      operationId: 'e2e-p2p-cost-center-delete',
+      deletedRecordIds: ['e2e-p2p-delete-cost-center-001'],
+    }]));
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const conflicts = await (window as any).__hesabP2pTest.listConflicts();
+      return conflicts.some((row: any) =>
+        row.recordKey === 'billion_hesab_cost_centers_v2' &&
+        Array.isArray(row.remotePayload) && row.remotePayload.length === 0 &&
+        (row.localPayload as any[]).some((item) => item.id === 'e2e-p2p-delete-cost-center-001')
+      );
+    }), { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const rows = await (window as any).__hesabP2pTest.readLocalRecord('costCenters');
+      return (rows as any[]).some((row) => row.id === 'e2e-p2p-delete-cost-center-001');
+    }), { timeout: 10_000 }).toBe(true);
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
 test('bank reconciliation review events sync durably and concurrent peer decisions require a later explicit resolution', async ({ browser }) => {
   test.setTimeout(210_000);
   const { a, b } = await pairDevices(browser);
@@ -1401,6 +1821,134 @@ test('bank reconciliation review events sync durably and concurrent peer decisio
     await expect.poll(async () => b.page.evaluate(async (peerId) =>
       (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, a.id),
     { timeout: 30_000, intervals: [250, 500, 1000, 2000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
+
+test('invoice and FIFO inventory publication intents survive reload and apply on the paired device', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    const invoice = {
+      id: 'e2e-p2p-invoice-publication',
+      invoiceNumber: 'E2E-P2P-INV-001',
+      invoiceType: 'فروش',
+      partyName: 'P2P test customer',
+      warehouse: 'انبار مرکزی',
+      date: '2026-12-24',
+      dueDate: '2027-01-24',
+      subtotal: 1000,
+      discountAmount: 0,
+      vatAmount: 0,
+      amount: 1000,
+      paidAmount: 0,
+      creditAmount: 0,
+      currencyCode: 'IRR',
+      exchangeRate: 1,
+      daysOverdue: 0,
+      status: 'ارسال شده',
+      paymentTerms: 'نقدی',
+      items: [],
+    };
+    const inventoryItem = {
+      id: 'e2e-p2p-fifo-inventory',
+      sku: 'E2E-P2P-FIFO-001',
+      name: 'P2P FIFO test item',
+      category: 'مواد اولیه',
+      warehouse: 'انبار مرکزی',
+      unit: 'کیلوگرم',
+      qtyOnHand: 12,
+      reorderPoint: 2,
+      fifoUnitCost: 25,
+      totalValue: 300,
+      lastBatchDate: '2026-12-24',
+      lotNumber: 'E2E-FIFO-LOT-001',
+      cartonCount: 1,
+    };
+    await a.page.evaluate(({ invoice, inventoryItem }) => {
+      const api = (window as any).__hesabP2pTest;
+      return api.commitWithPeerIntents({
+        billion_hesab_invoices_v2: [invoice],
+        billion_hesab_inventory_v2: [inventoryItem],
+      }, [
+        { storageKey: 'billion_hesab_invoices_v2', payload: [invoice], operationId: 'e2e-invoice-publication-op' },
+        { storageKey: 'billion_hesab_inventory_v2', payload: [inventoryItem], operationId: 'e2e-fifo-inventory-publication-op' },
+      ]);
+    }, { invoice, inventoryItem });
+
+    await a.page.reload();
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => row.id).sort(), b.id),
+    { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toEqual([
+      'e2e-fifo-inventory-publication-op',
+      'e2e-invoice-publication-op',
+    ]);
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const api = (window as any).__hesabP2pTest;
+      const [invoices, inventory] = await Promise.all([
+        api.readLocalRecord('invoices'),
+        api.readLocalRecord('inventory'),
+      ]);
+      return {
+        invoice: (invoices as any[]).some((row) => row.id === 'e2e-p2p-invoice-publication'),
+        inventory: (inventory as any[]).some((row) => row.id === 'e2e-p2p-fifo-inventory'),
+      };
+    }), { timeout: 45_000, intervals: [100, 250, 500, 1000] }).toEqual({
+      invoice: true,
+      inventory: true,
+    });
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
+
+test('invoice numbering settings synchronize monotonically across two durable browser databases', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    const operationId = 'e2e-invoice-settings-monotonic-sequence-001';
+    const senderSettings = { ...DEFAULT_INVOICE_SETTINGS, nextInvoiceSeq: DEFAULT_INVOICE_SETTINGS.nextInvoiceSeq + 7 };
+    await a.page.evaluate(async ({ storageKey, payload, operationId }) => {
+      await (window as any).__hesabP2pTest.commitWithPeerIntent(storageKey, payload, operationId);
+      await (window as any).__hesabP2pTest.flushOutbox();
+    }, { storageKey: 'billion_hesab_invoice_settings_v2', payload: senderSettings, operationId });
+
+    await expect.poll(async () => b.page.evaluate(async (key) => {
+      const value = await (window as any).__hesabP2pTest.readLocalRecord(key);
+      return value?.nextInvoiceSeq ?? null;
+    }, 'invoiceSettings'), { timeout: 45_000, intervals: [100, 250, 500, 1000] })
+      .toBe(senderSettings.nextInvoiceSeq);
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+
+    // Re-open the receiver from its own persisted browser profile. The merged
+    // sequence must survive a full page reload, not merely React state updates.
+    await b.page.reload();
+    await b.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await b.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    await expect.poll(async () => b.page.evaluate(async (key) => {
+      const value = await (window as any).__hesabP2pTest.readLocalRecord(key);
+      return value?.nextInvoiceSeq ?? null;
+    }, 'invoiceSettings'), { timeout: 30_000, intervals: [100, 250, 500, 1000] })
+      .toBe(senderSettings.nextInvoiceSeq);
   } finally {
     await closeDevices([a, b]);
   }

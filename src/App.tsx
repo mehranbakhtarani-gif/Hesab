@@ -40,7 +40,7 @@ const OverviewWorkspace = lazy(() => import('./components/OverviewWorkspace').th
 const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then((module) => ({ default: module.PartiesWorkspace })));
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
-import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
+import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload, mergeInvoiceSettings } from './data/meshSync';
 import { ensureLocalMeshIdentity, loadPairedPeersFromIdb, savePairedPeerToIdb } from './data/indexedDbVault';
 import { matchesPeerConflictOriginSnapshot, validatePeerConflictResolutionPacket } from './data/peerConflictResolutionProtocol';
 import { acceptPeerAnswer, acceptPeerOffer, closePeerConnection, createPeerOffer, getConnectedPeerDeviceIds, sendPeerOperationToDevice, subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
@@ -762,6 +762,14 @@ function HesabApp() {
 
   const handlePerformUndo = useCallback(async () => {
     if (!lastUndo) return;
+    const undoPeerIntents = [
+      createPeerPublicationIntent(STORAGE_KEYS.journals, lastUndo.journals),
+      createPeerPublicationIntent(STORAGE_KEYS.invoices, lastUndo.invoices),
+      createPeerPublicationIntent(STORAGE_KEYS.cheques, lastUndo.cheques),
+      ...(lastUndo.inventory ? [createPeerPublicationIntent(STORAGE_KEYS.inventory, lastUndo.inventory)] : []),
+      ...(lastUndo.movements ? [createPeerPublicationIntent(STORAGE_KEYS.movements, lastUndo.movements)] : []),
+      ...(lastUndo.fifoLayers ? [createPeerPublicationIntent(STORAGE_KEYS.fifoLayers, lastUndo.fifoLayers)] : []),
+    ];
     try {
       await commitDurableStorageBatch({
         [STORAGE_KEYS.journals]: lastUndo.journals,
@@ -770,7 +778,7 @@ function HesabApp() {
         ...(lastUndo.inventory ? { [STORAGE_KEYS.inventory]: lastUndo.inventory } : {}),
         ...(lastUndo.movements ? { [STORAGE_KEYS.movements]: lastUndo.movements } : {}),
         ...(lastUndo.fifoLayers ? { [STORAGE_KEYS.fifoLayers]: lastUndo.fifoLayers } : {}),
-      });
+      }, [], undoPeerIntents);
     } catch (error) {
       showToast(`بازگردانی پایدار ناموفق بود؛ اطلاعات تغییر نکرد. ${error instanceof Error ? error.message : ''}`);
       return;
@@ -1187,7 +1195,10 @@ function HesabApp() {
           return true;
         }
 
-        await commitDurableStorageBatch({ [resolution.storageKey]: resolution.chosenPayload });
+        const resolvedPayload = resolution.storageKey === STORAGE_KEYS.lockedFiscalYears
+          ? Array.from(new Set([...lockedFiscalYears, ...(resolution.chosenPayload as string[])]))
+          : resolution.chosenPayload;
+        await commitDurableStorageBatch({ [resolution.storageKey]: resolvedPayload });
         switch (resolution.storageKey) {
           case STORAGE_KEYS.journals: setJournals(resolution.chosenPayload as JournalEntry[]); break;
           case STORAGE_KEYS.invoices: setInvoices(resolution.chosenPayload as InvoiceRecord[]); break;
@@ -1201,6 +1212,15 @@ function HesabApp() {
           case STORAGE_KEYS.assets: setAssets(resolution.chosenPayload as FixedAsset[]); break;
           case STORAGE_KEYS.accounts: setAccounts(resolution.chosenPayload as AccountNode[]); break;
           case STORAGE_KEYS.currencies: setCurrencies(resolution.chosenPayload as CurrencyRate[]); break;
+          case STORAGE_KEYS.employees: setEmployees(resolution.chosenPayload as typeof employees); break;
+          case STORAGE_KEYS.costCenters: setCostCenters(resolution.chosenPayload as typeof costCenters); break;
+          case STORAGE_KEYS.importDossiers: setImportDossiers(resolution.chosenPayload as typeof importDossiers); break;
+          case STORAGE_KEYS.voucherTemplates: setVoucherTemplates(resolution.chosenPayload as typeof voucherTemplates); break;
+          case STORAGE_KEYS.pettyCash: setPettyCash(resolution.chosenPayload as typeof pettyCash); break;
+          case STORAGE_KEYS.recurringVouchers: setRecurringVouchers(resolution.chosenPayload as typeof recurringVouchers); break;
+          case STORAGE_KEYS.bankLoans: setBankLoans(resolution.chosenPayload as typeof bankLoans); break;
+          case STORAGE_KEYS.lockedFiscalYears: setLockedFiscalYears(resolvedPayload as typeof lockedFiscalYears); break;
+          case STORAGE_KEYS.invoiceSettings: setInvoiceSettings(resolution.chosenPayload as InvoicePrintSettings); break;
           default: return false;
         }
         showToast('نتیجهٔ حل تعارض از دستگاه همتا پس از تطبیق نسخهٔ مبدأ به‌صورت پایدار اعمال شد.');
@@ -1237,7 +1257,14 @@ function HesabApp() {
         await revokePairedPeerInIdb(pkt.targetDeviceId, false);
         showToast('دسترسی دستگاه همتا لغو و همگام شد.');
       } else if (pkt.type === 'STATE_DELTA' && pkt.storageKey && pkt.payload !== undefined) {
-        if (!isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload)) {
+        if (!isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload) ||
+            (pkt.deletedRecordIds !== undefined &&
+              (!Array.isArray(pkt.deletedRecordIds) ||
+                pkt.deletedRecordIds.some((id) => typeof id !== 'string' || id.trim().length === 0) ||
+                new Set(pkt.deletedRecordIds).size !== pkt.deletedRecordIds.length ||
+                pkt.deletedRecordIds.some((id) => (pkt.payload as unknown[]).some((row) =>
+                  row && typeof row === 'object' && !Array.isArray(row) &&
+                  (row as { id?: unknown }).id === id))))) {
           showToast('پیام P2P نامعتبر یا پشتیبانی‌نشده بود؛ تأیید دریافت صادر نمی‌شود.');
           return false;
         }
@@ -1254,8 +1281,22 @@ function HesabApp() {
           [STORAGE_KEYS.assets]: assets,
           [STORAGE_KEYS.accounts]: accounts,
           [STORAGE_KEYS.currencies]: currencies,
+          [STORAGE_KEYS.dyeLots]: dyeLots,
+          [STORAGE_KEYS.installments]: installments,
+          [STORAGE_KEYS.warehouseSlips]: warehouseSlips,
+          [STORAGE_KEYS.bomFormulas]: bomFormulas,
+          [STORAGE_KEYS.subcontractJobs]: subcontractJobs,
+          [STORAGE_KEYS.employees]: employees,
+          [STORAGE_KEYS.costCenters]: costCenters,
+          [STORAGE_KEYS.importDossiers]: importDossiers,
+          [STORAGE_KEYS.voucherTemplates]: voucherTemplates,
+          [STORAGE_KEYS.pettyCash]: pettyCash,
+          [STORAGE_KEYS.recurringVouchers]: recurringVouchers,
+          [STORAGE_KEYS.bankLoans]: bankLoans,
+          [STORAGE_KEYS.lockedFiscalYears]: lockedFiscalYears,
+          [STORAGE_KEYS.invoiceSettings]: invoiceSettings,
         };
-        if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload)) {
+        if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload, pkt.deletedRecordIds ?? [])) {
           try {
             const conflictId = createDurablePeerConflictId({
               operationId,
@@ -1360,6 +1401,48 @@ function HesabApp() {
         } else if (pkt.storageKey === STORAGE_KEYS.currencies) {
           nextValue = mergeRecordsByKey(currencies, pkt.payload as CurrencyRate[], (r) => r.code);
           applyState = () => setCurrencies(nextValue as CurrencyRate[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.dyeLots) {
+          nextValue = mergeRecordsByKey(dyeLots, pkt.payload as DyeLotRecord[], (r) => r.id);
+          applyState = () => setDyeLots(nextValue as DyeLotRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.installments) {
+          nextValue = mergeRecordsByKey(installments, pkt.payload as InstallmentPlanRecord[], (r) => r.id);
+          applyState = () => setInstallments(nextValue as InstallmentPlanRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.warehouseSlips) {
+          nextValue = mergeRecordsByKey(warehouseSlips, pkt.payload as WarehouseSlipRecord[], (r) => r.id);
+          applyState = () => setWarehouseSlips(nextValue as WarehouseSlipRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.bomFormulas) {
+          nextValue = mergeRecordsByKey(bomFormulas, pkt.payload as BomFormulaRecord[], (r) => r.id);
+          applyState = () => setBomFormulas(nextValue as BomFormulaRecord[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.subcontractJobs) {
+          nextValue = mergeRecordsByKey(subcontractJobs, pkt.payload as SubcontractJob[], (r) => r.id);
+          applyState = () => setSubcontractJobs(nextValue as SubcontractJob[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.employees) {
+          nextValue = mergeRecordsByKey(employees, pkt.payload as typeof employees, (r) => r.id);
+          applyState = () => setEmployees(nextValue as typeof employees);
+        } else if (pkt.storageKey === STORAGE_KEYS.costCenters) {
+          nextValue = mergeRecordsByKey(costCenters, pkt.payload as typeof costCenters, (r) => r.id);
+          applyState = () => setCostCenters(nextValue as typeof costCenters);
+        } else if (pkt.storageKey === STORAGE_KEYS.importDossiers) {
+          nextValue = mergeRecordsByKey(importDossiers, pkt.payload as typeof importDossiers, (r) => r.id);
+          applyState = () => setImportDossiers(nextValue as typeof importDossiers);
+        } else if (pkt.storageKey === STORAGE_KEYS.voucherTemplates) {
+          nextValue = mergeRecordsByKey(voucherTemplates, pkt.payload as typeof voucherTemplates, (r) => r.id);
+          applyState = () => setVoucherTemplates(nextValue as typeof voucherTemplates);
+        } else if (pkt.storageKey === STORAGE_KEYS.pettyCash) {
+          nextValue = mergeRecordsByKey(pettyCash, pkt.payload as typeof pettyCash, (r) => r.id);
+          applyState = () => setPettyCash(nextValue as typeof pettyCash);
+        } else if (pkt.storageKey === STORAGE_KEYS.recurringVouchers) {
+          nextValue = mergeRecordsByKey(recurringVouchers, pkt.payload as typeof recurringVouchers, (r) => r.id);
+          applyState = () => setRecurringVouchers(nextValue as typeof recurringVouchers);
+        } else if (pkt.storageKey === STORAGE_KEYS.bankLoans) {
+          nextValue = mergeRecordsByKey(bankLoans, pkt.payload as typeof bankLoans, (r) => r.id);
+          applyState = () => setBankLoans(nextValue as typeof bankLoans);
+        } else if (pkt.storageKey === STORAGE_KEYS.invoiceSettings) {
+          nextValue = mergeInvoiceSettings(invoiceSettings, pkt.payload);
+          applyState = () => setInvoiceSettings(nextValue as InvoicePrintSettings);
+        } else if (pkt.storageKey === STORAGE_KEYS.lockedFiscalYears) {
+          nextValue = Array.from(new Set([...lockedFiscalYears, ...(pkt.payload as string[])]));
+          applyState = () => setLockedFiscalYears(nextValue as typeof lockedFiscalYears);
         }
 
         if (applyState && nextValue !== undefined) {
@@ -1380,7 +1463,8 @@ function HesabApp() {
     [
       showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy,
       journals, invoices, cheques, inventory, fifoLayers, parties, movements, bankTxs,
-      assets, accounts, currencies, purchaseOrders,
+      assets, accounts, currencies, purchaseOrders, dyeLots, installments, warehouseSlips, bomFormulas, subcontractJobs,
+      employees, costCenters, importDossiers, voucherTemplates, pettyCash, recurringVouchers, bankLoans, lockedFiscalYears, invoiceSettings,
     ]
   );
 
@@ -1455,7 +1539,7 @@ function HesabApp() {
         readLocalRecord: typeof readLocalRecord;
         commitLocalRecord: typeof commitPeerConflictPayload;
         commitWithPeerIntent: (storageKey: string, payload: unknown, operationId: string) => Promise<void>;
-        commitWithPeerIntents: (values: Record<string, unknown>, intents: Array<{ storageKey: string; payload: unknown; operationId: string }>) => Promise<void>;
+        commitWithPeerIntents: (values: Record<string, unknown>, intents: Array<{ storageKey: string; payload: unknown; operationId: string; deletedRecordIds?: string[] }>) => Promise<void>;
         listConflicts: typeof listDurablePeerConflicts;
         validateConflictPacket: (packet: MeshDeltaPacket, senderId: string, operationId: string) => Promise<boolean>;
         closePeer: typeof closePeerConnection;
@@ -1504,7 +1588,7 @@ function HesabApp() {
       },
       commitWithPeerIntents: async (values, intents) => {
         const identity = await ensureLocalMeshIdentity();
-        const peerPublicationIntents = intents.map(({ storageKey, payload, operationId }) => ({
+        const peerPublicationIntents = intents.map(({ storageKey, payload, operationId, deletedRecordIds }) => ({
           id: operationId,
           packet: {
             type: 'STATE_DELTA' as const,
@@ -1512,6 +1596,7 @@ function HesabApp() {
             fromName: 'Hesab P2P batch test device',
             storageKey,
             payload,
+            ...(deletedRecordIds?.length ? { deletedRecordIds } : {}),
             sentAt: new Date().toISOString(),
           },
         }));
@@ -2026,17 +2111,28 @@ function HesabApp() {
     return true;
   };
 
-  const createPeerPublicationIntent = (storageKey: string, payload: unknown) => ({
-    id: crypto.randomUUID(),
-    packet: {
-      type: 'STATE_DELTA' as const,
-      fromDeviceId: localTabIdRef.current,
-      fromName: userPrefs.deviceName || userPrefs.displayName,
-      storageKey,
-      payload,
-      sentAt: new Date().toISOString(),
-    },
-  });
+  const createPeerPublicationIntent = (storageKey: string, payload: unknown, previousPayload?: unknown) => {
+    const nextIds = new Set(Array.isArray(payload)
+      ? payload.flatMap((row) => row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string'
+        ? [(row as { id: string }).id] : [])
+      : []);
+    const deletedRecordIds = Array.isArray(previousPayload)
+      ? previousPayload.flatMap((row) => row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string'
+        && !nextIds.has((row as { id: string }).id) ? [(row as { id: string }).id] : [])
+      : [];
+    return {
+      id: crypto.randomUUID(),
+      packet: {
+        type: 'STATE_DELTA' as const,
+        fromDeviceId: localTabIdRef.current,
+        fromName: userPrefs.deviceName || userPrefs.displayName,
+        storageKey,
+        payload,
+        ...(deletedRecordIds.length ? { deletedRecordIds } : {}),
+        sentAt: new Date().toISOString(),
+      },
+    };
+  };
 
   const recordOfflineMutationAndBroadcast = (
     module: OfflineQueueItem['module'],
@@ -2309,6 +2405,7 @@ function HesabApp() {
       createPeerPublicationIntent(STORAGE_KEYS.fifoLayers, fifoRes.nextFifoLayers),
       ...(fifoRes.newMovements.length > 0 ? [createPeerPublicationIntent(STORAGE_KEYS.movements, nextMovements)] : []),
       ...(autoJournal ? [createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals)] : []),
+      createPeerPublicationIntent(STORAGE_KEYS.invoiceSettings, nextInvoiceSettings),
     ];
     try {
       await commitDurableStorageBatch({
@@ -2365,8 +2462,8 @@ function HesabApp() {
     return true;
   };
 
-    const localRestoreValues: Record<string, unknown> = {};
   const handleImportBackup = async (jsonText: string): Promise<boolean> => {
+    const localRestoreValues: Record<string, unknown> = {};
     let snap: Partial<FullBackupSnapshot>;
     try {
       const parsed = parseBackupRootSafely(jsonText);
@@ -2409,7 +2506,7 @@ function HesabApp() {
     if (snap.warehouseSlips) durableValues[STORAGE_KEYS.warehouseSlips] = snap.warehouseSlips;
     if (snap.bomFormulas) durableValues[STORAGE_KEYS.bomFormulas] = snap.bomFormulas;
     if (snap.installments) durableValues[STORAGE_KEYS.installments] = snap.installments;
-    if (snap.pinnedInvoices) durableValues[STORAGE_KEYS.pinnedInvoices] = snap.pinnedInvoices;
+    if (snap.pinnedInvoices) localRestoreValues[STORAGE_KEYS.pinnedInvoices] = snap.pinnedInvoices;
     if (snap.auditLogs) durableValues[STORAGE_KEYS.auditLogs] = snap.auditLogs;
     if (snap.notifications) durableValues[STORAGE_KEYS.notifications] = snap.notifications;
     if (snap.company) durableValues[STORAGE_KEYS.company] = snap.company;
@@ -2613,6 +2710,7 @@ function HesabApp() {
       STORAGE_KEYS.offlineQueue,
       STORAGE_KEYS.userPrefs,
       STORAGE_KEYS.themeMode,
+      STORAGE_KEYS.pinnedInvoices,
     ]);
     const localResetValues: Record<string, unknown> = {};
     const sharedResetValues: Record<string, unknown> = {};
@@ -2696,8 +2794,9 @@ function HesabApp() {
     ).length;
     if (finalizedCount === 0) return 0;
     const undoSnap: UndoPayload = { label: 'قطعی‌سازی دسته‌ای اسناد', journals, invoices, cheques };
+    const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
     try {
-      await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals });
+      await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent);
     } catch (error) {
       showToast(`قطعی‌سازی انجام نشد؛ اسناد در وضعیت پیشین باقی ماندند: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
       return 0;
@@ -2715,7 +2814,8 @@ function HesabApp() {
     }
     const sorted = [...journals].sort((a, b) => a.date.localeCompare(b.date));
     const nextJournals = sorted.map((j, idx) => ({ ...j, docNumber: `DOC-1404-${String(501 + idx).padStart(4, '0')}` }));
-    try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+    const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+    try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
     catch (error) { showToast(`شماره‌گذاری مجدد اسناد انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
     setJournals(nextJournals);
     appendAudit('مرتب‌سازی و شماره‌گذاری اسناد', 'حسابرسی و کنترل', 'عطف اسناد بر اساس تاریخ مجدداً شماره‌گذاری شد.');
@@ -3163,7 +3263,8 @@ function HesabApp() {
             templates={voucherTemplates}
             onAddTemplate={async (tpl) => {
               const nextTemplates = [tpl, ...voucherTemplates];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.voucherTemplates, nextTemplates);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }, [], peerIntent); }
               catch (error) { showToast(`ذخیره الگوی سند انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setVoucherTemplates(nextTemplates);
               playAudioCue('success', audioEnabled);
@@ -3171,7 +3272,8 @@ function HesabApp() {
             }}
             onDeleteTemplate={async (id) => {
               const nextTemplates = voucherTemplates.filter((t) => t.id !== id);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.voucherTemplates, nextTemplates, voucherTemplates);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }, [], peerIntent); }
               catch (error) { showToast(`حذف الگوی سند انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setVoucherTemplates(nextTemplates);
               showToast('الگوی سند حذف شد.');
@@ -3179,7 +3281,8 @@ function HesabApp() {
             onFinalizeJournal={async (id) => {
               const undoSnap: UndoPayload = { label: 'قطعی‌سازی سند', journals, invoices, cheques };
               const nextJournals = journals.map((j) => j.id === id ? { ...j, status: 'قطعی' as const } : j);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
               catch (error) { showToast(`قطعی‌سازی سند انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
               appendAudit('قطعی‌سازی سند', 'اسناد', `سند ${id} قطعی شد.`);
@@ -3203,11 +3306,12 @@ function HesabApp() {
               if (!userPrefs.permissions.canCreateVoucher) { showToast('شما مجوز ورود گروهی اسناد حسابداری را ندارید.'); return; }
               const undoSnap: UndoPayload = { label: 'ورود گروهی اسناد', journals, invoices, cheques };
               const nextJ = [...entries, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJ }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJ);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJ }, [], peerIntent); }
               catch (error) { showToast(`ورود گروهی اسناد انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJ);
               appendAudit('ورود گروهی اکسل/CSV اسناد', 'اسناد', `${toPersianDigits(entries.length)} سند وارد شد.`);
-              recordOfflineMutationAndBroadcast('journals', 'ورود گروهی اسناد حسابداری', `${toPersianDigits(entries.length)} سند`, STORAGE_KEYS.journals, nextJ);
+              recordOfflineMutationAndBroadcast('journals', 'ورود گروهی اسناد حسابداری', `${toPersianDigits(entries.length)} سند`, STORAGE_KEYS.journals, nextJ, true);
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(entries.length)} سند حسابداری با موفقیت وارد شد.`, undoSnap);
             }}
@@ -3225,17 +3329,24 @@ function HesabApp() {
             company={company}
             currencyUnit={userPrefs.currencyUnit}
             invoiceSettings={invoiceSettings}
-            onChangeUnitDisplayMode={(unitDisplayMode) =>
-              setInvoiceSettings((prev) => ({ ...prev, unitDisplayMode }))
-            }
+            onChangeUnitDisplayMode={async (unitDisplayMode) => {
+              const nextSettings = { ...invoiceSettings, unitDisplayMode };
+              try {
+                const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.invoiceSettings, nextSettings);
+                await commitDurableStorageBatch({ [STORAGE_KEYS.invoiceSettings]: nextSettings }, [], peerIntent);
+              } catch (error) {
+                showToast(`ذخیره حالت نمایش واحد فاکتور ناموفق بود؛ نسخه قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+                return;
+              }
+              setInvoiceSettings(nextSettings);
+            }}
             permissions={userPrefs.permissions}
             savedPresets={savedFilterPresets}
             onSavePresets={setSavedFilterPresets}
             pinnedIds={pinnedInvoices}
             onTogglePin={async (id) => {
               const nextPinned = pinnedInvoices.includes(id) ? pinnedInvoices.filter((p) => p !== id) : [...pinnedInvoices, id];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.pinnedInvoices]: nextPinned }); }
-              catch (error) { showToast(`تغییر سنجاق فاکتور ذخیره نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
+              await saveStored(STORAGE_KEYS.pinnedInvoices, nextPinned);
               setPinnedInvoices(nextPinned);
             }}
             openComposerSignal={invoiceComposerSignal}
@@ -3254,7 +3365,8 @@ function HesabApp() {
                   order, invoice, existingInvoices: invoices, supplierParty,
                 });
                 const nextInvoices = invoices.map((candidate) => candidate.id === invoiceId ? linked : candidate);
-                await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices });
+                const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices);
+                await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices }, [], peerIntent);
                 setInvoices(nextInvoices);
                 appendAudit('تطبیق فاکتور خرید با سفارش', 'تدارکات و حساب‌های پرداختنی', `${invoice.invoiceNumber} ← ${order.orderNumber}`);
                 showToast('فاکتور خرید پس از تطبیق تأمین‌کننده و مقدار دریافت‌شده به سفارش متصل شد.');
@@ -3620,7 +3732,15 @@ function HesabApp() {
               const nextInvoices = [corrective, ...invoices];
               const nextSettings = { ...invoiceSettings, nextInvoiceSeq: invoiceSettings.nextInvoiceSeq + 1 };
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.invoiceSettings]: nextSettings });
+                const peerIntents = [
+                  createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices),
+                  createPeerPublicationIntent(STORAGE_KEYS.invoiceSettings, nextSettings),
+                ];
+                await commitDurableStorageBatch(
+                  { [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.invoiceSettings]: nextSettings },
+                  [],
+                  peerIntents,
+                );
               } catch (error) {
                 showToast(`صدور صورتحساب اصلاحی ذخیره نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`);
                 return;
@@ -4065,7 +4185,8 @@ function HesabApp() {
               const docNumber = generateNextDocNumber(journals);
               const j = buildCommissionSettlementJournal({ brokerName, amountIrr, ratePct: 2, docNumber });
               const nextJournals = [j, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
               catch (error) { showToast(`تسویه پورسانت انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
               appendAudit('تسویه پورسانت واسطه / بازاریاب', 'طرف‌حساب‌ها', `${brokerName} · ${docNumber} · ${amountIrr.toLocaleString('en-US')} ریال`);
@@ -4091,7 +4212,8 @@ function HesabApp() {
             onSettleCommission={async ({ brokerName, amountIrr, ratePct }) => {
               const j = buildCommissionSettlementJournal({ brokerName, amountIrr, ratePct, docNumber: generateNextDocNumber(journals) });
               const nextJournals = [j, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
               catch (error) { showToast(`تسویه پورسانت ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
               appendAudit('تسویه پورسانت واسطه / بازاریاب', 'کمیسیون‌ها', `${brokerName} · ${j.docNumber} · ${amountIrr.toLocaleString('en-US')} ریال`);
@@ -4130,7 +4252,8 @@ function HesabApp() {
             employees={employees}
             onAddEmployee={async (emp) => {
               const nextEmployees = [...employees, emp];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.employees]: nextEmployees }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.employees, nextEmployees);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.employees]: nextEmployees }, [], peerIntent); }
               catch (error) { showToast(`ثبت پرسنل انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setEmployees(nextEmployees);
               appendAudit('استخدام / تعریف پرسنل', 'حقوق و دستمزد', emp.fullName);
@@ -4141,7 +4264,8 @@ function HesabApp() {
               const payJournal = buildPayrollRunJournal({ employees, docNumber: generateNextDocNumber(journals) });
               if (!payJournal) { showToast('پرسنل فعالی برای صدور سند حقوق یافت نشد.'); return; }
               const nextJournals = [payJournal, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
               catch (error) { showToast(`صدور سند حقوق انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
               appendAudit('صدور سند حقوق و دستمزد', 'حقوق و دستمزد', `${payJournal.docNumber} — ${payJournal.debit.toLocaleString('en-US')} ریال`);
@@ -4151,7 +4275,8 @@ function HesabApp() {
             costCenters={costCenters}
             onAddCostCenter={async (cc) => {
               const nextCostCenters = [...costCenters, cc];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.costCenters, nextCostCenters);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }, [], peerIntent); }
               catch (error) { showToast(`ثبت مرکز هزینه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setCostCenters(nextCostCenters);
               appendAudit('تعریف مرکز هزینه', 'مراکز هزینه و بودجه', `${cc.code} — ${cc.name}`);
@@ -4160,7 +4285,8 @@ function HesabApp() {
             }}
             onUpdateCostCenter={async (cc) => {
               const nextCostCenters = costCenters.map((item) => item.id === cc.id ? cc : item);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.costCenters, nextCostCenters);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }, [], peerIntent); }
               catch (error) { showToast(`ویرایش مرکز هزینه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setCostCenters(nextCostCenters);
               appendAudit('ویرایش مرکز هزینه', 'مراکز هزینه و بودجه', `${cc.code} — ${cc.name}`);
@@ -4170,7 +4296,8 @@ function HesabApp() {
             onDeleteCostCenter={async (id) => {
               const target = costCenters.find((c) => c.id === id);
               const nextCostCenters = costCenters.filter((item) => item.id !== id);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.costCenters, nextCostCenters, costCenters);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }, [], peerIntent); }
               catch (error) { showToast(`حذف مرکز هزینه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setCostCenters(nextCostCenters);
               if (target) {
@@ -4183,7 +4310,8 @@ function HesabApp() {
             defaultFxRate={currencies.find((c) => c.code === 'USD')?.rateToIrr ?? 685_000}
             onAddImportDossier={async (dossier) => {
               const nextDossiers = [dossier, ...importDossiers];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.importDossiers]: nextDossiers }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.importDossiers, nextDossiers);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.importDossiers]: nextDossiers }, [], peerIntent); }
               catch (error) { showToast(`ثبت پرونده گمرکی انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setImportDossiers(nextDossiers);
               appendAudit('ثبت پرونده کوتاژ گمرکی', 'بازرگانی', dossier.cotageNumber);
@@ -4330,7 +4458,8 @@ function HesabApp() {
                 showToast('سند تک‌خطی بدون آرتیکل مقابل یافت نشد.');
                 return;
               }
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
               catch (error) { showToast(`اصلاح اسناد ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
               appendAudit(
@@ -4357,7 +4486,8 @@ function HesabApp() {
                 return;
               }
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory });
+                const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.inventory, nextInventory);
+                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory }, [], peerIntent);
               } catch (error) {
                 showToast(`همگام‌سازی ارزش FIFO ذخیره نشد؛ وضعیت قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return;
@@ -4387,7 +4517,8 @@ function HesabApp() {
             invoiceSettings={invoiceSettings}
             onUpdateInvoiceSettings={async (nextSettings) => {
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.invoiceSettings]: nextSettings });
+                const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.invoiceSettings, nextSettings);
+                await commitDurableStorageBatch({ [STORAGE_KEYS.invoiceSettings]: nextSettings }, [], peerIntent);
               } catch (error) {
                 showToast(`ذخیره تنظیمات چاپ فاکتور ناموفق بود؛ نسخه قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
                 return false;
@@ -4399,7 +4530,8 @@ function HesabApp() {
             pettyCash={pettyCash}
             onAddPettyCash={async (fund) => {
               const nextPettyCash = [fund, ...pettyCash];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.pettyCash]: nextPettyCash }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.pettyCash, nextPettyCash);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.pettyCash]: nextPettyCash }, [], peerIntent); }
               catch (error) { showToast(`ایجاد تنخواه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setPettyCash(nextPettyCash);
               playAudioCue('success', audioEnabled);
@@ -4429,7 +4561,8 @@ function HesabApp() {
             recurringVouchers={recurringVouchers}
             onAddRecurringVoucher={async (rule) => {
               const nextRules = [rule, ...recurringVouchers];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.recurringVouchers, nextRules);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }, [], peerIntent); }
               catch (error) { showToast(`ذخیره سند تکرارشونده انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setRecurringVouchers(nextRules);
               playAudioCue('success', audioEnabled);
@@ -4437,7 +4570,8 @@ function HesabApp() {
             }}
             onToggleRecurringActive={async (id) => {
               const nextRules = recurringVouchers.map((r) => r.id === id ? { ...r, active: !r.active } : r);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.recurringVouchers, nextRules);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }, [], peerIntent); }
               catch (error) { showToast(`تغییر وضعیت سند تکرارشونده انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setRecurringVouchers(nextRules);
             }}
@@ -4453,7 +4587,8 @@ function HesabApp() {
                 docNumber: docNum,
               });
               const nextJournals = [recJournal, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
               catch (error) { showToast(`اجرای سند تکرارشونده انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
               appendAudit('اجرای سند تکرارشونده', 'اسناد', `${rule.title} · سند ${docNum}`);
@@ -4463,8 +4598,9 @@ function HesabApp() {
             bankLoans={bankLoans}
             onAddBankLoan={async (loan): Promise<boolean> => {
               const nextLoans = [loan, ...bankLoans];
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.bankLoans, nextLoans);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.bankLoans]: nextLoans });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.bankLoans]: nextLoans }, [], peerIntent);
               } catch (error) {
                 showToast(`ثبت قرارداد تسهیلات انجام نشد؛ اطلاعات قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
                 return false;
@@ -4522,8 +4658,9 @@ function HesabApp() {
             dyeLots={dyeLots}
             onAddDyeLot={async (lot): Promise<boolean> => {
               const nextDyeLots = [lot, ...dyeLots];
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.dyeLots, nextDyeLots);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.dyeLots]: nextDyeLots });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.dyeLots]: nextDyeLots }, [], peerIntent);
               } catch (error) {
                 showToast(`ثبت لات رنگرزی انجام نشد؛ اطلاعات قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
                 return false;
@@ -4537,8 +4674,9 @@ function HesabApp() {
               const nextDyeLots = dyeLots.map((lot) =>
                 lot.id === id ? { ...lot, qualityStatus: status } : lot
               );
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.dyeLots, nextDyeLots);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.dyeLots]: nextDyeLots });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.dyeLots]: nextDyeLots }, [], peerIntent);
               } catch (error) {
                 showToast(`تغییر وضعیت QC ذخیره نشد؛ وضعیت قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
                 return false;
@@ -4562,7 +4700,11 @@ function HesabApp() {
               });
               const nextJournals = [dyeJournal, ...journals];
               const nextDyeLots = dyeLots.map((d) => d.id === id ? { ...d, reworkCostIrr, wasteJournalDocNumber: docNum } : d);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.dyeLots]: nextDyeLots }); }
+              const dyeReworkPeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals),
+                createPeerPublicationIntent(STORAGE_KEYS.dyeLots, nextDyeLots),
+              ];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.dyeLots]: nextDyeLots }, [], dyeReworkPeerIntents); }
               catch (error) { showToast(`ثبت هزینه تکرار رنگ انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals); setDyeLots(nextDyeLots);
               appendAudit('ثبت هزینه تکرار رنگ', 'تولید و رنگرزی', `${targetLot.lotCode} · سند ${docNum}`);
@@ -4657,8 +4799,9 @@ function HesabApp() {
                   ? { ...s, status: s.status === 'صادر شده' ? 'تحویل مشتری' : 'صادر شده' }
                   : s
               );
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.warehouseSlips, nextSlips);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.warehouseSlips]: nextSlips });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.warehouseSlips]: nextSlips }, [], peerIntent);
               } catch (error) {
                 showToast(`تغییر وضعیت حواله ذخیره نشد. ${error instanceof Error ? error.message : ''}`);
                 return;
@@ -4669,8 +4812,9 @@ function HesabApp() {
             inventory={inventory}
             onAddBomFormula={async (bom) => {
               const nextFormulas = [bom, ...bomFormulas];
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.bomFormulas, nextFormulas);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.bomFormulas]: nextFormulas });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.bomFormulas]: nextFormulas }, [], peerIntent);
               } catch (error) {
                 showToast(`ذخیرهٔ فرمول ساخت ناموفق بود. ${error instanceof Error ? error.message : ''}`);
                 return false;
@@ -4751,7 +4895,8 @@ function HesabApp() {
             installments={installments}
             onAddInstallmentPlan={async (plan) => {
               const nextInstallments = [plan, ...installments];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.installments]: nextInstallments }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.installments, nextInstallments);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.installments]: nextInstallments }, [], peerIntent); }
               catch (error) { showToast(`ثبت قرارداد اقساط انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setInstallments(nextInstallments);
               playAudioCue('success', audioEnabled);
@@ -4776,7 +4921,11 @@ function HesabApp() {
                 docNumber: generateNextDocNumber(journals),
               });
               const nextJournals = [instJournal, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.installments]: nextInstallments, [STORAGE_KEYS.journals]: nextJournals }); }
+              const installmentPeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.installments, nextInstallments),
+                createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals),
+              ];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.installments]: nextInstallments, [STORAGE_KEYS.journals]: nextJournals }, [], installmentPeerIntents); }
               catch (error) { showToast(`وصول قسط ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setInstallments(nextInstallments); setJournals(nextJournals);
               appendAudit(
@@ -4877,7 +5026,8 @@ function HesabApp() {
             return;
           }
           const nextJ = [entry, ...journals];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJ }); }
+          const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJ);
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJ }, [], peerIntent); }
           catch (error) { showToast(`ثبت سند هوشمند انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setJournals(nextJ);
           appendAudit('ثبت سند با دستیار هوشمند', 'دستیار هوشمند', `${entry.docNumber} - ${entry.description}`);
@@ -4886,7 +5036,8 @@ function HesabApp() {
             `ثبت سند ${entry.docNumber}`,
             entry.description,
             STORAGE_KEYS.journals,
-            nextJ
+            nextJ,
+            true
           );
           playAudioCue('success', audioEnabled);
           showToast(`سند ${entry.docNumber} توسط دستیار هوشمند ثبت شد.`);
@@ -4934,9 +5085,10 @@ function HesabApp() {
           const nextJ = [entry, ...journals];
           // Do not publish success or update React state until the canonical
           // IndexedDB record (and eligible sync outbox row) has committed.
+          const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJ);
           const durableResult = await commitDurableStorageBatch({
             [STORAGE_KEYS.journals]: nextJ,
-          });
+          }, [], peerIntent);
           setJournals(nextJ);
           appendAudit('ثبت سند جدید', 'اسناد', `${entry.docNumber}: ${entry.description}`);
           recordOfflineMutationAndBroadcast(
@@ -4944,7 +5096,8 @@ function HesabApp() {
             `ثبت سند ${entry.docNumber}`,
             entry.description,
             STORAGE_KEYS.journals,
-            nextJ
+            nextJ,
+            true
           );
           playAudioCue('success', audioEnabled);
           showToast(
@@ -5161,7 +5314,8 @@ function HesabApp() {
         }
         onQuickCreateJournal={async (entry) => {
           const nextJournals = [entry, ...journals];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+          const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
           catch (error) { showToast(`ثبت سند سریع انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setJournals(nextJournals);
           playAudioCue('success', audioEnabled);
@@ -5334,7 +5488,10 @@ function HesabApp() {
             sentAt: getTodayShamsi(),
             sentVia: channelLabel,
           } : inv);
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices }); }
+          try {
+            const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices);
+            await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices }, [], peerIntent);
+          }
           catch (error) { showToast(`ثبت ارسال فاکتور ناموفق بود: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
           setInvoices(nextInvoices);
           appendAudit('ارسال فاکتور به مشتری', 'فاکتورها', `فاکتور از طریق ${channelLabel} ارسال شد.`);
@@ -5358,7 +5515,8 @@ function HesabApp() {
         onLockPeriod={async () => {
           const year = normalizeFiscalYear(company.fiscalYear);
           const nextLockedYears = lockedFiscalYears.some((item) => normalizeFiscalYear(item) === year) ? lockedFiscalYears : [...lockedFiscalYears, year];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.lockedFiscalYears]: nextLockedYears }); }
+          const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.lockedFiscalYears, nextLockedYears);
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.lockedFiscalYears]: nextLockedYears }, [], peerIntent); }
           catch (error) { showToast(`قفل دوره مالی ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setLockedFiscalYears(nextLockedYears);
           appendAudit('قفل دوره مالی', 'عملیات پایان دوره', `سال مالی ${company.fiscalYear}`);
@@ -5376,10 +5534,11 @@ function HesabApp() {
         currencyUnit={userPrefs.currencyUnit}
         onCreateJournal={async (entry) => {
           const nextJournals = [entry, ...journals];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+          const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
           catch (error) { showToast(`ثبت سند بستن شیفت صندوق انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); throw error; }
           setJournals(nextJournals);
-          recordOfflineMutationAndBroadcast('journals', 'ثبت سند تعدیل بستن شیفت صندوق', entry.description, STORAGE_KEYS.journals, nextJournals);
+          recordOfflineMutationAndBroadcast('journals', 'ثبت سند تعدیل بستن شیفت صندوق', entry.description, STORAGE_KEYS.journals, nextJournals, true);
         }}
         onAudit={(action, details) => appendAudit(action, 'خزانه و صندوق', details)}
         onNotify={showToast}
