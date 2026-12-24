@@ -9,7 +9,7 @@ const manifest = {
   byte_size: 1024,
   algorithm: 'AES-GCM-PBKDF2',
   kdf_algorithm: 'PBKDF2-SHA256',
-  kdf_iterations: 100000,
+  kdf_iterations: 60000,
   salt: 'AAAAAAAAAAAAAAAAAAAAAA==',
   iv: 'AAAAAAAAAAAAAAAA',
   format: 'BILLION_HESAB_ENC_V1',
