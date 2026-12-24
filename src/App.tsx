@@ -4200,18 +4200,22 @@ function HesabApp() {
             subcontractJobs={subcontractJobs}
             onAddSubcontractJob={async (job) => {
               const nextJobs = [job, ...subcontractJobs];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.subcontractJobs]: nextJobs }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.subcontractJobs, nextJobs);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.subcontractJobs]: nextJobs }, [], peerIntent); }
               catch (error) { showToast(`ثبت سفارش برون‌سپاری انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setSubcontractJobs(nextJobs);
+              broadcastDeltaSilently(STORAGE_KEYS.subcontractJobs, nextJobs, true);
               appendAudit('ثبت سفارش برون‌سپاری کارمزدی', 'بازرگانی', `${job.orderNumber} — ${job.contractorName}`);
               playAudioCue('success', audioEnabled);
               showToast(`سفارش کارمزدی ${job.orderNumber} ثبت شد.`);
             }}
             onUpdateSubcontractStatus={async (id, status) => {
               const nextJobs = subcontractJobs.map((j) => j.id === id ? { ...j, status } : j);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.subcontractJobs]: nextJobs }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.subcontractJobs, nextJobs);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.subcontractJobs]: nextJobs }, [], peerIntent); }
               catch (error) { showToast(`تغییر وضعیت سفارش برون‌سپاری انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setSubcontractJobs(nextJobs);
+              broadcastDeltaSilently(STORAGE_KEYS.subcontractJobs, nextJobs, true);
               showToast(`وضعیت سفارش کارمزدی به «${status}» تغییر یافت.`);
             }}
             onPostSubcontractFee={async (id) => {
@@ -4221,9 +4225,15 @@ function HesabApp() {
               const j = buildSubcontractFeeJournal({ job: target, docNumber });
               const nextJournals = [j, ...journals];
               const nextJobs = subcontractJobs.map((item) => item.id === id ? { ...item, journalDocNumber: docNumber, status: 'تکمیل‌شده' as const } : item);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.subcontractJobs]: nextJobs }); }
+              const feePeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals),
+                createPeerPublicationIntent(STORAGE_KEYS.subcontractJobs, nextJobs),
+              ];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.subcontractJobs]: nextJobs }, [], feePeerIntents); }
               catch (error) { showToast(`صدور کارمزد برون‌سپاری انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals); setSubcontractJobs(nextJobs);
+              broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals, true);
+              broadcastDeltaSilently(STORAGE_KEYS.subcontractJobs, nextJobs, true);
               appendAudit('صدور سند کارمزد برون‌سپاری', 'بازرگانی', `${target.orderNumber} · ${docNumber} · ${j.debit.toLocaleString('en-US')} ریال`);
               playAudioCue('success', audioEnabled);
               showToast(`سند کارمزد سفارش ${target.orderNumber} با شماره ${docNumber} صادر شد.`);
