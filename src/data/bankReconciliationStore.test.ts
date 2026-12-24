@@ -5,6 +5,7 @@ import {
   isStoredBankReconciliationSession,
   prepareBankReconciliationBackupRestore,
   createBankReconciliationReviewEvent,
+  getBankReconciliationReviewConflicts,
   isBankReconciliationReviewEvent,
   type StoredBankReconciliationSession,
 } from './bankReconciliationStore';
@@ -128,4 +129,44 @@ test('review decisions become validated, versioned audit events and survive back
   assert.equal(isBankReconciliationBackupPayload(backup), true);
   const restored = prepareBankReconciliationBackupRestore(backup);
   assert.deepEqual(restored[1].value, audited);
+});
+
+
+test('peer review events retain concurrent decisions until a later explicit decision supersedes them', () => {
+  const row = {
+    statementLine: { id: 'bank-line-1', rowIndex: 1, date: '1404/09/27', description: 'test', depositIrr: 100, withdrawalIrr: 0 },
+    confidence: 'exact_date_amount' as const,
+    suggestedMatch: {
+      lineKey: 'line-1', voucherId: 'voucher-42', voucherNumber: 'JV-42', date: '1404/09/27',
+      description: 'test', amountIrr: 100, dateDiffDays: 0, score: 100, reason: 'exact',
+    },
+    alternativeCandidates: [],
+    isDuplicateInStatement: false,
+    duplicateOfRowIds: [],
+    reviewStatus: 'pending_review' as const,
+  };
+  const first = createBankReconciliationReviewEvent('s-1', {
+    statementRowId: 'bank-line-1', reviewStatus: 'confirmed', linkedVoucherId: 'voucher-42',
+    reviewedBy: 'reviewer A', reviewedAt: '2026-12-24T10:00:00.000Z',
+  }, 'event-a');
+  const second = createBankReconciliationReviewEvent('s-1', {
+    statementRowId: 'bank-line-1', reviewStatus: 'rejected',
+    reviewedBy: 'reviewer B', reviewedAt: '2026-12-24T10:01:00.000Z',
+  }, 'event-b');
+  const base = session('s-1');
+  const conflicted = {
+    ...base,
+    report: { ...base.report, rows: [row] },
+    reviewEvents: [first, second],
+  };
+  assert.deepEqual(getBankReconciliationReviewConflicts(conflicted), ['bank-line-1']);
+
+  const resolution = createBankReconciliationReviewEvent('s-1', {
+    statementRowId: 'bank-line-1', reviewStatus: 'confirmed', linkedVoucherId: 'voucher-42',
+    reviewedBy: 'reviewer C', reviewedAt: '2026-12-24T10:02:00.000Z',
+  }, 'event-c', ['event-a', 'event-b']);
+  const resolved = { ...conflicted, reviewEvents: [first, second, resolution] };
+  assert.deepEqual(getBankReconciliationReviewConflicts(resolved), []);
+  assert.equal(isBankReconciliationReviewEvent(resolution), true);
+  assert.equal(isBankReconciliationReviewEvent({ ...resolution, resolvesEventIds: ['event-a', 'event-a'] }), false);
 });
