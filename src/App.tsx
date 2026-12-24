@@ -40,7 +40,7 @@ const OverviewWorkspace = lazy(() => import('./components/OverviewWorkspace').th
 const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then((module) => ({ default: module.PartiesWorkspace })));
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
-import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload, mergeInvoiceSettings } from './data/meshSync';
+import { getMeshRecordIdentityField, hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload, mergeInvoiceSettings } from './data/meshSync';
 import { ensureLocalMeshIdentity, loadPairedPeersFromIdb, savePairedPeerToIdb } from './data/indexedDbVault';
 import { matchesPeerConflictOriginSnapshot, validatePeerConflictResolutionPacket } from './data/peerConflictResolutionProtocol';
 import { acceptPeerAnswer, acceptPeerOffer, closePeerConnection, createPeerOffer, getConnectedPeerDeviceIds, sendPeerOperationToDevice, subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
@@ -2138,13 +2138,23 @@ function HesabApp() {
   };
 
   const createPeerPublicationIntent = (storageKey: string, payload: unknown, previousPayload?: unknown) => {
+    const identityField = getMeshRecordIdentityField(storageKey);
+    const getIdentity = (row: unknown): string | null => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+      const identity = (row as Record<string, unknown>)[identityField];
+      return typeof identity === 'string' && identity.trim().length > 0 ? identity : null;
+    };
     const nextIds = new Set(Array.isArray(payload)
-      ? payload.flatMap((row) => row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string'
-        ? [(row as { id: string }).id] : [])
+      ? payload.flatMap((row) => {
+        const identity = getIdentity(row);
+        return identity ? [identity] : [];
+      })
       : []);
     const deletedRecordIds = Array.isArray(previousPayload)
-      ? previousPayload.flatMap((row) => row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string'
-        && !nextIds.has((row as { id: string }).id) ? [(row as { id: string }).id] : [])
+      ? previousPayload.flatMap((row) => {
+        const identity = getIdentity(row);
+        return identity && !nextIds.has(identity) ? [identity] : [];
+      })
       : [];
     return {
       id: crypto.randomUUID(),
@@ -2773,9 +2783,47 @@ function HesabApp() {
       else sharedResetValues[key] = value;
     }
     try {
-      // Shared business records and the replayable device-settings journal are
-      // committed in one canonical IndexedDB transaction before UI publication.
-      await commitBackupRestoreBatch(sharedResetValues, localResetValues);
+      // Publish every reset domain with a validated receiver schema. The local
+      // transaction, recovery journal and durable peer intents commit atomically.
+      // Fiscal-year locks are deliberately preserved: peer lock sets are monotonic
+      // and this reset must not silently unlock a period on only one device.
+      const previousSharedValues: Record<string, unknown> = {
+        [STORAGE_KEYS.journals]: journals,
+        [STORAGE_KEYS.invoices]: invoices,
+        [STORAGE_KEYS.cheques]: cheques,
+        [STORAGE_KEYS.assets]: assets,
+        [STORAGE_KEYS.inventory]: inventory,
+        [STORAGE_KEYS.purchaseOrders]: purchaseOrders,
+        [STORAGE_KEYS.fifoLayers]: fifoLayers,
+        [STORAGE_KEYS.movements]: movements,
+        [STORAGE_KEYS.bankTxs]: bankTxs,
+        [STORAGE_KEYS.currencies]: currencies,
+        [STORAGE_KEYS.parties]: parties,
+        [STORAGE_KEYS.voucherTemplates]: voucherTemplates,
+        [STORAGE_KEYS.pettyCash]: pettyCash,
+        [STORAGE_KEYS.recurringVouchers]: recurringVouchers,
+        [STORAGE_KEYS.bankLoans]: bankLoans,
+        [STORAGE_KEYS.dyeLots]: dyeLots,
+        [STORAGE_KEYS.warehouseSlips]: warehouseSlips,
+        [STORAGE_KEYS.bomFormulas]: bomFormulas,
+        [STORAGE_KEYS.installments]: installments,
+        [STORAGE_KEYS.accounts]: accounts,
+        [STORAGE_KEYS.employees]: employees,
+        [STORAGE_KEYS.costCenters]: costCenters,
+        [STORAGE_KEYS.subcontractJobs]: subcontractJobs,
+        [STORAGE_KEYS.importDossiers]: importDossiers,
+        [STORAGE_KEYS.company]: company,
+        [STORAGE_KEYS.invoiceSettings]: invoiceSettings,
+      };
+      const peerIntents = Object.entries(sharedResetValues)
+        .filter(([key, payload]) => isSupportedMeshDeltaPayload(key, payload))
+        .map(([key, payload]) => createPeerPublicationIntent(key, payload, previousSharedValues[key]));
+      await commitBackupRestoreBatch(sharedResetValues, localResetValues, [], peerIntents);
+      for (const [key, payload] of Object.entries(sharedResetValues)) {
+        if (peerIntents.some((intent) => (intent.packet as { storageKey?: string }).storageKey === key)) {
+          broadcastDeltaSilently(key, payload, true);
+        }
+      }
     } catch (error) {
       showToast(`بازنشانی کامل انجام نشد؛ وضعیت فعلی برنامه حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
       return;
@@ -2798,7 +2846,6 @@ function HesabApp() {
     setAssets(INITIAL_ASSETS);
     setInventory(INITIAL_INVENTORY);
     setPurchaseOrders([]);
-    setLockedFiscalYears([]);
     setFifoLayers(nextFifoLayers);
     setMovements(INITIAL_MOVEMENTS);
     setBankTxs(INITIAL_BANK_TXS);
