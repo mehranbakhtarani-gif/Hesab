@@ -210,6 +210,16 @@ export async function acknowledgePeerOperation(operationId: string, peerDeviceId
   await transactionDone(tx);
 }
 
+/** Read-only inbox presence probe for the E2E diagnostics surface; never use this to authorize an ACK. */
+export async function hasReceivedPeerOperationForDiagnostics(operationId: string): Promise<boolean> {
+  if (!operationId) return false;
+  const db = await openJournal();
+  const tx = db.transaction(INBOX, 'readonly');
+  const existing = await complete(tx.objectStore(INBOX).get(operationId));
+  await transactionDone(tx);
+  return Boolean(existing);
+}
+
 /** Check the durable inbox before applying a retransmitted operation. */
 export async function hasReceivedPeerOperation(operationId: string, originDeviceId: string): Promise<boolean> {
   if (!operationId || !originDeviceId) return false;
