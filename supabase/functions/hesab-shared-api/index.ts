@@ -173,6 +173,7 @@ function decodeBase64(value: string): Uint8Array | null {
 function isAesBackupEnvelope(value: unknown): value is {
   format: "BILLION_HESAB_ENC_V1";
   alg: "AES-GCM-PBKDF2";
+  iterations: 60000;
   salt: string;
   iv: string;
   ciphertext: string;
@@ -181,7 +182,7 @@ function isAesBackupEnvelope(value: unknown): value is {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
   if (item.format !== "BILLION_HESAB_ENC_V1" || item.alg !== "AES-GCM-PBKDF2" ||
-      typeof item.createdAt !== "string" || !Number.isFinite(Date.parse(item.createdAt)) ||
+      item.iterations !== 60000 || typeof item.createdAt !== "string" || !Number.isFinite(Date.parse(item.createdAt)) ||
       typeof item.salt !== "string" || typeof item.iv !== "string" || typeof item.ciphertext !== "string") return false;
   const salt = decodeBase64(item.salt);
   const iv = decodeBase64(item.iv);
