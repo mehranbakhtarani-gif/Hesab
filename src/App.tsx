@@ -4132,14 +4132,25 @@ function HesabApp() {
               const nextImportDossiers = importDossiers.map((d) => (d.id === dossierId ? res.updatedDossier : d));
               const nextMovements = [res.movement, ...movements];
               const nextJ = [res.journal, ...journals];
+              const customsPeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.importDossiers, nextImportDossiers),
+                createPeerPublicationIntent(STORAGE_KEYS.inventory, res.nextInventory),
+                createPeerPublicationIntent(STORAGE_KEYS.fifoLayers, res.nextFifoLayers),
+                createPeerPublicationIntent(STORAGE_KEYS.movements, nextMovements),
+                createPeerPublicationIntent(STORAGE_KEYS.journals, nextJ),
+              ];
               try {
+                // Commit the customs dossier, stock, FIFO layer, movement and
+                // compound journal together with all P2P publication intents.
+                // Startup recovery can hand these immutable packets to the peer
+                // journal after a crash without losing any slice of clearance.
                 await commitDurableStorageBatch({
                   [STORAGE_KEYS.importDossiers]: nextImportDossiers,
                   [STORAGE_KEYS.inventory]: res.nextInventory,
                   [STORAGE_KEYS.fifoLayers]: res.nextFifoLayers,
                   [STORAGE_KEYS.movements]: nextMovements,
                   [STORAGE_KEYS.journals]: nextJ,
-                });
+                }, [], customsPeerIntents);
               } catch (error) {
                 showToast(`ترخیص کوتاژ ثبت نشد؛ هیچ تغییری اعمال نشد. ${error instanceof Error ? error.message : ''}`);
                 return;
@@ -4159,8 +4170,13 @@ function HesabApp() {
                 `ترخیص کوتاژ ${target.cotageNumber}`,
                 `${toPersianDigits(qty)} ${unit} — ${productName}`,
                 STORAGE_KEYS.inventory,
-                res.nextInventory
+                res.nextInventory,
+                true
               );
+              broadcastDeltaSilently(STORAGE_KEYS.importDossiers, nextImportDossiers, true);
+              broadcastDeltaSilently(STORAGE_KEYS.fifoLayers, res.nextFifoLayers, true);
+              broadcastDeltaSilently(STORAGE_KEYS.movements, nextMovements, true);
+              broadcastDeltaSilently(STORAGE_KEYS.journals, nextJ, true);
               playAudioCue('success', audioEnabled);
               showToast(
                 `کوتاژ ${target.cotageNumber} ترخیص شد؛ لایه FIFO ثبت و سند ${res.journal.docNumber} صادر گردید.`,
