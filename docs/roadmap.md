@@ -460,3 +460,25 @@ No new overall completion percentage is asserted. Local-first implementation, P2
 - The two documentation refreshes were committed after the above green candidate checks. They advance the Integration head, so the resulting new head must pass CI before these docs are considered validated.
 - PR #15 remains Draft and unmerged. `main` remains unchanged. Do not merge until the all-domain local-first recovery/write audit, authenticated cloud-backup restore, real-device P2P acceptance and final release review are complete.
 - Progress reporting: the old `25/31 (81%)` count is a stale historical snapshot. At this checkpoint, 2 of 8 broad architecture phases are fully closed; 6 phases still have at least one open acceptance gate. This is a phase count, not a weighted completion percentage.
+
+
+## Verified execution update — 2026-12-24 (offline durability, canonical mirror authority and blocked-storage recovery)
+
+This update records the verified merge of PRs #228–#231. It closes focused regression gaps, not the full all-domain local-first acceptance gate.
+
+- PR #228, `fix(storage): prove offline business writes commit durably`, merged as `3d1b465121cb7c6855d3134acf3118e72530bfa4`. Its browser test takes the app offline after startup, creates a journal, and verifies the canonical IndexedDB record and compatibility mirror. This confirms a specific offline local-write path; it does not prove every business mutation handler is durable.
+- PR #229, `fix(storage): preserve empty canonical collections over stale mirrors`, merged as `4452e375579b59c03e85848e61f6da0f1d631ba4`. Its browser test confirms an authoritative empty IndexedDB journal collection is not replaced by stale non-empty localStorage data, and that the recovery alert is surfaced. This covers one collection and divergence scenario.
+- PR #230, `test(p2p): cover receiver restart and idempotent retry`, merged as `1f5f1368f5090da5a688e20da3ef0086527541ea`. Exact-head Playwright, integration and PostgreSQL migration workflows passed. It adds receiver restart/retry/idempotency coverage; it does not constitute physical-device/carrier acceptance.
+- PR #231, `fix(storage): tolerate inaccessible localStorage during recovery`, merged as `e3f8cbb5bfe9334bacf2d2fb31829a2499a048ba`. Exact-head Playwright run [51684033852](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51684033852), integration run [51684033841](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51684033841), and PostgreSQL migration run [51684033833](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51684033833) all completed successfully on head `42e87f9f67c6453fd98c0a4153847c90d366aaa2`. The browser test blocks localStorage reads, confirms canonical IndexedDB startup hydration, creates a new journal, and verifies the new record is committed to IndexedDB.
+
+### Remaining local-first acceptance
+
+- Continue the all-domain audit for missing mirrors, tombstones, divergence, interrupted startup, quota failures, and recovery after browser restart.
+- Audit every shared business mutation path to prove the local canonical record and corresponding P2P publication intent are committed atomically before UI success.
+- Keep local persistence independent from both P2P and Supabase. These PRs do not close Supabase live-sync or encrypted cloud-backup acceptance.
+
+### Current pull-request state
+
+- The only open PR returned by the repository's open-PR listing at this checkpoint is PR #15, the broad Integration-to-Main candidate. It remains Draft and must not be merged until the outstanding product, device, cloud-backup and release acceptance gates are closed.
+- PR #231 is merged; its three exact-head CI workflows passed. `main` is not promoted by this merge because PR #231 targets the Integration branch.
+- No weighted overall roadmap percentage is asserted. The previously recorded 2/8 fully closed architecture phases is a phase count, not a weighted completion percentage.
