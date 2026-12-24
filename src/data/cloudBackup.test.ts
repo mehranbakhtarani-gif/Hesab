@@ -25,5 +25,9 @@ test('cloud backup manifest accepts only a complete AES-GCM/PBKDF2 integrity rec
   assert.equal(isCloudBackupManifest({ ...manifest, byte_size: 21 * 1024 * 1024 }), false);
   assert.equal(isCloudBackupManifest({ ...manifest, device_id: 'unknown-device' }), false);
   assert.equal(isCloudBackupManifest({ ...manifest, created_at: 'not-a-date' }), false);
+  assert.equal(isCloudBackupManifest({ ...manifest, salt: '!'.repeat(24) }), false);
+  assert.equal(isCloudBackupManifest({ ...manifest, salt: 'AAAAAAAAAAAAAAAA' }), false);
+  assert.equal(isCloudBackupManifest({ ...manifest, iv: '!'.repeat(16) }), false);
+  assert.equal(isCloudBackupManifest({ ...manifest, iv: 'AAAAAAAAAAAAAAAAAAAA' }), false);
   assert.equal(isCloudBackupManifest(null), false);
 });
