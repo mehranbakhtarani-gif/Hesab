@@ -118,6 +118,35 @@ const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
   } }],
 ]); 
 
+function isInvoiceSettingsKey(storageKey: string): boolean {
+  return storageKey === STORAGE_KEYS.invoiceSettings || storageKey === 'invoiceSettings';
+}
+
+function isValidInvoiceSettingsPayload(payload: unknown): payload is Record<string, unknown> {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
+  const value = payload as Record<string, unknown>;
+  const stringFields = ['template', 'paperSize', 'unitDisplayMode', 'accentColor', 'logoDataUrl', 'logoPosition', 'customTitle', 'sellerAddress', 'sellerPhone', 'bankInfo', 'footerTerms', 'defaultPaymentTerms', 'defaultCurrency', 'invoicePrefix'];
+  const numberFields = ['logoSizePx', 'defaultVatRate', 'defaultDiscountPct'];
+  const booleanFields = ['showSku', 'showLotAndOrigin', 'showDiscountColumn', 'showVatColumn', 'showPartyBalance', 'showAmountInWords', 'showSignatures', 'showTaxQrBox'];
+  if (stringFields.some((field) => typeof value[field] !== 'string')) return false;
+  if (numberFields.some((field) => typeof value[field] !== 'number' || !Number.isFinite(value[field]))) return false;
+  if (booleanFields.some((field) => typeof value[field] !== 'boolean')) return false;
+  if (!Number.isSafeInteger(value.nextInvoiceSeq) || (value.nextInvoiceSeq as number) < 1) return false;
+  if (!Array.isArray(value.columnOrder)) return false;
+  if (value.fontFamily !== undefined && typeof value.fontFamily !== 'string') return false;
+  if (value.fontSizeScale !== undefined && typeof value.fontSizeScale !== 'string') return false;
+  if (value.sectionOrder !== undefined && !Array.isArray(value.sectionOrder)) return false;
+  return true;
+}
+
+/** Preserve local print preferences while monotonically advancing the shared invoice sequence. */
+export function mergeInvoiceSettings(local: unknown, incoming: unknown): Record<string, unknown> {
+  if (!isValidInvoiceSettingsPayload(local) || !isValidInvoiceSettingsPayload(incoming)) {
+    throw new Error('تنظیمات شماره‌گذاری فاکتور برای همگام‌سازی معتبر نیست.');
+  }
+  return { ...local, nextInvoiceSeq: Math.max(local.nextInvoiceSeq as number, incoming.nextInvoiceSeq as number) };
+}
+
 function isLockedFiscalYearsKey(storageKey: string): boolean {
   return storageKey === STORAGE_KEYS.lockedFiscalYears || storageKey === 'lockedFiscalYears';
 }
@@ -142,6 +171,7 @@ function hasValidField(value: unknown, type: FieldType): boolean {
  * durable local storage. Empty arrays are valid (for an empty collection).
  */
 export function isSupportedMeshDeltaPayload(storageKey: string, payload: unknown): boolean {
+  if (isInvoiceSettingsKey(storageKey)) return isValidInvoiceSettingsPayload(payload);
   if (isLockedFiscalYearsKey(storageKey)) {
     if (!Array.isArray(payload)) return false;
     const years = new Set<string>();
@@ -194,6 +224,12 @@ export function hasConflictingMeshRecordOverlap(
   deletedRecordIds: string[] = [],
 ): boolean {
   if (isLockedFiscalYearsKey(storageKey)) return false;
+  if (isInvoiceSettingsKey(storageKey)) {
+    if (!isValidInvoiceSettingsPayload(localPayload) || !isValidInvoiceSettingsPayload(incomingPayload)) return true;
+    const { nextInvoiceSeq: _localSequence, ...localPreferences } = localPayload;
+    const { nextInvoiceSeq: _remoteSequence, ...remotePreferences } = incomingPayload;
+    return stableMeshJson(localPreferences) !== stableMeshJson(remotePreferences);
+  }
   const schema = getMeshRecordSchema(storageKey);
   if (!schema || !Array.isArray(localPayload) || !Array.isArray(incomingPayload)) return true;
   const localById = new Map<string, unknown>();
