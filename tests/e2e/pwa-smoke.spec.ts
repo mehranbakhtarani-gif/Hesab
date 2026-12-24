@@ -1019,14 +1019,21 @@ test('full JSON backup restores the complete bank reconciliation session namespa
     return page.getByRole('dialog', { name: 'تطبیق صورت‌حساب بانکی' });
   };
   const openBackupSettings = async () => {
+    // Make the accordion state deterministic instead of depending on hover timing
+    // or a previously persisted sidebar preference from another browser test.
+    await page.evaluate(() => {
+      window.localStorage.setItem('bh_sidebar_groups', JSON.stringify({
+        core: true,
+        commercial: true,
+        enterprise: true,
+        system: true,
+      }));
+    });
+    await page.reload();
+    await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
     const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
     await sidebar.hover();
     const settingsEntry = sidebar.getByRole('button', { name: 'تنظیمات سیستم', exact: true });
-    if ((await settingsEntry.count()) === 0) {
-      // In expanded mode the system group may start collapsed; in compact mode
-      // its module buttons are already rendered without a group heading.
-      await sidebar.getByRole('button', { name: 'کنترل و سیستم', exact: true }).click();
-    }
     await expect(settingsEntry).toBeVisible();
     await settingsEntry.click();
     const settings = page.getByRole('dialog', { name: 'تنظیمات کاربری، شرکت و فاکتور' });
