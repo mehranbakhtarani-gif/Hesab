@@ -999,7 +999,7 @@ test('bank reconciliation review survives a browser reload through IndexedDB', a
   await page.getByRole('button', { name: 'ثبت سریع' }).click();
   await page.getByRole('button', { name: 'تطبیق بانکی فوری' }).click();
   const recoveredDialog = page.getByRole('dialog', { name: 'تطبیق صورت‌حساب بانکی' });
-  await expect(recoveredDialog.getByText('آخرین تطبیق از IndexedDB همین دستگاه بازیابی شد.')).toBeVisible();
+  await expect(recoveredDialog.getByText('آخرین تطبیق و رویدادهای بازبین از IndexedDB بازیابی شدند.')).toBeVisible();
   await expect(recoveredDialog.getByText('وضعیت: تأییدشده')).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
@@ -1119,7 +1119,7 @@ test('full JSON backup restores the complete bank reconciliation session namespa
   await page.reload();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   dialog = await openReconciliation();
-  await expect(dialog.getByText('آخرین تطبیق از IndexedDB همین دستگاه بازیابی شد.')).toBeVisible();
+  await expect(dialog.getByText('آخرین تطبیق و رویدادهای بازبین از IndexedDB بازیابی شدند.')).toBeVisible();
   await expect(dialog.getByText('وضعیت: تأییدشده')).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
