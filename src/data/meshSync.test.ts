@@ -31,6 +31,17 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.recurringVouchers, { id: 'rv-1', title: 'Monthly rent', dayOfMonth: 1, accountCode: '6100', accountName: 'Rent expense', amountIrr: 500000, costCenter: '', active: true }],
 ];
 
+test('validates company settings as a singleton P2P record and detects divergent edits', () => {
+  const company = { ...DEFAULT_COMPANY_SETTINGS };
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.company, company), true);
+  assert.equal(isSupportedMeshDeltaPayload('company', company), true);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.company, { ...company, taxRate: Number.NaN }), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.company, { ...company, companyName: undefined }), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.company, company, { ...company }), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.company, company, { ...company, companyName: 'Different company' }), true);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.company, company, null), true);
+});
+
 test('accepts supported empty collections and structurally valid business records', () => {
   for (const [key, record] of validRecords) {
     assert.equal(isSupportedMeshDeltaPayload(key, []), true, key);
