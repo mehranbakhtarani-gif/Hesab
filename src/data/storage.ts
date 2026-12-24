@@ -179,6 +179,17 @@ function mirrorWorkspaceFolderAfterCommit(): void {
   }
 }
 
+export function readLocalStorageSafely(key: string): string | null | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    // Storage can be unavailable in private browsing, sandboxed contexts or after browser policy changes.
+    // `undefined` means inaccessible; `null` means accessible but absent.
+    return undefined;
+  }
+}
+
 export function setStorageConflictKeys(keys: string[]): void {
   unresolvedStorageConflicts = new Set(keys);
 }
@@ -222,10 +233,10 @@ export async function recoverMissingSharedRecordsFromLocalDatabase(
   for (const storageKey of expectedKeys) {
     const recordKey = SHARED_STORAGE_KEY_MAP[storageKey];
     if (!recordKey) continue;
-    const raw = window.localStorage.getItem(storageKey);
+    const raw = readLocalStorageSafely(storageKey);
     let durableRow = await readLocalRecordState(recordKey);
     if (!durableRow) {
-      if (raw === null) continue;
+      if (raw === null || raw === undefined) continue;
       let legacyValue: unknown;
       try { legacyValue = JSON.parse(raw); } catch { continue; }
       if (await seedLocalRecordIfMissing(recordKey, legacyValue)) seededKeys.push(storageKey);
@@ -235,7 +246,7 @@ export async function recoverMissingSharedRecordsFromLocalDatabase(
     const canonicalValue = durableRow.deleted
       ? getDeletedSharedRecordFallback(storageKey)
       : durableRow.data;
-    if (raw !== null) {
+    if (raw !== null && raw !== undefined) {
       try {
         if (stableLocalRecordJson(JSON.parse(raw)) !== stableLocalRecordJson(canonicalValue)) {
           conflictingKeys.push(storageKey);
@@ -270,8 +281,8 @@ export async function createLocalFirstStorageRecoveryBundle(expectedKeys: string
   for (const storageKey of expectedKeys) {
     const recordKey = SHARED_STORAGE_KEY_MAP[storageKey];
     if (!recordKey || !byKey.has(recordKey)) continue;
-    const raw = window.localStorage.getItem(storageKey);
-    if (raw === null) continue;
+    const raw = readLocalStorageSafely(storageKey);
+    if (raw === null || raw === undefined) continue;
     try {
       if (stableLocalRecordJson(JSON.parse(raw)) !== stableLocalRecordJson(byKey.get(recordKey))) {
         conflicts.push({ key: storageKey, localStorageRaw: raw, indexedDbPresent: true, indexedDbValue: byKey.get(recordKey), store: 'hesab-local-first-v1' });

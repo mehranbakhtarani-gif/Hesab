@@ -146,12 +146,12 @@ function stableStorageJson(value: unknown): string {
  */
 export function findDivergentStorageKeys(
   expectedKeys: string[],
-  localValues: Record<string, string | null>,
+  localValues: Record<string, string | null | undefined>,
   indexedDbValues: Record<string, unknown>,
 ): string[] {
   return expectedKeys.filter((key) => {
     const raw = localValues[key];
-    if (raw === null || !(key in indexedDbValues)) return false;
+    if (raw === null || raw === undefined || !(key in indexedDbValues)) return false;
     try {
       return stableStorageJson(JSON.parse(raw)) !== stableStorageJson(indexedDbValues[key]);
     } catch {
@@ -173,7 +173,7 @@ export interface StorageRecoveryBundle {
 
 export function buildStorageRecoveryBundle(
   expectedKeys: string[],
-  localValues: Record<string, string | null>,
+  localValues: Record<string, string | null | undefined>,
   indexedDbValues: Record<string, unknown>,
   exportedAt = new Date().toISOString(),
 ): StorageRecoveryBundle {
@@ -183,7 +183,7 @@ export function buildStorageRecoveryBundle(
     exportedAt,
     conflicts: conflictingKeys.map((key) => ({
       key,
-      localStorageRaw: localValues[key],
+      localStorageRaw: localValues[key] ?? null,
       indexedDbPresent: Object.prototype.hasOwnProperty.call(indexedDbValues, key),
       indexedDbValue: indexedDbValues[key],
     })),
@@ -194,8 +194,11 @@ export function buildStorageRecoveryBundle(
 export async function createStorageRecoveryBundle(expectedKeys: string[]): Promise<StorageRecoveryBundle> {
   if (typeof window === 'undefined') throw new Error('بازیابی فقط در محیط مرورگر قابل اجرا است.');
   const indexedDbValues = await loadAllIndexedDbKv();
-  const localValues: Record<string, string | null> = {};
-  for (const key of expectedKeys) localValues[key] = window.localStorage.getItem(key);
+  const localValues: Record<string, string | null | undefined> = {};
+  for (const key of expectedKeys) {
+    try { localValues[key] = window.localStorage.getItem(key); }
+    catch { localValues[key] = undefined; }
+  }
   return buildStorageRecoveryBundle(expectedKeys, localValues, indexedDbValues);
 }
 
@@ -208,13 +211,16 @@ export async function recoverMissingKeysFromIndexedDb(
   const allIdb = await loadAllIndexedDbKv();
   const recoveredKeys: string[] = [];
   const recoveredValues: Record<string, unknown> = {};
-  const localValues: Record<string, string | null> = {};
-  for (const key of expectedKeys) localValues[key] = window.localStorage.getItem(key);
+  const localValues: Record<string, string | null | undefined> = {};
+  for (const key of expectedKeys) {
+    try { localValues[key] = window.localStorage.getItem(key); }
+    catch { localValues[key] = undefined; }
+  }
   const conflictingKeys = findDivergentStorageKeys(expectedKeys, localValues, allIdb);
 
   for (const k of expectedKeys) {
     const inLs = localValues[k];
-    if (inLs === null && k in allIdb && allIdb[k] !== undefined) {
+    if ((inLs === null || inLs === undefined) && k in allIdb && allIdb[k] !== undefined) {
       recoveredKeys.push(k);
       recoveredValues[k] = allIdb[k];
       try {
