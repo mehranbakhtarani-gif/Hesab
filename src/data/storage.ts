@@ -545,7 +545,7 @@ export async function recoverPendingBackupRestore(): Promise<{ recoveredKeys: st
 
 export async function commitDurableStorageBatch(
   values: Record<string, unknown>,
-  metaEntries: Array<{ key: string; value: unknown }> = [],
+  metaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }> = [],
   peerPublicationIntents: Array<Pick<LocalPeerPublicationIntentRow, 'id' | 'packet'>> | Pick<LocalPeerPublicationIntentRow, 'id' | 'packet'> = [],
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
@@ -692,6 +692,7 @@ export interface FullBackupSnapshot {
   installments: InstallmentPlanRecord[];
   offlineQueue: OfflineQueueItem[];
   lockedFiscalYears: string[];
+  bankReconciliation?: unknown;
 }
 
 export function createFullBackupSnapshot(): FullBackupSnapshot {
