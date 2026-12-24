@@ -2823,13 +2823,21 @@ function HesabApp() {
     if (!plan.ok) throw new Error(plan.message);
     const nextOrders = purchaseOrders.map((candidate) => candidate.id === order.id ? plan.order : candidate);
     const nextMovements = [plan.movement, ...movements];
-    // Commit order, stock, central FIFO layers and warehouse movement together.
+    // Commit all canonical receipt slices and immutable P2P publication intents
+    // in the same IndexedDB transaction. If the app closes before peer-journal
+    // handoff, startup recovery can still publish every part of this receipt.
+    const receiptPeerIntents = [
+      createPeerPublicationIntent(STORAGE_KEYS.purchaseOrders, nextOrders),
+      createPeerPublicationIntent(STORAGE_KEYS.inventory, plan.inventory),
+      createPeerPublicationIntent(STORAGE_KEYS.fifoLayers, plan.fifoLayers),
+      createPeerPublicationIntent(STORAGE_KEYS.movements, nextMovements),
+    ];
     await commitDurableStorageBatch({
       [STORAGE_KEYS.purchaseOrders]: nextOrders,
       [STORAGE_KEYS.inventory]: plan.inventory,
       [STORAGE_KEYS.fifoLayers]: plan.fifoLayers,
       [STORAGE_KEYS.movements]: nextMovements,
-    });
+    }, [], receiptPeerIntents);
     setPurchaseOrders(nextOrders);
     setInventory(plan.inventory);
     setFifoLayers(plan.fifoLayers);
