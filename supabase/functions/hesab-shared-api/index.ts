@@ -156,6 +156,7 @@ async function resolveSession(req: Request): Promise<{ sessionId: string; device
 
 const CLOUD_BACKUP_BUCKET = "hesab-encrypted-backups";
 const CLOUD_BACKUP_MAX_BYTES = 20 * 1024 * 1024;
+const CLOUD_BACKUP_MAX_CIPHERTEXT_BYTES = 15 * 1024 * 1024;
 
 function isUuid(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
@@ -191,7 +192,7 @@ function isAesBackupEnvelope(value: unknown): value is {
   const iv = decodeBase64(item.iv);
   const ciphertext = decodeBase64(item.ciphertext);
   return Boolean(salt && salt.length === 16 && iv && iv.length === 12 &&
-    ciphertext && ciphertext.length >= 16 && ciphertext.length <= CLOUD_BACKUP_MAX_BYTES);
+    ciphertext && ciphertext.length >= 16 && ciphertext.length <= CLOUD_BACKUP_MAX_CIPHERTEXT_BYTES);
 }
 async function cloudBackupUpload(req: Request, body: Record<string, unknown>, deviceId: string): Promise<Response> {
   const backupId = body.backup_id;
@@ -222,8 +223,12 @@ async function cloudBackupUpload(req: Request, body: Record<string, unknown>, de
     sha256: digest,
     byte_size: bytes.length,
     algorithm: envelope.alg,
+    kdf_algorithm: "PBKDF2-SHA256",
+    kdf_iterations: 60000,
+    salt: envelope.salt,
+    iv: envelope.iv,
     format: envelope.format,
-  }).select("backup_id,device_id,sha256,byte_size,algorithm,format,created_at").single();
+  }).select("backup_id,device_id,sha256,byte_size,algorithm,kdf_algorithm,kdf_iterations,salt,iv,format,created_at").single();
   if (manifest.error || !manifest.data) {
     await admin.storage.from(CLOUD_BACKUP_BUCKET).remove([objectPath]);
     return json(req, { error: "ثبت مانیفست بکاپ انجام نشد؛ فایل موقت پاک‌سازی شد." }, 500);
@@ -248,7 +253,7 @@ async function cloudBackupList(req: Request): Promise<Response> {
 async function cloudBackupDownload(req: Request, body: Record<string, unknown>): Promise<Response> {
   if (!isUuid(body.backup_id)) return json(req, { error: "شناسهٔ بکاپ معتبر نیست." }, 400);
   const manifest = await admin.from("hesab_cloud_backups")
-    .select("backup_id,object_path,sha256,byte_size,algorithm,format")
+    .select("backup_id,object_path,sha256,byte_size,algorithm,kdf_algorithm,kdf_iterations,salt,iv,format")
     .eq("backup_id", body.backup_id)
     .is("deleted_at", null)
     .maybeSingle();
