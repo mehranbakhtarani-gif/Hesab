@@ -1650,3 +1650,97 @@ test('empty canonical IndexedDB collection is never replaced by a stale non-empt
   expect(state.canonical).toEqual([]);
   expect(state.mirror).toEqual([expect.objectContaining({ id: staleJournal.id })]);
 });
+
+test('canonical IndexedDB startup hydration survives a blocked localStorage getter', async ({ page }) => {
+  test.setTimeout(90_000);
+  const key = 'billion_hesab_journals_v2';
+  const description = 'بازیابی آفلاین با آینه غیرقابل‌دسترسی';
+  await page.addInitScript(async ({ storageKey, journalDescription }) => {
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 3);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains('records')) {
+          const records = db.createObjectStore('records', { keyPath: 'key' });
+          records.createIndex('updatedAt', 'updatedAt');
+          records.createIndex('revision', 'revision');
+        }
+        if (!db.objectStoreNames.contains('outbox')) {
+          const outbox = db.createObjectStore('outbox', { keyPath: 'id' });
+          outbox.createIndex('deviceId', 'deviceId');
+          outbox.createIndex('localRevision', 'localRevision');
+          outbox.createIndex('recordKey', 'recordKey');
+          outbox.createIndex('status', 'status');
+          outbox.createIndex('createdAt', 'createdAt');
+          outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        }
+        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+        if (!db.objectStoreNames.contains('syncBatches')) {
+          const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
+          batches.createIndex('createdAt', 'createdAt');
+        }
+        if (!db.objectStoreNames.contains('peerPublications')) {
+          const publications = db.createObjectStore('peerPublications', { keyPath: 'id' });
+          publications.createIndex('createdAt', 'createdAt');
+        }
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction(['records', 'meta'], 'readwrite');
+        tx.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
+        tx.objectStore('records').put({
+          key: 'journals',
+          data: [{
+            id: 'blocked-mirror-canonical-journal',
+            docNumber: 'LF-BLOCKED-MIRROR-001',
+            date: '1405/09/30',
+            description: journalDescription,
+            accountCode: '1001',
+            accountName: 'صندوق',
+            debit: 185000,
+            credit: 185000,
+            status: 'قطعی',
+            lineItems: [],
+          }],
+          updatedAt: new Date().toISOString(),
+          revision: 11,
+          remoteVersion: 0,
+          deleted: false,
+        });
+        tx.oncomplete = () => {
+          db.close();
+          const nativeGetItem = Storage.prototype.getItem;
+          Storage.prototype.getItem = function(storageKeyName: string) {
+            if (storageKeyName === storageKey) {
+              throw new DOMException('Storage access blocked by test', 'SecurityError');
+            }
+            return nativeGetItem.call(this, storageKeyName);
+          };
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+  }, { storageKey: key, journalDescription: description });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await page.getByLabel('اسناد حسابداری', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'LF-BLOCKED-MIRROR-001', exact: true })).toBeVisible({ timeout: 30_000 });
+
+  const database = await readLocalDatabase(page);
+  const canonical = database.records.find((row: { key: string }) => row.key === 'journals');
+  expect(canonical?.data).toEqual([
+    expect.objectContaining({
+      id: 'blocked-mirror-canonical-journal',
+      description,
+      debit: 185000,
+      credit: 185000,
+    }),
+  ]);
+});
