@@ -410,6 +410,13 @@ function mergeRecordsByKey<T>(
   return merged;
 }
 
+/** Shared business state is hydrated from canonical IndexedDB behind the startup barrier. */
+function loadInitialSharedState<T>(storageKey: string, fallback: T): T {
+  return Object.prototype.hasOwnProperty.call(SHARED_STORAGE_KEY_MAP, storageKey)
+    ? fallback
+    : loadStored(storageKey, fallback);
+}
+
 function HesabApp() {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
@@ -426,34 +433,34 @@ function HesabApp() {
 
   // Core ERP State persisted in localStorage
   const [journals, setJournals] = useState<JournalEntry[]>(() =>
-    loadStored(STORAGE_KEYS.journals, INITIAL_JOURNAL_ENTRIES)
+    loadInitialSharedState(STORAGE_KEYS.journals, INITIAL_JOURNAL_ENTRIES)
   );
   const [invoices, setInvoices] = useState<InvoiceRecord[]>(() =>
-    loadStored(STORAGE_KEYS.invoices, INITIAL_INVOICES)
+    loadInitialSharedState(STORAGE_KEYS.invoices, INITIAL_INVOICES)
   );
   const [cheques, setCheques] = useState<ChequeItem[]>(() =>
-    loadStored(STORAGE_KEYS.cheques, INITIAL_CHEQUES)
+    loadInitialSharedState(STORAGE_KEYS.cheques, INITIAL_CHEQUES)
   );
   const [assets, setAssets] = useState<FixedAsset[]>(() =>
-    loadStored(STORAGE_KEYS.assets, INITIAL_ASSETS)
+    loadInitialSharedState(STORAGE_KEYS.assets, INITIAL_ASSETS)
   );
   const [inventory, setInventory] = useState<InventoryItem[]>(() =>
-    loadStored(STORAGE_KEYS.inventory, INITIAL_INVENTORY)
+    loadInitialSharedState(STORAGE_KEYS.inventory, INITIAL_INVENTORY)
   );
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderRecord[]>(() =>
-    loadStored(STORAGE_KEYS.purchaseOrders, [])
+    loadInitialSharedState(STORAGE_KEYS.purchaseOrders, [])
   );
   const [movements, setMovements] = useState<WarehouseMovement[]>(() =>
-    loadStored(STORAGE_KEYS.movements, INITIAL_MOVEMENTS)
+    loadInitialSharedState(STORAGE_KEYS.movements, INITIAL_MOVEMENTS)
   );
   const [bankTxs, setBankTxs] = useState<BankTransaction[]>(() =>
-    loadStored(STORAGE_KEYS.bankTxs, INITIAL_BANK_TXS)
+    loadInitialSharedState(STORAGE_KEYS.bankTxs, INITIAL_BANK_TXS)
   );
   const [currencies, setCurrencies] = useState<CurrencyRate[]>(() =>
-    loadStored(STORAGE_KEYS.currencies, DEFAULT_CURRENCY_RATES)
+    loadInitialSharedState(STORAGE_KEYS.currencies, DEFAULT_CURRENCY_RATES)
   );
   const [parties, setParties] = useState<PartyRecord[]>(() =>
-    loadStored(STORAGE_KEYS.parties, INITIAL_PARTIES)
+    loadInitialSharedState(STORAGE_KEYS.parties, INITIAL_PARTIES)
   );
   const [operators, setOperators] = useState<RbacOperatorRecord[]>(() =>
     loadStored(STORAGE_KEYS.operators, INITIAL_OPERATORS)
@@ -465,68 +472,68 @@ function HesabApp() {
     loadStored(STORAGE_KEYS.aiModels, DEFAULT_AI_MODELS)
   );
   const [voucherTemplates, setVoucherTemplates] = useState<VoucherTemplateRecord[]>(() =>
-    loadStored(STORAGE_KEYS.voucherTemplates, INITIAL_VOUCHER_TEMPLATES)
+    loadInitialSharedState(STORAGE_KEYS.voucherTemplates, INITIAL_VOUCHER_TEMPLATES)
   );
   const [pettyCash, setPettyCash] = useState<PettyCashFund[]>(() =>
-    loadStored(STORAGE_KEYS.pettyCash, INITIAL_PETTY_CASH)
+    loadInitialSharedState(STORAGE_KEYS.pettyCash, INITIAL_PETTY_CASH)
   );
   const [recurringVouchers, setRecurringVouchers] = useState<RecurringVoucherRule[]>(() =>
-    loadStored(STORAGE_KEYS.recurringVouchers, INITIAL_RECURRING_VOUCHERS)
+    loadInitialSharedState(STORAGE_KEYS.recurringVouchers, INITIAL_RECURRING_VOUCHERS)
   );
   const [bankLoans, setBankLoans] = useState<BankLoanRecord[]>(() =>
-    loadStored(STORAGE_KEYS.bankLoans, INITIAL_BANK_LOANS)
+    loadInitialSharedState(STORAGE_KEYS.bankLoans, INITIAL_BANK_LOANS)
   );
   const [dyeLots, setDyeLots] = useState<DyeLotRecord[]>(() =>
-    loadStored(STORAGE_KEYS.dyeLots, INITIAL_DYE_LOTS)
+    loadInitialSharedState(STORAGE_KEYS.dyeLots, INITIAL_DYE_LOTS)
   );
   const [warehouseSlips, setWarehouseSlips] = useState<WarehouseSlipRecord[]>(() =>
-    loadStored(STORAGE_KEYS.warehouseSlips, INITIAL_WAREHOUSE_SLIPS)
+    loadInitialSharedState(STORAGE_KEYS.warehouseSlips, INITIAL_WAREHOUSE_SLIPS)
   );
   const [bomFormulas, setBomFormulas] = useState<BomFormulaRecord[]>(() =>
-    loadStored(STORAGE_KEYS.bomFormulas, INITIAL_BOM_FORMULAS)
+    loadInitialSharedState(STORAGE_KEYS.bomFormulas, INITIAL_BOM_FORMULAS)
   );
   const [installments, setInstallments] = useState<InstallmentPlanRecord[]>(() =>
-    loadStored(STORAGE_KEYS.installments, INITIAL_INSTALLMENT_PLANS)
+    loadInitialSharedState(STORAGE_KEYS.installments, INITIAL_INSTALLMENT_PLANS)
   );
   const [pinnedInvoices, setPinnedInvoices] = useState<string[]>(() =>
     loadStored(STORAGE_KEYS.pinnedInvoices, [])
   );
 
   const [accounts, setAccounts] = useState<AccountNode[]>(() =>
-    loadStored(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS)
+    loadInitialSharedState(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS)
   );
   const [employees, setEmployees] = useState<EmployeeRecord[]>(() =>
-    loadStored(STORAGE_KEYS.employees, INITIAL_EMPLOYEES)
+    loadInitialSharedState(STORAGE_KEYS.employees, INITIAL_EMPLOYEES)
   );
   const [costCenters, setCostCenters] = useState<CostCenterRecord[]>(() =>
-    loadStored(STORAGE_KEYS.costCenters, INITIAL_COST_CENTERS)
+    loadInitialSharedState(STORAGE_KEYS.costCenters, INITIAL_COST_CENTERS)
   );
   const [importDossiers, setImportDossiers] = useState<ImportDossier[]>(() =>
-    loadStored(STORAGE_KEYS.importDossiers, INITIAL_IMPORT_DOSSIERS)
+    loadInitialSharedState(STORAGE_KEYS.importDossiers, INITIAL_IMPORT_DOSSIERS)
   );
   const [subcontractJobs, setSubcontractJobs] = useState<SubcontractJob[]>(() =>
-    loadStored(STORAGE_KEYS.subcontractJobs, INITIAL_SUBCONTRACT_JOBS)
+    loadInitialSharedState(STORAGE_KEYS.subcontractJobs, INITIAL_SUBCONTRACT_JOBS)
   );
   const [fifoLayers, setFifoLayers] = useState<FifoCostLayer[]>(() => {
-    const stored = loadStored<FifoCostLayer[]>(STORAGE_KEYS.fifoLayers, []);
+    const stored = loadInitialSharedState<FifoCostLayer[]>(STORAGE_KEYS.fifoLayers, []);
     if (stored.length > 0) return stored;
-    const inv = loadStored(STORAGE_KEYS.inventory, INITIAL_INVENTORY);
+    const inv = loadInitialSharedState(STORAGE_KEYS.inventory, INITIAL_INVENTORY);
     return seedInitialFifoLayers(inv);
   });
 
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
-    loadStored(STORAGE_KEYS.auditLogs, INITIAL_AUDIT_LOGS)
+    loadInitialSharedState(STORAGE_KEYS.auditLogs, INITIAL_AUDIT_LOGS)
   );
   const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
-    loadStored(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS)
+    loadInitialSharedState(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS)
   );
   const [savedFilterPresets, setSavedFilterPresets] = useState<SavedInvoiceFilterPreset[]>(() =>
-    loadStored(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS)
+    loadInitialSharedState(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS)
   );
 
   // Settings State
   const [company, setCompany] = useState<CompanySettings>(() =>
-    loadStored(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS)
+    loadInitialSharedState(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS)
   );
   const [userPrefs, setUserPrefs] = useState<UserPreferences>(() =>
     loadStored(STORAGE_KEYS.userPrefs, DEFAULT_USER_PREFERENCES)
@@ -539,9 +546,9 @@ function HesabApp() {
   useEffect(() => {
     if (pendingUserPrefsCommitsRef.current === 0) userPrefsRef.current = userPrefs;
   }, [userPrefs]);
-  const [lockedFiscalYears, setLockedFiscalYears] = useState<string[]>(() => loadStored(STORAGE_KEYS.lockedFiscalYears, []));
+  const [lockedFiscalYears, setLockedFiscalYears] = useState<string[]>(() => loadInitialSharedState(STORAGE_KEYS.lockedFiscalYears, []));
   const [invoiceSettings, setInvoiceSettings] = useState<InvoicePrintSettings>(() =>
-    loadStored(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS)
+    loadInitialSharedState(STORAGE_KEYS.invoiceSettings, DEFAULT_INVOICE_SETTINGS)
   );
   const [navLayoutMode, setNavLayoutMode] = useState<'topbar' | 'rail'>(() => {
     try {
