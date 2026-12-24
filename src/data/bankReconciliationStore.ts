@@ -131,9 +131,22 @@ function activeReviewEvents(events: BankReconciliationReviewEvent[]): Map<string
 }
 
 export function getBankReconciliationReviewConflicts(session: StoredBankReconciliationSession): string[] {
-  return Array.from(activeReviewEvents(session.reviewEvents ?? []).entries())
-    .filter(([, events]) => events.length > 1)
-    .map(([rowId]) => rowId);
+  const activeByRow = activeReviewEvents(session.reviewEvents ?? []);
+  const conflicts = new Set(
+    Array.from(activeByRow.entries()).filter(([, events]) => events.length > 1).map(([rowId]) => rowId),
+  );
+  const rowByVoucher = new Map<string, string>();
+  for (const [rowId, events] of activeByRow) {
+    if (events.length !== 1 || events[0].reviewStatus !== 'confirmed' || !events[0].linkedVoucherId) continue;
+    const previousRow = rowByVoucher.get(events[0].linkedVoucherId);
+    if (previousRow && previousRow !== rowId) {
+      conflicts.add(previousRow);
+      conflicts.add(rowId);
+    } else {
+      rowByVoucher.set(events[0].linkedVoucherId, rowId);
+    }
+  }
+  return Array.from(conflicts);
 }
 
 function rebuildReportFromReviewEvents(
