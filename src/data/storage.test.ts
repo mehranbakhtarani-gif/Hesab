@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFullBackupSnapshot, isStorageKeyWriteBlocked, saveStored, saveStoredBatch, commitDurableStorageBatch, commitBackupRestoreBatch, setStorageConflictKeys, SHARED_STORAGE_KEY_MAP, STORAGE_KEYS, resetAllDemoData } from './storage';
+import { createFullBackupSnapshot, isStorageKeyWriteBlocked, readLocalStorageSafely, saveStored, saveStoredBatch, commitDurableStorageBatch, commitBackupRestoreBatch, setStorageConflictKeys, SHARED_STORAGE_KEY_MAP, STORAGE_KEYS, resetAllDemoData } from './storage';
 import { INITIAL_ACCOUNTS, INITIAL_EMPLOYEES, INITIAL_IMPORT_DOSSIERS } from './enterpriseEngines';
 
 test('version 5 backup includes purchase orders and enterprise collections, excluding device PIN credentials', () => {
@@ -382,5 +382,20 @@ test('pinned invoices persist as a device-local preference without IndexedDB or 
     else Reflect.deleteProperty(globalThis, 'window');
     if (previousIndexedDb) Object.defineProperty(globalThis, 'indexedDB', previousIndexedDb);
     else Reflect.deleteProperty(globalThis, 'indexedDB');
+  }
+});
+
+
+test('safe localStorage reads distinguish inaccessible storage from a missing key', () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: { getItem: () => { throw new Error('SecurityError'); } } },
+  });
+  try {
+    assert.equal(readLocalStorageSafely(STORAGE_KEYS.journals), undefined);
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
   }
 });
