@@ -40,7 +40,7 @@ const OverviewWorkspace = lazy(() => import('./components/OverviewWorkspace').th
 const PartiesWorkspace = lazy(() => import('./components/PartiesWorkspace').then((module) => ({ default: module.PartiesWorkspace })));
 const PurchaseOrdersWorkspace = lazy(() => import('./components/PurchaseOrdersWorkspace').then((module) => ({ default: module.PurchaseOrdersWorkspace })));
 const ReportsWorkspace = lazy(() => import('./components/ReportsWorkspace').then((module) => ({ default: module.ReportsWorkspace })));
-import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './data/meshSync';
+import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload, mergeInvoiceSettings } from './data/meshSync';
 import { ensureLocalMeshIdentity, loadPairedPeersFromIdb, savePairedPeerToIdb } from './data/indexedDbVault';
 import { matchesPeerConflictOriginSnapshot, validatePeerConflictResolutionPacket } from './data/peerConflictResolutionProtocol';
 import { acceptPeerAnswer, acceptPeerOffer, closePeerConnection, createPeerOffer, getConnectedPeerDeviceIds, sendPeerOperationToDevice, subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
@@ -1220,6 +1220,7 @@ function HesabApp() {
           case STORAGE_KEYS.recurringVouchers: setRecurringVouchers(resolution.chosenPayload as typeof recurringVouchers); break;
           case STORAGE_KEYS.bankLoans: setBankLoans(resolution.chosenPayload as typeof bankLoans); break;
           case STORAGE_KEYS.lockedFiscalYears: setLockedFiscalYears(resolvedPayload as typeof lockedFiscalYears); break;
+          case STORAGE_KEYS.invoiceSettings: setInvoiceSettings(resolution.chosenPayload as InvoicePrintSettings); break;
           default: return false;
         }
         showToast('نتیجهٔ حل تعارض از دستگاه همتا پس از تطبیق نسخهٔ مبدأ به‌صورت پایدار اعمال شد.');
@@ -1293,6 +1294,7 @@ function HesabApp() {
           [STORAGE_KEYS.recurringVouchers]: recurringVouchers,
           [STORAGE_KEYS.bankLoans]: bankLoans,
           [STORAGE_KEYS.lockedFiscalYears]: lockedFiscalYears,
+          [STORAGE_KEYS.invoiceSettings]: invoiceSettings,
         };
         if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload, pkt.deletedRecordIds ?? [])) {
           try {
@@ -1435,6 +1437,9 @@ function HesabApp() {
         } else if (pkt.storageKey === STORAGE_KEYS.bankLoans) {
           nextValue = mergeRecordsByKey(bankLoans, pkt.payload as typeof bankLoans, (r) => r.id);
           applyState = () => setBankLoans(nextValue as typeof bankLoans);
+        } else if (pkt.storageKey === STORAGE_KEYS.invoiceSettings) {
+          nextValue = mergeInvoiceSettings(invoiceSettings, pkt.payload);
+          applyState = () => setInvoiceSettings(nextValue as InvoicePrintSettings);
         } else if (pkt.storageKey === STORAGE_KEYS.lockedFiscalYears) {
           nextValue = Array.from(new Set([...lockedFiscalYears, ...(pkt.payload as string[])]));
           applyState = () => setLockedFiscalYears(nextValue as typeof lockedFiscalYears);
@@ -1459,7 +1464,7 @@ function HesabApp() {
       showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy,
       journals, invoices, cheques, inventory, fifoLayers, parties, movements, bankTxs,
       assets, accounts, currencies, purchaseOrders, dyeLots, installments, warehouseSlips, bomFormulas, subcontractJobs,
-      employees, costCenters, importDossiers, voucherTemplates, pettyCash, recurringVouchers, bankLoans, lockedFiscalYears,
+      employees, costCenters, importDossiers, voucherTemplates, pettyCash, recurringVouchers, bankLoans, lockedFiscalYears, invoiceSettings,
     ]
   );
 
@@ -2400,6 +2405,7 @@ function HesabApp() {
       createPeerPublicationIntent(STORAGE_KEYS.fifoLayers, fifoRes.nextFifoLayers),
       ...(fifoRes.newMovements.length > 0 ? [createPeerPublicationIntent(STORAGE_KEYS.movements, nextMovements)] : []),
       ...(autoJournal ? [createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals)] : []),
+      createPeerPublicationIntent(STORAGE_KEYS.invoiceSettings, nextInvoiceSettings),
     ];
     try {
       await commitDurableStorageBatch({
@@ -3718,11 +3724,14 @@ function HesabApp() {
               const nextInvoices = [corrective, ...invoices];
               const nextSettings = { ...invoiceSettings, nextInvoiceSeq: invoiceSettings.nextInvoiceSeq + 1 };
               try {
-                const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices);
+                const peerIntents = [
+                  createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices),
+                  createPeerPublicationIntent(STORAGE_KEYS.invoiceSettings, nextSettings),
+                ];
                 await commitDurableStorageBatch(
                   { [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.invoiceSettings]: nextSettings },
                   [],
-                  peerIntent,
+                  peerIntents,
                 );
               } catch (error) {
                 showToast(`صدور صورتحساب اصلاحی ذخیره نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`);
@@ -4500,7 +4509,8 @@ function HesabApp() {
             invoiceSettings={invoiceSettings}
             onUpdateInvoiceSettings={async (nextSettings) => {
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.invoiceSettings]: nextSettings });
+                const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.invoiceSettings, nextSettings);
+                await commitDurableStorageBatch({ [STORAGE_KEYS.invoiceSettings]: nextSettings }, [], peerIntent);
               } catch (error) {
                 showToast(`ذخیره تنظیمات چاپ فاکتور ناموفق بود؛ نسخه قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
                 return false;
