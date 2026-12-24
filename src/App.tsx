@@ -1209,6 +1209,9 @@ function HesabApp() {
           case STORAGE_KEYS.assets: setAssets(resolution.chosenPayload as FixedAsset[]); break;
           case STORAGE_KEYS.accounts: setAccounts(resolution.chosenPayload as AccountNode[]); break;
           case STORAGE_KEYS.currencies: setCurrencies(resolution.chosenPayload as CurrencyRate[]); break;
+          case STORAGE_KEYS.employees: setEmployees(resolution.chosenPayload as typeof employees); break;
+          case STORAGE_KEYS.costCenters: setCostCenters(resolution.chosenPayload as typeof costCenters); break;
+          case STORAGE_KEYS.importDossiers: setImportDossiers(resolution.chosenPayload as typeof importDossiers); break;
           default: return false;
         }
         showToast('نتیجهٔ حل تعارض از دستگاه همتا پس از تطبیق نسخهٔ مبدأ به‌صورت پایدار اعمال شد.');
@@ -1267,6 +1270,9 @@ function HesabApp() {
           [STORAGE_KEYS.warehouseSlips]: warehouseSlips,
           [STORAGE_KEYS.bomFormulas]: bomFormulas,
           [STORAGE_KEYS.subcontractJobs]: subcontractJobs,
+          [STORAGE_KEYS.employees]: employees,
+          [STORAGE_KEYS.costCenters]: costCenters,
+          [STORAGE_KEYS.importDossiers]: importDossiers,
         };
         if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload)) {
           try {
@@ -1388,6 +1394,15 @@ function HesabApp() {
         } else if (pkt.storageKey === STORAGE_KEYS.subcontractJobs) {
           nextValue = mergeRecordsByKey(subcontractJobs, pkt.payload as SubcontractJob[], (r) => r.id);
           applyState = () => setSubcontractJobs(nextValue as SubcontractJob[]);
+        } else if (pkt.storageKey === STORAGE_KEYS.employees) {
+          nextValue = mergeRecordsByKey(employees, pkt.payload as typeof employees, (r) => r.id);
+          applyState = () => setEmployees(nextValue as typeof employees);
+        } else if (pkt.storageKey === STORAGE_KEYS.costCenters) {
+          nextValue = mergeRecordsByKey(costCenters, pkt.payload as typeof costCenters, (r) => r.id);
+          applyState = () => setCostCenters(nextValue as typeof costCenters);
+        } else if (pkt.storageKey === STORAGE_KEYS.importDossiers) {
+          nextValue = mergeRecordsByKey(importDossiers, pkt.payload as typeof importDossiers, (r) => r.id);
+          applyState = () => setImportDossiers(nextValue as typeof importDossiers);
         }
 
         if (applyState && nextValue !== undefined) {
@@ -1409,6 +1424,7 @@ function HesabApp() {
       showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy,
       journals, invoices, cheques, inventory, fifoLayers, parties, movements, bankTxs,
       assets, accounts, currencies, purchaseOrders, dyeLots, installments, warehouseSlips, bomFormulas, subcontractJobs,
+      employees, costCenters, importDossiers,
     ]
   );
 
@@ -4170,7 +4186,8 @@ function HesabApp() {
             employees={employees}
             onAddEmployee={async (emp) => {
               const nextEmployees = [...employees, emp];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.employees]: nextEmployees }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.employees, nextEmployees);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.employees]: nextEmployees }, [], peerIntent); }
               catch (error) { showToast(`ثبت پرسنل انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setEmployees(nextEmployees);
               appendAudit('استخدام / تعریف پرسنل', 'حقوق و دستمزد', emp.fullName);
@@ -4192,7 +4209,8 @@ function HesabApp() {
             costCenters={costCenters}
             onAddCostCenter={async (cc) => {
               const nextCostCenters = [...costCenters, cc];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.costCenters, nextCostCenters);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }, [], peerIntent); }
               catch (error) { showToast(`ثبت مرکز هزینه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setCostCenters(nextCostCenters);
               appendAudit('تعریف مرکز هزینه', 'مراکز هزینه و بودجه', `${cc.code} — ${cc.name}`);
@@ -4201,7 +4219,8 @@ function HesabApp() {
             }}
             onUpdateCostCenter={async (cc) => {
               const nextCostCenters = costCenters.map((item) => item.id === cc.id ? cc : item);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.costCenters, nextCostCenters);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }, [], peerIntent); }
               catch (error) { showToast(`ویرایش مرکز هزینه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setCostCenters(nextCostCenters);
               appendAudit('ویرایش مرکز هزینه', 'مراکز هزینه و بودجه', `${cc.code} — ${cc.name}`);
@@ -4211,7 +4230,8 @@ function HesabApp() {
             onDeleteCostCenter={async (id) => {
               const target = costCenters.find((c) => c.id === id);
               const nextCostCenters = costCenters.filter((item) => item.id !== id);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.costCenters, nextCostCenters);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }, [], peerIntent); }
               catch (error) { showToast(`حذف مرکز هزینه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setCostCenters(nextCostCenters);
               if (target) {
@@ -4224,7 +4244,8 @@ function HesabApp() {
             defaultFxRate={currencies.find((c) => c.code === 'USD')?.rateToIrr ?? 685_000}
             onAddImportDossier={async (dossier) => {
               const nextDossiers = [dossier, ...importDossiers];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.importDossiers]: nextDossiers }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.importDossiers, nextDossiers);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.importDossiers]: nextDossiers }, [], peerIntent); }
               catch (error) { showToast(`ثبت پرونده گمرکی انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setImportDossiers(nextDossiers);
               appendAudit('ثبت پرونده کوتاژ گمرکی', 'بازرگانی', dossier.cotageNumber);

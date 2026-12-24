@@ -1456,6 +1456,81 @@ test('warehouse slip, BOM formula and subcontract records recover and sync with 
   }
 });
 
+
+test('employee, cost-center and customs dossier deltas are durably applied and ACKed by a peer', async ({ browser }) => {
+  test.setTimeout(210_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    const employee = {
+      id: 'e2e-p2p-employee-001', personnelCode: 'E2E-EMP-001', fullName: 'P2P Employee',
+      nationalId: '', department: 'finance', roleTitle: 'accountant',
+      baseMonthlySalaryIrr: 1_000_000, housingAllowanceIrr: 0,
+      groceryBonusIrr: 0, childrenCount: 0, active: true,
+    };
+    const costCenter = {
+      id: 'e2e-p2p-cost-center-001', code: 'E2E-CC-001', name: 'P2P Operations',
+      manager: '', monthlyBudgetIrr: 2_000_000, actualExpenseIrr: 0, status: 'فعال',
+    };
+    const dossier = {
+      id: 'e2e-p2p-import-dossier-001', cotageNumber: 'E2E-COT-001',
+      supplierName: 'P2P supplier', customsOffice: 'Bandar Abbas',
+      goodsDescription: 'fabric', currencyCode: 'USD', foreignTotal: 100,
+      customsDutyIrr: 10_000, etaDate: '2026-12-30', status: 'در مسیر دریایی',
+    };
+    await a.page.evaluate(({ employee, costCenter, dossier }) => {
+      const api = (window as any).__hesabP2pTest;
+      return api.commitWithPeerIntents({
+        billion_hesab_employees_v2: [employee],
+        billion_hesab_cost_centers_v2: [costCenter],
+        billion_hesab_import_dossiers_v2: [dossier],
+      }, [
+        { storageKey: 'billion_hesab_employees_v2', payload: [employee], operationId: 'e2e-p2p-employee-op' },
+        { storageKey: 'billion_hesab_cost_centers_v2', payload: [costCenter], operationId: 'e2e-p2p-cost-center-op' },
+        { storageKey: 'billion_hesab_import_dossiers_v2', payload: [dossier], operationId: 'e2e-p2p-import-dossier-op' },
+      ]);
+    }, { employee, costCenter, dossier });
+
+    await a.page.reload();
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => row.id).sort(), b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toEqual([
+      'e2e-p2p-cost-center-op', 'e2e-p2p-employee-op', 'e2e-p2p-import-dossier-op',
+    ]);
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const api = (window as any).__hesabP2pTest;
+      const [employees, costCenters, importDossiers] = await Promise.all([
+        api.readLocalRecord('employees'),
+        api.readLocalRecord('costCenters'),
+        api.readLocalRecord('importDossiers'),
+      ]);
+      return {
+        employee: (employees as any[]).some((row) => row.id === 'e2e-p2p-employee-001'),
+        costCenter: (costCenters as any[]).some((row) => row.id === 'e2e-p2p-cost-center-001'),
+        dossier: (importDossiers as any[]).some((row) => row.id === 'e2e-p2p-import-dossier-001'),
+      };
+    }), { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toEqual({
+      employee: true, costCenter: true, dossier: true,
+    });
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
 test('bank reconciliation review events sync durably and concurrent peer decisions require a later explicit resolution', async ({ browser }) => {
   test.setTimeout(210_000);
   const { a, b } = await pairDevices(browser);

@@ -15,6 +15,9 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.bankTxs, { id: 'b1', date: '1404/01/01', bankName: 'bank', description: 'deposit', amount: 10, type: 'واریز', reconciled: false }],
   [STORAGE_KEYS.assets, { id: 'a1', code: 'A1', name: 'asset', category: 'تجهیزات IT', acquisitionDate: '1404/01/01', cost: 10, accumulatedDepreciation: 0, usefulLifeYears: 5, method: 'خط مستقیم', status: 'فعال' }],
   [STORAGE_KEYS.accounts, { code: '1000', title: 'cash', level: 'kol', group: 'دارایی', normalSide: 'بد' }],
+  [STORAGE_KEYS.importDossiers, { id: 'dos-1', cotageNumber: 'COT-1', supplierName: 'supplier', customsOffice: 'customs', goodsDescription: 'fabric', currencyCode: 'USD', foreignTotal: 100, customsDutyIrr: 10, etaDate: '1404/02/01', status: 'در مسیر دریایی' }],
+  [STORAGE_KEYS.employees, { id: 'emp-1', personnelCode: 'E-1', fullName: 'Employee', nationalId: '', department: 'finance', roleTitle: 'accountant', baseMonthlySalaryIrr: 1000000, housingAllowanceIrr: 0, groceryBonusIrr: 0, childrenCount: 0, active: true }],
+  [STORAGE_KEYS.costCenters, { id: 'cc-1', code: 'CC-1', name: 'Operations', manager: '', monthlyBudgetIrr: 1000000, actualExpenseIrr: 0, status: 'فعال' }],
   [STORAGE_KEYS.currencies, { code: 'IRR', title: 'rial', rateToIrr: 1, changePct: 0, updatedAt: '1404/01/01' }],
   [STORAGE_KEYS.dyeLots, { id: 'dye-1', lotCode: 'DYE-1', shadeName: 'navy', shadeHex: '#112233', productName: 'fabric', dyeHouse: 'house', weightKg: 20, cartonCount: 2, qualityStatus: 'تایید QC' }],
   [STORAGE_KEYS.installments, { id: 'ins-1', contractNumber: 'INS-1', customerName: 'customer', totalAmountIrr: 1000, downPaymentIrr: 200, installmentsCount: 4, paidCount: 0, monthlyAmountIrr: 200, nextDueDate: '1404/02/01' }],
@@ -81,6 +84,19 @@ test('rejects records with missing required fields or invalid primitive values',
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.subcontractJobs, [{ ...subcontract, wagePerKgIrr: Number.NaN }]), false);
 });
 
+
+
+test('rejects incomplete employee, cost-center and customs dossier deltas', () => {
+  const employee = validRecords.find(([key]) => key === STORAGE_KEYS.employees)![1];
+  const costCenter = validRecords.find(([key]) => key === STORAGE_KEYS.costCenters)![1];
+  const dossier = validRecords.find(([key]) => key === STORAGE_KEYS.importDossiers)![1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.employees, [{ ...employee, personnelCode: undefined }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.employees, [{ ...employee, active: 'yes' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.costCenters, [{ ...costCenter, monthlyBudgetIrr: '1000' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.costCenters, [{ ...costCenter, name: undefined }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.importDossiers, [{ ...dossier, cotageNumber: undefined }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.importDossiers, [{ ...dossier, foreignTotal: Number.NaN }]), false);
+});
 
 test('rejects party records without the required price tier', () => {
   const party = validRecords[5][1];
