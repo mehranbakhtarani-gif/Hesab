@@ -34,12 +34,12 @@ begin
         'hesab-encrypted-backups',
         'hesab-encrypted-backups',
         false,
-        20971520,
+        32000000,
         array['application/json']
       )
       on conflict (id) do update
       set public = false,
-          file_size_limit = 20971520,
+          file_size_limit = 32000000,
           allowed_mime_types = array['application/json']
     $bucket$;
   end if;
