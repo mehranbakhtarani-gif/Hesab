@@ -1195,7 +1195,10 @@ function HesabApp() {
           return true;
         }
 
-        await commitDurableStorageBatch({ [resolution.storageKey]: resolution.chosenPayload });
+        const resolvedPayload = resolution.storageKey === STORAGE_KEYS.lockedFiscalYears
+          ? Array.from(new Set([...lockedFiscalYears, ...(resolution.chosenPayload as string[])]))
+          : resolution.chosenPayload;
+        await commitDurableStorageBatch({ [resolution.storageKey]: resolvedPayload });
         switch (resolution.storageKey) {
           case STORAGE_KEYS.journals: setJournals(resolution.chosenPayload as JournalEntry[]); break;
           case STORAGE_KEYS.invoices: setInvoices(resolution.chosenPayload as InvoiceRecord[]); break;
@@ -1216,7 +1219,7 @@ function HesabApp() {
           case STORAGE_KEYS.pettyCash: setPettyCash(resolution.chosenPayload as typeof pettyCash); break;
           case STORAGE_KEYS.recurringVouchers: setRecurringVouchers(resolution.chosenPayload as typeof recurringVouchers); break;
           case STORAGE_KEYS.bankLoans: setBankLoans(resolution.chosenPayload as typeof bankLoans); break;
-          case STORAGE_KEYS.lockedFiscalYears: setLockedFiscalYears(Array.from(new Set([...lockedFiscalYears, ...(resolution.chosenPayload as string[])]))); break;
+          case STORAGE_KEYS.lockedFiscalYears: setLockedFiscalYears(resolvedPayload as typeof lockedFiscalYears); break;
           default: return false;
         }
         showToast('نتیجهٔ حل تعارض از دستگاه همتا پس از تطبیق نسخهٔ مبدأ به‌صورت پایدار اعمال شد.');
