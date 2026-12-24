@@ -1531,7 +1531,7 @@ function HesabApp() {
         readLocalRecord: typeof readLocalRecord;
         commitLocalRecord: typeof commitPeerConflictPayload;
         commitWithPeerIntent: (storageKey: string, payload: unknown, operationId: string) => Promise<void>;
-        commitWithPeerIntents: (values: Record<string, unknown>, intents: Array<{ storageKey: string; payload: unknown; operationId: string }>) => Promise<void>;
+        commitWithPeerIntents: (values: Record<string, unknown>, intents: Array<{ storageKey: string; payload: unknown; operationId: string; deletedRecordIds?: string[] }>) => Promise<void>;
         listConflicts: typeof listDurablePeerConflicts;
         validateConflictPacket: (packet: MeshDeltaPacket, senderId: string, operationId: string) => Promise<boolean>;
         closePeer: typeof closePeerConnection;
