@@ -18,6 +18,9 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.currencies, { code: 'IRR', title: 'rial', rateToIrr: 1, changePct: 0, updatedAt: '1404/01/01' }],
   [STORAGE_KEYS.dyeLots, { id: 'dye-1', lotCode: 'DYE-1', shadeName: 'navy', shadeHex: '#112233', productName: 'fabric', dyeHouse: 'house', weightKg: 20, cartonCount: 2, qualityStatus: 'تایید QC' }],
   [STORAGE_KEYS.installments, { id: 'ins-1', contractNumber: 'INS-1', customerName: 'customer', totalAmountIrr: 1000, downPaymentIrr: 200, installmentsCount: 4, paidCount: 0, monthlyAmountIrr: 200, nextDueDate: '1404/02/01' }],
+  [STORAGE_KEYS.warehouseSlips, { id: 'slip-1', slipNumber: 'SLIP-1', date: '1404/01/01', slipType: 'حواله خروج', partyName: 'customer', warehouse: 'main', totalWeightKg: 20, driverName: 'driver', status: 'صادر شده' }],
+  [STORAGE_KEYS.bomFormulas, { id: 'bom-1', outputSku: 'OUT-1', outputName: 'fabric', batchSizeKg: 100, wastePct: 2, components: [{ sku: 'RAW-1', name: 'raw', qtyPerBatch: 102 }] }],
+  [STORAGE_KEYS.subcontractJobs, { id: 'sub-1', orderNumber: 'SUB-1', contractorName: 'contractor', processType: 'رنگرزی', inputWeightKg: 20, outputWeightKg: 19, wagePerKgIrr: 5000, dueDate: '1404/02/01', status: 'در حال تولید' }],
 ];
 
 test('accepts supported empty collections and structurally valid business records', () => {
@@ -70,6 +73,12 @@ test('rejects records with missing required fields or invalid primitive values',
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.dyeLots, [{ ...dyeLot, weightKg: Number.NaN }]), false);
   const installment = validRecords[13][1];
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.installments, [{ ...installment, paidCount: 'zero' }]), false);
+  const slip = validRecords[14][1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.warehouseSlips, [{ ...slip, totalWeightKg: Infinity }]), false);
+  const bom = validRecords[15][1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.bomFormulas, [{ ...bom, components: null }]), false);
+  const subcontract = validRecords[16][1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.subcontractJobs, [{ ...subcontract, wagePerKgIrr: Number.NaN }]), false);
 });
 
 
