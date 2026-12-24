@@ -886,6 +886,28 @@ function HesabApp() {
         // If either durable store disagrees with localStorage, do not hydrate
         // a competing copy into React state.
         for (const key of conflictingKeys) delete recoveredValues[key];
+
+        // FIFO layers are a derived opening projection when the stored collection
+        // is empty. Rebuild that projection from the canonical inventory before
+        // exposing React state; otherwise hydrating an empty legacy mirror would
+        // erase the layers that the synchronous initializer derived from stock.
+        const fifoLayersKey = STORAGE_KEYS.fifoLayers;
+        const inventoryKey = STORAGE_KEYS.inventory;
+        const explicitFifoRestore = Object.prototype.hasOwnProperty.call(backupRestoreRecovery.recoveredValues, fifoLayersKey)
+          || Object.prototype.hasOwnProperty.call(peerConflictRecovery.recoveredValues, fifoLayersKey);
+        if (
+          !explicitFifoRestore
+          && !conflictingKeys.includes(fifoLayersKey)
+          && !conflictingKeys.includes(inventoryKey)
+          && (!Array.isArray(recoveredValues[fifoLayersKey]) || (recoveredValues[fifoLayersKey] as FifoCostLayer[]).length === 0)
+        ) {
+          const canonicalInventory = (recoveredValues[inventoryKey] as InventoryItem[] | undefined) ?? inventory;
+          const rebuiltFifoLayers = seedInitialFifoLayers(canonicalInventory);
+          if (rebuiltFifoLayers.length > 0) {
+            await commitDurableStorageBatch({ [fifoLayersKey]: rebuiltFifoLayers });
+            recoveredValues[fifoLayersKey] = rebuiltFifoLayers;
+          }
+        }
         const hydratedKeys = Object.keys(recoveredValues);
         const recoveryCount = new Set([
           ...Object.keys(legacyRecovery.recoveredValues),
@@ -4637,8 +4659,10 @@ function HesabApp() {
               });
               const nextCompany = { ...company, fiscalYear: nextYear };
               const nextJournals = [closing.openingNextYearVoucher, closing.closingTempVoucher, ...journals];
+              // Company settings are a singleton object and are not part of the
+              // current P2P delta contract. Keep them in the durable local/cloud
+              // batch, but publish only the supported journal collection here.
               const fiscalClosePeerIntents = [
-                createPeerPublicationIntent(STORAGE_KEYS.company, nextCompany),
                 createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals),
               ];
               try { await commitDurableStorageBatch({ [STORAGE_KEYS.company]: nextCompany, [STORAGE_KEYS.journals]: nextJournals }, [], fiscalClosePeerIntents); }
