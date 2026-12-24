@@ -101,11 +101,13 @@ test('review decisions become validated, versioned audit events and survive back
   const event = createBankReconciliationReviewEvent('s-1', decision, 'event-1');
   assert.equal(isBankReconciliationReviewEvent(event), true);
   assert.equal(isBankReconciliationReviewEvent({ ...event, eventId: '' }), false);
+  assert.equal(isBankReconciliationReviewEvent({ ...event, linkedVoucherId: undefined }), false);
   assert.equal(isBankReconciliationReviewEvent({ ...event, sessionId: 's-2' }), true);
   const audited = { ...session('s-1'), reviewEvents: [event] };
   assert.equal(isStoredBankReconciliationSession(audited), true);
   assert.equal(isStoredBankReconciliationSession({ ...audited, reviewEvents: [event, event] }), false);
   assert.equal(isStoredBankReconciliationSession({ ...audited, reviewEvents: [{ ...event, sessionId: 's-2' }] }), false);
+  assert.equal(isStoredBankReconciliationSession({ ...audited, reviewEvents: [{ ...event, statementRowId: 'missing-row' }] }), false);
   const backup = { version: 1 as const, lastSessionId: 's-1', sessions: [audited] };
   assert.equal(isBankReconciliationBackupPayload(backup), true);
   const restored = prepareBankReconciliationBackupRestore(backup);
