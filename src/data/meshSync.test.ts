@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload } from './meshSync';
+import { hasConflictingMeshRecordOverlap, isSupportedMeshDeltaPayload, mergeInvoiceSettings } from './meshSync';
 import { STORAGE_KEYS } from './storage';
+import { DEFAULT_INVOICE_SETTINGS } from './accountingData';
 
 const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.journals, { id: 'j1', docNumber: 'DOC-1', date: '1404/01/01', description: 'journal', accountCode: '1000', accountName: 'cash', debit: 10, credit: 0, status: 'قطعی' }],
@@ -158,4 +159,17 @@ test('rejects malformed voucher-template P2P deltas', () => {
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.voucherTemplates, [{ ...template, amount: Number.NaN }]), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.voucherTemplates, [{ ...template, label: '  ' }]), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.voucherTemplates, [{ ...template, voucherType: 42 }]), false);
+});
+
+
+test('synchronizes invoice numbering monotonically without overwriting divergent print preferences', () => {
+  const local = { ...DEFAULT_INVOICE_SETTINGS, nextInvoiceSeq: 120 };
+  const remote = { ...DEFAULT_INVOICE_SETTINGS, nextInvoiceSeq: 124 };
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.invoiceSettings, remote), true);
+  assert.deepEqual(mergeInvoiceSettings(local, remote), { ...local, nextInvoiceSeq: 124 });
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.invoiceSettings, local, remote), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.invoiceSettings, local, { ...remote, invoicePrefix: 'ALT-' }), true);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.invoiceSettings, { ...remote, nextInvoiceSeq: 0 }), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.invoiceSettings, { ...remote, nextInvoiceSeq: 1.5 }), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.invoiceSettings, { ...remote, showSku: 'yes' }), false);
 });
