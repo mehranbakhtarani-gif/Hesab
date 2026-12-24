@@ -15,6 +15,7 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.bankTxs, { id: 'b1', date: '1404/01/01', bankName: 'bank', description: 'deposit', amount: 10, type: 'واریز', reconciled: false }],
   [STORAGE_KEYS.assets, { id: 'a1', code: 'A1', name: 'asset', category: 'تجهیزات IT', acquisitionDate: '1404/01/01', cost: 10, accumulatedDepreciation: 0, usefulLifeYears: 5, method: 'خط مستقیم', status: 'فعال' }],
   [STORAGE_KEYS.accounts, { code: '1000', title: 'cash', level: 'kol', group: 'دارایی', normalSide: 'بد' }],
+  [STORAGE_KEYS.importDossiers, { id: 'dos-1', cotageNumber: 'COT-1', supplierName: 'supplier', customsOffice: 'customs', goodsDescription: 'fabric', currencyCode: 'USD', foreignTotal: 100, customsDutyIrr: 10, etaDate: '1404/02/01', status: 'در مسیر دریایی' }],
   [STORAGE_KEYS.employees, { id: 'emp-1', personnelCode: 'E-1', fullName: 'Employee', nationalId: '', department: 'finance', roleTitle: 'accountant', baseMonthlySalaryIrr: 1000000, housingAllowanceIrr: 0, groceryBonusIrr: 0, childrenCount: 0, active: true }],
   [STORAGE_KEYS.costCenters, { id: 'cc-1', code: 'CC-1', name: 'Operations', manager: '', monthlyBudgetIrr: 1000000, actualExpenseIrr: 0, status: 'فعال' }],
   [STORAGE_KEYS.currencies, { code: 'IRR', title: 'rial', rateToIrr: 1, changePct: 0, updatedAt: '1404/01/01' }],
