@@ -2,7 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { applyReconciliationDecision, buildBookBankLines, parseBankStatementInput, reconcileBankStatement, type BankReconciliationReport, type BankReviewStatus, type ReconciliationDecision } from '../data/bankReconciliation';
 import { formatMoney, toPersianDigits } from '../data/accountingData';
 import type { JournalEntry } from '../types';
-import { loadLastBankReconciliationSession, saveBankReconciliationSession } from '../data/bankReconciliationStore';
+import {
+  getBankReconciliationReviewConflicts,
+  loadLastBankReconciliationSession,
+  saveBankReconciliationSession,
+} from '../data/bankReconciliationStore';
 
 interface Props { open: boolean; journals: JournalEntry[]; currencyUnit: 'IRR' | 'IRT'; onClose: () => void; }
 const money = (value: number | null, unit: 'IRR' | 'IRT') => value === null ? '—' : formatMoney(value, unit);
@@ -17,6 +21,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [sourceFileName, setSourceFileName] = useState('');
   const [saving, setSaving] = useState(false);
+  const [reviewConflictRowIds, setReviewConflictRowIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (!open) return;
@@ -28,6 +33,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
         setReport(saved.report);
         setAccountCode(saved.report.bankAccountCode);
         setSourceFileName(saved.sourceFileName);
+        setReviewConflictRowIds(getBankReconciliationReviewConflicts(saved));
         setChoices(Object.fromEntries(saved.report.rows.filter(row => row.linkedVoucherId).map(row => [row.statementLine.id, row.linkedVoucherId as string])));
         setNotes(Object.fromEntries(saved.report.rows.filter(row => row.reviewNote).map(row => [row.statementLine.id, row.reviewNote as string])));
         setMessage('آخرین تطبیق از IndexedDB همین دستگاه بازیابی شد.');
@@ -54,12 +60,13 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
       const code = accountCode || bankAccounts[0]?.code || '';
       if (!code) { setMessage('ابتدا یک حساب بانکی دارای گردش در دفتر روزنامه انتخاب کنید.'); return; }
       const next = reconcileBankStatement({ statementLines: lines, bookLines: buildBookBankLines(journals, code), bankAccountCode: code });
-      await saveBankReconciliationSession(next, file.name);
+      const saved = await saveBankReconciliationSession(next, file.name, undefined, true);
       setAccountCode(code);
-      setReport(next);
+      setReport(saved.report);
+      setReviewConflictRowIds(getBankReconciliationReviewConflicts(saved));
       setSourceFileName(file.name);
       setChoices({}); setNotes({});
-      setMessage(toPersianDigits(lines.length) + ' ردیف وارد و گزارش در IndexedDB همین دستگاه ذخیره شد.');
+      setMessage(toPersianDigits(lines.length) + ' ردیف وارد شد؛ گزارش محلی و قصد انتشار P2P به‌صورت پایدار ثبت شدند.');
     } catch (error) {
       setMessage(error instanceof Error ? 'ذخیره گزارش ناموفق بود: ' + error.message : 'خواندن یا ذخیره فایل ناموفق بود.');
     } finally { setSaving(false); }
@@ -74,9 +81,10 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
     try {
       const decision: ReconciliationDecision = { statementRowId: rowId, reviewStatus: status, linkedVoucherId: status === 'confirmed' ? linkedVoucherId : undefined, reviewedBy: reviewer, reviewedAt: new Date().toISOString(), reviewNote: notes[rowId] };
       const next = applyReconciliationDecision(report, decision);
-      await saveBankReconciliationSession(next, sourceFileName, decision);
-      setReport(next);
-      setMessage(status === 'confirmed' ? 'تطبیق تأیید و در IndexedDB همین دستگاه ذخیره شد.' : 'رد تطبیق و مشخصات بازبین در IndexedDB همین دستگاه ذخیره شد.');
+      const saved = await saveBankReconciliationSession(next, sourceFileName, decision, true);
+      setReport(saved.report);
+      setReviewConflictRowIds(getBankReconciliationReviewConflicts(saved));
+      setMessage(status === 'confirmed' ? 'تطبیق تأیید شد؛ رویداد ممیزی و قصد انتشار P2P پایدار ثبت شدند.' : 'تصمیم بازبین و قصد انتشار P2P به‌صورت پایدار ثبت شدند.');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'ذخیره تصمیم ناموفق بود.'); }
     finally { setSaving(false); }
   };
@@ -98,8 +106,9 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
             <label className="text-xs font-semibold space-y-1"><span>حساب بانکی دفتر</span><select value={accountCode} onChange={e=>{setAccountCode(e.target.value);setReport(null);}} className="w-full rounded-lg border border-light-outline-variant bg-transparent p-2"><option value="">انتخاب حساب</option>{bankAccounts.map(a=><option key={a.code} value={a.code}>{a.code} · {a.title}</option>)}</select></label>
             <label className="text-xs font-semibold space-y-1"><span>نام بازبین</span><input value={reviewer} onChange={e=>setReviewer(e.target.value)} className="w-full rounded-lg border border-light-outline-variant bg-transparent p-2"/></label>
           </div>
-          <div role="note" className="rounded-lg border border-amber-500/40 bg-amber-50 dark:bg-amber-950/20 p-2 text-xs text-amber-900 dark:text-amber-100">گزارش و تصمیم‌های بازبین در IndexedDB همین دستگاه ذخیره می‌شوند و پس از Refresh قابل بازیابی‌اند؛ در پشتیبان JSON و اسنپ‌شات‌های محلی نیز صادر می‌شوند. این داده‌ها هنوز با دستگاه‌های دیگر همگام نمی‌شوند.</div>
+          <div role="note" className="rounded-lg border border-amber-500/40 bg-amber-50 dark:bg-amber-950/20 p-2 text-xs text-amber-900 dark:text-amber-100">گزارش و تصمیم‌های بازبین ابتدا در IndexedDB محلی ثبت می‌شوند؛ سپس از طریق صف پایدار P2P به دستگاه‌های جفت‌شده ارسال می‌شوند. در صورت نبود اینترنت یا همتا، قصد انتشار حفظ می‌شود. بکاپ JSON و اسنپ‌شات‌های محلی نیز شامل این داده‌ها هستند.</div>
           {message && <div role="status" aria-live="polite" className="rounded-lg border border-light-outline-variant p-2 text-xs">{message}</div>}
+          {reviewConflictRowIds.length > 0 && <div role="alert" className="rounded-lg border border-amber-500/50 bg-amber-50 dark:bg-amber-950/30 p-2 text-xs text-amber-900 dark:text-amber-100">{toPersianDigits(reviewConflictRowIds.length)} ردیف در چند دستگاه تصمیم‌های متفاوت دارند. همهٔ رویدادها حفظ شده‌اند و این ردیف‌ها تا ثبت تصمیم نهایی جدید در وضعیت «در انتظار بررسی» می‌مانند.</div>}
           {summary && <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
             {[
               ['ردیف صورت‌حساب',summary.statementLineCount],['تطبیق پیشنهادی',summary.matchedAutoCount],['مبهم',summary.ambiguousCount],['بدون تطبیق',summary.unmatchedBankCount],
