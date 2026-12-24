@@ -65,6 +65,19 @@ test('confirmation only accepts a suggested voucher and prevents duplicate alloc
 });
 
 
+
+test('rejects a row when either amount or an explicitly supplied balance is malformed', () => {
+  const json = parseBankStatementInput(JSON.stringify([
+    { date: '1405/02/10', deposit: '100', withdrawal: 'نامعتبر' },
+    { date: '1405/02/10', deposit: '100', withdrawal: '0', balance: '12.5' },
+    { date: '1405/02/10', deposit: '100', withdrawal: '0', balance: '0' },
+  ]));
+  assert.equal(json.length, 1);
+  assert.equal(json[0].reportedBalanceIrr, 0);
+  const csv = parseBankStatementInput('1405/02/10,تراکنش,100,خراب,0,REF-1');
+  assert.equal(csv.length, 0);
+});
+
 test('validates Esfand leap days and computes exact day distance across Jalali year boundaries', () => {
   const invalidEsfand = parseBankStatementInput('1404/12/30,نامعتبر,100,0,INV-1');
   assert.equal(invalidEsfand.length, 0);
