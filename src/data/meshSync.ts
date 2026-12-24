@@ -163,6 +163,10 @@ function isLockedFiscalYearsKey(storageKey: string): boolean {
   return storageKey === STORAGE_KEYS.lockedFiscalYears || storageKey === 'lockedFiscalYears';
 }
 
+export function getMeshRecordIdentityField(storageKey: string): 'id' | 'code' {
+  return getMeshRecordSchema(storageKey)?.identity ?? 'id';
+}
+
 function getMeshRecordSchema(storageKey: string): MeshRecordSchema | undefined {
   const direct = MESH_DELTA_SCHEMAS.get(storageKey);
   if (direct) return direct;
