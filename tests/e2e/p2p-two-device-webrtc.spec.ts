@@ -1953,3 +1953,123 @@ test('invoice numbering settings synchronize monotonically across two durable br
     await closeDevices([a, b]);
   }
 });
+
+test('full demo reset publishes durable tombstones to a paired device and preserves fiscal-year locks', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const openSeededDevice = async (name: string): Promise<Device> => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      localStorage.setItem('billion_hesab_journals_v2', JSON.stringify([{
+        id: 'e2e-demo-reset-removed-journal',
+        docNumber: 'E2E-RESET-REMOVE',
+        date: '2026-12-24',
+        description: 'record must be removed by full demo reset',
+        accountCode: '1001',
+        accountName: 'صندوق',
+        debit: 11,
+        credit: 0,
+        status: 'قطعی',
+      }]));
+      localStorage.setItem('hesab_locked_fiscal_years', JSON.stringify(['1404']));
+    });
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+    await page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    const id = await page.evaluate(async () => (window as any).__hesabP2pTest.ensureIdentity().then((identity: { deviceId: string }) => identity.deviceId));
+    return { context, page, id, name };
+  };
+
+  const a = await openSeededDevice('reset-device-a');
+  const b = await openSeededDevice('reset-device-b');
+  try {
+    const pair = async (device: Device, remote: Device) => device.page.evaluate(
+      ({ remoteId, remoteName, token }) => (window as any).__hesabP2pTest.pairWith(remoteId, remoteName, token),
+      { remoteId: remote.id, remoteName: remote.name, token: TOKEN },
+    );
+    await Promise.all([pair(a, b), pair(b, a)]);
+    await connectDevices(a, b);
+
+    const seededRows = await Promise.all([
+      a.page.evaluate(() => (window as any).__hesabP2pTest.readLocalRecord('journals')),
+      b.page.evaluate(() => (window as any).__hesabP2pTest.readLocalRecord('journals')),
+    ]);
+    expect(JSON.stringify(seededRows)).toContain('e2e-demo-reset-removed-journal');
+
+    // Keep the paired devices offline while reset commits so the test can inspect
+    // the durable outbox before any delivery or acknowledgement occurs.
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+
+    const sidebar = a.page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
+    await sidebar.hover();
+    await sidebar.getByPlaceholder('جست‌وجوی سریع ماژول...').fill('تنظیمات سیستم');
+    await sidebar.getByRole('button', { name: 'تنظیمات سیستم', exact: true }).click();
+    const dialog = a.page.getByRole('dialog', { name: 'تنظیمات کاربری، شرکت و فاکتور' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'اسنپ‌شات محلی و پشتیبان' }).click();
+    await dialog.getByRole('button', { name: 'بازنشانی کامل برنامه' }).click();
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 45_000, intervals: [100, 250, 500, 1000] }).toBeGreaterThan(0);
+
+    const pendingBeforeReconnect = await a.page.evaluate((peerId) =>
+      (window as any).__hesabP2pTest.pendingFor(peerId).map((row: any) => ({
+        id: row.id,
+        storageKey: row.packet?.storageKey,
+        deletedRecordIds: row.packet?.deletedRecordIds ?? [],
+      })), b.id);
+    expect(pendingBeforeReconnect.some((row: any) => row.storageKey === 'billion_hesab_journals_v2')).toBe(true);
+    expect(pendingBeforeReconnect.some((row: any) => row.deletedRecordIds.includes('e2e-demo-reset-removed-journal'))).toBe(true);
+
+    const localLocks = await a.page.evaluate(() => (window as any).__hesabP2pTest.readLocalRecord('lockedFiscalYears'));
+    expect(localLocks).toContain('1404');
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 60_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+
+    const operationIds = pendingBeforeReconnect.map((row: any) => row.id);
+    const receiverState = await b.page.evaluate(async (ids: string[]) => {
+      const api = (window as any).__hesabP2pTest;
+      const [journals, locks, received] = await Promise.all([
+        api.readLocalRecord('journals'),
+        api.readLocalRecord('lockedFiscalYears'),
+        Promise.all(ids.map((id) => api.hasReceived(id))),
+      ]);
+      return {
+        hasRemovedJournal: (journals as any[]).some((row) => row.id === 'e2e-demo-reset-removed-journal'),
+        locks,
+        allReceived: received.every(Boolean),
+      };
+    }, operationIds);
+    expect(receiverState).toEqual({ hasRemovedJournal: false, locks: ['1404'], allReceived: true });
+
+    await b.page.reload();
+    await b.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await b.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    const recovered = await b.page.evaluate(async (ids: string[]) => {
+      const api = (window as any).__hesabP2pTest;
+      const [journals, locks, received] = await Promise.all([
+        api.readLocalRecord('journals'),
+        api.readLocalRecord('lockedFiscalYears'),
+        Promise.all(ids.map((id) => api.hasReceived(id))),
+      ]);
+      return {
+        hasRemovedJournal: (journals as any[]).some((row) => row.id === 'e2e-demo-reset-removed-journal'),
+        locks,
+        allReceived: received.every(Boolean),
+      };
+    }, operationIds);
+    expect(recovered).toEqual({ hasRemovedJournal: false, locks: ['1404'], allReceived: true });
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
