@@ -1178,7 +1178,7 @@ test('currency rate publication intent survives reload and reaches the paired de
       b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
     ]);
     const currency = {
-      code: 'EUR',
+      code: 'XTS',
       title: 'یورو',
       rateToIrr: 720000,
       changePct: 0,
@@ -1202,7 +1202,7 @@ test('currency rate publication intent survives reload and reaches the paired de
     await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
     await expect.poll(async () => b.page.evaluate(async () => {
       const rows = await (window as any).__hesabP2pTest.readLocalRecord('currencies');
-      return (rows as any[]).some((row) => row.code === 'EUR' && row.rateToIrr === 720000);
+      return (rows as any[]).some((row) => row.code === 'XTS' && row.rateToIrr === 720000);
     }), { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toBe(true);
     await expect.poll(async () => a.page.evaluate(async (peerId) =>
       (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
