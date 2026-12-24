@@ -1618,9 +1618,11 @@ test('empty canonical IndexedDB collection is never replaced by a stale non-empt
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  // Startup reports the divergence as soon as canonical recovery completes;
-  // assert before the short-lived toast is dismissed by the UI timer.
-  await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toBeVisible({ timeout: 30_000 });
+  // Assert the persistent recovery alert rather than the transient toast. The alert
+  // remains visible for the full recovery workflow and is the user-facing source of truth.
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'اختلاف در نسخه‌های ذخیره‌سازی شناسایی شد' }),
+  ).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
   const state = await page.evaluate(async (key) => {
