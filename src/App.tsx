@@ -44,7 +44,7 @@ import { getMeshRecordIdentityField, hasConflictingMeshRecordOverlap, isSupporte
 import { ensureLocalMeshIdentity, loadPairedPeersFromIdb, savePairedPeerToIdb } from './data/indexedDbVault';
 import { matchesPeerConflictOriginSnapshot, validatePeerConflictResolutionPacket } from './data/peerConflictResolutionProtocol';
 import { acceptPeerAnswer, acceptPeerOffer, closePeerConnection, createPeerOffer, getConnectedPeerDeviceIds, sendPeerOperationToDevice, subscribeToPeerOperationAcks, subscribeToPeerOperations, subscribeToPeerPackets } from './data/webrtcPeerTransport';
-import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePeerConflictResolution, hasReceivedPeerOperation, listDurablePeerConflicts, listPendingPeerOperations, recordDurablePeerConflict, recordReceivedPeerOperation, startDurablePeerConflictResolution, type DurablePeerConflict } from './data/peerOperationJournal';
+import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePeerConflictResolution, hasReceivedPeerOperation, hasReceivedPeerOperationForDiagnostics, listDurablePeerConflicts, listPendingPeerOperations, recordDurablePeerConflict, recordReceivedPeerOperation, startDurablePeerConflictResolution, type DurablePeerConflict } from './data/peerOperationJournal';
 import { createPeerConflictResolutionOperationId, recoverResolvingPeerConflicts, resolveDurablePeerConflict } from './data/peerConflictRecovery';
 import { flushDurableMeshOutbox, queueDurableMeshPacket, recoverPendingPeerPublicationIntents } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
@@ -1527,7 +1527,7 @@ function HesabApp() {
   useEffect(() => {
     return subscribeToPeerOperations(async (operationId, packet, fromDeviceId) => {
       try {
-        if (await hasReceivedPeerOperation(operationId)) return true;
+        if (await hasReceivedPeerOperation(operationId, fromDeviceId)) return true;
         if (import.meta.env.VITE_E2E_STORAGE_TESTS === 'true') {
           const testWindow = window as Window & { __hesabP2pAppliedOperationCount?: number };
           testWindow.__hesabP2pAppliedOperationCount = (testWindow.__hesabP2pAppliedOperationCount ?? 0) + 1;
@@ -1574,7 +1574,8 @@ function HesabApp() {
         pendingFor: typeof listPendingPeerOperations;
         appliedOperationCount: () => number;
         ackCount: () => number;
-        hasReceived: typeof hasReceivedPeerOperation;
+        hasReceived: typeof hasReceivedPeerOperationForDiagnostics;
+        hasReceivedFrom: typeof hasReceivedPeerOperation;
         readLocalRecord: typeof readLocalRecord;
         commitLocalRecord: typeof commitPeerConflictPayload;
         commitWithPeerIntent: (storageKey: string, payload: unknown, operationId: string) => Promise<void>;
@@ -1610,7 +1611,8 @@ function HesabApp() {
       pendingFor: listPendingPeerOperations,
       appliedOperationCount: () => (window as Window & { __hesabP2pAppliedOperationCount?: number }).__hesabP2pAppliedOperationCount ?? 0,
       ackCount: () => (window as Window & { __hesabP2pAckCount?: number }).__hesabP2pAckCount ?? 0,
-      hasReceived: hasReceivedPeerOperation,
+      hasReceived: hasReceivedPeerOperationForDiagnostics,
+      hasReceivedFrom: hasReceivedPeerOperation,
       readLocalRecord,
       commitLocalRecord: commitPeerConflictPayload,
       commitWithPeerIntent: async (storageKey, payload, operationId) => {

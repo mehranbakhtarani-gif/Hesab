@@ -120,6 +120,19 @@ test('sender outbox is ACKed only after receiver business record and inbox are d
       hasJournal: true,
     });
 
+    const originBinding = await b.page.evaluate(async ({ id, originId, spoofedId }) => {
+      const api = (window as any).__hesabP2pTest;
+      const sameOriginAccepted = await api.hasReceivedFrom(id, originId);
+      let crossOriginRejected = false;
+      try {
+        await api.hasReceivedFrom(id, spoofedId);
+      } catch {
+        crossOriginRejected = true;
+      }
+      return { sameOriginAccepted, crossOriginRejected };
+    }, { id: operationId, originId: a.id, spoofedId: 'unauthorized-device' });
+    expect(originBinding).toEqual({ sameOriginAccepted: true, crossOriginRejected: true });
+
     const pendingBeforeAck = await a.page.evaluate((peerId) =>
       (window as any).__hesabP2pTest.pendingFor(peerId), b.id);
     expect(pendingBeforeAck).toHaveLength(1);
