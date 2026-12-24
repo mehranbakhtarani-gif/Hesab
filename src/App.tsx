@@ -48,6 +48,7 @@ import { acknowledgePeerOperation, createDurablePeerConflictId, finishDurablePee
 import { createPeerConflictResolutionOperationId, recoverResolvingPeerConflicts, resolveDurablePeerConflict } from './data/peerConflictRecovery';
 import { flushDurableMeshOutbox, queueDurableMeshPacket, recoverPendingPeerPublicationIntents } from './data/peerOperationDelivery';
 import { parseBackupRootSafely, validateBackupPayload } from './data/backupValidation';
+import { exportBankReconciliationBackup, prepareBankReconciliationBackupRestore } from './data/bankReconciliationStore';
 
 async function publishPeerConflictResolution(
   conflict: {
@@ -286,6 +287,10 @@ const NewJournalModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof
 );
 const BankReconcileModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').BankReconcileModal>>(
   () => import('./components/GlobalModals').then(({ BankReconcileModal }) => ({ default: BankReconcileModal })),
+  (props) => props.open
+);
+const BankReconciliationModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/BankReconciliationModal').BankReconciliationModal>>(
+  () => import('./components/BankReconciliationModal').then(({ BankReconciliationModal }) => ({ default: BankReconciliationModal })),
   (props) => props.open
 );
 const AuditLogModal = lazyAfterFirstOpen<import('react').ComponentProps<typeof import('./components/GlobalModals').AuditLogModal>>(
@@ -645,6 +650,7 @@ function HesabApp() {
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTabKey>('profile');
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   const [reconcileOpen, setReconcileOpen] = useState(false);
+  const [bankReconciliationOpen, setBankReconciliationOpen] = useState(false);
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const [timeMachineOpen, setTimeMachineOpen] = useState(false);
   const [systemHealthOpen, setSystemHealthOpen] = useState(false);
@@ -1117,13 +1123,15 @@ function HesabApp() {
   useEffect(() => {
     if (!idbReady) return;
     const t = window.setTimeout(() => {
-      const snapObj = createFullBackupSnapshot();
-      void saveAutoSnapshotToIdb({
-        id: `auto-${Date.now()}`,
-        label: `پشتیبان خودکار (${toPersianDigits(journals.length)} سند، ${toPersianDigits(invoices.length)} فاکتور، ${toPersianDigits(inventory.length)} کالا)`,
-        createdAt: new Date().toISOString(),
-        payloadJson: JSON.stringify(snapObj),
-      });
+      void (async () => {
+        const snapObj = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
+        await saveAutoSnapshotToIdb({
+          id: `auto-${Date.now()}`,
+          label: `پشتیبان خودکار (${toPersianDigits(journals.length)} سند، ${toPersianDigits(invoices.length)} فاکتور، ${toPersianDigits(inventory.length)} کالا)`,
+          createdAt: new Date().toISOString(),
+          payloadJson: JSON.stringify(snapObj),
+        });
+      })().catch((error) => showToast(error instanceof Error ? `پشتیبان خودکار ایجاد نشد: ${error.message}` : 'پشتیبان خودکار ایجاد نشد.'));
     }, 3500);
     return () => window.clearTimeout(t);
   }, [idbReady, journals.length, invoices.length, cheques.length, inventory.length, assets.length]);
@@ -2392,7 +2400,10 @@ function HesabApp() {
     try {
       // The local-only settings journal and all shared business records commit
       // in one canonical IndexedDB transaction. localStorage is only a mirror.
-      backupRestoreCommit = await commitBackupRestoreBatch(durableValues, localRestoreValues);
+      const reconciliationMetaEntries = snap.bankReconciliation !== undefined
+        ? prepareBankReconciliationBackupRestore(snap.bankReconciliation)
+        : [];
+      backupRestoreCommit = await commitBackupRestoreBatch(durableValues, localRestoreValues, reconciliationMetaEntries);
     } catch (error) {
       playAudioCue('warning', audioEnabled);
       showToast(`بازیابی متوقف شد؛ نسخهٔ فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
@@ -2448,8 +2459,8 @@ function HesabApp() {
     return true;
   };
 
-  const handleCreateSnapshot = (label: string) => {
-    const snapObj = createFullBackupSnapshot();
+  const handleCreateSnapshot = async (label: string) => {
+    const snapObj = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
     const record: LocalSnapshotRecord = {
       id: `snap-${Date.now()}`,
       createdAt: getTodayShamsi(),
@@ -2983,7 +2994,7 @@ function HesabApp() {
             badges={sidebarBadges}
             onQuickNewInvoice={() => handleRunShortcutAction('new_sale')}
             onQuickNewJournal={() => handleRunShortcutAction('new_journal')}
-            onQuickReconcile={() => setReconcileOpen(true)}
+            onQuickReconcile={() => setBankReconciliationOpen(true)}
           />
         )}
       <main className={`relative flex-1 ${!zenTableMode && navLayoutMode === 'rail' ? 'px-3 sm:px-4 lg:px-0' : 'px-3 sm:px-4'} pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] md:pb-24 pt-1 ${fullWidthMode ? 'max-w-none' : 'max-w-[1600px]'} w-full mx-auto min-w-0 no-print`}>
@@ -4770,6 +4781,13 @@ function HesabApp() {
           );
         }}
         onUpdate={handleUpdateJournal}
+      />
+
+      <BankReconciliationModal
+        open={bankReconciliationOpen}
+        journals={journals}
+        currencyUnit={userPrefs.currencyUnit}
+        onClose={() => setBankReconciliationOpen(false)}
       />
 
       <BankReconcileModal
