@@ -3838,9 +3838,11 @@ function HesabApp() {
             }}
             onAddBankTx={async (tx) => {
               const nextBankTxs = [tx, ...bankTxs];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.bankTxs, nextBankTxs);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }, [], peerIntent); }
               catch (error) { showToast(`ثبت گردش بانکی انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setBankTxs(nextBankTxs);
+              broadcastDeltaSilently(STORAGE_KEYS.bankTxs, nextBankTxs, true);
               appendAudit('ثبت گردش بانکی', 'خزانه', `${tx.bankName} - ${tx.description}`);
               playAudioCue('success', audioEnabled);
               showToast('تراکنش بانکی در لیست تطبیق ثبت شد.');
@@ -4902,10 +4904,16 @@ function HesabApp() {
             });
             const nextJournals = [adj, ...journals];
             const nextBankTxs = bankTxs.map((bt) => bt.id === id ? { ...bt, reconciled: true, matchedDocNumber: adj.docNumber } : bt);
-            try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
+            const peerIntents = [
+              createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals),
+              createPeerPublicationIntent(STORAGE_KEYS.bankTxs, nextBankTxs),
+            ];
+            try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.bankTxs]: nextBankTxs }, [], peerIntents); }
             catch (error) { showToast(`تطبیق بانکی ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
             setJournals(nextJournals);
             setBankTxs(nextBankTxs);
+            broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals, true);
+            broadcastDeltaSilently(STORAGE_KEYS.bankTxs, nextBankTxs, true);
             appendAudit(
               autoAdjustmentKind === 'bank_fee' ? 'ثبت سند کارمزد بانکی' : 'تسویه مغایرت بانکی',
               'خزانه و تطبیق',
@@ -4917,9 +4925,11 @@ function HesabApp() {
           }
           const resolvedRef = matchedDocNumber || `MATCH-${id.slice(-4).toUpperCase()}`;
           const nextBankTxs = bankTxs.map((bt) => bt.id === id ? { ...bt, reconciled: true, matchedDocNumber: resolvedRef } : bt);
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
+          const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.bankTxs, nextBankTxs);
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }, [], peerIntent); }
           catch (error) { showToast(`تطبیق بانکی ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setBankTxs(nextBankTxs);
+          broadcastDeltaSilently(STORAGE_KEYS.bankTxs, nextBankTxs, true);
           appendAudit('تطبیق تراکنش بانکی', 'خزانه و تطبیق', `${tx.bankName} ← ${resolvedRef}`);
           playAudioCue('success', audioEnabled);
           showToast(`تراکنش بانکی با مرجع ${resolvedRef} تطبیق داده شد.`);
@@ -4929,9 +4939,11 @@ function HesabApp() {
           const refById = new Map(pairs.map((p) => [p.id, p.matchedDocNumber]));
           const nextBankTxs = bankTxs.map((bt) => refById.has(bt.id)
             ? { ...bt, reconciled: true, matchedDocNumber: refById.get(bt.id) } : bt);
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
+          const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.bankTxs, nextBankTxs);
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }, [], peerIntent); }
           catch (error) { showToast(`تطبیق گروهی بانکی ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setBankTxs(nextBankTxs);
+          broadcastDeltaSilently(STORAGE_KEYS.bankTxs, nextBankTxs, true);
           appendAudit(
             'تطبیق هوشمند گروهی بانک',
             'خزانه و تطبیق',
@@ -4943,9 +4955,11 @@ function HesabApp() {
         onImportBankTxs={async (txs) => {
           if (txs.length === 0) return;
           const nextBankTxs = [...txs, ...bankTxs];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
+          const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.bankTxs, nextBankTxs);
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }, [], peerIntent); }
           catch (error) { showToast(`ورود صورت‌حساب بانکی انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setBankTxs(nextBankTxs);
+          broadcastDeltaSilently(STORAGE_KEYS.bankTxs, nextBankTxs, true);
           appendAudit(
             'ورود صورتحساب بانکی CSV/Excel',
             'خزانه و تطبیق',
@@ -4956,9 +4970,11 @@ function HesabApp() {
         }}
         onAddBankTx={async (tx) => {
           const nextBankTxs = [tx, ...bankTxs];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }); }
+          const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.bankTxs, nextBankTxs);
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.bankTxs]: nextBankTxs }, [], peerIntent); }
           catch (error) { showToast(`ثبت تراکنش بانکی انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setBankTxs(nextBankTxs);
+          broadcastDeltaSilently(STORAGE_KEYS.bankTxs, nextBankTxs, true);
           playAudioCue('success', audioEnabled);
           showToast('تراکنش بانکی دستی به جدول تطبیق اضافه شد.');
         }}
