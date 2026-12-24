@@ -1,4 +1,6 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { DEFAULT_INVOICE_SETTINGS } from '../../src/data/accountingData';
+import { STORAGE_KEYS } from '../../src/data/storage';
 
 type Device = { context: BrowserContext; page: Page; id: string; name: string };
 
@@ -1911,6 +1913,44 @@ test('invoice and FIFO inventory publication intents survive reload and apply on
     await expect.poll(async () => a.page.evaluate(async (peerId) =>
       (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
     { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
+
+test('invoice numbering settings synchronize monotonically across two durable browser databases', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    const operationId = 'e2e-invoice-settings-monotonic-sequence-001';
+    const senderSettings = { ...DEFAULT_INVOICE_SETTINGS, nextInvoiceSeq: DEFAULT_INVOICE_SETTINGS.nextInvoiceSeq + 7 };
+    await a.page.evaluate(async ({ storageKey, payload, operationId }) => {
+      await (window as any).__hesabP2pTest.commitWithPeerIntent(storageKey, payload, operationId);
+      await (window as any).__hesabP2pTest.flushOutbox();
+    }, { storageKey: STORAGE_KEYS.invoiceSettings, payload: senderSettings, operationId });
+
+    await expect.poll(async () => b.page.evaluate(async (key) => {
+      const value = await (window as any).__hesabP2pTest.readLocalRecord(key);
+      return value?.nextInvoiceSeq ?? null;
+    }, STORAGE_KEYS.invoiceSettings), { timeout: 45_000, intervals: [100, 250, 500, 1000] })
+      .toBe(senderSettings.nextInvoiceSeq);
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+
+    // Re-open the receiver from its own persisted browser profile. The merged
+    // sequence must survive a full page reload, not merely React state updates.
+    await b.page.reload();
+    await expect(b.page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+    await b.page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+    await b.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    await expect.poll(async () => b.page.evaluate(async (key) => {
+      const value = await (window as any).__hesabP2pTest.readLocalRecord(key);
+      return value?.nextInvoiceSeq ?? null;
+    }, STORAGE_KEYS.invoiceSettings), { timeout: 30_000, intervals: [100, 250, 500, 1000] })
+      .toBe(senderSettings.nextInvoiceSeq);
   } finally {
     await closeDevices([a, b]);
   }
