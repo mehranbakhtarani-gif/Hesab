@@ -85,17 +85,50 @@ export interface ReconciliationDecision {
 }
 
 const cleanDate = (raw: string) => normalizeDigitsToAscii(raw).trim().replace(/[.-]/g, '/').replace(/\/(\d)\//g, '/0$1/').replace(/\/(\d)$/g, '/0$1');
-const parseDate = (raw: string): [number, number, number] | null => {
-  const m = cleanDate(raw).match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
-  if (!m) return null;
-  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
-  if (y < 1200 || y > 1600 || mo < 1 || mo > 12 || d < 1 || d > (mo <= 6 ? 31 : mo <= 11 ? 30 : 30)) return null;
-  return [y, mo, d];
-};
+const dayIndexCache = new Map<string, number | null>();
 const dayIndex = (raw: string): number | null => {
-  const p = parseDate(raw); if (!p) return null;
-  const [y, m, d] = p;
-  return y * 365 + (m - 1) * 30 + Math.min(m - 1, 6) + d;
+  const normalized = cleanDate(raw);
+  if (dayIndexCache.has(normalized)) return dayIndexCache.get(normalized) ?? null;
+  const match = /^(\\d{4})\\/(\\d{1,2})\\/(\\d{1,2})$/.exec(normalized);
+  if (!match) { dayIndexCache.set(normalized, null); return null; }
+  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+  if (year < 1200 || year > 1600 || month < 1 || month > 12 || day < 1 || day > 31) {
+    dayIndexCache.set(normalized, null); return null;
+  }
+  // Use the runtime's Persian calendar implementation so leap years and the
+  // actual Esfand length are respected; a 365/366-day approximation can turn
+  // invalid dates into valid matches and mis-score year-boundary candidates.
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn', {
+      year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC',
+    });
+  } catch {
+    dayIndexCache.set(normalized, null); return null;
+  }
+  const start = Math.floor(Date.UTC(year + 621, 0, 1) / 86_400_000);
+  const end = Math.floor(Date.UTC(year + 623, 0, 1) / 86_400_000);
+  let low = start, high = end - 1;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const parts = formatter.formatToParts(new Date(mid * 86_400_000));
+    const actual = {
+      year: Number(parts.find((part) => part.type === 'year')?.value),
+      month: Number(parts.find((part) => part.type === 'month')?.value),
+      day: Number(parts.find((part) => part.type === 'day')?.value),
+    };
+    const comparison = actual.year - year || actual.month - month || actual.day - day;
+    if (comparison === 0) { dayIndexCache.set(normalized, mid); return mid; }
+    if (comparison < 0) low = mid + 1;
+    else high = mid - 1;
+  }
+  dayIndexCache.set(normalized, null);
+  return null;
+};
+const parseDate = (raw: string): [number, number, number] | null => {
+  const m = cleanDate(raw).match(/^(\\d{4})\\/(\\d{1,2})\\/(\\d{1,2})$/);
+  if (!m || dayIndex(raw) === null) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
 };
 const dayDiff = (a: string, b: string): number => {
   const x = dayIndex(a), y = dayIndex(b);
