@@ -3968,7 +3968,8 @@ function HesabApp() {
                   : currency
               );
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.currencies]: nextCurrencies });
+                const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.currencies, nextCurrencies);
+                await commitDurableStorageBatch({ [STORAGE_KEYS.currencies]: nextCurrencies }, [], peerIntent);
               } catch (error) {
                 showToast(`به‌روزرسانی نرخ ارز ثبت نشد؛ نرخ قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
                 return false;
@@ -4028,7 +4029,8 @@ function HesabApp() {
             onNotify={showToast}
             onAddParty={async (party) => {
               const nextParties = [party, ...parties];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.parties]: nextParties }); }
+              try { const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.parties, nextParties);
+              await commitDurableStorageBatch({ [STORAGE_KEYS.parties]: nextParties }, [], peerIntent); }
               catch (error) { showToast(`ثبت طرف‌حساب انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return false; }
               setParties(nextParties);
               appendAudit('تعریف طرف‌حساب جدید', 'طرف‌حساب‌ها', `${party.code} - ${party.name}`);
@@ -4038,7 +4040,8 @@ function HesabApp() {
             }}
             onUpdateParty={async (party) => {
               const nextParties = parties.map((p) => p.id === party.id ? party : p);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.parties]: nextParties }); }
+              try { const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.parties, nextParties);
+              await commitDurableStorageBatch({ [STORAGE_KEYS.parties]: nextParties }, [], peerIntent); }
               catch (error) { showToast(`ویرایش طرف‌حساب انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return false; }
               setParties(nextParties);
               appendAudit('ویرایش طرف‌حساب', 'طرف‌حساب‌ها', `${party.code} - ${party.name}`);
@@ -4048,7 +4051,8 @@ function HesabApp() {
             }}
             onBulkImportParties={async (list) => {
               const nextParties = [...list, ...parties];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.parties]: nextParties }); }
+              try { const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.parties, nextParties);
+              await commitDurableStorageBatch({ [STORAGE_KEYS.parties]: nextParties }, [], peerIntent); }
               catch (error) { showToast(`ورود گروهی طرف‌حساب‌ها انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return false; }
               setParties(nextParties);
               appendAudit('ورود گروهی اکسل/CSV طرف‌حساب‌ها', 'طرف‌حساب‌ها', `${toPersianDigits(list.length)} طرف‌حساب وارد شد.`);
@@ -4108,7 +4112,8 @@ function HesabApp() {
             accounts={accounts}
             onAddAccount={async (node) => {
               const nextAccounts = [...accounts, node];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.accounts]: nextAccounts }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.accounts, nextAccounts);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.accounts]: nextAccounts }, [], peerIntent); }
               catch (error) { showToast(`تعریف حساب انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setAccounts(nextAccounts);
               appendAudit('تعریف حساب جدید', 'کدینگ حساب‌ها', `${node.code} - ${node.title}`);
