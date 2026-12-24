@@ -29,6 +29,14 @@ import {
 } from '../data/parityEngines';
 import { createFullBackupSnapshot } from '../data/storage';
 import { exportBankReconciliationBackup } from '../data/bankReconciliationStore';
+import {
+  deleteEncryptedCloudBackup,
+  downloadEncryptedCloudBackup,
+  listEncryptedCloudBackups,
+  uploadEncryptedCloudBackup,
+  type CloudBackupManifest,
+} from '../data/cloudBackup';
+import { getSavedSharedSession } from '../data/sharedSync';
 import { chooseWorkspaceFolder, disconnectWorkspaceFolder, getWorkspaceFolderStatus, WorkspaceFolderStatus, watchWorkspaceFolder, writeWorkspaceFolderSnapshot } from '../data/workspaceFolder';
 import {
   CompanySettings,
@@ -169,6 +177,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [restorePassphrase, setRestorePassphrase] = useState('');
   const [pendingEncryptedRaw, setPendingEncryptedRaw] = useState<string | null>(null);
   const [backupNotice, setBackupNotice] = useState('');
+  const [cloudBackups, setCloudBackups] = useState<CloudBackupManifest[]>([]);
+  const [cloudBackupBusy, setCloudBackupBusy] = useState(false);
   const [workspaceFolderStatus, setWorkspaceFolderStatus] = useState<WorkspaceFolderStatus>({ supported: false, connected: false, permission: 'unknown' });
   const [externalFolderSnapshot, setExternalFolderSnapshot] = useState<string | null>(null);
   const [folderBusy, setFolderBusy] = useState(false);
@@ -204,6 +214,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }, (error) => setBackupNotice(error.message));
     return () => { cancelled = true; stopWatching(); };
   }, [open, activeTab]);
+  useEffect(() => {
+    if (!open || activeTab !== 'backup' || !getSavedSharedSession()) return;
+    let cancelled = false;
+    void listEncryptedCloudBackups().then((items) => {
+      if (!cancelled) setCloudBackups(items);
+    }).catch((error) => {
+      if (!cancelled) setBackupNotice(error instanceof Error ? error.message : 'فهرست بکاپ‌های ابری دریافت نشد.');
+    });
+    return () => { cancelled = true; };
+  }, [open, activeTab]);
+
   useEffect(() => {
     if (!open || activeTab !== 'p2p') return;
     let cancelled = false;
@@ -294,6 +315,85 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const msg = err instanceof Error ? err.message : 'خطا در رمزگذاری پشتیبان.';
       setBackupNotice(msg);
       onNotify(msg);
+    }
+  };
+
+  const handleUploadEncryptedCloudBackup = async () => {
+    if (backupPassphrase.trim().length < 12) {
+      setBackupNotice('برای بکاپ ابری رمز عبور قوی حداقل ۱۲ نویسه‌ای وارد کنید.');
+      return;
+    }
+    setCloudBackupBusy(true);
+    try {
+      const snapshot = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
+      const envelope = await encryptBackupPayload(JSON.stringify(snapshot), backupPassphrase);
+      if (envelope.alg !== 'AES-GCM-PBKDF2') {
+        throw new Error('آپلود ابری فقط با AES-GCM فعال است؛ خروجی جایگزین XOR برای فضای ابری مجاز نیست.');
+      }
+      const manifest = await uploadEncryptedCloudBackup(envelope);
+      setCloudBackups((previous) => [manifest, ...previous.filter((item) => item.backup_id !== manifest.backup_id)]);
+      setBackupNotice('بکاپ رمزگذاری‌شده در فضای خصوصی Supabase ذخیره و مانیفست آن ثبت شد.');
+      onNotify('بکاپ رمزگذاری‌شدهٔ ابری با موفقیت ثبت شد.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'آپلود بکاپ ابری ناموفق بود.';
+      setBackupNotice(message);
+      onNotify(message);
+    } finally {
+      setCloudBackupBusy(false);
+    }
+  };
+
+  const handleRefreshEncryptedCloudBackups = async () => {
+    setCloudBackupBusy(true);
+    try {
+      setCloudBackups(await listEncryptedCloudBackups());
+      setBackupNotice('فهرست بکاپ‌های ابری به‌روزرسانی شد.');
+    } catch (error) {
+      setBackupNotice(error instanceof Error ? error.message : 'فهرست بکاپ‌های ابری دریافت نشد.');
+    } finally {
+      setCloudBackupBusy(false);
+    }
+  };
+
+  const handleRestoreEncryptedCloudBackup = async (backupId: string) => {
+    if (restorePassphrase.trim().length < 4) {
+      setBackupNotice('برای بازیابی بکاپ ابری رمز عبور همان بکاپ را وارد کنید.');
+      return;
+    }
+    if (!window.confirm('بکاپ ابری پس از دریافت و اعتبارسنجی رمزگشایی می‌شود و داده‌های فعلی این دستگاه را بازیابی می‌کند. ادامه می‌دهید؟')) return;
+    setCloudBackupBusy(true);
+    try {
+      const envelope = await downloadEncryptedCloudBackup(backupId);
+      const plain = await decryptBackupPayload(envelope, restorePassphrase);
+      const restored = await onImportBackup(plain);
+      if (restored === true) {
+        setBackupNotice('بکاپ ابری پس از اعتبارسنجی و رمزگشایی با موفقیت بازیابی شد.');
+        onNotify('بازیابی بکاپ ابری کامل شد.');
+      } else if (restored === 'partial') {
+        setBackupNotice('داده‌های اصلی بازیابی شدند، اما تکمیل همگام‌سازی محلی نیازمند بررسی است.');
+      } else {
+        setBackupNotice('بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'دریافت یا بازیابی بکاپ ابری ناموفق بود.';
+      setBackupNotice(message);
+      onNotify(message);
+    } finally {
+      setCloudBackupBusy(false);
+    }
+  };
+
+  const handleDeleteEncryptedCloudBackup = async (backupId: string) => {
+    if (!window.confirm('این نسخهٔ پشتیبان از فضای ابری حذف شود؟')) return;
+    setCloudBackupBusy(true);
+    try {
+      await deleteEncryptedCloudBackup(backupId);
+      setCloudBackups((previous) => previous.filter((item) => item.backup_id !== backupId));
+      setBackupNotice('بکاپ ابری حذف شد.');
+    } catch (error) {
+      setBackupNotice(error instanceof Error ? error.message : 'حذف بکاپ ابری ناموفق بود.');
+    } finally {
+      setCloudBackupBusy(false);
     }
   };
 
@@ -1455,7 +1555,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   dir="ltr"
                   value={backupPassphrase}
                   onChange={(e) => setBackupPassphrase(e.target.value)}
-                  placeholder="رمز عبور رمزگذاری (حداقل ۴ کاراکتر)"
+                  placeholder="رمز عبور رمزگذاری (حداقل ۴ نویسه؛ برای ابر ۱۲ نویسه)"
                   className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px]"
                 />
                 <button
@@ -1465,6 +1565,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 >
                   دانلود بکاپ رمزگذاری‌شده
                 </button>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl bg-sky-600/10 border border-sky-500/25 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold">بکاپ ابری رمزگذاری‌شدهٔ Supabase</div>
+                  <div className="text-[11px] text-light-on-surface-variant">فقط ciphertext با AES-256-GCM در Storage خصوصی ذخیره می‌شود؛ رمز عبور و متن خام از دستگاه خارج نمی‌شوند.</div>
+                </div>
+                <button type="button" disabled={cloudBackupBusy} onClick={() => void handleRefreshEncryptedCloudBackups()} className="px-3 py-1.5 rounded-lg border border-light-outline-variant text-xs font-semibold disabled:opacity-50">به‌روزرسانی فهرست</button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" disabled={cloudBackupBusy || backupPassphrase.trim().length < 12} onClick={() => void handleUploadEncryptedCloudBackup()} className="px-4 py-1.5 rounded-lg bg-sky-700 text-white text-xs font-semibold disabled:opacity-50">{cloudBackupBusy ? 'در حال پردازش…' : 'رمزگذاری و آپلود بکاپ'}</button>
+                <input type="password" dir="ltr" value={restorePassphrase} onChange={(e) => setRestorePassphrase(e.target.value)} placeholder="رمز بازیابی بکاپ انتخاب‌شده" className="w-full sm:flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-xs" />
+              </div>
+              {!getSavedSharedSession() && <div className="text-[11px] text-amber-700 dark:text-amber-300">برای بکاپ ابری ابتدا به فضای کاری مشترک وارد شوید. عملیات محلی بدون این اتصال همچنان فعال است.</div>}
+              <div className="space-y-2">
+                {cloudBackups.length === 0
+                  ? <div className="text-[11px] text-light-on-surface-variant">هنوز بکاپ ابری ثبت نشده یا فهرست در دسترس نیست.</div>
+                  : cloudBackups.map((backup) => (
+                    <div key={backup.backup_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-light-outline-variant bg-white/60 dark:bg-dark-surface-container-low/60 p-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold" dir="ltr">{new Date(backup.created_at).toLocaleString()}</div>
+                        <div className="text-[10px] text-light-on-surface-variant" dir="ltr">{(backup.byte_size / 1024 / 1024).toFixed(2)} MB · {backup.device_id} · SHA-256 {backup.sha256.slice(0, 12)}…</div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button type="button" disabled={cloudBackupBusy || restorePassphrase.trim().length < 4} onClick={() => void handleRestoreEncryptedCloudBackup(backup.backup_id)} className="px-2.5 py-1 rounded-md bg-emerald-700 text-white text-[11px] disabled:opacity-50">بازیابی</button>
+                        <button type="button" disabled={cloudBackupBusy} onClick={() => void handleDeleteEncryptedCloudBackup(backup.backup_id)} className="px-2.5 py-1 rounded-md border border-red-500/40 text-red-700 dark:text-red-300 text-[11px] disabled:opacity-50">حذف</button>
+                      </div>
+                    </div>
+                  ))}
               </div>
             </div>
 

@@ -1007,3 +1007,154 @@ test('multi-record accounting batch recovers every P2P publication intent after 
     await closeDevices([a, b]);
   }
 });
+
+
+test('bank reconciliation review events sync durably and concurrent peer decisions require a later explicit resolution', async ({ browser }) => {
+  test.setTimeout(210_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    const report = {
+      sessionId: 'bank-reconciliation-p2p-review-e2e-001',
+      createdAt: '2026-12-24T10:00:00.000Z',
+      bankAccountCode: '10201',
+      rows: [{
+        statementLine: {
+          id: 'bank-line-p2p-001', rowIndex: 1, date: '1404/09/03',
+          description: 'واریز آزمایشی', referenceNumber: 'BR-P2P-001',
+          depositIrr: 125000, withdrawalIrr: 0, reportedBalanceIrr: 125000,
+        },
+        confidence: 'exact_ref_amount',
+        suggestedMatch: {
+          lineKey: 'journal-line-p2p-001', voucherId: 'voucher-p2p-001',
+          voucherNumber: 'JV-P2P-001', date: '1404/09/03',
+          description: 'واریز آزمایشی', amountIrr: 125000,
+          dateDiffDays: 0, score: 100, reason: 'reference and amount match',
+        },
+        alternativeCandidates: [],
+        isDuplicateInStatement: false,
+        duplicateOfRowIds: [],
+        reviewStatus: 'pending_review',
+      }],
+      unmatchedBookLines: [],
+      summary: {
+        bankAccountCode: '10201', statementLineCount: 1, bookLineCount: 1,
+        matchedAutoCount: 1, ambiguousCount: 0, unmatchedBankCount: 0,
+        unmatchedBookCount: 0, duplicateStatementCount: 0, confirmedCount: 0,
+        pendingReviewCount: 1, bookEndingBalanceIrr: 125000,
+        statementNetMovementIrr: 125000, statementEndingBalanceIrr: 125000,
+        bankVsBookDifferenceIrr: 0, unmatchedBankNetIrr: 0,
+        unmatchedBookNetIrr: 0, isFullyReviewed: false,
+      },
+    };
+    const decisionA = {
+      statementRowId: 'bank-line-p2p-001', reviewStatus: 'confirmed',
+      linkedVoucherId: 'voucher-p2p-001', reviewedBy: 'reviewer A',
+      reviewedAt: '2026-12-24T10:01:00.000Z',
+    };
+    const decisionB = {
+      statementRowId: 'bank-line-p2p-001', reviewStatus: 'rejected',
+      reviewedBy: 'reviewer B', reviewedAt: '2026-12-24T10:02:00.000Z',
+    };
+    const withDecision = (status: 'confirmed' | 'rejected', reviewer: string, reviewedAt: string) => ({
+      ...report,
+      rows: report.rows.map((row) => ({
+        ...row,
+        reviewStatus: status,
+        ...(status === 'confirmed' ? { linkedVoucherId: 'voucher-p2p-001' } : {}),
+        reviewedBy: reviewer,
+        reviewedAt,
+      })),
+      summary: {
+        ...report.summary,
+        confirmedCount: status === 'confirmed' ? 1 : 0,
+        pendingReviewCount: 0,
+        isFullyReviewed: true,
+      },
+    });
+
+    await Promise.all([
+      a.page.evaluate((value) =>
+        (window as any).__hesabP2pTest.saveBankReconciliationSession(value, 'bank-statement.csv'),
+      report),
+      b.page.evaluate((value) =>
+        (window as any).__hesabP2pTest.saveBankReconciliationSession(value, 'bank-statement.csv'),
+      report),
+    ]);
+
+    const [savedA, savedB] = await Promise.all([
+      a.page.evaluate(({ value, decision }) =>
+        (window as any).__hesabP2pTest.saveBankReconciliationSession(value, 'bank-statement.csv', decision, true),
+      { value: withDecision('confirmed', 'reviewer A', decisionA.reviewedAt), decision: decisionA }),
+      b.page.evaluate(({ value, decision }) =>
+        (window as any).__hesabP2pTest.saveBankReconciliationSession(value, 'bank-statement.csv', decision, true),
+      { value: withDecision('rejected', 'reviewer B', decisionB.reviewedAt), decision: decisionB }),
+    ]);
+    expect(savedA.reviewEvents).toHaveLength(1);
+    expect(savedB.reviewEvents).toHaveLength(1);
+
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const session = await (window as any).__hesabP2pTest.loadLastBankReconciliationSession();
+      return {
+        events: session?.reviewEvents?.length ?? 0,
+        status: session?.report?.rows?.[0]?.reviewStatus,
+      };
+    }), { timeout: 45_000, intervals: [250, 500, 1000, 2000] }).toEqual({ events: 2, status: 'pending_review' });
+
+    await expect.poll(async () => a.page.evaluate(async () => {
+      const session = await (window as any).__hesabP2pTest.loadLastBankReconciliationSession();
+      return {
+        events: session?.reviewEvents?.length ?? 0,
+        status: session?.report?.rows?.[0]?.reviewStatus,
+      };
+    }), { timeout: 45_000, intervals: [250, 500, 1000, 2000] }).toEqual({ events: 2, status: 'pending_review' });
+
+    const currentA = await a.page.evaluate(() =>
+      (window as any).__hesabP2pTest.loadLastBankReconciliationSession(),
+    );
+    const resolution = {
+      statementRowId: 'bank-line-p2p-001',
+      reviewStatus: 'confirmed',
+      linkedVoucherId: 'voucher-p2p-001',
+      reviewedBy: 'reviewer A',
+      reviewedAt: '2026-12-24T10:03:00.000Z',
+    };
+    const resolvedReport = {
+      ...currentA.report,
+      rows: currentA.report.rows.map((row: any) => ({
+        ...row,
+        reviewStatus: 'confirmed',
+        linkedVoucherId: 'voucher-p2p-001',
+        reviewedBy: 'reviewer A',
+        reviewedAt: resolution.reviewedAt,
+      })),
+      summary: { ...currentA.report.summary, confirmedCount: 1, pendingReviewCount: 0, isFullyReviewed: true },
+    };
+    const resolved = await a.page.evaluate(({ value, decision }) =>
+      (window as any).__hesabP2pTest.saveBankReconciliationSession(value, 'bank-statement.csv', decision, true),
+    { value: resolvedReport, decision: resolution });
+    expect(resolved.reviewEvents).toHaveLength(3);
+    expect(resolved.reviewEvents[2].resolvesEventIds).toHaveLength(2);
+
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const session = await (window as any).__hesabP2pTest.loadLastBankReconciliationSession();
+      return {
+        events: session?.reviewEvents?.length ?? 0,
+        status: session?.report?.rows?.[0]?.reviewStatus,
+        linkedVoucherId: session?.report?.rows?.[0]?.linkedVoucherId,
+      };
+    }), { timeout: 45_000, intervals: [250, 500, 1000, 2000] }).toEqual({
+      events: 3,
+      status: 'confirmed',
+      linkedVoucherId: 'voucher-p2p-001',
+    });
+
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [250, 500, 1000, 2000] }).toBe(0);
+    await expect.poll(async () => b.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, a.id),
+    { timeout: 30_000, intervals: [250, 500, 1000, 2000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});

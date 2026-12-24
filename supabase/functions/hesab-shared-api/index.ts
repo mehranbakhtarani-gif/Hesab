@@ -82,9 +82,9 @@ function verifySessionToken(token: string): { sessionId: string; deviceId: strin
     return null;
   }
 }
-async function readJson(req: Request): Promise<Record<string, unknown> | null> {
+async function readJson(req: Request, maxBytes = 2_500_000): Promise<Record<string, unknown> | null> {
   const len = Number(req.headers.get("content-length") ?? 0);
-  if (len > 2_500_000) return null;
+  if (len > maxBytes) return null;
   try {
     const value = await req.json();
     return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -154,15 +154,157 @@ async function resolveSession(req: Request): Promise<{ sessionId: string; device
   return { ...parsed, token };
 }
 
+const CLOUD_BACKUP_BUCKET = "hesab-encrypted-backups";
+const CLOUD_BACKUP_MAX_BYTES = 20 * 1024 * 1024;
+const CLOUD_BACKUP_MAX_CIPHERTEXT_BYTES = 15 * 1024 * 1024;
+
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+function decodeBase64(value: string): Uint8Array | null {
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return null;
+  try {
+    const binary = atob(value);
+    return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+function isAesBackupEnvelope(value: unknown): value is {
+  format: "BILLION_HESAB_ENC_V1";
+  alg: "AES-GCM-PBKDF2";
+  iterations: 60000;
+  salt: string;
+  iv: string;
+  ciphertext: string;
+  createdAt: string;
+} {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  if (item.format !== "BILLION_HESAB_ENC_V1" || item.alg !== "AES-GCM-PBKDF2" ||
+      item.iterations !== 60000 || typeof item.createdAt !== "string" || !Number.isFinite(Date.parse(item.createdAt)) ||
+      typeof item.salt !== "string" || typeof item.iv !== "string" || typeof item.ciphertext !== "string") return false;
+  const salt = decodeBase64(item.salt);
+  const iv = decodeBase64(item.iv);
+  const ciphertext = decodeBase64(item.ciphertext);
+  return Boolean(salt && salt.length === 16 && iv && iv.length === 12 &&
+    ciphertext && ciphertext.length >= 16 && ciphertext.length <= CLOUD_BACKUP_MAX_CIPHERTEXT_BYTES);
+}
+async function cloudBackupUpload(req: Request, body: Record<string, unknown>, deviceId: string): Promise<Response> {
+  const backupId = body.backup_id;
+  const envelope = body.envelope;
+  if (!isUuid(backupId) || !isAesBackupEnvelope(envelope)) {
+    return json(req, { error: "ساختار بکاپ ابری یا الگوریتم رمزگذاری معتبر نیست." }, 400);
+  }
+  const serialized = JSON.stringify(envelope);
+  const bytes = new TextEncoder().encode(serialized);
+  if (bytes.length > CLOUD_BACKUP_MAX_BYTES) return json(req, { error: "حجم بکاپ از سقف مجاز بیشتر است." }, 413);
+  const digest = sha256(serialized);
+  if (typeof body.sha256 !== "string" || !safeEqualHex(digest, body.sha256)) {
+    return json(req, { error: "اثر انگشت فایل رمزگذاری‌شده با محتوای ارسالی تطبیق ندارد." }, 400);
+  }
+  const objectPath = deviceId + "/" + backupId + ".json";
+  const uploaded = await admin.storage.from(CLOUD_BACKUP_BUCKET).upload(
+    objectPath,
+    new Blob([serialized], { type: "application/json" }),
+    { contentType: "application/json", upsert: false },
+  );
+  if (uploaded.error) {
+    return json(req, { error: uploaded.error.message.includes("already exists") ? "این شناسهٔ بکاپ قبلاً استفاده شده است." : "بارگذاری فایل رمزگذاری‌شده انجام نشد." }, 409);
+  }
+  const manifest = await admin.from("hesab_cloud_backups").insert({
+    backup_id: backupId,
+    device_id: deviceId,
+    object_path: objectPath,
+    sha256: digest,
+    byte_size: bytes.length,
+    algorithm: envelope.alg,
+    kdf_algorithm: "PBKDF2-SHA256",
+    kdf_iterations: 60000,
+    salt: envelope.salt,
+    iv: envelope.iv,
+    format: envelope.format,
+  }).select("backup_id,device_id,sha256,byte_size,algorithm,kdf_algorithm,kdf_iterations,salt,iv,format,created_at").single();
+  if (manifest.error || !manifest.data) {
+    await admin.storage.from(CLOUD_BACKUP_BUCKET).remove([objectPath]);
+    return json(req, { error: "ثبت مانیفست بکاپ انجام نشد؛ فایل موقت پاک‌سازی شد." }, 500);
+  }
+  await admin.from("hesab_audit_events").insert({
+    device_id: deviceId,
+    action: "encrypted_cloud_backup_created",
+    entity_key: backupId,
+    metadata: { byte_size: bytes.length, algorithm: envelope.alg, sha256: digest },
+  });
+  return json(req, { success: true, backup: manifest.data }, 201);
+}
+async function cloudBackupList(req: Request): Promise<Response> {
+  const result = await admin.from("hesab_cloud_backups")
+    .select("backup_id,device_id,sha256,byte_size,algorithm,kdf_algorithm,kdf_iterations,salt,iv,format,created_at")
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (result.error) return json(req, { error: "فهرست بکاپ‌های ابری دریافت نشد." }, 500);
+  return json(req, { success: true, backups: result.data ?? [] });
+}
+async function cloudBackupDownload(req: Request, body: Record<string, unknown>): Promise<Response> {
+  if (!isUuid(body.backup_id)) return json(req, { error: "شناسهٔ بکاپ معتبر نیست." }, 400);
+  const manifest = await admin.from("hesab_cloud_backups")
+    .select("backup_id,object_path,sha256,byte_size,algorithm,kdf_algorithm,kdf_iterations,salt,iv,format")
+    .eq("backup_id", body.backup_id)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (manifest.error || !manifest.data) return json(req, { error: "بکاپ موردنظر پیدا نشد." }, 404);
+  const downloaded = await admin.storage.from(CLOUD_BACKUP_BUCKET).download(manifest.data.object_path);
+  if (downloaded.error || !downloaded.data) return json(req, { error: "دریافت فایل بکاپ انجام نشد." }, 500);
+  const bytes = new Uint8Array(await downloaded.data.arrayBuffer());
+  const serialized = new TextDecoder().decode(bytes);
+  if (bytes.length !== Number(manifest.data.byte_size) || !safeEqualHex(sha256(serialized), String(manifest.data.sha256))) {
+    return json(req, { error: "اعتبارسنجی یکپارچگی بکاپ ابری ناموفق بود؛ فایل تحویل داده نشد." }, 409);
+  }
+  let envelope: unknown;
+  try { envelope = JSON.parse(serialized); } catch { return json(req, { error: "ساختار فایل بکاپ ابری آسیب دیده است." }, 409); }
+  if (!isAesBackupEnvelope(envelope)) return json(req, { error: "الگوریتم یا قالب بکاپ ابری پشتیبانی نمی‌شود." }, 409);
+  return json(req, { success: true, backup_id: manifest.data.backup_id, envelope });
+}
+async function cloudBackupDelete(req: Request, body: Record<string, unknown>, deviceId: string): Promise<Response> {
+  if (!isUuid(body.backup_id)) return json(req, { error: "شناسهٔ بکاپ معتبر نیست." }, 400);
+  const manifest = await admin.from("hesab_cloud_backups")
+    .select("backup_id,object_path")
+    .eq("backup_id", body.backup_id)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (manifest.error || !manifest.data) return json(req, { error: "بکاپ موردنظر پیدا نشد." }, 404);
+  const updated = await admin.from("hesab_cloud_backups")
+    .update({ deleted_at: new Date().toISOString() })
+    .eq("backup_id", body.backup_id)
+    .is("deleted_at", null);
+  if (updated.error) return json(req, { error: "ثبت حذف بکاپ در مانیفست انجام نشد." }, 500);
+  // Hide the restore point before object removal. If Storage deletion fails,
+  // the object remains private and can be cleaned up without exposing a broken backup.
+  const removed = await admin.storage.from(CLOUD_BACKUP_BUCKET).remove([manifest.data.object_path]);
+  if (removed.error) return json(req, { error: "نقطهٔ بازیابی حذف شد اما پاک‌سازی فایل خصوصی نیازمند بررسی است." }, 500);
+  await admin.from("hesab_audit_events").insert({
+    device_id: deviceId,
+    action: "encrypted_cloud_backup_deleted",
+    entity_key: String(body.backup_id),
+  });
+  return json(req, { success: true });
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: headers(req) });
   if (req.method !== "POST") return json(req, { error: "Method not allowed" }, 405);
   if (!SUPABASE_URL || !SERVICE_KEY) return json(req, { error: "سرویس همگام‌سازی پیکربندی نشده است." }, 503);
   const origin = req.headers.get("origin") ?? "";
   if (origin && !ALLOWED_ORIGINS.has(origin)) return json(req, { error: "Origin is not allowed." }, 403);
-  const body = await readJson(req);
-  if (!body) return json(req, { error: "درخواست نامعتبر است." }, 400);
+  const body = await readJson(req, 25_000_000);
+  if (!body) return json(req, { error: "درخواست نامعتبر است یا از سقف حجم عبور کرده است." }, 400);
   const action = String(body.action ?? "");
+  const requestBytes = new TextEncoder().encode(JSON.stringify(body)).length;
+  const largeBackupUploadActions = new Set(["cloud_backup_upload", "backup_upload"]);
+  if (!largeBackupUploadActions.has(action) && requestBytes > 2_500_000) {
+    return json(req, { error: "حجم درخواست از سقف مجاز بیشتر است." }, 413);
+  }
 
   if (action === "setup" || action === "login") {
     const deviceId = String(body.device_id ?? "");
@@ -219,6 +361,86 @@ Deno.serve(async (req: Request) => {
     await admin.from("hesab_device_sessions").update({ revoked_at: new Date().toISOString() }).eq("session_id", session.sessionId);
     await admin.from("hesab_audit_events").insert({ device_id: session.deviceId, action: "session_revoked" });
     return json(req, { success: true });
+  }
+
+  if (action === "cloud_backup_upload") return await cloudBackupUpload(req, body, session.deviceId);
+  if (action === "cloud_backup_list") return await cloudBackupList(req);
+  if (action === "cloud_backup_download") return await cloudBackupDownload(req, body);
+  if (action === "cloud_backup_delete") return await cloudBackupDelete(req, body, session.deviceId);
+
+  // Preserve the deployed v9 single-latest encrypted backup contract while
+  // the versioned cloud-backup API adds immutable history and manifests.
+  if (action === "backup_upload") {
+    const envelope = body.envelope;
+    if (!envelope || typeof envelope !== "object" || Array.isArray(envelope)) {
+      return json(req, { error: "ساختار پشتیبان رمزگذاری‌شده معتبر نیست." }, 400);
+    }
+    const value = envelope as Record<string, unknown>;
+    if (value.format !== "BILLION_HESAB_ENC_V1" || value.alg !== "AES-GCM-PBKDF2" ||
+        typeof value.salt !== "string" || value.salt.length > 128 ||
+        typeof value.iv !== "string" || value.iv.length > 64 ||
+        typeof value.ciphertext !== "string" || value.ciphertext.length < 32 ||
+        value.ciphertext.length > 24_000_000 ||
+        typeof value.createdAt !== "string" || !Number.isFinite(Date.parse(value.createdAt)) ||
+        !Number.isInteger(value.iterations === undefined ? 60_000 : Number(value.iterations)) ||
+        Number(value.iterations ?? 60_000) < 60_000 || Number(value.iterations ?? 60_000) > 1_000_000) {
+      return json(req, { error: "فقط envelope معتبر AES-GCM برای ذخیره ابری پذیرفته می‌شود." }, 400);
+    }
+    const serialized = JSON.stringify(value);
+    const uploaded = await admin.storage.from("hesab-encrypted-backups").upload(
+      "workspace/latest.json",
+      serialized,
+      { contentType: "application/json", cacheControl: "0", upsert: true },
+    );
+    if (uploaded.error) return json(req, { error: "ذخیرهٔ پشتیبان رمزگذاری‌شده در فضای ابری انجام نشد." }, 500);
+    await admin.from("hesab_audit_events").insert({
+      device_id: session.deviceId,
+      action: "encrypted_backup_uploaded",
+      entity_key: "workspace/latest.json",
+      metadata: { size_bytes: new TextEncoder().encode(serialized).byteLength, algorithm: "AES-GCM-PBKDF2" },
+    });
+    return json(req, {
+      success: true,
+      stored_at: new Date().toISOString(),
+      size_bytes: new TextEncoder().encode(serialized).byteLength,
+    });
+  }
+
+  if (action === "backup_download") {
+    const downloaded = await admin.storage.from("hesab-encrypted-backups").download("workspace/latest.json");
+    if (downloaded.error || !downloaded.data) {
+      return json(req, { error: "هنوز پشتیبان ابری در دسترس نیست." }, 404);
+    }
+    const raw = await downloaded.data.text();
+    if (raw.length > 30_000_000) return json(req, { error: "حجم پشتیبان ابری از حد مجاز بیشتر است." }, 413);
+    let envelope: unknown;
+    try { envelope = JSON.parse(raw); } catch { return json(req, { error: "فایل پشتیبان ابری مخدوش است." }, 500); }
+    if (!envelope || typeof envelope !== "object" ||
+        (envelope as Record<string, unknown>).format !== "BILLION_HESAB_ENC_V1" ||
+        (envelope as Record<string, unknown>).alg !== "AES-GCM-PBKDF2" ||
+        typeof (envelope as Record<string, unknown>).salt !== "string" ||
+        typeof (envelope as Record<string, unknown>).iv !== "string" ||
+        typeof (envelope as Record<string, unknown>).ciphertext !== "string" ||
+        ((envelope as Record<string, unknown>).ciphertext as string).length > 24_000_000 ||
+        typeof (envelope as Record<string, unknown>).createdAt !== "string" ||
+        !Number.isInteger((envelope as Record<string, unknown>).iterations === undefined ? 60_000 : Number((envelope as Record<string, unknown>).iterations)) ||
+        Number((envelope as Record<string, unknown>).iterations ?? 60_000) < 60_000 ||
+        Number((envelope as Record<string, unknown>).iterations ?? 60_000) > 1_000_000) {
+      return json(req, { error: "فایل ذخیره‌شده پشتیبان رمزگذاری‌شده معتبر نیست." }, 500);
+    }
+    await admin.from("hesab_audit_events").insert({
+      device_id: session.deviceId,
+      action: "encrypted_backup_downloaded",
+      entity_key: "workspace/latest.json",
+      metadata: { algorithm: "AES-GCM-PBKDF2" },
+    });
+    return json(req, { success: true, envelope });
+  }
+
+  // The currently deployed contract deliberately disables server-side shared-record
+  // sync; keep P2P as the only live sync transport.
+  if (action === "snapshot" || action === "pull" || action === "apply") {
+    return json(req, { error: "همگام‌سازی زندهٔ ابری غیرفعال است؛ همگام‌سازی فقط مستقیم P2P انجام می‌شود.", code: "LIVE_SYNC_DISABLED" }, 410);
   }
 
   if (action === "snapshot") {

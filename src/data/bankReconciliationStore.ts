@@ -13,6 +13,8 @@ export interface BankReconciliationReviewEvent {
   reviewedBy: string;
   reviewedAt: string;
   reviewNote?: string;
+  /** Event IDs explicitly superseded by this human review decision. */
+  resolvesEventIds?: string[];
 }
 
 export interface StoredBankReconciliationSession {
@@ -22,6 +24,8 @@ export interface StoredBankReconciliationSession {
   savedAt: string;
   /** Append-only local audit history; absent on legacy sessions created before this field existed. */
   reviewEvents?: BankReconciliationReviewEvent[];
+  /** Rows blocked by a confirmed voucher already used in another local report. */
+  externalConflictRowIds?: string[];
 }
 
 export function isBankReconciliationReviewEvent(value: unknown): value is BankReconciliationReviewEvent {
@@ -35,13 +39,19 @@ export function isBankReconciliationReviewEvent(value: unknown): value is BankRe
     typeof event.reviewedAt === 'string' && event.reviewedAt.trim().length > 0 &&
     (event.reviewStatus !== 'confirmed' || (typeof event.linkedVoucherId === 'string' && event.linkedVoucherId.trim().length > 0)) &&
     (event.linkedVoucherId === undefined || (typeof event.linkedVoucherId === 'string' && event.linkedVoucherId.trim().length > 0)) &&
-    (event.reviewNote === undefined || typeof event.reviewNote === 'string');
+    (event.reviewNote === undefined || typeof event.reviewNote === 'string') &&
+    (event.resolvesEventIds === undefined || (
+      Array.isArray(event.resolvesEventIds) &&
+      event.resolvesEventIds.every((id) => typeof id === 'string' && id.trim().length > 0) &&
+      new Set(event.resolvesEventIds).size === event.resolvesEventIds.length
+    ));
 }
 
 export function createBankReconciliationReviewEvent(
   sessionId: string,
   decision: ReconciliationDecision,
   eventId: string,
+  resolvesEventIds: string[] = [],
 ): BankReconciliationReviewEvent {
   if (!sessionId.trim() || !eventId.trim()) throw new Error('شناسهٔ گزارش و رویداد ممیزی الزامی است.');
   if (!decision.statementRowId.trim() || !decision.reviewedBy.trim() || !decision.reviewedAt.trim()) {
@@ -60,6 +70,7 @@ export function createBankReconciliationReviewEvent(
     reviewedBy: decision.reviewedBy,
     reviewedAt: decision.reviewedAt,
     ...(decision.reviewNote !== undefined ? { reviewNote: decision.reviewNote } : {}),
+    ...(resolvesEventIds.length ? { resolvesEventIds: [...new Set(resolvesEventIds)] } : {}),
   };
 }
 
@@ -73,17 +84,236 @@ export function isStoredBankReconciliationSession(value: unknown): value is Stor
   if (item.reviewEvents === undefined) return true;
   if (!Array.isArray(item.reviewEvents) || !item.reviewEvents.every(isBankReconciliationReviewEvent)) return false;
   const eventIds = item.reviewEvents.map((event) => event.eventId);
-  return new Set(eventIds).size === eventIds.length && item.reviewEvents.every((event) =>
+  const validEvents = new Set(eventIds).size === eventIds.length && item.reviewEvents.every((event) =>
     event.sessionId === item.report?.sessionId &&
-    item.report?.rows.some((row) => row.statementLine.id === event.statementRowId),
+    item.report?.rows.some((row) => row.statementLine.id === event.statementRowId) &&
+    (event.resolvesEventIds ?? []).every((resolvedId) => resolvedId !== event.eventId && eventIds.includes(resolvedId)),
   );
+  if (!validEvents) return false;
+  if (item.externalConflictRowIds === undefined) return true;
+  return Array.isArray(item.externalConflictRowIds) &&
+    new Set(item.externalConflictRowIds).size === item.externalConflictRowIds.length &&
+    item.externalConflictRowIds.every((rowId) =>
+      typeof rowId === 'string' && item.report?.rows.some((row) => row.statementLine.id === rowId),
+    );
 }
 
 /** Save a device-local reconciliation session and its recovery pointer atomically in IndexedDB. */
+function stableReviewJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableReviewJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stableReviewJson(item)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'undefined';
+}
+
+function reconciliationBaseline(report: BankReconciliationReport): unknown {
+  return {
+    sessionId: report.sessionId,
+    bankAccountCode: report.bankAccountCode,
+    unmatchedBookLines: report.unmatchedBookLines,
+    rows: report.rows.map((row) => ({
+      statementLine: row.statementLine,
+      confidence: row.confidence,
+      suggestedMatch: row.suggestedMatch,
+      alternativeCandidates: row.alternativeCandidates,
+      isDuplicateInStatement: row.isDuplicateInStatement,
+      duplicateOfRowIds: row.duplicateOfRowIds,
+    })),
+  };
+}
+
+function activeReviewEvents(events: BankReconciliationReviewEvent[]): Map<string, BankReconciliationReviewEvent[]> {
+  const superseded = new Set(events.flatMap((event) => event.resolvesEventIds ?? []));
+  const activeByRow = new Map<string, BankReconciliationReviewEvent[]>();
+  for (const event of events) {
+    if (superseded.has(event.eventId)) continue;
+    const rows = activeByRow.get(event.statementRowId) ?? [];
+    rows.push(event);
+    activeByRow.set(event.statementRowId, rows);
+  }
+  for (const rows of activeByRow.values()) {
+    rows.sort((left, right) => left.reviewedAt.localeCompare(right.reviewedAt) || left.eventId.localeCompare(right.eventId));
+  }
+  return activeByRow;
+}
+
+export function getBankReconciliationReviewConflicts(session: StoredBankReconciliationSession): string[] {
+  const activeByRow = activeReviewEvents(session.reviewEvents ?? []);
+  const conflicts = new Set([
+    ...(session.externalConflictRowIds ?? []),
+    ...Array.from(activeByRow.entries()).filter(([, events]) => events.length > 1).map(([rowId]) => rowId),
+  ]);
+  const rowByVoucher = new Map<string, string>();
+  for (const [rowId, events] of activeByRow) {
+    if (events.length !== 1 || events[0].reviewStatus !== 'confirmed' || !events[0].linkedVoucherId) continue;
+    const previousRow = rowByVoucher.get(events[0].linkedVoucherId);
+    if (previousRow && previousRow !== rowId) {
+      conflicts.add(previousRow);
+      conflicts.add(rowId);
+    } else {
+      rowByVoucher.set(events[0].linkedVoucherId, rowId);
+    }
+  }
+  return Array.from(conflicts);
+}
+
+function rebuildReportFromReviewEvents(
+  baseline: BankReconciliationReport,
+  events: BankReconciliationReviewEvent[],
+): BankReconciliationReport {
+  const activeByRow = activeReviewEvents(events);
+  const conflictedRows = new Set(
+    Array.from(activeByRow.entries()).filter(([, rows]) => rows.length > 1).map(([rowId]) => rowId),
+  );
+  const eventByRow = new Map<string, BankReconciliationReviewEvent>();
+  for (const [rowId, rows] of activeByRow) {
+    if (rows.length === 1) eventByRow.set(rowId, rows[0]);
+  }
+
+  const voucherRows = new Map<string, string>();
+  for (const [rowId, event] of eventByRow) {
+    if (event.reviewStatus !== 'confirmed' || !event.linkedVoucherId) continue;
+    const previousRow = voucherRows.get(event.linkedVoucherId);
+    if (previousRow && previousRow !== rowId) {
+      conflictedRows.add(previousRow);
+      conflictedRows.add(rowId);
+    } else {
+      voucherRows.set(event.linkedVoucherId, rowId);
+    }
+  }
+
+  const rows = baseline.rows.map((row) => {
+    const rowId = row.statementLine.id;
+    const event = eventByRow.get(rowId);
+    if (conflictedRows.has(rowId)) {
+      return {
+        ...row,
+        reviewStatus: 'pending_review' as const,
+        linkedVoucherId: undefined,
+        reviewedBy: undefined,
+        reviewedAt: undefined,
+        reviewNote: undefined,
+      };
+    }
+    // Preserve legacy reviewed rows that predate the append-only event log.
+    if (!event) return row;
+    if (event.reviewStatus === 'confirmed') {
+      const allowed = [row.suggestedMatch, ...row.alternativeCandidates]
+        .some((candidate) => candidate?.voucherId === event.linkedVoucherId);
+      if (!allowed) throw new Error('تصمیم همتای بانکی به سندی خارج از گزینه‌های معتبر این گردش اشاره می‌کند.');
+    }
+    return {
+      ...row,
+      reviewStatus: event.reviewStatus,
+      linkedVoucherId: event.linkedVoucherId,
+      reviewedBy: event.reviewedBy,
+      reviewedAt: event.reviewedAt,
+      reviewNote: event.reviewNote,
+    };
+  });
+  const confirmedCount = rows.filter((row) => row.reviewStatus === 'confirmed').length;
+  const pendingReviewCount = rows.filter((row) => row.reviewStatus === 'pending_review').length;
+  return {
+    ...baseline,
+    rows,
+    summary: {
+      ...baseline.summary,
+      confirmedCount,
+      pendingReviewCount,
+      isFullyReviewed: pendingReviewCount === 0,
+    },
+  };
+}
+
+/** Merge an authenticated peer snapshot by immutable review-event ID; conflicting active decisions remain pending. */
+export async function mergeIncomingBankReconciliationSession(
+  incoming: unknown,
+): Promise<{ session: StoredBankReconciliationSession; conflictRowIds: string[] }> {
+  if (!isStoredBankReconciliationSession(incoming)) {
+    throw new Error('بستهٔ تطبیق بانکی دریافتی معتبر نیست.');
+  }
+  const sessionId = incoming.report.sessionId;
+  let mergedSession: StoredBankReconciliationSession = incoming;
+  const existingValue = await readLocalMetaValue<unknown>(SESSION_PREFIX + sessionId);
+  if (existingValue !== undefined && !isStoredBankReconciliationSession(existingValue)) {
+    throw new Error('نسخهٔ محلی این گزارش معتبر نیست؛ دریافت همتا متوقف شد.');
+  }
+  const existing = isStoredBankReconciliationSession(existingValue) ? existingValue : undefined;
+  if (existing && stableReviewJson(reconciliationBaseline(existing.report)) !==
+      stableReviewJson(reconciliationBaseline(incoming.report))) {
+    throw new Error('مبنای صورت‌حساب این گزارش در دو دستگاه یکسان نیست؛ گزارش به‌صورت خودکار ادغام نشد.');
+  }
+  const byId = new Map<string, BankReconciliationReviewEvent>();
+  for (const event of [...(existing?.reviewEvents ?? []), ...(incoming.reviewEvents ?? [])]) {
+    const previous = byId.get(event.eventId);
+    if (previous && stableReviewJson(previous) !== stableReviewJson(event)) {
+      throw new Error('شناسهٔ رویداد ممیزی با دو محتوای متفاوت دریافت شد.');
+    }
+    byId.set(event.eventId, event);
+  }
+  const events = Array.from(byId.values()).sort((left, right) =>
+    left.reviewedAt.localeCompare(right.reviewedAt) || left.eventId.localeCompare(right.eventId),
+  );
+  const baseline = existing?.report ?? incoming.report;
+  const report = rebuildReportFromReviewEvents(baseline, events);
+  const savedAtCandidates = [existing?.savedAt, incoming.savedAt].filter((value): value is string => Boolean(value)).sort();
+  const savedAt = savedAtCandidates[savedAtCandidates.length - 1] ?? incoming.savedAt;
+  const sourceFileName = incoming.savedAt >= (existing?.savedAt ?? '') ? incoming.sourceFileName : (existing?.sourceFileName ?? incoming.sourceFileName);
+  mergedSession = { version: 1, report, sourceFileName, savedAt, reviewEvents: events };
+  let externalConflictRowIds: string[] = [];
+  await persistLocalMetaEntriesAtomically([
+    { key: SESSION_PREFIX + sessionId, value: mergedSession },
+    { key: LAST_SESSION_KEY, value: sessionId },
+  ], undefined, (existingEntries, proposedEntries) => {
+    const otherConfirmedVoucherIds = new Set<string>();
+    for (const { key, value } of existingEntries) {
+      if (!key.startsWith(SESSION_PREFIX) || key === SESSION_PREFIX + sessionId) continue;
+      if (!isStoredBankReconciliationSession(value)) throw new Error('یکی از گزارش‌های محلی تطبیق بانکی معتبر نیست.');
+      for (const row of value.report.rows) {
+        if (row.reviewStatus === 'confirmed' && row.linkedVoucherId) otherConfirmedVoucherIds.add(row.linkedVoucherId);
+      }
+    }
+    externalConflictRowIds = mergedSession.report.rows
+      .filter((row) => row.reviewStatus === 'confirmed' && row.linkedVoucherId && otherConfirmedVoucherIds.has(row.linkedVoucherId))
+      .map((row) => row.statementLine.id);
+    if (externalConflictRowIds.length) {
+      const conflictSet = new Set(externalConflictRowIds);
+      const rows = mergedSession.report.rows.map((row) => conflictSet.has(row.statementLine.id)
+        ? { ...row, reviewStatus: 'pending_review' as const, linkedVoucherId: undefined, reviewedBy: undefined, reviewedAt: undefined }
+        : row);
+      const confirmedCount = rows.filter((row) => row.reviewStatus === 'confirmed').length;
+      const pendingReviewCount = rows.filter((row) => row.reviewStatus === 'pending_review').length;
+      mergedSession = {
+        ...mergedSession,
+        externalConflictRowIds,
+        report: {
+          ...mergedSession.report,
+          rows,
+          summary: { ...mergedSession.report.summary, confirmedCount, pendingReviewCount, isFullyReviewed: pendingReviewCount === 0 },
+        },
+      };
+    } else {
+      mergedSession = { ...mergedSession, externalConflictRowIds: [] };
+    }
+    return proposedEntries.map((entry) => entry.key === SESSION_PREFIX + sessionId
+      ? { ...entry, value: mergedSession }
+      : entry);
+  });
+  return {
+    session: mergedSession,
+    conflictRowIds: getBankReconciliationReviewConflicts(mergedSession),
+  };
+}
+
+/** Save a device-local reconciliation session and, when requested, its P2P publication intent in one IndexedDB transaction. */
 export async function saveBankReconciliationSession(
   report: BankReconciliationReport,
   sourceFileName: string,
   decision?: ReconciliationDecision,
+  publishToPeers = false,
 ): Promise<StoredBankReconciliationSession> {
   const session: StoredBankReconciliationSession = {
     version: 1,
@@ -121,16 +351,40 @@ export async function saveBankReconciliationSession(
     }
     const previousEvents = existingSession && isStoredBankReconciliationSession(existingSession)
       ? (existingSession.reviewEvents ?? []) : [];
+    const resolvesEventIds = decision
+      ? previousEvents.filter((event) => event.statementRowId === decision.statementRowId).map((event) => event.eventId)
+      : [];
     const nextEvent = decision
-      ? createBankReconciliationReviewEvent(report.sessionId, decision, crypto.randomUUID())
+      ? createBankReconciliationReviewEvent(report.sessionId, decision, crypto.randomUUID(), resolvesEventIds)
       : undefined;
+    const externalConflictRowIds = (existingSession && isStoredBankReconciliationSession(existingSession)
+      ? (existingSession.externalConflictRowIds ?? []) : [])
+      .filter((rowId) => rowId !== decision?.statementRowId);
     persistedSession = {
       ...session,
+      ...(externalConflictRowIds.length ? { externalConflictRowIds } : {}),
       reviewEvents: nextEvent ? [...previousEvents, nextEvent] : previousEvents,
     };
     return proposedEntries.map((entry) => entry.key === SESSION_PREFIX + report.sessionId
       ? { ...entry, value: persistedSession }
       : entry);
+  }, (_existingEntries, _proposedEntries, resolvedEntries) => {
+    if (!publishToPeers) return [];
+    const stored = resolvedEntries.find((entry) => entry.key === SESSION_PREFIX + report.sessionId)?.value;
+    if (!isStoredBankReconciliationSession(stored)) {
+      throw new Error('گزارش تطبیق بانکی پیش از انتشار در صف پایدار معتبر نیست.');
+    }
+    const id = crypto.randomUUID();
+    return [{
+      id,
+      createdAt: new Date().toISOString(),
+      packet: {
+        type: 'BANK_RECONCILIATION_SESSION',
+        fromName: 'Hesab device',
+        payload: stored,
+        sentAt: stored.savedAt,
+      },
+    }];
   });
   return persistedSession;
 }
