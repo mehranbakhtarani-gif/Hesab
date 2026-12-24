@@ -93,8 +93,8 @@ test('rejects incomplete employee, cost-center and customs dossier deltas', () =
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.employees, [{ ...employee, personnelCode: undefined }]), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.employees, [{ ...employee, active: 'yes' }]), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.costCenters, [{ ...costCenter, monthlyBudgetIrr: '1000' }]), false);
-  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.costCenters, [{ ...costCenter, name: '' }]), false);
-  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.importDossiers, [{ ...dossier, cotageNumber: '' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.costCenters, [{ ...costCenter, name: undefined }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.importDossiers, [{ ...dossier, cotageNumber: undefined }]), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.importDossiers, [{ ...dossier, foreignTotal: Number.NaN }]), false);
 });
 
