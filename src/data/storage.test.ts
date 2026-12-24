@@ -69,6 +69,7 @@ test('purchase orders are stored under the local-first shared record allowlist',
   assert.equal(SHARED_STORAGE_KEY_MAP[STORAGE_KEYS.purchaseOrders], 'purchaseOrders');
   assert.equal(SHARED_STORAGE_KEY_MAP[STORAGE_KEYS.fifoLayers], 'fifoLayers');
   assert.equal(SHARED_STORAGE_KEY_MAP[STORAGE_KEYS.subcontractJobs], 'subcontractJobs');
+  assert.equal(SHARED_STORAGE_KEY_MAP[STORAGE_KEYS.pinnedInvoices], undefined);
 });
 
 
@@ -250,6 +251,7 @@ test('backup restore rolls back device-local settings when the durable business 
     [STORAGE_KEYS.operators, '[{"id":"old-operator"}]'],
     [STORAGE_KEYS.userPrefs, '{"displayName":"نسخه قبلی"}'],
     [STORAGE_KEYS.role, '"chief_accountant"'],
+    [STORAGE_KEYS.pinnedInvoices, '["old-pin"]'],
   ]);
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
@@ -275,6 +277,7 @@ test('backup restore rolls back device-local settings when the durable business 
           [STORAGE_KEYS.userPrefs]: { displayName: 'نسخه جدید' },
           [STORAGE_KEYS.role]: 'inventory_manager',
           [STORAGE_KEYS.offlineQueue]: [{ id: 'new-queue-item' }],
+          [STORAGE_KEYS.pinnedInvoices]: ['new-pin'],
         },
       ),
       /ذخیره‌سازی پایدار مرورگر/,
@@ -282,6 +285,7 @@ test('backup restore rolls back device-local settings when the durable business 
     assert.equal(values.get(STORAGE_KEYS.operators), '[{"id":"old-operator"}]');
     assert.equal(values.get(STORAGE_KEYS.userPrefs), '{"displayName":"نسخه قبلی"}');
     assert.equal(values.get(STORAGE_KEYS.role), '"chief_accountant"');
+    assert.equal(values.get(STORAGE_KEYS.pinnedInvoices), '["old-pin"]');
     assert.equal(values.has(STORAGE_KEYS.offlineQueue), false);
     assert.equal(values.has(STORAGE_KEYS.journals), false);
   } finally {
@@ -352,5 +356,31 @@ test('demo reset cleanup preserves explicitly committed device-local settings', 
   } finally {
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
     else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
+
+
+test('pinned invoices persist as a device-local preference without IndexedDB or P2P publication', async () => {
+  const values = new Map<string, string>();
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    } },
+  });
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined });
+  try {
+    await saveStored(STORAGE_KEYS.pinnedInvoices, ['invoice-local-1']);
+    assert.equal(values.get(STORAGE_KEYS.pinnedInvoices), '["invoice-local-1"]');
+    assert.equal(SHARED_STORAGE_KEY_MAP[STORAGE_KEYS.pinnedInvoices], undefined);
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (previousIndexedDb) Object.defineProperty(globalThis, 'indexedDB', previousIndexedDb);
+    else Reflect.deleteProperty(globalThis, 'indexedDB');
   }
 });
