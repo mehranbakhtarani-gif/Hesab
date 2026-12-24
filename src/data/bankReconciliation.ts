@@ -134,14 +134,17 @@ const dayDiff = (a: string, b: string): number => {
   const x = dayIndex(a), y = dayIndex(b);
   return x === null || y === null ? 999 : Math.abs(x - y);
 };
-const amount = (v: unknown): number => {
-  if (typeof v === 'number') return Number.isSafeInteger(v) && v >= 0 ? v : 0;
-  const normalized = normalizeDigitsToAscii(String(v ?? '')).trim();
-  if (!normalized || !/^[\d,٬\s]+$/.test(normalized)) return 0;
+const parseAmount = (v: unknown): number | null => {
+  if (v === null || v === undefined) return 0;
+  if (typeof v === 'number') return Number.isSafeInteger(v) && v >= 0 ? v : null;
+  const normalized = normalizeDigitsToAscii(String(v)).trim();
+  if (!normalized) return 0;
+  if (!/^[\d,٬\s]+$/.test(normalized)) return null;
   const digits = normalized.replace(/[,٬\s]/g, '');
-  if (!/^\d+$/.test(digits)) return 0;
-  const n = Number(digits); return Number.isSafeInteger(n) ? n : 0;
+  if (!/^\d+$/.test(digits)) return null;
+  const n = Number(digits); return Number.isSafeInteger(n) ? n : null;
 };
+const amount = (v: unknown): number => parseAmount(v) ?? 0;
 const split = (line: string): string[] => {
   const out: string[] = []; let value = ''; let quoted = false;
   for (const ch of line) {
@@ -162,20 +165,23 @@ export function parseBankStatementInput(rawText: string): BankStatementLine[] {
         if (!item || typeof item !== 'object') return [];
         const r = item as Record<string, unknown>;
         const date = cleanDate(String(r.date ?? r.Date ?? ''));
-        const depositIrr = amount(r.depositIrr ?? r.deposit ?? r.credit ?? r.inflow);
-        const withdrawalIrr = amount(r.withdrawalIrr ?? r.withdrawal ?? r.debit ?? r.outflow);
-        if (!parseDate(date) || (!depositIrr && !withdrawalIrr)) return [];
+        const depositIrr = parseAmount(r.depositIrr ?? r.deposit ?? r.credit ?? r.inflow);
+        const withdrawalIrr = parseAmount(r.withdrawalIrr ?? r.withdrawal ?? r.debit ?? r.outflow);
+        if (!parseDate(date) || depositIrr === null || withdrawalIrr === null || (!depositIrr && !withdrawalIrr)) return [];
         const balanceRaw = r.balanceIrr ?? r.balance;
-        return [{ id: String(r.id ?? `bank-${index + 1}`), rowIndex: index + 1, date, description: String(r.description ?? r.desc ?? 'گردش بانکی').trim(), referenceNumber: String(r.referenceNumber ?? r.ref ?? '').trim() || undefined, depositIrr, withdrawalIrr, reportedBalanceIrr: balanceRaw == null ? undefined : amount(balanceRaw) }];
+        const reportedBalanceIrr = balanceRaw == null ? undefined : parseAmount(balanceRaw);
+        if (reportedBalanceIrr === null) return [];
+        return [{ id: String(r.id ?? `bank-${index + 1}`), rowIndex: index + 1, date, description: String(r.description ?? r.desc ?? 'گردش بانکی').trim(), referenceNumber: String(r.referenceNumber ?? r.ref ?? '').trim() || undefined, depositIrr, withdrawalIrr, reportedBalanceIrr }];
       });
     } catch { return []; }
   }
   return raw.split(/\r?\n/).flatMap((line, index) => {
     const cols = split(line); const date = cleanDate(cols[0] ?? '');
     if (![4, 5, 6].includes(cols.length) || !parseDate(date)) return [];
-    const depositIrr = amount(cols[2]), withdrawalIrr = amount(cols[3]);
-    if (!depositIrr && !withdrawalIrr) return [];
-    const balance = cols.length >= 6 ? amount(cols[4]) : undefined;
+    const depositIrr = parseAmount(cols[2]), withdrawalIrr = parseAmount(cols[3]);
+    if (depositIrr === null || withdrawalIrr === null || (!depositIrr && !withdrawalIrr)) return [];
+    const balance = cols.length >= 6 ? parseAmount(cols[4]) : undefined;
+    if (balance === null) return [];
     const ref = cols.length >= 6 ? cols[5] : cols[4];
     return [{ id: `bank-${index + 1}`, rowIndex: index + 1, date, description: cols[1] || 'گردش بانکی', referenceNumber: ref && /^[\p{L}\p{N}_-]{3,}$/u.test(ref) ? normalizeDigitsToAscii(ref) : undefined, depositIrr, withdrawalIrr, reportedBalanceIrr: balance }];
   });
