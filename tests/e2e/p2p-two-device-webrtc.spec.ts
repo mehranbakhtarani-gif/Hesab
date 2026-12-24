@@ -870,10 +870,12 @@ test('business commit and P2P publication intent survive reload before peer-jour
     // Simulate process death after the canonical transaction but before the
     // normal peer-journal handoff. Startup recovery must complete that handoff.
     await a.page.reload();
-    await expect(a.page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
-    await a.page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    // The browser context retains its authenticated local session across reload.
+    // Wait for app readiness directly; the dashboard contains headings with the
+    // word "حساب", so a broad heading locator is ambiguous and a second offline
+    // login click would be incorrect after session restoration.
     await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
 
     await expect.poll(async () => {
       const state = await readLocalPeerPublicationState(a.page);
