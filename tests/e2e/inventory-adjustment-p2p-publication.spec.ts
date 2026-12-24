@@ -35,7 +35,7 @@ test('physical stocktake atomically persists inventory, FIFO, movement and varia
   const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
   await sidebar.hover();
   await sidebar.getByRole('button', { name: 'انبار و کالا', exact: true }).click();
-  await expect(page.getByRole('heading', { name: /مدیریت هوشمند انبار/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'مدیریت انبار مرکزی و بهای تمام‌شده FIFO' })).toBeVisible();
 
   await page.getByRole('button', { name: 'انبارگردانی فیزیکی' }).click();
   const dialog = page.getByRole('dialog');
