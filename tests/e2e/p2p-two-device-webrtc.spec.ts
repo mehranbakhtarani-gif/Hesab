@@ -1,6 +1,5 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { DEFAULT_INVOICE_SETTINGS } from '../../src/data/accountingData';
-import { STORAGE_KEYS } from '../../src/data/storage';
 
 type Device = { context: BrowserContext; page: Page; id: string; name: string };
 
@@ -1928,12 +1927,12 @@ test('invoice numbering settings synchronize monotonically across two durable br
     await a.page.evaluate(async ({ storageKey, payload, operationId }) => {
       await (window as any).__hesabP2pTest.commitWithPeerIntent(storageKey, payload, operationId);
       await (window as any).__hesabP2pTest.flushOutbox();
-    }, { storageKey: STORAGE_KEYS.invoiceSettings, payload: senderSettings, operationId });
+    }, { storageKey: 'invoiceSettings', payload: senderSettings, operationId });
 
     await expect.poll(async () => b.page.evaluate(async (key) => {
       const value = await (window as any).__hesabP2pTest.readLocalRecord(key);
       return value?.nextInvoiceSeq ?? null;
-    }, STORAGE_KEYS.invoiceSettings), { timeout: 45_000, intervals: [100, 250, 500, 1000] })
+    }, 'invoiceSettings'), { timeout: 45_000, intervals: [100, 250, 500, 1000] })
       .toBe(senderSettings.nextInvoiceSeq);
 
     await expect.poll(async () => a.page.evaluate(async (peerId) =>
