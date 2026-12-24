@@ -464,6 +464,7 @@ interface PendingBackupRestoreJournal {
 export async function commitBackupRestoreBatch(
   sharedValues: Record<string, unknown>,
   localValues: Record<string, unknown>,
+  additionalMetaEntries: Array<{ key: string; value?: unknown; deletePrefix?: boolean }> = [],
 ): Promise<{ durableKeys: string[]; mirrorPendingKeys: string[]; repairMarkerSaved: boolean; localKeys: string[]; localPendingKeys: string[] }> {
   if (typeof window === 'undefined') throw new Error('ذخیره‌سازی فقط در محیط مرورگر امکان‌پذیر است.');
   const localEntries = Object.entries(localValues);
@@ -481,9 +482,10 @@ export async function commitBackupRestoreBatch(
     values,
   };
   // The journal and shared records are committed atomically in IndexedDB.
-  const result = await commitDurableStorageBatch(sharedValues, localEntries.length
-    ? [{ key: PENDING_BACKUP_RESTORE_META_KEY, value: journal }]
-    : []);
+  const result = await commitDurableStorageBatch(sharedValues, [
+    ...additionalMetaEntries,
+    ...(localEntries.length ? [{ key: PENDING_BACKUP_RESTORE_META_KEY, value: journal }] : []),
+  ]);
 
   const localPendingKeys: string[] = [];
   for (const [key, value] of localEntries) {
