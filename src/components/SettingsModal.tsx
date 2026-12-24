@@ -28,6 +28,7 @@ import {
   isEncryptedBackupEnvelope,
 } from '../data/parityEngines';
 import { createFullBackupSnapshot } from '../data/storage';
+import { exportBankReconciliationBackup } from '../data/bankReconciliationStore';
 import { chooseWorkspaceFolder, disconnectWorkspaceFolder, getWorkspaceFolderStatus, WorkspaceFolderStatus, watchWorkspaceFolder, writeWorkspaceFolderSnapshot } from '../data/workspaceFolder';
 import {
   CompanySettings,
@@ -254,23 +255,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const sectionOrder = invoiceSettings.sectionOrder ?? ['header', 'parties', 'items', 'totals', 'footer'];
 
-  const handleDownloadJsonBackup = () => {
-    const snap = createFullBackupSnapshot();
-    const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `billion-hesab-backup-${company.fiscalYear}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    onNotify('فایل پشتیبان کامل JSON با موفقیت دانلود شد.');
+  const handleDownloadJsonBackup = async () => {
+    try {
+      const snap = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
+      const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `billion-hesab-backup-${company.fiscalYear}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      onNotify('فایل پشتیبان کامل JSON با گزارش تطبیق بانکی دانلود شد.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'خطا در تهیه پشتیبان.';
+      setBackupNotice(message);
+      onNotify(message);
+    }
   };
 
   const handleDownloadEncryptedBackup = async () => {
     try {
-      const snap = createFullBackupSnapshot();
+      const snap = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
       const envelope = await encryptBackupPayload(JSON.stringify(snap), backupPassphrase);
       const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
@@ -294,7 +301,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setFolderBusy(true);
     try {
       const status = await chooseWorkspaceFolder();
-      await writeWorkspaceFolderSnapshot(createFullBackupSnapshot());
+      await writeWorkspaceFolderSnapshot({ ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() });
       setWorkspaceFolderStatus({ ...status, lastWriteAt: new Date().toISOString() });
       setExternalFolderSnapshot(null);
       setBackupNotice('پوشهٔ «' + status.folderName + '» متصل شد و نسخهٔ اولیه ذخیره شد. از این پس تغییرات برنامه در فایل hesab-workspace.json این پوشه نیز ثبت می‌شوند.');
@@ -308,7 +315,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleSyncWorkspaceFolderNow = async () => {
     setFolderBusy(true);
     try {
-      await writeWorkspaceFolderSnapshot(createFullBackupSnapshot());
+      await writeWorkspaceFolderSnapshot({ ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() });
       setWorkspaceFolderStatus(await getWorkspaceFolderStatus());
       setBackupNotice('نسخهٔ فعلی فضای کاری در پوشهٔ این دستگاه ذخیره شد.');
     } catch (error) { setBackupNotice(error instanceof Error ? error.message : 'ذخیره در پوشه ناموفق بود.'); }
@@ -323,7 +330,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const result = await onImportBackup(externalFolderSnapshot);
       if (result) {
         setExternalFolderSnapshot(null);
-        await writeWorkspaceFolderSnapshot(createFullBackupSnapshot());
+        await writeWorkspaceFolderSnapshot({ ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() });
         setBackupNotice('نسخهٔ پوشه بازیابی شد و فایل با وضعیت فعلی برنامه به‌روزرسانی شد.');
       } else setBackupNotice('بازیابی انجام نشد؛ داده‌های فعلی حفظ شدند.');
     } catch (error) { setBackupNotice(error instanceof Error ? error.message : 'بازیابی نسخهٔ پوشه ناموفق بود.'); }
@@ -1488,7 +1495,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             const allSelected = Object.values(restoreScope).every(Boolean);
                             if (allSelected) return rawText;
                             const cloned = { ...obj };
-                            if (!restoreScope.journals) delete cloned.journals;
+                            if (!restoreScope.journals) { delete cloned.journals; delete cloned.bankReconciliation; }
                             if (!restoreScope.invoices) delete cloned.invoices;
                             if (!restoreScope.inventory) {
                               delete cloned.inventory;
