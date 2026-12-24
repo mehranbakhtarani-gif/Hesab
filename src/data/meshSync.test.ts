@@ -85,6 +85,19 @@ test('rejects records with missing required fields or invalid primitive values',
 });
 
 
+
+test('rejects incomplete employee, cost-center and customs dossier deltas', () => {
+  const employee = validRecords.find(([key]) => key === STORAGE_KEYS.employees)![1];
+  const costCenter = validRecords.find(([key]) => key === STORAGE_KEYS.costCenters)![1];
+  const dossier = validRecords.find(([key]) => key === STORAGE_KEYS.importDossiers)![1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.employees, [{ ...employee, personnelCode: undefined }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.employees, [{ ...employee, active: 'yes' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.costCenters, [{ ...costCenter, monthlyBudgetIrr: '1000' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.costCenters, [{ ...costCenter, name: '' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.importDossiers, [{ ...dossier, cotageNumber: '' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.importDossiers, [{ ...dossier, foreignTotal: Number.NaN }]), false);
+});
+
 test('rejects party records without the required price tier', () => {
   const party = validRecords[5][1];
   const { priceTier: _priceTier, ...partyWithoutPriceTier } = party;
