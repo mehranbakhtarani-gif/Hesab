@@ -5,7 +5,7 @@ type SettingsSnapshot = {
   invoiceSettings: { template: string; nextInvoiceSeq: number } | null;
   peerIntents: Array<{
     id: string;
-    packet: { storageKey?: string; payload?: { template?: string; nextInvoiceSeq?: number } };
+    packet: { storageKey?: string; payload?: { companyName?: string; template?: string; nextInvoiceSeq?: number } };
   }>;
 };
 
@@ -95,7 +95,8 @@ test('company and invoice settings remain drafts until their durable commits suc
   )).toBe(true);
   expect(saved.peerIntents.some((row) =>
     row.packet.storageKey === 'billion_hesab_company_v2'
-  )).toBe(false);
+      && row.packet.payload?.companyName === draftCompanyName
+  )).toBe(true);
 
   await settings.getByRole('button', { name: 'بستن تنظیمات' }).click();
   await page.reload();
