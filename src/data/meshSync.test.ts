@@ -24,6 +24,7 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.warehouseSlips, { id: 'slip-1', slipNumber: 'SLIP-1', date: '1404/01/01', slipType: 'حواله خروج', partyName: 'customer', warehouse: 'main', totalWeightKg: 20, driverName: 'driver', status: 'صادر شده' }],
   [STORAGE_KEYS.bomFormulas, { id: 'bom-1', outputSku: 'OUT-1', outputName: 'fabric', batchSizeKg: 100, wastePct: 2, components: [{ sku: 'RAW-1', name: 'raw', qtyPerBatch: 102 }] }],
   [STORAGE_KEYS.subcontractJobs, { id: 'sub-1', orderNumber: 'SUB-1', contractorName: 'contractor', processType: 'رنگرزی', inputWeightKg: 20, outputWeightKg: 19, wagePerKgIrr: 5000, dueDate: '1404/02/01', status: 'در حال تولید' }],
+  [STORAGE_KEYS.voucherTemplates, { id: 'tpl-1', label: 'Rent', accountCode: '6100', accountName: 'Rent expense', voucherType: 'expense', costCenter: '', description: '', amount: 500000 }],
   [STORAGE_KEYS.pettyCash, { id: 'pc-1', title: 'Main petty cash', custodianName: 'Treasurer', accountCode: '1010', ceilingIrr: 1000000, balanceIrr: 500000, lastReplenished: '1404/01/01' }],
   [STORAGE_KEYS.bankLoans, { id: 'loan-1', bankName: 'Bank', contractNumber: 'LN-1', principalIrr: 10000000, interestRatePct: 18, totalInstallments: 12, paidInstallments: 0, monthlyInstallmentIrr: 900000, nextDueDate: '1404/02/01' }],
   [STORAGE_KEYS.recurringVouchers, { id: 'rv-1', title: 'Monthly rent', dayOfMonth: 1, accountCode: '6100', accountName: 'Rent expense', amountIrr: 500000, costCenter: '', active: true }],
@@ -133,4 +134,12 @@ test('rejects malformed petty-cash, bank-loan and recurring-voucher deltas', () 
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.bankLoans, [{ ...bankLoan, contractNumber: '' }]), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.recurringVouchers, [{ ...recurring, active: 'true' }]), false);
   assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.recurringVouchers, [{ ...recurring, accountName: ' ' }]), false);
+});
+
+
+test('rejects malformed voucher-template P2P deltas', () => {
+  const template = validRecords.find(([key]) => key === STORAGE_KEYS.voucherTemplates)![1];
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.voucherTemplates, [{ ...template, amount: Number.NaN }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.voucherTemplates, [{ ...template, label: '  ' }]), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.voucherTemplates, [{ ...template, voucherType: 42 }]), false);
 });
