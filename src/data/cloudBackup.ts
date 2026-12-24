@@ -14,14 +14,27 @@ export interface CloudBackupManifest {
   sha256: string;
   byte_size: number;
   algorithm: 'AES-GCM-PBKDF2';
+  kdf_algorithm: 'PBKDF2-SHA256';
+  kdf_iterations: 60000;
+  salt: string;
+  iv: string;
   format: 'BILLION_HESAB_ENC_V1';
   created_at: string;
 }
 
-interface CloudBackupResponse<T> {
-  success: boolean;
-  [key: string]: unknown;
-  data?: T;
+export function isCloudBackupManifest(value: unknown): value is CloudBackupManifest {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  return typeof item.backup_id === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(item.backup_id) &&
+    ['mehran_mobile', 'ehsan_mobile', 'shop_laptop'].includes(String(item.device_id)) &&
+    typeof item.sha256 === 'string' && /^[0-9a-f]{64}$/.test(item.sha256) &&
+    Number.isSafeInteger(item.byte_size) && Number(item.byte_size) > 0 && Number(item.byte_size) <= 20 * 1024 * 1024 &&
+    item.algorithm === 'AES-GCM-PBKDF2' &&
+    item.kdf_algorithm === 'PBKDF2-SHA256' && item.kdf_iterations === 60000 &&
+    typeof item.salt === 'string' && typeof item.iv === 'string' &&
+    item.format === 'BILLION_HESAB_ENC_V1' &&
+    typeof item.created_at === 'string' && Number.isFinite(Date.parse(item.created_at));
 }
 
 async function cloudBackupRequest<T>(
@@ -77,7 +90,7 @@ export async function uploadEncryptedCloudBackup(
     'cloud_backup_upload',
     { backup_id: backupId, envelope, sha256 },
   );
-  if (!result.success || !result.backup || result.backup.backup_id !== backupId ||
+  if (!result.success || !isCloudBackupManifest(result.backup) || result.backup.backup_id !== backupId ||
       result.backup.sha256 !== sha256) {
     throw new Error('سرور مانیفست مورد انتظار برای بکاپ را تأیید نکرد.');
   }
@@ -86,7 +99,9 @@ export async function uploadEncryptedCloudBackup(
 
 export async function listEncryptedCloudBackups(): Promise<CloudBackupManifest[]> {
   const result = await cloudBackupRequest<{ success: boolean; backups: CloudBackupManifest[] }>('cloud_backup_list');
-  if (!result.success || !Array.isArray(result.backups)) throw new Error('فهرست بکاپ‌های ابری معتبر نیست.');
+  if (!result.success || !Array.isArray(result.backups) || !result.backups.every(isCloudBackupManifest)) {
+    throw new Error('فهرست بکاپ‌های ابری معتبر نیست.');
+  }
   return result.backups;
 }
 
