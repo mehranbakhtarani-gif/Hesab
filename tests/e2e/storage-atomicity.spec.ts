@@ -1538,10 +1538,10 @@ test('legacy-only localStorage data is migrated to canonical IndexedDB and survi
   // Returning users can land directly on the dashboard after reload; do not
   // assume the first-run welcome screen is shown a second time.
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
-  await expect.poll(async () => page.evaluate((key, id) => {
+  await expect.poll(async () => page.evaluate(({ key, id }) => {
     const value = JSON.parse(localStorage.getItem(key) || '[]');
     return value.some((entry: { id?: string }) => entry.id === id);
-  }, journalsKey, legacyJournal.id), { timeout: 30_000 }).toBe(true);
+  }, { key: journalsKey, id: legacyJournal.id }), { timeout: 30_000 }).toBe(true);
 
   const afterRestart = await readLocalDatabase(page);
   const durableAfterRestart = afterRestart.records.find((row: { key: string }) => row.key === 'journals');
