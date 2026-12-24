@@ -64,7 +64,7 @@ interface InvoicesWorkspaceProps {
   onAddInvoice: (invoice: InvoiceRecord) => boolean | Promise<boolean>;
   onLinkPurchaseInvoiceToOrder: (invoiceId: string, orderId: string) => boolean | Promise<boolean>;
   onUpdateInvoiceStatus: (id: string, status: InvoiceStatus) => void;
-  onBulkUpdateStatus: (ids: string[], status: InvoiceStatus) => void;
+  onBulkUpdateStatus: (ids: string[], status: InvoiceStatus) => Promise<void>;
   onMixedSettleInvoice: (id: string, cashIrr: number, bankIrr: number, chequeIrr: number) => void;
   onConvertProformaToSale: (inv: InvoiceRecord) => void;
   onCreateCorrectiveInvoice: (inv: InvoiceRecord) => void | Promise<void>;
@@ -1244,8 +1244,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => {
-                  onBulkUpdateStatus(selectedIds, 'ارسال شده');
+                onClick={async () => {
+                  await onBulkUpdateStatus(selectedIds, 'ارسال شده');
                   setSelectedIds([]);
                 }}
                 className="px-2.5 py-1 rounded-lg bg-light-tertiary text-white text-[11px] font-semibold cursor-pointer"
@@ -1254,8 +1254,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  onBulkUpdateStatus(selectedIds, 'تسویه شده');
+                onClick={async () => {
+                  await onBulkUpdateStatus(selectedIds, 'تسویه شده');
                   setSelectedIds([]);
                 }}
                 className="px-2.5 py-1 rounded-lg bg-success text-white text-[11px] font-semibold cursor-pointer"
@@ -1264,8 +1264,8 @@ export const InvoicesWorkspace: React.FC<InvoicesWorkspaceProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  onBulkUpdateStatus(selectedIds, 'ابطال‌شده');
+                onClick={async () => {
+                  await onBulkUpdateStatus(selectedIds, 'ابطال‌شده');
                   setSelectedIds([]);
                 }}
                 className="px-2.5 py-1 rounded-lg bg-light-error-container text-light-on-error-container text-[11px] font-semibold cursor-pointer"
