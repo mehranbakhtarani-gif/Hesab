@@ -31,6 +31,17 @@ test('Encrypted backup round-trip succeeds with right passphrase and rejects wro
   delete legacyEnvelope.iterations;
   assert.equal(await decryptBackupPayload(legacyEnvelope, 'bhesab-2026'), sample);
   await assert.rejects(() => decryptBackupPayload(envelope, 'wrong-pass'));
+
+  const ciphertextBytes = Uint8Array.from(atob(envelope.ciphertext), (character) => character.charCodeAt(0));
+  ciphertextBytes[0] ^= 0x01;
+  const tamperedEnvelope = {
+    ...envelope,
+    ciphertext: btoa(String.fromCharCode(...ciphertextBytes)),
+  };
+  await assert.rejects(
+    () => decryptBackupPayload(tamperedEnvelope, 'bhesab-2026'),
+    /رمز عبور اشتباه است یا فایل پشتیبان آسیب دیده است/,
+  );
 });
 
 test('Cheque advanced filtering, calendar grouping, and maturity buckets behave accurately', () => {
