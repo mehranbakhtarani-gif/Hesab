@@ -4170,7 +4170,8 @@ function HesabApp() {
             employees={employees}
             onAddEmployee={async (emp) => {
               const nextEmployees = [...employees, emp];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.employees]: nextEmployees }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.employees, nextEmployees);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.employees]: nextEmployees }, [], peerIntent); }
               catch (error) { showToast(`ثبت پرسنل انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setEmployees(nextEmployees);
               appendAudit('استخدام / تعریف پرسنل', 'حقوق و دستمزد', emp.fullName);
@@ -4192,7 +4193,8 @@ function HesabApp() {
             costCenters={costCenters}
             onAddCostCenter={async (cc) => {
               const nextCostCenters = [...costCenters, cc];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.costCenters, nextCostCenters);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }, [], peerIntent); }
               catch (error) { showToast(`ثبت مرکز هزینه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setCostCenters(nextCostCenters);
               appendAudit('تعریف مرکز هزینه', 'مراکز هزینه و بودجه', `${cc.code} — ${cc.name}`);
@@ -4201,7 +4203,8 @@ function HesabApp() {
             }}
             onUpdateCostCenter={async (cc) => {
               const nextCostCenters = costCenters.map((item) => item.id === cc.id ? cc : item);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.costCenters, nextCostCenters);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }, [], peerIntent); }
               catch (error) { showToast(`ویرایش مرکز هزینه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setCostCenters(nextCostCenters);
               appendAudit('ویرایش مرکز هزینه', 'مراکز هزینه و بودجه', `${cc.code} — ${cc.name}`);
@@ -4211,7 +4214,8 @@ function HesabApp() {
             onDeleteCostCenter={async (id) => {
               const target = costCenters.find((c) => c.id === id);
               const nextCostCenters = costCenters.filter((item) => item.id !== id);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.costCenters, nextCostCenters);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }, [], peerIntent); }
               catch (error) { showToast(`حذف مرکز هزینه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setCostCenters(nextCostCenters);
               if (target) {
