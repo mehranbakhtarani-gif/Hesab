@@ -31,6 +31,17 @@ const validRecords: Array<[string, Record<string, unknown>]> = [
   [STORAGE_KEYS.recurringVouchers, { id: 'rv-1', title: 'Monthly rent', dayOfMonth: 1, accountCode: '6100', accountName: 'Rent expense', amountIrr: 500000, costCenter: '', active: true }],
 ];
 
+test('validates company settings as a singleton P2P record and detects divergent edits', () => {
+  const company = { ...DEFAULT_COMPANY_SETTINGS };
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.company, company), true);
+  assert.equal(isSupportedMeshDeltaPayload('company', company), true);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.company, { ...company, taxRate: Number.NaN }), false);
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.company, { ...company, companyName: undefined }), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.company, company, { ...company }), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.company, company, { ...company, companyName: 'Different company' }), true);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.company, company, null), true);
+});
+
 test('accepts supported empty collections and structurally valid business records', () => {
   for (const [key, record] of validRecords) {
     assert.equal(isSupportedMeshDeltaPayload(key, []), true, key);
@@ -162,11 +173,11 @@ test('rejects malformed voucher-template P2P deltas', () => {
 });
 
 
-test('keeps company singleton settings outside the current P2P delta contract', () => {
-  // Company settings remain in the durable local/cloud record batch. They are
-  // intentionally not queued as P2P until singleton conflict/merge semantics
-  // are implemented; the receiver must reject this unsupported object payload.
-  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS), false);
+test('company settings are supported as a singleton P2P record with explicit conflict semantics', () => {
+  const local = { ...DEFAULT_COMPANY_SETTINGS };
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.company, local), true);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.company, local, { ...local }), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.company, local, { ...local, companyName: 'Concurrent edit' }), true);
 });
 
 test('synchronizes invoice numbering monotonically without overwriting divergent print preferences', () => {

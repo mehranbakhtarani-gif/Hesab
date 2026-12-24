@@ -1242,7 +1242,8 @@ function HesabApp() {
           case STORAGE_KEYS.recurringVouchers: setRecurringVouchers(resolution.chosenPayload as typeof recurringVouchers); break;
           case STORAGE_KEYS.bankLoans: setBankLoans(resolution.chosenPayload as typeof bankLoans); break;
           case STORAGE_KEYS.lockedFiscalYears: setLockedFiscalYears(resolvedPayload as typeof lockedFiscalYears); break;
-          case STORAGE_KEYS.invoiceSettings: setInvoiceSettings(resolution.chosenPayload as InvoicePrintSettings); break;
+          case STORAGE_KEYS.company: setCompany(resolution.chosenPayload as CompanySettings); break;
+      case STORAGE_KEYS.invoiceSettings: setInvoiceSettings(resolution.chosenPayload as InvoicePrintSettings); break;
           default: return false;
         }
         showToast('نتیجهٔ حل تعارض از دستگاه همتا پس از تطبیق نسخهٔ مبدأ به‌صورت پایدار اعمال شد.');
@@ -1316,6 +1317,7 @@ function HesabApp() {
           [STORAGE_KEYS.recurringVouchers]: recurringVouchers,
           [STORAGE_KEYS.bankLoans]: bankLoans,
           [STORAGE_KEYS.lockedFiscalYears]: lockedFiscalYears,
+          [STORAGE_KEYS.company]: company,
           [STORAGE_KEYS.invoiceSettings]: invoiceSettings,
         };
         if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload, pkt.deletedRecordIds ?? [])) {
@@ -1459,6 +1461,9 @@ function HesabApp() {
         } else if (pkt.storageKey === STORAGE_KEYS.bankLoans) {
           nextValue = mergeRecordsByKey(bankLoans, pkt.payload as typeof bankLoans, (r) => r.id);
           applyState = () => setBankLoans(nextValue as typeof bankLoans);
+        } else if (pkt.storageKey === STORAGE_KEYS.company) {
+          nextValue = pkt.payload;
+          applyState = () => setCompany(nextValue as CompanySettings);
         } else if (pkt.storageKey === STORAGE_KEYS.invoiceSettings) {
           nextValue = mergeInvoiceSettings(invoiceSettings, pkt.payload);
           applyState = () => setInvoiceSettings(nextValue as InvoicePrintSettings);
@@ -3027,9 +3032,11 @@ function HesabApp() {
   }
 
   const handleCommitCompanySettings = async (nextCompany: CompanySettings): Promise<boolean> => {
+    const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.company, nextCompany);
     try {
-      await commitDurableStorageBatch({ [STORAGE_KEYS.company]: nextCompany });
+      await commitDurableStorageBatch({ [STORAGE_KEYS.company]: nextCompany }, [], peerIntent);
       setCompany(nextCompany);
+      broadcastDeltaSilently(STORAGE_KEYS.company, nextCompany, true);
       return true;
     } catch (error) {
       showToast(`ذخیره تنظیمات شرکت انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
