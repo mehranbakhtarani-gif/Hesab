@@ -996,6 +996,8 @@ test('full JSON backup restores the complete bank reconciliation session namespa
   expect(firstSessions).toHaveLength(1);
   const firstSessionId = firstSessions[0].key.slice('bankReconciliation:session:'.length);
 
+  await dialog.getByRole('button', { name: 'بستن' }).click();
+  await expect(dialog).toBeHidden();
   const settings = await openBackupSettings();
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -1024,6 +1026,8 @@ test('full JSON backup restores the complete bank reconciliation session namespa
   const beforeRestore = await readReconciliationMeta();
   expect(beforeRestore).toHaveLength(2);
 
+  await dialog.getByRole('button', { name: 'بستن' }).click();
+  await expect(dialog).toBeHidden();
   const restoreSettings = await openBackupSettings();
   const backupInput = restoreSettings.locator('label').filter({ hasText: 'انتخاب فایل پشتیبان' }).locator('input[type="file"]');
   await backupInput.setInputFiles({
