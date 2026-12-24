@@ -1212,6 +1212,11 @@ function HesabApp() {
           case STORAGE_KEYS.employees: setEmployees(resolution.chosenPayload as typeof employees); break;
           case STORAGE_KEYS.costCenters: setCostCenters(resolution.chosenPayload as typeof costCenters); break;
           case STORAGE_KEYS.importDossiers: setImportDossiers(resolution.chosenPayload as typeof importDossiers); break;
+          case STORAGE_KEYS.voucherTemplates: setVoucherTemplates(resolution.chosenPayload as typeof voucherTemplates); break;
+          case STORAGE_KEYS.pettyCash: setPettyCash(resolution.chosenPayload as typeof pettyCash); break;
+          case STORAGE_KEYS.recurringVouchers: setRecurringVouchers(resolution.chosenPayload as typeof recurringVouchers); break;
+          case STORAGE_KEYS.bankLoans: setBankLoans(resolution.chosenPayload as typeof bankLoans); break;
+          case STORAGE_KEYS.lockedFiscalYears: setLockedFiscalYears(resolution.chosenPayload as typeof lockedFiscalYears); break;
           default: return false;
         }
         showToast('نتیجهٔ حل تعارض از دستگاه همتا پس از تطبیق نسخهٔ مبدأ به‌صورت پایدار اعمال شد.');
@@ -1273,6 +1278,11 @@ function HesabApp() {
           [STORAGE_KEYS.employees]: employees,
           [STORAGE_KEYS.costCenters]: costCenters,
           [STORAGE_KEYS.importDossiers]: importDossiers,
+          [STORAGE_KEYS.voucherTemplates]: voucherTemplates,
+          [STORAGE_KEYS.pettyCash]: pettyCash,
+          [STORAGE_KEYS.recurringVouchers]: recurringVouchers,
+          [STORAGE_KEYS.bankLoans]: bankLoans,
+          [STORAGE_KEYS.lockedFiscalYears]: lockedFiscalYears,
         };
         if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload)) {
           try {
@@ -1403,6 +1413,21 @@ function HesabApp() {
         } else if (pkt.storageKey === STORAGE_KEYS.importDossiers) {
           nextValue = mergeRecordsByKey(importDossiers, pkt.payload as typeof importDossiers, (r) => r.id);
           applyState = () => setImportDossiers(nextValue as typeof importDossiers);
+        } else if (pkt.storageKey === STORAGE_KEYS.voucherTemplates) {
+          nextValue = mergeRecordsByKey(voucherTemplates, pkt.payload as typeof voucherTemplates, (r) => r.id);
+          applyState = () => setVoucherTemplates(nextValue as typeof voucherTemplates);
+        } else if (pkt.storageKey === STORAGE_KEYS.pettyCash) {
+          nextValue = mergeRecordsByKey(pettyCash, pkt.payload as typeof pettyCash, (r) => r.id);
+          applyState = () => setPettyCash(nextValue as typeof pettyCash);
+        } else if (pkt.storageKey === STORAGE_KEYS.recurringVouchers) {
+          nextValue = mergeRecordsByKey(recurringVouchers, pkt.payload as typeof recurringVouchers, (r) => r.id);
+          applyState = () => setRecurringVouchers(nextValue as typeof recurringVouchers);
+        } else if (pkt.storageKey === STORAGE_KEYS.bankLoans) {
+          nextValue = mergeRecordsByKey(bankLoans, pkt.payload as typeof bankLoans, (r) => r.id);
+          applyState = () => setBankLoans(nextValue as typeof bankLoans);
+        } else if (pkt.storageKey === STORAGE_KEYS.lockedFiscalYears) {
+          nextValue = Array.from(new Set([...lockedFiscalYears, ...(pkt.payload as string[])]));
+          applyState = () => setLockedFiscalYears(nextValue as typeof lockedFiscalYears);
         }
 
         if (applyState && nextValue !== undefined) {
@@ -1424,7 +1449,7 @@ function HesabApp() {
       showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy,
       journals, invoices, cheques, inventory, fifoLayers, parties, movements, bankTxs,
       assets, accounts, currencies, purchaseOrders, dyeLots, installments, warehouseSlips, bomFormulas, subcontractJobs,
-      employees, costCenters, importDossiers,
+      employees, costCenters, importDossiers, voucherTemplates, pettyCash, recurringVouchers, bankLoans, lockedFiscalYears,
     ]
   );
 
@@ -3209,7 +3234,8 @@ function HesabApp() {
             templates={voucherTemplates}
             onAddTemplate={async (tpl) => {
               const nextTemplates = [tpl, ...voucherTemplates];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.voucherTemplates, nextTemplates);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }, [], peerIntent); }
               catch (error) { showToast(`ذخیره الگوی سند انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setVoucherTemplates(nextTemplates);
               playAudioCue('success', audioEnabled);
@@ -3217,7 +3243,8 @@ function HesabApp() {
             }}
             onDeleteTemplate={async (id) => {
               const nextTemplates = voucherTemplates.filter((t) => t.id !== id);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.voucherTemplates, nextTemplates);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }, [], peerIntent); }
               catch (error) { showToast(`حذف الگوی سند انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setVoucherTemplates(nextTemplates);
               showToast('الگوی سند حذف شد.');
@@ -4463,7 +4490,8 @@ function HesabApp() {
             pettyCash={pettyCash}
             onAddPettyCash={async (fund) => {
               const nextPettyCash = [fund, ...pettyCash];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.pettyCash]: nextPettyCash }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.pettyCash, nextPettyCash);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.pettyCash]: nextPettyCash }, [], peerIntent); }
               catch (error) { showToast(`ایجاد تنخواه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setPettyCash(nextPettyCash);
               playAudioCue('success', audioEnabled);
@@ -4493,7 +4521,8 @@ function HesabApp() {
             recurringVouchers={recurringVouchers}
             onAddRecurringVoucher={async (rule) => {
               const nextRules = [rule, ...recurringVouchers];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.recurringVouchers, nextRules);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }, [], peerIntent); }
               catch (error) { showToast(`ذخیره سند تکرارشونده انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setRecurringVouchers(nextRules);
               playAudioCue('success', audioEnabled);
@@ -4501,7 +4530,8 @@ function HesabApp() {
             }}
             onToggleRecurringActive={async (id) => {
               const nextRules = recurringVouchers.map((r) => r.id === id ? { ...r, active: !r.active } : r);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.recurringVouchers, nextRules);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }, [], peerIntent); }
               catch (error) { showToast(`تغییر وضعیت سند تکرارشونده انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setRecurringVouchers(nextRules);
             }}
@@ -4528,8 +4558,9 @@ function HesabApp() {
             bankLoans={bankLoans}
             onAddBankLoan={async (loan): Promise<boolean> => {
               const nextLoans = [loan, ...bankLoans];
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.bankLoans, nextLoans);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.bankLoans]: nextLoans });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.bankLoans]: nextLoans }, [], peerIntent);
               } catch (error) {
                 showToast(`ثبت قرارداد تسهیلات انجام نشد؛ اطلاعات قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
                 return false;
@@ -5444,7 +5475,8 @@ function HesabApp() {
         onLockPeriod={async () => {
           const year = normalizeFiscalYear(company.fiscalYear);
           const nextLockedYears = lockedFiscalYears.some((item) => normalizeFiscalYear(item) === year) ? lockedFiscalYears : [...lockedFiscalYears, year];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.lockedFiscalYears]: nextLockedYears }); }
+          const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.lockedFiscalYears, nextLockedYears);
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.lockedFiscalYears]: nextLockedYears }, [], peerIntent); }
           catch (error) { showToast(`قفل دوره مالی ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setLockedFiscalYears(nextLockedYears);
           appendAudit('قفل دوره مالی', 'عملیات پایان دوره', `سال مالی ${company.fiscalYear}`);
