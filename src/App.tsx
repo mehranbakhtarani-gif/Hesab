@@ -3315,14 +3315,18 @@ function HesabApp() {
                     (settlement && hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals))) {
                   showToast('تسویه فاکتور به دلیل قفل بودن دوره مالی متوقف شد.'); return;
                 }
+                const settlementPeerIntents = [
+                  createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices),
+                  ...(settlement ? [createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals)] : []),
+                ];
                 try {
-                  await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals });
+                  await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals }, [], settlementPeerIntents);
                 } catch (error) {
                   showToast(error instanceof Error ? `تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
                 }
                 setInvoices(nextInvoices); if (settlement) setJournals(nextJournals);
-                recordOfflineMutationAndBroadcast('invoices', `تسویه فاکتور ${target.invoiceNumber}`, target.partyName, STORAGE_KEYS.invoices, nextInvoices);
-                if (settlement) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+                recordOfflineMutationAndBroadcast('invoices', `تسویه فاکتور ${target.invoiceNumber}`, target.partyName, STORAGE_KEYS.invoices, nextInvoices, true);
+                if (settlement) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals, true);
                 appendAudit(`تسویه فاکتور و ثبت سند ${settlementVerb}`, 'فاکتورها', target.invoiceNumber);
                 playAudioCue('success', audioEnabled); showToast(`فاکتور ${target.invoiceNumber} با ثبت اتمی تسویه شد.`); return;
               }
@@ -3448,14 +3452,18 @@ function HesabApp() {
                     (newEntries.length > 0 && hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals))) {
                   showToast('تسویه گروهی به دلیل قفل بودن دوره مالی متوقف شد.'); return;
                 }
+                const bulkSettlementPeerIntents = [
+                  createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices),
+                  ...(newEntries.length ? [createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals)] : []),
+                ];
                 try {
-                  await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals });
+                  await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals }, [], bulkSettlementPeerIntents);
                 } catch (error) {
                   showToast(error instanceof Error ? `تسویه گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
                 }
                 setInvoices(nextInvoices); if (newEntries.length) setJournals(nextJournals);
-                recordOfflineMutationAndBroadcast('invoices', 'تسویه گروهی فاکتورها', `${targets.length} فاکتور`, STORAGE_KEYS.invoices, nextInvoices);
-                if (newEntries.length) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+                recordOfflineMutationAndBroadcast('invoices', 'تسویه گروهی فاکتورها', `${targets.length} فاکتور`, STORAGE_KEYS.invoices, nextInvoices, true);
+                if (newEntries.length) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals, true);
                 appendAudit('تسویه گروهی و ثبت اسناد تسویه', 'فاکتورها', `${toPersianDigits(targets.length)} فاکتور — ${toPersianDigits(newEntries.length)} سند`);
                 playAudioCue('success', audioEnabled); showToast(`${toPersianDigits(targets.length)} فاکتور به‌صورت اتمی تسویه شد.`); return;
               }
@@ -3511,18 +3519,23 @@ function HesabApp() {
                   (chequeIrr > 0 && hasClosedPeriodMutation(STORAGE_KEYS.cheques, nextCheques))) {
                 showToast('تسویه به دلیل قفل بودن دوره مالی متوقف شد.'); return;
               }
+              const mixedSettlementPeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices),
+                createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals),
+                ...(chequeIrr > 0 ? [createPeerPublicationIntent(STORAGE_KEYS.cheques, nextCheques)] : []),
+              ];
               try {
                 await commitDurableStorageBatch({
                   [STORAGE_KEYS.invoices]: nextInvoices, [STORAGE_KEYS.journals]: nextJournals,
                   ...(chequeIrr > 0 ? { [STORAGE_KEYS.cheques]: nextCheques } : {}),
-                });
+                }, [], mixedSettlementPeerIntents);
               } catch (error) {
                 showToast(error instanceof Error ? `تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}` : 'تسویه ذخیره نشد؛ هیچ تغییری اعمال نشد.'); return;
               }
               setInvoices(nextInvoices); setJournals(nextJournals); if (chequeIrr > 0) setCheques(nextCheques);
-              recordOfflineMutationAndBroadcast('invoices', `تسویه فاکتور ${target.invoiceNumber}`, target.partyName, STORAGE_KEYS.invoices, nextInvoices);
-              broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
-              if (chequeIrr > 0) broadcastDeltaSilently(STORAGE_KEYS.cheques, nextCheques);
+              recordOfflineMutationAndBroadcast('invoices', `تسویه فاکتور ${target.invoiceNumber}`, target.partyName, STORAGE_KEYS.invoices, nextInvoices, true);
+              broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals, true);
+              if (chequeIrr > 0) broadcastDeltaSilently(STORAGE_KEYS.cheques, nextCheques, true);
               appendAudit(`تسویه ترکیبی و ثبت سند ${isOutgoingSettlement ? 'پرداخت' : 'دریافت'}`, 'فاکتورها', `${target.invoiceNumber} به مبلغ ${totalPaidNow} ریال`);
               playAudioCue('success', audioEnabled); showToast(`تسویه ترکیبی فاکتور ${target.invoiceNumber} به‌صورت اتمی ثبت شد.`);
             }}
@@ -3645,13 +3658,19 @@ function HesabApp() {
               }
               const nextJournals = varJournal ? [varJournal, ...journals] : journals;
 
+              const inventoryPeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.inventory, nextInv),
+                createPeerPublicationIntent(STORAGE_KEYS.fifoLayers, fifoRes.nextFifoLayers),
+                createPeerPublicationIntent(STORAGE_KEYS.movements, nextMovements),
+                ...(varJournal ? [createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals)] : []),
+              ];
               try {
                 await commitDurableStorageBatch({
                   [STORAGE_KEYS.inventory]: nextInv,
                   [STORAGE_KEYS.fifoLayers]: fifoRes.nextFifoLayers,
                   [STORAGE_KEYS.movements]: nextMovements,
                   ...(varJournal ? { [STORAGE_KEYS.journals]: nextJournals } : {}),
-                });
+                }, [], inventoryPeerIntents);
               } catch (error) {
                 showToast(`ثبت حرکت انبار انجام نشد؛ وضعیت قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return false;
@@ -3672,8 +3691,12 @@ function HesabApp() {
                 source === 'stocktake' ? `انبارگردانی ${target.name}` : `${type} انبار ${target.name}`,
                 `${toPersianDigits(qty)} ${target.unit}`,
                 STORAGE_KEYS.inventory,
-                nextInv
+                nextInv,
+                true
               );
+              broadcastDeltaSilently(STORAGE_KEYS.fifoLayers, fifoRes.nextFifoLayers, true);
+              broadcastDeltaSilently(STORAGE_KEYS.movements, nextMovements, true);
+              if (varJournal) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals, true);
               playAudioCue('success', audioEnabled);
               showToast(
                 varJournal
@@ -3688,13 +3711,15 @@ function HesabApp() {
               const nextInventory = exists
                 ? inventory.map((x) => (x.id === item.id ? item : x))
                 : [item, ...inventory];
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.inventory, nextInventory);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory }, [], peerIntent);
               } catch (error) {
                 showToast(`ذخیرهٔ کالا ناموفق بود؛ اطلاعات قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return false;
               }
               setInventory(nextInventory);
+              broadcastDeltaSilently(STORAGE_KEYS.inventory, nextInventory, true);
               appendAudit('ثبت/ویرایش کالا', 'انبار FIFO', `${item.sku} - ${item.name}`);
               playAudioCue('success', audioEnabled);
               showToast(`مشخصات کالای «${item.name}» ذخیره شد.`);
@@ -3702,13 +3727,15 @@ function HesabApp() {
             }}
             onBulkImportItems={async (newItems) => {
               const nextInventory = [...newItems, ...inventory];
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.inventory, nextInventory);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory }, [], peerIntent);
               } catch (error) {
                 showToast(`ورود گروهی کالا ناموفق بود؛ اطلاعات قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return;
               }
               setInventory(nextInventory);
+              broadcastDeltaSilently(STORAGE_KEYS.inventory, nextInventory, true);
               appendAudit('ورود گروهی CSV انبار', 'انبار FIFO', `${toPersianDigits(newItems.length)} کالا وارد شد.`);
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(newItems.length)} کالا از فایل CSV به انبار اضافه شد.`);
@@ -3725,13 +3752,15 @@ function HesabApp() {
                   salePriceVip: Math.round((it.salePriceVip ?? it.fifoUnitCost * 1.1) * factor),
                 };
               });
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.inventory, nextInventory);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.inventory]: nextInventory }, [], peerIntent);
               } catch (error) {
                 showToast(`به‌روزرسانی قیمت‌ها ناموفق بود؛ اطلاعات قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return;
               }
               setInventory(nextInventory);
+              broadcastDeltaSilently(STORAGE_KEYS.inventory, nextInventory, true);
               appendAudit('به‌روزرسانی گروهی نرخ فروش', 'انبار FIFO', `${toPersianDigits(pctDelta)}٪ در دسته ${category}`);
               playAudioCue('success', audioEnabled);
               showToast(`لیست قیمت ${category} به میزان ${toPersianDigits(pctDelta)}٪ به‌روزرسانی شد.`);
@@ -4187,18 +4216,22 @@ function HesabApp() {
             subcontractJobs={subcontractJobs}
             onAddSubcontractJob={async (job) => {
               const nextJobs = [job, ...subcontractJobs];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.subcontractJobs]: nextJobs }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.subcontractJobs, nextJobs);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.subcontractJobs]: nextJobs }, [], peerIntent); }
               catch (error) { showToast(`ثبت سفارش برون‌سپاری انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setSubcontractJobs(nextJobs);
+              broadcastDeltaSilently(STORAGE_KEYS.subcontractJobs, nextJobs, true);
               appendAudit('ثبت سفارش برون‌سپاری کارمزدی', 'بازرگانی', `${job.orderNumber} — ${job.contractorName}`);
               playAudioCue('success', audioEnabled);
               showToast(`سفارش کارمزدی ${job.orderNumber} ثبت شد.`);
             }}
             onUpdateSubcontractStatus={async (id, status) => {
               const nextJobs = subcontractJobs.map((j) => j.id === id ? { ...j, status } : j);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.subcontractJobs]: nextJobs }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.subcontractJobs, nextJobs);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.subcontractJobs]: nextJobs }, [], peerIntent); }
               catch (error) { showToast(`تغییر وضعیت سفارش برون‌سپاری انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setSubcontractJobs(nextJobs);
+              broadcastDeltaSilently(STORAGE_KEYS.subcontractJobs, nextJobs, true);
               showToast(`وضعیت سفارش کارمزدی به «${status}» تغییر یافت.`);
             }}
             onPostSubcontractFee={async (id) => {
@@ -4208,9 +4241,15 @@ function HesabApp() {
               const j = buildSubcontractFeeJournal({ job: target, docNumber });
               const nextJournals = [j, ...journals];
               const nextJobs = subcontractJobs.map((item) => item.id === id ? { ...item, journalDocNumber: docNumber, status: 'تکمیل‌شده' as const } : item);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.subcontractJobs]: nextJobs }); }
+              const feePeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals),
+                createPeerPublicationIntent(STORAGE_KEYS.subcontractJobs, nextJobs),
+              ];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals, [STORAGE_KEYS.subcontractJobs]: nextJobs }, [], feePeerIntents); }
               catch (error) { showToast(`صدور کارمزد برون‌سپاری انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals); setSubcontractJobs(nextJobs);
+              broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals, true);
+              broadcastDeltaSilently(STORAGE_KEYS.subcontractJobs, nextJobs, true);
               appendAudit('صدور سند کارمزد برون‌سپاری', 'بازرگانی', `${target.orderNumber} · ${docNumber} · ${j.debit.toLocaleString('en-US')} ریال`);
               playAudioCue('success', audioEnabled);
               showToast(`سند کارمزد سفارش ${target.orderNumber} با شماره ${docNumber} صادر شد.`);
@@ -4486,6 +4525,14 @@ function HesabApp() {
                 }
               }
               const nextSlips: WarehouseSlipRecord[] = [{ ...slip, fifoDeducted: fifoApplied }, ...warehouseSlips];
+              const slipPeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.warehouseSlips, nextSlips),
+                ...(fifoApplied ? [
+                  createPeerPublicationIntent(STORAGE_KEYS.inventory, nextInventory),
+                  createPeerPublicationIntent(STORAGE_KEYS.fifoLayers, nextFifoLayers),
+                  createPeerPublicationIntent(STORAGE_KEYS.movements, nextMovements),
+                ] : []),
+              ];
               try {
                 await commitDurableStorageBatch({
                   [STORAGE_KEYS.warehouseSlips]: nextSlips,
@@ -4494,7 +4541,7 @@ function HesabApp() {
                     [STORAGE_KEYS.fifoLayers]: nextFifoLayers,
                     [STORAGE_KEYS.movements]: nextMovements,
                   } : {}),
-                });
+                }, [], slipPeerIntents);
               } catch (error) {
                 showToast(`صدور حواله ثبت نشد؛ وضعیت قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return false;
@@ -4505,6 +4552,12 @@ function HesabApp() {
                 setMovements(nextMovements);
               }
               setWarehouseSlips(nextSlips);
+              broadcastDeltaSilently(STORAGE_KEYS.warehouseSlips, nextSlips, true);
+              if (fifoApplied) {
+                broadcastDeltaSilently(STORAGE_KEYS.inventory, nextInventory, true);
+                broadcastDeltaSilently(STORAGE_KEYS.fifoLayers, nextFifoLayers, true);
+                broadcastDeltaSilently(STORAGE_KEYS.movements, nextMovements, true);
+              }
               appendAudit(
                 'صدور حواله انبار',
                 'انبار و لجستیک',
@@ -5066,6 +5119,14 @@ function HesabApp() {
             },
             ...warehouseSlips,
           ];
+          const quickSlipPeerIntents = [
+            createPeerPublicationIntent(STORAGE_KEYS.warehouseSlips, nextSlips),
+            ...(targetItem ? [
+              createPeerPublicationIntent(STORAGE_KEYS.inventory, nextInventory),
+              createPeerPublicationIntent(STORAGE_KEYS.fifoLayers, nextFifoLayers),
+              createPeerPublicationIntent(STORAGE_KEYS.movements, nextMovements),
+            ] : []),
+          ];
           try {
             await commitDurableStorageBatch({
               [STORAGE_KEYS.warehouseSlips]: nextSlips,
@@ -5074,7 +5135,7 @@ function HesabApp() {
                 [STORAGE_KEYS.fifoLayers]: nextFifoLayers,
                 [STORAGE_KEYS.movements]: nextMovements,
               } : {}),
-            });
+            }, [], quickSlipPeerIntents);
           } catch (error) {
             showToast(`ثبت حواله سریع ناموفق بود؛ موجودی قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
             return;
@@ -5085,6 +5146,12 @@ function HesabApp() {
             setMovements(nextMovements);
           }
           setWarehouseSlips(nextSlips);
+          broadcastDeltaSilently(STORAGE_KEYS.warehouseSlips, nextSlips, true);
+          if (targetItem) {
+            broadcastDeltaSilently(STORAGE_KEYS.inventory, nextInventory, true);
+            broadcastDeltaSilently(STORAGE_KEYS.fifoLayers, nextFifoLayers, true);
+            broadcastDeltaSilently(STORAGE_KEYS.movements, nextMovements, true);
+          }
           playAudioCue('success', audioEnabled);
           showToast(`حواله خروج ${slipNum} ثبت و موجودی FIFO کسر شد.`);
         }}
