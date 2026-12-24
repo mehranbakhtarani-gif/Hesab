@@ -1425,6 +1425,7 @@ function HesabApp() {
         readLocalRecord: typeof readLocalRecord;
         commitLocalRecord: typeof commitPeerConflictPayload;
         commitWithPeerIntent: (storageKey: string, payload: unknown, operationId: string) => Promise<void>;
+        commitWithPeerIntents: (values: Record<string, unknown>, intents: Array<{ storageKey: string; payload: unknown; operationId: string }>) => Promise<void>;
         listConflicts: typeof listDurablePeerConflicts;
         validateConflictPacket: (packet: MeshDeltaPacket, senderId: string, operationId: string) => Promise<boolean>;
         closePeer: typeof closePeerConnection;
@@ -1467,7 +1468,22 @@ function HesabApp() {
           payload,
           sentAt: new Date().toISOString(),
         };
-        await commitDurableStorageBatch({ [storageKey]: payload }, [], { id: operationId, packet });
+        await commitDurableStorageBatch({ [storageKey]: payload }, [], [{ id: operationId, packet }]);
+      },
+      commitWithPeerIntents: async (values, intents) => {
+        const identity = await ensureLocalMeshIdentity();
+        const peerPublicationIntents = intents.map(({ storageKey, payload, operationId }) => ({
+          id: operationId,
+          packet: {
+            type: 'STATE_DELTA' as const,
+            fromDeviceId: identity.deviceId,
+            fromName: 'Hesab P2P batch test device',
+            storageKey,
+            payload,
+            sentAt: new Date().toISOString(),
+          },
+        }));
+        await commitDurableStorageBatch(values, [], peerPublicationIntents);
       },
       listConflicts: () => listDurablePeerConflicts(['open', 'resolving', 'resolved']),
       validateConflictPacket: async (packet, senderId, operationId) => {
@@ -2025,16 +2041,18 @@ function HesabApp() {
     }
   };
 
-  const broadcastDeltaSilently = (storageKey: string, payload: unknown) => {
+  const broadcastDeltaSilently = (storageKey: string, payload: unknown, peerIntentPersisted = false) => {
     const fromName = userPrefs.deviceName || userPrefs.displayName;
     const packet: MeshDeltaPacket = {
       type: 'STATE_DELTA', fromDeviceId: localTabIdRef.current, fromName,
       storageKey, payload, sentAt: new Date().toISOString(),
     };
     broadcastMeshPacketToLocalTabs(packet);
-    void queueDurableMeshPacket(packet).catch((error) => {
-      showToast(error instanceof Error ? 'ثبت تغییر در صف P2P ناموفق بود: ' + error.message : 'ثبت تغییر در صف P2P ناموفق بود.');
-    });
+    if (!peerIntentPersisted) {
+      void queueDurableMeshPacket(packet).catch((error) => {
+        showToast(error instanceof Error ? 'ثبت تغییر در صف P2P ناموفق بود: ' + error.message : 'ثبت تغییر در صف P2P ناموفق بود.');
+      });
+    }
   };
 
   const handleUpdateJournal = async (updated: JournalEntry) => {
@@ -2248,7 +2266,16 @@ function HesabApp() {
       return false;
     }
 
-    // Persist the canonical invoice, journal and all affected stock slices as one batch.
+    // Persist all canonical accounting slices and their P2P publication intents
+    // in the same IndexedDB transaction. Recovery can hand each immutable packet
+    // to the peer journal after a crash without losing any linked slice.
+    const invoicePeerIntents = [
+      createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices),
+      createPeerPublicationIntent(STORAGE_KEYS.inventory, fifoRes.nextInventory),
+      createPeerPublicationIntent(STORAGE_KEYS.fifoLayers, fifoRes.nextFifoLayers),
+      ...(fifoRes.newMovements.length > 0 ? [createPeerPublicationIntent(STORAGE_KEYS.movements, nextMovements)] : []),
+      ...(autoJournal ? [createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals)] : []),
+    ];
     try {
       await commitDurableStorageBatch({
         [STORAGE_KEYS.invoices]: nextInvoices,
@@ -2257,7 +2284,7 @@ function HesabApp() {
         [STORAGE_KEYS.movements]: nextMovements,
         [STORAGE_KEYS.journals]: nextJournals,
         [STORAGE_KEYS.invoiceSettings]: nextInvoiceSettings,
-      });
+      }, [], invoicePeerIntents);
     } catch (error) {
       showToast(error instanceof Error
         ? `ذخیره کامل فاکتور ناموفق بود؛ تغییرات اعمال نشد: ${error.message}`
@@ -2281,16 +2308,18 @@ function HesabApp() {
       `صدور فاکتور ${invoiceToPost.invoiceNumber}`,
       `${invoiceToPost.partyName} — ${invoiceToPost.amount.toLocaleString('en-US')} ریال`,
       STORAGE_KEYS.invoices,
-      nextInvoices
+      nextInvoices,
+      true
     );
-    // Atomically broadcast linked stock, FIFO, movement, and journal slices to keep peers in trial-balance parity
-    broadcastDeltaSilently(STORAGE_KEYS.inventory, fifoRes.nextInventory);
-    broadcastDeltaSilently(STORAGE_KEYS.fifoLayers, fifoRes.nextFifoLayers);
+    // Local tabs receive the same committed snapshots; durable P2P publication
+    // is recovered exclusively from the intents persisted with the batch above.
+    broadcastDeltaSilently(STORAGE_KEYS.inventory, fifoRes.nextInventory, true);
+    broadcastDeltaSilently(STORAGE_KEYS.fifoLayers, fifoRes.nextFifoLayers, true);
     if (fifoRes.newMovements.length > 0) {
-      broadcastDeltaSilently(STORAGE_KEYS.movements, nextMovements);
+      broadcastDeltaSilently(STORAGE_KEYS.movements, nextMovements, true);
     }
     if (autoJournal) {
-      broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+      broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals, true);
     }
     playAudioCue('success', audioEnabled);
     showToast(
