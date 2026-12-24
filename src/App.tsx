@@ -205,7 +205,6 @@ import {
   resetAllDemoData,
   saveStored,
   commitBackupRestoreBatch,
-  saveStoredBatch,
   setStorageConflictKeys,
   recoverMissingSharedRecordsFromLocalDatabase,
   createLocalFirstStorageRecoveryBundle,
