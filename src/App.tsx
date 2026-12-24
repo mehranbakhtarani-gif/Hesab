@@ -3328,9 +3328,17 @@ function HesabApp() {
             company={company}
             currencyUnit={userPrefs.currencyUnit}
             invoiceSettings={invoiceSettings}
-            onChangeUnitDisplayMode={(unitDisplayMode) =>
-              setInvoiceSettings((prev) => ({ ...prev, unitDisplayMode }))
-            }
+            onChangeUnitDisplayMode={async (unitDisplayMode) => {
+              const nextSettings = { ...invoiceSettings, unitDisplayMode };
+              try {
+                const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.invoiceSettings, nextSettings);
+                await commitDurableStorageBatch({ [STORAGE_KEYS.invoiceSettings]: nextSettings }, [], peerIntent);
+              } catch (error) {
+                showToast(`ذخیره حالت نمایش واحد فاکتور ناموفق بود؛ نسخه قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
+                return;
+              }
+              setInvoiceSettings(nextSettings);
+            }}
             permissions={userPrefs.permissions}
             savedPresets={savedFilterPresets}
             onSavePresets={setSavedFilterPresets}
