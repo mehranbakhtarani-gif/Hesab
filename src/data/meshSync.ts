@@ -71,6 +71,19 @@ const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
     downPaymentIrr: 'number', installmentsCount: 'number', paidCount: 'number',
     monthlyAmountIrr: 'number', nextDueDate: 'string',
   } }],
+  [STORAGE_KEYS.warehouseSlips, { identity: 'id', required: {
+    slipNumber: 'string', date: 'string', slipType: 'string', partyName: 'string',
+    warehouse: 'string', totalWeightKg: 'number', driverName: 'string', status: 'string',
+  } }],
+  [STORAGE_KEYS.bomFormulas, { identity: 'id', required: {
+    outputSku: 'string', outputName: 'string', batchSizeKg: 'number',
+    wastePct: 'number', components: 'array',
+  } }],
+  [STORAGE_KEYS.subcontractJobs, { identity: 'id', required: {
+    orderNumber: 'string', contractorName: 'string', processType: 'string',
+    inputWeightKg: 'number', outputWeightKg: 'number', wagePerKgIrr: 'number',
+    dueDate: 'string', status: 'string',
+  } }],
 ]); 
 
 function getMeshRecordSchema(storageKey: string): MeshRecordSchema | undefined {
