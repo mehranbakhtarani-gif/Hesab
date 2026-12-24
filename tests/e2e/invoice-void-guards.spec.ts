@@ -52,6 +52,7 @@ async function seedIsolatedInvoices(
   journals: unknown[] = [],
 ) {
   await page.addInitScript(({ invoiceKey, journalKey, lockedKey, rows, years, journalRows }) => {
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
     localStorage.setItem(invoiceKey, JSON.stringify(rows));
     localStorage.setItem(journalKey, JSON.stringify(journalRows));
     localStorage.setItem(lockedKey, JSON.stringify(years));
