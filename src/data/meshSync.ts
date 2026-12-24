@@ -137,7 +137,34 @@ function hasValidField(value: unknown, type: FieldType): boolean {
  * Validate the collection and each record before a remote delta can reach
  * durable local storage. Empty arrays are valid (for an empty collection).
  */
+function isLockedFiscalYearsKey(storageKey: string): boolean {
+  return storageKey === STORAGE_KEYS.lockedFiscalYears || storageKey === 'lockedFiscalYears';
+}
+
+/** Fiscal-year locks are a monotonic set: concurrent devices may add locks, never silently unlock them. */
+export function mergeLockedFiscalYears(local: unknown, incoming: unknown): string[] {
+  const values = [...(Array.isArray(local) ? local : []), ...(Array.isArray(incoming) ? incoming : [])];
+  const merged = new Map<string, string>();
+  for (const value of values) {
+    if (typeof value !== 'string' || value.trim().length === 0) continue;
+    const year = value.trim();
+    if (!merged.has(year)) merged.set(year, year);
+  }
+  return [...merged.values()].sort((left, right) => left.localeCompare(right));
+}
+
+function isValidLockedFiscalYearsPayload(payload: unknown): payload is string[] {
+  if (!Array.isArray(payload)) return false;
+  const seen = new Set<string>();
+  for (const value of payload) {
+    if (typeof value !== 'string' || value.trim().length === 0 || value !== value.trim() || seen.has(value)) return false;
+    seen.add(value);
+  }
+  return true;
+}
+
 export function isSupportedMeshDeltaPayload(storageKey: string, payload: unknown): boolean {
+  if (isLockedFiscalYearsKey(storageKey)) return isValidLockedFiscalYearsPayload(payload);
   const schema = getMeshRecordSchema(storageKey);
   if (!schema || !Array.isArray(payload)) return false;
 
@@ -179,6 +206,9 @@ export function hasConflictingMeshRecordOverlap(
   localPayload: unknown,
   incomingPayload: unknown,
 ): boolean {
+  if (isLockedFiscalYearsKey(storageKey)) {
+    return !isValidLockedFiscalYearsPayload(localPayload) || !isValidLockedFiscalYearsPayload(incomingPayload);
+  }
   const schema = getMeshRecordSchema(storageKey);
   if (!schema || !Array.isArray(localPayload) || !Array.isArray(incomingPayload)) return true;
   const localById = new Map<string, unknown>();
