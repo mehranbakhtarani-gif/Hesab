@@ -173,11 +173,11 @@ test('rejects malformed voucher-template P2P deltas', () => {
 });
 
 
-test('keeps company singleton settings outside the current P2P delta contract', () => {
-  // Company settings remain in the durable local/cloud record batch. They are
-  // intentionally not queued as P2P until singleton conflict/merge semantics
-  // are implemented; the receiver must reject this unsupported object payload.
-  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.company, DEFAULT_COMPANY_SETTINGS), false);
+test('company settings are supported as a singleton P2P record with explicit conflict semantics', () => {
+  const local = { ...DEFAULT_COMPANY_SETTINGS };
+  assert.equal(isSupportedMeshDeltaPayload(STORAGE_KEYS.company, local), true);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.company, local, { ...local }), false);
+  assert.equal(hasConflictingMeshRecordOverlap(STORAGE_KEYS.company, local, { ...local, companyName: 'Concurrent edit' }), true);
 });
 
 test('synchronizes invoice numbering monotonically without overwriting divergent print preferences', () => {
