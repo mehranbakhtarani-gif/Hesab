@@ -315,7 +315,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleSyncWorkspaceFolderNow = async () => {
     setFolderBusy(true);
     try {
-      await writeWorkspaceFolderSnapshot(createFullBackupSnapshot());
+      await writeWorkspaceFolderSnapshot({ ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() });
       setWorkspaceFolderStatus(await getWorkspaceFolderStatus());
       setBackupNotice('نسخهٔ فعلی فضای کاری در پوشهٔ این دستگاه ذخیره شد.');
     } catch (error) { setBackupNotice(error instanceof Error ? error.message : 'ذخیره در پوشه ناموفق بود.'); }
@@ -330,7 +330,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const result = await onImportBackup(externalFolderSnapshot);
       if (result) {
         setExternalFolderSnapshot(null);
-        await writeWorkspaceFolderSnapshot(createFullBackupSnapshot());
+        await writeWorkspaceFolderSnapshot({ ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() });
         setBackupNotice('نسخهٔ پوشه بازیابی شد و فایل با وضعیت فعلی برنامه به‌روزرسانی شد.');
       } else setBackupNotice('بازیابی انجام نشد؛ داده‌های فعلی حفظ شدند.');
     } catch (error) { setBackupNotice(error instanceof Error ? error.message : 'بازیابی نسخهٔ پوشه ناموفق بود.'); }
