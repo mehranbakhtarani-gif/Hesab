@@ -278,13 +278,15 @@ async function cloudBackupDelete(req: Request, body: Record<string, unknown>, de
     .is("deleted_at", null)
     .maybeSingle();
   if (manifest.error || !manifest.data) return json(req, { error: "بکاپ موردنظر پیدا نشد." }, 404);
-  const removed = await admin.storage.from(CLOUD_BACKUP_BUCKET).remove([manifest.data.object_path]);
-  if (removed.error) return json(req, { error: "حذف فایل بکاپ از فضای خصوصی انجام نشد." }, 500);
   const updated = await admin.from("hesab_cloud_backups")
     .update({ deleted_at: new Date().toISOString() })
     .eq("backup_id", body.backup_id)
     .is("deleted_at", null);
   if (updated.error) return json(req, { error: "ثبت حذف بکاپ در مانیفست انجام نشد." }, 500);
+  // Hide the restore point before object removal. If Storage deletion fails,
+  // the object remains private and can be cleaned up without exposing a broken backup.
+  const removed = await admin.storage.from(CLOUD_BACKUP_BUCKET).remove([manifest.data.object_path]);
+  if (removed.error) return json(req, { error: "نقطهٔ بازیابی حذف شد اما پاک‌سازی فایل خصوصی نیازمند بررسی است." }, 500);
   await admin.from("hesab_audit_events").insert({
     device_id: deviceId,
     action: "encrypted_cloud_backup_deleted",
