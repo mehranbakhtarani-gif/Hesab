@@ -58,3 +58,18 @@ test('recovery bundle retains malformed localStorage text for manual inspection'
   assert.equal(bundle.conflicts[0].localStorageRaw, '{invalid-json');
   assert.deepEqual(bundle.conflicts[0].indexedDbValue, [{ id: 'vault-copy' }]);
 });
+
+
+test('does not classify inaccessible localStorage as an empty mirror or a data conflict', () => {
+  assert.deepEqual(
+    findDivergentStorageKeys(['journals'], { journals: undefined }, { journals: [{ id: 'durable' }] }),
+    [],
+  );
+  const bundle = buildStorageRecoveryBundle(
+    ['journals'],
+    { journals: undefined },
+    { journals: [{ id: 'durable' }] },
+    '2026-12-24T00:00:00.000Z',
+  );
+  assert.deepEqual(bundle.conflicts, []);
+});
