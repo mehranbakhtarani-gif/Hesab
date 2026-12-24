@@ -4,6 +4,8 @@ import {
   isBankReconciliationBackupPayload,
   isStoredBankReconciliationSession,
   prepareBankReconciliationBackupRestore,
+  createBankReconciliationReviewEvent,
+  isBankReconciliationReviewEvent,
   type StoredBankReconciliationSession,
 } from './bankReconciliationStore';
 
@@ -84,4 +86,28 @@ test('empty backup clears only the active reconciliation namespace', () => {
     { key: 'bankReconciliation:session:', deletePrefix: true },
     { key: 'bankReconciliation:lastSession', value: null },
   ]);
+});
+
+
+test('review decisions become validated, versioned audit events and survive backup restore', () => {
+  const decision = {
+    statementRowId: 'bank-line-1',
+    reviewStatus: 'confirmed' as const,
+    linkedVoucherId: 'voucher-42',
+    reviewedBy: 'مدیر مالی',
+    reviewedAt: '2026-12-24T10:00:00.000Z',
+    reviewNote: 'مبلغ و مرجع بررسی شد',
+  };
+  const event = createBankReconciliationReviewEvent('s-1', decision, 'event-1');
+  assert.equal(isBankReconciliationReviewEvent(event), true);
+  assert.equal(isBankReconciliationReviewEvent({ ...event, eventId: '' }), false);
+  assert.equal(isBankReconciliationReviewEvent({ ...event, sessionId: 's-2' }), true);
+  const audited = { ...session('s-1'), reviewEvents: [event] };
+  assert.equal(isStoredBankReconciliationSession(audited), true);
+  assert.equal(isStoredBankReconciliationSession({ ...audited, reviewEvents: [event, event] }), false);
+  assert.equal(isStoredBankReconciliationSession({ ...audited, reviewEvents: [{ ...event, sessionId: 's-2' }] }), false);
+  const backup = { version: 1 as const, lastSessionId: 's-1', sessions: [audited] };
+  assert.equal(isBankReconciliationBackupPayload(backup), true);
+  const restored = prepareBankReconciliationBackupRestore(backup);
+  assert.deepEqual(restored[1].value, audited);
 });
