@@ -71,7 +71,7 @@ async function sha256Hex(value: string): Promise<string> {
 }
 
 function assertStrongEncryptedEnvelope(envelope: EncryptedBackupEnvelope): void {
-  if (!isEncryptedBackupEnvelope(envelope) || envelope.alg !== 'AES-GCM-PBKDF2') {
+  if (!isEncryptedBackupEnvelope(envelope) || envelope.alg !== 'AES-GCM-PBKDF2' || envelope.iterations !== 60000) {
     throw new Error('بکاپ ابری فقط از قالب AES-256-GCM با PBKDF2 پشتیبانی می‌کند؛ الگوریتم جایگزین ناامن پذیرفته نیست.');
   }
   if (!globalThis.crypto?.subtle) {
