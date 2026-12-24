@@ -91,8 +91,14 @@ export async function uploadEncryptedCloudBackup(
     { backup_id: backupId, envelope, sha256 },
   );
   if (!result.success || !isCloudBackupManifest(result.backup) || result.backup.backup_id !== backupId ||
-      result.backup.sha256 !== sha256) {
+      result.backup.sha256 !== sha256 || result.backup.byte_size !== new TextEncoder().encode(serialized).length) {
     throw new Error('سرور مانیفست مورد انتظار برای بکاپ را تأیید نکرد.');
+  }
+  // Read the object back through the authenticated download path and compare the
+  // exact encrypted envelope before reporting a completed cloud backup.
+  const readBack = await downloadEncryptedCloudBackup(backupId);
+  if (JSON.stringify(readBack) !== serialized) {
+    throw new Error('راستی‌آزمایی خواندن مجدد بکاپ ابری ناموفق بود؛ نسخه را در فهرست بررسی کنید.');
   }
   return result.backup;
 }
