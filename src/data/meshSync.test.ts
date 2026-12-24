@@ -200,10 +200,3 @@ test('resolves P2P deletion identity fields for code-keyed master data', () => {
   assert.equal(getMeshRecordIdentityField(STORAGE_KEYS.parties), 'id');
 });
 
-
-test('resolves P2P deletion identity fields for code-keyed master data', () => {
-  assert.equal(getMeshRecordIdentityField(STORAGE_KEYS.accounts), 'code');
-  assert.equal(getMeshRecordIdentityField(STORAGE_KEYS.currencies), 'code');
-  assert.equal(getMeshRecordIdentityField(STORAGE_KEYS.journals), 'id');
-  assert.equal(getMeshRecordIdentityField(STORAGE_KEYS.parties), 'id');
-});
