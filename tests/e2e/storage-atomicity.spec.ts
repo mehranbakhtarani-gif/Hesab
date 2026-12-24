@@ -1547,3 +1547,104 @@ test('legacy-only localStorage data is migrated to canonical IndexedDB and survi
   const durableAfterRestart = afterRestart.records.find((row: { key: string }) => row.key === 'journals');
   expect(durableAfterRestart?.data).toEqual([expect.objectContaining({ id: legacyJournal.id })]);
 });
+
+
+test('empty canonical IndexedDB collection is never replaced by a stale non-empty legacy mirror', async ({ page }) => {
+  test.setTimeout(90_000);
+  const key = 'billion_hesab_journals_v2';
+  const staleJournal = {
+    id: 'stale-legacy-journal-must-not-win',
+    docNumber: 'LF-STALE-MIRROR',
+    date: '1405/09/30',
+    description: 'این نسخه قدیمی نباید جایگزین مجموعه خالی اصلی شود',
+    accountCode: '1001',
+    accountName: 'صندوق',
+    debit: 99000,
+    credit: 99000,
+    status: 'قطعی',
+  };
+
+  await page.addInitScript(async ({ key, staleJournal }) => {
+    localStorage.setItem(key, JSON.stringify([staleJournal]));
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 3);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains('records')) {
+          const records = db.createObjectStore('records', { keyPath: 'key' });
+          records.createIndex('updatedAt', 'updatedAt');
+          records.createIndex('revision', 'revision');
+        }
+        if (!db.objectStoreNames.contains('outbox')) {
+          const outbox = db.createObjectStore('outbox', { keyPath: 'id' });
+          outbox.createIndex('deviceId', 'deviceId');
+          outbox.createIndex('localRevision', 'localRevision');
+          outbox.createIndex('recordKey', 'recordKey');
+          outbox.createIndex('status', 'status');
+          outbox.createIndex('createdAt', 'createdAt');
+          outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        }
+        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+        if (!db.objectStoreNames.contains('syncBatches')) {
+          const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
+          batches.createIndex('createdAt', 'createdAt');
+        }
+        if (!db.objectStoreNames.contains('peerPublications')) {
+          const publications = db.createObjectStore('peerPublications', { keyPath: 'id' });
+          publications.createIndex('createdAt', 'createdAt');
+        }
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction(['records', 'meta'], 'readwrite');
+        tx.objectStore('records').put({
+          key: 'journals',
+          data: [],
+          updatedAt: new Date().toISOString(),
+          revision: 12,
+          remoteVersion: 0,
+          deleted: false,
+        });
+        tx.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+  }, { key, staleJournal });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  // Startup reports the divergence as soon as canonical recovery completes;
+  // assert before the short-lived toast is dismissed by the UI timer.
+  await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  const state = await page.evaluate(async (key) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const tx = db.transaction('records', 'readonly');
+      const row = await new Promise<any>((resolve, reject) => {
+        const request = tx.objectStore('records').get('journals');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      return {
+        canonical: row?.data,
+        mirror: JSON.parse(localStorage.getItem(key) || 'null'),
+      };
+    } finally {
+      db.close();
+    }
+  }, key);
+
+  expect(state.canonical).toEqual([]);
+  expect(state.mirror).toEqual([expect.objectContaining({ id: staleJournal.id })]);
+});
