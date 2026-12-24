@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { applyReconciliationDecision, buildBookBankLines, parseBankStatementInput, reconcileBankStatement, type BankReconciliationReport, type BankReviewStatus } from '../data/bankReconciliation';
+import { applyReconciliationDecision, buildBookBankLines, parseBankStatementInput, reconcileBankStatement, type BankReconciliationReport, type BankReviewStatus, type ReconciliationDecision } from '../data/bankReconciliation';
 import { formatMoney, toPersianDigits } from '../data/accountingData';
 import type { JournalEntry } from '../types';
 import { loadLastBankReconciliationSession, saveBankReconciliationSession } from '../data/bankReconciliationStore';
@@ -72,8 +72,9 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
     const linkedVoucherId = choices[rowId] || row.suggestedMatch?.voucherId;
     setSaving(true);
     try {
-      const next = applyReconciliationDecision(report, { statementRowId: rowId, reviewStatus: status, linkedVoucherId: status === 'confirmed' ? linkedVoucherId : undefined, reviewedBy: reviewer, reviewedAt: new Date().toISOString(), reviewNote: notes[rowId] });
-      await saveBankReconciliationSession(next, sourceFileName);
+      const decision: ReconciliationDecision = { statementRowId: rowId, reviewStatus: status, linkedVoucherId: status === 'confirmed' ? linkedVoucherId : undefined, reviewedBy: reviewer, reviewedAt: new Date().toISOString(), reviewNote: notes[rowId] };
+      const next = applyReconciliationDecision(report, decision);
+      await saveBankReconciliationSession(next, sourceFileName, decision);
       setReport(next);
       setMessage(status === 'confirmed' ? 'تطبیق تأیید و در IndexedDB همین دستگاه ذخیره شد.' : 'رد تطبیق و مشخصات بازبین در IndexedDB همین دستگاه ذخیره شد.');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'ذخیره تصمیم ناموفق بود.'); }
