@@ -1256,7 +1256,11 @@ function HesabApp() {
         await revokePairedPeerInIdb(pkt.targetDeviceId, false);
         showToast('دسترسی دستگاه همتا لغو و همگام شد.');
       } else if (pkt.type === 'STATE_DELTA' && pkt.storageKey && pkt.payload !== undefined) {
-        if (!isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload)) {
+        if (!isSupportedMeshDeltaPayload(pkt.storageKey, pkt.payload) ||
+            (pkt.deletedRecordIds !== undefined &&
+              (!Array.isArray(pkt.deletedRecordIds) ||
+                pkt.deletedRecordIds.some((id) => typeof id !== 'string' || id.trim().length === 0) ||
+                new Set(pkt.deletedRecordIds).size !== pkt.deletedRecordIds.length))) {
           showToast('پیام P2P نامعتبر یا پشتیبانی‌نشده بود؛ تأیید دریافت صادر نمی‌شود.');
           return false;
         }
@@ -1287,7 +1291,7 @@ function HesabApp() {
           [STORAGE_KEYS.bankLoans]: bankLoans,
           [STORAGE_KEYS.lockedFiscalYears]: lockedFiscalYears,
         };
-        if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload)) {
+        if (hasConflictingMeshRecordOverlap(pkt.storageKey, localPayloadByKey[pkt.storageKey], pkt.payload, pkt.deletedRecordIds ?? [])) {
           try {
             const conflictId = createDurablePeerConflictId({
               operationId,
@@ -1576,7 +1580,7 @@ function HesabApp() {
       },
       commitWithPeerIntents: async (values, intents) => {
         const identity = await ensureLocalMeshIdentity();
-        const peerPublicationIntents = intents.map(({ storageKey, payload, operationId }) => ({
+        const peerPublicationIntents = intents.map(({ storageKey, payload, operationId, deletedRecordIds }) => ({
           id: operationId,
           packet: {
             type: 'STATE_DELTA' as const,
@@ -1584,6 +1588,7 @@ function HesabApp() {
             fromName: 'Hesab P2P batch test device',
             storageKey,
             payload,
+            ...(deletedRecordIds?.length ? { deletedRecordIds } : {}),
             sentAt: new Date().toISOString(),
           },
         }));
@@ -2098,17 +2103,28 @@ function HesabApp() {
     return true;
   };
 
-  const createPeerPublicationIntent = (storageKey: string, payload: unknown) => ({
-    id: crypto.randomUUID(),
-    packet: {
-      type: 'STATE_DELTA' as const,
-      fromDeviceId: localTabIdRef.current,
-      fromName: userPrefs.deviceName || userPrefs.displayName,
-      storageKey,
-      payload,
-      sentAt: new Date().toISOString(),
-    },
-  });
+  const createPeerPublicationIntent = (storageKey: string, payload: unknown, previousPayload?: unknown) => {
+    const nextIds = new Set(Array.isArray(payload)
+      ? payload.flatMap((row) => row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string'
+        ? [(row as { id: string }).id] : [])
+      : []);
+    const deletedRecordIds = Array.isArray(previousPayload)
+      ? previousPayload.flatMap((row) => row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string'
+        && !nextIds.has((row as { id: string }).id) ? [(row as { id: string }).id] : [])
+      : [];
+    return {
+      id: crypto.randomUUID(),
+      packet: {
+        type: 'STATE_DELTA' as const,
+        fromDeviceId: localTabIdRef.current,
+        fromName: userPrefs.deviceName || userPrefs.displayName,
+        storageKey,
+        payload,
+        ...(deletedRecordIds.length ? { deletedRecordIds } : {}),
+        sentAt: new Date().toISOString(),
+      },
+    };
+  };
 
   const recordOfflineMutationAndBroadcast = (
     module: OfflineQueueItem['module'],
@@ -3246,7 +3262,7 @@ function HesabApp() {
             }}
             onDeleteTemplate={async (id) => {
               const nextTemplates = voucherTemplates.filter((t) => t.id !== id);
-              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.voucherTemplates, nextTemplates);
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.voucherTemplates, nextTemplates, voucherTemplates);
               try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }, [], peerIntent); }
               catch (error) { showToast(`حذف الگوی سند انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setVoucherTemplates(nextTemplates);
@@ -4260,7 +4276,7 @@ function HesabApp() {
             onDeleteCostCenter={async (id) => {
               const target = costCenters.find((c) => c.id === id);
               const nextCostCenters = costCenters.filter((item) => item.id !== id);
-              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.costCenters, nextCostCenters);
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.costCenters, nextCostCenters, costCenters);
               try { await commitDurableStorageBatch({ [STORAGE_KEYS.costCenters]: nextCostCenters }, [], peerIntent); }
               catch (error) { showToast(`حذف مرکز هزینه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setCostCenters(nextCostCenters);
