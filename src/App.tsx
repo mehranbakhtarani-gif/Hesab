@@ -5490,9 +5490,9 @@ function HesabApp() {
         userPrefs={userPrefs}
         onUpdateUserPrefs={setUserPrefs}
         company={company}
-        onUpdateCompany={setCompany}
+        onUpdateCompany={handleCommitCompanySettings}
         invoiceSettings={invoiceSettings}
-        onUpdateInvoiceSettings={setInvoiceSettings}
+        onUpdateInvoiceSettings={handleCommitInvoiceSettings}
         snapshots={snapshots}
         onCreateSnapshot={handleCreateSnapshot}
         onRestoreSnapshot={handleRestoreSnapshot}
