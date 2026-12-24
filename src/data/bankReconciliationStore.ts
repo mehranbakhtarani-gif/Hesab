@@ -13,6 +13,8 @@ export interface BankReconciliationReviewEvent {
   reviewedBy: string;
   reviewedAt: string;
   reviewNote?: string;
+  /** Event IDs explicitly superseded by this human review decision. */
+  resolvesEventIds?: string[];
 }
 
 export interface StoredBankReconciliationSession {
@@ -35,13 +37,19 @@ export function isBankReconciliationReviewEvent(value: unknown): value is BankRe
     typeof event.reviewedAt === 'string' && event.reviewedAt.trim().length > 0 &&
     (event.reviewStatus !== 'confirmed' || (typeof event.linkedVoucherId === 'string' && event.linkedVoucherId.trim().length > 0)) &&
     (event.linkedVoucherId === undefined || (typeof event.linkedVoucherId === 'string' && event.linkedVoucherId.trim().length > 0)) &&
-    (event.reviewNote === undefined || typeof event.reviewNote === 'string');
+    (event.reviewNote === undefined || typeof event.reviewNote === 'string') &&
+    (event.resolvesEventIds === undefined || (
+      Array.isArray(event.resolvesEventIds) &&
+      event.resolvesEventIds.every((id) => typeof id === 'string' && id.trim().length > 0) &&
+      new Set(event.resolvesEventIds).size === event.resolvesEventIds.length
+    ));
 }
 
 export function createBankReconciliationReviewEvent(
   sessionId: string,
   decision: ReconciliationDecision,
   eventId: string,
+  resolvesEventIds: string[] = [],
 ): BankReconciliationReviewEvent {
   if (!sessionId.trim() || !eventId.trim()) throw new Error('شناسهٔ گزارش و رویداد ممیزی الزامی است.');
   if (!decision.statementRowId.trim() || !decision.reviewedBy.trim() || !decision.reviewedAt.trim()) {
@@ -60,6 +68,7 @@ export function createBankReconciliationReviewEvent(
     reviewedBy: decision.reviewedBy,
     reviewedAt: decision.reviewedAt,
     ...(decision.reviewNote !== undefined ? { reviewNote: decision.reviewNote } : {}),
+    ...(resolvesEventIds.length ? { resolvesEventIds: [...new Set(resolvesEventIds)] } : {}),
   };
 }
 
