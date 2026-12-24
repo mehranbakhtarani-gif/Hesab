@@ -417,7 +417,7 @@ This section supersedes earlier dated status notes above where they conflict wit
 - The change hydrates shared React application state from canonical `hesab-local-first-v1` records during startup, rather than relying solely on the synchronous localStorage initializer. It also reconstructs an empty FIFO projection from canonical inventory where needed.
 - Exact merge-commit checks passed: browser E2E, integration validation, dependency audit and PostgreSQL migration checks.
 - This advances the read/hydration migration but does not close the full local-first gate: legacy migration, missing-mirror recovery, tombstones, divergence handling, startup failure recovery, every shared domain and every direct mutation still require coverage. Do not remove the compatibility mirror or recovery barrier until those paths are verified.
-- PR #208 is a test-only follow-up for a canonical journal whose localStorage mirror is missing. Its current head is `e012aaaaf098525cd398bf598117e1c2623559e4`; browser E2E, PostgreSQL migration and integration validation are queued/pending at this update. Earlier browser attempts failed on the test's startup/navigation fixture and are not accepted as passing evidence. Do not merge until the current exact-head browser test passes.
+- PR #208 is merged as `179f30a1c9d2b6604bede3863fa676f1e8194df4`. It adds a browser-level test proving that a canonical journal in `hesab-local-first-v1` is restored into the compatibility mirror when that mirror is missing. Browser E2E, integration validation and dependency audit passed on the exact merge commit. This verifies one shared domain and one missing-mirror scenario only; it does not close the all-domain recovery gate.
 
 ### Legacy synchronization cleanup
 
