@@ -2815,9 +2815,16 @@ function HesabApp() {
         [STORAGE_KEYS.company]: company,
         [STORAGE_KEYS.invoiceSettings]: invoiceSettings,
       };
-      const peerIntents = Object.entries(sharedResetValues)
-        .filter(([key, payload]) => isSupportedMeshDeltaPayload(key, payload))
-        .map(([key, payload]) => createPeerPublicationIntent(key, payload, previousSharedValues[key]));
+      const peerResetEntries = Object.entries(sharedResetValues)
+        .filter(([key]) => Object.prototype.hasOwnProperty.call(previousSharedValues, key));
+      const invalidPeerResetKeys = peerResetEntries
+        .filter(([key, payload]) => !isSupportedMeshDeltaPayload(key, payload))
+        .map(([key]) => key);
+      if (invalidPeerResetKeys.length > 0) {
+        throw new Error(`بازنشانی همگام‌شده برای داده‌های نامعتبر متوقف شد: ${invalidPeerResetKeys.join(', ')}`);
+      }
+      const peerIntents = peerResetEntries.map(([key, payload]) =>
+        createPeerPublicationIntent(key, payload, previousSharedValues[key]));
       await commitBackupRestoreBatch(sharedResetValues, localResetValues, [], peerIntents);
       for (const [key, payload] of Object.entries(sharedResetValues)) {
         if (peerIntents.some((intent) => (intent.packet as { storageKey?: string }).storageKey === key)) {
