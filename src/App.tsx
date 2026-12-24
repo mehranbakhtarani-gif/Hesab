@@ -3113,7 +3113,7 @@ function HesabApp() {
               setJournalPrefill(null);
               setNewJournalModalOpen(true);
             }}
-            onOpenReconcile={() => setReconcileOpen(true)}
+            onOpenReconcile={() => setBankReconciliationOpen(true)}
           />
         )}
 
