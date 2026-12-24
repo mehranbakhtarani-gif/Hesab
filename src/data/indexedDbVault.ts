@@ -804,6 +804,7 @@ export interface MeshDeltaPacket {
   fromName: string;
   storageKey?: string;
   payload?: unknown;
+  deletedRecordIds?: string[];
   targetDeviceId?: string;
   conflictId?: string;
   resolutionOperationId?: string;
