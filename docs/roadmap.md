@@ -405,3 +405,37 @@ This update records verified repository state. The earlier **25/31 (81%)** miles
 6. Reconcile Preview without discarding its 14 Preview-only commits, run deployed-PWA acceptance, and only then prepare a reviewed Main release.
 
 No overall architecture completion percentage is asserted by this update. Capability milestone counts, implementation progress and production acceptance are separate measures.
+
+
+## Verified execution update — 2026-12-24 (IndexedDB hydration, legacy cleanup and Preview reconciliation)
+
+This section supersedes earlier dated status notes above where they conflict with the verified repository state. It does not convert implementation milestones into production-readiness claims.
+
+### Local-first startup hydration
+
+- PR #206, `fix(storage): hydrate shared application state from canonical IndexedDB`, is merged into Integration as `f21eab08141f5bb0898688770cd7f67265a1608f`.
+- The change hydrates shared React application state from canonical `hesab-local-first-v1` records during startup, rather than relying solely on the synchronous localStorage initializer. It also reconstructs an empty FIFO projection from canonical inventory where needed.
+- Exact merge-commit checks passed: browser E2E, integration validation, dependency audit and PostgreSQL migration checks.
+- This advances the read/hydration migration but does not close the full local-first gate: legacy migration, missing-mirror recovery, tombstones, divergence handling, startup failure recovery, every shared domain and every direct mutation still require coverage. Do not remove the compatibility mirror or recovery barrier until those paths are verified.
+- PR #208 is merged as `179f30a1c9d2b6604bede3863fa676f1e8194df4`. It adds a browser-level test proving that a canonical journal in `hesab-local-first-v1` is restored into the compatibility mirror when that mirror is missing. Browser E2E, integration validation and dependency audit passed on the exact merge commit. This verifies one shared domain and one missing-mirror scenario only; it does not close the all-domain recovery gate.
+
+### Legacy synchronization cleanup
+
+- PR #211 removed the unreferenced legacy spool-store prototype. It is merged as `e9d30fc311ba5ecdc602cc726277b87dfefbcab0`.
+- Exact merge-commit validation, browser E2E, dependency audit and PostgreSQL migration checks passed. This is a cleanup of an unused prototype only; it does not remove or replace the required P2P transport, local IndexedDB journal, Supabase API or encrypted backup path.
+
+### Preview and Main
+
+- PR #205 reconciled `pwa/preview` with the verified Integration tree without discarding Preview-only history. The resulting Preview branch commit is `08309467d70a68a1e08e5140d096f3b71b055f75`.
+- Preview deployment completed successfully, and deployed-PWA acceptance passed 17/17 tests against the public Preview URL: https://mehranbakhtarani-gif.github.io/Hesab/.
+- Root PR #15 remains Draft against `main`; it is still a broad integration candidate (654 commits and 170 changed files at this checkpoint). It is not approved for wholesale merge. Main release remains a separate reviewed promotion gate.
+
+### Remaining acceptance gates
+
+1. Finish IndexedDB-primary hydration and recovery verification across all shared domains, missing mirrors, tombstones, divergent records, interrupted startup and storage quota failures; keep device-local preferences separate.
+2. Complete the exhaustive shared-write/P2P publication audit and real Android, three-device, carrier/NAT and restart/retry acceptance.
+3. Decide whether Supabase live sync is required now; `snapshot`, `pull` and `apply` remain intentionally disabled (HTTP 410), while P2P is the current live-sync path.
+4. Perform an authenticated encrypted Supabase backup upload, object read-back/digest verification, wrong-passphrase rejection and exact restore. No real backup object/manifest has yet been verified; CI does not close this gate.
+5. Review and promote the broad Integration candidate to Main only after the above acceptance gates and release review.
+
+No new overall completion percentage is asserted. Local-first implementation, P2P feature coverage, cloud-backup implementation, Preview deployment and real-device production acceptance remain separate measures.

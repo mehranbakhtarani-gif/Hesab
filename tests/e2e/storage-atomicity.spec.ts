@@ -644,7 +644,8 @@ test('local-first IndexedDB divergence blocks startup writes and exports the dur
     });
     try {
       await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('records', 'readwrite');
+        const tx = db.transaction(['records', 'meta'], 'readwrite');
+        tx.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
         tx.objectStore('records').put({
           key: 'journals',
           data: [{ id: 'durable-journal-only', date: '1405/01/01', description: 'نسخه پایدار مستقل', debit: 250000, credit: 250000, lineItems: [] }],
@@ -1247,4 +1248,76 @@ test('canonical IndexedDB tombstones hydrate their domain fallback without a fal
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toHaveCount(0);
   expect(await page.evaluate((key) => localStorage.getItem(key), journalsKey)).toBe('[]');
+});
+
+
+test('canonical local-first IndexedDB data hydrates startup when the localStorage mirror is missing', async ({ page }) => {
+  test.setTimeout(90_000);
+  const journalsKey = 'billion_hesab_journals_v2';
+  const description = 'بازیابی سند پایدار پس از حذف آینه';
+  await page.addInitScript(async ({ key, journalDescription }) => {
+    localStorage.removeItem(key);
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 3);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        const records = db.createObjectStore('records', { keyPath: 'key' });
+        records.createIndex('updatedAt', 'updatedAt');
+        records.createIndex('revision', 'revision');
+        const outbox = db.createObjectStore('outbox', { keyPath: 'id' });
+        outbox.createIndex('deviceId', 'deviceId');
+        outbox.createIndex('localRevision', 'localRevision');
+        outbox.createIndex('recordKey', 'recordKey');
+        outbox.createIndex('status', 'status');
+        outbox.createIndex('createdAt', 'createdAt');
+        outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        db.createObjectStore('meta', { keyPath: 'key' });
+        const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
+        batches.createIndex('createdAt', 'createdAt');
+        const publications = db.createObjectStore('peerPublications', { keyPath: 'id' });
+        publications.createIndex('createdAt', 'createdAt');
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction(['records', 'meta'], 'readwrite');
+        tx.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
+        tx.objectStore('records').put({
+          key: 'journals',
+          data: [{
+            id: 'durable-journal-after-mirror-loss',
+            docNumber: 'LF-RECOVERY-001',
+            date: '1405/09/30',
+            description: journalDescription,
+            accountCode: '1001',
+            accountName: 'صندوق',
+            debit: 125000,
+            credit: 125000,
+            status: 'قطعی',
+            lineItems: [],
+          }],
+          updatedAt: new Date().toISOString(),
+          revision: 7,
+          remoteVersion: 0,
+          deleted: false,
+        });
+        tx.oncomplete = () => { localStorage.setItem('__hesab_test_db_ready', '1'); db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+  }, { key: journalsKey, journalDescription: description });
+
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect.poll(async () => {
+    const value = await page.evaluate((key) => localStorage.getItem(key), journalsKey);
+    return value ? JSON.parse(value).some((entry: { id?: string; description?: string }) =>
+      entry.id === 'durable-journal-after-mirror-loss' && entry.description === description
+    ) : false;
+  }, { timeout: 30_000 }).toBe(true);
+  await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toHaveCount(0);
 });
