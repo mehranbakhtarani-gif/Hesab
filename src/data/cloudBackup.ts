@@ -22,6 +22,19 @@ export interface CloudBackupManifest {
   created_at: string;
 }
 
+function isCanonicalBase64OfByteLength(value: unknown, expectedBytes: number): value is string {
+  if (typeof value !== 'string' || value.length === 0 || value.length % 4 !== 0 ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
+    return false;
+  }
+  try {
+    const decoded = atob(value);
+    return decoded.length === expectedBytes && btoa(decoded) === value;
+  } catch {
+    return false;
+  }
+}
+
 export function isCloudBackupManifest(value: unknown): value is CloudBackupManifest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
@@ -32,7 +45,7 @@ export function isCloudBackupManifest(value: unknown): value is CloudBackupManif
     Number.isSafeInteger(item.byte_size) && Number(item.byte_size) > 0 && Number(item.byte_size) <= 20 * 1024 * 1024 &&
     item.algorithm === 'AES-GCM-PBKDF2' &&
     item.kdf_algorithm === 'PBKDF2-SHA256' && item.kdf_iterations === 60000 &&
-    typeof item.salt === 'string' && item.salt.length === 24 && typeof item.iv === 'string' && item.iv.length === 16 &&
+    isCanonicalBase64OfByteLength(item.salt, 16) && isCanonicalBase64OfByteLength(item.iv, 12) &&
     item.format === 'BILLION_HESAB_ENC_V1' &&
     typeof item.created_at === 'string' && Number.isFinite(Date.parse(item.created_at));
 }
