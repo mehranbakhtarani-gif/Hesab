@@ -1114,6 +1114,148 @@ test('cheque publication intent survives reload and is durably applied by the pa
   }
 });
 
+
+test('party publication intent survives reload and is durably applied by the paired device', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    const party = {
+      id: 'e2e-party-p2p-001',
+      code: 'PTY-P2P-001',
+      name: 'P2P test supplier',
+      partyType: 'supplier',
+      nationalId: '',
+      economicCode: '',
+      phone: '',
+      email: '',
+      city: '',
+      priceTier: 'standard',
+      address: '',
+      creditLimit: 0,
+      discountPct: 0,
+      openingBalance: 0,
+      status: 'فعال',
+    };
+    await a.page.evaluate((value) =>
+      (window as any).__hesabP2pTest.commitWithPeerIntent(
+        'billion_hesab_parties_v2',
+        [value],
+        'e2e-party-create-op',
+      ), party);
+
+    await a.page.reload();
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => row.id), b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toContain('e2e-party-create-op');
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const rows = await (window as any).__hesabP2pTest.readLocalRecord('parties');
+      return (rows as any[]).some((row) => row.id === 'e2e-party-p2p-001');
+    }), { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
+
+test('currency rate publication intent survives reload and reaches the paired device', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    const currency = {
+      code: 'XTS',
+      title: 'یورو',
+      rateToIrr: 720000,
+      changePct: 0,
+      updatedAt: '2026-12-24',
+    };
+    await a.page.evaluate((value) =>
+      (window as any).__hesabP2pTest.commitWithPeerIntent(
+        'billion_hesab_currencies_v2',
+        [value],
+        'e2e-currency-rate-op',
+      ), currency);
+
+    await a.page.reload();
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => row.id), b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toContain('e2e-currency-rate-op');
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const rows = await (window as any).__hesabP2pTest.readLocalRecord('currencies');
+      return (rows as any[]).some((row) => row.code === 'XTS' && row.rateToIrr === 720000);
+    }), { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
+
+test('chart-of-accounts publication intent survives reload and reaches the paired device', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+    const account = {
+      code: 'E2E-P2P-ACC-001',
+      title: 'حساب آزمایشی P2P',
+      level: 'کل',
+      group: 'دارایی',
+      normalSide: 'بد',
+    };
+    await a.page.evaluate((value) =>
+      (window as any).__hesabP2pTest.commitWithPeerIntent(
+        'billion_hesab_accounts_v2',
+        [value],
+        'e2e-account-create-op',
+      ), account);
+
+    await a.page.reload();
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => row.id), b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toContain('e2e-account-create-op');
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const rows = await (window as any).__hesabP2pTest.readLocalRecord('accounts');
+      return (rows as any[]).some((row) => row.code === 'E2E-P2P-ACC-001');
+    }), { timeout: 40_000, intervals: [100, 250, 500, 1000] }).toBe(true);
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
 test('bank reconciliation review events sync durably and concurrent peer decisions require a later explicit resolution', async ({ browser }) => {
   test.setTimeout(210_000);
   const { a, b } = await pairDevices(browser);
