@@ -170,11 +170,6 @@ function decodeBase64(value: string): Uint8Array | null {
     return null;
   }
 }
-function encodeBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
 function isAesBackupEnvelope(value: unknown): value is {
   format: "BILLION_HESAB_ENC_V1";
   alg: "AES-GCM-PBKDF2";
@@ -243,7 +238,7 @@ async function cloudBackupUpload(req: Request, body: Record<string, unknown>, de
 }
 async function cloudBackupList(req: Request): Promise<Response> {
   const result = await admin.from("hesab_cloud_backups")
-    .select("backup_id,device_id,sha256,byte_size,algorithm,format,created_at")
+    .select("backup_id,device_id,sha256,byte_size,algorithm,kdf_algorithm,kdf_iterations,salt,iv,format,created_at")
     .is("deleted_at", null)
     .order("created_at", { ascending: false })
     .limit(100);
