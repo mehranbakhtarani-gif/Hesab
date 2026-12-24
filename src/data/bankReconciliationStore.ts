@@ -1,27 +1,85 @@
 import { listLocalMetaEntries, readLocalMetaValue, persistLocalMetaEntriesAtomically } from './localDatabase';
-import type { BankReconciliationReport } from './bankReconciliation';
+import type { BankReconciliationReport, ReconciliationDecision } from './bankReconciliation';
 
 const SESSION_PREFIX = 'bankReconciliation:session:';
 const LAST_SESSION_KEY = 'bankReconciliation:lastSession';
+export interface BankReconciliationReviewEvent {
+  version: 1;
+  eventId: string;
+  sessionId: string;
+  statementRowId: string;
+  reviewStatus: ReconciliationDecision['reviewStatus'];
+  linkedVoucherId?: string;
+  reviewedBy: string;
+  reviewedAt: string;
+  reviewNote?: string;
+}
+
 export interface StoredBankReconciliationSession {
   version: 1;
   report: BankReconciliationReport;
   sourceFileName: string;
   savedAt: string;
+  /** Append-only local audit history; absent on legacy sessions created before this field existed. */
+  reviewEvents?: BankReconciliationReviewEvent[];
 }
+
+export function isBankReconciliationReviewEvent(value: unknown): value is BankReconciliationReviewEvent {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const event = value as Partial<BankReconciliationReviewEvent>;
+  return event.version === 1 && typeof event.eventId === 'string' && event.eventId.trim().length > 0 &&
+    typeof event.sessionId === 'string' && event.sessionId.trim().length > 0 &&
+    typeof event.statementRowId === 'string' && event.statementRowId.trim().length > 0 &&
+    ['pending_review', 'confirmed', 'rejected', 'adjusted'].includes(String(event.reviewStatus)) &&
+    typeof event.reviewedBy === 'string' && event.reviewedBy.trim().length > 0 &&
+    typeof event.reviewedAt === 'string' && event.reviewedAt.trim().length > 0 &&
+    (event.linkedVoucherId === undefined || typeof event.linkedVoucherId === 'string') &&
+    (event.reviewNote === undefined || typeof event.reviewNote === 'string');
+}
+
+export function createBankReconciliationReviewEvent(
+  sessionId: string,
+  decision: ReconciliationDecision,
+  eventId: string,
+): BankReconciliationReviewEvent {
+  if (!sessionId.trim() || !eventId.trim()) throw new Error('شناسهٔ گزارش و رویداد ممیزی الزامی است.');
+  if (!decision.statementRowId.trim() || !decision.reviewedBy.trim() || !decision.reviewedAt.trim()) {
+    throw new Error('مشخصات تصمیم بازبین برای ثبت در سابقهٔ ممیزی کامل نیست.');
+  }
+  if (decision.reviewStatus === 'confirmed' && !decision.linkedVoucherId?.trim()) {
+    throw new Error('تأیید تطبیق بدون شناسهٔ سند قابل ثبت نیست.');
+  }
+  return {
+    version: 1,
+    eventId,
+    sessionId,
+    statementRowId: decision.statementRowId,
+    reviewStatus: decision.reviewStatus,
+    ...(decision.linkedVoucherId ? { linkedVoucherId: decision.linkedVoucherId } : {}),
+    reviewedBy: decision.reviewedBy,
+    reviewedAt: decision.reviewedAt,
+    ...(decision.reviewNote !== undefined ? { reviewNote: decision.reviewNote } : {}),
+  };
+}
+
 export function isStoredBankReconciliationSession(value: unknown): value is StoredBankReconciliationSession {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const item = value as Partial<StoredBankReconciliationSession>;
-  return item.version === 1 && typeof item.sourceFileName === 'string' &&
+  if (!(item.version === 1 && typeof item.sourceFileName === 'string' &&
     typeof item.savedAt === 'string' && Boolean(item.report) &&
     typeof item.report === 'object' && typeof item.report.sessionId === 'string' &&
-    Array.isArray(item.report.rows) && Boolean(item.report.summary);
+    Array.isArray(item.report.rows) && Boolean(item.report.summary))) return false;
+  if (item.reviewEvents === undefined) return true;
+  if (!Array.isArray(item.reviewEvents) || !item.reviewEvents.every(isBankReconciliationReviewEvent)) return false;
+  const eventIds = item.reviewEvents.map((event) => event.eventId);
+  return new Set(eventIds).size === eventIds.length && item.reviewEvents.every((event) => event.sessionId === item.report?.sessionId);
 }
 
 /** Save a device-local reconciliation session and its recovery pointer atomically in IndexedDB. */
 export async function saveBankReconciliationSession(
   report: BankReconciliationReport,
   sourceFileName: string,
+  decision?: ReconciliationDecision,
 ): Promise<StoredBankReconciliationSession> {
   const session: StoredBankReconciliationSession = {
     version: 1,
@@ -29,6 +87,7 @@ export async function saveBankReconciliationSession(
     sourceFileName,
     savedAt: new Date().toISOString(),
   };
+  let persistedSession = session;
   const confirmedVoucherIds = new Set(
     report.rows.filter((row) => row.reviewStatus === 'confirmed' && row.linkedVoucherId)
       .map((row) => row.linkedVoucherId as string),
@@ -51,8 +110,25 @@ export async function saveBankReconciliationSession(
         throw new Error(`سند ${conflict.linkedVoucherId} قبلاً در گزارش دیگری تأیید شده است؛ تخصیص تکراری مجاز نیست.`);
       }
     }
+  }, (existingEntries, proposedEntries) => {
+    const existingSession = existingEntries.find((entry) => entry.key === SESSION_PREFIX + report.sessionId)?.value;
+    if (existingSession !== undefined && !isStoredBankReconciliationSession(existingSession)) {
+      throw new Error('گزارش قبلی این تطبیق معتبر نیست؛ برای جلوگیری از حذف سابقه، ذخیره متوقف شد.');
+    }
+    const previousEvents = existingSession && isStoredBankReconciliationSession(existingSession)
+      ? (existingSession.reviewEvents ?? []) : [];
+    const nextEvent = decision
+      ? createBankReconciliationReviewEvent(report.sessionId, decision, crypto.randomUUID())
+      : undefined;
+    persistedSession = {
+      ...session,
+      reviewEvents: nextEvent ? [...previousEvents, nextEvent] : previousEvents,
+    };
+    return proposedEntries.map((entry) => entry.key === SESSION_PREFIX + report.sessionId
+      ? { ...entry, value: persistedSession }
+      : entry);
   });
-  return session;
+  return persistedSession;
 }
 
 /** Recover the most recently saved report; malformed pointers/data fail closed. */
