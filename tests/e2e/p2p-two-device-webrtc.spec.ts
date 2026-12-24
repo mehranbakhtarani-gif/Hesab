@@ -1620,6 +1620,10 @@ test('P2P deletion tombstones preserve receiver data and create a durable confli
   test.setTimeout(180_000);
   const { a, b } = await pairDevices(browser);
   try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
     const costCenter = {
       id: 'e2e-p2p-delete-cost-center-001', code: 'E2E-DELETE-CC',
       name: 'Deletion conflict fixture', manager: '',
