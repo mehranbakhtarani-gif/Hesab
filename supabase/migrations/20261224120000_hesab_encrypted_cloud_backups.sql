@@ -4,7 +4,7 @@ create table public.hesab_cloud_backups (
   device_id text not null references public.hesab_devices(device_id),
   object_path text not null unique,
   sha256 text not null check (sha256 ~ '^[0-9a-f]{64}$'),
-  byte_size bigint not null check (byte_size > 0 and byte_size <= 32000000),
+  byte_size bigint not null check (byte_size > 0 and byte_size <= 20971520),
   algorithm text not null check (algorithm = 'AES-GCM-PBKDF2'),
   kdf_algorithm text not null check (kdf_algorithm = 'PBKDF2-SHA256'),
   kdf_iterations integer not null check (kdf_iterations = 60000),
