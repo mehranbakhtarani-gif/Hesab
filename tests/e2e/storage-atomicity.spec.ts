@@ -1077,8 +1077,10 @@ test('invalid backup restore journal value is rejected before any local setting 
 
 test('matching localStorage mirror does not override canonical IndexedDB startup hydration', async ({ page }) => {
   const journalsKey = 'billion_hesab_journals_v2';
-  await page.addInitScript(async ({ key }) => {
-    const canonical = [{
+  const inventoryKey = 'billion_hesab_inventory_v2';
+  const fifoLayersKey = 'billion_hesab_fifo_layers_v2';
+  await page.addInitScript(async ({ journalsKey, inventoryKey, fifoLayersKey }) => {
+    const canonicalJournals = [{
       id: 'canonical-journal-idb',
       docNumber: 'CANONICAL-IDB-001',
       date: '1405/01/01',
@@ -1090,7 +1092,7 @@ test('matching localStorage mirror does not override canonical IndexedDB startup
       status: 'قطعی',
       lineItems: [],
     }];
-    const staleInitialState = [{
+    const staleInitialJournals = [{
       id: 'stale-react-initializer',
       docNumber: 'STALE-LOCAL-001',
       date: '1405/01/01',
@@ -1102,7 +1104,32 @@ test('matching localStorage mirror does not override canonical IndexedDB startup
       status: 'قطعی',
       lineItems: [],
     }];
-    localStorage.setItem(key, JSON.stringify(canonical));
+    const canonicalInventory = [{
+      id: 'canonical-inventory-idb',
+      sku: 'CANONICAL-SKU-IDB',
+      name: 'Canonical inventory item',
+      category: 'textile',
+      warehouse: 'main',
+      unit: 'kg',
+      qtyOnHand: 5,
+      reorderPoint: 1,
+      fifoUnitCost: 20,
+      totalValue: 100,
+      lastBatchDate: '1405/01/01',
+      lotNumber: 'CANONICAL-LOT',
+      cartonCount: 1,
+    }];
+    const staleInitialInventory = [{
+      ...canonicalInventory[0],
+      id: 'stale-inventory-initializer',
+      sku: 'STALE-SKU-LOCAL',
+      qtyOnHand: 2,
+      totalValue: 40,
+      lotNumber: 'STALE-LOT',
+    }];
+    localStorage.setItem(journalsKey, JSON.stringify(canonicalJournals));
+    localStorage.setItem(inventoryKey, JSON.stringify(canonicalInventory));
+    localStorage.setItem(fifoLayersKey, '[]');
 
     await new Promise<void>((resolve, reject) => {
       const request = indexedDB.open('hesab-local-first-v1', 3);
@@ -1136,38 +1163,42 @@ test('matching localStorage mirror does not override canonical IndexedDB startup
       request.onsuccess = () => {
         const db = request.result;
         const tx = db.transaction('records', 'readwrite');
-        tx.objectStore('records').put({
-          key: 'journals',
-          data: canonical,
-          updatedAt: new Date().toISOString(),
-          revision: 1,
-          deleted: false,
-        });
+        const records = tx.objectStore('records');
+        const updatedAt = new Date().toISOString();
+        records.put({ key: 'journals', data: canonicalJournals, updatedAt, revision: 1, deleted: false });
+        records.put({ key: 'inventory', data: canonicalInventory, updatedAt, revision: 1, deleted: false });
+        records.put({ key: 'fifoLayers', data: [], updatedAt, revision: 1, deleted: false });
         tx.oncomplete = () => { db.close(); resolve(); };
         tx.onerror = () => reject(tx.error);
         tx.onabort = () => reject(tx.error);
       };
     });
 
-    // React's synchronous initializer sees a stale compatibility value once;
-    // startup recovery then sees the mirror equal to the canonical IndexedDB row.
+    // React's synchronous initializer sees stale compatibility values once;
+    // startup recovery then sees mirrors equal to canonical IndexedDB rows.
     const nativeGetItem = Storage.prototype.getItem;
-    let firstRead = true;
+    const firstReads = new Set([journalsKey, inventoryKey]);
     Storage.prototype.getItem = function(storageKey: string) {
-      if (this === localStorage && storageKey === key && firstRead) {
-        firstRead = false;
-        return JSON.stringify(staleInitialState);
+      if (this === localStorage && firstReads.has(storageKey)) {
+        firstReads.delete(storageKey);
+        return JSON.stringify(storageKey === journalsKey ? staleInitialJournals : staleInitialInventory);
       }
       return nativeGetItem.call(this, storageKey);
     };
-  }, { key: journalsKey });
+  }, { journalsKey, inventoryKey, fifoLayersKey });
 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'اسناد حسابداری', exact: true }).click();
 
+  const database = await readLocalDatabase(page);
+  const fifoRow = database.records.find((row: { key: string }) => row.key === 'fifoLayers');
+  expect(fifoRow.data).toEqual(expect.arrayContaining([
+    expect.objectContaining({ sku: 'CANONICAL-SKU-IDB', remainingQty: 5, unitCost: 20 }),
+  ]));
+
+  await page.getByLabel('اسناد حسابداری', { exact: true }).click();
   await expect(page.getByText('CANONICAL-IDB-001')).toBeVisible();
   await expect(page.getByText('STALE-LOCAL-001')).toHaveCount(0);
   await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toHaveCount(0);
