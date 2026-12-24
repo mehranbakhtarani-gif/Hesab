@@ -869,7 +869,7 @@ test('interrupted backup restore keeps its journal after a localStorage quota fa
             },
           },
         });
-        tx.oncomplete = () => { localStorage.setItem('__hesab_test_db_ready', '1'); db.close(); resolve(); };
+        tx.oncomplete = () => { db.close(); resolve(); };
         tx.onerror = () => reject(tx.error);
         tx.onabort = () => reject(tx.error);
       };
@@ -1151,7 +1151,8 @@ test('canonical local-first IndexedDB data hydrates startup when the localStorag
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
         const db = request.result;
-        const tx = db.transaction('records', 'readwrite');
+        const tx = db.transaction(['records', 'meta'], 'readwrite');
+        tx.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
         tx.objectStore('records').put({
           key: 'journals',
           data: [{
@@ -1168,7 +1169,7 @@ test('canonical local-first IndexedDB data hydrates startup when the localStorag
           remoteVersion: 0,
           deleted: false,
         });
-        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.oncomplete = () => { localStorage.setItem('__hesab_test_db_ready', '1'); db.close(); resolve(); };
         tx.onerror = () => reject(tx.error);
         tx.onabort = () => reject(tx.error);
       };
