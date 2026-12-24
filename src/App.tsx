@@ -4569,13 +4569,22 @@ function HesabApp() {
               });
               const nextMovements = [...res.movements, ...movements];
               const nextJ = [res.journal, ...journals];
+              // Commit every canonical BOM output slice with its immutable P2P
+              // publication intent in one local IndexedDB transaction. Startup
+              // recovery can hand these packets to the peer journal after a crash.
+              const bomPeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.inventory, res.nextInventory),
+                createPeerPublicationIntent(STORAGE_KEYS.fifoLayers, res.nextFifoLayers),
+                createPeerPublicationIntent(STORAGE_KEYS.movements, nextMovements),
+                createPeerPublicationIntent(STORAGE_KEYS.journals, nextJ),
+              ];
               try {
                 await commitDurableStorageBatch({
                   [STORAGE_KEYS.inventory]: res.nextInventory,
                   [STORAGE_KEYS.fifoLayers]: res.nextFifoLayers,
                   [STORAGE_KEYS.movements]: nextMovements,
                   [STORAGE_KEYS.journals]: nextJ,
-                });
+                }, [], bomPeerIntents);
               } catch (error) {
                 showToast(`اجرای تولید ثبت نشد؛ موجودی قبلی حفظ شد. ${error instanceof Error ? error.message : ''}`);
                 return false;
@@ -4594,8 +4603,12 @@ function HesabApp() {
                 `تولید BOM ${formula.outputName}`,
                 `${toPersianDigits(res.goodOutputQty)} کیلوگرم`,
                 STORAGE_KEYS.inventory,
-                res.nextInventory
+                res.nextInventory,
+                true
               );
+              broadcastDeltaSilently(STORAGE_KEYS.fifoLayers, res.nextFifoLayers, true);
+              broadcastDeltaSilently(STORAGE_KEYS.movements, nextMovements, true);
+              broadcastDeltaSilently(STORAGE_KEYS.journals, nextJ, true);
               playAudioCue('success', audioEnabled);
               showToast(
                 `دستور تولید اجرا شد: ${toPersianDigits(res.goodOutputQty)} کیلوگرم محصول وارد انبار و سند ${res.journal.docNumber} صادر گردید.`,
