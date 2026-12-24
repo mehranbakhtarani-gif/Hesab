@@ -49,10 +49,11 @@ async function seedIsolatedInvoices(
   page: Page,
   invoices: ReturnType<typeof invoice>[],
   lockedYears: string[] = [],
+  journals: unknown[] = [],
 ) {
-  await page.addInitScript(({ invoiceKey, journalKey, lockedKey, rows, years }) => {
+  await page.addInitScript(({ invoiceKey, journalKey, lockedKey, rows, years, journalRows }) => {
     localStorage.setItem(invoiceKey, JSON.stringify(rows));
-    localStorage.setItem(journalKey, JSON.stringify([]));
+    localStorage.setItem(journalKey, JSON.stringify(journalRows));
     localStorage.setItem(lockedKey, JSON.stringify(years));
   }, {
     invoiceKey: invoiceStorageKey,
@@ -60,6 +61,7 @@ async function seedIsolatedInvoices(
     lockedKey: lockedYearsStorageKey,
     rows: invoices,
     years: lockedYears,
+    journalRows: journals,
   });
 }
 
@@ -370,10 +372,7 @@ test('mixed settlement is blocked in a locked fiscal year without creating a che
 
 test('single invoice void persists its invoice publication intent before reporting success', async ({ page }) => {
   const row = invoice('test-p2p-void', 'INV-TEST-P2P-VOID-001', false);
-  await seedIsolatedInvoices(page, [row]);
-  await page.addInitScript((key) => {
-    localStorage.setItem(key, JSON.stringify([{ id: 'j-inv-test-p2p-void-original' }]));
-  }, journalStorageKey);
+  await seedIsolatedInvoices(page, [row], [], [{ id: 'j-inv-test-p2p-void-original' }]);
   await openInvoices(page);
 
   await page.getByRole('button', { name: 'INV-TEST-P2P-VOID-001 فاکتور فروش رسمی', exact: true }).click();
