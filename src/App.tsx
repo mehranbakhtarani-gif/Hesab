@@ -3209,7 +3209,8 @@ function HesabApp() {
             templates={voucherTemplates}
             onAddTemplate={async (tpl) => {
               const nextTemplates = [tpl, ...voucherTemplates];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.voucherTemplates, nextTemplates);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }, [], peerIntent); }
               catch (error) { showToast(`ذخیره الگوی سند انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setVoucherTemplates(nextTemplates);
               playAudioCue('success', audioEnabled);
@@ -3217,7 +3218,8 @@ function HesabApp() {
             }}
             onDeleteTemplate={async (id) => {
               const nextTemplates = voucherTemplates.filter((t) => t.id !== id);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.voucherTemplates, nextTemplates);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.voucherTemplates]: nextTemplates }, [], peerIntent); }
               catch (error) { showToast(`حذف الگوی سند انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setVoucherTemplates(nextTemplates);
               showToast('الگوی سند حذف شد.');
