@@ -1527,7 +1527,7 @@ function HesabApp() {
   useEffect(() => {
     return subscribeToPeerOperations(async (operationId, packet, fromDeviceId) => {
       try {
-        if (await hasReceivedPeerOperation(operationId)) return true;
+        if (await hasReceivedPeerOperation(operationId, fromDeviceId)) return true;
         if (import.meta.env.VITE_E2E_STORAGE_TESTS === 'true') {
           const testWindow = window as Window & { __hesabP2pAppliedOperationCount?: number };
           testWindow.__hesabP2pAppliedOperationCount = (testWindow.__hesabP2pAppliedOperationCount ?? 0) + 1;
