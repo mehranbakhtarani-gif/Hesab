@@ -762,6 +762,14 @@ function HesabApp() {
 
   const handlePerformUndo = useCallback(async () => {
     if (!lastUndo) return;
+    const undoPeerIntents = [
+      createPeerPublicationIntent(STORAGE_KEYS.journals, lastUndo.journals),
+      createPeerPublicationIntent(STORAGE_KEYS.invoices, lastUndo.invoices),
+      createPeerPublicationIntent(STORAGE_KEYS.cheques, lastUndo.cheques),
+      ...(lastUndo.inventory ? [createPeerPublicationIntent(STORAGE_KEYS.inventory, lastUndo.inventory)] : []),
+      ...(lastUndo.movements ? [createPeerPublicationIntent(STORAGE_KEYS.movements, lastUndo.movements)] : []),
+      ...(lastUndo.fifoLayers ? [createPeerPublicationIntent(STORAGE_KEYS.fifoLayers, lastUndo.fifoLayers)] : []),
+    ];
     try {
       await commitDurableStorageBatch({
         [STORAGE_KEYS.journals]: lastUndo.journals,
@@ -770,7 +778,7 @@ function HesabApp() {
         ...(lastUndo.inventory ? { [STORAGE_KEYS.inventory]: lastUndo.inventory } : {}),
         ...(lastUndo.movements ? { [STORAGE_KEYS.movements]: lastUndo.movements } : {}),
         ...(lastUndo.fifoLayers ? { [STORAGE_KEYS.fifoLayers]: lastUndo.fifoLayers } : {}),
-      });
+      }, [], undoPeerIntents);
     } catch (error) {
       showToast(`بازگردانی پایدار ناموفق بود؛ اطلاعات تغییر نکرد. ${error instanceof Error ? error.message : ''}`);
       return;
@@ -2696,8 +2704,9 @@ function HesabApp() {
     ).length;
     if (finalizedCount === 0) return 0;
     const undoSnap: UndoPayload = { label: 'قطعی‌سازی دسته‌ای اسناد', journals, invoices, cheques };
+    const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
     try {
-      await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals });
+      await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent);
     } catch (error) {
       showToast(`قطعی‌سازی انجام نشد؛ اسناد در وضعیت پیشین باقی ماندند: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
       return 0;
@@ -2715,7 +2724,8 @@ function HesabApp() {
     }
     const sorted = [...journals].sort((a, b) => a.date.localeCompare(b.date));
     const nextJournals = sorted.map((j, idx) => ({ ...j, docNumber: `DOC-1404-${String(501 + idx).padStart(4, '0')}` }));
-    try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+    const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+    try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
     catch (error) { showToast(`شماره‌گذاری مجدد اسناد انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
     setJournals(nextJournals);
     appendAudit('مرتب‌سازی و شماره‌گذاری اسناد', 'حسابرسی و کنترل', 'عطف اسناد بر اساس تاریخ مجدداً شماره‌گذاری شد.');
@@ -3179,7 +3189,8 @@ function HesabApp() {
             onFinalizeJournal={async (id) => {
               const undoSnap: UndoPayload = { label: 'قطعی‌سازی سند', journals, invoices, cheques };
               const nextJournals = journals.map((j) => j.id === id ? { ...j, status: 'قطعی' as const } : j);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
               catch (error) { showToast(`قطعی‌سازی سند انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
               appendAudit('قطعی‌سازی سند', 'اسناد', `سند ${id} قطعی شد.`);
@@ -3203,11 +3214,12 @@ function HesabApp() {
               if (!userPrefs.permissions.canCreateVoucher) { showToast('شما مجوز ورود گروهی اسناد حسابداری را ندارید.'); return; }
               const undoSnap: UndoPayload = { label: 'ورود گروهی اسناد', journals, invoices, cheques };
               const nextJ = [...entries, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJ }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJ);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJ }, [], peerIntent); }
               catch (error) { showToast(`ورود گروهی اسناد انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJ);
               appendAudit('ورود گروهی اکسل/CSV اسناد', 'اسناد', `${toPersianDigits(entries.length)} سند وارد شد.`);
-              recordOfflineMutationAndBroadcast('journals', 'ورود گروهی اسناد حسابداری', `${toPersianDigits(entries.length)} سند`, STORAGE_KEYS.journals, nextJ);
+              recordOfflineMutationAndBroadcast('journals', 'ورود گروهی اسناد حسابداری', `${toPersianDigits(entries.length)} سند`, STORAGE_KEYS.journals, nextJ, true);
               playAudioCue('success', audioEnabled);
               showToast(`${toPersianDigits(entries.length)} سند حسابداری با موفقیت وارد شد.`, undoSnap);
             }}
@@ -4330,7 +4342,8 @@ function HesabApp() {
                 showToast('سند تک‌خطی بدون آرتیکل مقابل یافت نشد.');
                 return;
               }
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
               catch (error) { showToast(`اصلاح اسناد ثبت نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
               appendAudit(
@@ -4453,7 +4466,8 @@ function HesabApp() {
                 docNumber: docNum,
               });
               const nextJournals = [recJournal, ...journals];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
               catch (error) { showToast(`اجرای سند تکرارشونده انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setJournals(nextJournals);
               appendAudit('اجرای سند تکرارشونده', 'اسناد', `${rule.title} · سند ${docNum}`);
@@ -4877,7 +4891,8 @@ function HesabApp() {
             return;
           }
           const nextJ = [entry, ...journals];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJ }); }
+          const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJ);
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJ }, [], peerIntent); }
           catch (error) { showToast(`ثبت سند هوشمند انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setJournals(nextJ);
           appendAudit('ثبت سند با دستیار هوشمند', 'دستیار هوشمند', `${entry.docNumber} - ${entry.description}`);
@@ -4886,7 +4901,8 @@ function HesabApp() {
             `ثبت سند ${entry.docNumber}`,
             entry.description,
             STORAGE_KEYS.journals,
-            nextJ
+            nextJ,
+            true
           );
           playAudioCue('success', audioEnabled);
           showToast(`سند ${entry.docNumber} توسط دستیار هوشمند ثبت شد.`);
@@ -4934,9 +4950,10 @@ function HesabApp() {
           const nextJ = [entry, ...journals];
           // Do not publish success or update React state until the canonical
           // IndexedDB record (and eligible sync outbox row) has committed.
+          const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJ);
           const durableResult = await commitDurableStorageBatch({
             [STORAGE_KEYS.journals]: nextJ,
-          });
+          }, [], peerIntent);
           setJournals(nextJ);
           appendAudit('ثبت سند جدید', 'اسناد', `${entry.docNumber}: ${entry.description}`);
           recordOfflineMutationAndBroadcast(
@@ -4944,7 +4961,8 @@ function HesabApp() {
             `ثبت سند ${entry.docNumber}`,
             entry.description,
             STORAGE_KEYS.journals,
-            nextJ
+            nextJ,
+            true
           );
           playAudioCue('success', audioEnabled);
           showToast(
@@ -5161,7 +5179,8 @@ function HesabApp() {
         }
         onQuickCreateJournal={async (entry) => {
           const nextJournals = [entry, ...journals];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }); }
+          const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals);
+          try { await commitDurableStorageBatch({ [STORAGE_KEYS.journals]: nextJournals }, [], peerIntent); }
           catch (error) { showToast(`ثبت سند سریع انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setJournals(nextJournals);
           playAudioCue('success', audioEnabled);
