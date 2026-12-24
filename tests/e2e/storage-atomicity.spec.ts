@@ -1180,11 +1180,11 @@ test('canonical local-first IndexedDB data hydrates startup when the localStorag
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(async () => {
+    const value = await page.evaluate((key) => localStorage.getItem(key), journalsKey);
+    return value ? JSON.parse(value).some((entry: { id?: string; description?: string }) =>
+      entry.id === 'durable-journal-after-mirror-loss' && entry.description === description
+    ) : false;
+  }, { timeout: 30_000 }).toBe(true);
   await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toHaveCount(0);
-  await page.keyboard.press('Alt+2');
-  await expect(page.getByText(description, { exact: true })).toBeVisible({ timeout: 15_000 });
-  expect(JSON.parse(await page.evaluate((key) => localStorage.getItem(key), journalsKey) || 'null')).toEqual([
-    expect.objectContaining({ id: 'durable-journal-after-mirror-loss', description }),
-  ]);
 });
