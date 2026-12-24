@@ -1176,7 +1176,7 @@ test('canonical local-first IndexedDB data hydrates startup when the localStorag
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'اسناد حسابداری', exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toHaveCount(0);
   await page.getByRole('button', { name: 'اسناد حسابداری', exact: true }).click();
   await expect(page.getByText(description, { exact: true })).toBeVisible({ timeout: 15_000 });
