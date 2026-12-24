@@ -32,7 +32,7 @@ export function isCloudBackupManifest(value: unknown): value is CloudBackupManif
     Number.isSafeInteger(item.byte_size) && Number(item.byte_size) > 0 && Number(item.byte_size) <= 20 * 1024 * 1024 &&
     item.algorithm === 'AES-GCM-PBKDF2' &&
     item.kdf_algorithm === 'PBKDF2-SHA256' && item.kdf_iterations === 60000 &&
-    typeof item.salt === 'string' && typeof item.iv === 'string' &&
+    typeof item.salt === 'string' && item.salt.length === 24 && typeof item.iv === 'string' && item.iv.length === 16 &&
     item.format === 'BILLION_HESAB_ENC_V1' &&
     typeof item.created_at === 'string' && Number.isFinite(Date.parse(item.created_at));
 }
