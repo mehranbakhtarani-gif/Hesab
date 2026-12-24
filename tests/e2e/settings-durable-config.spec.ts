@@ -19,6 +19,8 @@ async function enterOfflineDashboard(page: Page) {
 async function openSettings(page: Page) {
   const sidebar = page.getByRole('complementary', { name: 'نوار کشویی ماژول‌های بیلیون حساب' });
   await sidebar.hover();
+  const systemGroup = sidebar.getByRole('button', { name: /کنترل و سیستم/ });
+  if (await systemGroup.count()) await systemGroup.click();
   await sidebar.getByRole('button', { name: 'تنظیمات سیستم', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'تنظیمات کاربری، شرکت و فاکتور' });
   await expect(dialog).toBeVisible();
