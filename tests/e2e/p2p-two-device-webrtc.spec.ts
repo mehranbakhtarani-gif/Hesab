@@ -2050,7 +2050,7 @@ test('full demo reset publishes durable tombstones to a paired device and preser
         locks,
         allReceived: received.every(Boolean),
         journalDeletionConflict: conflicts.some((item: any) =>
-          item.recordKey === 'billion_hesab_journals_v2' &&
+          item.storageKey === 'billion_hesab_journals_v2' &&
           item.status !== 'resolved' &&
           item.localPayload?.some?.((row: any) => row.id === 'e2e-demo-reset-removed-journal')),
       };
