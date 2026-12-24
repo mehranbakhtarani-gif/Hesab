@@ -3968,7 +3968,8 @@ function HesabApp() {
                   : currency
               );
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.currencies]: nextCurrencies });
+                const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.currencies, nextCurrencies);
+                await commitDurableStorageBatch({ [STORAGE_KEYS.currencies]: nextCurrencies }, [], peerIntent);
               } catch (error) {
                 showToast(`به‌روزرسانی نرخ ارز ثبت نشد؛ نرخ قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
                 return false;
