@@ -99,7 +99,28 @@ const MESH_DELTA_SCHEMAS = new Map<string, MeshRecordSchema>([
     inputWeightKg: 'number', outputWeightKg: 'number', wagePerKgIrr: 'number',
     dueDate: 'string', status: 'string',
   } }],
+  [STORAGE_KEYS.voucherTemplates, { identity: 'id', required: {
+    label: 'string', accountCode: 'string', accountName: 'string', voucherType: 'string',
+    costCenter: 'string', description: 'string', amount: 'number',
+  } }],
+  [STORAGE_KEYS.pettyCash, { identity: 'id', required: {
+    title: 'string', custodianName: 'string', accountCode: 'string',
+    ceilingIrr: 'number', balanceIrr: 'number', lastReplenished: 'string',
+  } }],
+  [STORAGE_KEYS.recurringVouchers, { identity: 'id', required: {
+    title: 'string', dayOfMonth: 'number', accountCode: 'string', accountName: 'string',
+    amountIrr: 'number', costCenter: 'string', active: 'boolean',
+  } }],
+  [STORAGE_KEYS.bankLoans, { identity: 'id', required: {
+    bankName: 'string', contractNumber: 'string', principalIrr: 'number',
+    interestRatePct: 'number', totalInstallments: 'number', paidInstallments: 'number',
+    monthlyInstallmentIrr: 'number', nextDueDate: 'string',
+  } }],
 ]); 
+
+function isLockedFiscalYearsKey(storageKey: string): boolean {
+  return storageKey === STORAGE_KEYS.lockedFiscalYears || storageKey === 'lockedFiscalYears';
+}
 
 function getMeshRecordSchema(storageKey: string): MeshRecordSchema | undefined {
   const direct = MESH_DELTA_SCHEMAS.get(storageKey);
@@ -121,6 +142,15 @@ function hasValidField(value: unknown, type: FieldType): boolean {
  * durable local storage. Empty arrays are valid (for an empty collection).
  */
 export function isSupportedMeshDeltaPayload(storageKey: string, payload: unknown): boolean {
+  if (isLockedFiscalYearsKey(storageKey)) {
+    if (!Array.isArray(payload)) return false;
+    const years = new Set<string>();
+    for (const year of payload) {
+      if (typeof year !== 'string' || year.trim().length === 0 || years.has(year)) return false;
+      years.add(year);
+    }
+    return true;
+  }
   const schema = getMeshRecordSchema(storageKey);
   if (!schema || !Array.isArray(payload)) return false;
 
@@ -162,6 +192,7 @@ export function hasConflictingMeshRecordOverlap(
   localPayload: unknown,
   incomingPayload: unknown,
 ): boolean {
+  if (isLockedFiscalYearsKey(storageKey)) return false;
   const schema = getMeshRecordSchema(storageKey);
   if (!schema || !Array.isArray(localPayload) || !Array.isArray(incomingPayload)) return true;
   const localById = new Map<string, unknown>();
