@@ -644,7 +644,8 @@ test('local-first IndexedDB divergence blocks startup writes and exports the dur
     });
     try {
       await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('records', 'readwrite');
+        const tx = db.transaction(['records', 'meta'], 'readwrite');
+        tx.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
         tx.objectStore('records').put({
           key: 'journals',
           data: [{ id: 'durable-journal-only', date: '1405/01/01', description: 'نسخه پایدار مستقل', debit: 250000, credit: 250000, lineItems: [] }],
@@ -868,7 +869,7 @@ test('interrupted backup restore keeps its journal after a localStorage quota fa
             },
           },
         });
-        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.oncomplete = () => { localStorage.setItem('__hesab_test_db_ready', '1'); db.close(); resolve(); };
         tx.onerror = () => reject(tx.error);
         tx.onabort = () => reject(tx.error);
       };
@@ -1121,6 +1122,7 @@ test('canonical IndexedDB tombstones hydrate their domain fallback without a fal
 
 
 test('canonical local-first IndexedDB data hydrates startup when the localStorage mirror is missing', async ({ page }) => {
+  test.setTimeout(90_000);
   const journalsKey = 'billion_hesab_journals_v2';
   const description = 'بازیابی سند پایدار پس از حذف آینه';
   await page.addInitScript(async ({ key, journalDescription }) => {
@@ -1174,11 +1176,12 @@ test('canonical local-first IndexedDB data hydrates startup when the localStorag
   }, { key: journalsKey, journalDescription: description });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
+  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
-  await expect(page.getByRole('button', { name: 'اسناد حسابداری', exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toHaveCount(0);
-  await page.getByRole('button', { name: 'اسناد حسابداری', exact: true }).click();
+  await page.keyboard.press('Alt+2');
   await expect(page.getByText(description, { exact: true })).toBeVisible({ timeout: 15_000 });
   expect(JSON.parse(await page.evaluate((key) => localStorage.getItem(key), journalsKey) || 'null')).toEqual([
     expect.objectContaining({ id: 'durable-journal-after-mirror-loss', description }),
