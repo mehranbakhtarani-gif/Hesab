@@ -3859,7 +3859,8 @@ function HesabApp() {
             }}
             onAddCheque={async (chk) => {
               const nextCheques = [chk, ...cheques];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.cheques]: nextCheques }); }
+              try { const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.cheques, nextCheques);
+              await commitDurableStorageBatch({ [STORAGE_KEYS.cheques]: nextCheques }, [], peerIntent); }
               catch (error) { showToast(`ثبت چک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setCheques(nextCheques);
               appendAudit('ثبت چک صیادی', 'خزانه و چک‌ها', `${chk.chequeNumber} - ${chk.party}`);
@@ -3868,7 +3869,8 @@ function HesabApp() {
             }}
             onUpdateCheque={async (chk) => {
               const nextCheques = cheques.map((c) => (c.id === chk.id ? chk : c));
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.cheques]: nextCheques }); }
+              try { const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.cheques, nextCheques);
+              await commitDurableStorageBatch({ [STORAGE_KEYS.cheques]: nextCheques }, [], peerIntent); }
               catch (error) { showToast(`ویرایش چک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setCheques(nextCheques);
               appendAudit('ویرایش مشخصات چک', 'خزانه و چک‌ها', `${chk.chequeNumber} - ${chk.party}`);
@@ -3877,7 +3879,8 @@ function HesabApp() {
             }}
             onBatchAddCheques={async (list) => {
               const nextCheques = [...list, ...cheques];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.cheques]: nextCheques }); }
+              try { const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.cheques, nextCheques);
+              await commitDurableStorageBatch({ [STORAGE_KEYS.cheques]: nextCheques }, [], peerIntent); }
               catch (error) { showToast(`ورود دسته‌ای چک انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setCheques(nextCheques);
               appendAudit('ورود دسته‌ای چک', 'خزانه و چک‌ها', `${toPersianDigits(list.length)} فقره چک`);
@@ -5161,7 +5164,8 @@ function HesabApp() {
         }}
         onQuickCreateCheque={async (chk) => {
           const nextCheques = [chk, ...cheques];
-          try { await commitDurableStorageBatch({ [STORAGE_KEYS.cheques]: nextCheques }); }
+          try { const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.cheques, nextCheques);
+              await commitDurableStorageBatch({ [STORAGE_KEYS.cheques]: nextCheques }, [], peerIntent); }
           catch (error) { showToast(`ثبت چک سریع انجام نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
           setCheques(nextCheques);
           playAudioCue('success', audioEnabled);
