@@ -4463,7 +4463,8 @@ function HesabApp() {
             pettyCash={pettyCash}
             onAddPettyCash={async (fund) => {
               const nextPettyCash = [fund, ...pettyCash];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.pettyCash]: nextPettyCash }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.pettyCash, nextPettyCash);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.pettyCash]: nextPettyCash }, [], peerIntent); }
               catch (error) { showToast(`ایجاد تنخواه انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setPettyCash(nextPettyCash);
               playAudioCue('success', audioEnabled);
@@ -4493,7 +4494,8 @@ function HesabApp() {
             recurringVouchers={recurringVouchers}
             onAddRecurringVoucher={async (rule) => {
               const nextRules = [rule, ...recurringVouchers];
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.recurringVouchers, nextRules);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }, [], peerIntent); }
               catch (error) { showToast(`ذخیره سند تکرارشونده انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setRecurringVouchers(nextRules);
               playAudioCue('success', audioEnabled);
@@ -4501,7 +4503,8 @@ function HesabApp() {
             }}
             onToggleRecurringActive={async (id) => {
               const nextRules = recurringVouchers.map((r) => r.id === id ? { ...r, active: !r.active } : r);
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }); }
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.recurringVouchers, nextRules);
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.recurringVouchers]: nextRules }, [], peerIntent); }
               catch (error) { showToast(`تغییر وضعیت سند تکرارشونده انجام نشد: ${error instanceof Error ? error.message : "خطای ذخیره‌سازی"}`); return; }
               setRecurringVouchers(nextRules);
             }}
@@ -4528,8 +4531,9 @@ function HesabApp() {
             bankLoans={bankLoans}
             onAddBankLoan={async (loan): Promise<boolean> => {
               const nextLoans = [loan, ...bankLoans];
+              const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.bankLoans, nextLoans);
               try {
-                await commitDurableStorageBatch({ [STORAGE_KEYS.bankLoans]: nextLoans });
+                await commitDurableStorageBatch({ [STORAGE_KEYS.bankLoans]: nextLoans }, [], peerIntent);
               } catch (error) {
                 showToast(`ثبت قرارداد تسهیلات انجام نشد؛ اطلاعات قبلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
                 return false;
