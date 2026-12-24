@@ -173,7 +173,6 @@ function decodeBase64(value: string): Uint8Array | null {
 function isAesBackupEnvelope(value: unknown): value is {
   format: "BILLION_HESAB_ENC_V1";
   alg: "AES-GCM-PBKDF2";
-  iterations: 100000;
   salt: string;
   iv: string;
   ciphertext: string;
@@ -182,7 +181,7 @@ function isAesBackupEnvelope(value: unknown): value is {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
   if (item.format !== "BILLION_HESAB_ENC_V1" || item.alg !== "AES-GCM-PBKDF2" ||
-      item.iterations !== 100000 || typeof item.createdAt !== "string" || !Number.isFinite(Date.parse(item.createdAt)) ||
+      typeof item.createdAt !== "string" || !Number.isFinite(Date.parse(item.createdAt)) ||
       typeof item.salt !== "string" || typeof item.iv !== "string" || typeof item.ciphertext !== "string") return false;
   const salt = decodeBase64(item.salt);
   const iv = decodeBase64(item.iv);
@@ -220,7 +219,7 @@ async function cloudBackupUpload(req: Request, body: Record<string, unknown>, de
     byte_size: bytes.length,
     algorithm: envelope.alg,
     kdf_algorithm: "PBKDF2-SHA256",
-    kdf_iterations: 100000,
+    kdf_iterations: 60000,
     salt: envelope.salt,
     iv: envelope.iv,
     format: envelope.format,
@@ -382,7 +381,8 @@ Deno.serve(async (req: Request) => {
         typeof value.ciphertext !== "string" || value.ciphertext.length < 32 ||
         value.ciphertext.length > 24_000_000 ||
         typeof value.createdAt !== "string" || !Number.isFinite(Date.parse(value.createdAt)) ||
-        !Number.isInteger(value.iterations) || Number(value.iterations) < 60_000 || Number(value.iterations) > 1_000_000) {
+        !Number.isInteger(value.iterations === undefined ? 60_000 : Number(value.iterations)) ||
+        Number(value.iterations ?? 60_000) < 60_000 || Number(value.iterations ?? 60_000) > 1_000_000) {
       return json(req, { error: "فقط envelope معتبر AES-GCM برای ذخیره ابری پذیرفته می‌شود." }, 400);
     }
     const serialized = JSON.stringify(value);
@@ -422,9 +422,9 @@ Deno.serve(async (req: Request) => {
         typeof (envelope as Record<string, unknown>).ciphertext !== "string" ||
         ((envelope as Record<string, unknown>).ciphertext as string).length > 24_000_000 ||
         typeof (envelope as Record<string, unknown>).createdAt !== "string" ||
-        !Number.isInteger((envelope as Record<string, unknown>).iterations) ||
-        Number((envelope as Record<string, unknown>).iterations) < 60_000 ||
-        Number((envelope as Record<string, unknown>).iterations) > 1_000_000) {
+        !Number.isInteger((envelope as Record<string, unknown>).iterations === undefined ? 60_000 : Number((envelope as Record<string, unknown>).iterations)) ||
+        Number((envelope as Record<string, unknown>).iterations ?? 60_000) < 60_000 ||
+        Number((envelope as Record<string, unknown>).iterations ?? 60_000) > 1_000_000) {
       return json(req, { error: "فایل ذخیره‌شده پشتیبان رمزگذاری‌شده معتبر نیست." }, 500);
     }
     await admin.from("hesab_audit_events").insert({
