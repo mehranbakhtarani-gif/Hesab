@@ -1555,7 +1555,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   dir="ltr"
                   value={backupPassphrase}
                   onChange={(e) => setBackupPassphrase(e.target.value)}
-                  placeholder="رمز عبور رمزگذاری (حداقل ۱۲ نویسه برای بکاپ ابری)"
+                  placeholder="رمز عبور رمزگذاری (حداقل ۴ نویسه؛ برای ابر ۱۲ نویسه)"
                   className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px]"
                 />
                 <button
