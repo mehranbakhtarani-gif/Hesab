@@ -3275,11 +3275,15 @@ function HesabApp() {
                     showToast('ابطال فاکتور به دلیل قفل بودن دوره مالی متوقف شد.');
                     return;
                   }
+                  const voidPeerIntents = [
+                    createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices),
+                    ...(reversal ? [createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals)] : []),
+                  ];
                   try {
                     await commitDurableStorageBatch({
                       [STORAGE_KEYS.invoices]: nextInvoices,
                       [STORAGE_KEYS.journals]: nextJournals,
-                    });
+                    }, [], voidPeerIntents);
                   } catch (error) {
                     showToast(error instanceof Error
                       ? `ابطال فاکتور ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}`
@@ -3293,9 +3297,10 @@ function HesabApp() {
                     `ابطال فاکتور ${target.invoiceNumber}`,
                     target.partyName,
                     STORAGE_KEYS.invoices,
-                    nextInvoices
+                    nextInvoices,
+                    true
                   );
-                  if (reversal) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+                  if (reversal) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals, true);
                   appendAudit('ابطال فاکتور و ثبت سند معکوس', 'فاکتورها', `فاکتور ${target.invoiceNumber} — سند معکوس ${reversal?.docNumber || 'بدون سند'}`);
                   playAudioCue('success', audioEnabled);
                   showToast(`فاکتور ${target.invoiceNumber} با ثبت اتمی ابطال شد.`);
@@ -3347,12 +3352,16 @@ function HesabApp() {
                   (nextJournals !== journals && hasClosedPeriodMutation(STORAGE_KEYS.journals, nextJournals))) {
                 showToast('تغییر وضعیت فاکتور به دلیل قفل بودن دوره مالی متوقف شد.'); return;
               }
-              try { await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, ...(nextJournals !== journals ? { [STORAGE_KEYS.journals]: nextJournals } : {}) }); }
+              const statusPeerIntents = [
+                createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices),
+                ...(nextJournals !== journals ? [createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals)] : []),
+              ];
+              try { await commitDurableStorageBatch({ [STORAGE_KEYS.invoices]: nextInvoices, ...(nextJournals !== journals ? { [STORAGE_KEYS.journals]: nextJournals } : {}) }, [], statusPeerIntents); }
               catch (error) { showToast(`تغییر وضعیت فاکتور ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`); return; }
               setInvoices(nextInvoices);
               if (nextJournals !== journals) setJournals(nextJournals);
-              recordOfflineMutationAndBroadcast('invoices', `تغییر وضعیت فاکتور ${id}`, status, STORAGE_KEYS.invoices, nextInvoices);
-              if (nextJournals !== journals) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+              recordOfflineMutationAndBroadcast('invoices', `تغییر وضعیت فاکتور ${id}`, status, STORAGE_KEYS.invoices, nextInvoices, true);
+              if (nextJournals !== journals) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals, true);
               appendAudit('تغییر وضعیت فاکتور', 'فاکتورها', `وضعیت فاکتور ${id} به ${status} تغییر یافت.`);
               playAudioCue('click', audioEnabled);
               showToast(`وضعیت فاکتور به «${status}» به‌روزرسانی شد.`, undoSnap);
@@ -3405,11 +3414,15 @@ function HesabApp() {
                   showToast('ابطال گروهی به دلیل قفل بودن دوره مالی متوقف شد.');
                   return;
                 }
+                const bulkVoidPeerIntents = [
+                  createPeerPublicationIntent(STORAGE_KEYS.invoices, nextInvoices),
+                  ...(reversals.length ? [createPeerPublicationIntent(STORAGE_KEYS.journals, nextJournals)] : []),
+                ];
                 try {
                   await commitDurableStorageBatch({
                     [STORAGE_KEYS.invoices]: nextInvoices,
                     [STORAGE_KEYS.journals]: nextJournals,
-                  });
+                  }, [], bulkVoidPeerIntents);
                 } catch (error) {
                   showToast(error instanceof Error
                     ? `ابطال گروهی ذخیره نشد؛ هیچ تغییری اعمال نشد: ${error.message}`
@@ -3423,9 +3436,10 @@ function HesabApp() {
                   'ابطال گروهی فاکتورها',
                   `${pendingTargets.length} فاکتور`,
                   STORAGE_KEYS.invoices,
-                  nextInvoices
+                  nextInvoices,
+                  true
                 );
-                if (reversals.length) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals);
+                if (reversals.length) broadcastDeltaSilently(STORAGE_KEYS.journals, nextJournals, true);
                 appendAudit(
                   'ابطال گروهی و ثبت اسناد معکوس',
                   'فاکتورها',

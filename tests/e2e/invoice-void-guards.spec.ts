@@ -49,10 +49,12 @@ async function seedIsolatedInvoices(
   page: Page,
   invoices: ReturnType<typeof invoice>[],
   lockedYears: string[] = [],
+  journals: unknown[] = [],
 ) {
-  await page.addInitScript(({ invoiceKey, journalKey, lockedKey, rows, years }) => {
+  await page.addInitScript(({ invoiceKey, journalKey, lockedKey, rows, years, journalRows }) => {
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
     localStorage.setItem(invoiceKey, JSON.stringify(rows));
-    localStorage.setItem(journalKey, JSON.stringify([]));
+    localStorage.setItem(journalKey, JSON.stringify(journalRows));
     localStorage.setItem(lockedKey, JSON.stringify(years));
   }, {
     invoiceKey: invoiceStorageKey,
@@ -60,6 +62,7 @@ async function seedIsolatedInvoices(
     lockedKey: lockedYearsStorageKey,
     rows: invoices,
     years: lockedYears,
+    journalRows: journals,
   });
 }
 
@@ -365,4 +368,43 @@ test('mixed settlement is blocked in a locked fiscal year without creating a che
   expect(persistedInvoices[0]).toMatchObject({ status: 'نیازمند اقدام', paidAmount: 0, creditAmount: 100000 });
   expect(persistedJournals).toHaveLength(0);
   expect(persistedCheques).toHaveLength(0);
+});
+
+
+test('single invoice void persists its invoice publication intent before reporting success', async ({ page }) => {
+  const row = invoice('test-p2p-void', 'INV-TEST-P2P-VOID-001', false);
+  await seedIsolatedInvoices(page, [row], [], [{ id: 'j-inv-test-p2p-void-original', docNumber: 'JV-TEST-001', date: '۱۴۰۴/۰۹/۱۲', description: 'سند اولیه فاکتور آزمایشی', accountCode: '30101', accountName: 'حساب‌های دریافتنی', debit: 100000, credit: 100000, status: 'قطعی', lineItems: [{ accountCode: '30101', accountName: 'حساب‌های دریافتنی', description: 'فاکتور آزمایشی', debit: 100000, credit: 0 }, { accountCode: '40101', accountName: 'فروش', description: 'فاکتور آزمایشی', debit: 0, credit: 100000 }] }]);
+  await openInvoices(page);
+
+  await page.getByRole('button', { name: 'INV-TEST-P2P-VOID-001 فاکتور فروش رسمی', exact: true }).click();
+  await page.getByRole('button', { name: 'ابطال فاکتور', exact: true }).click();
+  await expect(page.getByText('فاکتور INV-TEST-P2P-VOID-001 با ثبت اتمی ابطال شد.')).toBeVisible();
+
+  const persistedInvoices = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '[]'), invoiceStorageKey);
+  expect(persistedInvoices[0].status).toBe('ابطال‌شده');
+
+  const intents = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<Array<{ packet: { storageKey: string; payload: unknown } }>>((resolve, reject) => {
+        const transaction = db.transaction('peerPublications', 'readonly');
+        const request = transaction.objectStore('peerPublications').getAll();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+  expect(intents.some((intent) =>
+    intent.packet.storageKey === invoiceStorageKey &&
+    Array.isArray(intent.packet.payload) &&
+    intent.packet.payload.some((item: { id: string; status: string }) =>
+      item.id === 'test-p2p-void' && item.status === 'ابطال‌شده'
+    )
+  )).toBe(true);
 });
