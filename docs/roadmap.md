@@ -1,5 +1,13 @@
 # Hesab × Billion — Roadmap and Release Gates
 
+## Execution policy update — 2026-12-25
+
+- Physical-device acceptance for every phase is consolidated into the final publication/release gate. It is deferred while implementation proceeds; it is **not** counted as passed.
+- Phase 3 automated browser/contract coverage is green on PR #246 head `c74c9c2fe3770109aca683cdb904881d5d9f7708` (two Playwright shards, TypeScript/unit/build validation, and PostgreSQL migration/idempotency checks). Phase 3 remains in progress for remaining automated recovery cases; physical quota/eviction/private-mode/restart checks remain in the release gate.
+- Phase 4 work is proceeding on `feat/phase4-live-sync-acceptance`. The client contract now has targeted tests for authenticated snapshot, cursor pull, stable operation IDs on apply, and structured HTTP conflict errors. These tests are pending exact-head CI and do not replace authenticated live Supabase sessions.
+- Phase 4 acceptance details: [PHASE4_LIVE_SYNC_ACCEPTANCE.md](docs/roadmap/PHASE4_LIVE_SYNC_ACCEPTANCE.md).
+
+
 ## Current authoritative checkpoint — 2026-12-25
 
 **Integration branch:** `integration/final-main-merge-v2`  
