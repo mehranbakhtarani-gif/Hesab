@@ -215,13 +215,51 @@ async function cloudBackupUpload(req: Request, body: Record<string, unknown>, de
     await admin.storage.from(CLOUD_BACKUP_BUCKET).remove([objectPath]);
     return json(req, { error: "ثبت مانیفست بکاپ انجام نشد؛ فایل موقت پاک‌سازی شد." }, 500);
   }
+  // Keep the three newest verified restore points across this Hesab workspace.
+  // The newly uploaded object is committed before older restore points are pruned.
+  const history = await admin.from("hesab_cloud_backups")
+    .select("backup_id,object_path")
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .limit(1000);
+  if (history.error) {
+    await admin.from("hesab_cloud_backups").update({ deleted_at: new Date().toISOString() }).eq("backup_id", backupId);
+    await admin.storage.from(CLOUD_BACKUP_BUCKET).remove([objectPath]);
+    return json(req, { error: "فهرست نسخه‌های قبلی برای اعمال نگهداری سه‌نسخه‌ای بررسی نشد؛ بکاپ جدید لغو شد." }, 500);
+  }
+  const expired = (history.data ?? []).slice(3);
+  let retentionWarning = false;
+  if (expired.length) {
+    const expiredIds = expired.map((item) => item.backup_id);
+    const hidden = await admin.from("hesab_cloud_backups")
+      .update({ deleted_at: new Date().toISOString() })
+      .in("backup_id", expiredIds)
+      .is("deleted_at", null);
+    if (hidden.error) {
+      await admin.from("hesab_cloud_backups").update({ deleted_at: new Date().toISOString() }).eq("backup_id", backupId);
+      await admin.storage.from(CLOUD_BACKUP_BUCKET).remove([objectPath]);
+      return json(req, { error: "اعمال سیاست نگهداری سه بکاپ آخر ناموفق بود؛ بکاپ جدید لغو شد." }, 500);
+    }
+    const removed = await admin.storage.from(CLOUD_BACKUP_BUCKET).remove(expired.map((item) => item.object_path));
+    if (removed.error) {
+      // The old restore points are already hidden. Keep the successful new backup
+      // visible and report that private orphan-object cleanup may need maintenance.
+      retentionWarning = true;
+      await admin.from("hesab_audit_events").insert({
+        device_id: deviceId,
+        action: "encrypted_cloud_backup_retention_cleanup_pending",
+        entity_key: backupId,
+        metadata: { expired_backup_count: expired.length },
+      });
+    }
+  }
   await admin.from("hesab_audit_events").insert({
     device_id: deviceId,
     action: "encrypted_cloud_backup_created",
     entity_key: backupId,
     metadata: { byte_size: bytes.length, algorithm: envelope.alg, sha256: digest },
   });
-  return json(req, { success: true, backup: manifest.data }, 201);
+  return json(req, { success: true, backup: manifest.data, retention_warning: retentionWarning }, 201);
 }
 async function cloudBackupList(req: Request): Promise<Response> {
   const result = await admin.from("hesab_cloud_backups")
@@ -257,12 +295,14 @@ async function cloudBackupDelete(req: Request, body: Record<string, unknown>, de
   const manifest = await admin.from("hesab_cloud_backups")
     .select("backup_id,object_path")
     .eq("backup_id", body.backup_id)
+    .eq("device_id", deviceId)
     .is("deleted_at", null)
     .maybeSingle();
-  if (manifest.error || !manifest.data) return json(req, { error: "بکاپ موردنظر پیدا نشد." }, 404);
+  if (manifest.error || !manifest.data) return json(req, { error: "بکاپ موردنظر پیدا نشد یا متعلق به این دستگاه نیست." }, 404);
   const updated = await admin.from("hesab_cloud_backups")
     .update({ deleted_at: new Date().toISOString() })
     .eq("backup_id", body.backup_id)
+    .eq("device_id", deviceId)
     .is("deleted_at", null);
   if (updated.error) return json(req, { error: "ثبت حذف بکاپ در مانیفست انجام نشد." }, 500);
   // Hide the restore point before object removal. If Storage deletion fails,
