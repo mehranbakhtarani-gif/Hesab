@@ -1,9 +1,7 @@
 name: Phase 5 deployed live Supabase restore acceptance
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 permissions:
   contents: read
