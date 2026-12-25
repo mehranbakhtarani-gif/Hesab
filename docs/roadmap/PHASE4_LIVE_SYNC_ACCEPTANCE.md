@@ -1,3 +1,35 @@
+# Phase 4 — live acceptance results (2026-12-25)
+
+The bank cloud implementation is merged and deployed. Migration `hesab_bank_reconciliation_cloud_sync` is applied to Supabase project `uqoswufsvvpgmlsktwpp`; `hesab-shared-api` is active at version 13.
+
+**Live acceptance passed twice:**
+- [Run 51742564119](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51742564119)
+- [Run 51742573583](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51742573583)
+
+Verified in both runs:
+- Authenticated apply and second-device cursor pull of the baseline and review event.
+- Same-operation retry after discarding the first successful response; server returned the stored idempotent receipt.
+- Same event ID/payload deduplicated; changed payload and changed immutable baseline rejected with HTTP 409.
+- Concurrent review decisions preserved as append-only events and later explicit resolution retained.
+- Revoked device session rejected.
+- AES-GCM/PBKDF2 encrypted cloud backup upload, manifest list, download/read-back and exact decryption.
+- Wrong passphrase and tampered envelope/checksum rejected.
+- Temporary encrypted backup deleted and synthetic bank session removed.
+
+Post-run database verification returned zero rows for the synthetic session, review events, change journal and operation receipts; zero active cloud-backup manifests and zero storage objects remained.
+
+The workflow replaced the active sessions for `mehran_mobile` and `shop_laptop` and logged out the test sessions. Both devices must sign in again to restore shared sync.
+
+Still open before Phase 4 can close:
+1. Exercise a real transient network outage during an in-flight live request and verify outbox retry after reconnect. The unit test covers commit-then-lost-response; the live workflow emulates an unknown outcome by discarding the first response and retrying the same operation ID.
+2. Exercise an expired session while an operation is in progress. The live workflow verified rejection after revocation, not expiry during a pending operation.
+3. Complete physical three-device P2P, heterogeneous network/NAT and full offline restart acceptance. Automated three-browser WebRTC mesh is not a substitute for physical-device testing.
+4. Verify the deployed PWA offline/reload/restart path after PR #257 syncs the latest Integration snapshot.
+
+Do not label Phase 4 100% complete until these remaining gates have evidence.
+
+---
+
 # Phase 4 — live deployment checkpoint (2026-12-25)
 
 PR #258 is merged into Integration at `c2d6683428a8e84fb37bb18c34c60ee3002697d8`. Its exact head `aba731eb8224919fe1b243deb0fbc4b28c5757e5` passed TypeScript validation, unit tests, production build, PostgreSQL migration tests and both Playwright browser shards.
