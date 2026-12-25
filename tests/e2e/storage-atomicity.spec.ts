@@ -1786,7 +1786,7 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
     });
   });
 
-  await page.addInitScript(async () => {
+  await page.addInitScript(() => {
     localStorage.setItem('hesab_shared_device_v1', 'shop_laptop');
     localStorage.setItem('hesab_local_activated_device_v1', 'shop_laptop');
     localStorage.setItem('hesab_shared_session_v1', JSON.stringify({
@@ -1795,112 +1795,75 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
       deviceId: 'shop_laptop',
       deviceLabel: 'لپ‌تاپ مغازه',
     }));
-
-    await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.open('hesab-local-first-v1', 3);
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains('records')) {
-          const records = db.createObjectStore('records', { keyPath: 'key' });
-          records.createIndex('updatedAt', 'updatedAt');
-          records.createIndex('revision', 'revision');
-        }
-        if (!db.objectStoreNames.contains('outbox')) {
-          const outbox = db.createObjectStore('outbox', { keyPath: 'id' });
-          outbox.createIndex('deviceId', 'deviceId');
-          outbox.createIndex('localRevision', 'localRevision');
-          outbox.createIndex('recordKey', 'recordKey');
-          outbox.createIndex('status', 'status');
-          outbox.createIndex('createdAt', 'createdAt');
-          outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
-        }
-        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
-        if (!db.objectStoreNames.contains('syncBatches')) {
-          const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
-          batches.createIndex('createdAt', 'createdAt');
-        }
-        if (!db.objectStoreNames.contains('peerPublications')) {
-          const publications = db.createObjectStore('peerPublications', { keyPath: 'id' });
-          publications.createIndex('createdAt', 'createdAt');
-        }
-      };
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => {
-        const db = request.result;
-        const tx = db.transaction(['records', 'outbox', 'meta'], 'readwrite');
-        tx.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
-        tx.objectStore('meta').put({
-          key: 'syncIdentityDeferredRecordKeys',
-          value: ['journals', 'invoices'],
-        });
-        tx.objectStore('meta').put({
-          key: 'syncConflict:journals:remote-v5',
-          value: {
-            id: 'journals:remote-v5',
-            recordKey: 'journals',
-            localData: [{ id: 'conflicted-local-journal' }],
-            remoteData: [{ id: 'remote-journal' }],
-            remoteVersion: 5,
-            status: 'open',
-          },
-        });
-        tx.objectStore('records').put({
-          key: 'journals',
-          data: [{ id: 'conflicted-local-journal' }],
-          updatedAt: '2026-12-25T00:00:00.000Z',
-          revision: 6,
-          remoteVersion: 5,
-          deleted: false,
-        });
-        tx.objectStore('records').put({
-          key: 'invoices',
-          data: [{ id: 'deferred-invoice', amount: 125 }],
-          updatedAt: '2026-12-25T00:01:00.000Z',
-          revision: 12,
-          remoteVersion: 9,
-          deleted: false,
-        });
-        // A bootstrapped canonical database must contain every shared domain
-        // consumed by the initial accounting workspace, not only the two
-        // domains under test. Empty collections are authoritative values.
-        for (const recordKey of [
-          'cheques', 'assets', 'inventory', 'movements', 'purchaseOrders',
-          'fifoLayers', 'bankTxs', 'auditLogs', 'notifications', 'currencies',
-          'filterPresets', 'parties', 'accounts', 'employees', 'costCenters',
-          'importDossiers', 'subcontractJobs', 'voucherTemplates', 'pettyCash',
-          'recurringVouchers', 'bankLoans', 'dyeLots', 'warehouseSlips',
-          'bomFormulas', 'installments', 'lockedFiscalYears',
-        ]) {
-          tx.objectStore('records').put({
-            key: recordKey,
-            data: [],
-            updatedAt: '2026-12-25T00:02:00.000Z',
-            revision: 1,
-            remoteVersion: 0,
-            deleted: false,
-          });
-        }
-        tx.objectStore('outbox').put({
-          id: 'existing-invoice-outbox',
-          deviceId: 'mehran_mobile',
-          localRevision: 10,
-          recordKey: 'invoices',
-          expectedVersion: 8,
-          data: [{ id: 'deferred-invoice', amount: 100 }],
-          deleted: false,
-          status: 'pending',
-          createdAt: '2026-12-24T23:00:00.000Z',
-        });
-        tx.oncomplete = () => { db.close(); resolve(); };
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
-      };
-    });
   });
 
+  // Let the real app initialize its complete canonical schema and defaults
+  // before turning the database into the deferred-identity recovery fixture.
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(['records', 'outbox', 'meta'], 'readwrite');
+      tx.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
+      tx.objectStore('meta').put({
+        key: 'syncIdentityDeferredRecordKeys',
+        value: ['journals', 'invoices'],
+      });
+      tx.objectStore('meta').put({
+        key: 'syncConflict:journals:remote-v5',
+        value: {
+          id: 'journals:remote-v5',
+          recordKey: 'journals',
+          localData: [{ id: 'conflicted-local-journal' }],
+          remoteData: [{ id: 'remote-journal' }],
+          remoteVersion: 5,
+          status: 'open',
+        },
+      });
+      tx.objectStore('records').put({
+        key: 'journals',
+        data: [{ id: 'conflicted-local-journal' }],
+        updatedAt: '2026-12-25T00:00:00.000Z',
+        revision: 6,
+        remoteVersion: 5,
+        deleted: false,
+      });
+      tx.objectStore('records').put({
+        key: 'invoices',
+        data: [{ id: 'deferred-invoice', amount: 125 }],
+        updatedAt: '2026-12-25T00:01:00.000Z',
+        revision: 12,
+        remoteVersion: 9,
+        deleted: false,
+      });
+      tx.objectStore('outbox').put({
+        id: 'existing-invoice-outbox',
+        deviceId: 'mehran_mobile',
+        localRevision: 10,
+        recordKey: 'invoices',
+        expectedVersion: 8,
+        data: [{ id: 'deferred-invoice', amount: 100 }],
+        deleted: false,
+        status: 'pending',
+        createdAt: '2026-12-24T23:00:00.000Z',
+      });
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+  });
+
+  // Startup's sync cycle is the subject under test; reload after fixture setup.
+  await page.reload();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
   await expect.poll(async () => {
