@@ -1022,10 +1022,10 @@ function HesabApp() {
         createStorageRecoveryBundle(storageRecoveryConflicts),
         createLocalFirstStorageRecoveryBundle(storageRecoveryConflicts),
       ]);
-      const conflictsByKey = new Map<string, { key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; localFirstIndexedDbPresent?: boolean; localFirstIndexedDbValue?: unknown; store?: string }>(legacyBundle.conflicts.map((item) => [item.key, item]));
+      const conflictsByKey = new Map<string, { key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; localFirstIndexedDbPresent?: boolean; localFirstIndexedDbValue?: unknown; localFirstIndexedDbDeleted?: boolean; store?: string }>(legacyBundle.conflicts.map((item) => [item.key, item]));
       for (const item of localFirstBundle.conflicts) {
         const existing = conflictsByKey.get(item.key);
-        conflictsByKey.set(item.key, existing ? { ...existing, localFirstIndexedDbPresent: item.indexedDbPresent, localFirstIndexedDbValue: item.indexedDbValue } : item);
+        conflictsByKey.set(item.key, existing ? { ...existing, localFirstIndexedDbPresent: item.indexedDbPresent, localFirstIndexedDbValue: item.indexedDbValue, ...(item.indexedDbDeleted ? { localFirstIndexedDbDeleted: true } : {}) } : item);
       }
       const bundle = { ...legacyBundle, conflicts: [...conflictsByKey.values()] };
       if (bundle.conflicts.length === 0) {
