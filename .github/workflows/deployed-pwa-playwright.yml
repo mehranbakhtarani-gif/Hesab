@@ -40,30 +40,40 @@ jobs:
           cache-dependency-path: package-lock.json
       - name: Cache installed Node dependencies
         id: node-modules-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: node_modules
           key: ${{ runner.os }}-node24-node-modules-${{ hashFiles('package-lock.json') }}-playwright-runner-v1
-          save-always: true
       - name: Install exact resolved application dependency graph
         if: steps.node-modules-cache.outputs.cache-hit != 'true'
         run: npm ci --legacy-peer-deps
       - name: Install Playwright test runner once per dependency cache
         if: steps.node-modules-cache.outputs.cache-hit != 'true'
         run: npm install --no-save --legacy-peer-deps @playwright/test
+      - name: Save installed Node dependencies
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node24-node-modules-${{ hashFiles('package-lock.json') }}-playwright-runner-v1
       - name: Resolve installed Playwright version
         id: playwright-version
         run: echo "version=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright Chromium
         id: playwright-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
-          save-always: true
       - name: Install Chromium and OS dependencies only on cache miss
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
+      - name: Save Playwright browser cache
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
       - name: Test the deployed PWA with Playwright
         run: npx playwright test tests/e2e/pwa-smoke.spec.ts tests/e2e/persian-typography.spec.ts
         env:
