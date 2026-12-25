@@ -1962,3 +1962,77 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
   expect(conflict?.value).toMatchObject({ status: 'open', recordKey: 'journals' });
   await expect.poll(() => pullRequested).toBe(true);
 });
+
+
+test('pending device-settings restore does not disable independent local-first business writes when its localStorage mirror is unavailable', async ({ page }) => {
+  test.setTimeout(90_000);
+  await seedAndInstallIndexedDbFailure(page);
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
+
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('meta', 'readwrite');
+        tx.objectStore('meta').put({
+          key: 'pendingBackupRestoreV1',
+          value: {
+            version: 1,
+            createdAt: new Date().toISOString(),
+            values: {
+              'billion_hesab_user_prefs_v2': { displayName: 'تنظیمات بازیابی‌شده' },
+            },
+          },
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  await page.addInitScript(() => {
+    const blockedKey = 'billion_hesab_user_prefs_v2';
+    const nativeSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key: string, value: string) {
+      if (this === localStorage && key === blockedKey) {
+        throw new DOMException('Simulated device-settings mirror failure', 'QuotaExceededError');
+      }
+      return nativeSetItem.call(this, key, value);
+    };
+  });
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('alert').filter({ hasText: 'بازیابی تنظیمات دستگاه در localStorage معلق ماند' })).toBeVisible();
+
+  await page.keyboard.press('F3');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('ثبت سند حسابداری مرکب')).toBeVisible();
+  await dialog.getByRole('button', { name: /اجاره دفتر/ }).click();
+  await expect(dialog.getByText('تراز دوبل برقرار است')).toBeVisible();
+  await dialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+
+  const database = await readLocalDatabase(page);
+  const journal = database.records.find((row: { key: string }) => row.key === 'journals');
+  expect(journal?.data).toHaveLength(1);
+  expect(journal.data[0].debit).toBeGreaterThan(0);
+  expect(journal.data[0].debit).toBe(journal.data[0].credit);
+
+  const restoreJournal = database.meta.find((row: { key: string }) => row.key === 'pendingBackupRestoreV1');
+  expect(restoreJournal?.value).toMatchObject({
+    version: 1,
+    values: { 'billion_hesab_user_prefs_v2': { displayName: 'تنظیمات بازیابی‌شده' } },
+  });
+});
