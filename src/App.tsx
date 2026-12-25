@@ -972,7 +972,35 @@ function HesabApp() {
           if (recoveredValues[STORAGE_KEYS.company]) setCompany(recoveredValues[STORAGE_KEYS.company] as CompanySettings);
           if (recoveredValues[STORAGE_KEYS.lockedFiscalYears]) setLockedFiscalYears(recoveredValues[STORAGE_KEYS.lockedFiscalYears] as string[]);
           if (recoveredValues[STORAGE_KEYS.invoiceSettings]) setInvoiceSettings(recoveredValues[STORAGE_KEYS.invoiceSettings] as InvoicePrintSettings);
-          if (recoveredValues[STORAGE_KEYS.userPrefs]) setUserPrefs(recoveredValues[STORAGE_KEYS.userPrefs] as UserPreferences);
+          if (recoveredValues[STORAGE_KEYS.userPrefs]) {
+            const restoredPrefs = recoveredValues[STORAGE_KEYS.userPrefs] as Partial<UserPreferences>;
+            setUserPrefs((current) => ({
+              ...DEFAULT_USER_PREFERENCES,
+              ...current,
+              ...restoredPrefs,
+              customThemeColors: {
+                ...DEFAULT_USER_PREFERENCES.customThemeColors,
+                ...current.customThemeColors,
+                ...(restoredPrefs.customThemeColors && typeof restoredPrefs.customThemeColors === 'object'
+                  ? restoredPrefs.customThemeColors
+                  : {}),
+              },
+              topBarPrefs: {
+                ...DEFAULT_USER_PREFERENCES.topBarPrefs,
+                ...current.topBarPrefs,
+                ...(restoredPrefs.topBarPrefs && typeof restoredPrefs.topBarPrefs === 'object'
+                  ? restoredPrefs.topBarPrefs
+                  : {}),
+              },
+              permissions: {
+                ...DEFAULT_USER_PREFERENCES.permissions,
+                ...current.permissions,
+                ...(restoredPrefs.permissions && typeof restoredPrefs.permissions === 'object'
+                  ? restoredPrefs.permissions
+                  : {}),
+              },
+            }));
+          }
           if (recoveredValues[STORAGE_KEYS.role]) setRole(recoveredValues[STORAGE_KEYS.role] as UserRole);
         }
         if (recoveryCount > 0) {
