@@ -175,4 +175,4 @@ begin
     raise exception 'synthetic bank reconciliation cleanup left test records behind';
   end if;
 end
-$;
+$$;
