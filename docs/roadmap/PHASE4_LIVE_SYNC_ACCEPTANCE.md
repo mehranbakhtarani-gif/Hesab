@@ -12,8 +12,10 @@ Read-only inspection of project `Hesab-Shared` (`uqoswufsvvpgmlsktwpp`, region `
 - Project status is `ACTIVE_HEALTHY`; Edge Function `hesab-shared-api` is ACTIVE at version 12. The function's platform `verify_jwt` setting is false; the handler performs its own HMAC session verification and database-backed revocation/expiry lookup. Requests must therefore continue to carry the app's custom bearer session, not just the publishable API key.
 - Supabase security/performance/health issue checks completed with no warning-or-higher findings.
 - The database contains 30 shared record rows, 42 retained change-event rows (latest event ID 44), four operation receipts, three device rows, and three sync cursor rows. The event and receipt history currently attributes activity only to `mehran_mobile`.
-- All three stored device cursors currently equal 44. `mehran_mobile` and `shop_laptop` were last seen on 2026-12-25; `ehsan_mobile` was last seen on 2026-12-20.
-- No live login/snapshot/pull/apply round-trip was initiated during this audit; no credentials or device data were changed.
+- All three stored device cursors currently equal 44. `mehran_mobile` and `shop_laptop` have valid sessions and were last seen on 2026-12-25; `ehsan_mobile` also has a currently valid session, but its last-seen timestamp remains 2026-12-20.
+- The two recent devices have cursor updates at 2026-12-25 03:32:52 UTC and 03:33:51 UTC. This is evidence that recent authenticated sync traffic reached the function and updated cursors, but not proof that `apply` completed.
+- The latest retained business event and all four operation receipts are still dated 2026-12-20; no new apply receipt or change event was observed in the audit. Thus a full live apply/second-device convergence round-trip remains unproven.
+- This audit was read-only; no credentials, session rows, business records or cursors were changed.
 
 This database snapshot is useful operational evidence, but it does **not** prove that three devices have recently completed live sync. The stale `ehsan_mobile` last-seen timestamp and single-device event/receipt history must be resolved by a real authenticated session test before Phase 4 can close.
 
