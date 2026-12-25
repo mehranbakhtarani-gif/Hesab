@@ -80,3 +80,115 @@ test('initial and reset snapshots both use the atomic records-plus-cursor RPC', 
   assert.equal(atomicSnapshotCalls.length, 2, 'bootstrap and retention reset must both use the atomic snapshot RPC');
   assert.equal(edgeSource.includes('admin.from("hesab_records")'), false, 'no non-atomic record-only snapshot query may remain');
 });
+
+const testSession = {
+  token: 'unit-test-session-token',
+  expiresAt: '2099-12-31T23:59:59.000Z',
+  deviceId: 'mehran_mobile' as const,
+  deviceLabel: 'موبایل مهران',
+};
+
+async function withMockedSharedFetch(
+  handler: (url: string, init: RequestInit) => Promise<Response>,
+  run: () => Promise<void>,
+): Promise<void> {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+    handler(String(input), init ?? {})) as typeof fetch;
+  try {
+    await run();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+test('authenticated snapshot sends the bearer session and maps the atomic cursor response', async () => {
+  const { fetchSharedSnapshot } = await import('./sharedSync');
+  await withMockedSharedFetch(async (url, init) => {
+    assert.match(url, /\/functions\/v1\/hesab-shared-api$/);
+    assert.equal(init.method, 'POST');
+    assert.equal(new Headers(init.headers).get('authorization'), `Bearer ${testSession.token}`);
+    assert.deepEqual(JSON.parse(String(init.body)), { action: 'snapshot' });
+    return new Response(JSON.stringify({
+      records: [{ record_key: 'journals', record_data: [], version: 4, updated_by_device: 'ehsan_mobile', updated_at: '2026-12-25T00:00:00.000Z', deleted_at: null }],
+      latest_event_id: 91,
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }, async () => {
+    const snapshot = await fetchSharedSnapshot(testSession);
+    assert.equal(snapshot.latestEventId, 91);
+    assert.equal(snapshot.records[0]?.record_key, 'journals');
+    assert.equal(snapshot.records[0]?.version, 4);
+  });
+});
+
+test('pull sends the persisted cursor and preserves retention-reset snapshot metadata', async () => {
+  const { pullSharedChanges } = await import('./sharedSync');
+  await withMockedSharedFetch(async (_url, init) => {
+    assert.equal(new Headers(init.headers).get('authorization'), `Bearer ${testSession.token}`);
+    assert.deepEqual(JSON.parse(String(init.body)), { action: 'pull', cursor: 12 });
+    return new Response(JSON.stringify({
+      changes: [],
+      cursor: 30,
+      has_more: false,
+      reset_required: true,
+      records: [{ record_key: 'invoices', record_data: [], version: 8, updated_by_device: 'mehran_mobile', updated_at: '2026-12-25T00:00:00.000Z', deleted_at: null }],
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }, async () => {
+    const pulled = await pullSharedChanges(12, testSession);
+    assert.deepEqual(pulled, {
+      changes: [],
+      cursor: 30,
+      hasMore: false,
+      resetRequired: true,
+      records: [{ record_key: 'invoices', record_data: [], version: 8, updated_by_device: 'mehran_mobile', updated_at: '2026-12-25T00:00:00.000Z', deleted_at: null }],
+    });
+  });
+});
+
+test('apply uses a stable caller-supplied operation id and rejects invalid record keys before transport', async () => {
+  const { applySharedChanges } = await import('./sharedSync');
+  let requests = 0;
+  await withMockedSharedFetch(async (_url, init) => {
+    requests += 1;
+    assert.equal(new Headers(init.headers).get('authorization'), `Bearer ${testSession.token}`);
+    assert.deepEqual(JSON.parse(String(init.body)), {
+      action: 'apply',
+      operation_id: 'retry-stable-operation-001',
+      changes: [{ record_key: 'journals', expected_version: 3, data: [] }],
+    });
+    return new Response(JSON.stringify({
+      result: { status: 'applied', operation_id: 'retry-stable-operation-001', records: [{ record_key: 'journals', version: 4 }] },
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }, async () => {
+    const result = await applySharedChanges(
+      [{ record_key: 'journals', expected_version: 3, data: [] }],
+      testSession,
+      'retry-stable-operation-001',
+    );
+    assert.equal(result.status, 'applied');
+    assert.equal(result.records?.[0]?.version, 4);
+    await assert.rejects(
+      applySharedChanges([{ record_key: 'pinnedInvoices' as any, expected_version: 0, data: [] }], testSession, 'invalid-key-operation'),
+      /بسته تغییرات معتبر نیست/,
+    );
+    assert.equal(requests, 1, 'invalid shared keys must be rejected before making a network request');
+  });
+});
+
+test('shared API errors preserve HTTP status, server code and conflict details', async () => {
+  const { fetchSharedSnapshot } = await import('./sharedSync');
+  await withMockedSharedFetch(async () => new Response(JSON.stringify({
+    error: 'نسخه رکورد تغییر کرده است.',
+    code: 'VERSION_CONFLICT',
+    conflict: { record_key: 'journals', current_version: 5 },
+  }), { status: 409, headers: { 'content-type': 'application/json' } }), async () => {
+    await assert.rejects(fetchSharedSnapshot(testSession), (error: unknown) => {
+      const failure = error as Error & { status?: number; code?: string; details?: unknown };
+      assert.equal(failure.status, 409);
+      assert.equal(failure.code, 'VERSION_CONFLICT');
+      assert.deepEqual(failure.details, { record_key: 'journals', current_version: 5 });
+      return true;
+    });
+  });
+});
+
