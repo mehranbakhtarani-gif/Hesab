@@ -86,8 +86,7 @@ async function seedAndInstallIndexedDbFailure(page: Page) {
       stockPosted: false,
     }]));
     localStorage.setItem(journalKey, JSON.stringify([]));
-    localStorage.setItem('hesab_shared_device_v1', 'shop_laptop');
-    localStorage.setItem('hesab_local_activated_device_v1', 'shop_laptop');
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
     localStorage.setItem('__hesab_idb_abort_count', '0');
 
     const nativePut = IDBObjectStore.prototype.put;
@@ -141,7 +140,7 @@ async function seedAndInstallIndexedDbFailure(page: Page) {
 async function openInvoices(page: Page) {
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'فاکتورها و فروش', exact: true }).click();
@@ -1135,8 +1134,7 @@ test('matching localStorage mirror does not override canonical IndexedDB startup
     localStorage.setItem(fifoLayersKey, '[]');
 
     await new Promise<void>((resolve, reject) => {
-      // Seed the v1 schema and let the application's Dexie v2/v3 migrations run.
-      const request = indexedDB.open('hesab-local-first-v1', 1);
+      const request = indexedDB.open('hesab-local-first-v1', 3);
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains('records')) {
@@ -1154,6 +1152,14 @@ test('matching localStorage mirror does not override canonical IndexedDB startup
           outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
         }
         if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+        if (!db.objectStoreNames.contains('syncBatches')) {
+          const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
+          batches.createIndex('createdAt', 'createdAt');
+        }
+        if (!db.objectStoreNames.contains('peerPublications')) {
+          const publications = db.createObjectStore('peerPublications', { keyPath: 'id' });
+          publications.createIndex('createdAt', 'createdAt');
+        }
       };
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
@@ -1781,7 +1787,8 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
   });
 
   await page.addInitScript(async () => {
-    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    localStorage.setItem('hesab_shared_device_v1', 'shop_laptop');
+    localStorage.setItem('hesab_local_activated_device_v1', 'shop_laptop');
     localStorage.setItem('hesab_shared_session_v1', JSON.stringify({
       token: 'test-session-token',
       expiresAt: '2099-12-31T23:59:59.000Z',
