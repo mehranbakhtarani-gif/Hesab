@@ -1,0 +1,59 @@
+name: Phase 4 authenticated live sync acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      device_a:
+        description: Source device
+        required: true
+        type: choice
+        options:
+          - mehran_mobile
+          - ehsan_mobile
+          - shop_laptop
+        default: mehran_mobile
+      device_b:
+        description: Receiving device (must differ from source)
+        required: true
+        type: choice
+        options:
+          - mehran_mobile
+          - ehsan_mobile
+          - shop_laptop
+        default: shop_laptop
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase4-live-sync-acceptance
+  cancel-in-progress: false
+
+jobs:
+  live-sync:
+    name: Authenticated apply, retry, pull and restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HESAB_PHASE4_WORKSPACE_PASSWORD: ${{ secrets.HESAB_PHASE4_WORKSPACE_PASSWORD }}
+      HESAB_PHASE4_DEVICE_A: ${{ inputs.device_a }}
+      HESAB_PHASE4_DEVICE_B: ${{ inputs.device_b }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+      - name: Validate secret configuration
+        run: |
+          if [ -z "$HESAB_PHASE4_WORKSPACE_PASSWORD" ]; then
+            echo "::error::Configure the HESAB_PHASE4_WORKSPACE_PASSWORD repository secret before running this workflow."
+            exit 1
+          fi
+          if [ "$HESAB_PHASE4_DEVICE_A" = "$HESAB_PHASE4_DEVICE_B" ]; then
+            echo "::error::Select two different enrolled devices."
+            exit 1
+          fi
+      - name: Run authenticated live sync round-trip
+        run: node scripts/phase4-live-sync-smoke.mjs
