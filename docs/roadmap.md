@@ -1,9 +1,9 @@
-# CURRENT AUTHORITATIVE CHECKPOINT — 2026-12-25 (Phase 3 automated acceptance closed)
+# CURRENT AUTHORITATIVE CHECKPOINT — 2026-12-26 (PR #15 promoted to main)
 
-**Integration:** `integration/final-main-merge-v2` at `bed223ac6d21a3a09eb0f150713f676a33e0fe2c` (PR #267 documentation checkpoint merged).
+**Main:** `main` at `edd52833ab4866d182ccad379cba4eb2720787d3` (PR #15 merged after exact-head CI passed).
 **Preview branch:** `pwa/preview` at `4a8b9aeb4a7bd56a7026ffeb7d8f89b49b9a4676` (PR #269 documentation checkpoint merged).
 **Deployed application code:** Preview deployment [run #51811799895](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51811799895) succeeded for application commit `3e2bd285bd46d16f44798bef232ef9807f64a859`. Documentation-only follow-up does not change application assets. URL: https://mehranbakhtarani-gif.github.io/Hesab/
-**Main:** unchanged. PR [#15](https://github.com/mehranbakhtarani-gif/Hesab/pull/15) remains Draft and must not be merged yet.
+**Integration candidate:** PR [#15](https://github.com/mehranbakhtarani-gif/Hesab/pull/15) merged at `edd52833ab4866d182ccad379cba4eb2720787d3`. All 9 exact-head checks on `511458caecd00407d0531cb0644c3ea175ff3baa` passed, including both Playwright shards, integration validation, PostgreSQL migration and dependency audit.
 
 ## Phase completion (8 major phases)
 
@@ -16,9 +16,9 @@
 | 3. Local-first IndexedDB and automated recovery | **Complete** | Automated matrix passed: all 30 shared-key legacy migrations, missing mirrors, tombstones, stale/empty mirror authority, blocked/unreadable localStorage, quota failures, divergence, malformed data quarantine, interrupted restore replay/retry, and IndexedDB transaction rollback. Exact-head Integration CI and Playwright passed. Physical private-mode/eviction/restart checks remain in the final device gate. |
 | 4. P2P + Supabase live sync | Core sync and authenticated synthetic bank round-trip passed twice | In-flight transient network outage; session expiry during active operation; physical three-device P2P and heterogeneous network/NAT acceptance. |
 | 5. Encrypted cloud backup and restore | Upload/list/download/read-back and wrong-passphrase/tamper rejection passed; in-app restore browser acceptance merged in PR #263 | Cloud restore interrupted during an actual deployed-device operation and end-to-end restore on deployed devices. |
-| 6. Remove legacy self-hosted sync | Runtime/documentation cleanup complete | Final repository-wide dependency and generated-artifact audit. |
+| 6. Remove legacy self-hosted sync | Runtime/documentation cleanup complete | Lockfile and generated-artifact audit completed on the promotion candidate; retain a follow-up source-wide audit during main maintenance. |
 | 7. Real-device acceptance | Automated three-browser WebRTC full-mesh acceptance passed | Physical Android and laptop acceptance across offline/restart/reconnect and real network/NAT conditions. |
-| 8. PWA Preview and Main release | Preview application deployed successfully | Verify deployed PWA offline write, reload, restart, service-worker update and reconnection. Main promotion remains blocked. |
+| 8. PWA Preview and Main release | Preview deployed; main promoted via PR #15 | Verify deployed PWA offline write, reload, restart, service-worker update and reconnection on the promoted main build. |
 
 ## Verified local recovery and P2P publication protocol
 
@@ -37,10 +37,10 @@
 
 ## Current pull requests
 
-- [#15](https://github.com/mehranbakhtarani-gif/Hesab/pull/15): Integration-to-Main candidate; Draft, do not merge.
+- [#15](https://github.com/mehranbakhtarani-gif/Hesab/pull/15): merged into `main` as `edd52833ab4866d182ccad379cba4eb2720787d3`.
 - PRs [#261](https://github.com/mehranbakhtarani-gif/Hesab/pull/261), [#262](https://github.com/mehranbakhtarani-gif/Hesab/pull/262), [#263](https://github.com/mehranbakhtarani-gif/Hesab/pull/263), [#265](https://github.com/mehranbakhtarani-gif/Hesab/pull/265), [#266](https://github.com/mehranbakhtarani-gif/Hesab/pull/266), [#267](https://github.com/mehranbakhtarani-gif/Hesab/pull/267) and [#269](https://github.com/mehranbakhtarani-gif/Hesab/pull/269) are merged. PR #268 was closed without merging because its source branch history diverged from Preview.
 
-**Release rule:** keep `main` unchanged until Phase 4 fault/session acceptance, Phase 5 deployed restore acceptance, Phase 6 dependency audit, Phase 7 physical-device acceptance and Phase 8 deployed-PWA acceptance are complete.
+**Post-promotion rule:** continue fixes directly on `main`. Physical-device P2P/network acceptance, deployed restore interruption acceptance and deployed-PWA offline/restart acceptance remain open and must be completed before declaring the release fully accepted.
 
 ---
 
