@@ -836,7 +836,15 @@ test('interrupted backup restore keeps its journal after a localStorage quota fa
     localStorage.setItem(prefsKey, JSON.stringify({ displayName: 'نسخه قبلی' }));
     localStorage.setItem(quotaFlag, '1');
     Storage.prototype.setItem = function(key: string, value: string) {
-      if (key === prefsKey && this === localStorage && localStorage.getItem(quotaFlag) === '1') {
+      let isRestoredPreference = false;
+      if (key === prefsKey && this === localStorage) {
+        try {
+          isRestoredPreference = JSON.parse(value)?.displayName === 'نسخه بازیابی‌شده';
+        } catch {
+          // Ignore unrelated/non-JSON writes; the fault targets only the restore payload.
+        }
+      }
+      if (isRestoredPreference && localStorage.getItem(quotaFlag) === '1') {
         nativeSetItem.call(localStorage, quotaFlag, '0');
         throw new DOMException('Simulated restore quota exhaustion', 'QuotaExceededError');
       }
