@@ -3,6 +3,7 @@ name: Playwright browser checks
 on:
   push:
     branches:
+      - main
       - integration/final-main-merge-v2
       - feat/internet-p2p-sync
       - feat/durable-p2p-outbox
