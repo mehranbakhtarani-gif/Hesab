@@ -1,9 +1,11 @@
 # CURRENT AUTHORITATIVE CHECKPOINT — 2026-12-26 (PR #15 promoted to main)
 
-**Main:** `main` at `edd52833ab4866d182ccad379cba4eb2720787d3` (PR #15 merged after exact-head CI passed).
+**Main:** `main` at `ba0d66036c4d0d24677e58ed6fac1c2d3303302c` (post-promotion maintenance; automated test fixes committed directly to main).
 **Preview branch:** `pwa/preview` at `4a8b9aeb4a7bd56a7026ffeb7d8f89b49b9a4676` (PR #269 documentation checkpoint merged).
 **Deployed application code:** Preview deployment [run #51811799895](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51811799895) succeeded for application commit `3e2bd285bd46d16f44798bef232ef9807f64a859`. Documentation-only follow-up does not change application assets. URL: https://mehranbakhtarani-gif.github.io/Hesab/
 **Integration candidate:** PR [#15](https://github.com/mehranbakhtarani-gif/Hesab/pull/15) merged at `edd52833ab4866d182ccad379cba4eb2720787d3`. All 9 exact-head checks on `511458caecd00407d0531cb0644c3ea175ff3baa` passed, including both Playwright shards, integration validation, PostgreSQL migration and dependency audit.
+
+**Current main validation:** the latest test-only maintenance commit `ba0d66036c4d0d24677e58ed6fac1c2d3303302c` corrects Playwright fixtures to seed canonical IndexedDB and locates backup notices by their rendered text. Current exact-head checks: [Playwright #2779](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51861199355) and [Integration #2233](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51861199328) are running; [Dependency audit](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51861199312) passed. Deployed-PWA acceptance was skipped by its workflow condition. Do not mark the test fixes accepted until Playwright and integration complete.
 
 ## Phase completion (8 major phases)
 
