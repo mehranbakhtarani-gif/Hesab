@@ -402,3 +402,49 @@ test('bank reconciliation cloud pull preserves the durable cursor and paginates'
     });
   });
 });
+
+
+test('an invalid in-flight session is cleared without deleting a newer replacement session', async () => {
+  const { applySharedChanges } = await import('./sharedSync');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  let cachedSession = JSON.stringify(testSession);
+  const removed: string[] = [];
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: {
+      getItem: (key: string) => key === 'hesab_shared_session_v1' ? cachedSession : null,
+      removeItem: (key: string) => {
+        removed.push(key);
+        if (key === 'hesab_shared_session_v1') cachedSession = '';
+      },
+    } },
+  });
+  const invalidResponse = async () => new Response(JSON.stringify({
+    error: 'نشست معتبر نیست؛ دوباره وارد شوید.',
+    code: 'SESSION_INVALID',
+  }), { status: 401, headers: { 'content-type': 'application/json' } });
+  try {
+    await withMockedSharedFetch(invalidResponse, async () => {
+      await assert.rejects(
+        applySharedChanges([{ record_key: 'journals', expected_version: 4, data: [] }], testSession, 'a8000000-0000-4000-8000-000000000008'),
+        (error: unknown) => (error as Error & { status?: number }).status === 401,
+      );
+    });
+    assert.equal(cachedSession, '');
+    assert.deepEqual(removed, ['hesab_shared_session_v1']);
+
+    const newerSession = { ...testSession, token: 'newer-session-token' };
+    cachedSession = JSON.stringify(newerSession);
+    await withMockedSharedFetch(invalidResponse, async () => {
+      await assert.rejects(
+        applySharedChanges([{ record_key: 'journals', expected_version: 4, data: [] }], testSession, 'a9000000-0000-4000-8000-000000000009'),
+        (error: unknown) => (error as Error & { status?: number }).status === 401,
+      );
+    });
+    assert.deepEqual(JSON.parse(cachedSession), newerSession, 'a late 401 from an older request must not clear a newer login');
+    assert.deepEqual(removed, ['hesab_shared_session_v1']);
+  } finally {
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
