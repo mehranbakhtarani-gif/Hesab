@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { applyReconciliationDecision, buildBookBankLines, parseBankStatementInput, reconcileBankStatement, type BankReconciliationReport, type BankReviewStatus, type ReconciliationDecision } from '../data/bankReconciliation';
 import { formatMoney, toPersianDigits } from '../data/accountingData';
+import { drainBankReconciliationCloudOutbox, pullBankReconciliationCloudChanges } from '../data/bankReconciliationCloudSync';
 import type { JournalEntry } from '../types';
 import {
   getBankReconciliationReviewConflicts,
@@ -50,9 +51,28 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
     setMessage('در حال بازیابی آخرین تطبیق ذخیره‌شده…');
     void refresh();
     window.addEventListener('hesab:bank-reconciliation-updated', refresh);
+    const retryCloud = () => {
+      void drainBankReconciliationCloudOutbox()
+        .then(() => pullBankReconciliationCloudChanges())
+        .then((result) => {
+          if (active && result.applied > 0) window.dispatchEvent(new Event('hesab:bank-reconciliation-updated'));
+        })
+        .catch(() => {
+          // Local IndexedDB remains authoritative; the durable cloud outbox retries later.
+        });
+    };
+    window.addEventListener('online', retryCloud);
+    void pullBankReconciliationCloudChanges()
+      .then((result) => {
+        if (active && result.applied > 0) window.dispatchEvent(new Event('hesab:bank-reconciliation-updated'));
+      })
+      .catch(() => {
+        // No session/network is not a local-read or local-write failure.
+      });
     return () => {
       active = false;
       window.removeEventListener('hesab:bank-reconciliation-updated', refresh);
+      window.removeEventListener('online', retryCloud);
     };
   }, [open]);
   const bankAccounts = useMemo(() => {
@@ -78,7 +98,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
       setReviewConflictRowIds(getBankReconciliationReviewConflicts(saved));
       setSourceFileName(file.name);
       setChoices({}); setNotes({});
-      setMessage(toPersianDigits(lines.length) + ' ردیف وارد شد؛ گزارش محلی و قصد انتشار P2P به‌صورت پایدار ثبت شدند.');
+      setMessage(toPersianDigits(lines.length) + ' ردیف وارد شد؛ گزارش محلی و صف‌های پایدار P2P و Supabase ثبت شدند؛ انتشار ابری در پس‌زمینه انجام می‌شود.');
     } catch (error) {
       setMessage(error instanceof Error ? 'ذخیره گزارش ناموفق بود: ' + error.message : 'خواندن یا ذخیره فایل ناموفق بود.');
     } finally { setSaving(false); }
@@ -96,7 +116,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
       const saved = await saveBankReconciliationSession(next, sourceFileName, decision, true);
       setReport(saved.report);
       setReviewConflictRowIds(getBankReconciliationReviewConflicts(saved));
-      setMessage(status === 'confirmed' ? 'تطبیق تأیید شد؛ رویداد ممیزی و قصد انتشار P2P پایدار ثبت شدند.' : 'تصمیم بازبین و قصد انتشار P2P به‌صورت پایدار ثبت شدند.');
+      setMessage(status === 'confirmed' ? 'تطبیق تأیید شد؛ رویداد ممیزی و صف‌های پایدار P2P و Supabase ثبت شدند؛ انتشار ابری در پس‌زمینه انجام می‌شود.' : 'تصمیم بازبین و صف‌های پایدار P2P و Supabase ثبت شدند؛ انتشار ابری در پس‌زمینه انجام می‌شود.');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'ذخیره تصمیم ناموفق بود.'); }
     finally { setSaving(false); }
   };
@@ -118,7 +138,7 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
             <label className="text-xs font-semibold space-y-1"><span>حساب بانکی دفتر</span><select value={accountCode} onChange={e=>{setAccountCode(e.target.value);setReport(null);}} className="w-full rounded-lg border border-light-outline-variant bg-transparent p-2"><option value="">انتخاب حساب</option>{bankAccounts.map(a=><option key={a.code} value={a.code}>{a.code} · {a.title}</option>)}</select></label>
             <label className="text-xs font-semibold space-y-1"><span>نام بازبین</span><input value={reviewer} onChange={e=>setReviewer(e.target.value)} className="w-full rounded-lg border border-light-outline-variant bg-transparent p-2"/></label>
           </div>
-          <div role="note" className="rounded-lg border border-amber-500/40 bg-amber-50 dark:bg-amber-950/20 p-2 text-xs text-amber-900 dark:text-amber-100">گزارش و تصمیم‌های بازبین ابتدا در IndexedDB محلی ثبت می‌شوند؛ سپس از طریق صف پایدار P2P به دستگاه‌های جفت‌شده ارسال می‌شوند. در صورت نبود اینترنت یا همتا، قصد انتشار حفظ می‌شود. بکاپ JSON و اسنپ‌شات‌های محلی نیز شامل این داده‌ها هستند.</div>
+          <div role="note" className="rounded-lg border border-amber-500/40 bg-amber-50 dark:bg-amber-950/20 p-2 text-xs text-amber-900 dark:text-amber-100">گزارش و تصمیم‌های بازبین ابتدا در IndexedDB محلی و همراه با صف پایدار انتشار ثبت می‌شوند؛ سپس از طریق P2P و Supabase احراز هویت‌شده همگام می‌شوند. در نبود اینترنت، همتا یا نشست معتبر، دادهٔ محلی حفظ می‌شود و انتشار ابری در صف باقی می‌ماند. فایل خام صورت‌حساب فقط روی دستگاه مبدأ می‌ماند.</div>
           {message && <div role="status" aria-live="polite" className="rounded-lg border border-light-outline-variant p-2 text-xs">{message}</div>}
           {reviewConflictRowIds.length > 0 && <div role="alert" className="rounded-lg border border-amber-500/50 bg-amber-50 dark:bg-amber-950/30 p-2 text-xs text-amber-900 dark:text-amber-100">{toPersianDigits(reviewConflictRowIds.length)} ردیف در چند دستگاه تصمیم‌های متفاوت دارند. همهٔ رویدادها حفظ شده‌اند و این ردیف‌ها تا ثبت تصمیم نهایی جدید در وضعیت «در انتظار بررسی» می‌مانند.</div>}
           {summary && <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
