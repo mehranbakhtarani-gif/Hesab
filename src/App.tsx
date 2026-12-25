@@ -2875,6 +2875,13 @@ function HesabApp() {
         [STORAGE_KEYS.company]: company,
         [STORAGE_KEYS.invoiceSettings]: invoiceSettings,
       };
+      // React state can lag behind canonical IndexedDB after legacy mirror hydration.
+      // Resolve each legacy storage key to its canonical SharedRecordKey before reading.
+      // This keeps tombstone calculation anchored to the durable pre-reset records.
+      for (const storageKey of Object.keys(previousSharedValues)) {
+        const recordKey = SHARED_STORAGE_KEY_MAP[storageKey];
+        if (recordKey) previousSharedValues[storageKey] = await readLocalRecord(recordKey);
+      }
       const peerResetEntries = Object.entries(sharedResetValues)
         .filter(([key]) => Object.prototype.hasOwnProperty.call(previousSharedValues, key));
       const invalidPeerResetKeys = peerResetEntries

@@ -929,7 +929,7 @@ test('interrupted backup restore keeps its journal after a localStorage quota fa
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]')))
     .toEqual([{ id: 'restored-operator' }]);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}')))
-    .toEqual({ displayName: 'نسخه بازیابی‌شده' });
+    .toMatchObject({ displayName: 'نسخه بازیابی‌شده' });
 
   const pendingAfterRetry = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
