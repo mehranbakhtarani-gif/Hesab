@@ -127,6 +127,7 @@ async function seedAndInstallIndexedDbFailure(page: Page) {
       request.onsuccess = () => {
         const db = request.result;
         const transaction = db.transaction('meta', 'readwrite');
+        transaction.objectStore('meta').put({ key: 'activeSyncDeviceId', value: 'mehran_mobile' });
         transaction.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
         transaction.oncomplete = () => { localStorage.setItem('__hesab_test_db_ready', '1'); db.close(); resolve(); };
         transaction.onerror = () => reject(transaction.error);
