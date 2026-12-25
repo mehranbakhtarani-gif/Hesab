@@ -1874,6 +1874,21 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
     db.close();
   });
 
+  // The shared first-run helper has an init script that restores its default
+  // device identity on every navigation. Re-apply the recovered session after
+  // that helper script so the reload actually boots as shop_laptop.
+  await page.addInitScript(() => {
+    const session = {
+      token: 'test-session-token',
+      expiresAt: '2099-12-31T23:59:59.000Z',
+      deviceId: 'shop_laptop',
+      deviceLabel: 'لپ‌تاپ مغازه',
+    };
+    localStorage.setItem('hesab_shared_device_v1', 'shop_laptop');
+    localStorage.setItem('hesab_local_activated_device_v1', 'shop_laptop');
+    localStorage.setItem('hesab_shared_session_v1', JSON.stringify(session));
+  });
+
   // Reload the application with the recovered session and durable fixture.
   await page.reload();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
