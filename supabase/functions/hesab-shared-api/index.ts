@@ -287,9 +287,12 @@ Deno.serve(async (req: Request) => {
   if (!body) return json(req, { error: "درخواست نامعتبر است یا از سقف حجم عبور کرده است." }, 400);
   const action = String(body.action ?? "");
   const requestBytes = new TextEncoder().encode(JSON.stringify(body)).length;
-  const largeBackupUploadActions = new Set(["cloud_backup_upload", "backup_upload"]);
-  if (!largeBackupUploadActions.has(action) && requestBytes > 2_500_000) {
+  const largePayloadActions = new Set(["cloud_backup_upload", "backup_upload", "bank_reconciliation_apply"]);
+  if (!largePayloadActions.has(action) && requestBytes > 2_500_000) {
     return json(req, { error: "حجم درخواست از سقف مجاز بیشتر است." }, 413);
+  }
+  if (action === "bank_reconciliation_apply" && requestBytes > 15_000_000) {
+    return json(req, { error: "حجم گزارش‌های تطبیق بانکی از سقف مجاز بیشتر است." }, 413);
   }
 
   if (action === "setup" || action === "login") {
