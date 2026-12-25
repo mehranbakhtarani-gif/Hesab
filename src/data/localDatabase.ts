@@ -658,6 +658,52 @@ export async function listLocalStorageMirrorPending(): Promise<LocalStorageMirro
     : [];
 }
 
+export interface DeferredSyncOutboxCandidate {
+  record: LocalRecordRow;
+  pending?: LocalOutboxRow;
+  hasOpenConflict: boolean;
+}
+
+export interface DeferredSyncOutboxPlan {
+  row: LocalOutboxRow;
+  replacePending: boolean;
+}
+
+/** Build retry-safe outbox rows for local edits deferred until device identity is restored. */
+export function planDeferredSyncOutbox(
+  candidates: DeferredSyncOutboxCandidate[],
+  deviceId: SharedDeviceId,
+  createId: () => string,
+  createdAt = new Date().toISOString(),
+): { plans: DeferredSyncOutboxPlan[]; remainingDeferredKeys: SharedRecordKey[] } {
+  const plans: DeferredSyncOutboxPlan[] = [];
+  const remainingDeferredKeys: SharedRecordKey[] = [];
+  for (const candidate of candidates) {
+    const { record, pending, hasOpenConflict } = candidate;
+    if (hasOpenConflict) {
+      remainingDeferredKeys.push(record.key);
+      continue;
+    }
+    const id = pending?.id ?? createId();
+    if (!id) throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
+    plans.push({
+      replacePending: Boolean(pending),
+      row: {
+        id,
+        deviceId,
+        localRevision: record.revision,
+        recordKey: record.key,
+        expectedVersion: Math.max(0, Number(pending?.expectedVersion ?? record.remoteVersion ?? 0)),
+        data: record.data,
+        deleted: record.deleted === true,
+        status: 'pending',
+        createdAt: pending?.createdAt ?? createdAt,
+      },
+    });
+  }
+  return { plans, remainingDeferredKeys };
+}
+
 export async function bindLocalSyncDeviceIdentity(deviceId: SharedDeviceId): Promise<number> {
   if (!isSharedDeviceId(deviceId)) throw new Error('شناسه دستگاه همگام‌سازی معتبر نیست.');
   const db = getDatabase();
@@ -668,44 +714,34 @@ export async function bindLocalSyncDeviceIdentity(deviceId: SharedDeviceId): Pro
     const keys = bootstrapped && Array.isArray(deferred?.value)
       ? [...new Set(deferred.value.filter((key): key is SharedRecordKey => isSharedRecordKey(String(key))))]
       : [];
-    let queued = 0;
-    const remainingDeferredKeys: SharedRecordKey[] = [];
+    const candidates: DeferredSyncOutboxCandidate[] = [];
+    const metadata = await db.meta.toArray();
+    const openConflictKeys = new Set(metadata
+      .filter((row) => row.key.startsWith('syncConflict:') && row.value && typeof row.value === 'object')
+      .map((row) => row.value as LocalSyncConflict)
+      .filter((conflict) => conflict.status === 'open')
+      .map((conflict) => conflict.recordKey));
     for (const recordKey of keys) {
       const current = await db.records.get(recordKey);
       if (!current) continue;
-      const openConflict = (await db.meta.toArray()).some((row) => {
-        if (!row.key.startsWith('syncConflict:') || !row.value || typeof row.value !== 'object') return false;
-        const conflict = row.value as LocalSyncConflict;
-        return conflict.recordKey === recordKey && conflict.status === 'open';
-      });
-      if (openConflict) {
-        remainingDeferredKeys.push(recordKey);
-        continue;
-      }
       const pending = await db.outbox.where({ recordKey, status: 'pending' }).first();
-      const id = pending?.id ?? (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '');
-      if (!id) throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
-      const row: LocalOutboxRow = {
-        id,
-        deviceId,
-        localRevision: current.revision,
-        recordKey,
-        expectedVersion: Math.max(0, Number(pending?.expectedVersion ?? current.remoteVersion ?? 0)),
-        data: current.data,
-        deleted: current.deleted === true,
-        status: 'pending',
-        createdAt: pending?.createdAt ?? new Date().toISOString(),
-      };
-      if (pending) await db.outbox.put(row);
-      else await db.outbox.add(row);
-      queued += 1;
+      candidates.push({ record: current, pending, hasOpenConflict: openConflictKeys.has(recordKey) });
     }
-    if (remainingDeferredKeys.length) {
-      await db.meta.put({ key: 'syncIdentityDeferredRecordKeys', value: remainingDeferredKeys });
+    const plan = planDeferredSyncOutbox(
+      candidates,
+      deviceId,
+      () => typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '',
+    );
+    for (const item of plan.plans) {
+      if (item.replacePending) await db.outbox.put(item.row);
+      else await db.outbox.add(item.row);
+    }
+    if (plan.remainingDeferredKeys.length) {
+      await db.meta.put({ key: 'syncIdentityDeferredRecordKeys', value: plan.remainingDeferredKeys });
     } else if (deferred) {
       await db.meta.delete('syncIdentityDeferredRecordKeys');
     }
-    return queued;
+    return plan.plans.length;
   });
 }
 
