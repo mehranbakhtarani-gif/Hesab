@@ -7,8 +7,9 @@ const PASSPHRASE = 'phase5-cloud-restore-acceptance-passphrase';
 
 async function enterOfflineDashboard(page: Page) {
   await page.goto('./');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  const offlineEntry = page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' });
+  await expect(offlineEntry).toBeVisible({ timeout: 30_000 });
+  await offlineEntry.click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 }
 
