@@ -386,6 +386,19 @@ Deno.serve(async (req: Request) => {
     return json(req, { success: true, result: applied.data });
   }
 
+  if (action === "bank_reconciliation_test_cleanup") {
+    const sessionId = String(body.session_id ?? "");
+    if (!sessionId.startsWith("phase4-live-acceptance-") || sessionId.length > 200) {
+      return json(req, { error: "پاک‌سازی فقط برای شناسهٔ تست مصنوعی مجاز است." }, 400);
+    }
+    const cleaned = await admin.rpc("hesab_cleanup_bank_reconciliation_test_session", {
+      p_device_id: session.deviceId,
+      p_session_id: sessionId,
+    });
+    if (cleaned.error) return json(req, { error: "پاک‌سازی نشست مصنوعی همگام‌سازی انجام نشد." }, 500);
+    return json(req, { success: true, cleaned: cleaned.data === true });
+  }
+
   if (action === "bank_reconciliation_pull") {
     const cursor = Number(body.cursor ?? 0);
     if (!Number.isSafeInteger(cursor) || cursor < 0) {
