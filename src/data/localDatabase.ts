@@ -96,12 +96,14 @@ function getDatabase(): HesabLocalDatabase {
   return database;
 }
 
-function getActiveDeviceId(): SharedDeviceId {
-  if (typeof window === 'undefined') throw new Error('شناسه دستگاه در دسترس نیست.');
-  const deviceId = window.localStorage.getItem('hesab_shared_device_v1') ?? '';
-  if (!isSharedDeviceId(deviceId)) {
-    throw new Error('ابتدا یکی از سه دستگاه مجاز را انتخاب کنید.');
-  }
+export function normalizeLocalSyncDeviceId(value: unknown): SharedDeviceId | null {
+  return isSharedDeviceId(typeof value === 'string' ? value : '') ? value as SharedDeviceId : null;
+}
+
+/** Read the selected sync identity from durable local metadata, never localStorage. */
+async function getActiveDeviceId(db: HesabLocalDatabase): Promise<SharedDeviceId> {
+  const deviceId = normalizeLocalSyncDeviceId((await db.meta.get('activeSyncDeviceId'))?.value);
+  if (!deviceId) throw new Error('شناسه دستگاه همگام‌سازی در پایگاه محلی ثبت نشده است؛ اتصال همگام‌سازی را دوباره برقرار کنید.');
   return deviceId;
 }
 
@@ -155,7 +157,7 @@ export async function persistLocalRecord(
   return db.transaction('rw', db.records, db.outbox, db.meta, async () => {
     const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
     const shouldQueue = shouldQueueLocalSync(enqueueForSync, syncReady);
-    const deviceId = shouldQueue ? getActiveDeviceId() : null;
+    const deviceId = shouldQueue ? await getActiveDeviceId(db) : null;
     const outboxId = shouldQueue
       ? (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '')
       : undefined;
@@ -263,7 +265,7 @@ export async function persistLocalRecords(
     const enqueueRecords = recordsToPersist.filter((record) => record.options?.enqueueForSync === true);
     const syncReady = (await db.meta.get('syncBootstrapped'))?.value === true;
     const shouldQueue = shouldQueueLocalSync(enqueueRecords.length > 0, syncReady);
-    const deviceId = shouldQueue ? getActiveDeviceId() : null;
+    const deviceId = shouldQueue ? await getActiveDeviceId(db) : null;
     const outboxIds = new Map<SharedRecordKey, string>();
     if (shouldQueue) {
       for (const record of enqueueRecords) {
@@ -647,8 +649,13 @@ export async function listLocalStorageMirrorPending(): Promise<LocalStorageMirro
     : [];
 }
 
-export async function markLocalSyncBootstrapped(): Promise<void> {
-  await getDatabase().meta.put({ key: 'syncBootstrapped', value: true });
+export async function markLocalSyncBootstrapped(deviceId: SharedDeviceId): Promise<void> {
+  if (!isSharedDeviceId(deviceId)) throw new Error('شناسه دستگاه همگام‌سازی معتبر نیست.');
+  const db = getDatabase();
+  await db.transaction('rw', db.meta, async () => {
+    await db.meta.put({ key: 'activeSyncDeviceId', value: deviceId });
+    await db.meta.put({ key: 'syncBootstrapped', value: true });
+  });
 }
 
 export interface LocalSyncConflict {
@@ -713,12 +720,12 @@ export async function enqueueLocalRecordForSync(
   deleted = false,
 ): Promise<void> {
   const db = getDatabase();
-  const deviceId = getActiveDeviceId();
   if (typeof crypto === 'undefined' || !('randomUUID' in crypto)) {
     throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
   }
   const id = crypto.randomUUID();
-  await db.transaction('rw', db.records, db.outbox, async () => {
+  await db.transaction('rw', db.records, db.outbox, db.meta, async () => {
+    const deviceId = await getActiveDeviceId(db);
     const current = await db.records.get(recordKey);
     const pending = await db.outbox.where({ recordKey, status: 'pending' }).first();
     const row: LocalOutboxRow = {
