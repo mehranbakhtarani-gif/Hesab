@@ -869,6 +869,11 @@ function HesabApp() {
     let active = true;
     recoverPendingBackupRestore()
       .then(async (backupRestoreRecovery) => {
+        if (backupRestoreRecovery.mirrorPendingKeys.length > 0) {
+          setStorageRecoveryError(
+            `بازیابی تنظیمات دستگاه در localStorage معلق ماند (${backupRestoreRecovery.mirrorPendingKeys.join(', ')}). داده‌های تجاری در IndexedDB مستقل و قابل ثبت باقی می‌مانند؛ بازیابی تنظیمات در بارگذاری بعدی دوباره تلاش می‌شود.`,
+          );
+        }
         // Retry only mirror writes whose legacy baseline is unchanged. The repair
         // helper preserves divergent copies for the conflict gate below.
         await repairPendingLocalStorageMirrors();
