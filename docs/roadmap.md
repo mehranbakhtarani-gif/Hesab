@@ -1,8 +1,8 @@
-# CURRENT AUTHORITATIVE CHECKPOINT — 2026-12-25 (after Preview deployment)
+# CURRENT AUTHORITATIVE CHECKPOINT — 2026-12-25 (after PR #263 and Preview sync)
 
-**Integration:** `integration/final-main-merge-v2` at `0b86d5eb90f8a56df9350f49044501ac98c87be0`.  
-**Preview:** PR #257 is merged. `pwa/preview` is at `55a19d74a73e249a379dad37c4857f47a53a5762`; GitHub Pages workflow [#51750563253](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51750563253) completed successfully. Deployed URL: https://mehranbakhtarani-gif.github.io/Hesab/  
-**Main:** unchanged. PR #15 remains Draft.
+**Integration:** `integration/final-main-merge-v2` at `29a1f348301f9e48dd4992bdc7cd2ec0474a9498`.
+**Preview:** `pwa/preview` includes this Integration snapshot via PRs [#265](https://github.com/mehranbakhtarani-gif/Hesab/pull/265) and [#266](https://github.com/mehranbakhtarani-gif/Hesab/pull/266), at merge commit `3e2bd285bd46d16f44798bef232ef9807f64a859`. PWA Preview deployment [#51811799895](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51811799895) succeeded. Deployed URL: https://mehranbakhtarani-gif.github.io/Hesab/
+**Main:** unchanged. PR [#15](https://github.com/mehranbakhtarani-gif/Hesab/pull/15) remains Draft and must not be merged yet.
 
 ## Phase completion (8 major phases)
 
@@ -12,24 +12,39 @@ Only **2 of 8 phases are fully closed**. This is a phase count, not a weighted c
 |---|---|---|
 | 1. P2P and local persistence foundation | Complete | — |
 | 2. Lifecycle v2 | Complete | — |
-| 3. Local-first IndexedDB and recovery | In progress | PR #261 adds browser-level startup recovery for missing mirrors and tombstone preservation; still need broader interrupted restore, migration, quota and restart coverage. |
-| 4. P2P + Supabase live sync | Core cloud sync deployed; synthetic live bank acceptance passed twice | Real network outage during in-flight live request; expiry during active operation; physical three-device P2P and heterogeneous network/NAT tests. |
-| 5. Encrypted cloud backup and restore | Encrypted cloud upload/list/download/read-back passed; wrong-passphrase/tamper rejection passed | Actual in-app restore and interrupted restore acceptance. |
-| 6. Remove legacy self-hosted sync | Runtime/documentation cleanup complete | Final dependency/build-artifact audit. |
-| 7. Real-device acceptance | In progress | Physical Android three-device, restart/retry, heterogeneous network and NAT acceptance remains a release gate. |
-| 8. PWA Preview and Main release | Latest Integration deployed to Preview | Deployed offline/reload/restart and update lifecycle acceptance still required; Main promotion blocked. |
+| 3. Local-first IndexedDB and recovery | In progress | PRs [#261](https://github.com/mehranbakhtarani-gif/Hesab/pull/261) and [#262](https://github.com/mehranbakhtarani-gif/Hesab/pull/262) merged; missing-mirror recovery, tombstone preservation and legacy-only migration browser tests passed exact-head CI. Broader quota, interrupted restore, divergence, inaccessible-storage and restart matrix remains. |
+| 4. P2P + Supabase live sync | Core cloud sync deployed; authenticated synthetic two-device bank acceptance passed twice | Real transient network outage during an in-flight live request; session expiry during an active operation; physical three-device P2P and heterogeneous network/NAT acceptance. |
+| 5. Encrypted cloud backup and restore | Cloud upload/list/download/read-back and wrong-passphrase/tamper rejection passed; PR #263 adds in-app restore browser acceptance | Complete interrupted-restore and deployed-device restore acceptance. |
+| 6. Remove legacy self-hosted sync | Runtime/documentation cleanup complete | Final repository-wide dependency and generated-artifact audit. |
+| 7. Real-device acceptance | Automated three-browser WebRTC full-mesh acceptance passed | Physical Android and laptop acceptance across offline/restart/reconnect and real network/NAT conditions. |
+| 8. PWA Preview and Main release | Latest Integration snapshot deployed to Preview | Verify actual deployed PWA offline write, reload, restart, service-worker update and reconnection. Main promotion remains blocked. |
 
-## Current PRs
+## Verified P2P publication crash boundary
+
+The canonical shared-record write and its P2P publication intent are persisted in the same Dexie transaction in `hesab-local-first-v1`. A separate recovery step transfers the stable intent to the per-peer operation journal and deletes the source intent only after that handoff succeeds. This avoids claiming a cross-database atomic transaction.
+
+The current browser suite includes:
+- Sender reload after the canonical business commit but before peer-journal handoff.
+- Multi-record accounting batch recovery (journal, invoice and inventory intents).
+- Purchase-order and cheque publication intent recovery after reload.
+- Receiver durable Inbox/business commit before ACK, including receiver reload and idempotent retransmission.
+
+These tests cover the persistence/handoff protocol, but Phase 3 and Phase 4 remain open until the broader domain callsite audit and physical/fault acceptance gates are complete.
+
+## Exact-head validation
+
+- Integration commit `29a1f348301f9e48dd4992bdc7cd2ec0474a9498`: Integration checks, Playwright browser checks, PostgreSQL migration tests and dependency audit all completed successfully.
+- Phase 3 PR #261 head `627cf0ba8bda620842b6e7d1aeaceb3fea4d00ba`: Integration, Playwright and PostgreSQL checks succeeded.
+- Phase 3 PR #262 head `98ccee08e1cf880c0cf10a0d276f4bbc4119a1b8`: Integration, Playwright and PostgreSQL checks succeeded.
+- Phase 5 PR #263 head `dacaa2a2a8b4e37f4d2b2bfd45e2c4b2772acfd1`: Integration, Playwright, PostgreSQL and dependency audit succeeded; one earlier Playwright run was cancelled and its retry passed both shards.
+- Preview merge commit `3e2bd285bd46d16f44798bef232ef9807f64a859`: PWA Preview deployment succeeded.
+
+## Current pull requests
 
 - [#15](https://github.com/mehranbakhtarani-gif/Hesab/pull/15): Integration-to-Main candidate; Draft, do not merge.
-- [#261](https://github.com/mehranbakhtarani-gif/Hesab/pull/261): Phase 3 startup mirror recovery and tombstone preservation browser tests; exact-head CI pending.
-- PR #257 is merged and deployed; no longer open.
+- PRs [#261](https://github.com/mehranbakhtarani-gif/Hesab/pull/261), [#262](https://github.com/mehranbakhtarani-gif/Hesab/pull/262), [#263](https://github.com/mehranbakhtarani-gif/Hesab/pull/263), [#265](https://github.com/mehranbakhtarani-gif/Hesab/pull/265) and [#266](https://github.com/mehranbakhtarani-gif/Hesab/pull/266) are merged.
 
-## Verified Phase 4 live acceptance
-
-PRs #258/#259 implemented the bank cloud schema/API and gated live acceptance. Live runs [#51742564119](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51742564119) and [#51742573583](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51742573583) passed authenticated synthetic two-device apply/pull, same-operation retry, duplicate event dedupe, HTTP 409 conflict handling, append-only concurrent review events, revoked-session rejection, encrypted AES-GCM/PBKDF2 backup round-trip, wrong-passphrase/tamper rejection, and cleanup. The controlled test replaced active sessions for `mehran_mobile` and `shop_laptop`; sign in again on those devices.
-
-**Release rule:** keep `main` unchanged until Phase 3 recovery, remaining live Phase 4 fault cases, in-app encrypted restore, final dependency audit, deployed PWA acceptance and physical-device gates are complete.
+**Release rule:** keep `main` unchanged until the remaining local recovery, live network/session fault, interrupted restore, dependency audit, physical-device and deployed-PWA acceptance gates are complete.
 
 ---
 
@@ -43,7 +58,7 @@ PRs #258/#259 implemented the bank cloud schema/API and gated live acceptance. L
 - Phase 4 acceptance details: [PHASE4_LIVE_SYNC_ACCEPTANCE.md](docs/roadmap/PHASE4_LIVE_SYNC_ACCEPTANCE.md).
 
 
-## Current authoritative checkpoint — 2026-12-25
+## Superseded historical checkpoint — 2026-12-25 (retained for audit)
 
 **Integration branch:** `integration/final-main-merge-v2`  
 **Latest integration commit:** `ad3d76d6961a1bd49ba689f12962f0461a424447`  
