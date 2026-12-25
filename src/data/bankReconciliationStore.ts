@@ -1,8 +1,17 @@
-import { listLocalMetaEntries, readLocalMetaValue, persistLocalMetaEntriesAtomically } from './localDatabase';
+import { listLocalMetaEntries, readLocalMetaValue, persistLocalMetaEntriesAtomically, deleteLocalMetaValue } from './localDatabase';
 import type { BankReconciliationReport, ReconciliationDecision } from './bankReconciliation';
 
 const SESSION_PREFIX = 'bankReconciliation:session:';
 const LAST_SESSION_KEY = 'bankReconciliation:lastSession';
+const CLOUD_OUTBOX_PREFIX = 'bankReconciliation:cloudOutbox:';
+
+export interface BankReconciliationCloudOutboxEntry {
+  operationId: string;
+  session: StoredBankReconciliationSession;
+  createdAt: string;
+  status: 'pending' | 'blocked';
+  lastError?: string;
+}
 export interface BankReconciliationReviewEvent {
   version: 1;
   eventId: string;
@@ -365,9 +374,20 @@ export async function saveBankReconciliationSession(
       ...(externalConflictRowIds.length ? { externalConflictRowIds } : {}),
       reviewEvents: nextEvent ? [...previousEvents, nextEvent] : previousEvents,
     };
-    return proposedEntries.map((entry) => entry.key === SESSION_PREFIX + report.sessionId
-      ? { ...entry, value: persistedSession }
-      : entry);
+    const operationId = globalThis.crypto?.randomUUID?.();
+    if (!operationId) throw new Error('ساخت شناسهٔ امن صف همگام‌سازی ابری ممکن نشد.');
+    const cloudOutboxEntry: BankReconciliationCloudOutboxEntry = {
+      operationId,
+      session: persistedSession,
+      createdAt: new Date().toISOString(),
+      status: 'pending',
+    };
+    return [
+      ...proposedEntries.map((entry) => entry.key === SESSION_PREFIX + report.sessionId
+        ? { ...entry, value: persistedSession }
+        : entry),
+      { key: CLOUD_OUTBOX_PREFIX + operationId, value: cloudOutboxEntry },
+    ];
   }, (_existingEntries, _proposedEntries, resolvedEntries) => {
     if (!publishToPeers) return [];
     const stored = resolvedEntries.find((entry) => entry.key === SESSION_PREFIX + report.sessionId)?.value;
@@ -387,6 +407,16 @@ export async function saveBankReconciliationSession(
     }];
   });
   return persistedSession;
+}
+
+export async function loadBankReconciliationSession(sessionId: string): Promise<StoredBankReconciliationSession | null> {
+  if (!sessionId.trim() || sessionId.length > 200) return null;
+  const value = await readLocalMetaValue<unknown>(SESSION_PREFIX + sessionId);
+  if (value === undefined) return null;
+  if (!isStoredBankReconciliationSession(value) || value.report.sessionId !== sessionId) {
+    throw new Error('گزارش تطبیق بانکی محلی معتبر نیست؛ همگام‌سازی متوقف شد.');
+  }
+  return value;
 }
 
 /** Recover the most recently saved report; malformed pointers/data fail closed. */
@@ -466,4 +496,30 @@ export function prepareBankReconciliationBackupRestore(
   ];
   entries.push({ key: LAST_SESSION_KEY, value: value.lastSessionId });
   return entries;
+}
+
+
+export async function listPendingBankReconciliationCloudOutbox(): Promise<Array<{ key: string; value: BankReconciliationCloudOutboxEntry }>> {
+  const entries = await listLocalMetaEntries(CLOUD_OUTBOX_PREFIX);
+  return entries.filter((entry): entry is { key: string; value: BankReconciliationCloudOutboxEntry } =>
+    Boolean(entry.value) && typeof entry.value === 'object' &&
+    typeof (entry.value as BankReconciliationCloudOutboxEntry).operationId === 'string' &&
+    isStoredBankReconciliationSession((entry.value as BankReconciliationCloudOutboxEntry).session) &&
+    (entry.value as BankReconciliationCloudOutboxEntry).status === 'pending'
+  ).sort((left, right) => left.value.createdAt.localeCompare(right.value.createdAt));
+}
+
+export async function completeBankReconciliationCloudOutbox(operationId: string): Promise<void> {
+  await deleteLocalMetaValue(CLOUD_OUTBOX_PREFIX + operationId);
+}
+
+export async function blockBankReconciliationCloudOutbox(operationId: string, reason: string): Promise<void> {
+  const key = CLOUD_OUTBOX_PREFIX + operationId;
+  const current = await readLocalMetaValue<unknown>(key);
+  if (!current || typeof current !== 'object') return;
+  const entry = current as BankReconciliationCloudOutboxEntry;
+  await persistLocalMetaEntriesAtomically([{
+    key,
+    value: { ...entry, status: 'blocked', lastError: reason.slice(0, 500) },
+  }]);
 }
