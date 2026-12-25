@@ -37,7 +37,7 @@ import {
   type CloudBackupManifest,
 } from '../data/cloudBackup';
 import { getSavedSharedSession } from '../data/sharedSync';
-import { chooseWorkspaceFolder, disconnectWorkspaceFolder, getWorkspaceFolderStatus, WorkspaceFolderStatus, watchWorkspaceFolder, writeWorkspaceFolderSnapshot } from '../data/workspaceFolder';
+import { chooseWorkspaceFolder, disconnectWorkspaceFolder, getWorkspaceFolderStatus, WorkspaceFolderStatus, writeEncryptedBackupArchive } from '../data/workspaceFolder';
 import {
   CompanySettings,
   ConflictPolicy,
@@ -246,11 +246,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     void getWorkspaceFolderStatus().then((status) => { if (!cancelled) setWorkspaceFolderStatus(status); }).catch((error) => {
       if (!cancelled) setBackupNotice(error instanceof Error ? error.message : 'خواندن وضعیت پوشه ناموفق بود.');
     });
-    const stopWatching = watchWorkspaceFolder((raw) => {
-      setExternalFolderSnapshot(raw);
-      setBackupNotice('تغییر بیرونی در فایل فضای کاری این دستگاه شناسایی شد؛ واردسازی فقط با تأیید شما انجام می‌شود.');
-    }, (error) => setBackupNotice(error.message));
-    return () => { cancelled = true; stopWatching(); };
+    return () => { cancelled = true; };
   }, [open, activeTab]);
   useEffect(() => {
     if (!open || activeTab !== 'backup' || !getSavedSharedSession()) return;
@@ -370,8 +366,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }
       const manifest = await uploadEncryptedCloudBackup(envelope);
       setCloudBackups((previous) => [manifest, ...previous.filter((item) => item.backup_id !== manifest.backup_id)]);
-      setBackupNotice('بکاپ رمزگذاری‌شده در فضای خصوصی Supabase ذخیره و مانیفست آن ثبت شد.');
-      onNotify('بکاپ رمزگذاری‌شدهٔ ابری با موفقیت ثبت شد.');
+      setBackupNotice(manifest.retention_warning ? 'بکاپ جدید در Supabase ذخیره شد و سه نقطهٔ بازیابی آخر حفظ شدند؛ پاک‌سازی فایل‌های قدیمیِ پنهان‌شده نیازمند بررسی سرور است.' : 'بکاپ رمزگذاری‌شده در فضای خصوصی Supabase ذخیره و سه نسخهٔ آخر این دستگاه نگهداری شدند.');
+      onNotify(manifest.retention_warning ? 'بکاپ ابری ذخیره شد؛ پاک‌سازی نهایی فایل‌های قدیمی نیازمند بررسی است.' : 'بکاپ رمزگذاری‌شدهٔ ابری با موفقیت ثبت شد.');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'آپلود بکاپ ابری ناموفق بود.';
       setBackupNotice(message);
@@ -438,26 +434,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleSaveToLocalFolder = async () => {
+    if (backupPassphrase.trim().length < 4) {
+      setBackupNotice('برای ذخیرهٔ بکاپ رمزگذاری‌شده، ابتدا رمز عبور حداقل ۴ نویسه‌ای وارد کنید.');
+      return;
+    }
     setFolderBusy(true);
     try {
       const status = await chooseWorkspaceFolder();
-      await writeWorkspaceFolderSnapshot({ ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() });
+      const snapshot = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
+      const envelope = await encryptBackupPayload(JSON.stringify(snapshot), backupPassphrase);
+      if (envelope.alg !== 'AES-GCM-PBKDF2') throw new Error('آرشیو پوشه فقط بکاپ AES-GCM رمزگذاری‌شده را می‌پذیرد.');
+      const saved = await writeEncryptedBackupArchive(envelope);
       setWorkspaceFolderStatus({ ...status, lastWriteAt: new Date().toISOString() });
       setExternalFolderSnapshot(null);
-      setBackupNotice('پوشهٔ «' + status.folderName + '» متصل شد و نسخهٔ اولیه ذخیره شد. از این پس تغییرات برنامه در فایل hesab-workspace.json این پوشه نیز ثبت می‌شوند.');
-      onNotify('پوشهٔ کاری این دستگاه متصل شد.');
+      setBackupNotice('بکاپ رمزگذاری‌شده در پوشهٔ «' + status.folderName + '» ذخیره و راستی‌آزمایی شد؛ ' + saved.retained + ' نسخهٔ آخر نگهداری می‌شود.');
+      onNotify('پوشهٔ بکاپ محلی متصل شد و اولین نسخهٔ رمزگذاری‌شده ذخیره شد.');
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'اتصال پوشهٔ کاری ناموفق بود.';
+      const message = error instanceof Error ? error.message : 'ذخیرهٔ بکاپ در پوشه ناموفق بود.';
       setBackupNotice(message); onNotify(message);
     } finally { setFolderBusy(false); }
   };
 
   const handleSyncWorkspaceFolderNow = async () => {
+    if (backupPassphrase.trim().length < 4) {
+      setBackupNotice('برای ساخت بکاپ رمزگذاری‌شده، ابتدا رمز عبور حداقل ۴ نویسه‌ای وارد کنید.');
+      return;
+    }
     setFolderBusy(true);
     try {
-      await writeWorkspaceFolderSnapshot({ ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() });
+      const snapshot = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
+      const envelope = await encryptBackupPayload(JSON.stringify(snapshot), backupPassphrase);
+      if (envelope.alg !== 'AES-GCM-PBKDF2') throw new Error('آرشیو پوشه فقط بکاپ AES-GCM رمزگذاری‌شده را می‌پذیرد.');
+      const saved = await writeEncryptedBackupArchive(envelope);
       setWorkspaceFolderStatus(await getWorkspaceFolderStatus());
-      setBackupNotice('نسخهٔ فعلی فضای کاری در پوشهٔ این دستگاه ذخیره شد.');
+      setBackupNotice('بکاپ محلی ذخیره و راستی‌آزمایی شد؛ ' + saved.retained + ' نسخهٔ آخر در پوشه باقی ماند.');
     } catch (error) { setBackupNotice(error instanceof Error ? error.message : 'ذخیره در پوشه ناموفق بود.'); }
     finally { setFolderBusy(false); }
   };
@@ -470,8 +480,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const result = await onImportBackup(externalFolderSnapshot);
       if (result) {
         setExternalFolderSnapshot(null);
-        await writeWorkspaceFolderSnapshot({ ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() });
-        setBackupNotice('نسخهٔ پوشه بازیابی شد و فایل با وضعیت فعلی برنامه به‌روزرسانی شد.');
+        if (backupPassphrase.trim().length >= 4) {
+          const snapshot = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
+          const envelope = await encryptBackupPayload(JSON.stringify(snapshot), backupPassphrase);
+          if (envelope.alg === 'AES-GCM-PBKDF2') await writeEncryptedBackupArchive(envelope);
+        }
+        setBackupNotice('نسخه بازیابی شد؛ بکاپ رمزگذاری‌شدهٔ جدید در صورت ورود رمز عبور ذخیره شد.');
       } else setBackupNotice('بازیابی انجام نشد؛ داده‌های فعلی حفظ شدند.');
     } catch (error) { setBackupNotice(error instanceof Error ? error.message : 'بازیابی نسخهٔ پوشه ناموفق بود.'); }
     finally { setFolderBusy(false); }
@@ -518,14 +532,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
+      className="settings-modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"
       aria-label="تنظیمات کاربری، شرکت و فاکتور"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-4 max-h-[92dvh] overflow-y-auto"
+        className="settings-modal-panel w-full max-w-4xl min-w-0 rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-4 sm:p-5 flex flex-col gap-4 max-h-[92dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant dark:border-dark-outline-variant pb-3">
@@ -1518,13 +1532,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {userPrefs.permissions.canManageBackups ? (
               <>
             <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2.5">
-              <div className="font-bold">پوشهٔ کاری مستقل این دستگاه</div>
-              <div className="text-[11px] text-light-on-surface-variant">هر دستگاه پوشهٔ خودش را انتخاب می‌کند. نسخهٔ کامل داده‌های کاری به‌صورت JSON و بدون رمزگذاری در فایل hesab-workspace.json ذخیره می‌شود؛ پوشه‌ای خصوصی انتخاب کنید. IndexedDB همچنان مخزن عملیاتی برنامه است.</div>
+              <div className="font-bold">آرشیو بکاپ محلی این دستگاه</div>
+              <div className="text-[11px] text-light-on-surface-variant">هر دستگاه پوشهٔ بکاپ خودش را انتخاب می‌کند. فقط فایل‌های بکاپ رمزگذاری‌شدهٔ AES-GCM در این پوشه ذخیره می‌شوند؛ پس از ذخیره و راستی‌آزمایی نسخهٔ جدید، قدیمی‌ترین فایل حذف می‌شود تا سه بکاپ آخر باقی بمانند. پایگاه دادهٔ محلی برنامه مستقل از این پوشه است.</div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className={"px-2 py-1 rounded-lg text-[11px] font-semibold " + (workspaceFolderStatus.connected && workspaceFolderStatus.permission === "granted" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800")}>{workspaceFolderStatus.connected ? 'پوشه: ' + (workspaceFolderStatus.folderName || 'متصل') + ' · مجوز: ' + workspaceFolderStatus.permission : workspaceFolderStatus.supported ? 'پوشه‌ای انتخاب نشده' : 'انتخاب پوشه در این مرورگر پشتیبانی نمی‌شود'}</span>
-                <button type="button" disabled={folderBusy || !workspaceFolderStatus.supported} onClick={handleSaveToLocalFolder} className="px-3 py-1.5 rounded-lg bg-light-primary text-white font-semibold disabled:opacity-50">{workspaceFolderStatus.connected ? 'تغییر پوشه' : 'انتخاب پوشهٔ کاری'}</button>
-                <button type="button" disabled={folderBusy || !workspaceFolderStatus.connected} onClick={handleSyncWorkspaceFolderNow} className="px-3 py-1.5 rounded-lg bg-light-tertiary text-white font-semibold disabled:opacity-50">ذخیرهٔ فوری</button>
-                <button type="button" disabled={folderBusy || !workspaceFolderStatus.connected} onClick={async () => { await disconnectWorkspaceFolder(); setWorkspaceFolderStatus(await getWorkspaceFolderStatus()); setExternalFolderSnapshot(null); setBackupNotice('اتصال پوشهٔ این دستگاه قطع شد؛ داده‌های محلی برنامه حذف نشدند.'); }} className="px-3 py-1.5 rounded-lg border border-light-outline-variant disabled:opacity-50">قطع اتصال</button>
+                <button type="button" disabled={folderBusy || !workspaceFolderStatus.supported} onClick={handleSaveToLocalFolder} className="px-3 py-1.5 rounded-lg bg-light-primary text-white font-semibold disabled:opacity-50">{workspaceFolderStatus.connected ? 'تغییر پوشه' : 'انتخاب پوشهٔ بکاپ'}</button>
+                <button type="button" disabled={folderBusy || !workspaceFolderStatus.connected} onClick={handleSyncWorkspaceFolderNow} className="px-3 py-1.5 rounded-lg bg-light-tertiary text-white font-semibold disabled:opacity-50">ساخت بکاپ جدید</button>
+                <button type="button" disabled={folderBusy || !workspaceFolderStatus.connected} onClick={async () => { await disconnectWorkspaceFolder(); setWorkspaceFolderStatus(await getWorkspaceFolderStatus()); setExternalFolderSnapshot(null); setBackupNotice('اتصال پوشهٔ بکاپ این دستگاه قطع شد؛ داده‌های محلی برنامه حذف نشدند.'); }} className="px-3 py-1.5 rounded-lg border border-light-outline-variant disabled:opacity-50">قطع اتصال</button>
               </div>
               {externalFolderSnapshot && <div className="rounded-lg border border-amber-400/60 bg-amber-50 dark:bg-amber-950/20 p-3 space-y-2"><div className="font-semibold text-amber-800 dark:text-amber-200">تغییر بیرونی در فایل پوشه شناسایی شد.</div><div className="text-[11px]">این نسخه خودکار وارد فضای کاری نشده؛ بازیابی نسخهٔ کامل ممکن است داده‌های فعلی را جایگزین کند.</div><button type="button" disabled={folderBusy} onClick={handleImportExternalFolderSnapshot} className="px-3 py-1.5 rounded-lg bg-amber-700 text-white font-semibold disabled:opacity-50">بررسی و بازیابی نسخهٔ پوشه</button></div>}
             </div>
@@ -1654,11 +1668,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   ))}
               </div>
-              {backupNotice && (
-                <div role="status" className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
-                  {backupNotice}
-                </div>
-              )}
             </div>
 
             <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2.5">
