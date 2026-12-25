@@ -45,8 +45,8 @@ function invoice() {
   };
 }
 
-async function seedAndInstallIndexedDbFailure(page: Page) {
-  await page.addInitScript(async ({ invoiceKey, journalKey, flag }) => {
+async function seedAndInstallIndexedDbFailure(page: Page, options: { deviceId?: string; session?: { token: string; expiresAt: string; deviceId: string; deviceLabel: string } } = {}) {
+  await page.addInitScript(async ({ invoiceKey, journalKey, flag, deviceId, session }) => {
     localStorage.setItem(invoiceKey, JSON.stringify([{
       id: 'test-idb-abort-settlement',
       invoiceNumber: 'INV-TEST-IDB-ABORT-001',
@@ -134,13 +134,18 @@ async function seedAndInstallIndexedDbFailure(page: Page) {
         transaction.onabort = () => reject(transaction.error);
       };
     });
-  }, { invoiceKey: invoiceStorageKey, journalKey: journalStorageKey, flag: abortFlag });
+    if (deviceId) {
+      localStorage.setItem('hesab_shared_device_v1', deviceId);
+      localStorage.setItem('hesab_local_activated_device_v1', deviceId);
+    }
+    if (session) localStorage.setItem('hesab_shared_session_v1', JSON.stringify(session));
+  }, { invoiceKey: invoiceStorageKey, journalKey: journalStorageKey, flag: abortFlag, ...options });
 }
 
 async function openInvoices(page: Page) {
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'فاکتورها و فروش', exact: true }).click();
@@ -204,7 +209,7 @@ test('new journal is committed to local-first IndexedDB before success is shown'
   await seedAndInstallIndexedDbFailure(page);
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
@@ -262,7 +267,7 @@ test('failed durable journal commit keeps the form open and does not report succ
   await seedAndInstallIndexedDbFailure(page);
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
@@ -290,7 +295,7 @@ test('journal edits wait for durable commit and preserve the draft on IndexedDB 
   await seedAndInstallIndexedDbFailure(page);
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
@@ -358,7 +363,7 @@ test('legacy vault mirror failure is not reported as a failed canonical business
 
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
@@ -515,7 +520,7 @@ test('QuotaExceededError preserves the prior local journal and exports the new I
   });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
@@ -664,7 +669,7 @@ test('local-first IndexedDB divergence blocks startup writes and exports the dur
   });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('alert').filter({ hasText: 'اختلاف در نسخه‌های ذخیره‌سازی شناسایی شد' })).toBeVisible({ timeout: 30_000 });
@@ -689,7 +694,7 @@ test('journal reversals wait for durable commit and do not publish on IndexedDB 
   test.setTimeout(90_000);
   await seedAndInstallIndexedDbFailure(page);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
@@ -779,7 +784,7 @@ test('an interrupted backup restore replays local settings from the durable star
   });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
 
   // The application mounts after the offline-session gate is accepted.
   // Enter it first so its startup recovery effect can replay the journal;
@@ -983,7 +988,7 @@ test('corrupt backup restore journal with unsupported key is preserved without o
   });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'بازیابی خودکار اطلاعات محلی ناموفق بود' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('نمای کلی مالی و تراز')).toHaveCount(0);
@@ -1065,7 +1070,7 @@ test('invalid backup restore journal value is rejected before any local setting 
   });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'بازیابی خودکار اطلاعات محلی ناموفق بود' }))
     .toBeVisible({ timeout: 30_000 });
@@ -1190,7 +1195,7 @@ test('matching localStorage mirror does not override canonical IndexedDB startup
   }, { journalsKey, inventoryKey, fifoLayersKey });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
@@ -1244,7 +1249,7 @@ test('canonical IndexedDB tombstones hydrate their domain fallback without a fal
   }, { key: journalsKey });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toHaveCount(0);
@@ -1312,7 +1317,7 @@ test('canonical local-first IndexedDB data hydrates startup when the localStorag
 
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect.poll(async () => {
     const value = await page.evaluate((key) => localStorage.getItem(key), journalsKey);
@@ -1449,7 +1454,7 @@ test('all shared collection domains hydrate from canonical IndexedDB when their 
 
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect.poll(async () => page.evaluate((keys) =>
     keys.every((key) => localStorage.getItem(key) !== null), sharedCollectionKeys
@@ -1519,7 +1524,7 @@ test('legacy-only localStorage data is migrated to canonical IndexedDB and survi
   }, { key: journalsKey, journal: legacyJournal });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
@@ -1617,7 +1622,7 @@ test('empty canonical IndexedDB collection is never replaced by a stale non-empt
   }, { key, staleJournal });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   // Assert the persistent recovery alert rather than the transient toast. The alert
   // remains visible for the full recovery workflow and is the user-facing source of truth.
@@ -1728,7 +1733,7 @@ test('canonical IndexedDB startup hydration survives a blocked localStorage gett
   }, { storageKey: key, journalDescription: description });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   await page.getByLabel('اسناد حسابداری', { exact: true }).click();
@@ -1762,4 +1767,198 @@ test('canonical IndexedDB startup hydration survives a blocked localStorage gett
     expect.objectContaining({ id: 'blocked-mirror-canonical-journal' }),
     expect.objectContaining({ debit: expect.any(Number), credit: expect.any(Number) }),
   ]));
+});
+
+test('deferred sync edits are rebuilt in IndexedDB after authenticated device identity recovery', async ({ page }) => {
+  test.setTimeout(90_000);
+  let pullRequested = false;
+
+  await page.route('**/functions/v1/hesab-shared-api', async (route) => {
+    const body = route.request().postDataJSON() as { action?: string };
+    if (body.action === 'pull') {
+      pullRequested = true;
+      await route.fulfill({
+        status: 410,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Shared pull is intentionally disabled in this environment.' }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 410,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'Unexpected shared API action.' }),
+    });
+  });
+
+  // Start with the same unauthenticated first-run fixture as the passing
+  // local-first tests. Apply the recovered identity only after the offline
+  // workspace is mounted, then reload to exercise the startup sync cycle.
+  await seedAndInstallIndexedDbFailure(page);
+
+  // Wait for the same initialized IndexedDB and startup gate used by the
+  // other local-first browser tests before applying the recovery fixture.
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  await page.evaluate(() => {
+    const session = {
+      token: 'test-session-token',
+      expiresAt: '2099-12-31T23:59:59.000Z',
+      deviceId: 'shop_laptop',
+      deviceLabel: 'لپ‌تاپ مغازه',
+    };
+    localStorage.setItem('hesab_shared_device_v1', 'shop_laptop');
+    localStorage.setItem('hesab_local_activated_device_v1', 'shop_laptop');
+    localStorage.setItem('hesab_shared_session_v1', JSON.stringify(session));
+  });
+
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(['records', 'outbox', 'meta'], 'readwrite');
+      tx.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
+      tx.objectStore('meta').put({
+        key: 'syncIdentityDeferredRecordKeys',
+        value: ['journals', 'invoices'],
+      });
+      tx.objectStore('meta').put({
+        key: 'syncConflict:journals:remote-v5',
+        value: {
+          id: 'journals:remote-v5',
+          recordKey: 'journals',
+          localData: [{ id: 'conflicted-local-journal' }],
+          remoteData: [{ id: 'remote-journal' }],
+          remoteVersion: 5,
+          status: 'open',
+        },
+      });
+      tx.objectStore('records').put({
+        key: 'journals',
+        data: [{ id: 'conflicted-local-journal' }],
+        updatedAt: '2026-12-25T00:00:00.000Z',
+        revision: 6,
+        remoteVersion: 5,
+        deleted: false,
+      });
+      tx.objectStore('records').put({
+        key: 'invoices',
+        data: [{ id: 'deferred-invoice', amount: 125 }],
+        updatedAt: '2026-12-25T00:01:00.000Z',
+        revision: 12,
+        remoteVersion: 9,
+        deleted: false,
+      });
+      tx.objectStore('outbox').put({
+        id: 'existing-invoice-outbox',
+        deviceId: 'mehran_mobile',
+        localRevision: 10,
+        recordKey: 'invoices',
+        expectedVersion: 8,
+        data: [{ id: 'deferred-invoice', amount: 100 }],
+        deleted: false,
+        status: 'pending',
+        createdAt: '2026-12-24T23:00:00.000Z',
+      });
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    // The sync cycle first reconciles legacy mirrors into IndexedDB. Keep
+    // these mirrors aligned with the canonical fixture so this test isolates
+    // identity recovery instead of importing unrelated UI state.
+    localStorage.setItem('billion_hesab_journals_v2', JSON.stringify([{ id: 'conflicted-local-journal' }]));
+    localStorage.setItem('billion_hesab_invoices_v2', JSON.stringify([{ id: 'deferred-invoice', amount: 125 }]));
+    db.close();
+  });
+
+  // The shared first-run helper has an init script that restores its default
+  // device identity on every navigation. Re-apply the recovered session after
+  // that helper script so the reload actually boots as shop_laptop.
+  await page.addInitScript(() => {
+    const session = {
+      token: 'test-session-token',
+      expiresAt: '2099-12-31T23:59:59.000Z',
+      deviceId: 'shop_laptop',
+      deviceLabel: 'لپ‌تاپ مغازه',
+    };
+    localStorage.setItem('hesab_shared_device_v1', 'shop_laptop');
+    localStorage.setItem('hesab_local_activated_device_v1', 'shop_laptop');
+    localStorage.setItem('hesab_shared_session_v1', JSON.stringify(session));
+    // seedAndInstallIndexedDbFailure registered an earlier init script that
+    // rewrites the original abort-test mirrors on every navigation. Reassert
+    // the deferred-recovery mirrors after that script so startup migration
+    // cannot mistake the helper's stale fixture for a new local edit.
+    localStorage.setItem('billion_hesab_journals_v2', JSON.stringify([{ id: 'conflicted-local-journal' }]));
+    localStorage.setItem('billion_hesab_invoices_v2', JSON.stringify([{ id: 'deferred-invoice', amount: 125 }]));
+  });
+
+  // Reload the application with the recovered session and durable fixture.
+  await page.reload();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => page.evaluate(() => {
+    const raw = localStorage.getItem('hesab_shared_session_v1');
+    if (!raw) return null;
+    try {
+      const session = JSON.parse(raw) as { deviceId?: string; expiresAt?: string };
+      return session.deviceId === 'shop_laptop' &&
+        Date.parse(session.expiresAt ?? '') > Date.now();
+    } catch {
+      return false;
+    }
+  })).toBe(true);
+
+  // Trigger the production App effect through its registered online listener.
+  // The preview server serves bundled assets, not source TypeScript modules;
+  // dispatching the browser event exercises the same production sync path.
+  await page.context().setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => pullRequested, { timeout: 30_000 }).toBe(true);
+
+  await expect.poll(async () => {
+    const database = await readLocalDatabase(page);
+    const identity = database.meta.find((row: { key: string }) => row.key === 'activeSyncDeviceId');
+    const deferred = database.meta.find((row: { key: string }) => row.key === 'syncIdentityDeferredRecordKeys');
+    const invoiceOutbox = database.outbox.find((row: { id: string }) => row.id === 'existing-invoice-outbox');
+    return {
+      identity: identity?.value ?? null,
+      deferred: deferred?.value ?? null,
+      invoiceOutbox: invoiceOutbox ?? null,
+    };
+  }, { timeout: 30_000 }).toMatchObject({
+    identity: 'shop_laptop',
+    invoiceOutbox: {
+      id: 'existing-invoice-outbox',
+      deviceId: 'shop_laptop',
+      localRevision: 12,
+    },
+  });
+
+  const database = await readLocalDatabase(page);
+  const invoiceOutbox = database.outbox.find((row: { id: string }) => row.id === 'existing-invoice-outbox');
+  expect(invoiceOutbox).toMatchObject({
+    id: 'existing-invoice-outbox',
+    deviceId: 'shop_laptop',
+    localRevision: 12,
+    recordKey: 'invoices',
+    expectedVersion: 8,
+    deleted: false,
+    status: 'pending',
+    createdAt: '2026-12-24T23:00:00.000Z',
+  });
+  expect(invoiceOutbox.data).toEqual([{ id: 'deferred-invoice', amount: 125 }]);
+
+  const deferred = database.meta.find((row: { key: string }) => row.key === 'syncIdentityDeferredRecordKeys');
+  expect(deferred?.value).toEqual(['journals']);
+  expect(database.outbox.some((row: { recordKey: string }) => row.recordKey === 'journals')).toBe(false);
+  const conflict = database.meta.find((row: { key: string }) => row.key === 'syncConflict:journals:remote-v5');
+  expect(conflict?.value).toMatchObject({ status: 'open', recordKey: 'journals' });
+  await expect.poll(() => pullRequested).toBe(true);
 });
