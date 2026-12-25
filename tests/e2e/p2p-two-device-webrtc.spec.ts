@@ -2028,8 +2028,10 @@ test('full demo reset publishes durable tombstones to a paired device and preser
     await dialog.getByRole('button', { name: 'بازنشانی کامل برنامه' }).click();
 
     await expect.poll(async () => a.page.evaluate(async (peerId) =>
-      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
-    { timeout: 45_000, intervals: [100, 250, 500, 1000] }).toBeGreaterThan(0);
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).some((row: any) =>
+        row.packet?.storageKey === 'billion_hesab_journals_v2' &&
+        (row.packet?.deletedRecordIds ?? []).includes('e2e-demo-reset-removed-journal')), b.id),
+    { timeout: 45_000, intervals: [100, 250, 500, 1000] }).toBe(true);
 
     const pendingBeforeReconnect = await a.page.evaluate(async (peerId) =>
       (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => ({
