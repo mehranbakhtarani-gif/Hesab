@@ -270,7 +270,7 @@ test('purchase order receipt is blocked in a locked fiscal year without changing
   // there, then reload so startup hydration reads the same source as production.
   await page.evaluate(async (fixture) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('hesab-local-first-v1', 3);
+      const request = indexedDB.open('hesab-local-first-v1');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
