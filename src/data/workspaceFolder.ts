@@ -7,6 +7,7 @@ export interface WorkspaceFolderStatus {
 }
 
 type WorkspaceFileHandle = {
+  name: string;
   getFile(): Promise<File>;
   createWritable(): Promise<{
     write(data: string): Promise<void>;
@@ -20,6 +21,8 @@ type WorkspaceDirectoryHandle = {
   queryPermission(options?: { mode: 'readwrite' }): Promise<PermissionState>;
   requestPermission(options?: { mode: 'readwrite' }): Promise<PermissionState>;
   getFileHandle(name: string, options?: { create?: boolean }): Promise<WorkspaceFileHandle>;
+  removeEntry(name: string): Promise<void>;
+  values(): AsyncIterableIterator<WorkspaceFileHandle | WorkspaceDirectoryHandle>;
 };
 
 type DirectoryPickerWindow = Window & {
@@ -194,6 +197,51 @@ export async function writeWorkspaceFolderSnapshot(snapshot: unknown): Promise<v
     }
   });
   return writeQueue;
+}
+
+export interface BackupArchiveFile { name: string; lastModified: number; }
+
+export function selectNewestBackupFiles(files: BackupArchiveFile[], keep = 3): BackupArchiveFile[] {
+  const safeKeep = Math.max(1, Math.min(3, Math.floor(keep)));
+  return [...files]
+    .filter((file) => file.name.startsWith('hesab-backup-') && file.name.endsWith('.bhesab.enc.json'))
+    .sort((a, b) => b.lastModified - a.lastModified || b.name.localeCompare(a.name))
+    .slice(0, safeKeep);
+}
+
+/** Save and verify an encrypted backup before pruning older archive files. */
+export async function writeEncryptedBackupArchive(envelope: unknown): Promise<{ fileName: string; retained: number }> {
+  const handle = await loadDirectoryHandle();
+  if (!handle) throw new Error('ابتدا پوشهٔ بکاپ این دستگاه را انتخاب کنید.');
+  if (await handle.queryPermission({ mode: 'readwrite' }) !== 'granted') {
+    throw new Error('مجوز نوشتن در پوشهٔ بکاپ نیازمند تأیید دوباره است.');
+  }
+  const raw = JSON.stringify(envelope, null, 2);
+  if (new TextEncoder().encode(raw).byteLength > MAX_SNAPSHOT_BYTES) throw new Error('حجم بکاپ از سقف مجاز پوشه بیشتر است.');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const random = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+  const fileName = 'hesab-backup-' + stamp + '-' + random + '.bhesab.enc.json';
+  const file = await handle.getFileHandle(fileName, { create: true });
+  const writable = await file.createWritable();
+  try { await writable.write(raw); await writable.close(); }
+  catch (error) { await writable.abort?.().catch(() => undefined); throw error; }
+  const saved = await (await handle.getFileHandle(fileName)).getFile();
+  if (saved.size !== new TextEncoder().encode(raw).byteLength || await saved.text() !== raw) {
+    throw new Error('راستی‌آزمایی فایل بکاپ محلی ناموفق بود؛ نسخه‌های قبلی حفظ شدند.');
+  }
+  const archive: BackupArchiveFile[] = [];
+  for await (const entry of handle.values()) {
+    if (!entry.name.startsWith('hesab-backup-') || !entry.name.endsWith('.bhesab.enc.json')) continue;
+    if (!('getFile' in entry)) continue;
+    try { archive.push({ name: entry.name, lastModified: (await entry.getFile()).lastModified }); } catch { /* Ignore unreadable entries; never delete them. */ }
+  }
+  const retained = selectNewestBackupFiles(archive, 3);
+  const keepNames = new Set(retained.map((item) => item.name));
+  for (const item of archive) {
+    if (keepNames.has(item.name)) continue;
+    await handle.removeEntry(item.name);
+  }
+  return { fileName, retained: retained.length };
 }
 
 export async function disconnectWorkspaceFolder(): Promise<void> {
