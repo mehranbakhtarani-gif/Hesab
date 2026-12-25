@@ -118,6 +118,16 @@ begin
     return v_existing.result || jsonb_build_object('idempotent_replay', true);
   end if;
 
+  if exists (
+    select event_item.value->>'eventId'
+    from jsonb_array_elements(p_payload->'sessions') session_item
+    cross join lateral jsonb_array_elements(session_item.value->'review_events') event_item
+    group by event_item.value->>'eventId'
+    having count(*) > 1
+  ) then
+    raise exception 'HESAB_BANK_EVENT_ID_REUSED';
+  end if;
+
   -- Validate all session baselines before writing any event.
   for v_session in select value from jsonb_array_elements(p_payload->'sessions')
   loop
@@ -129,6 +139,8 @@ begin
     if v_session_id is null or length(v_session_id) not between 1 and 200
        or v_session->>'schema_version' is distinct from '1'
        or jsonb_typeof(v_baseline) is distinct from 'object'
+       or jsonb_typeof(v_baseline->'rows') is distinct from 'array'
+       or jsonb_typeof(v_baseline->'summary') is distinct from 'object'
        or jsonb_typeof(v_session->'review_events') is distinct from 'array'
        or v_baseline->>'sessionId' is distinct from v_session_id
        or jsonb_array_length(v_session->'review_events') > 10000 then
