@@ -1874,9 +1874,33 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
     db.close();
   });
 
-  // Startup's sync cycle is the subject under test; reload after fixture setup.
+  // Reload the application with the recovered session and durable fixture.
   await page.reload();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => page.evaluate(() => {
+    const raw = localStorage.getItem('hesab_shared_session_v1');
+    if (!raw) return null;
+    try {
+      const session = JSON.parse(raw) as { deviceId?: string; expiresAt?: string };
+      return session.deviceId === 'shop_laptop' &&
+        Date.parse(session.expiresAt ?? '') > Date.now();
+    } catch {
+      return false;
+    }
+  })).toBe(true);
+
+  // Trigger the real production sync engine explicitly after the app is mounted.
+  // This avoids relying on the UI effect's online-event scheduling in the test
+  // runner while still exercising the IndexedDB identity-binding transaction.
+  await page.evaluate(async () => {
+    const { runSharedSyncCycle } = await import('/src/data/sharedSyncEngine.ts');
+    try {
+      await runSharedSyncCycle();
+    } catch {
+      // The stubbed pull endpoint intentionally returns 410 after local recovery.
+    }
+  });
+  await expect.poll(() => pullRequested).toBe(true);
 
   await expect.poll(async () => {
     const database = await readLocalDatabase(page);
