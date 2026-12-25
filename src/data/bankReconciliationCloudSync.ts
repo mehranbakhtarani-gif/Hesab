@@ -143,7 +143,7 @@ export async function pullBankReconciliationCloudChanges(): Promise<{
         savedAt: new Date().toISOString(),
         reviewEvents: [...(local?.reviewEvents ?? []), ...group.events.filter(isRecord)] as StoredBankReconciliationSession['reviewEvents'],
       };
-      await mergeIncomingBankReconciliationSession(incoming);
+      await mergeIncomingBankReconciliationSession(incoming, false);
       applied += group.events.length + (group.baseline ? 1 : 0);
     }
 
