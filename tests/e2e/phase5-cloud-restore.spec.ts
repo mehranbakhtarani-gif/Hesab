@@ -175,7 +175,7 @@ test('encrypted cloud backup restores through Settings UI and preserves local st
 
   await restorePassphrase.fill(PASSPHRASE);
   await restoreButton.click();
-  await expect(settings.getByText(/داده‌ها به‌صورت پایدار بازیابی شدند؛ همگام‌سازی نسخه‌های محلی/)).toBeVisible();
+  await expect(settings.getByText('داده‌های اصلی بازیابی شدند، اما تکمیل همگام‌سازی محلی نیازمند بررسی است.')).toBeVisible();
 
   expect(await readPendingRestoreJournal(page)).toEqual(expect.objectContaining({
     version: 1,
