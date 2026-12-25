@@ -402,7 +402,18 @@ test('buildMoadianBatchJson validates multi-line packets and includes body items
       },
     ],
   };
-  const batch = buildMoadianBatchJson([validSale], DEFAULT_COMPANY_SETTINGS, INITIAL_PARTIES);
+  const testCompany = {
+    ...DEFAULT_COMPANY_SETTINGS,
+    companyName: 'شرکت آزمون',
+    nationalId: '10102948571',
+    economicCode: '411128493721',
+    registrationNumber: '482910',
+    moadianMemoryId: 'A1404928TX',
+    fiscalYear: '1405',
+    address: 'نشانی آزمون',
+    phone: '02100000000',
+  };
+  const batch = buildMoadianBatchJson([validSale], testCompany, INITIAL_PARTIES);
   assert.equal(batch.validInvoices.length, 1);
   assert.equal(batch.rejected.length, 0);
   const parsed = JSON.parse(batch.jsonText) as { packets: Array<{ body: unknown[] }> };
@@ -771,4 +782,19 @@ test('buildAssetDisposalJournal produces balanced entries for sale gain, sale lo
   assert.ok(scrap.journal.lineItems?.some((l) => l.accountCode === '20199' && l.debit === 40_000_000));
   assert.ok(scrap.journal.lineItems?.some((l) => l.accountCode === '70408' && l.debit === 60_000_000));
   assert.ok(scrap.journal.lineItems?.some((l) => l.accountCode === '10601' && l.credit === 100_000_000));
+});
+
+
+test('clean-slate reports do not surface seeded opening balances or demo analytics', () => {
+  assert.deepEqual(computeLiveTrialBalance([]), []);
+  const analytics = computeLive12MonthAnalytics({
+    journals: [],
+    invoices: [],
+    includeDrafts: true,
+  });
+  assert.equal(analytics.length, 12);
+  assert.ok(analytics.every((point) =>
+    point.debit === 0 && point.credit === 0 && point.revenue === 0 &&
+    point.cogs === 0 && point.expense === 0 && point.netProfit === 0
+  ));
 });
