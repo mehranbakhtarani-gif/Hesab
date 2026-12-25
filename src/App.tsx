@@ -1022,7 +1022,7 @@ function HesabApp() {
         createStorageRecoveryBundle(storageRecoveryConflicts),
         createLocalFirstStorageRecoveryBundle(storageRecoveryConflicts),
       ]);
-      const conflictsByKey = new Map<string, { key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; localFirstIndexedDbPresent?: boolean; localFirstIndexedDbValue?: unknown; localFirstIndexedDbDeleted?: boolean; store?: string }>(legacyBundle.conflicts.map((item) => [item.key, item]));
+      const conflictsByKey = new Map<string, { key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; localFirstIndexedDbPresent?: boolean; localFirstIndexedDbValue?: unknown; localFirstIndexedDbDeleted?: boolean; localStorageAccessible?: boolean; store?: string }>(legacyBundle.conflicts.map((item) => [item.key, item]));
       for (const item of localFirstBundle.conflicts) {
         const existing = conflictsByKey.get(item.key);
         conflictsByKey.set(item.key, existing
