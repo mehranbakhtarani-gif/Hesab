@@ -1538,7 +1538,7 @@ function HesabApp() {
       showToast, userPrefs.deviceName, userPrefs.displayName, userPrefs.p2pConflictPolicy,
       journals, invoices, cheques, inventory, fifoLayers, parties, movements, bankTxs,
       assets, accounts, currencies, purchaseOrders, dyeLots, installments, warehouseSlips, bomFormulas, subcontractJobs,
-      employees, costCenters, importDossiers, voucherTemplates, pettyCash, recurringVouchers, bankLoans, lockedFiscalYears, invoiceSettings,
+      employees, costCenters, importDossiers, voucherTemplates, pettyCash, recurringVouchers, bankLoans, lockedFiscalYears, invoiceSettings, company,
     ]
   );
 
