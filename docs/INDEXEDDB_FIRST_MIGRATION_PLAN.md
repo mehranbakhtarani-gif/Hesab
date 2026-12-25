@@ -26,6 +26,7 @@ Each device owns an independent, durable IndexedDB database. Local reads and wri
 | Shared business records | journals, invoices, cheques, assets, inventory, movements, bankTxs, parties, accounts, employees, purchaseOrders, FIFO, warehouse/BOM/subcontract records | Canonical IndexedDB commit; durable outbox and P2P intent where the domain has a validated P2P schema |
 | Shared operational metadata | auditLogs, notifications, filterPresets, company and invoice settings | Canonical local persistence; Supabase sync according to the shared contract; no unsupported P2P packet |
 | Device-local preferences | pinnedInvoices, theme, column preferences, AI preferences, operators, local snapshots | Persist locally on that device; never insert into shared sync records |
+| Bank reconciliation sessions | `bankReconciliation:` IndexedDB meta namespace | Dedicated P2P session packet and encrypted backup; not currently in Supabase live shared-record API |
 | Recovery metadata | tombstones, restore journal, peer inbox/outbox, conflict journal, mirror-repair markers | Durable IndexedDB transaction and replay before workspace release |
 
 ## Existing automated coverage
