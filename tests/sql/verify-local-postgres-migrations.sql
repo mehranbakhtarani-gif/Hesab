@@ -52,3 +52,111 @@ begin
   end if;
 end
 $$;
+
+
+-- Exercise the dedicated bank-reconciliation RPC with synthetic, non-financial rows.
+do $$
+declare
+  v_payload jsonb;
+  v_result jsonb;
+  v_changed_payload jsonb;
+  v_failed boolean := false;
+begin
+  v_payload := jsonb_build_object(
+    'sessions', jsonb_build_array(jsonb_build_object(
+      'session_id', 'phase4-sql-bank-session',
+      'schema_version', 1,
+      'baseline', jsonb_build_object(
+        'sessionId', 'phase4-sql-bank-session',
+        'bankAccountCode', 'test-account',
+        'rows', jsonb_build_array(jsonb_build_object(
+          'statementLine', jsonb_build_object('id', 'phase4-sql-bank-row')
+        )),
+        'summary', jsonb_build_object('statementLineCount', 1)
+      ),
+      'review_events', jsonb_build_array(jsonb_build_object(
+        'version', 1,
+        'eventId', 'phase4-sql-bank-review-event',
+        'sessionId', 'phase4-sql-bank-session',
+        'statementRowId', 'phase4-sql-bank-row',
+        'reviewStatus', 'confirmed',
+        'linkedVoucherId', 'phase4-sql-voucher',
+        'reviewedBy', 'CI synthetic reviewer',
+        'reviewedAt', '2026-12-25T00:00:00Z',
+        'resolvesEventIds', jsonb_build_array()
+      ))
+    ))
+  );
+
+  v_result := public.hesab_apply_bank_reconciliation_batch(
+    'mehran_mobile',
+    'a7100000-0000-4000-8000-000000000001',
+    v_payload
+  );
+  if v_result->>'status' <> 'applied'
+     or (v_result->>'new_sessions')::integer <> 1
+     or (v_result->>'new_review_events')::integer <> 1 then
+    raise exception 'bank reconciliation RPC did not create one baseline and one review event';
+  end if;
+
+  v_result := public.hesab_apply_bank_reconciliation_batch(
+    'mehran_mobile',
+    'a7100000-0000-4000-8000-000000000001',
+    v_payload
+  );
+  if v_result->>'idempotent_replay' <> 'true' then
+    raise exception 'bank reconciliation operation retry was not idempotent';
+  end if;
+
+  v_result := public.hesab_apply_bank_reconciliation_batch(
+    'shop_laptop',
+    'a7100000-0000-4000-8000-000000000002',
+    v_payload
+  );
+  if (v_result->>'new_sessions')::integer <> 0
+     or (v_result->>'new_review_events')::integer <> 0 then
+    raise exception 'duplicate bank review event created a second journal entry';
+  end if;
+
+  v_changed_payload := jsonb_set(
+    v_payload,
+    '{sessions,0,review_events,0,reviewNote}',
+    '"changed payload"',
+    true
+  );
+  begin
+    perform public.hesab_apply_bank_reconciliation_batch(
+      'shop_laptop',
+      'a7100000-0000-4000-8000-000000000003',
+      v_changed_payload
+    );
+  exception when others then
+    if position('HESAB_BANK_EVENT_ID_REUSED' in sqlerrm) = 0 then raise; end if;
+    v_failed := true;
+  end;
+  if not v_failed then
+    raise exception 'reusing a bank event id with changed content was accepted';
+  end if;
+
+  v_failed := false;
+  v_changed_payload := jsonb_set(
+    v_payload,
+    '{sessions,0,baseline,bankAccountCode}',
+    '"different-account"',
+    true
+  );
+  begin
+    perform public.hesab_apply_bank_reconciliation_batch(
+      'shop_laptop',
+      'a7100000-0000-4000-8000-000000000004',
+      v_changed_payload
+    );
+  exception when others then
+    if position('HESAB_BANK_BASELINE_MISMATCH' in sqlerrm) = 0 then raise; end if;
+    v_failed := true;
+  end;
+  if not v_failed then
+    raise exception 'a changed immutable bank baseline was accepted';
+  end if;
+end
+$$;
