@@ -414,3 +414,27 @@ test('shared local-first contract contains exactly 30 unique business keys and e
   assert.equal(SHARED_STORAGE_KEY_MAP[STORAGE_KEYS.pinnedInvoices], undefined);
   assert.ok(legacyKeys.every((key) => Object.values(STORAGE_KEYS).includes(key as (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS])));
 });
+
+test('clean-slate backup omits seeded business and enterprise records but retains the chart of accounts', () => {
+  const values = new Map<string, string>();
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: { getItem: (key: string) => values.get(key) ?? null } },
+  });
+  try {
+    const snapshot = createFullBackupSnapshot({ cleanSlate: true });
+    assert.deepEqual(snapshot.journals, []);
+    assert.deepEqual(snapshot.invoices, []);
+    assert.deepEqual(snapshot.cheques, []);
+    assert.deepEqual(snapshot.assets, []);
+    assert.deepEqual(snapshot.inventory, []);
+    assert.deepEqual(snapshot.movements, []);
+    assert.deepEqual(snapshot.employees, []);
+    assert.deepEqual(snapshot.importDossiers, []);
+    assert.deepEqual(snapshot.accounts, INITIAL_ACCOUNTS);
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
