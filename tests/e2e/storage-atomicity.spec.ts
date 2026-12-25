@@ -2125,6 +2125,8 @@ test('pending device-settings restore does not disable independent local-first b
   await expect(dialog.getByText('تراز دوبل برقرار است')).toBeVisible();
   await dialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
   await expect(dialog).toBeHidden({ timeout: 15_000 });
+  // The device-settings journal remains pending even though the independent business write succeeded.
+  await expect(page.getByRole('alert').filter({ hasText: 'بازیابی تنظیمات دستگاه در localStorage معلق ماند' })).toBeVisible();
 
   const database = await readLocalDatabase(page);
   const journal = database.records.find((row: { key: string }) => row.key === 'journals');
