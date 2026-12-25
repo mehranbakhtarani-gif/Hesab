@@ -1613,6 +1613,7 @@ function HesabApp() {
         hasReceivedFrom: typeof hasReceivedPeerOperation;
         readLocalRecord: typeof readLocalRecord;
         commitLocalRecord: typeof commitPeerConflictPayload;
+        seedCompanySettings: (payload: unknown) => Promise<void>;
         commitWithPeerIntent: (storageKey: string, payload: unknown, operationId: string) => Promise<void>;
         commitWithPeerIntents: (values: Record<string, unknown>, intents: Array<{ storageKey: string; payload: unknown; operationId: string; deletedRecordIds?: string[] }>) => Promise<void>;
         listConflicts: typeof listDurablePeerConflicts;
@@ -1650,6 +1651,10 @@ function HesabApp() {
       hasReceivedFrom: hasReceivedPeerOperation,
       readLocalRecord,
       commitLocalRecord: commitPeerConflictPayload,
+      seedCompanySettings: async (payload) => {
+        await commitDurableStorageBatch({ [STORAGE_KEYS.company]: payload });
+        setCompany(payload as typeof company);
+      },
       commitWithPeerIntent: async (storageKey, payload, operationId) => {
         const identity = await ensureLocalMeshIdentity();
         const packet: MeshDeltaPacket = {
