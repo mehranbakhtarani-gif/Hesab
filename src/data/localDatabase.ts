@@ -192,7 +192,8 @@ export async function persistLocalRecord(
         });
       }
     }
-    if (enqueueForSync && syncReady && !deviceId) {
+    if (enqueueForSync && syncReady && !deviceId &&
+        (!openConflicts.length || options.allowConflictQueue)) {
       const deferred = await db.meta.get('syncIdentityDeferredRecordKeys');
       const keys = Array.isArray(deferred?.value) ? deferred.value.filter((key): key is SharedRecordKey => isSharedRecordKey(String(key))) : [];
       await db.meta.put({ key: 'syncIdentityDeferredRecordKeys', value: [...new Set([...keys, recordKey])] });
@@ -277,11 +278,6 @@ export async function persistLocalRecords(
         outboxIds.set(record.recordKey, id);
       }
     }
-    if (shouldQueue && !deviceId && enqueueRecords.length) {
-      const deferred = await db.meta.get('syncIdentityDeferredRecordKeys');
-      const keys = Array.isArray(deferred?.value) ? deferred.value.filter((key): key is SharedRecordKey => isSharedRecordKey(String(key))) : [];
-      await db.meta.put({ key: 'syncIdentityDeferredRecordKeys', value: [...new Set([...keys, ...enqueueRecords.map((record) => record.recordKey)])] });
-    }
     const results: Array<{ recordKey: SharedRecordKey; revision: number; outboxId?: string }> = [];
     let revision = Number((await db.meta.get('localRevision'))?.value ?? 0);
     for (const record of records) {
@@ -315,6 +311,11 @@ export async function persistLocalRecords(
             value: { ...conflict, localData: data, localDeleted: options.deleted === true },
           });
         }
+      }
+      if (enqueue && syncReady && !deviceId && (!openConflicts.length || options.allowConflictQueue)) {
+        const deferred = await db.meta.get('syncIdentityDeferredRecordKeys');
+        const deferredKeys = Array.isArray(deferred?.value) ? deferred.value.filter((key): key is SharedRecordKey => isSharedRecordKey(String(key))) : [];
+        await db.meta.put({ key: 'syncIdentityDeferredRecordKeys', value: [...new Set([...deferredKeys, recordKey])] });
       }
       let queuedId: string | undefined;
       const proposedId = outboxIds.get(recordKey);
