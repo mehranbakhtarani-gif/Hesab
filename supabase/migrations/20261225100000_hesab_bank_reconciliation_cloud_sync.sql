@@ -249,3 +249,50 @@ $$;
 
 revoke all on function public.hesab_apply_bank_reconciliation_batch(text, uuid, jsonb) from public, anon, authenticated;
 grant execute on function public.hesab_apply_bank_reconciliation_batch(text, uuid, jsonb) to service_role;
+
+
+-- Test-only cleanup is intentionally limited to the synthetic acceptance namespace.
+-- It is used by the controlled live acceptance workflow and cannot target business sessions.
+create or replace function public.hesab_cleanup_bank_reconciliation_test_session(
+  p_device_id text,
+  p_session_id text
+) returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_deleted integer := 0;
+begin
+  if p_session_id is null or length(p_session_id) > 200
+     or p_session_id not like 'phase4-live-acceptance-%' then
+    raise exception 'HESAB_BANK_TEST_CLEANUP_SCOPE_INVALID';
+  end if;
+  if not exists (
+    select 1 from public.hesab_devices
+     where device_id = p_device_id and active
+  ) then
+    raise exception 'HESAB_BANK_DEVICE_INVALID';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_session_id, 0));
+  -- The journal references operation receipts; remove only rows for this exact synthetic session.
+  delete from public.hesab_bank_reconciliation_change_events
+   where session_id = p_session_id;
+  delete from public.hesab_bank_reconciliation_review_events
+   where session_id = p_session_id;
+  delete from public.hesab_bank_reconciliation_sessions
+   where session_id = p_session_id;
+  get diagnostics v_deleted = row_count;
+  delete from public.hesab_bank_reconciliation_operations
+   where request_payload->'sessions' @> jsonb_build_array(
+     jsonb_build_object('session_id', p_session_id)
+   );
+  return v_deleted > 0;
+end;
+$$;
+
+revoke all on function public.hesab_cleanup_bank_reconciliation_test_session(text, text)
+  from public, anon, authenticated;
+grant execute on function public.hesab_cleanup_bank_reconciliation_test_session(text, text)
+  to service_role;
