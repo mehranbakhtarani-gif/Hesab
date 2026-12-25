@@ -175,7 +175,7 @@ test('encrypted cloud backup restores through Settings UI and preserves local st
 
   await restorePassphrase.fill(PASSPHRASE);
   await restoreButton.click();
-  await expect(settings.getByRole('status').filter({ hasText: 'داده‌های اصلی بازیابی شدند، اما تکمیل همگام‌سازی محلی نیازمند بررسی است.' })).toBeVisible();
+  await expect(settings.getByText('داده‌های اصلی بازیابی شدند، اما تکمیل همگام‌سازی محلی نیازمند بررسی است.', { exact: true })).toBeVisible();
 
   expect(await readPendingRestoreJournal(page)).toEqual(expect.objectContaining({
     key: 'pendingBackupRestoreV1',
