@@ -2314,7 +2314,7 @@ test('company settings publication intent survives reload and preserves a confli
     await a.page.evaluate(async ({ storageKey, payload, operationId }) => {
       await (window as any).__hesabP2pTest.commitWithPeerIntent(storageKey, payload, operationId);
     }, {
-      storageKey: 'billion_hesab_company_v2',
+      recordKey: 'billion_hesab_company_v2',
       payload: company,
       operationId,
     });
@@ -2357,7 +2357,7 @@ test('company settings publication intent survives reload and preserves a confli
     await expect.poll(async () => b.page.evaluate(async () => {
       const conflicts = await (window as any).__hesabP2pTest.listConflicts();
       return conflicts.find((row: { storageKey: string }) =>
-        row.storageKey === 'billion_hesab_company_v2')?.remotePayload ?? null;
+        row.recordKey === 'billion_hesab_company_v2')?.remotePayload ?? null;
     }), { timeout: 45_000, intervals: [100, 250, 500, 1000] }).toEqual(company);
 
     const receiverCompanyAfter = await b.page.evaluate(async () =>
