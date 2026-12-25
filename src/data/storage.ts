@@ -280,7 +280,7 @@ export async function recoverMissingSharedRecordsFromLocalDatabase(
 export async function createLocalFirstStorageRecoveryBundle(expectedKeys: string[]): Promise<{
   format: 'hesab-storage-recovery-v1';
   exportedAt: string;
-  conflicts: Array<{ key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; store: 'hesab-local-first-v1' }>;
+  conflicts: Array<{ key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; indexedDbDeleted?: boolean; store: 'hesab-local-first-v1' }>;
 }> {
   if (typeof window === 'undefined') throw new Error('بازیابی فقط در محیط مرورگر قابل اجرا است.');
   const rows = await listLocalRecords();
