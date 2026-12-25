@@ -1,8 +1,8 @@
-# CURRENT AUTHORITATIVE CHECKPOINT — 2026-12-25 (after Preview deployment)
+# CURRENT AUTHORITATIVE CHECKPOINT — 2026-12-25 (after PR #261 merge)
 
-**Integration:** `integration/final-main-merge-v2` at `0b86d5eb90f8a56df9350f49044501ac98c87be0`.  
-**Preview:** PR #257 is merged. `pwa/preview` is at `55a19d74a73e249a379dad37c4857f47a53a5762`; GitHub Pages workflow [#51750563253](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51750563253) completed successfully. Deployed URL: https://mehranbakhtarani-gif.github.io/Hesab/  
-**Main:** unchanged. PR #15 remains Draft.
+**Integration:** `integration/final-main-merge-v2` at `fbab4ae02dc11c49834f6bdc17842791385d1529`.  
+**Preview:** PR #257 is merged. `pwa/preview` remains at `55a19d74a73e249a379dad37c4857f47a53a5762`; deployment run [#51750563253](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51750563253) succeeded. Integration commit `fbab4ae` has **not** yet been promoted to Preview. Deployed URL: https://mehranbakhtarani-gif.github.io/Hesab/  
+**Main:** unchanged. PR #15 remains Draft and must not be merged.
 
 ## Phase completion (8 major phases)
 
@@ -12,18 +12,19 @@ Only **2 of 8 phases are fully closed**. This is a phase count, not a weighted c
 |---|---|---|
 | 1. P2P and local persistence foundation | Complete | — |
 | 2. Lifecycle v2 | Complete | — |
-| 3. Local-first IndexedDB and recovery | In progress | PR #261 adds browser-level startup recovery for missing mirrors and tombstone preservation; still need broader interrupted restore, migration, quota and restart coverage. |
-| 4. P2P + Supabase live sync | Core cloud sync deployed; synthetic live bank acceptance passed twice | Real network outage during in-flight live request; expiry during active operation; physical three-device P2P and heterogeneous network/NAT tests. |
+| 3. Local-first IndexedDB and recovery | In progress | PR #261 merged; browser tests cover missing-mirror recovery and canonical tombstone preservation. Current follow-up PR adds legacy-only localStorage-to-IndexedDB startup migration. Still need interrupted restore, divergence/export, inaccessible storage, quota and restart coverage. |
+| 4. P2P + Supabase live sync | Core cloud sync deployed; synthetic live bank acceptance passed twice | Real network outage during an in-flight live request; expiry/revocation during active operation; physical three-device P2P and heterogeneous network/NAT tests. |
 | 5. Encrypted cloud backup and restore | Encrypted cloud upload/list/download/read-back passed; wrong-passphrase/tamper rejection passed | Actual in-app restore and interrupted restore acceptance. |
 | 6. Remove legacy self-hosted sync | Runtime/documentation cleanup complete | Final dependency/build-artifact audit. |
 | 7. Real-device acceptance | In progress | Physical Android three-device, restart/retry, heterogeneous network and NAT acceptance remains a release gate. |
-| 8. PWA Preview and Main release | Latest Integration deployed to Preview | Deployed offline/reload/restart and update lifecycle acceptance still required; Main promotion blocked. |
+| 8. PWA Preview and Main release | Preview deployed at prior Integration snapshot | Promote latest Integration to Preview only after its CI passes; deployed offline/reload/restart and update lifecycle acceptance remains required. Main promotion is blocked. |
 
-## Current PRs
+## Current pull requests
 
 - [#15](https://github.com/mehranbakhtarani-gif/Hesab/pull/15): Integration-to-Main candidate; Draft, do not merge.
-- [#261](https://github.com/mehranbakhtarani-gif/Hesab/pull/261): Phase 3 startup mirror recovery and tombstone preservation browser tests; exact-head CI pending.
-- PR #257 is merged and deployed; no longer open.
+- [#261](https://github.com/mehranbakhtarani-gif/Hesab/pull/261): merged into Integration as `fbab4ae02dc11c49834f6bdc17842791385d1529`. Exact-head CI passed: TypeScript/unit/build, both Playwright shards and PostgreSQL migration/idempotency checks.
+- Current Phase 3 follow-up branch: `test/phase3-legacy-migration-recovery`; adds legacy-only startup migration coverage and awaits PR creation/CI.
+- PR #257 remains merged and deployed; its Preview SHA is older than current Integration.
 
 ## Verified Phase 4 live acceptance
 
