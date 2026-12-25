@@ -2612,7 +2612,18 @@ function HesabApp() {
       const reconciliationMetaEntries = snap.bankReconciliation !== undefined
         ? prepareBankReconciliationBackupRestore(snap.bankReconciliation)
         : [];
-      backupRestoreCommit = await commitBackupRestoreBatch(durableValues, localRestoreValues, reconciliationMetaEntries);
+      // Backup restore is a business-state replacement. Persist eligible P2P
+      // publication intents in the same IndexedDB transaction as restored
+      // records, so a crash/offline peer cannot lose the restore announcement.
+      const restorePeerIntents = Object.entries(durableValues)
+        .filter(([storageKey, payload]) => isSupportedMeshDeltaPayload(storageKey, payload))
+        .map(([storageKey, payload]) => createPeerPublicationIntent(storageKey, payload));
+      backupRestoreCommit = await commitBackupRestoreBatch(
+        durableValues,
+        localRestoreValues,
+        reconciliationMetaEntries,
+        restorePeerIntents,
+      );
     } catch (error) {
       playAudioCue('warning', audioEnabled);
       showToast(`بازیابی متوقف شد؛ نسخهٔ فعلی حفظ شد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی'}`);
@@ -2622,7 +2633,7 @@ function HesabApp() {
     // A user-approved folder/JSON restore is also offered to currently connected
     // peers for the record families supported by the live WebRTC delta protocol.
     for (const [storageKey, payload] of Object.entries(durableValues)) {
-      if (isSupportedMeshDeltaPayload(storageKey, payload)) broadcastDeltaSilently(storageKey, payload);
+      if (isSupportedMeshDeltaPayload(storageKey, payload)) broadcastDeltaSilently(storageKey, payload, true);
     }
 
     if (snap.journals) setJournals(snap.journals);
