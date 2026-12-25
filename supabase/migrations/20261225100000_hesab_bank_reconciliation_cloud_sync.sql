@@ -129,7 +129,7 @@ begin
   end if;
 
   -- Validate all session baselines before writing any event.
-  for v_session in select value from jsonb_array_elements(p_payload->'sessions')
+  for v_session in select value from jsonb_array_elements(p_payload->'sessions') order by value->>'session_id'
   loop
     v_session_id := v_session->>'session_id';
     v_baseline := v_session->'baseline';
