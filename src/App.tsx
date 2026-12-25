@@ -2681,7 +2681,7 @@ function HesabApp() {
     showToast(backupRestoreCommit.localPendingKeys.length > 0
       ? `داده‌ها به‌صورت پایدار بازیابی شدند؛ همگام‌سازی نسخه‌های محلی ${toPersianDigits(backupRestoreCommit.localPendingKeys.length)} کلید برای راه‌اندازی بعدی ثبت شد.`
       : 'فایل پشتیبان با تمام لایه‌های FIFO و تنظیمات با موفقیت بازیابی شد.');
-    return true;
+    return backupRestoreCommit.localPendingKeys.length > 0 ? 'partial' : true;
   };
 
   const handleCreateSnapshot = async (label: string) => {
