@@ -76,7 +76,7 @@ test('initial and reset snapshots both use the atomic records-plus-cursor RPC', 
     new URL('../../supabase/functions/hesab-shared-api/index.ts', import.meta.url),
     'utf8',
   );
-  const atomicSnapshotCalls = [...edgeSource.matchAll(/admin\\.rpc\\("hesab_shared_snapshot"\\)/g)];
+  const atomicSnapshotCalls = [...edgeSource.matchAll(/admin\.rpc\("hesab_shared_snapshot"\)/g)];
   assert.equal(atomicSnapshotCalls.length, 2, 'bootstrap and retention reset must both use the atomic snapshot RPC');
   assert.equal(edgeSource.includes('admin.from("hesab_records")'), false, 'no non-atomic record-only snapshot query may remain');
 });
