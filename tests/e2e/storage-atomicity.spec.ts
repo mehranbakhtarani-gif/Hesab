@@ -2065,7 +2065,7 @@ test('malformed legacy-only data is quarantined and exported instead of being ov
   expect(conflict).toMatchObject({
     key: 'billion_hesab_journals_v2',
     localStorageRaw: '{malformed-legacy-journal',
-    localFirstIndexedDbPresent: false,
+    indexedDbPresent: false,
   });
   expect(await page.evaluate(() => localStorage.getItem('billion_hesab_journals_v2'))).toBe('{malformed-legacy-journal');
 });
