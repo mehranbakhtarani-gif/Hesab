@@ -1786,6 +1786,9 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
     });
   });
 
+  // Reuse the established browser fixture so the app receives its normal
+  // first-run storage bootstrap before the authenticated session is applied.
+  await seedAndInstallIndexedDbFailure(page);
   await page.addInitScript(() => {
     localStorage.setItem('hesab_shared_device_v1', 'shop_laptop');
     localStorage.setItem('hesab_local_activated_device_v1', 'shop_laptop');
@@ -1797,9 +1800,10 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
     }));
   });
 
-  // Let the real app initialize its complete canonical schema and defaults
-  // before turning the database into the deferred-identity recovery fixture.
+  // Wait for the same initialized IndexedDB and startup gate used by the
+  // other local-first browser tests before applying the recovery fixture.
   await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
   await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
