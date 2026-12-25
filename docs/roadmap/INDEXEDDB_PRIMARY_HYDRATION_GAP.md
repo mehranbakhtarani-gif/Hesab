@@ -24,7 +24,7 @@
 - `tests/e2e/treasury-atomic-peer-publication.spec.ts`: treasury business mutation plus durable P2P publication intents.
 - PR #238: deferred outbox reconstruction in IndexedDB and reload regression coverage.
 - PR #239: Supabase snapshot/cursor atomicity, legacy idempotency receipt recovery and device-local key exclusion.
-- PR #246 head `e0887d316aa960a7958fe50f2c5903c0618618ac`: exact-head validation, both Playwright browser shards and PostgreSQL migration checks all completed successfully on 2026-12-25. These CI results validate the current automated suite only; they do not prove physical-device storage eviction or browser-process restart behavior.
+- PR #246 head `f874ef83b83749805f47a8314fb35a3fc921ebe8`: exact-head validation, both Playwright browser shards and PostgreSQL migration checks all completed successfully on 2026-12-25 (4/4 checks). The restore-quota fault injection was narrowed to the intended restored-preference payload so unrelated startup writes cannot consume the simulated one-shot failure. These CI results validate the current automated suite only; they do not prove physical-device storage eviction, private-browsing behavior or browser-process restart behavior.
 - The Playwright workflow now runs the same browser suite in two parallel shards, preserving coverage while reducing wall-clock time on the browser-check stage.
 
 ## Remaining acceptance work
