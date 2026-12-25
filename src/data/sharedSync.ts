@@ -117,6 +117,18 @@ function clearSavedSharedSession(): void {
   if (typeof window !== 'undefined') window.localStorage.removeItem(SESSION_KEY);
 }
 
+function clearSavedSharedSessionIfTokenMatches(token: string): void {
+  if (typeof window === 'undefined' || !token) return;
+  try {
+    const raw = window.localStorage.getItem(SESSION_KEY);
+    if (!raw) return;
+    const current = JSON.parse(raw) as Partial<SharedSession>;
+    if (current.token === token) clearSavedSharedSession();
+  } catch {
+    // A malformed cached value is handled by the normal session-read path.
+  }
+}
+
 async function sharedRequest<T>(
   action: string,
   payload: Record<string, unknown> = {},
@@ -134,10 +146,14 @@ async function sharedRequest<T>(
   });
   const result = await response.json().catch(() => ({})) as Record<string, unknown>;
   if (!response.ok) {
+    const code = typeof result.code === 'string' ? result.code : undefined;
+    if (response.status === 401 && code === 'SESSION_INVALID' && token) {
+      clearSavedSharedSessionIfTokenMatches(token);
+    }
     const error = typeof result.error === 'string' ? result.error : 'ارتباط با پایگاه داده مشترک انجام نشد.';
     const failure = new Error(error) as Error & { status?: number; code?: string; details?: unknown };
     failure.status = response.status;
-    failure.code = typeof result.code === 'string' ? result.code : undefined;
+    failure.code = code;
     failure.details = result.conflict;
     throw failure;
   }
