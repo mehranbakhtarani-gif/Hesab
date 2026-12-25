@@ -20,6 +20,7 @@ export interface CloudBackupManifest {
   iv: string;
   format: 'BILLION_HESAB_ENC_V1';
   created_at: string;
+  retention_warning?: boolean;
 }
 
 function isCanonicalBase64OfByteLength(value: unknown, expectedBytes: number): value is string {
@@ -99,7 +100,7 @@ export async function uploadEncryptedCloudBackup(
   const serialized = JSON.stringify(envelope);
   const sha256 = await sha256Hex(serialized);
   const backupId = globalThis.crypto.randomUUID();
-  const result = await cloudBackupRequest<{ success: boolean; backup: CloudBackupManifest }>(
+  const result = await cloudBackupRequest<{ success: boolean; backup: CloudBackupManifest; retention_warning?: boolean }>(
     'cloud_backup_upload',
     { backup_id: backupId, envelope, sha256 },
   );
@@ -113,7 +114,7 @@ export async function uploadEncryptedCloudBackup(
   if (JSON.stringify(readBack) !== serialized) {
     throw new Error('راستی‌آزمایی خواندن مجدد بکاپ ابری ناموفق بود؛ نسخه را در فهرست بررسی کنید.');
   }
-  return result.backup;
+  return { ...result.backup, ...(result.retention_warning ? { retention_warning: true } : {}) };
 }
 
 export async function listEncryptedCloudBackups(): Promise<CloudBackupManifest[]> {
