@@ -509,6 +509,16 @@ export async function listPendingBankReconciliationCloudOutbox(): Promise<Array<
   ).sort((left, right) => left.value.createdAt.localeCompare(right.value.createdAt));
 }
 
+export async function listBlockedBankReconciliationCloudOutbox(): Promise<Array<{ key: string; value: BankReconciliationCloudOutboxEntry }>> {
+  const entries = await listLocalMetaEntries(CLOUD_OUTBOX_PREFIX);
+  return entries.filter((entry): entry is { key: string; value: BankReconciliationCloudOutboxEntry } =>
+    Boolean(entry.value) && typeof entry.value === 'object' &&
+    typeof (entry.value as BankReconciliationCloudOutboxEntry).operationId === 'string' &&
+    isStoredBankReconciliationSession((entry.value as BankReconciliationCloudOutboxEntry).session) &&
+    (entry.value as BankReconciliationCloudOutboxEntry).status === 'blocked'
+  ).sort((left, right) => left.value.createdAt.localeCompare(right.value.createdAt));
+}
+
 export async function completeBankReconciliationCloudOutbox(operationId: string): Promise<void> {
   await deleteLocalMetaValue(CLOUD_OUTBOX_PREFIX + operationId);
 }
