@@ -39,7 +39,7 @@ export function SyncConflictPanel({ conflicts, onResolve }: SyncConflictPanelPro
   return (
     <section
       dir="rtl"
-      className="fixed inset-x-3 top-20 z-[120] mx-auto max-h-[72vh] max-w-2xl overflow-y-auto rounded-2xl border border-amber-400/40 bg-slate-950/95 p-4 text-white shadow-2xl backdrop-blur-xl"
+      className="fixed inset-x-3 top-20 z-40 mx-auto max-h-[72vh] max-w-2xl overflow-y-auto rounded-2xl border border-amber-400/40 bg-slate-950/95 p-4 text-white shadow-2xl backdrop-blur-xl"
       aria-label="تعارض‌های همگام‌سازی"
     >
       <div className="mb-3 flex items-center justify-between gap-3">
