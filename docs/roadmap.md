@@ -23,7 +23,7 @@ Only **2 of 8 phases are fully closed**. This is a phase count, not a weighted c
 
 - [#15](https://github.com/mehranbakhtarani-gif/Hesab/pull/15): Integration-to-Main candidate; Draft, do not merge.
 - [#261](https://github.com/mehranbakhtarani-gif/Hesab/pull/261): merged into Integration as `fbab4ae02dc11c49834f6bdc17842791385d1529`. Exact-head CI passed: TypeScript/unit/build, both Playwright shards and PostgreSQL migration/idempotency checks.
-- Current Phase 3 follow-up branch: `test/phase3-legacy-migration-recovery`; adds legacy-only startup migration coverage and awaits PR creation/CI.
+- [#262](https://github.com/mehranbakhtarani-gif/Hesab/pull/262): `test/phase3-legacy-migration-recovery`; adds legacy-only startup migration coverage and awaits exact-head CI.
 - PR #257 remains merged and deployed; its Preview SHA is older than current Integration.
 
 ## Verified Phase 4 live acceptance
