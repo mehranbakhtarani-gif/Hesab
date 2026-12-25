@@ -1485,9 +1485,8 @@ test('all shared collection domains hydrate from canonical IndexedDB when their 
 });
 
 
-test('legacy-only localStorage data is migrated to canonical IndexedDB and survives a clean reload', async ({ page }) => {
+test('all 30 legacy shared keys migrate once into canonical IndexedDB and survive a clean reload', async ({ page }) => {
   test.setTimeout(120_000);
-  const journalsKey = 'billion_hesab_journals_v2';
   const legacyJournal = {
     id: 'legacy-only-migration-journal',
     docNumber: 'LF-LEGACY-MIGRATION-001',
@@ -1500,9 +1499,78 @@ test('legacy-only localStorage data is migrated to canonical IndexedDB and survi
     status: 'قطعی',
     lineItems: [],
   };
+  const legacyValues: Record<string, unknown> = {
+    'billion_hesab_journals_v2': [legacyJournal],
+    'billion_hesab_company_v2': DEFAULT_COMPANY_SETTINGS,
+    'billion_hesab_invoice_settings_v2': DEFAULT_INVOICE_SETTINGS,
+    'billion_hesab_invoices_v2': [],
+    'billion_hesab_cheques_v2': [],
+    'billion_hesab_assets_v2': [],
+    'billion_hesab_inventory_v2': [],
+    'billion_hesab_movements_v2': [],
+    'billion_hesab_purchase_orders_v1': [],
+    'billion_hesab_fifo_layers_v2': [],
+    'billion_hesab_bank_txs_v2': [],
+    'billion_hesab_audit_logs_v2': [],
+    'billion_hesab_notifications_v2': [],
+    'billion_hesab_currencies_v2': [],
+    'billion_hesab_filter_presets_v2': [],
+    'billion_hesab_parties_v2': [],
+    'billion_hesab_cost_centers_v2': [],
+    'billion_hesab_accounts_v2': [],
+    'billion_hesab_employees_v2': [],
+    'billion_hesab_import_dossiers_v2': [],
+    'billion_hesab_voucher_tpls_v2': [],
+    'billion_hesab_petty_cash_v2': [],
+    'billion_hesab_recurring_v2': [],
+    'billion_hesab_loans_v2': [],
+    'billion_hesab_dyelots_v2': [],
+    'billion_hesab_slips_v2': [],
+    'billion_hesab_bom_v2': [],
+    'billion_hesab_subcontract_jobs_v2': [],
+    'billion_hesab_installments_v2': [],
+    'hesab_locked_fiscal_years': [],
+  };
+  const storageToRecordKey: Record<string, string> = {
+    'billion_hesab_journals_v2': 'journals',
+    'billion_hesab_company_v2': 'company',
+    'billion_hesab_invoice_settings_v2': 'invoiceSettings',
+    'billion_hesab_invoices_v2': 'invoices',
+    'billion_hesab_cheques_v2': 'cheques',
+    'billion_hesab_assets_v2': 'assets',
+    'billion_hesab_inventory_v2': 'inventory',
+    'billion_hesab_movements_v2': 'movements',
+    'billion_hesab_purchase_orders_v1': 'purchaseOrders',
+    'billion_hesab_fifo_layers_v2': 'fifoLayers',
+    'billion_hesab_bank_txs_v2': 'bankTxs',
+    'billion_hesab_audit_logs_v2': 'auditLogs',
+    'billion_hesab_notifications_v2': 'notifications',
+    'billion_hesab_currencies_v2': 'currencies',
+    'billion_hesab_filter_presets_v2': 'filterPresets',
+    'billion_hesab_parties_v2': 'parties',
+    'billion_hesab_cost_centers_v2': 'costCenters',
+    'billion_hesab_accounts_v2': 'accounts',
+    'billion_hesab_employees_v2': 'employees',
+    'billion_hesab_import_dossiers_v2': 'importDossiers',
+    'billion_hesab_voucher_tpls_v2': 'voucherTemplates',
+    'billion_hesab_petty_cash_v2': 'pettyCash',
+    'billion_hesab_recurring_v2': 'recurringVouchers',
+    'billion_hesab_loans_v2': 'bankLoans',
+    'billion_hesab_dyelots_v2': 'dyeLots',
+    'billion_hesab_slips_v2': 'warehouseSlips',
+    'billion_hesab_bom_v2': 'bomFormulas',
+    'billion_hesab_subcontract_jobs_v2': 'subcontractJobs',
+    'billion_hesab_installments_v2': 'installments',
+    'hesab_locked_fiscal_years': 'lockedFiscalYears',
+  };
 
-  await page.addInitScript(async ({ key, journal }) => {
-    localStorage.setItem(key, JSON.stringify([journal]));
+  await page.addInitScript(async ({ values }) => {
+    // Playwright init scripts run on every navigation. Seed the legacy store
+    // exactly once so the reload below genuinely exercises missing-mirror recovery.
+    if (localStorage.getItem('__hesab_legacy_seed_once') !== '1') {
+      for (const [key, value] of Object.entries(values)) localStorage.setItem(key, JSON.stringify(value));
+      localStorage.setItem('__hesab_legacy_seed_once', '1');
+    }
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
     await new Promise<void>((resolve, reject) => {
       const request = indexedDB.open('hesab-local-first-v1', 3);
@@ -1534,7 +1602,7 @@ test('legacy-only localStorage data is migrated to canonical IndexedDB and survi
         tx.onabort = () => reject(tx.error);
       };
     });
-  }, { key: journalsKey, journal: legacyJournal });
+  }, { values: legacyValues });
 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
@@ -1542,31 +1610,36 @@ test('legacy-only localStorage data is migrated to canonical IndexedDB and survi
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
   const migrated = await readLocalDatabase(page);
-  const migratedRow = migrated.records.find((row: { key: string }) => row.key === 'journals');
-  expect(migratedRow?.data).toEqual([expect.objectContaining({
-    id: legacyJournal.id,
-    description: legacyJournal.description,
-    debit: 375000,
-    credit: 375000,
-  })]);
+  expect(migrated.records).toHaveLength(30);
+  for (const [storageKey, recordKey] of Object.entries(storageToRecordKey)) {
+    const row = migrated.records.find((item: { key: string }) => item.key === recordKey);
+    expect(row, recordKey).toBeTruthy();
+    expect(row.data).toEqual(legacyValues[storageKey]);
+  }
+  expect(migrated.records.find((row: { key: string }) => row.key === 'journals')?.data).toEqual([
+    expect.objectContaining({
+      id: legacyJournal.id,
+      description: legacyJournal.description,
+      debit: 375000,
+      credit: 375000,
+    }),
+  ]);
 
-  // Remove only the compatibility mirror: the canonical IndexedDB row must be
+  // Remove only the compatibility mirror; the canonical IndexedDB row must be
   // sufficient to recover the same accounting entry on the next application boot.
-  await page.evaluate((key) => localStorage.removeItem(key), journalsKey);
+  await page.evaluate(() => localStorage.removeItem('billion_hesab_journals_v2'));
   await page.reload();
-  // Returning users can land directly on the dashboard after reload; do not
-  // assume the first-run welcome screen is shown a second time.
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => page.evaluate(({ key, id }) => {
     const value = JSON.parse(localStorage.getItem(key) || '[]');
     return value.some((entry: { id?: string }) => entry.id === id);
-  }, { key: journalsKey, id: legacyJournal.id }), { timeout: 30_000 }).toBe(true);
+  }, { key: 'billion_hesab_journals_v2', id: legacyJournal.id }), { timeout: 30_000 }).toBe(true);
 
   const afterRestart = await readLocalDatabase(page);
+  expect(afterRestart.records).toHaveLength(30);
   const durableAfterRestart = afterRestart.records.find((row: { key: string }) => row.key === 'journals');
   expect(durableAfterRestart?.data).toEqual([expect.objectContaining({ id: legacyJournal.id })]);
 });
-
 
 test('empty canonical IndexedDB collection is never replaced by a stale non-empty legacy mirror', async ({ page }) => {
   test.setTimeout(90_000);
