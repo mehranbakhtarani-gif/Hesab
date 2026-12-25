@@ -78,7 +78,7 @@ create table public.hesab_audit_events (
 \ir ../../supabase/migrations/20261219180000_hesab_atomic_shared_snapshot.sql
 \ir ../../supabase/migrations/20261219183000_hesab_atomic_device_session.sql
 \ir ../../supabase/migrations/20261219190000_hesab_order_shared_event_commits.sql
-\\ir ../../supabase/migrations/20261225023000_hesab_exclude_device_local_pinned_invoices.sql
+\ir ../../supabase/migrations/20261225023000_hesab_exclude_device_local_pinned_invoices.sql
 
 do $$
 declare
