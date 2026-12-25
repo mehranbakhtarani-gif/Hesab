@@ -1914,11 +1914,21 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
   await expect.poll(async () => {
     const database = await readLocalDatabase(page);
     const identity = database.meta.find((row: { key: string }) => row.key === 'activeSyncDeviceId');
+    const deferred = database.meta.find((row: { key: string }) => row.key === 'syncIdentityDeferredRecordKeys');
     const invoiceOutbox = database.outbox.find((row: { id: string }) => row.id === 'existing-invoice-outbox');
-    return identity?.value === 'shop_laptop' &&
-      invoiceOutbox?.deviceId === 'shop_laptop' &&
-      invoiceOutbox?.localRevision === 12;
-  }, { timeout: 30_000 }).toBe(true);
+    return {
+      identity: identity?.value ?? null,
+      deferred: deferred?.value ?? null,
+      invoiceOutbox: invoiceOutbox ?? null,
+    };
+  }, { timeout: 30_000 }).toMatchObject({
+    identity: 'shop_laptop',
+    invoiceOutbox: {
+      id: 'existing-invoice-outbox',
+      deviceId: 'shop_laptop',
+      localRevision: 12,
+    },
+  });
 
   const database = await readLocalDatabase(page);
   const invoiceOutbox = database.outbox.find((row: { id: string }) => row.id === 'existing-invoice-outbox');
