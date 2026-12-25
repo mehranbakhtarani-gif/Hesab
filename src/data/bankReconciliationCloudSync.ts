@@ -6,6 +6,7 @@ import {
   blockBankReconciliationCloudOutbox,
   completeBankReconciliationCloudOutbox,
   listPendingBankReconciliationCloudOutbox,
+  listBlockedBankReconciliationCloudOutbox,
   loadBankReconciliationSession,
   mergeIncomingBankReconciliationSession,
   type StoredBankReconciliationSession,
@@ -99,7 +100,8 @@ export async function drainBankReconciliationCloudOutbox(): Promise<{
     }
   }
   const remaining = await listPendingBankReconciliationCloudOutbox();
-  return { uploaded, pending: remaining.length, blocked };
+  const blockedEntries = await listBlockedBankReconciliationCloudOutbox();
+  return { uploaded, pending: remaining.length, blocked: blockedEntries.length };
 }
 
 /** Pull the append-only cloud journal and merge it into IndexedDB without last-writer-wins replacement. */
@@ -139,7 +141,7 @@ export async function pullBankReconciliationCloudChanges(): Promise<{
         report: baseline,
         sourceFileName: local?.sourceFileName ?? 'فایل صورت‌حساب فقط روی دستگاه مبدأ نگهداری می‌شود',
         savedAt: new Date().toISOString(),
-        reviewEvents: group.events.filter(isRecord) as StoredBankReconciliationSession['reviewEvents'],
+        reviewEvents: [...(local?.reviewEvents ?? []), ...group.events.filter(isRecord)] as StoredBankReconciliationSession['reviewEvents'],
       };
       await mergeIncomingBankReconciliationSession(incoming);
       applied += group.events.length + (group.baseline ? 1 : 0);
