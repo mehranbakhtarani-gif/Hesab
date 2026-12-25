@@ -1627,7 +1627,28 @@ test('all 30 legacy shared keys migrate once into canonical IndexedDB and surviv
 
   // Remove only the compatibility mirror; the canonical IndexedDB row must be
   // sufficient to recover the same accounting entry on the next application boot.
-  await page.evaluate(() => localStorage.removeItem('billion_hesab_journals_v2'));
+  await page.evaluate(async () => {
+    localStorage.removeItem('billion_hesab_journals_v2');
+    // Remove the older compatibility vault copy as well, so this reload proves
+    // that the canonical local-first records database is independently sufficient.
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('billion_hesab_vault_v1', 2);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      if (!db.objectStoreNames.contains('state_kv')) return;
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('state_kv', 'readwrite');
+        tx.objectStore('state_kv').delete('billion_hesab_journals_v2');
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
   await page.reload();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => page.evaluate(({ key, id }) => {
