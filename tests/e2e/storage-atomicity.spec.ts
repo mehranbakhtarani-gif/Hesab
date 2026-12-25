@@ -928,8 +928,10 @@ test('interrupted backup restore keeps its journal after a localStorage quota fa
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]')))
     .toEqual([{ id: 'restored-operator' }]);
+  // Startup normalizes restored partial preferences with the device defaults.
+  // Assert the restored identity plus stable defaults instead of rejecting valid normalized fields.
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}')))
-    .toEqual({ displayName: 'نسخه بازیابی‌شده' });
+    .toMatchObject({ displayName: 'نسخه بازیابی‌شده', language: 'fa-IR', calendar: 'jalali', currencyUnit: 'IRR' });
 
   const pendingAfterRetry = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
