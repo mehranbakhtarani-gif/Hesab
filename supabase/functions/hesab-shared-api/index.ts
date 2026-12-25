@@ -445,21 +445,21 @@ Deno.serve(async (req: Request) => {
 
     // A device behind the retention window receives a full snapshot, never a partial history.
     if (oldest > 0 && cursor < oldest - 1) {
-      const snapshot = await admin.from("hesab_records")
-        .select("record_key,record_data,version,updated_by_device,updated_at,deleted_at")
-        ;
-      if (snapshot.error) return json(req, { error: "بازیابی تصویر جدید اطلاعات مشترک انجام نشد." }, 500);
+      // Reset recovery must use the same atomic record+cursor snapshot as initial bootstrap.
+      const snapshot = await admin.rpc("hesab_shared_snapshot");
+      if (snapshot.error || !snapshot.data) return json(req, { error: "بازیابی تصویر جدید اطلاعات مشترک انجام نشد." }, 500);
+      const snapshotCursor = Number(snapshot.data.latest_event_id ?? 0);
       await admin.from("hesab_sync_cursors").upsert({
         device_id: session.deviceId,
-        last_event_id: latestRetained,
+        last_event_id: snapshotCursor,
         updated_at: new Date().toISOString(),
       });
       return json(req, {
         success: true,
         reset_required: true,
-        records: snapshot.data ?? [],
+        records: snapshot.data.records ?? [],
         changes: [],
-        cursor: latestRetained,
+        cursor: snapshotCursor,
         has_more: false,
       });
     }
