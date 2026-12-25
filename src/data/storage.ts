@@ -318,6 +318,10 @@ export async function createLocalFirstStorageRecoveryBundle(expectedKeys: string
       }
       continue;
     }
+    // With a canonical row, an unreadable compatibility mirror cannot replace
+    // or invalidate the durable value; hydrate from IndexedDB without trying
+    // to compare bytes that the browser refused to expose.
+    if (raw === undefined) continue;
     const canonicalValue = durableRow.deleted ? getDeletedSharedRecordFallback(storageKey) : durableRow.data;
     try {
       if (stableLocalRecordJson(JSON.parse(raw)) !== stableLocalRecordJson(canonicalValue)) {
