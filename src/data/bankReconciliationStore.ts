@@ -414,7 +414,7 @@ export async function saveBankReconciliationSession(
         reviewStatus: row.reviewStatus,
         linkedVoucherId: row.linkedVoucherId,
         reviewedBy: row.reviewedBy ?? 'Legacy local review',
-        reviewedAt: row.reviewedAt ?? existingSession?.savedAt ?? session.savedAt,
+        reviewedAt: row.reviewedAt ?? (isStoredBankReconciliationSession(existingSession) ? existingSession.savedAt : session.savedAt),
         reviewNote: row.reviewNote,
       }, crypto.randomUUID(), []));
     }
