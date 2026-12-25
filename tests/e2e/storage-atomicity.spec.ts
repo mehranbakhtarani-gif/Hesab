@@ -1889,18 +1889,12 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
     }
   })).toBe(true);
 
-  // Trigger the real production sync engine explicitly after the app is mounted.
-  // This avoids relying on the UI effect's online-event scheduling in the test
-  // runner while still exercising the IndexedDB identity-binding transaction.
-  await page.evaluate(async () => {
-    const { runSharedSyncCycle } = await import('/src/data/sharedSyncEngine.ts');
-    try {
-      await runSharedSyncCycle();
-    } catch {
-      // The stubbed pull endpoint intentionally returns 410 after local recovery.
-    }
-  });
-  await expect.poll(() => pullRequested).toBe(true);
+  // Trigger the production App effect through its registered online listener.
+  // The preview server serves bundled assets, not source TypeScript modules;
+  // dispatching the browser event exercises the same production sync path.
+  await page.context().setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => pullRequested, { timeout: 30_000 }).toBe(true);
 
   await expect.poll(async () => {
     const database = await readLocalDatabase(page);
