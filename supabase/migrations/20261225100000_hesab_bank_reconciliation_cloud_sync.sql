@@ -94,6 +94,7 @@ declare
   v_result jsonb;
   v_new_sessions integer := 0;
   v_new_events integer := 0;
+  v_session_new_events integer := 0;
   v_event_record public.hesab_bank_reconciliation_review_events%rowtype;
 begin
   if p_device_id not in ('mehran_mobile','ehsan_mobile','shop_laptop')
@@ -180,6 +181,7 @@ begin
 
   for v_session in select value from jsonb_array_elements(p_payload->'sessions')
   loop
+    v_session_new_events := 0;
     v_session_id := v_session->>'session_id';
     v_baseline := v_session->'baseline';
     insert into public.hesab_bank_reconciliation_sessions(
@@ -208,14 +210,17 @@ begin
       ) on conflict(event_id) do nothing;
       if found then
         v_new_events := v_new_events + 1;
+        v_session_new_events := v_session_new_events + 1;
         insert into public.hesab_bank_reconciliation_change_events(
           operation_id, session_id, event_type, event_key, payload, device_id
         ) values (p_operation_id, v_session_id, 'review_event', v_event_id, v_event, p_device_id);
       end if;
     end loop;
-    update public.hesab_bank_reconciliation_sessions
-       set version = version + 1, updated_by_device = p_device_id, updated_at = now()
-     where session_id = v_session_id;
+    if v_session_new_events > 0 then
+      update public.hesab_bank_reconciliation_sessions
+         set version = version + 1, updated_by_device = p_device_id, updated_at = now()
+       where session_id = v_session_id;
+    end if;
   end loop;
 
   v_result := jsonb_build_object(
