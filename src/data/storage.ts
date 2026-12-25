@@ -528,10 +528,14 @@ export async function commitBackupRestoreBatch(
  * Replay a backup-restore journal before React hydrates localStorage-backed
  * state. The journal is cleared only after every local key is written.
  */
-export async function recoverPendingBackupRestore(): Promise<{ recoveredKeys: string[]; recoveredValues: Record<string, unknown> }> {
-  if (typeof window === 'undefined') return { recoveredKeys: [], recoveredValues: {} };
+export async function recoverPendingBackupRestore(): Promise<{
+  recoveredKeys: string[];
+  recoveredValues: Record<string, unknown>;
+  mirrorPendingKeys: string[];
+}> {
+  if (typeof window === 'undefined') return { recoveredKeys: [], recoveredValues: {}, mirrorPendingKeys: [] };
   const journal = await readLocalMetaValue<PendingBackupRestoreJournal>(PENDING_BACKUP_RESTORE_META_KEY);
-  if (journal === undefined) return { recoveredKeys: [], recoveredValues: {} };
+  if (journal === undefined) return { recoveredKeys: [], recoveredValues: {}, mirrorPendingKeys: [] };
   if (!journal || journal.version !== 1 || !journal.values ||
       typeof journal.values !== 'object' || Array.isArray(journal.values)) {
     throw new Error('نشانگر بازیابی پشتیبان معتبر نیست؛ برای جلوگیری از بازنویسی داده‌ها حفظ شد.');
@@ -548,11 +552,30 @@ export async function recoverPendingBackupRestore(): Promise<{ recoveredKeys: st
     if (serialized === undefined) throw new Error(`مقدار بازیابی کلید ${key} معتبر نیست.`);
     return { key, serialized };
   });
-  for (const { key, serialized } of serializedEntries) {
-    window.localStorage.setItem(key, serialized);
+
+  // The restore journal itself is durable in IndexedDB. If localStorage is
+  // unavailable or quota-limited, keep that journal and hydrate this session
+  // from its values, but do not disable canonical business writes: those use
+  // the independent local-first records store. The next startup retries the
+  // compatibility/device-settings mirror replay.
+  try {
+    for (const { key, serialized } of serializedEntries) {
+      window.localStorage.setItem(key, serialized);
+    }
+  } catch {
+    return {
+      recoveredKeys: [],
+      recoveredValues: journal.values,
+      mirrorPendingKeys: entries.map(([key]) => key),
+    };
   }
+
   await deleteLocalMetaValue(PENDING_BACKUP_RESTORE_META_KEY);
-  return { recoveredKeys: entries.map(([key]) => key), recoveredValues: journal.values };
+  return {
+    recoveredKeys: entries.map(([key]) => key),
+    recoveredValues: journal.values,
+    mirrorPendingKeys: [],
+  };
 }
 
 export async function commitDurableStorageBatch(
