@@ -1,0 +1,43 @@
+name: Phase 5 deployed live Supabase restore acceptance
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase5-deployed-live-cloud-restore-mehran-mobile
+  cancel-in-progress: false
+
+jobs:
+  deployed-live-restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Wait for the matching Main deployment to settle
+        run: sleep 150
+      - name: Checkout Main source
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install exact application dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Install Playwright test runner
+        run: npm install --no-save --legacy-peer-deps @playwright/test
+      - name: Install Chromium and system dependencies
+        run: npx playwright install --with-deps chromium
+      - name: Run real deployed PWA restore against live Supabase backup
+        run: npx playwright test tests/e2e/phase5-live-cloud-restore.spec.ts
+        env:
+          CI: 'true'
+          PLAYWRIGHT_BASE_URL: https://mehranbakhtarani-gif.github.io/Hesab/
+          HESAB_PHASE4_WORKSPACE_PASSWORD: ${{ secrets.HESAB_PHASE4_WORKSPACE_PASSWORD }}
