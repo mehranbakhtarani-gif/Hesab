@@ -84,19 +84,35 @@ function idbReq<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
+function waitForTransactionCompletion(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.addEventListener('complete', () => resolve(), { once: true });
+    tx.addEventListener(
+      'abort',
+      () => reject(tx.error ?? new Error('IndexedDB transaction aborted')),
+      { once: true }
+    );
+    tx.addEventListener(
+      'error',
+      () => reject(tx.error ?? new Error('IndexedDB transaction failed')),
+      { once: true }
+    );
+  });
+}
+
 export async function mirrorToIndexedDb<T>(key: string, value: T): Promise<void> {
   const db = await openVaultDb();
-  if (!db) return;
-  try {
-    const tx = db.transaction(STORE_KV, 'readwrite');
-    tx.objectStore(STORE_KV).put({
-      key,
-      value,
-      updatedAt: new Date().toISOString(),
-    });
-  } catch {
-    // ignore background IDB write failure
+  if (!db) {
+    throw new Error('IndexedDB is unavailable; the local persistence mirror was not written.');
   }
+
+  const tx = db.transaction(STORE_KV, 'readwrite');
+  tx.objectStore(STORE_KV).put({
+    key,
+    value,
+    updatedAt: new Date().toISOString(),
+  });
+  await waitForTransactionCompletion(tx);
 }
 
 export async function loadAllIndexedDbKv(): Promise<Record<string, unknown>> {
