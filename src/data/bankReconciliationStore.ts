@@ -237,47 +237,74 @@ function rebuildReportFromReviewEvents(
   };
 }
 
-/** Merge an authenticated peer snapshot by immutable review-event ID; conflicting active decisions remain pending. */
+/** Merge an authenticated peer/cloud snapshot by immutable review-event ID. */
 export async function mergeIncomingBankReconciliationSession(
   incoming: unknown,
+  publishToCloud = true,
 ): Promise<{ session: StoredBankReconciliationSession; conflictRowIds: string[] }> {
   if (!isStoredBankReconciliationSession(incoming)) {
     throw new Error('بستهٔ تطبیق بانکی دریافتی معتبر نیست.');
   }
   const sessionId = incoming.report.sessionId;
   let mergedSession: StoredBankReconciliationSession = incoming;
-  const existingValue = await readLocalMetaValue<unknown>(SESSION_PREFIX + sessionId);
-  if (existingValue !== undefined && !isStoredBankReconciliationSession(existingValue)) {
-    throw new Error('نسخهٔ محلی این گزارش معتبر نیست؛ دریافت همتا متوقف شد.');
-  }
-  const existing = isStoredBankReconciliationSession(existingValue) ? existingValue : undefined;
-  if (existing && stableReviewJson(reconciliationBaseline(existing.report)) !==
-      stableReviewJson(reconciliationBaseline(incoming.report))) {
-    throw new Error('مبنای صورت‌حساب این گزارش در دو دستگاه یکسان نیست؛ گزارش به‌صورت خودکار ادغام نشد.');
-  }
-  const byId = new Map<string, BankReconciliationReviewEvent>();
-  for (const event of [...(existing?.reviewEvents ?? []), ...(incoming.reviewEvents ?? [])]) {
-    const previous = byId.get(event.eventId);
-    if (previous && stableReviewJson(previous) !== stableReviewJson(event)) {
-      throw new Error('شناسهٔ رویداد ممیزی با دو محتوای متفاوت دریافت شد.');
-    }
-    byId.set(event.eventId, event);
-  }
-  const events = Array.from(byId.values()).sort((left, right) =>
-    left.reviewedAt.localeCompare(right.reviewedAt) || left.eventId.localeCompare(right.eventId),
-  );
-  const baseline = existing?.report ?? incoming.report;
-  const report = rebuildReportFromReviewEvents(baseline, events);
-  const savedAtCandidates = [existing?.savedAt, incoming.savedAt].filter((value): value is string => Boolean(value)).sort();
-  const savedAt = savedAtCandidates[savedAtCandidates.length - 1] ?? incoming.savedAt;
-  // A cloud pull must never overwrite the device-local source filename with a placeholder.
-  const sourceFileName = existing?.sourceFileName ?? incoming.sourceFileName;
-  mergedSession = { version: 1, report, sourceFileName, savedAt, reviewEvents: events };
   let externalConflictRowIds: string[] = [];
+
+  // Read, merge and persist the session inside one IndexedDB metadata transaction.
+  // Concurrent peer packets therefore cannot overwrite one another's review events.
   await persistLocalMetaEntriesAtomically([
-    { key: SESSION_PREFIX + sessionId, value: mergedSession },
+    { key: SESSION_PREFIX + sessionId, value: incoming },
     { key: LAST_SESSION_KEY, value: sessionId },
   ], undefined, (existingEntries, proposedEntries) => {
+    const currentValue = existingEntries.find((entry) => entry.key === SESSION_PREFIX + sessionId)?.value;
+    if (currentValue !== undefined && !isStoredBankReconciliationSession(currentValue)) {
+      throw new Error('نسخهٔ محلی این گزارش معتبر نیست؛ دریافت همتا متوقف شد.');
+    }
+    const existing = isStoredBankReconciliationSession(currentValue) ? currentValue : undefined;
+    if (existing && stableReviewJson(reconciliationBaseline(existing.report)) !==
+        stableReviewJson(reconciliationBaseline(incoming.report))) {
+      throw new Error('مبنای صورت‌حساب این گزارش در دو دستگاه یکسان نیست؛ گزارش به‌صورت خودکار ادغام نشد.');
+    }
+
+    const existingEvents = existing?.reviewEvents ?? [];
+    const incomingEvents = incoming.reviewEvents ?? [];
+    const byId = new Map<string, BankReconciliationReviewEvent>();
+    for (const event of [...existingEvents, ...incomingEvents]) {
+      const previous = byId.get(event.eventId);
+      if (previous && stableReviewJson(previous) !== stableReviewJson(event)) {
+        throw new Error('شناسهٔ رویداد ممیزی با دو محتوای متفاوت دریافت شد.');
+      }
+      byId.set(event.eventId, event);
+    }
+
+    // Migrate reviewed rows from pre-event-log local sessions into immutable events.
+    const representedRows = new Set(Array.from(byId.values(), (event) => event.statementRowId));
+    const legacyRows = (existing?.report.rows ?? incoming.report.rows).filter((row) =>
+      row.reviewStatus !== 'pending_review' && !representedRows.has(row.statementLine.id),
+    );
+    for (const row of legacyRows) {
+      const legacyEvent = createBankReconciliationReviewEvent(sessionId, {
+        statementRowId: row.statementLine.id,
+        reviewStatus: row.reviewStatus,
+        linkedVoucherId: row.linkedVoucherId,
+        reviewedBy: row.reviewedBy ?? 'Legacy local review',
+        reviewedAt: row.reviewedAt ?? existing?.savedAt ?? incoming.savedAt,
+        reviewNote: row.reviewNote,
+      }, globalThis.crypto?.randomUUID?.() ?? '', []);
+      byId.set(legacyEvent.eventId, legacyEvent);
+    }
+
+    const events = Array.from(byId.values()).sort((left, right) =>
+      left.reviewedAt.localeCompare(right.reviewedAt) || left.eventId.localeCompare(right.eventId),
+    );
+    const baseline = existing?.report ?? incoming.report;
+    const report = rebuildReportFromReviewEvents(baseline, events);
+    const savedAtCandidates = [existing?.savedAt, incoming.savedAt]
+      .filter((value): value is string => Boolean(value)).sort();
+    const savedAt = savedAtCandidates[savedAtCandidates.length - 1] ?? incoming.savedAt;
+    // Keep source statement metadata on this device; raw files never come from cloud.
+    const sourceFileName = existing?.sourceFileName ?? incoming.sourceFileName;
+    mergedSession = { version: 1, report, sourceFileName, savedAt, reviewEvents: events };
+
     const otherConfirmedVoucherIds = new Set<string>();
     for (const { key, value } of existingEntries) {
       if (!key.startsWith(SESSION_PREFIX) || key === SESSION_PREFIX + sessionId) continue;
@@ -308,10 +335,25 @@ export async function mergeIncomingBankReconciliationSession(
     } else {
       mergedSession = { ...mergedSession, externalConflictRowIds: [] };
     }
-    return proposedEntries.map((entry) => entry.key === SESSION_PREFIX + sessionId
+
+    const existingEventIds = new Set(existingEvents.map((event) => event.eventId));
+    const hasNewEvents = events.some((event) => !existingEventIds.has(event.eventId));
+    const resolved = proposedEntries.map((entry) => entry.key === SESSION_PREFIX + sessionId
       ? { ...entry, value: mergedSession }
       : entry);
+    if (!publishToCloud || (existing && !hasNewEvents)) return resolved;
+
+    const operationId = globalThis.crypto?.randomUUID?.();
+    if (!operationId) throw new Error('ساخت شناسهٔ امن صف ابری برای گزارش دریافتی ممکن نشد.');
+    const cloudEntry: BankReconciliationCloudOutboxEntry = {
+      operationId,
+      session: mergedSession,
+      createdAt: new Date().toISOString(),
+      status: 'pending',
+    };
+    return [...resolved, { key: CLOUD_OUTBOX_PREFIX + operationId, value: cloudEntry }];
   });
+
   return {
     session: mergedSession,
     conflictRowIds: getBankReconciliationReviewConflicts(mergedSession),
@@ -360,7 +402,22 @@ export async function saveBankReconciliationSession(
       throw new Error('گزارش قبلی این تطبیق معتبر نیست؛ برای جلوگیری از حذف سابقه، ذخیره متوقف شد.');
     }
     const previousEvents = existingSession && isStoredBankReconciliationSession(existingSession)
-      ? (existingSession.reviewEvents ?? []) : [];
+      ? [...(existingSession.reviewEvents ?? [])] : [];
+    const representedRows = new Set(previousEvents.map((event) => event.statementRowId));
+    const legacyRows = (existingSession && isStoredBankReconciliationSession(existingSession)
+      ? existingSession.report.rows : report.rows).filter((row) =>
+        row.reviewStatus !== 'pending_review' && !representedRows.has(row.statementLine.id),
+      );
+    for (const row of legacyRows) {
+      previousEvents.push(createBankReconciliationReviewEvent(report.sessionId, {
+        statementRowId: row.statementLine.id,
+        reviewStatus: row.reviewStatus,
+        linkedVoucherId: row.linkedVoucherId,
+        reviewedBy: row.reviewedBy ?? 'Legacy local review',
+        reviewedAt: row.reviewedAt ?? existingSession?.savedAt ?? session.savedAt,
+        reviewNote: row.reviewNote,
+      }, crypto.randomUUID(), []));
+    }
     const resolvesEventIds = decision
       ? previousEvents.filter((event) => event.statementRowId === decision.statementRowId).map((event) => event.eventId)
       : [];
@@ -496,6 +553,20 @@ export function prepareBankReconciliationBackupRestore(
   })),
   ];
   entries.push({ key: LAST_SESSION_KEY, value: value.lastSessionId });
+  entries.push({ key: CLOUD_OUTBOX_PREFIX, deletePrefix: true });
+  for (const session of value.sessions) {
+    const operationId = globalThis.crypto?.randomUUID?.();
+    if (!operationId) throw new Error('ساخت شناسهٔ صف ابری برای بازیابی تطبیق بانکی ممکن نشد.');
+    entries.push({
+      key: CLOUD_OUTBOX_PREFIX + operationId,
+      value: {
+        operationId,
+        session,
+        createdAt: new Date().toISOString(),
+        status: 'pending',
+      } satisfies BankReconciliationCloudOutboxEntry,
+    });
+  }
   return entries;
 }
 
