@@ -2031,3 +2031,41 @@ test('pending device-settings restore does not disable independent local-first b
     values: { 'billion_hesab_user_prefs_v2': { displayName: 'تنظیمات بازیابی‌شده' } },
   });
 });
+
+
+test('malformed legacy-only data is quarantined and exported instead of being overwritten by startup defaults', async ({ page }) => {
+  test.setTimeout(90_000);
+  await seedAndInstallIndexedDbFailure(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('billion_hesab_journals_v2', '{malformed-legacy-journal');
+  });
+
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  const warning = page.getByRole('alert').filter({ hasText: 'اختلاف در نسخه‌های ذخیره‌سازی شناسایی شد' });
+  await expect(warning).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  const database = await readLocalDatabase(page);
+  expect(database.records.some((row: { key: string }) => row.key === 'journals')).toBe(false);
+  expect(await page.evaluate(() => localStorage.getItem('billion_hesab_journals_v2'))).toBe('{malformed-legacy-journal');
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    warning.getByRole('button', { name: 'دریافت بستهٔ بازیابی' }).click(),
+  ]);
+  const stream = await download.createReadStream();
+  if (!stream) throw new Error('Recovery bundle download stream is unavailable');
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  const bundle = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const conflict = bundle.conflicts.find((item: { key: string }) => item.key === 'billion_hesab_journals_v2');
+  expect(conflict).toMatchObject({
+    key: 'billion_hesab_journals_v2',
+    localStorageRaw: '{malformed-legacy-journal',
+    localFirstIndexedDbPresent: false,
+  });
+  expect(await page.evaluate(() => localStorage.getItem('billion_hesab_journals_v2'))).toBe('{malformed-legacy-journal');
+});
