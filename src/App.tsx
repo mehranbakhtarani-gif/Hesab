@@ -2553,7 +2553,7 @@ function HesabApp() {
     return true;
   };
 
-  const handleImportBackup = async (jsonText: string): Promise<boolean> => {
+  const handleImportBackup = async (jsonText: string): Promise<boolean | 'partial'> => {
     const localRestoreValues: Record<string, unknown> = {};
     let snap: Partial<FullBackupSnapshot>;
     try {
