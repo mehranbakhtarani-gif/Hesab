@@ -674,3 +674,64 @@ test('sales return rejects a source invoice belonging to another customer withou
   assert.equal(result.nextFifoLayers, fifoLayers);
   assert.deepEqual(result.newMovements, []);
 });
+
+
+test('sale invoice rejects quantity above on-hand stock without mutating inventory or FIFO', () => {
+  const invoice = purchaseInvoice({
+    id: 'sale-over-stock',
+    invoiceNumber: 'SALE-OVER-STOCK',
+    invoiceType: 'sale',
+    items: [{
+      id: 'sale-line-1', sku: 'SKU-TEST', productName: 'کالای آزمایشی',
+      quantity: 100, unit: 'کیلوگرم', unitPrice: 100_000,
+      discountPct: 0, vatPct: 0, lineTotal: 10_000_000,
+    }],
+  });
+  const inventory = [{
+    id: 'item-test', sku: 'SKU-TEST', name: 'کالای آزمایشی',
+    warehouse: 'انبار مرکزی FIFO', qtyOnHand: 95, cartonCount: 4,
+    fifoUnitCost: 88_000, totalValue: 8_360_000,
+  }] as InventoryItem[];
+  const fifoLayers = [{
+    id: 'layer-test', sku: 'SKU-TEST', productName: 'کالای آزمایشی',
+    warehouse: 'انبار مرکزی FIFO', date: '1405/09/01', lotNumber: 'LOT-TEST',
+    initialQty: 95, remainingQty: 95, unitCost: 88_000, sourceDoc: 'PUR-TEST-001',
+  }] as FifoCostLayer[];
+
+  const result = applyInvoiceInventoryAndFifo({ invoice, inventory, fifoLayers });
+  assert.match(result.error ?? '', /موجودی کالا .* کافی نیست/);
+  assert.equal(result.totalCogsIrr, 0);
+  assert.deepEqual(result.nextInventory, inventory);
+  assert.deepEqual(result.nextFifoLayers, fifoLayers);
+  assert.deepEqual(result.newMovements, []);
+});
+
+test('sale invoice rejects a FIFO layer shortage even when inventory quantity is sufficient', () => {
+  const invoice = purchaseInvoice({
+    id: 'sale-over-fifo',
+    invoiceNumber: 'SALE-OVER-FIFO',
+    invoiceType: 'sale',
+    items: [{
+      id: 'sale-line-1', sku: 'SKU-TEST', productName: 'کالای آزمایشی',
+      quantity: 100, unit: 'کیلوگرم', unitPrice: 100_000,
+      discountPct: 0, vatPct: 0, lineTotal: 10_000_000,
+    }],
+  });
+  const inventory = [{
+    id: 'item-test', sku: 'SKU-TEST', name: 'کالای آزمایشی',
+    warehouse: 'انبار مرکزی FIFO', qtyOnHand: 100, cartonCount: 4,
+    fifoUnitCost: 88_000, totalValue: 8_800_000,
+  }] as InventoryItem[];
+  const fifoLayers = [{
+    id: 'layer-test', sku: 'SKU-TEST', productName: 'کالای آزمایشی',
+    warehouse: 'انبار مرکزی FIFO', date: '1405/09/01', lotNumber: 'LOT-TEST',
+    initialQty: 95, remainingQty: 95, unitCost: 88_000, sourceDoc: 'PUR-TEST-001',
+  }] as FifoCostLayer[];
+
+  const result = applyInvoiceInventoryAndFifo({ invoice, inventory, fifoLayers });
+  assert.match(result.error ?? '', /لایه‌های FIFO .* کافی نیست/);
+  assert.equal(result.totalCogsIrr, 0);
+  assert.deepEqual(result.nextInventory, inventory);
+  assert.deepEqual(result.nextFifoLayers, fifoLayers);
+  assert.deepEqual(result.newMovements, []);
+});
