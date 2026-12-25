@@ -57,3 +57,12 @@ The original gap statement above predates the encrypted cloud-backup implementat
 5. Keep local read/write/startup independent of Supabase outage and invalid/missing session throughout all cloud-backup flows.
 
 **Status:** implementation present; production acceptance incomplete. Do not report cloud backup/restore as complete until a real authenticated round trip and restore are demonstrated without altering existing local data on failure.
+
+## Live project checkpoint — 2026-12-25
+
+- Supabase Edge Function `hesab-shared-api` is deployed at version 12.
+- The `hesab-encrypted-backups` Storage bucket is private.
+- Direct table reads for `anon` and `authenticated` are denied; `service_role` retains the required access.
+- The live manifest table currently contains zero accepted backup restore points. No authenticated upload/list/download/read-back/restore round-trip has been completed against the connected project.
+- Do not use a manifest unit test, private-bucket configuration or successful shared-sync RPC as evidence that encrypted cloud backup/restore is accepted.
+- The next gate requires an authenticated device session and a real encrypted envelope; credentials or session tokens must not be copied into source control or chat.
