@@ -643,7 +643,9 @@ export default function App() {
     <T,>(key: string, value: T) => {
       saveStored(key, value);
       if (idbReady) {
-        void mirrorToIndexedDb(key, value);
+        void mirrorToIndexedDb(key, value).catch((error: unknown) => {
+          console.error('IndexedDB persistence mirror failed', error);
+        });
       }
     },
     [idbReady]
