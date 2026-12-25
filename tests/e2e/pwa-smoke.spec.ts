@@ -1110,7 +1110,7 @@ test('full JSON backup restores the complete bank reconciliation session namespa
     mimeType: 'application/json',
     buffer: backupBytes,
   });
-  await expect(restoreSettings.getByText('فایل پشتیبان با موفقیت بازیابی شد.')).toBeVisible({ timeout: 30_000 });
+  await expect(restoreSettings.getByRole('status').filter({ hasText: 'فایل پشتیبان با موفقیت بازیابی شد.' })).toBeVisible({ timeout: 30_000 });
 
   const afterRestore = await readReconciliationMeta();
   expect(afterRestore).toHaveLength(1);

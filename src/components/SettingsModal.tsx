@@ -1654,6 +1654,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   ))}
               </div>
+              {backupNotice && (
+                <div role="status" className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                  {backupNotice}
+                </div>
+              )}
             </div>
 
             <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2.5">
