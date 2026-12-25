@@ -5,6 +5,18 @@
 **Implementation checkpoint:** `471f44e6cc8fc1a6d60c2f86748766883949b057`  
 **Status:** implementation and automated protocol coverage exist; authenticated live-device acceptance remains open.
 
+## Live Supabase project audit — 2026-12-25
+
+Read-only inspection of project `Hesab-Shared` (`uqoswufsvvpgmlsktwpp`, region `eu-central-1`) found:
+
+- Project status is `ACTIVE_HEALTHY`; Edge Function `hesab-shared-api` is ACTIVE at version 12. The function's platform `verify_jwt` setting is false; the handler performs its own HMAC session verification and database-backed revocation/expiry lookup. Requests must therefore continue to carry the app's custom bearer session, not just the publishable API key.
+- Supabase security/performance/health issue checks completed with no warning-or-higher findings.
+- The database contains 30 shared record rows, 42 retained change-event rows (latest event ID 44), four operation receipts, three device rows, and three sync cursor rows. The event and receipt history currently attributes activity only to `mehran_mobile`.
+- All three stored device cursors currently equal 44. `mehran_mobile` and `shop_laptop` were last seen on 2026-12-25; `ehsan_mobile` was last seen on 2026-12-20.
+- No live login/snapshot/pull/apply round-trip was initiated during this audit; no credentials or device data were changed.
+
+This database snapshot is useful operational evidence, but it does **not** prove that three devices have recently completed live sync. The stale `ehsan_mobile` last-seen timestamp and single-device event/receipt history must be resolved by a real authenticated session test before Phase 4 can close.
+
 ## Verified implementation already present on the Integration base
 
 - Supabase shared API client supports authenticated setup/login/logout, atomic snapshot, cursor-based pull and version-checked apply.
