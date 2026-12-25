@@ -238,7 +238,15 @@ export async function recoverMissingSharedRecordsFromLocalDatabase(
     if (!durableRow) {
       if (raw === null || raw === undefined) continue;
       let legacyValue: unknown;
-      try { legacyValue = JSON.parse(raw); } catch { continue; }
+      try {
+        legacyValue = JSON.parse(raw);
+      } catch {
+        // Preserve malformed legacy bytes as a recovery conflict. Treating
+        // them as "missing" would let the default React projection overwrite
+        // the only remaining copy after startup.
+        conflictingKeys.push(storageKey);
+        continue;
+      }
       if (await seedLocalRecordIfMissing(recordKey, legacyValue)) seededKeys.push(storageKey);
       durableRow = await readLocalRecordState(recordKey);
       if (!durableRow) continue;
@@ -280,9 +288,17 @@ export async function createLocalFirstStorageRecoveryBundle(expectedKeys: string
   const conflicts: Array<{ key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; store: 'hesab-local-first-v1' }> = [];
   for (const storageKey of expectedKeys) {
     const recordKey = SHARED_STORAGE_KEY_MAP[storageKey];
-    if (!recordKey || !byKey.has(recordKey)) continue;
+    if (!recordKey) continue;
     const raw = readLocalStorageSafely(storageKey);
     if (raw === null || raw === undefined) continue;
+    if (!byKey.has(recordKey)) {
+      // A malformed legacy value can be the only surviving copy. Export it
+      // even when no canonical IndexedDB row exists; never silently drop it.
+      try { JSON.parse(raw); } catch {
+        conflicts.push({ key: storageKey, localStorageRaw: raw, indexedDbPresent: false, store: 'hesab-local-first-v1' });
+      }
+      continue;
+    }
     try {
       if (stableLocalRecordJson(JSON.parse(raw)) !== stableLocalRecordJson(byKey.get(recordKey))) {
         conflicts.push({ key: storageKey, localStorageRaw: raw, indexedDbPresent: true, indexedDbValue: byKey.get(recordKey), store: 'hesab-local-first-v1' });
