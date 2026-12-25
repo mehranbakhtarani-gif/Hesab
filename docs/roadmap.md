@@ -25,7 +25,7 @@ P2P and Supabase are the only synchronization mechanisms. No LAN/self-hosted syn
 | 3. Local-first IndexedDB and recovery | In progress | Complete the recovery matrix across all shared domains, including interrupted startup, inaccessible localStorage, tombstones, divergence, quota and restart. Keep all offline reads/writes independent of cloud availability. |
 | 4. P2P + Supabase live sync | In progress | Supabase live routes are enabled and deployed; authenticated login/snapshot/pull/apply round-trip and real-device retry/conflict acceptance remain open. |
 | 5. Encrypted backup and restore | In progress | Implementation exists; authenticated upload/list/download/read-back, wrong-passphrase/tamper rejection and interrupted restore must pass against the live project. |
-| 6. Remove legacy self-hosted sync | Runtime cleanup complete on Integration | Remove or rewrite obsolete LAN/self-hosted documentation and verify no legacy runtime/dependency/build artifacts remain. |
+| 6. Remove legacy self-hosted sync | Runtime and documentation cleanup complete on Integration; final dependency/build-artifact audit remains | Confirm no legacy sync-only dependency or generated artifact remains. |
 | 7. Real-device acceptance | In progress | Automated three-browser-context WebRTC mesh acceptance passed; physical Android acceptance across restart/retry, real networks, carrier NAT and offline transitions remains open. |
 | 8. PWA Preview and Main release | Not complete | Reconcile/deploy the configured Preview branch, verify its exact deployed SHA, then complete release review. Main promotion remains blocked. |
 
