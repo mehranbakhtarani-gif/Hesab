@@ -1026,8 +1026,8 @@ function HesabApp() {
       for (const item of localFirstBundle.conflicts) {
         const existing = conflictsByKey.get(item.key);
         conflictsByKey.set(item.key, existing
-          ? { ...existing, localFirstIndexedDbPresent: item.indexedDbPresent, localFirstIndexedDbValue: item.indexedDbValue, ...(item.indexedDbDeleted ? { localFirstIndexedDbDeleted: true } : {}) }
-          : { ...item, localFirstIndexedDbPresent: item.indexedDbPresent, localFirstIndexedDbValue: item.indexedDbValue, ...(item.indexedDbDeleted ? { localFirstIndexedDbDeleted: true } : {}) });
+          ? { ...existing, localFirstIndexedDbPresent: item.indexedDbPresent, localFirstIndexedDbValue: item.indexedDbValue, ...(item.indexedDbDeleted ? { localFirstIndexedDbDeleted: true } : {}), ...(item.localStorageAccessible === false ? { localStorageAccessible: false } : {}) }
+          : { ...item, localFirstIndexedDbPresent: item.indexedDbPresent, localFirstIndexedDbValue: item.indexedDbValue, ...(item.indexedDbDeleted ? { localFirstIndexedDbDeleted: true } : {}), ...(item.localStorageAccessible === false ? { localStorageAccessible: false } : {}) });
       }
       const bundle = { ...legacyBundle, conflicts: [...conflictsByKey.values()] };
       if (bundle.conflicts.length === 0) {
