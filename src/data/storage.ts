@@ -67,7 +67,6 @@ import {
 } from './localDatabase';
 import type { SharedRecord, SharedRecordKey } from './sharedSync';
 import type { PurchaseOrderRecord } from './purchaseOrders';
-import { writeWorkspaceFolderSnapshot } from './workspaceFolder';
 import {
   INITIAL_ACCOUNTS,
   INITIAL_BANK_LOANS,
@@ -170,13 +169,9 @@ export const SHARED_STORAGE_KEY_MAP: Readonly<Record<string, SharedRecordKey>> =
  */
 let unresolvedStorageConflicts = new Set<string>();
 
-/** Mirror a committed local workspace snapshot into this device's selected folder, when supported. */
+/** Folder archives are explicit encrypted restore points, never live plaintext workspace mirrors. */
 function mirrorWorkspaceFolderAfterCommit(): void {
-  try {
-    void writeWorkspaceFolderSnapshot(createFullBackupSnapshot()).catch(() => undefined);
-  } catch {
-    // Folder access is optional and must never roll back an already committed local transaction.
-  }
+  // Intentionally disabled: only user-requested encrypted backup files belong in the selected folder.
 }
 
 export function readLocalStorageSafely(key: string): string | null | undefined {
@@ -784,7 +779,7 @@ export interface FullBackupSnapshot {
   bankReconciliation?: unknown;
 }
 
-export function createFullBackupSnapshot(): FullBackupSnapshot {
+export function createFullBackupSnapshot(options: { cleanSlate?: boolean } = {}): FullBackupSnapshot {
   return {
     version: 5,
     exportedAt: new Date().toISOString(),
@@ -798,32 +793,32 @@ export function createFullBackupSnapshot(): FullBackupSnapshot {
       offlineVaultPasswordHint: '',
     },
     currencies: loadStored(STORAGE_KEYS.currencies, DEFAULT_CURRENCY_RATES),
-    journals: loadStored(STORAGE_KEYS.journals, INITIAL_JOURNAL_ENTRIES),
-    invoices: loadStored(STORAGE_KEYS.invoices, INITIAL_INVOICES),
+    journals: loadStored(STORAGE_KEYS.journals, (options.cleanSlate ? [] : INITIAL_JOURNAL_ENTRIES)),
+    invoices: loadStored(STORAGE_KEYS.invoices, (options.cleanSlate ? [] : INITIAL_INVOICES)),
     purchaseOrders: loadStored(STORAGE_KEYS.purchaseOrders, []),
-    cheques: loadStored(STORAGE_KEYS.cheques, INITIAL_CHEQUES),
-    assets: loadStored(STORAGE_KEYS.assets, INITIAL_ASSETS),
-    inventory: loadStored(STORAGE_KEYS.inventory, INITIAL_INVENTORY),
-    movements: loadStored(STORAGE_KEYS.movements, INITIAL_MOVEMENTS),
+    cheques: loadStored(STORAGE_KEYS.cheques, (options.cleanSlate ? [] : INITIAL_CHEQUES)),
+    assets: loadStored(STORAGE_KEYS.assets, (options.cleanSlate ? [] : INITIAL_ASSETS)),
+    inventory: loadStored(STORAGE_KEYS.inventory, (options.cleanSlate ? [] : INITIAL_INVENTORY)),
+    movements: loadStored(STORAGE_KEYS.movements, (options.cleanSlate ? [] : INITIAL_MOVEMENTS)),
     fifoLayers: loadStored<FifoCostLayer[]>(STORAGE_KEYS.fifoLayers, []),
-    bankTxs: loadStored(STORAGE_KEYS.bankTxs, INITIAL_BANK_TXS),
-    auditLogs: loadStored(STORAGE_KEYS.auditLogs, INITIAL_AUDIT_LOGS),
-    notifications: loadStored(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS),
+    bankTxs: loadStored(STORAGE_KEYS.bankTxs, (options.cleanSlate ? [] : INITIAL_BANK_TXS)),
+    auditLogs: loadStored(STORAGE_KEYS.auditLogs, (options.cleanSlate ? [] : INITIAL_AUDIT_LOGS)),
+    notifications: loadStored(STORAGE_KEYS.notifications, (options.cleanSlate ? [] : INITIAL_NOTIFICATIONS)),
     filterPresets: loadStored(STORAGE_KEYS.filterPresets, DEFAULT_INVOICE_FILTER_PRESETS),
     accounts: loadStored<AccountNode[]>(STORAGE_KEYS.accounts, INITIAL_ACCOUNTS),
     parties: loadStored<PartyRecord[]>(STORAGE_KEYS.parties, []),
-    employees: loadStored<EmployeeRecord[]>(STORAGE_KEYS.employees, INITIAL_EMPLOYEES),
+    employees: loadStored<EmployeeRecord[]>(STORAGE_KEYS.employees, (options.cleanSlate ? [] : INITIAL_EMPLOYEES)),
     costCenters: loadStored<CostCenterRecord[]>(STORAGE_KEYS.costCenters, []),
-    importDossiers: loadStored<ImportDossier[]>(STORAGE_KEYS.importDossiers, INITIAL_IMPORT_DOSSIERS),
-    subcontractJobs: loadStored<SubcontractJob[]>(STORAGE_KEYS.subcontractJobs, INITIAL_SUBCONTRACT_JOBS),
-    operators: loadStored(STORAGE_KEYS.operators, INITIAL_OPERATORS),
-    bankLoans: loadStored(STORAGE_KEYS.bankLoans, INITIAL_BANK_LOANS),
-    dyeLots: loadStored(STORAGE_KEYS.dyeLots, INITIAL_DYE_LOTS),
-    warehouseSlips: loadStored(STORAGE_KEYS.warehouseSlips, INITIAL_WAREHOUSE_SLIPS),
-    voucherTemplates: loadStored(STORAGE_KEYS.voucherTemplates, INITIAL_VOUCHER_TEMPLATES),
-    pettyCash: loadStored(STORAGE_KEYS.pettyCash, INITIAL_PETTY_CASH),
-    recurringVouchers: loadStored(STORAGE_KEYS.recurringVouchers, INITIAL_RECURRING_VOUCHERS),
-    installments: loadStored(STORAGE_KEYS.installments, INITIAL_INSTALLMENT_PLANS),
+    importDossiers: loadStored<ImportDossier[]>(STORAGE_KEYS.importDossiers, (options.cleanSlate ? [] : INITIAL_IMPORT_DOSSIERS)),
+    subcontractJobs: loadStored<SubcontractJob[]>(STORAGE_KEYS.subcontractJobs, (options.cleanSlate ? [] : INITIAL_SUBCONTRACT_JOBS)),
+    operators: loadStored(STORAGE_KEYS.operators, (options.cleanSlate ? [] : INITIAL_OPERATORS)),
+    bankLoans: loadStored(STORAGE_KEYS.bankLoans, (options.cleanSlate ? [] : INITIAL_BANK_LOANS)),
+    dyeLots: loadStored(STORAGE_KEYS.dyeLots, (options.cleanSlate ? [] : INITIAL_DYE_LOTS)),
+    warehouseSlips: loadStored(STORAGE_KEYS.warehouseSlips, (options.cleanSlate ? [] : INITIAL_WAREHOUSE_SLIPS)),
+    voucherTemplates: loadStored(STORAGE_KEYS.voucherTemplates, (options.cleanSlate ? [] : INITIAL_VOUCHER_TEMPLATES)),
+    pettyCash: loadStored(STORAGE_KEYS.pettyCash, (options.cleanSlate ? [] : INITIAL_PETTY_CASH)),
+    recurringVouchers: loadStored(STORAGE_KEYS.recurringVouchers, (options.cleanSlate ? [] : INITIAL_RECURRING_VOUCHERS)),
+    installments: loadStored(STORAGE_KEYS.installments, (options.cleanSlate ? [] : INITIAL_INSTALLMENT_PLANS)),
     bomFormulas: loadStored<BomFormulaRecord[]>(STORAGE_KEYS.bomFormulas, []),
     pinnedInvoices: loadStored<string[]>(STORAGE_KEYS.pinnedInvoices, []),
     offlineQueue: loadStored<OfflineQueueItem[]>(STORAGE_KEYS.offlineQueue, []),
