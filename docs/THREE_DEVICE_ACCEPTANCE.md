@@ -37,4 +37,4 @@ Each device must maintain its own independent IndexedDB database and remain full
 
 ## Current checkpoint — 2026-12-25
 
-The connected Supabase project has two devices with active sessions; the third device currently has no active session. Automated two-device WebRTC coverage exists, but three-device physical acceptance is not complete. Do not mark this phase complete until all three devices pass the matrix above.
+The automated test `tests/e2e/p2p-three-device-webrtc.spec.ts` passed on PR #242 head `4bc9130a8c0d5c0f27873f9ac6065f21b80f8f3c`: all three isolated browser contexts formed a full mesh, one durable operation reached both peers, both receivers persisted before ACK, per-peer outboxes drained and no duplicate records were created. The connected Supabase project has two devices with active sessions; the third device currently has no active session. This is browser automation, not physical-device acceptance. Do not mark this phase complete until all three real devices pass the matrix above.
