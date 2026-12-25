@@ -1860,6 +1860,26 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
           remoteVersion: 9,
           deleted: false,
         });
+        // A bootstrapped canonical database must contain every shared domain
+        // consumed by the initial accounting workspace, not only the two
+        // domains under test. Empty collections are authoritative values.
+        for (const recordKey of [
+          'cheques', 'assets', 'inventory', 'movements', 'purchaseOrders',
+          'fifoLayers', 'bankTxs', 'auditLogs', 'notifications', 'currencies',
+          'filterPresets', 'parties', 'accounts', 'employees', 'costCenters',
+          'importDossiers', 'subcontractJobs', 'voucherTemplates', 'pettyCash',
+          'recurringVouchers', 'bankLoans', 'dyeLots', 'warehouseSlips',
+          'bomFormulas', 'installments', 'lockedFiscalYears',
+        ]) {
+          tx.objectStore('records').put({
+            key: recordKey,
+            data: [],
+            updatedAt: '2026-12-25T00:02:00.000Z',
+            revision: 1,
+            remoteVersion: 0,
+            deleted: false,
+          });
+        }
         tx.objectStore('outbox').put({
           id: 'existing-invoice-outbox',
           deviceId: 'mehran_mobile',
