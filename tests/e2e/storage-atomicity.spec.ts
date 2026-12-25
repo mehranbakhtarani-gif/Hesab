@@ -1791,17 +1791,10 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
     });
   });
 
-  // Reuse the established browser fixture so the app receives its normal
-  // first-run storage bootstrap before the authenticated session is applied.
-  await seedAndInstallIndexedDbFailure(page, {
-    deviceId: 'shop_laptop',
-    session: {
-      token: 'test-session-token',
-      expiresAt: '2099-12-31T23:59:59.000Z',
-      deviceId: 'shop_laptop',
-      deviceLabel: 'لپ‌تاپ مغازه',
-    },
-  });
+  // Start with the same unauthenticated first-run fixture as the passing
+  // local-first tests. Apply the recovered identity only after the offline
+  // workspace is mounted, then reload to exercise the startup sync cycle.
+  await seedAndInstallIndexedDbFailure(page);
 
   // Wait for the same initialized IndexedDB and startup gate used by the
   // other local-first browser tests before applying the recovery fixture.
@@ -1810,6 +1803,18 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
   await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  await page.evaluate(() => {
+    const session = {
+      token: 'test-session-token',
+      expiresAt: '2099-12-31T23:59:59.000Z',
+      deviceId: 'shop_laptop',
+      deviceLabel: 'لپ‌تاپ مغازه',
+    };
+    localStorage.setItem('hesab_shared_device_v1', 'shop_laptop');
+    localStorage.setItem('hesab_local_activated_device_v1', 'shop_laptop');
+    localStorage.setItem('hesab_shared_session_v1', JSON.stringify(session));
+  });
 
   await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
