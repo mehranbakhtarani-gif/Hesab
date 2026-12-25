@@ -45,6 +45,28 @@ async function seedCanonicalRecord(
   }, { database: DATABASE, ...input });
 }
 
+async function removeCanonicalRecord(page: Page, recordKey: string) {
+  await page.evaluate(async ({ database, key }) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(database);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(['records', 'meta'], 'readwrite');
+        tx.objectStore('records').delete(key);
+        tx.objectStore('meta').delete('localRevision');
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error ?? new Error('Canonical record removal aborted'));
+      });
+    } finally {
+      db.close();
+    }
+  }, { database: DATABASE, key: recordKey });
+}
+
 async function clearLegacyVaultMirror(page: Page) {
   await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -144,4 +166,35 @@ test('startup preserves a canonical tombstone when a stale populated localStorag
   const canonical = await readCanonicalRecord(page, 'invoices');
   expect(canonical).toMatchObject({ revision: 9, deleted: true, data: staleInvoices });
   await expect(page.getByText('PHASE3-STALE-001')).toHaveCount(0);
+});
+
+
+test('startup migrates a legacy-only localStorage record into canonical IndexedDB before hydration', async ({ page }) => {
+  test.setTimeout(90_000);
+  const legacyJournals = [{
+    id: 'phase3-legacy-only-journal',
+    docNumber: 'PHASE3-MIGRATION-001',
+    date: '1405/09/30',
+    description: 'مهاجرت داده قدیمی به ذخیره‌سازی پایدار',
+    accountCode: '1001',
+    accountName: 'صندوق',
+    debit: 410000,
+    credit: 410000,
+    status: 'قطعی',
+  }];
+
+  await enterOfflineDashboard(page);
+  await removeCanonicalRecord(page, 'journals');
+  await page.evaluate(({ key, value }) => localStorage.setItem(key, JSON.stringify(value)), {
+    key: JOURNAL_KEY,
+    value: legacyJournals,
+  });
+  await clearLegacyVaultMirror(page);
+  await page.reload();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  const canonical = await readCanonicalRecord(page, 'journals');
+  expect(canonical).toMatchObject({ data: legacyJournals, deleted: false, revision: 1 });
+  const compatibilityMirror = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), JOURNAL_KEY);
+  expect(compatibilityMirror).toEqual(legacyJournals);
 });
