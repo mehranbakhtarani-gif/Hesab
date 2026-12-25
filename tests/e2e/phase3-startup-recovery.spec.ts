@@ -45,6 +45,28 @@ async function seedCanonicalRecord(
   }, { database: DATABASE, ...input });
 }
 
+async function clearLegacyVaultMirror(page: Page) {
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('billion_hesab_vault_v1', 2);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      if (!db.objectStoreNames.contains('state_kv')) return;
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('state_kv', 'readwrite');
+        tx.objectStore('state_kv').clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error ?? new Error('Legacy vault cleanup aborted'));
+      });
+    } finally {
+      db.close();
+    }
+  });
+}
+
 async function readCanonicalRecord(page: Page, recordKey: string) {
   return page.evaluate(async ({ database, key }) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -87,6 +109,7 @@ test('startup restores a missing localStorage mirror from canonical IndexedDB be
     deleted: false,
     revision: 7,
   });
+  await clearLegacyVaultMirror(page);
   await page.reload();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
