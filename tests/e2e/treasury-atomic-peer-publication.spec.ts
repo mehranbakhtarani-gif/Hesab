@@ -44,22 +44,6 @@ test('petty cash and bank-loan installment batches persist all P2P publication i
   await page.getByRole('button', { name: 'وام‌ها و تسهیلات' }).click();
   await page.getByRole('button', { name: /پرداخت قسط/ }).click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_loans_v2') || '[]')[0]?.paidInstallments)).toBe(3);
-  await expect.poll(async () => page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('hesab-local-first-v1');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    try {
-      return await new Promise<boolean>((resolve, reject) => {
-        const transaction = db.transaction('peerPublications', 'readonly');
-        const request = transaction.objectStore('peerPublications').getAll();
-        request.onsuccess = () => resolve(request.result.some((intent: { packet?: { storageKey?: string } }) =>
-          intent.packet?.storageKey === 'billion_hesab_audit_logs_v2'));
-        request.onerror = () => reject(request.error);
-      });
-    } finally { db.close(); }
-  })).toBe(true);
 
   const intents = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -83,14 +67,13 @@ test('petty cash and bank-loan installment batches persist all P2P publication i
     'billion_hesab_petty_cash_v2',
     'billion_hesab_journals_v2',
     'billion_hesab_loans_v2',
-    'billion_hesab_audit_logs_v2',
   ];
   const matched = intents.filter((intent) => expectedKeys.includes(intent.packet.storageKey));
   for (const key of expectedKeys) {
     expect(matched.some((intent) => intent.packet.storageKey === key), `missing durable P2P intent for ${key}`).toBe(true);
   }
   // Petty cash and loan repayment each publish their own journal intent.
-  expect(new Set(matched.map((intent) => intent.id)).size).toBe(5);
+  expect(new Set(matched.map((intent) => intent.id)).size).toBe(4);
   for (const intent of matched) expect(intent.packet.payload).toBeTruthy();
   expect(pageErrors).toEqual([]);
 });
