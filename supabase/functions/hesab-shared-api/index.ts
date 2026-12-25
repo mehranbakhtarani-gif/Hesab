@@ -353,6 +353,56 @@ Deno.serve(async (req: Request) => {
   if (action === "cloud_backup_list") return await cloudBackupList(req);
   if (action === "cloud_backup_download") return await cloudBackupDownload(req, body);
   if (action === "cloud_backup_delete") return await cloudBackupDelete(req, body, session.deviceId);
+  if (action === "bank_reconciliation_apply") {
+    const operationId = String(body.operation_id ?? "");
+    const sessions = body.sessions;
+    if (!isUuid(operationId) || !Array.isArray(sessions) || sessions.length < 1 || sessions.length > 50) {
+      return json(req, { error: "بستهٔ همگام‌سازی تطبیق بانکی معتبر نیست.", code: "BANK_BATCH_INVALID" }, 400);
+    }
+    const payload = { sessions };
+    const applied = await admin.rpc("hesab_apply_bank_reconciliation_batch", {
+      p_device_id: session.deviceId,
+      p_operation_id: operationId,
+      p_payload: payload,
+    });
+    if (applied.error) {
+      const message = String(applied.error.message ?? "");
+      const known: Record<string, { status: number; code: string; error: string }> = {
+        HESAB_BANK_BASELINE_MISMATCH: { status: 409, code: "BANK_BASELINE_MISMATCH", error: "مبنای این گزارش در فضای ابری متفاوت است؛ هیچ نسخه‌ای بازنویسی نشد." },
+        HESAB_BANK_EVENT_ID_REUSED: { status: 409, code: "BANK_EVENT_ID_REUSED", error: "شناسهٔ رویداد ممیزی با محتوای دیگری استفاده شده است." },
+        HESAB_BANK_OPERATION_ID_REUSED: { status: 409, code: "BANK_OPERATION_ID_REUSED", error: "شناسهٔ عملیات قبلاً با بستهٔ دیگری استفاده شده است." },
+        HESAB_BANK_SESSION_INVALID: { status: 422, code: "BANK_SESSION_INVALID", error: "ساختار گزارش تطبیق بانکی معتبر نیست." },
+        HESAB_BANK_REVIEW_EVENT_INVALID: { status: 422, code: "BANK_REVIEW_EVENT_INVALID", error: "رویداد بازبینی معتبر نیست." },
+        HESAB_BANK_BATCH_INVALID: { status: 400, code: "BANK_BATCH_INVALID", error: "بستهٔ همگام‌سازی معتبر نیست." },
+        HESAB_BANK_DEVICE_INVALID: { status: 403, code: "BANK_DEVICE_INVALID", error: "دستگاه برای همگام‌سازی مجاز نیست." },
+      };
+      const failure = Object.entries(known).find(([key]) => message.includes(key))?.[1];
+      if (failure) return json(req, { error: failure.error, code: failure.code }, failure.status);
+      return json(req, { error: "ثبت ابری گزارش تطبیق بانکی انجام نشد." }, 500);
+    }
+    return json(req, { success: true, result: applied.data });
+  }
+
+  if (action === "bank_reconciliation_pull") {
+    const cursor = Number(body.cursor ?? 0);
+    if (!Number.isSafeInteger(cursor) || cursor < 0) {
+      return json(req, { error: "نشانگر همگام‌سازی تطبیق بانکی نامعتبر است." }, 400);
+    }
+    const changes = await admin.from("hesab_bank_reconciliation_change_events")
+      .select("event_id,session_id,event_type,event_key,payload,device_id,created_at")
+      .gt("event_id", cursor)
+      .order("event_id", { ascending: true })
+      .limit(500);
+    if (changes.error) return json(req, { error: "دریافت تغییرات تطبیق بانکی انجام نشد." }, 500);
+    const rows = changes.data ?? [];
+    const nextCursor = rows.length ? Number(rows[rows.length - 1].event_id) : cursor;
+    return json(req, {
+      success: true,
+      changes: rows,
+      cursor: nextCursor,
+      has_more: rows.length === 500,
+    });
+  }
 
   // Preserve the deployed v9 single-latest encrypted backup contract while
   // the versioned cloud-backup API adds immutable history and manifests.
