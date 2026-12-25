@@ -771,6 +771,7 @@ export async function enqueueLocalRecordForSync(
   const id = crypto.randomUUID();
   await db.transaction('rw', db.records, db.outbox, db.meta, async () => {
     const deviceId = await getActiveDeviceId(db);
+    if (!deviceId) throw new Error('شناسه دستگاه همگام‌سازی در پایگاه محلی ثبت نشده است.');
     const current = await db.records.get(recordKey);
     const pending = await db.outbox.where({ recordKey, status: 'pending' }).first();
     const row: LocalOutboxRow = {
