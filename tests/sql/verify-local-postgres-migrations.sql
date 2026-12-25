@@ -27,6 +27,9 @@ begin
   if to_regprocedure('public.hesab_apply_bank_reconciliation_batch(text,uuid,jsonb)') is null then
     raise exception 'bank reconciliation cloud apply RPC is missing';
   end if;
+  if to_regprocedure('public.hesab_cleanup_bank_reconciliation_test_session(text,text)') is null then
+    raise exception 'synthetic bank reconciliation cleanup RPC is missing';
+  end if;
   if to_regclass('public.hesab_bank_reconciliation_sessions') is null
      or to_regclass('public.hesab_bank_reconciliation_review_events') is null
      or to_regclass('public.hesab_bank_reconciliation_operations') is null
@@ -64,10 +67,10 @@ declare
 begin
   v_payload := jsonb_build_object(
     'sessions', jsonb_build_array(jsonb_build_object(
-      'session_id', 'phase4-sql-bank-session',
+      'session_id', 'phase4-live-acceptance-sql-test',
       'schema_version', 1,
       'baseline', jsonb_build_object(
-        'sessionId', 'phase4-sql-bank-session',
+        'sessionId', 'phase4-live-acceptance-sql-test',
         'bankAccountCode', 'test-account',
         'rows', jsonb_build_array(jsonb_build_object(
           'statementLine', jsonb_build_object('id', 'phase4-sql-bank-row')
@@ -77,7 +80,7 @@ begin
       'review_events', jsonb_build_array(jsonb_build_object(
         'version', 1,
         'eventId', 'phase4-sql-bank-review-event',
-        'sessionId', 'phase4-sql-bank-session',
+        'sessionId', 'phase4-live-acceptance-sql-test',
         'statementRowId', 'phase4-sql-bank-row',
         'reviewStatus', 'confirmed',
         'linkedVoucherId', 'phase4-sql-voucher',
@@ -158,5 +161,18 @@ begin
   if not v_failed then
     raise exception 'a changed immutable bank baseline was accepted';
   end if;
+
+  if not public.hesab_cleanup_bank_reconciliation_test_session(
+    'mehran_mobile',
+    'phase4-live-acceptance-sql-test'
+  ) then
+    raise exception 'synthetic bank reconciliation cleanup did not remove the test session';
+  end if;
+  if exists (select 1 from public.hesab_bank_reconciliation_sessions where session_id = 'phase4-live-acceptance-sql-test')
+     or exists (select 1 from public.hesab_bank_reconciliation_review_events where session_id = 'phase4-live-acceptance-sql-test')
+     or exists (select 1 from public.hesab_bank_reconciliation_change_events where session_id = 'phase4-live-acceptance-sql-test')
+     or exists (select 1 from public.hesab_bank_reconciliation_operations where request_payload->'sessions' @> jsonb_build_array(jsonb_build_object('session_id','phase4-live-acceptance-sql-test'))) then
+    raise exception 'synthetic bank reconciliation cleanup left test records behind';
+  end if;
 end
-$$;
+$;
