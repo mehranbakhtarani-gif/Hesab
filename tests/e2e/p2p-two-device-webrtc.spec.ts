@@ -2314,7 +2314,7 @@ test('company settings publication intent survives reload and preserves a confli
     await a.page.evaluate(async ({ storageKey, payload, operationId }) => {
       await (window as any).__hesabP2pTest.commitWithPeerIntent(storageKey, payload, operationId);
     }, {
-      recordKey: 'billion_hesab_company_v2',
+      storageKey: 'billion_hesab_company_v2',
       payload: company,
       operationId,
     });
@@ -2376,7 +2376,7 @@ test('company settings publication intent survives reload and preserves a confli
     }));
     expect(recovered.company).toEqual(receiverCompanyBefore);
     expect(recovered.conflicts).toContainEqual(expect.objectContaining({
-      storageKey: 'billion_hesab_company_v2',
+      recordKey: 'billion_hesab_company_v2',
       remotePayload: company,
       status: 'open',
     }));
