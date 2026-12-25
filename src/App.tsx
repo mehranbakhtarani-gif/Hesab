@@ -716,9 +716,6 @@ function HesabApp() {
   const [periodCloseOpen, setPeriodCloseOpen] = useState(false);
   const undoTimerRef = useRef<number | null>(null);
   const localTabIdRef = useRef(`tab-${Math.random().toString(36).slice(2, 10)}`);
-  const auditAppendQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const auditLogsRef = useRef(auditLogs);
-  auditLogsRef.current = auditLogs;
 
   const audioEnabled = userPrefs.audioFeedbackEnabled !== false;
 
@@ -812,7 +809,7 @@ function HesabApp() {
 
   const appendAudit = (action: string, module: string, details: string) => {
     const entry: AuditLogEntry = {
-      id: `aud-${crypto.randomUUID()}`,
+      id: `aud-${Date.now()}`,
       timestamp: getTodayShamsi(),
       user: userPrefs.displayName,
       role,
@@ -820,21 +817,7 @@ function HesabApp() {
       module,
       details,
     };
-    // Audit rows are shared metadata too: serialize concurrent appends and
-    // commit the canonical record plus its P2P publication intent atomically.
-    auditAppendQueueRef.current = auditAppendQueueRef.current.then(async () => {
-      const canonical = await readLocalRecord('auditLogs') as AuditLogEntry[] | undefined;
-      const previous = canonical ?? auditLogsRef.current;
-      const next = [entry, ...previous];
-      const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.auditLogs, next, previous);
-      await commitDurableStorageBatch({ [STORAGE_KEYS.auditLogs]: next }, [], peerIntent);
-      auditLogsRef.current = next;
-      setAuditLogs(next);
-    }).catch((error) => {
-      showToast(error instanceof Error
-        ? `ثبت ردپای ممیزی انجام نشد: ${error.message}`
-        : 'ثبت ردپای ممیزی انجام نشد؛ نسخهٔ محلی قبلی حفظ شد.');
-    });
+    setAuditLogs((prev) => [entry, ...prev]);
   };
 
   // Sync themeMode with <html class="dark" / "aura"> and primary accent CSS var
@@ -2845,8 +2828,6 @@ function HesabApp() {
         [STORAGE_KEYS.importDossiers]: importDossiers,
         [STORAGE_KEYS.company]: company,
         [STORAGE_KEYS.invoiceSettings]: invoiceSettings,
-        [STORAGE_KEYS.auditLogs]: auditLogs,
-        [STORAGE_KEYS.notifications]: notifications,
       };
       const peerResetEntries = Object.entries(sharedResetValues)
         .filter(([key]) => Object.prototype.hasOwnProperty.call(previousSharedValues, key));
@@ -3240,16 +3221,7 @@ function HesabApp() {
             offlineQueue.filter((q) => q.status === 'pending' || q.status === 'conflict').length
           }
           notifications={notifications}
-          onMarkAllRead={async () => {
-            const nextNotifications = notifications.map((item) => ({ ...item, read: true }));
-            const peerIntent = createPeerPublicationIntent(STORAGE_KEYS.notifications, nextNotifications, notifications);
-            try {
-              await commitDurableStorageBatch({ [STORAGE_KEYS.notifications]: nextNotifications }, [], peerIntent);
-              setNotifications(nextNotifications);
-            } catch (error) {
-              showToast(`به‌روزرسانی اعلان‌ها ذخیره نشد: ${error instanceof Error ? error.message : 'خطای ذخیره‌سازی محلی'}`);
-            }
-          }}
+          onMarkAllRead={() => setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))}
           onOpenQuickSearch={() => setQuickSearchOpen(true)}
           onOpenActionPalette={() => setActionPaletteOpen(true)}
           onOpenOfflineGuide={() => setOfflineGuideOpen(true)}
