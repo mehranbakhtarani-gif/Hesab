@@ -236,7 +236,13 @@ export async function recoverMissingSharedRecordsFromLocalDatabase(
     const raw = readLocalStorageSafely(storageKey);
     let durableRow = await readLocalRecordState(recordKey);
     if (!durableRow) {
-      if (raw === null || raw === undefined) continue;
+      if (raw === null) continue;
+      if (raw === undefined) {
+        // An unreadable mirror is not the same as a missing key. Without a
+        // canonical row we cannot prove that the device has no legacy data.
+        conflictingKeys.push(storageKey);
+        continue;
+      }
       let legacyValue: unknown;
       try {
         legacyValue = JSON.parse(raw);
@@ -280,7 +286,7 @@ export async function recoverMissingSharedRecordsFromLocalDatabase(
 export async function createLocalFirstStorageRecoveryBundle(expectedKeys: string[]): Promise<{
   format: 'hesab-storage-recovery-v1';
   exportedAt: string;
-  conflicts: Array<{ key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; indexedDbDeleted?: boolean; store: 'hesab-local-first-v1' }>;
+  conflicts: Array<{ key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; indexedDbDeleted?: boolean; localStorageAccessible?: boolean; store: 'hesab-local-first-v1' }>;
 }> {
   if (typeof window === 'undefined') throw new Error('بازیابی فقط در محیط مرورگر قابل اجرا است.');
   const rows = await listLocalRecords();
@@ -291,19 +297,24 @@ export async function createLocalFirstStorageRecoveryBundle(expectedKeys: string
     indexedDbPresent: boolean;
     indexedDbValue?: unknown;
     indexedDbDeleted?: boolean;
+    localStorageAccessible?: boolean;
     store: 'hesab-local-first-v1';
   }> = [];
   for (const storageKey of expectedKeys) {
     const recordKey = SHARED_STORAGE_KEY_MAP[storageKey];
     if (!recordKey) continue;
     const raw = readLocalStorageSafely(storageKey);
-    if (raw === null || raw === undefined) continue;
+    if (raw === null) continue;
     const durableRow = byKey.get(recordKey);
     if (!durableRow) {
-      // A malformed legacy value can be the only surviving copy. Export it
-      // even when no canonical IndexedDB row exists; never silently drop it.
+      // An inaccessible mirror or malformed legacy value can be the only
+      // surviving copy. Export the uncertainty even without a canonical row.
+      if (raw === undefined) {
+        conflicts.push({ key: storageKey, localStorageRaw: null, indexedDbPresent: false, localStorageAccessible: false, store: 'hesab-local-first-v1' });
+        continue;
+      }
       try { JSON.parse(raw); } catch {
-        conflicts.push({ key: storageKey, localStorageRaw: raw, indexedDbPresent: false, store: 'hesab-local-first-v1' });
+        conflicts.push({ key: storageKey, localStorageRaw: raw, indexedDbPresent: false, localStorageAccessible: true, store: 'hesab-local-first-v1' });
       }
       continue;
     }
