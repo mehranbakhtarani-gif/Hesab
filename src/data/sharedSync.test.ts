@@ -153,17 +153,17 @@ test('apply uses a stable caller-supplied operation id and rejects invalid recor
     assert.equal(new Headers(init.headers).get('authorization'), `Bearer ${testSession.token}`);
     assert.deepEqual(JSON.parse(String(init.body)), {
       action: 'apply',
-      operation_id: 'retry-stable-operation-001',
+      operation_id: 'a1000000-0000-4000-8000-000000000001',
       changes: [{ record_key: 'journals', expected_version: 3, data: [] }],
     });
     return new Response(JSON.stringify({
-      result: { status: 'applied', operation_id: 'retry-stable-operation-001', records: [{ record_key: 'journals', version: 4 }] },
+      result: { status: 'applied', operation_id: 'a1000000-0000-4000-8000-000000000001', records: [{ record_key: 'journals', version: 4 }] },
     }), { status: 200, headers: { 'content-type': 'application/json' } });
   }, async () => {
     const result = await applySharedChanges(
       [{ record_key: 'journals', expected_version: 3, data: [] }],
       testSession,
-      'retry-stable-operation-001',
+      'a1000000-0000-4000-8000-000000000001',
     );
     assert.equal(result.status, 'applied');
     assert.equal(result.records?.[0]?.version, 4);
@@ -208,7 +208,7 @@ test('a transport retry reuses the same immutable apply operation id and payload
     }), { status: 200, headers: { 'content-type': 'application/json' } });
   }, async () => {
     const changes = [{ record_key: 'journals' as const, expected_version: 4, data: [{ id: 'journal-1' }] }];
-    const operationId = 'retry-operation-00000001';
+    const operationId = 'a2000000-0000-4000-8000-000000000002';
     await assert.rejects(applySharedChanges(changes, testSession, operationId), /simulated network interruption/);
     const retried = await applySharedChanges(changes, testSession, operationId);
     assert.equal(retried.status, 'applied');
@@ -227,7 +227,7 @@ test('cloud sync calls fail closed without a session and never start a request',
     await assert.rejects(fetchSharedSnapshot(null), /ابتدا وارد فضای کاری مشترک شوید/);
     await assert.rejects(pullSharedChanges(0, null), /نشست مشترک معتبر نیست/);
     await assert.rejects(
-      applySharedChanges([{ record_key: 'journals', expected_version: 0, data: [] }], null, 'no-session-operation'),
+      applySharedChanges([{ record_key: 'journals', expected_version: 0, data: [] }], null, 'a3000000-0000-4000-8000-000000000003'),
       /نشست مشترک معتبر نیست/,
     );
     assert.equal(requests, 0, 'missing sessions must not issue cloud requests');
@@ -244,7 +244,7 @@ test('apply surfaces expired or revoked session responses without converting the
     }), { status: 401, headers: { 'content-type': 'application/json' } });
   }, async () => {
     await assert.rejects(
-      applySharedChanges([{ record_key: 'journals', expected_version: 4, data: [] }], testSession, 'expired-session-operation'),
+      applySharedChanges([{ record_key: 'journals', expected_version: 4, data: [] }], testSession, 'a4000000-0000-4000-8000-000000000004'),
       (error: unknown) => {
         const failure = error as Error & { status?: number; code?: string };
         assert.equal(failure.status, 401);
