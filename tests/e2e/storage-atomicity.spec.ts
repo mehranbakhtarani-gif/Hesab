@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { DEFAULT_COMPANY_SETTINGS, DEFAULT_INVOICE_SETTINGS } from '../../src/data/accountingData';
 
 const invoiceStorageKey = 'billion_hesab_invoices_v2';
 const journalStorageKey = 'billion_hesab_journals_v2';
@@ -1333,6 +1334,8 @@ test('all shared collection domains hydrate from canonical IndexedDB when their 
   test.setTimeout(120_000);
   const sharedCollectionKeys = [
     'billion_hesab_journals_v2',
+    'billion_hesab_company_v2',
+    'billion_hesab_invoice_settings_v2',
     'billion_hesab_invoices_v2',
     'billion_hesab_cheques_v2',
     'billion_hesab_assets_v2',
@@ -1362,7 +1365,7 @@ test('all shared collection domains hydrate from canonical IndexedDB when their 
     'hesab_locked_fiscal_years',
   ];
   const journalDescription = 'بازیابی چنددامنه‌ای از IndexedDB';
-  await page.addInitScript(async ({ keys, description }) => {
+  await page.addInitScript(async ({ keys, description, company, invoiceSettings }) => {
     for (const key of keys) localStorage.removeItem(key);
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
     await new Promise<void>((resolve, reject) => {
@@ -1393,6 +1396,8 @@ test('all shared collection domains hydrate from canonical IndexedDB when their 
         for (const key of keys) {
           const recordKey = ({
             billion_hesab_journals_v2: 'journals',
+            billion_hesab_company_v2: 'company',
+            billion_hesab_invoice_settings_v2: 'invoiceSettings',
             billion_hesab_invoices_v2: 'invoices',
             billion_hesab_cheques_v2: 'cheques',
             billion_hesab_assets_v2: 'assets',
@@ -1423,7 +1428,9 @@ test('all shared collection domains hydrate from canonical IndexedDB when their 
           } as Record<string, string>)[key];
           tx.objectStore('records').put({
             key: recordKey,
-            data: key === 'billion_hesab_journals_v2' ? [{
+            data: key === 'billion_hesab_company_v2' ? company
+              : key === 'billion_hesab_invoice_settings_v2' ? invoiceSettings
+              : key === 'billion_hesab_journals_v2' ? [{
               id: 'durable-multi-domain-recovery-journal',
               docNumber: 'LF-MULTI-001',
               date: '1405/09/30',
@@ -1450,7 +1457,7 @@ test('all shared collection domains hydrate from canonical IndexedDB when their 
         tx.onabort = () => reject(tx.error);
       };
     });
-  }, { keys: sharedCollectionKeys, description: journalDescription });
+  }, { keys: sharedCollectionKeys, description: journalDescription, company: DEFAULT_COMPANY_SETTINGS, invoiceSettings: DEFAULT_INVOICE_SETTINGS });
 
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
@@ -1465,7 +1472,13 @@ test('all shared collection domains hydrate from canonical IndexedDB when their 
   expect(restored['billion_hesab_journals_v2']).toEqual([
     expect.objectContaining({ id: 'durable-multi-domain-recovery-journal', description: journalDescription }),
   ]);
-  for (const key of sharedCollectionKeys.slice(1)) {
+  expect(restored['billion_hesab_company_v2']).toEqual(DEFAULT_COMPANY_SETTINGS);
+  expect(restored['billion_hesab_invoice_settings_v2']).toEqual(DEFAULT_INVOICE_SETTINGS);
+  for (const key of sharedCollectionKeys.filter((key) => ![
+    'billion_hesab_journals_v2',
+    'billion_hesab_company_v2',
+    'billion_hesab_invoice_settings_v2',
+  ].includes(key))) {
     expect(restored[key], key).toEqual([]);
   }
   await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toHaveCount(0);
