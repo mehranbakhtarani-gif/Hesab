@@ -237,7 +237,7 @@ test('cloud sync calls fail closed without a session and never start a request',
 test('apply surfaces expired or revoked session responses without converting them to success', async () => {
   const { applySharedChanges } = await import('./sharedSync');
   await withMockedSharedFetch(async (_url, init) => {
-    assert.equal(new Headers(init.headers).get('authorization'), `Bearer \${testSession.token}`);
+    assert.equal(new Headers(init.headers).get('authorization'), `Bearer ${testSession.token}`);
     return new Response(JSON.stringify({
       error: 'نشست معتبر نیست؛ دوباره وارد شوید.',
       code: 'SESSION_INVALID',
@@ -266,7 +266,7 @@ test('logout clears the cached bearer session even when the revoke request is in
   });
   try {
     await withMockedSharedFetch(async (_url, init) => {
-      assert.equal(new Headers(init.headers).get('authorization'), `Bearer \${testSession.token}`);
+      assert.equal(new Headers(init.headers).get('authorization'), `Bearer ${testSession.token}`);
       throw new TypeError('simulated revoke network interruption');
     }, async () => {
       await assert.rejects(logoutSharedDevice(testSession), /simulated revoke network interruption/);
