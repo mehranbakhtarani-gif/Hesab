@@ -80,10 +80,25 @@ export function calculateBalanceSheetEquation(
 
 /** Normalize a Jalali year/date prefix to ASCII digits for durable lock keys. */
 export function normalizeFiscalYear(value: string): string {
-  const normalized = (value ?? '')
+  const ascii = (value ?? '')
     .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 1776))
-    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 1632))
-    .replace(/-/g, '/');
+    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 1632));
+  // Native <input type="date"> controls return Gregorian ISO dates. Convert
+  // those years through the Persian calendar before comparing fiscal locks.
+  const gregorian = ascii.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (gregorian && Number(gregorian[1]) >= 1600 && Number(gregorian[1]) <= 2500) {
+    const [, year, month, day] = gregorian;
+    const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), 12));
+    if (date.getUTCFullYear() !== Number(year) ||
+        date.getUTCMonth() !== Number(month) - 1 ||
+        date.getUTCDate() !== Number(day)) return '';
+    const persianYear = new Intl.DateTimeFormat('en-US-u-ca-persian', {
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).formatToParts(date).find((part) => part.type === 'year')?.value;
+    return /^\d{4}$/.test(persianYear ?? '') ? persianYear! : '';
+  }
+  const normalized = ascii.replace(/-/g, '/');
   const match = normalized.match(/^(\d{4})(?:\/(\d{1,2})(?:\/(\d{1,2}))?)?$/);
   if (!match) return '';
   const month = match[2] ? Number(match[2]) : undefined;
