@@ -45,7 +45,7 @@ function invoice() {
   };
 }
 
-async function seedAndInstallIndexedDbFailure(page: Page) {
+async function seedAndInstallIndexedDbFailure(page: Page, options: { deviceId?: string; session?: { token: string; expiresAt: string; deviceId: string; deviceLabel: string } } = {}) {
   await page.addInitScript(async ({ invoiceKey, journalKey, flag }) => {
     localStorage.setItem(invoiceKey, JSON.stringify([{
       id: 'test-idb-abort-settlement',
@@ -134,7 +134,12 @@ async function seedAndInstallIndexedDbFailure(page: Page) {
         transaction.onabort = () => reject(transaction.error);
       };
     });
-  }, { invoiceKey: invoiceStorageKey, journalKey: journalStorageKey, flag: abortFlag });
+    if (options.deviceId) {
+      localStorage.setItem('hesab_shared_device_v1', options.deviceId);
+      localStorage.setItem('hesab_local_activated_device_v1', options.deviceId);
+    }
+    if (options.session) localStorage.setItem('hesab_shared_session_v1', JSON.stringify(options.session));
+  }, { invoiceKey: invoiceStorageKey, journalKey: journalStorageKey, flag: abortFlag, ...options });
 }
 
 async function openInvoices(page: Page) {
@@ -1788,16 +1793,14 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
 
   // Reuse the established browser fixture so the app receives its normal
   // first-run storage bootstrap before the authenticated session is applied.
-  await seedAndInstallIndexedDbFailure(page);
-  await page.addInitScript(() => {
-    localStorage.setItem('hesab_shared_device_v1', 'shop_laptop');
-    localStorage.setItem('hesab_local_activated_device_v1', 'shop_laptop');
-    localStorage.setItem('hesab_shared_session_v1', JSON.stringify({
+  await seedAndInstallIndexedDbFailure(page, {
+    deviceId: 'shop_laptop',
+    session: {
       token: 'test-session-token',
       expiresAt: '2099-12-31T23:59:59.000Z',
       deviceId: 'shop_laptop',
       deviceLabel: 'لپ‌تاپ مغازه',
-    }));
+    },
   });
 
   // Wait for the same initialized IndexedDB and startup gate used by the
