@@ -14,6 +14,7 @@ on:
       - feat/p2p-lifecycle-v2-sender-emission
   push:
     branches:
+      - main
       - integration/final-main-merge-v2
       - feature/shared-sync-terminal-errors
       - feat/internet-p2p-sync
