@@ -62,7 +62,8 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
         });
     };
     window.addEventListener('online', retryCloud);
-    void pullBankReconciliationCloudChanges()
+    void drainBankReconciliationCloudOutbox()
+      .then(() => pullBankReconciliationCloudChanges())
       .then((result) => {
         if (active && result.applied > 0) window.dispatchEvent(new Event('hesab:bank-reconciliation-updated'));
       })
@@ -99,6 +100,14 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
       setSourceFileName(file.name);
       setChoices({}); setNotes({});
       setMessage(toPersianDigits(lines.length) + ' ردیف وارد شد؛ گزارش محلی و صف‌های پایدار P2P و Supabase ثبت شدند؛ انتشار ابری در پس‌زمینه انجام می‌شود.');
+      void drainBankReconciliationCloudOutbox()
+        .then(() => pullBankReconciliationCloudChanges())
+        .then((result) => {
+          if (result.applied > 0) window.dispatchEvent(new Event('hesab:bank-reconciliation-updated'));
+        })
+        .catch(() => {
+          // Keep the durable local queue for the next online/open retry.
+        });
     } catch (error) {
       setMessage(error instanceof Error ? 'ذخیره گزارش ناموفق بود: ' + error.message : 'خواندن یا ذخیره فایل ناموفق بود.');
     } finally { setSaving(false); }
@@ -117,6 +126,14 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
       setReport(saved.report);
       setReviewConflictRowIds(getBankReconciliationReviewConflicts(saved));
       setMessage(status === 'confirmed' ? 'تطبیق تأیید شد؛ رویداد ممیزی و صف‌های پایدار P2P و Supabase ثبت شدند؛ انتشار ابری در پس‌زمینه انجام می‌شود.' : 'تصمیم بازبین و صف‌های پایدار P2P و Supabase ثبت شدند؛ انتشار ابری در پس‌زمینه انجام می‌شود.');
+      void drainBankReconciliationCloudOutbox()
+        .then(() => pullBankReconciliationCloudChanges())
+        .then((result) => {
+          if (result.applied > 0) window.dispatchEvent(new Event('hesab:bank-reconciliation-updated'));
+        })
+        .catch(() => {
+          // Keep the durable local queue for the next online/open retry.
+        });
     } catch (error) { setMessage(error instanceof Error ? error.message : 'ذخیره تصمیم ناموفق بود.'); }
     finally { setSaving(false); }
   };
