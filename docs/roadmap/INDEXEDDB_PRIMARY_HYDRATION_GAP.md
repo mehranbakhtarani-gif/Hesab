@@ -17,24 +17,23 @@
 
 ## Existing automated coverage
 
-- `tests/e2e/storage-atomicity.spec.ts`: all shared collection domains, canonical empty values, blocked localStorage, tombstones and divergence behavior.
-- `tests/e2e/local-first-offline-commit.spec.ts`: durable business writes while offline.
+- `tests/e2e/storage-atomicity.spec.ts`: all 30 legacy shared keys migrate into canonical IndexedDB and survive reload; all shared domains hydrate when mirrors are missing; canonical empty values, blocked localStorage, tombstones, divergence, malformed legacy data, unreadable mirrors, backup-restore journal interruption and retry, localStorage quota failure, IndexedDB transaction abort, and durable accounting writes are covered.
+- `tests/e2e/local-first-offline-commit.spec.ts`: durable business writes while the browser is offline and without sync bootstrap.
 - `tests/e2e/offline-sync-recovery.spec.ts`: recovery/retry behavior across reload.
 - `tests/e2e/treasury-atomic-peer-publication.spec.ts`: treasury business mutation plus durable P2P publication intents.
 - PR #238: deferred outbox reconstruction in IndexedDB and reload regression coverage.
 - PR #239: Supabase snapshot/cursor atomicity, legacy idempotency receipt recovery and device-local key exclusion.
-
-These tests establish automated browser behavior for the covered cases. They do not prove every browser's quota/eviction behavior or physical Android restart/NAT behavior.
+- PR #246 head `2519bd5803bed3ac106f87fa196d7af247ace254`: exact-head Playwright browser checks, integration checks and PostgreSQL migration checks all completed successfully. These CI results validate the current automated suite only; they do not prove physical-device storage eviction or browser-process restart behavior.
 
 ## Remaining acceptance work
 
-1. Complete a table-driven recovery matrix for all 30 shared keys: canonical present/mirror absent, canonical empty/mirror populated, legacy-only migration, tombstone, divergence, interrupted startup and localStorage unavailable.
-2. Exercise IndexedDB quota exhaustion, transaction abort, storage eviction and private-browsing restrictions in supported desktop and Android browsers. A failed durable transaction must not report a successful business write.
-3. Re-run cold start, reload and browser restart after each recovery path; confirm the workspace stays gated until canonical hydration completes.
+1. Run the full per-key state matrix across all 30 shared keys, including canonical present/mirror absent, canonical empty/mirror populated, legacy-only migration, tombstone, divergence, interrupted startup and localStorage unavailable. Existing tests cover the domains and each class of behavior, but not every cross-product for every key.
+2. Exercise real IndexedDB quota exhaustion, storage eviction and private-browsing restrictions in each supported desktop and Android browser. A synthetic transaction abort and a localStorage `QuotaExceededError` are not substitutes for browser-managed IndexedDB quota/eviction behavior. A failed durable transaction must not report a successful business write.
+3. Re-run cold start, reload and browser-process restart after each recovery path; confirm the workspace stays gated until canonical hydration completes.
 4. Verify every multi-key business mutation awaits one durable local transaction containing all related records and P2P publication intents before reporting success.
 5. Keep local reads/writes independent of Supabase outage, missing credentials, P2P disconnection and network failure.
-6. Retain compatibility mirrors and legacy migration until the complete matrix passes and a safe migration/rollback policy is documented.
+6. Retain compatibility mirrors and legacy migration until the complete matrix and migration/rollback policy pass review.
 
 ## Release rule
 
-Do not mark Local-first/recovery complete merely because IndexedDB code exists or CI is green. Close this phase only when the full recovery matrix and supported-browser acceptance evidence are recorded. Physical Android testing remains a separate gate.
+Do not mark Local-first/recovery complete merely because IndexedDB code exists or CI is green. Close this phase only when the full per-key recovery matrix and supported-browser acceptance evidence are recorded. Physical Android testing remains a separate gate; do not infer it from desktop CI.
