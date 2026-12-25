@@ -261,37 +261,15 @@ test('purchase order receipt is blocked in a locked fiscal year without changing
     receipts: [],
     estimatedTotal: 1500,
   };
-  await page.addInitScript(() => {
+  // Purchase orders and fiscal-year locks are currently device-local keys,
+  // not members of SHARED_STORAGE_KEY_MAP. Seed their actual localStorage keys
+  // before startup so the application reads the fixture through loadStored().
+  await page.addInitScript((fixture) => {
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
-  });
-  await enterOfflineDashboard(page);
-
-  // Business records are canonical in IndexedDB. Seed the locked-period fixture
-  // there, then reload so startup hydration reads the same source as production.
-  await page.evaluate(async (fixture) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('hesab-local-first-v1');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction('records', 'readwrite');
-      const records = tx.objectStore('records');
-      records.put({
-        key: 'purchaseOrders', data: [fixture],
-        updatedAt: new Date().toISOString(), revision: 1, deleted: false,
-      });
-      records.put({
-        key: 'lockedFiscalYears', data: ['2026'],
-        updatedAt: new Date().toISOString(), revision: 2, deleted: false,
-      });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error ?? new Error('IndexedDB fixture transaction aborted'));
-    });
-    db.close();
+    localStorage.setItem('billion_hesab_purchase_orders_v1', JSON.stringify([fixture]));
+    localStorage.setItem('hesab_locked_fiscal_years', JSON.stringify(['2026']));
   }, order);
-  await page.reload();
+  await enterOfflineDashboard(page);
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'انبار و کالا', exact: true }).click();
 
