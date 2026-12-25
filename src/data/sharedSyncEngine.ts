@@ -17,6 +17,7 @@ import {
   markLocalChangeConflict,
   markLocalChangesSynced,
   acknowledgeLocalChanges,
+  bindLocalSyncDeviceIdentity,
   markLocalSyncBootstrapped,
   saveLocalSyncConflict,
   setLocalSyncCursor,
@@ -126,6 +127,7 @@ async function runSharedSyncCycleInternal(): Promise<SharedSyncResult> {
   if (!session) return { status: 'no_session', appliedRemote: 0, pushedLocal: 0, conflicts: 0, cursor: 0 };
 
   await migrateLegacyStorageToIndexedDB();
+  await bindLocalSyncDeviceIdentity(session.deviceId);
   let appliedRemote = 0;
   let conflicts = 0;
   let cursor = await getLocalSyncCursor();
