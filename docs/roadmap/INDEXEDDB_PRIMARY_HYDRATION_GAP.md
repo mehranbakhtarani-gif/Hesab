@@ -17,24 +17,25 @@
 
 ## Existing automated coverage
 
-- `tests/e2e/storage-atomicity.spec.ts`: all shared collection domains, canonical empty values, blocked localStorage, tombstones and divergence behavior.
-- `tests/e2e/local-first-offline-commit.spec.ts`: durable business writes while offline.
+- `tests/e2e/storage-atomicity.spec.ts`: all 30 legacy shared keys migrate into canonical IndexedDB and survive reload; all shared domains hydrate when mirrors are missing; canonical empty values, blocked localStorage, tombstones, divergence, malformed legacy data, unreadable mirrors, backup-restore journal interruption and retry, localStorage quota failure, IndexedDB transaction abort, and durable accounting writes are covered.
+- `src/data/storage.test.ts`: a fast Node test now asserts the shared-record contract has exactly 30 unique legacy keys and 30 unique canonical record keys, explicitly includes `company` and `invoiceSettings`, and excludes device-local `pinnedInvoices`.
+- `tests/e2e/local-first-offline-commit.spec.ts`: durable business writes while the browser is offline and without sync bootstrap.
 - `tests/e2e/offline-sync-recovery.spec.ts`: recovery/retry behavior across reload.
 - `tests/e2e/treasury-atomic-peer-publication.spec.ts`: treasury business mutation plus durable P2P publication intents.
 - PR #238: deferred outbox reconstruction in IndexedDB and reload regression coverage.
 - PR #239: Supabase snapshot/cursor atomicity, legacy idempotency receipt recovery and device-local key exclusion.
-
-These tests establish automated browser behavior for the covered cases. They do not prove every browser's quota/eviction behavior or physical Android restart/NAT behavior.
+- PR #246 head `f874ef83b83749805f47a8314fb35a3fc921ebe8`: exact-head validation, both Playwright browser shards and PostgreSQL migration checks all completed successfully on 2026-12-25 (4/4 checks). The restore-quota fault injection was narrowed to the intended restored-preference payload so unrelated startup writes cannot consume the simulated one-shot failure. These CI results validate the current automated suite only; they do not prove physical-device storage eviction, private-browsing behavior or browser-process restart behavior.
+- The Playwright workflow now runs the same browser suite in two parallel shards, preserving coverage while reducing wall-clock time on the browser-check stage.
 
 ## Remaining acceptance work
 
-1. Complete a table-driven recovery matrix for all 30 shared keys: canonical present/mirror absent, canonical empty/mirror populated, legacy-only migration, tombstone, divergence, interrupted startup and localStorage unavailable.
-2. Exercise IndexedDB quota exhaustion, transaction abort, storage eviction and private-browsing restrictions in supported desktop and Android browsers. A failed durable transaction must not report a successful business write.
-3. Re-run cold start, reload and browser restart after each recovery path; confirm the workspace stays gated until canonical hydration completes.
+1. Finish the exhaustive per-key state matrix across all 30 shared keys, including canonical present/mirror absent, canonical empty/mirror populated, legacy-only migration, tombstone, divergence, interrupted startup and localStorage unavailable. Existing E2E tests cover all-key migration/reload and domain hydration; the new fast contract test guards the 30-key mapping, but the complete state cross-product is not yet asserted for every key.
+2. Exercise real IndexedDB quota exhaustion, storage eviction and private-browsing restrictions in each supported desktop and Android browser. A synthetic transaction abort and a localStorage `QuotaExceededError` are not substitutes for browser-managed IndexedDB quota/eviction behavior. A failed durable transaction must not report a successful business write.
+3. Re-run cold start, reload and browser-process restart after each recovery path; confirm the workspace stays gated until canonical hydration completes.
 4. Verify every multi-key business mutation awaits one durable local transaction containing all related records and P2P publication intents before reporting success.
 5. Keep local reads/writes independent of Supabase outage, missing credentials, P2P disconnection and network failure.
-6. Retain compatibility mirrors and legacy migration until the complete matrix passes and a safe migration/rollback policy is documented.
+6. Retain compatibility mirrors and legacy migration until the complete matrix and migration/rollback policy pass review.
 
 ## Release rule
 
-Do not mark Local-first/recovery complete merely because IndexedDB code exists or CI is green. Close this phase only when the full recovery matrix and supported-browser acceptance evidence are recorded. Physical Android testing remains a separate gate.
+Do not mark Local-first/recovery complete merely because IndexedDB code exists or CI is green. Close this phase only when the full per-key recovery matrix and supported-browser acceptance evidence are recorded. Physical Android testing remains a separate gate; do not infer it from desktop CI.

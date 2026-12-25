@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { DEFAULT_COMPANY_SETTINGS, DEFAULT_INVOICE_SETTINGS } from '../../src/data/accountingData';
 
 const invoiceStorageKey = 'billion_hesab_invoices_v2';
 const journalStorageKey = 'billion_hesab_journals_v2';
@@ -797,7 +798,7 @@ test('an interrupted backup restore replays local settings from the durable star
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_operators_v2') || '[]'))).toEqual([{ id: 'restored-operator' }]);
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}'))).toEqual({ displayName: 'نسخه بازیابی‌شده' });
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || '{}'))).toMatchObject({ displayName: 'نسخه بازیابی‌شده' });
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_role_v2') || 'null'))).toBe('warehouse');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_offline_queue_v2') || '[]'))).toEqual([{ id: 'restored-queue' }]);
 
@@ -835,7 +836,15 @@ test('interrupted backup restore keeps its journal after a localStorage quota fa
     localStorage.setItem(prefsKey, JSON.stringify({ displayName: 'نسخه قبلی' }));
     localStorage.setItem(quotaFlag, '1');
     Storage.prototype.setItem = function(key: string, value: string) {
-      if (key === prefsKey && this === localStorage && localStorage.getItem(quotaFlag) === '1') {
+      let isRestoredPreference = false;
+      if (key === prefsKey && this === localStorage) {
+        try {
+          isRestoredPreference = JSON.parse(value)?.displayName === 'نسخه بازیابی‌شده';
+        } catch {
+          // Ignore unrelated/non-JSON writes; the fault targets only the restore payload.
+        }
+      }
+      if (isRestoredPreference && localStorage.getItem(quotaFlag) === '1') {
         nativeSetItem.call(localStorage, quotaFlag, '0');
         throw new DOMException('Simulated restore quota exhaustion', 'QuotaExceededError');
       }
@@ -908,7 +917,7 @@ test('interrupted backup restore keeps its journal after a localStorage quota fa
     } finally { db.close(); }
   });
   expect(pendingAfterFailure).toBeTruthy();
-  await expect(page.getByRole('alert').getByText('بازیابی اطلاعات متوقف شد'))
+  await expect(page.getByRole('alert').filter({ hasText: 'بازیابی تنظیمات دستگاه در localStorage معلق ماند' }))
     .toBeVisible({ timeout: 30_000 });
   // The durable marker plus the unchanged second setting prove replay stopped safely;
   // reload below verifies that the preserved journal can complete on the next startup.
@@ -1333,6 +1342,8 @@ test('all shared collection domains hydrate from canonical IndexedDB when their 
   test.setTimeout(120_000);
   const sharedCollectionKeys = [
     'billion_hesab_journals_v2',
+    'billion_hesab_company_v2',
+    'billion_hesab_invoice_settings_v2',
     'billion_hesab_invoices_v2',
     'billion_hesab_cheques_v2',
     'billion_hesab_assets_v2',
@@ -1362,7 +1373,7 @@ test('all shared collection domains hydrate from canonical IndexedDB when their 
     'hesab_locked_fiscal_years',
   ];
   const journalDescription = 'بازیابی چنددامنه‌ای از IndexedDB';
-  await page.addInitScript(async ({ keys, description }) => {
+  await page.addInitScript(async ({ keys, description, company, invoiceSettings }) => {
     for (const key of keys) localStorage.removeItem(key);
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
     await new Promise<void>((resolve, reject) => {
@@ -1393,6 +1404,8 @@ test('all shared collection domains hydrate from canonical IndexedDB when their 
         for (const key of keys) {
           const recordKey = ({
             billion_hesab_journals_v2: 'journals',
+            billion_hesab_company_v2: 'company',
+            billion_hesab_invoice_settings_v2: 'invoiceSettings',
             billion_hesab_invoices_v2: 'invoices',
             billion_hesab_cheques_v2: 'cheques',
             billion_hesab_assets_v2: 'assets',
@@ -1423,7 +1436,9 @@ test('all shared collection domains hydrate from canonical IndexedDB when their 
           } as Record<string, string>)[key];
           tx.objectStore('records').put({
             key: recordKey,
-            data: key === 'billion_hesab_journals_v2' ? [{
+            data: key === 'billion_hesab_company_v2' ? company
+              : key === 'billion_hesab_invoice_settings_v2' ? invoiceSettings
+              : key === 'billion_hesab_journals_v2' ? [{
               id: 'durable-multi-domain-recovery-journal',
               docNumber: 'LF-MULTI-001',
               date: '1405/09/30',
@@ -1450,7 +1465,7 @@ test('all shared collection domains hydrate from canonical IndexedDB when their 
         tx.onabort = () => reject(tx.error);
       };
     });
-  }, { keys: sharedCollectionKeys, description: journalDescription });
+  }, { keys: sharedCollectionKeys, description: journalDescription, company: DEFAULT_COMPANY_SETTINGS, invoiceSettings: DEFAULT_INVOICE_SETTINGS });
 
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
@@ -1465,16 +1480,21 @@ test('all shared collection domains hydrate from canonical IndexedDB when their 
   expect(restored['billion_hesab_journals_v2']).toEqual([
     expect.objectContaining({ id: 'durable-multi-domain-recovery-journal', description: journalDescription }),
   ]);
-  for (const key of sharedCollectionKeys.slice(1)) {
+  expect(restored['billion_hesab_company_v2']).toEqual(DEFAULT_COMPANY_SETTINGS);
+  expect(restored['billion_hesab_invoice_settings_v2']).toEqual(DEFAULT_INVOICE_SETTINGS);
+  for (const key of sharedCollectionKeys.filter((key) => ![
+    'billion_hesab_journals_v2',
+    'billion_hesab_company_v2',
+    'billion_hesab_invoice_settings_v2',
+  ].includes(key))) {
     expect(restored[key], key).toEqual([]);
   }
   await expect(page.getByText(/کلید بین localStorage و IndexedDB اختلاف دارد/)).toHaveCount(0);
 });
 
 
-test('legacy-only localStorage data is migrated to canonical IndexedDB and survives a clean reload', async ({ page }) => {
+test('all 30 legacy shared keys migrate once into canonical IndexedDB and survive a clean reload', async ({ page }) => {
   test.setTimeout(120_000);
-  const journalsKey = 'billion_hesab_journals_v2';
   const legacyJournal = {
     id: 'legacy-only-migration-journal',
     docNumber: 'LF-LEGACY-MIGRATION-001',
@@ -1487,9 +1507,78 @@ test('legacy-only localStorage data is migrated to canonical IndexedDB and survi
     status: 'قطعی',
     lineItems: [],
   };
+  const legacyValues: Record<string, unknown> = {
+    'billion_hesab_journals_v2': [legacyJournal],
+    'billion_hesab_company_v2': DEFAULT_COMPANY_SETTINGS,
+    'billion_hesab_invoice_settings_v2': DEFAULT_INVOICE_SETTINGS,
+    'billion_hesab_invoices_v2': [],
+    'billion_hesab_cheques_v2': [],
+    'billion_hesab_assets_v2': [],
+    'billion_hesab_inventory_v2': [],
+    'billion_hesab_movements_v2': [],
+    'billion_hesab_purchase_orders_v1': [],
+    'billion_hesab_fifo_layers_v2': [],
+    'billion_hesab_bank_txs_v2': [],
+    'billion_hesab_audit_logs_v2': [],
+    'billion_hesab_notifications_v2': [],
+    'billion_hesab_currencies_v2': [],
+    'billion_hesab_filter_presets_v2': [],
+    'billion_hesab_parties_v2': [],
+    'billion_hesab_cost_centers_v2': [],
+    'billion_hesab_accounts_v2': [],
+    'billion_hesab_employees_v2': [],
+    'billion_hesab_import_dossiers_v2': [],
+    'billion_hesab_voucher_tpls_v2': [],
+    'billion_hesab_petty_cash_v2': [],
+    'billion_hesab_recurring_v2': [],
+    'billion_hesab_loans_v2': [],
+    'billion_hesab_dyelots_v2': [],
+    'billion_hesab_slips_v2': [],
+    'billion_hesab_bom_v2': [],
+    'billion_hesab_subcontract_jobs_v2': [],
+    'billion_hesab_installments_v2': [],
+    'hesab_locked_fiscal_years': [],
+  };
+  const storageToRecordKey: Record<string, string> = {
+    'billion_hesab_journals_v2': 'journals',
+    'billion_hesab_company_v2': 'company',
+    'billion_hesab_invoice_settings_v2': 'invoiceSettings',
+    'billion_hesab_invoices_v2': 'invoices',
+    'billion_hesab_cheques_v2': 'cheques',
+    'billion_hesab_assets_v2': 'assets',
+    'billion_hesab_inventory_v2': 'inventory',
+    'billion_hesab_movements_v2': 'movements',
+    'billion_hesab_purchase_orders_v1': 'purchaseOrders',
+    'billion_hesab_fifo_layers_v2': 'fifoLayers',
+    'billion_hesab_bank_txs_v2': 'bankTxs',
+    'billion_hesab_audit_logs_v2': 'auditLogs',
+    'billion_hesab_notifications_v2': 'notifications',
+    'billion_hesab_currencies_v2': 'currencies',
+    'billion_hesab_filter_presets_v2': 'filterPresets',
+    'billion_hesab_parties_v2': 'parties',
+    'billion_hesab_cost_centers_v2': 'costCenters',
+    'billion_hesab_accounts_v2': 'accounts',
+    'billion_hesab_employees_v2': 'employees',
+    'billion_hesab_import_dossiers_v2': 'importDossiers',
+    'billion_hesab_voucher_tpls_v2': 'voucherTemplates',
+    'billion_hesab_petty_cash_v2': 'pettyCash',
+    'billion_hesab_recurring_v2': 'recurringVouchers',
+    'billion_hesab_loans_v2': 'bankLoans',
+    'billion_hesab_dyelots_v2': 'dyeLots',
+    'billion_hesab_slips_v2': 'warehouseSlips',
+    'billion_hesab_bom_v2': 'bomFormulas',
+    'billion_hesab_subcontract_jobs_v2': 'subcontractJobs',
+    'billion_hesab_installments_v2': 'installments',
+    'hesab_locked_fiscal_years': 'lockedFiscalYears',
+  };
 
-  await page.addInitScript(async ({ key, journal }) => {
-    localStorage.setItem(key, JSON.stringify([journal]));
+  await page.addInitScript(async ({ values }) => {
+    // Playwright init scripts run on every navigation. Seed the legacy store
+    // exactly once so the reload below genuinely exercises missing-mirror recovery.
+    if (localStorage.getItem('__hesab_legacy_seed_once') !== '1') {
+      for (const [key, value] of Object.entries(values)) localStorage.setItem(key, JSON.stringify(value));
+      localStorage.setItem('__hesab_legacy_seed_once', '1');
+    }
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
     await new Promise<void>((resolve, reject) => {
       const request = indexedDB.open('hesab-local-first-v1', 3);
@@ -1521,7 +1610,7 @@ test('legacy-only localStorage data is migrated to canonical IndexedDB and survi
         tx.onabort = () => reject(tx.error);
       };
     });
-  }, { key: journalsKey, journal: legacyJournal });
+  }, { values: legacyValues });
 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
@@ -1529,31 +1618,57 @@ test('legacy-only localStorage data is migrated to canonical IndexedDB and survi
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
   const migrated = await readLocalDatabase(page);
-  const migratedRow = migrated.records.find((row: { key: string }) => row.key === 'journals');
-  expect(migratedRow?.data).toEqual([expect.objectContaining({
-    id: legacyJournal.id,
-    description: legacyJournal.description,
-    debit: 375000,
-    credit: 375000,
-  })]);
+  expect(migrated.records).toHaveLength(30);
+  for (const [storageKey, recordKey] of Object.entries(storageToRecordKey)) {
+    const row = migrated.records.find((item: { key: string }) => item.key === recordKey);
+    expect(row, recordKey).toBeTruthy();
+    expect(row.data).toEqual(legacyValues[storageKey]);
+  }
+  expect(migrated.records.find((row: { key: string }) => row.key === 'journals')?.data).toEqual([
+    expect.objectContaining({
+      id: legacyJournal.id,
+      description: legacyJournal.description,
+      debit: 375000,
+      credit: 375000,
+    }),
+  ]);
 
-  // Remove only the compatibility mirror: the canonical IndexedDB row must be
+  // Remove only the compatibility mirror; the canonical IndexedDB row must be
   // sufficient to recover the same accounting entry on the next application boot.
-  await page.evaluate((key) => localStorage.removeItem(key), journalsKey);
+  await page.evaluate(async () => {
+    localStorage.removeItem('billion_hesab_journals_v2');
+    // Remove the older compatibility vault copy as well, so this reload proves
+    // that the canonical local-first records database is independently sufficient.
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('billion_hesab_vault_v1', 2);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      if (!db.objectStoreNames.contains('state_kv')) return;
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('state_kv', 'readwrite');
+        tx.objectStore('state_kv').delete('billion_hesab_journals_v2');
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
   await page.reload();
-  // Returning users can land directly on the dashboard after reload; do not
-  // assume the first-run welcome screen is shown a second time.
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => page.evaluate(({ key, id }) => {
     const value = JSON.parse(localStorage.getItem(key) || '[]');
     return value.some((entry: { id?: string }) => entry.id === id);
-  }, { key: journalsKey, id: legacyJournal.id }), { timeout: 30_000 }).toBe(true);
+  }, { key: 'billion_hesab_journals_v2', id: legacyJournal.id }), { timeout: 30_000 }).toBe(true);
 
   const afterRestart = await readLocalDatabase(page);
+  expect(afterRestart.records).toHaveLength(30);
   const durableAfterRestart = afterRestart.records.find((row: { key: string }) => row.key === 'journals');
   expect(durableAfterRestart?.data).toEqual([expect.objectContaining({ id: legacyJournal.id })]);
 });
-
 
 test('empty canonical IndexedDB collection is never replaced by a stale non-empty legacy mirror', async ({ page }) => {
   test.setTimeout(90_000);
@@ -1961,4 +2076,417 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
   const conflict = database.meta.find((row: { key: string }) => row.key === 'syncConflict:journals:remote-v5');
   expect(conflict?.value).toMatchObject({ status: 'open', recordKey: 'journals' });
   await expect.poll(() => pullRequested).toBe(true);
+});
+
+
+test('pending device-settings restore does not disable independent local-first business writes when its localStorage mirror is unavailable', async ({ page }) => {
+  test.setTimeout(90_000);
+  await seedAndInstallIndexedDbFailure(page);
+  await page.addInitScript(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('meta', 'readwrite');
+        tx.objectStore('meta').put({
+          key: 'pendingBackupRestoreV1',
+          value: {
+            version: 1,
+            createdAt: new Date().toISOString(),
+            values: {
+              'billion_hesab_user_prefs_v2': { displayName: 'تنظیمات بازیابی‌شده' },
+            },
+          },
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+
+    const blockedKey = 'billion_hesab_user_prefs_v2';
+    const nativeSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key: string, value: string) {
+      if (this === localStorage && key === blockedKey) {
+        throw new DOMException('Simulated device-settings mirror failure', 'QuotaExceededError');
+      }
+      return nativeSetItem.call(this, key, value);
+    };
+  });
+
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('alert').filter({ hasText: 'بازیابی تنظیمات دستگاه در localStorage معلق ماند' })).toBeVisible();
+
+  await page.keyboard.press('F3');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('ثبت سند حسابداری مرکب')).toBeVisible();
+  await dialog.getByRole('button', { name: /اجاره دفتر/ }).click();
+  await expect(dialog.getByText('تراز دوبل برقرار است')).toBeVisible();
+  await dialog.getByRole('button', { name: 'ثبت سند مرکب' }).click();
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+  // The device-settings journal remains pending even though the independent business write succeeded.
+  await expect(page.getByRole('alert').filter({ hasText: 'بازیابی تنظیمات دستگاه در localStorage معلق ماند' })).toBeVisible();
+
+  const database = await readLocalDatabase(page);
+  const journal = database.records.find((row: { key: string }) => row.key === 'journals');
+  expect(journal?.data).toHaveLength(1);
+  expect(journal.data[0].debit).toBeGreaterThan(0);
+  expect(journal.data[0].debit).toBe(journal.data[0].credit);
+
+  const restoreJournal = database.meta.find((row: { key: string }) => row.key === 'pendingBackupRestoreV1');
+  expect(restoreJournal?.value).toMatchObject({
+    version: 1,
+    values: { 'billion_hesab_user_prefs_v2': { displayName: 'تنظیمات بازیابی‌شده' } },
+  });
+});
+
+
+test('malformed legacy-only data is quarantined and exported instead of being overwritten by startup defaults', async ({ page }) => {
+  test.setTimeout(90_000);
+  await seedAndInstallIndexedDbFailure(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('billion_hesab_journals_v2', '{malformed-legacy-journal');
+  });
+
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  const warning = page.getByRole('alert').filter({ hasText: 'اختلاف در نسخه‌های ذخیره‌سازی شناسایی شد' });
+  await expect(warning).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  const database = await readLocalDatabase(page);
+  expect(database.records.some((row: { key: string }) => row.key === 'journals')).toBe(false);
+  expect(await page.evaluate(() => localStorage.getItem('billion_hesab_journals_v2'))).toBe('{malformed-legacy-journal');
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    warning.getByRole('button', { name: 'دریافت بستهٔ بازیابی' }).click(),
+  ]);
+  const stream = await download.createReadStream();
+  if (!stream) throw new Error('Recovery bundle download stream is unavailable');
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  const bundle = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const conflict = bundle.conflicts.find((item: { key: string }) => item.key === 'billion_hesab_journals_v2');
+  expect(conflict).toMatchObject({
+    key: 'billion_hesab_journals_v2',
+    localStorageRaw: '{malformed-legacy-journal',
+    indexedDbPresent: false,
+  });
+  expect(await page.evaluate(() => localStorage.getItem('billion_hesab_journals_v2'))).toBe('{malformed-legacy-journal');
+});
+
+
+test('recovery export preserves the canonical tombstone state when a stale legacy mirror exists', async ({ page }) => {
+  test.setTimeout(90_000);
+  const key = 'billion_hesab_journals_v2';
+  const staleJournal = [{ id: 'stale-before-tombstone', debit: 100, credit: 100 }];
+  await page.addInitScript(async ({ storageKey, staleValue }) => {
+    localStorage.setItem(storageKey, JSON.stringify(staleValue));
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 3);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        const records = db.createObjectStore('records', { keyPath: 'key' });
+        records.createIndex('updatedAt', 'updatedAt');
+        records.createIndex('revision', 'revision');
+        const outbox = db.createObjectStore('outbox', { keyPath: 'id' });
+        outbox.createIndex('deviceId', 'deviceId');
+        outbox.createIndex('localRevision', 'localRevision');
+        outbox.createIndex('recordKey', 'recordKey');
+        outbox.createIndex('status', 'status');
+        outbox.createIndex('createdAt', 'createdAt');
+        outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        db.createObjectStore('meta', { keyPath: 'key' });
+        const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
+        batches.createIndex('createdAt', 'createdAt');
+        const publications = db.createObjectStore('peerPublications', { keyPath: 'id' });
+        publications.createIndex('createdAt', 'createdAt');
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('records', 'readwrite');
+        tx.objectStore('records').put({
+          key: 'journals',
+          data: null,
+          updatedAt: new Date().toISOString(),
+          revision: 15,
+          remoteVersion: 8,
+          deleted: true,
+        });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+  }, { storageKey: key, staleValue: staleJournal });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  const warning = page.getByRole('alert').filter({ hasText: 'اختلاف در نسخه‌های ذخیره‌سازی شناسایی شد' });
+  await expect(warning).toBeVisible({ timeout: 30_000 });
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    warning.getByRole('button', { name: 'دریافت بستهٔ بازیابی' }).click(),
+  ]);
+  const stream = await download.createReadStream();
+  if (!stream) throw new Error('Recovery bundle download stream is unavailable');
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  const bundle = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const conflict = bundle.conflicts.find((item: { key: string }) => item.key === key);
+  expect(conflict).toMatchObject({
+    key,
+    localStorageRaw: JSON.stringify(staleJournal),
+    localFirstIndexedDbPresent: true,
+    localFirstIndexedDbValue: [],
+    localFirstIndexedDbDeleted: true,
+  });
+  expect(await page.evaluate((storageKey) => localStorage.getItem(storageKey), key)).toBe(JSON.stringify(staleJournal));
+});
+
+
+test('an unreadable legacy mirror without a canonical row is quarantined instead of being replaced by defaults', async ({ page }) => {
+  test.setTimeout(90_000);
+  const key = 'billion_hesab_journals_v2';
+  await page.addInitScript(async ({ storageKey }) => {
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 3);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        const records = db.createObjectStore('records', { keyPath: 'key' });
+        records.createIndex('updatedAt', 'updatedAt');
+        records.createIndex('revision', 'revision');
+        const outbox = db.createObjectStore('outbox', { keyPath: 'id' });
+        outbox.createIndex('deviceId', 'deviceId');
+        outbox.createIndex('localRevision', 'localRevision');
+        outbox.createIndex('recordKey', 'recordKey');
+        outbox.createIndex('status', 'status');
+        outbox.createIndex('createdAt', 'createdAt');
+        outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        db.createObjectStore('meta', { keyPath: 'key' });
+        const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
+        batches.createIndex('createdAt', 'createdAt');
+        const publications = db.createObjectStore('peerPublications', { keyPath: 'id' });
+        publications.createIndex('createdAt', 'createdAt');
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('meta', 'readwrite');
+        tx.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+
+    const nativeGetItem = Storage.prototype.getItem;
+    Storage.prototype.getItem = function(storageKeyName: string) {
+      if (storageKeyName === storageKey) {
+        throw new DOMException('Simulated inaccessible legacy mirror', 'SecurityError');
+      }
+      return nativeGetItem.call(this, storageKeyName);
+    };
+  }, { storageKey: key });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  const warning = page.getByRole('alert').filter({ hasText: 'اختلاف در نسخه‌های ذخیره‌سازی شناسایی شد' });
+  await expect(warning).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+
+  const database = await readLocalDatabase(page);
+  expect(database.records.some((row: { key: string }) => row.key === 'journals')).toBe(false);
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    warning.getByRole('button', { name: 'دریافت بستهٔ بازیابی' }).click(),
+  ]);
+  const stream = await download.createReadStream();
+  if (!stream) throw new Error('Recovery bundle download stream is unavailable');
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  const bundle = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const conflict = bundle.conflicts.find((item: { key: string }) => item.key === key);
+  expect(conflict).toMatchObject({
+    key,
+    indexedDbPresent: false,
+    localStorageAccessible: false,
+  });
+});
+
+
+
+const sharedRecoveryMatrix = [
+  ['billion_hesab_journals_v2', 'journals'],
+  ['billion_hesab_company_v2', 'company'],
+  ['billion_hesab_invoice_settings_v2', 'invoiceSettings'],
+  ['billion_hesab_invoices_v2', 'invoices'],
+  ['billion_hesab_cheques_v2', 'cheques'],
+  ['billion_hesab_assets_v2', 'assets'],
+  ['billion_hesab_inventory_v2', 'inventory'],
+  ['billion_hesab_movements_v2', 'movements'],
+  ['billion_hesab_purchase_orders_v1', 'purchaseOrders'],
+  ['billion_hesab_fifo_layers_v2', 'fifoLayers'],
+  ['billion_hesab_bank_txs_v2', 'bankTxs'],
+  ['billion_hesab_audit_logs_v2', 'auditLogs'],
+  ['billion_hesab_notifications_v2', 'notifications'],
+  ['billion_hesab_currencies_v2', 'currencies'],
+  ['billion_hesab_filter_presets_v2', 'filterPresets'],
+  ['billion_hesab_parties_v2', 'parties'],
+  ['billion_hesab_cost_centers_v2', 'costCenters'],
+  ['billion_hesab_accounts_v2', 'accounts'],
+  ['billion_hesab_employees_v2', 'employees'],
+  ['billion_hesab_import_dossiers_v2', 'importDossiers'],
+  ['billion_hesab_voucher_tpls_v2', 'voucherTemplates'],
+  ['billion_hesab_petty_cash_v2', 'pettyCash'],
+  ['billion_hesab_recurring_v2', 'recurringVouchers'],
+  ['billion_hesab_loans_v2', 'bankLoans'],
+  ['billion_hesab_dyelots_v2', 'dyeLots'],
+  ['billion_hesab_slips_v2', 'warehouseSlips'],
+  ['billion_hesab_bom_v2', 'bomFormulas'],
+  ['billion_hesab_subcontract_jobs_v2', 'subcontractJobs'],
+  ['billion_hesab_installments_v2', 'installments'],
+  ['hesab_locked_fiscal_years', 'lockedFiscalYears'],
+] as const;
+
+async function seedAllSharedRecoveryMatrix(page: Page, mode: 'empty' | 'tombstone') {
+  await page.addInitScript(async ({ entries, mode, company, invoiceSettings }) => {
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    const fallbackFor = (storageKey: string) => storageKey === 'billion_hesab_company_v2'
+      ? company
+      : storageKey === 'billion_hesab_invoice_settings_v2' ? invoiceSettings : [];
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 3);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains('records')) {
+          const records = db.createObjectStore('records', { keyPath: 'key' });
+          records.createIndex('updatedAt', 'updatedAt');
+          records.createIndex('revision', 'revision');
+        }
+        if (!db.objectStoreNames.contains('outbox')) {
+          const outbox = db.createObjectStore('outbox', { keyPath: 'id' });
+          outbox.createIndex('deviceId', 'deviceId');
+          outbox.createIndex('localRevision', 'localRevision');
+          outbox.createIndex('recordKey', 'recordKey');
+          outbox.createIndex('status', 'status');
+          outbox.createIndex('createdAt', 'createdAt');
+          outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        }
+        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+        if (!db.objectStoreNames.contains('syncBatches')) {
+          const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
+          batches.createIndex('createdAt', 'createdAt');
+        }
+        if (!db.objectStoreNames.contains('peerPublications')) {
+          const publications = db.createObjectStore('peerPublications', { keyPath: 'id' });
+          publications.createIndex('createdAt', 'createdAt');
+        }
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction(['records', 'meta'], 'readwrite');
+        tx.objectStore('meta').put({ key: 'syncBootstrapped', value: true });
+        for (const [storageKey, recordKey] of entries) {
+          const canonicalValue = fallbackFor(storageKey);
+          const staleMirror = Array.isArray(canonicalValue)
+            ? [{ id: 'stale-mirror-' + recordKey }]
+            : { ...canonicalValue, __staleCompatibilityMirror: true };
+          localStorage.setItem(storageKey, JSON.stringify(staleMirror));
+          tx.objectStore('records').put({
+            key: recordKey,
+            data: canonicalValue,
+            updatedAt: new Date().toISOString(),
+            revision: 10,
+            remoteVersion: 0,
+            deleted: mode === 'tombstone',
+            ...(mode === 'tombstone' ? { deletedAt: new Date().toISOString() } : {}),
+          });
+        }
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+  }, {
+    entries: sharedRecoveryMatrix,
+    mode,
+    company: DEFAULT_COMPANY_SETTINGS,
+    invoiceSettings: DEFAULT_INVOICE_SETTINGS,
+  });
+}
+
+async function exportAllSharedRecoveryConflicts(page: Page) {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  const warning = page.getByRole('alert').filter({ hasText: 'اختلاف در نسخه‌های ذخیره‌سازی شناسایی شد' });
+  await expect(warning).toBeVisible({ timeout: 45_000 });
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    warning.getByRole('button', { name: 'دریافت بستهٔ بازیابی' }).click(),
+  ]);
+  const stream = await download.createReadStream();
+  if (!stream) throw new Error('Recovery bundle download stream is unavailable');
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+    conflicts: Array<{ key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; indexedDbDeleted?: boolean }>;
+  };
+}
+
+test('recovery matrix: all 30 canonical empty/default records fail closed against stale mirrors', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedAllSharedRecoveryMatrix(page, 'empty');
+  const bundle = await exportAllSharedRecoveryConflicts(page);
+  expect(bundle.conflicts).toHaveLength(30);
+  for (const [storageKey, recordKey] of sharedRecoveryMatrix) {
+    const conflict = bundle.conflicts.find((item) => item.key === storageKey);
+    expect(conflict, recordKey).toBeTruthy();
+    expect(conflict?.indexedDbPresent).toBe(true);
+    expect(conflict?.localStorageRaw).toContain('stale');
+    expect(conflict?.indexedDbDeleted).not.toBe(true);
+    expect(conflict?.indexedDbValue).toEqual(
+      storageKey === 'billion_hesab_company_v2' ? DEFAULT_COMPANY_SETTINGS
+        : storageKey === 'billion_hesab_invoice_settings_v2' ? DEFAULT_INVOICE_SETTINGS : [],
+    );
+  }
+});
+
+test('recovery matrix: tombstones for all 30 shared keys never resurrect stale mirrors', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedAllSharedRecoveryMatrix(page, 'tombstone');
+  const bundle = await exportAllSharedRecoveryConflicts(page);
+  expect(bundle.conflicts).toHaveLength(30);
+  for (const [storageKey, recordKey] of sharedRecoveryMatrix) {
+    const conflict = bundle.conflicts.find((item) => item.key === storageKey);
+    expect(conflict, recordKey).toBeTruthy();
+    expect(conflict?.indexedDbPresent).toBe(true);
+    expect(conflict?.indexedDbDeleted).toBe(true);
+    expect(conflict?.localStorageRaw).toContain('stale');
+    expect(conflict?.indexedDbValue).toEqual(
+      storageKey === 'billion_hesab_company_v2' ? DEFAULT_COMPANY_SETTINGS
+        : storageKey === 'billion_hesab_invoice_settings_v2' ? DEFAULT_INVOICE_SETTINGS : [],
+    );
+  }
 });

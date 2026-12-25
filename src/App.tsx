@@ -869,6 +869,11 @@ function HesabApp() {
     let active = true;
     recoverPendingBackupRestore()
       .then(async (backupRestoreRecovery) => {
+        if (backupRestoreRecovery.mirrorPendingKeys.length > 0) {
+          setStorageRecoveryError(
+            `بازیابی تنظیمات دستگاه در localStorage معلق ماند (${backupRestoreRecovery.mirrorPendingKeys.join(', ')}). داده‌های تجاری در IndexedDB مستقل و قابل ثبت باقی می‌مانند؛ بازیابی تنظیمات در بارگذاری بعدی دوباره تلاش می‌شود.`,
+          );
+        }
         // Retry only mirror writes whose legacy baseline is unchanged. The repair
         // helper preserves divergent copies for the conflict gate below.
         await repairPendingLocalStorageMirrors();
@@ -967,7 +972,35 @@ function HesabApp() {
           if (recoveredValues[STORAGE_KEYS.company]) setCompany(recoveredValues[STORAGE_KEYS.company] as CompanySettings);
           if (recoveredValues[STORAGE_KEYS.lockedFiscalYears]) setLockedFiscalYears(recoveredValues[STORAGE_KEYS.lockedFiscalYears] as string[]);
           if (recoveredValues[STORAGE_KEYS.invoiceSettings]) setInvoiceSettings(recoveredValues[STORAGE_KEYS.invoiceSettings] as InvoicePrintSettings);
-          if (recoveredValues[STORAGE_KEYS.userPrefs]) setUserPrefs(recoveredValues[STORAGE_KEYS.userPrefs] as UserPreferences);
+          if (recoveredValues[STORAGE_KEYS.userPrefs]) {
+            const restoredPrefs = recoveredValues[STORAGE_KEYS.userPrefs] as Partial<UserPreferences>;
+            setUserPrefs((current) => ({
+              ...DEFAULT_USER_PREFERENCES,
+              ...current,
+              ...restoredPrefs,
+              customThemeColors: {
+                ...DEFAULT_USER_PREFERENCES.customThemeColors!,
+                ...current.customThemeColors,
+                ...(restoredPrefs.customThemeColors && typeof restoredPrefs.customThemeColors === 'object'
+                  ? restoredPrefs.customThemeColors
+                  : {}),
+              },
+              topBarPrefs: {
+                ...DEFAULT_USER_PREFERENCES.topBarPrefs!,
+                ...current.topBarPrefs,
+                ...(restoredPrefs.topBarPrefs && typeof restoredPrefs.topBarPrefs === 'object'
+                  ? restoredPrefs.topBarPrefs
+                  : {}),
+              },
+              permissions: {
+                ...DEFAULT_USER_PREFERENCES.permissions,
+                ...current.permissions,
+                ...(restoredPrefs.permissions && typeof restoredPrefs.permissions === 'object'
+                  ? restoredPrefs.permissions
+                  : {}),
+              },
+            }));
+          }
           if (recoveredValues[STORAGE_KEYS.role]) setRole(recoveredValues[STORAGE_KEYS.role] as UserRole);
         }
         if (recoveryCount > 0) {
@@ -1017,10 +1050,12 @@ function HesabApp() {
         createStorageRecoveryBundle(storageRecoveryConflicts),
         createLocalFirstStorageRecoveryBundle(storageRecoveryConflicts),
       ]);
-      const conflictsByKey = new Map<string, { key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; localFirstIndexedDbPresent?: boolean; localFirstIndexedDbValue?: unknown; store?: string }>(legacyBundle.conflicts.map((item) => [item.key, item]));
+      const conflictsByKey = new Map<string, { key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; localFirstIndexedDbPresent?: boolean; localFirstIndexedDbValue?: unknown; localFirstIndexedDbDeleted?: boolean; localStorageAccessible?: boolean; store?: string }>(legacyBundle.conflicts.map((item) => [item.key, item]));
       for (const item of localFirstBundle.conflicts) {
         const existing = conflictsByKey.get(item.key);
-        conflictsByKey.set(item.key, existing ? { ...existing, localFirstIndexedDbPresent: item.indexedDbPresent, localFirstIndexedDbValue: item.indexedDbValue } : item);
+        conflictsByKey.set(item.key, existing
+          ? { ...existing, localFirstIndexedDbPresent: item.indexedDbPresent, localFirstIndexedDbValue: item.indexedDbValue, ...(item.indexedDbDeleted ? { localFirstIndexedDbDeleted: true } : {}), ...(item.localStorageAccessible === false ? { localStorageAccessible: false } : {}) }
+          : { ...item, localFirstIndexedDbPresent: item.indexedDbPresent, localFirstIndexedDbValue: item.indexedDbValue, ...(item.indexedDbDeleted ? { localFirstIndexedDbDeleted: true } : {}), ...(item.localStorageAccessible === false ? { localStorageAccessible: false } : {}) });
       }
       const bundle = { ...legacyBundle, conflicts: [...conflictsByKey.values()] };
       if (bundle.conflicts.length === 0) {

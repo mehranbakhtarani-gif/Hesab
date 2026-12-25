@@ -236,9 +236,23 @@ export async function recoverMissingSharedRecordsFromLocalDatabase(
     const raw = readLocalStorageSafely(storageKey);
     let durableRow = await readLocalRecordState(recordKey);
     if (!durableRow) {
-      if (raw === null || raw === undefined) continue;
+      if (raw === null) continue;
+      if (raw === undefined) {
+        // An unreadable mirror is not the same as a missing key. Without a
+        // canonical row we cannot prove that the device has no legacy data.
+        conflictingKeys.push(storageKey);
+        continue;
+      }
       let legacyValue: unknown;
-      try { legacyValue = JSON.parse(raw); } catch { continue; }
+      try {
+        legacyValue = JSON.parse(raw);
+      } catch {
+        // Preserve malformed legacy bytes as a recovery conflict. Treating
+        // them as "missing" would let the default React projection overwrite
+        // the only remaining copy after startup.
+        conflictingKeys.push(storageKey);
+        continue;
+      }
       if (await seedLocalRecordIfMissing(recordKey, legacyValue)) seededKeys.push(storageKey);
       durableRow = await readLocalRecordState(recordKey);
       if (!durableRow) continue;
@@ -272,23 +286,63 @@ export async function recoverMissingSharedRecordsFromLocalDatabase(
 export async function createLocalFirstStorageRecoveryBundle(expectedKeys: string[]): Promise<{
   format: 'hesab-storage-recovery-v1';
   exportedAt: string;
-  conflicts: Array<{ key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; store: 'hesab-local-first-v1' }>;
+  conflicts: Array<{ key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; indexedDbDeleted?: boolean; localStorageAccessible?: boolean; store: 'hesab-local-first-v1' }>;
 }> {
   if (typeof window === 'undefined') throw new Error('بازیابی فقط در محیط مرورگر قابل اجرا است.');
   const rows = await listLocalRecords();
-  const byKey = new Map(rows.map((row) => [row.key, row.data]));
-  const conflicts: Array<{ key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; store: 'hesab-local-first-v1' }> = [];
+  const byKey = new Map(rows.map((row) => [row.key, row]));
+  const conflicts: Array<{
+    key: string;
+    localStorageRaw: string | null;
+    indexedDbPresent: boolean;
+    indexedDbValue?: unknown;
+    indexedDbDeleted?: boolean;
+    localStorageAccessible?: boolean;
+    store: 'hesab-local-first-v1';
+  }> = [];
   for (const storageKey of expectedKeys) {
     const recordKey = SHARED_STORAGE_KEY_MAP[storageKey];
-    if (!recordKey || !byKey.has(recordKey)) continue;
+    if (!recordKey) continue;
     const raw = readLocalStorageSafely(storageKey);
-    if (raw === null || raw === undefined) continue;
+    if (raw === null) continue;
+    const durableRow = byKey.get(recordKey);
+    if (!durableRow) {
+      // An inaccessible mirror or malformed legacy value can be the only
+      // surviving copy. Export the uncertainty even without a canonical row.
+      if (raw === undefined) {
+        conflicts.push({ key: storageKey, localStorageRaw: null, indexedDbPresent: false, localStorageAccessible: false, store: 'hesab-local-first-v1' });
+        continue;
+      }
+      try { JSON.parse(raw); } catch {
+        conflicts.push({ key: storageKey, localStorageRaw: raw, indexedDbPresent: false, localStorageAccessible: true, store: 'hesab-local-first-v1' });
+      }
+      continue;
+    }
+    // With a canonical row, an unreadable compatibility mirror cannot replace
+    // or invalidate the durable value; hydrate from IndexedDB without trying
+    // to compare bytes that the browser refused to expose.
+    if (raw === undefined) continue;
+    const canonicalValue = durableRow.deleted ? getDeletedSharedRecordFallback(storageKey) : durableRow.data;
     try {
-      if (stableLocalRecordJson(JSON.parse(raw)) !== stableLocalRecordJson(byKey.get(recordKey))) {
-        conflicts.push({ key: storageKey, localStorageRaw: raw, indexedDbPresent: true, indexedDbValue: byKey.get(recordKey), store: 'hesab-local-first-v1' });
+      if (stableLocalRecordJson(JSON.parse(raw)) !== stableLocalRecordJson(canonicalValue)) {
+        conflicts.push({
+          key: storageKey,
+          localStorageRaw: raw,
+          indexedDbPresent: true,
+          indexedDbValue: canonicalValue,
+          ...(durableRow.deleted ? { indexedDbDeleted: true } : {}),
+          store: 'hesab-local-first-v1',
+        });
       }
     } catch {
-      conflicts.push({ key: storageKey, localStorageRaw: raw, indexedDbPresent: true, indexedDbValue: byKey.get(recordKey), store: 'hesab-local-first-v1' });
+      conflicts.push({
+        key: storageKey,
+        localStorageRaw: raw,
+        indexedDbPresent: true,
+        indexedDbValue: canonicalValue,
+        ...(durableRow.deleted ? { indexedDbDeleted: true } : {}),
+        store: 'hesab-local-first-v1',
+      });
     }
   }
   return { format: 'hesab-storage-recovery-v1', exportedAt: new Date().toISOString(), conflicts };
@@ -528,10 +582,14 @@ export async function commitBackupRestoreBatch(
  * Replay a backup-restore journal before React hydrates localStorage-backed
  * state. The journal is cleared only after every local key is written.
  */
-export async function recoverPendingBackupRestore(): Promise<{ recoveredKeys: string[]; recoveredValues: Record<string, unknown> }> {
-  if (typeof window === 'undefined') return { recoveredKeys: [], recoveredValues: {} };
+export async function recoverPendingBackupRestore(): Promise<{
+  recoveredKeys: string[];
+  recoveredValues: Record<string, unknown>;
+  mirrorPendingKeys: string[];
+}> {
+  if (typeof window === 'undefined') return { recoveredKeys: [], recoveredValues: {}, mirrorPendingKeys: [] };
   const journal = await readLocalMetaValue<PendingBackupRestoreJournal>(PENDING_BACKUP_RESTORE_META_KEY);
-  if (journal === undefined) return { recoveredKeys: [], recoveredValues: {} };
+  if (journal === undefined) return { recoveredKeys: [], recoveredValues: {}, mirrorPendingKeys: [] };
   if (!journal || journal.version !== 1 || !journal.values ||
       typeof journal.values !== 'object' || Array.isArray(journal.values)) {
     throw new Error('نشانگر بازیابی پشتیبان معتبر نیست؛ برای جلوگیری از بازنویسی داده‌ها حفظ شد.');
@@ -548,11 +606,30 @@ export async function recoverPendingBackupRestore(): Promise<{ recoveredKeys: st
     if (serialized === undefined) throw new Error(`مقدار بازیابی کلید ${key} معتبر نیست.`);
     return { key, serialized };
   });
-  for (const { key, serialized } of serializedEntries) {
-    window.localStorage.setItem(key, serialized);
+
+  // The restore journal itself is durable in IndexedDB. If localStorage is
+  // unavailable or quota-limited, keep that journal and hydrate this session
+  // from its values, but do not disable canonical business writes: those use
+  // the independent local-first records store. The next startup retries the
+  // compatibility/device-settings mirror replay.
+  try {
+    for (const { key, serialized } of serializedEntries) {
+      window.localStorage.setItem(key, serialized);
+    }
+  } catch {
+    return {
+      recoveredKeys: [],
+      recoveredValues: journal.values,
+      mirrorPendingKeys: entries.map(([key]) => key),
+    };
   }
+
   await deleteLocalMetaValue(PENDING_BACKUP_RESTORE_META_KEY);
-  return { recoveredKeys: entries.map(([key]) => key), recoveredValues: journal.values };
+  return {
+    recoveredKeys: entries.map(([key]) => key),
+    recoveredValues: journal.values,
+    mirrorPendingKeys: [],
+  };
 }
 
 export async function commitDurableStorageBatch(

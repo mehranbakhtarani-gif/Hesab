@@ -399,3 +399,18 @@ test('safe localStorage reads distinguish inaccessible storage from a missing ke
     else Reflect.deleteProperty(globalThis, 'window');
   }
 });
+
+
+test('shared local-first contract contains exactly 30 unique business keys and excludes device-only preferences', () => {
+  const entries = Object.entries(SHARED_STORAGE_KEY_MAP);
+  const legacyKeys = entries.map(([legacyKey]) => legacyKey);
+  const canonicalKeys = entries.map(([, recordKey]) => recordKey);
+
+  assert.equal(entries.length, 30, 'the shared-record recovery contract must cover all 30 business keys');
+  assert.equal(new Set(legacyKeys).size, 30, 'legacy storage keys must be unique');
+  assert.equal(new Set(canonicalKeys).size, 30, 'canonical IndexedDB keys must be unique');
+  assert.ok(entries.some(([, recordKey]) => recordKey === 'company'));
+  assert.ok(entries.some(([, recordKey]) => recordKey === 'invoiceSettings'));
+  assert.equal(SHARED_STORAGE_KEY_MAP[STORAGE_KEYS.pinnedInvoices], undefined);
+  assert.ok(legacyKeys.every((key) => Object.values(STORAGE_KEYS).includes(key as (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS])));
+});
