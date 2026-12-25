@@ -122,11 +122,14 @@ begin
   loop
     v_session_id := v_session->>'session_id';
     v_baseline := v_session->'baseline';
+    if (select count(*) from jsonb_array_elements(p_payload->'sessions') x where x.value->>'session_id' = v_session_id) <> 1 then
+      raise exception 'HESAB_BANK_SESSION_INVALID';
+    end if;
     if v_session_id is null or length(v_session_id) not between 1 and 200
        or v_session->>'schema_version' is distinct from '1'
        or jsonb_typeof(v_baseline) is distinct from 'object'
        or jsonb_typeof(v_session->'review_events') is distinct from 'array'
-       or v_baseline->>'sessionId' <> v_session_id
+       or v_baseline->>'sessionId' is distinct from v_session_id
        or jsonb_array_length(v_session->'review_events') > 10000 then
       raise exception 'HESAB_BANK_SESSION_INVALID';
     end if;
@@ -145,6 +148,18 @@ begin
          or v_event->>'reviewStatus' is null
          or v_event->>'reviewStatus' not in ('pending_review','confirmed','rejected','adjusted')
          or (v_event ? 'resolvesEventIds' and jsonb_typeof(v_event->'resolvesEventIds') is distinct from 'array')
+         or (select count(*) from jsonb_array_elements_text(coalesce(v_event->'resolvesEventIds','[]'::jsonb))) <>
+            (select count(distinct value) from jsonb_array_elements_text(coalesce(v_event->'resolvesEventIds','[]'::jsonb)))
+         or exists (select 1 from jsonb_array_elements_text(coalesce(v_event->'resolvesEventIds','[]'::jsonb)) r where r.value = v_event_id)
+         or exists (
+           select 1 from jsonb_array_elements_text(coalesce(v_event->'resolvesEventIds','[]'::jsonb)) r
+           where not exists (select 1 from public.hesab_bank_reconciliation_review_events e where e.event_id = r.value and e.session_id = v_session_id)
+             and not exists (select 1 from jsonb_array_elements(v_session->'review_events') e where e.value->>'eventId' = r.value and e.value->>'sessionId' = v_session_id)
+         )
+         or not exists (
+           select 1 from jsonb_array_elements(coalesce(v_baseline->'rows','[]'::jsonb)) r
+           where r.value->'statementLine'->>'id' = v_event->>'statementRowId'
+         )
          or nullif(btrim(v_event->>'reviewedBy'), '') is null
          or nullif(btrim(v_event->>'reviewedAt'), '') is null
          or (v_event->>'reviewStatus' = 'confirmed' and nullif(btrim(v_event->>'linkedVoucherId'), '') is null) then
