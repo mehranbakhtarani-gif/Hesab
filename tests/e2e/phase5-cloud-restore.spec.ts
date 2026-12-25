@@ -48,6 +48,27 @@ async function readCanonicalJournals(page: Page) {
   });
 }
 
+
+async function readPendingRestoreJournal(page: Page) {
+  return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<unknown>((resolve, reject) => {
+        const tx = db.transaction(['meta'], 'readonly');
+        const request = tx.objectStore('meta').get('pendingBackupRestoreV1');
+        request.onsuccess = () => resolve(request.result ?? null);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+}
+
 test('encrypted cloud backup restores through Settings UI and preserves local state on wrong passphrase', async ({ page }) => {
   test.setTimeout(120_000);
 
@@ -66,6 +87,7 @@ test('encrypted cloud backup restores through Settings UI and preserves local st
     version: 1,
     exportedAt: new Date().toISOString(),
     journals: restoredJournals,
+    userPrefs: { displayName: 'Phase 5 interrupted restore recovery' },
   };
   const envelope = await encryptBackupPayload(JSON.stringify(backupPayload), PASSPHRASE);
   expect(envelope.alg).toBe('AES-GCM-PBKDF2');
@@ -137,9 +159,28 @@ test('encrypted cloud backup restores through Settings UI and preserves local st
   await expect(settings.getByText('رمز عبور اشتباه است یا فایل پشتیبان آسیب دیده است.')).toBeVisible();
   expect(await readCanonicalJournals(page)).toEqual(before);
 
+  // Inject a process-like interruption in the compatibility mirror after the
+  // canonical IndexedDB transaction has committed. The durable restore journal
+  // must survive and be replayed before the next workspace hydration.
+  await page.evaluate(() => {
+    const originalSetItem = Storage.prototype.setItem;
+    (window as Window & { __phase5OriginalSetItem?: typeof Storage.prototype.setItem }).__phase5OriginalSetItem = originalSetItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === 'billion_hesab_user_prefs_v2') {
+        throw new DOMException('Injected interruption during restore mirror write', 'QuotaExceededError');
+      }
+      return originalSetItem.call(this, key, value);
+    };
+  });
+
   await restorePassphrase.fill(PASSPHRASE);
   await restoreButton.click();
   await expect(settings.getByText('بکاپ ابری پس از اعتبارسنجی و رمزگشایی با موفقیت بازیابی شد.')).toBeVisible();
+
+  expect(await readPendingRestoreJournal(page)).toEqual({
+    version: 1,
+    values: { 'billion_hesab_user_prefs_v2': backupPayload.userPrefs },
+  });
 
   const restored = await readCanonicalJournals(page);
   expect(restored.journals).toEqual(restoredJournals);
@@ -148,7 +189,15 @@ test('encrypted cloud backup restores through Settings UI and preserves local st
   )).toBe(true);
   expect(downloadCount).toBe(2);
 
+  await page.evaluate(() => {
+    const originalSetItem = (window as Window & { __phase5OriginalSetItem?: typeof Storage.prototype.setItem }).__phase5OriginalSetItem;
+    if (originalSetItem) Storage.prototype.setItem = originalSetItem;
+    delete (window as Window & { __phase5OriginalSetItem?: typeof Storage.prototype.setItem }).__phase5OriginalSetItem;
+  });
   await page.reload();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   expect((await readCanonicalJournals(page)).journals).toEqual(restoredJournals);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || 'null')))
+    .toEqual(backupPayload.userPrefs);
+  expect(await readPendingRestoreJournal(page)).toBeNull();
 });
