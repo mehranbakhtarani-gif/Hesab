@@ -100,31 +100,17 @@ async function authThrottle(req: Request): Promise<{ ok: boolean; ipHash: string
   return { ok: !error && data === true, ipHash };
 }
 async function createDeviceSession(req: Request, deviceId: string): Promise<Response> {
-  const device = await admin.from("hesab_devices").select("device_id,active,enrolled_at").eq("device_id", deviceId).maybeSingle();
-  if (device.error || !device.data?.active) return json(req, { error: "این دستگاه مجاز نیست." }, 403);
-  const now = new Date().toISOString();
-  const update = await admin.from("hesab_devices").update({
-    enrolled_at: device.data.enrolled_at ?? now,
-    last_seen_at: now,
-  }).eq("device_id", deviceId);
-  if (update.error) return json(req, { error: "ثبت دستگاه انجام نشد." }, 500);
-
-  // One active browser session per named device slot; a new login replaces the prior session for that slot.
-  await admin.from("hesab_device_sessions").update({ revoked_at: now }).eq("device_id", deviceId).is("revoked_at", null);
+  // Session replacement, device enrollment and audit receipt are one database transaction.
+  // This prevents concurrent logins from leaving multiple active sessions for one device slot.
   const session = issueSession(deviceId);
-  const inserted = await admin.from("hesab_device_sessions").insert({
-    session_id: session.sessionId,
-    device_id: deviceId,
-    token_hash: sha256(session.token),
-    expires_at: session.expiresAt,
+  const created = await admin.rpc("hesab_create_device_session", {
+    p_device_id: deviceId,
+    p_session_id: session.sessionId,
+    p_token_hash: sha256(session.token),
+    p_expires_at: session.expiresAt,
   });
-  if (inserted.error) return json(req, { error: "ساخت نشست امن انجام نشد." }, 500);
-  await admin.from("hesab_audit_events").insert({
-    device_id: deviceId,
-    action: "session_created",
-    entity_key: deviceId,
-    metadata: { device_label: DEVICE_LABELS[deviceId] },
-  });
+  if (created.error) return json(req, { error: "ساخت نشست امن انجام نشد." }, 500);
+  if (created.data !== true) return json(req, { error: "این دستگاه مجاز نیست." }, 403);
   return json(req, {
     success: true,
     session_token: session.token,
@@ -437,19 +423,12 @@ Deno.serve(async (req: Request) => {
     return json(req, { success: true, envelope });
   }
 
-  // The currently deployed contract deliberately disables server-side shared-record
-  // sync; keep P2P as the only live sync transport.
-  if (action === "snapshot" || action === "pull" || action === "apply") {
-    return json(req, { error: "همگام‌سازی زندهٔ ابری غیرفعال است؛ همگام‌سازی فقط مستقیم P2P انجام می‌شود.", code: "LIVE_SYNC_DISABLED" }, 410);
-  }
-
   if (action === "snapshot") {
-    const records = await admin.from("hesab_records")
-      .select("record_key,record_data,version,updated_by_device,updated_at,deleted_at")
-      ;
-    if (records.error) return json(req, { error: "دریافت اطلاعات مشترک انجام نشد." }, 500);
-    const events = await admin.from("hesab_change_events").select("event_id").order("event_id", { ascending: false }).limit(1);
-    return json(req, { success: true, records: records.data ?? [], latest_event_id: events.data?.[0]?.event_id ?? 0 });
+    // Read records and event cursor from one MVCC snapshot to avoid skipping a
+    // concurrent commit between the records query and cursor query.
+    const snapshot = await admin.rpc("hesab_shared_snapshot");
+    if (snapshot.error || !snapshot.data) return json(req, { error: "دریافت تصویر همگام‌سازی انجام نشد." }, 500);
+    return json(req, { success: true, ...snapshot.data });
   }
 
   if (action === "pull") {
