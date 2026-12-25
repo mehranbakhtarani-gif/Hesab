@@ -979,14 +979,14 @@ function HesabApp() {
               ...current,
               ...restoredPrefs,
               customThemeColors: {
-                ...DEFAULT_USER_PREFERENCES.customThemeColors,
+                ...DEFAULT_USER_PREFERENCES.customThemeColors!,
                 ...current.customThemeColors,
                 ...(restoredPrefs.customThemeColors && typeof restoredPrefs.customThemeColors === 'object'
                   ? restoredPrefs.customThemeColors
                   : {}),
               },
               topBarPrefs: {
-                ...DEFAULT_USER_PREFERENCES.topBarPrefs,
+                ...DEFAULT_USER_PREFERENCES.topBarPrefs!,
                 ...current.topBarPrefs,
                 ...(restoredPrefs.topBarPrefs && typeof restoredPrefs.topBarPrefs === 'object'
                   ? restoredPrefs.topBarPrefs
