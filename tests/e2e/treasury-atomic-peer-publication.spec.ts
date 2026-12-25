@@ -67,13 +67,14 @@ test('petty cash and bank-loan installment batches persist all P2P publication i
     'billion_hesab_petty_cash_v2',
     'billion_hesab_journals_v2',
     'billion_hesab_loans_v2',
+    'billion_hesab_audit_logs_v2',
   ];
   const matched = intents.filter((intent) => expectedKeys.includes(intent.packet.storageKey));
   for (const key of expectedKeys) {
     expect(matched.some((intent) => intent.packet.storageKey === key), `missing durable P2P intent for ${key}`).toBe(true);
   }
   // Petty cash and loan repayment each publish their own journal intent.
-  expect(new Set(matched.map((intent) => intent.id)).size).toBe(4);
+  expect(new Set(matched.map((intent) => intent.id)).size).toBe(5);
   for (const intent of matched) expect(intent.packet.payload).toBeTruthy();
   expect(pageErrors).toEqual([]);
 });
