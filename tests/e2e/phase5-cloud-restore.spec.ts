@@ -178,8 +178,11 @@ test('encrypted cloud backup restores through Settings UI and preserves local st
   await expect(settings.getByRole('status').filter({ hasText: 'داده‌های اصلی بازیابی شدند، اما تکمیل همگام‌سازی محلی نیازمند بررسی است.' })).toBeVisible();
 
   expect(await readPendingRestoreJournal(page)).toEqual(expect.objectContaining({
-    version: 1,
-    values: { 'billion_hesab_pinned_inv_v2': backupPayload.pinnedInvoices },
+    key: 'pendingBackupRestoreV1',
+    value: expect.objectContaining({
+      version: 1,
+      values: { 'billion_hesab_pinned_inv_v2': backupPayload.pinnedInvoices },
+    }),
   }));
 
   const restored = await readCanonicalJournals(page);
