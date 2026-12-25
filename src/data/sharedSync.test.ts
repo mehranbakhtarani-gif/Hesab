@@ -277,3 +277,80 @@ test('logout clears the cached bearer session even when the revoke request is in
     else Reflect.deleteProperty(globalThis, 'window');
   }
 });
+
+
+test('a committed apply with a lost response is safely replayed by the same operation receipt', async () => {
+  const { applySharedChanges } = await import('./sharedSync');
+  const receipts = new Map<string, { status: string; operation_id: string; records: Array<{ record_key: 'journals'; version: number }> }>();
+  const observed: string[] = [];
+  let serverCommits = 0;
+  let attempts = 0;
+  await withMockedSharedFetch(async (_url, init) => {
+    attempts += 1;
+    const body = JSON.parse(String(init.body)) as {
+      operation_id: string;
+      changes: Array<{ record_key: string; expected_version: number; data: unknown }>;
+    };
+    observed.push(JSON.stringify(body));
+    const prior = receipts.get(body.operation_id);
+    if (prior) {
+      return new Response(JSON.stringify({ result: prior }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    // Model the server committing atomically before the response is lost in transit.
+    const committed = {
+      status: 'applied',
+      operation_id: body.operation_id,
+      records: [{ record_key: 'journals' as const, version: 9 }],
+    };
+    receipts.set(body.operation_id, committed);
+    serverCommits += 1;
+    throw new TypeError('simulated response loss after server commit');
+  }, async () => {
+    const changes = [{ record_key: 'journals' as const, expected_version: 8, data: [{ id: 'phase4-probe' }] }];
+    const operationId = 'a5000000-0000-4000-8000-000000000005';
+    await assert.rejects(applySharedChanges(changes, testSession, operationId), /response loss after server commit/);
+    const retry = await applySharedChanges(changes, testSession, operationId);
+    assert.equal(retry.status, 'applied');
+    assert.equal(retry.records?.[0]?.version, 9);
+    assert.equal(attempts, 2);
+    assert.equal(serverCommits, 1, 'server-side receipt must prevent a duplicate commit');
+    assert.equal(observed[0], observed[1], 'retry must preserve the exact operation and payload');
+  });
+});
+
+test('a live-style 409 apply conflict is surfaced with details and is not converted into success', async () => {
+  const { applySharedChanges } = await import('./sharedSync');
+  let requests = 0;
+  await withMockedSharedFetch(async (_url, init) => {
+    requests += 1;
+    const body = JSON.parse(String(init.body)) as { operation_id: string };
+    assert.equal(body.operation_id, 'a6000000-0000-4000-8000-000000000006');
+    return new Response(JSON.stringify({
+      success: false,
+      conflict: {
+        record_key: 'journals',
+        expected_version: 8,
+        actual_version: 10,
+      },
+    }), { status: 409, headers: { 'content-type': 'application/json' } });
+  }, async () => {
+    await assert.rejects(
+      applySharedChanges(
+        [{ record_key: 'journals', expected_version: 8, data: [{ id: 'conflicting-write' }] }],
+        testSession,
+        'a6000000-0000-4000-8000-000000000006',
+      ),
+      (error: unknown) => {
+        const failure = error as Error & { status?: number; details?: unknown };
+        assert.equal(failure.status, 409);
+        assert.deepEqual(failure.details, {
+          record_key: 'journals',
+          expected_version: 8,
+          actual_version: 10,
+        });
+        return true;
+      },
+    );
+    assert.equal(requests, 1, 'a rejected immutable batch is not silently replayed by the API client');
+  });
+});
