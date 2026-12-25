@@ -947,3 +947,88 @@ html[lang="fa"] body {
     line-height: 1.5 !important;
   }
 }
+
+
+/* Settings modal layout containment: prevent responsive cards/grids from
+   collapsing into overlapping rows on narrow mobile viewports. */
+.settings-modal-panel {
+  isolation: isolate;
+  min-width: 0;
+  align-items: stretch;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.settings-modal-panel > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.settings-modal-panel .grid {
+  align-content: start;
+  grid-auto-rows: minmax(min-content, auto);
+}
+.settings-modal-panel .grid > * {
+  min-width: 0;
+  min-height: 0;
+}
+.settings-modal-panel :is(input, select, textarea, button) {
+  max-width: 100%;
+}
+@media (max-width: 767px) {
+  .settings-modal-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .settings-modal-panel {
+    width: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    border-radius: 1.5rem 1.5rem 0 0;
+    padding-bottom: calc(1rem + var(--safe-bottom));
+  }
+  .settings-modal-panel .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-modal-panel .grid > * {
+    width: 100%;
+  }
+}
+
+
+/* Stronger mobile containment for settings sections and their cards. */
+@media (max-width: 767px) {
+  .settings-modal-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1rem;
+    overflow-x: clip;
+  }
+  .settings-modal-panel :is(.grid, [class*="grid-cols-"]) {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-auto-flow: row;
+    grid-auto-rows: minmax(min-content, auto);
+    align-items: stretch;
+    gap: .75rem;
+  }
+  .settings-modal-panel :is(.grid > *, [class*="grid-cols-"] > *) {
+    position: relative;
+    inset: auto;
+    float: none;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: min-content;
+    grid-column: 1 / -1;
+    align-self: stretch;
+  }
+  .settings-modal-panel :is(.flex, [class*="flex-row"]) {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .settings-modal-panel :is(input, select, textarea) {
+    min-width: 0;
+    width: 100%;
+  }
+}
