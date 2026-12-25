@@ -192,3 +192,65 @@ test('shared API errors preserve HTTP status, server code and conflict details',
   });
 });
 
+
+
+test('a transport retry reuses the same immutable apply operation id and payload', async () => {
+  const { applySharedChanges } = await import('./sharedSync');
+  const observed: Array<{ operation_id: string; changes: unknown }> = [];
+  let attempts = 0;
+  await withMockedSharedFetch(async (_url, init) => {
+    attempts += 1;
+    const body = JSON.parse(String(init.body)) as { operation_id: string; changes: unknown };
+    observed.push({ operation_id: body.operation_id, changes: body.changes });
+    if (attempts === 1) throw new TypeError('simulated network interruption');
+    return new Response(JSON.stringify({
+      result: { status: 'applied', operation_id: body.operation_id, records: [{ record_key: 'journals', version: 5 }] },
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }, async () => {
+    const changes = [{ record_key: 'journals' as const, expected_version: 4, data: [{ id: 'journal-1' }] }];
+    const operationId = 'retry-operation-00000001';
+    await assert.rejects(applySharedChanges(changes, testSession, operationId), /simulated network interruption/);
+    const retried = await applySharedChanges(changes, testSession, operationId);
+    assert.equal(retried.status, 'applied');
+    assert.equal(attempts, 2);
+    assert.deepEqual(observed[1], observed[0], 'retry must preserve operation id and logical payload exactly');
+  });
+});
+
+test('cloud sync calls fail closed without a session and never start a request', async () => {
+  const { fetchSharedSnapshot, pullSharedChanges, applySharedChanges } = await import('./sharedSync');
+  let requests = 0;
+  await withMockedSharedFetch(async () => {
+    requests += 1;
+    return new Response('{}', { status: 200 });
+  }, async () => {
+    await assert.rejects(fetchSharedSnapshot(null), /ابتدا وارد فضای کاری مشترک شوید/);
+    await assert.rejects(pullSharedChanges(0, null), /نشست مشترک معتبر نیست/);
+    await assert.rejects(
+      applySharedChanges([{ record_key: 'journals', expected_version: 0, data: [] }], null, 'no-session-operation'),
+      /نشست مشترک معتبر نیست/,
+    );
+    assert.equal(requests, 0, 'missing sessions must not issue cloud requests');
+  });
+});
+
+test('apply surfaces expired or revoked session responses without converting them to success', async () => {
+  const { applySharedChanges } = await import('./sharedSync');
+  await withMockedSharedFetch(async (_url, init) => {
+    assert.equal(new Headers(init.headers).get('authorization'), \`Bearer \${testSession.token}\`);
+    return new Response(JSON.stringify({
+      error: 'نشست معتبر نیست؛ دوباره وارد شوید.',
+      code: 'SESSION_INVALID',
+    }), { status: 401, headers: { 'content-type': 'application/json' } });
+  }, async () => {
+    await assert.rejects(
+      applySharedChanges([{ record_key: 'journals', expected_version: 4, data: [] }], testSession, 'expired-session-operation'),
+      (error: unknown) => {
+        const failure = error as Error & { status?: number; code?: string };
+        assert.equal(failure.status, 401);
+        assert.equal(failure.code, 'SESSION_INVALID');
+        return true;
+      },
+    );
+  });
+});
