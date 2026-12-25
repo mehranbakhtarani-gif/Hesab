@@ -87,7 +87,7 @@ test('encrypted cloud backup restores through Settings UI and preserves local st
     version: 1,
     exportedAt: new Date().toISOString(),
     journals: restoredJournals,
-    userPrefs: { displayName: 'Phase 5 interrupted restore recovery' },
+    pinnedInvoices: ['PHASE5-INTERRUPTED-RESTORE-PIN'], 
   };
   const envelope = await encryptBackupPayload(JSON.stringify(backupPayload), PASSPHRASE);
   expect(envelope.alg).toBe('AES-GCM-PBKDF2');
@@ -166,7 +166,7 @@ test('encrypted cloud backup restores through Settings UI and preserves local st
     const originalSetItem = Storage.prototype.setItem;
     (window as Window & { __phase5OriginalSetItem?: typeof Storage.prototype.setItem }).__phase5OriginalSetItem = originalSetItem;
     Storage.prototype.setItem = function (key: string, value: string) {
-      if (key === 'billion_hesab_user_prefs_v2') {
+      if (key === 'billion_hesab_pinned_inv_v2') {
         throw new DOMException('Injected interruption during restore mirror write', 'QuotaExceededError');
       }
       return originalSetItem.call(this, key, value);
@@ -179,7 +179,7 @@ test('encrypted cloud backup restores through Settings UI and preserves local st
 
   expect(await readPendingRestoreJournal(page)).toEqual(expect.objectContaining({
     version: 1,
-    values: { 'billion_hesab_user_prefs_v2': backupPayload.userPrefs },
+    values: { 'billion_hesab_pinned_inv_v2': backupPayload.pinnedInvoices },
   }));
 
   const restored = await readCanonicalJournals(page);
