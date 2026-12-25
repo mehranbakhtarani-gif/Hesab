@@ -44,6 +44,22 @@ test('petty cash and bank-loan installment batches persist all P2P publication i
   await page.getByRole('button', { name: 'وام‌ها و تسهیلات' }).click();
   await page.getByRole('button', { name: /پرداخت قسط/ }).click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_loans_v2') || '[]')[0]?.paidInstallments)).toBe(3);
+  await expect.poll(async () => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        const transaction = db.transaction('peerPublications', 'readonly');
+        const request = transaction.objectStore('peerPublications').getAll();
+        request.onsuccess = () => resolve(request.result.some((intent: { packet?: { storageKey?: string } }) =>
+          intent.packet?.storageKey === 'billion_hesab_audit_logs_v2'));
+        request.onerror = () => reject(request.error);
+      });
+    } finally { db.close(); }
+  })).toBe(true);
 
   const intents = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
