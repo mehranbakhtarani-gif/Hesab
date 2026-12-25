@@ -254,3 +254,26 @@ test('apply surfaces expired or revoked session responses without converting the
     );
   });
 });
+
+
+test('logout clears the cached bearer session even when the revoke request is interrupted', async () => {
+  const { logoutSharedDevice } = await import('./sharedSync');
+  const removed: string[] = [];
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: { removeItem: (key: string) => { removed.push(key); } } },
+  });
+  try {
+    await withMockedSharedFetch(async (_url, init) => {
+      assert.equal(new Headers(init.headers).get('authorization'), \`Bearer \${testSession.token}\`);
+      throw new TypeError('simulated revoke network interruption');
+    }, async () => {
+      await assert.rejects(logoutSharedDevice(testSession), /simulated revoke network interruption/);
+      assert.deepEqual(removed, ['hesab_shared_session_v1']);
+    });
+  } finally {
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
