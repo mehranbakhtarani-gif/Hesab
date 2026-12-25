@@ -3,7 +3,7 @@
 **Working branch:** `feat/phase4-live-sync-acceptance`  
 **Base Integration SHA:** `8a36e67021152b7eab4fe891e598762f63b22d93`  
 **Implementation checkpoint:** `471f44e6cc8fc1a6d60c2f86748766883949b057`  
-**Status:** implementation, automated protocol coverage and database-level apply verification exist; authenticated two-device API acceptance is now prepared as a manual gate; actual browser/device acceptance remains open.
+**Status:** authenticated two-device Supabase API acceptance PASSED on 2026-12-25; automated protocol coverage and database-level apply verification exist; remaining gates are live transient-network/conflict/session-invalid scenarios, bank-reconciliation cloud scope, and final physical-device acceptance.
 
 ## Live Supabase project audit — 2026-12-25
 
@@ -41,12 +41,11 @@ These tests do not impersonate a live Supabase session and are not evidence of p
 
 ## Remaining phase-4 acceptance
 
-1. Use authenticated sessions on the enrolled devices to run login, initial snapshot, pull, apply, and a second pull that proves the remote version and cursor converge.
-2. Verify a transient network failure retries the same durable operation ID and byte-equivalent logical batch without duplicate records.
-3. Verify 409 conflict handling captures both local and remote versions, resolves explicitly, and does not replay the rejected immutable batch.
-4. Verify expired/revoked sessions stop cloud requests without blocking local reads, writes, startup, or P2P.
-5. Verify the three-device P2P mesh on real devices and heterogeneous networks at release time, including restart/retry and carrier NAT.
-6. Decide whether bank-reconciliation sessions must be part of Supabase live shared-record sync; they currently use their dedicated P2P/meta-store path and encrypted backup.
+1. Exercise transient network loss during an authenticated apply and prove retry reuses the same durable operation ID and logical payload without duplicate records.
+2. Exercise a live 409 conflict and verify both versions are captured, resolution is explicit, and the rejected immutable batch is not replayed.
+3. Verify expired/revoked sessions stop cloud requests without blocking local reads, writes, startup, or P2P.
+4. Verify the three-device P2P mesh on real devices and heterogeneous networks at release time, including restart/retry and carrier NAT.
+5. Decide whether bank-reconciliation sessions must be part of Supabase live shared-record sync; they currently use their dedicated P2P/meta-store path and encrypted backup.
 
 ## Physical-test policy
 
@@ -74,3 +73,13 @@ A Node 22 script now exercises the deployed Edge Function through its real authe
 - Run the script manually from a trusted Node 22 environment only after coordinating the session replacement and re-login. Ordinary CI only syntax-checks the harness; it never changes production data.
 
 This harness provides an authenticated API-level round-trip gate. It does not replace the final browser-client and physical-device acceptance, including offline behavior and carrier NAT.
+
+
+## Live authenticated two-device acceptance — PASS (2026-12-25)
+
+- Workflow: [run 51735624484](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51735624484); tested Integration base SHA: `01eeae244e67b692631a5fed53a686f6ea8a006a`.
+- Tested head SHA: `44566e11f6665cfce86da9f500d554fe98822c83`; all five required checks completed successfully: authenticated two-device round-trip, both browser E2E shards, PostgreSQL migration, and validate.
+- Live log assertions: authenticated apply and same-operation retry preserved the original result; the second authenticated device pulled and observed the synthetic marker; the exact pre-test `auditLogs` payload was restored; both device snapshots converged.
+- Database post-run audit: no open sync conflicts; device cursors reported `mehran_mobile=46`, `shop_laptop=48`, and `ehsan_mobile=44`. Both tested device sessions were logged out by the harness cleanup and must sign in again before further use.
+- The harness restored the original audit payload. No synthetic marker remains. This is API-level live acceptance, not physical-device acceptance.
+- The workflow-only PR #253 was merged into Integration as `001aef6c88339fafcda3b94c9e5fb39eb9f6c6e1` after all five checks passed on its exact head SHA.
