@@ -201,6 +201,28 @@ export function applyInvoiceInventoryAndFifo(params: {
           normalizeDigitsToAscii(a.date).localeCompare(normalizeDigitsToAscii(b.date), 'en')
         );
 
+      // Never post a stock-tracked outbound invoice beyond on-hand quantity.
+      // The former fallback silently costed shortages while clamping inventory to zero,
+      // which could make FIFO, inventory movements and COGS disagree.
+      if (invoice.invoiceType !== 'purchase_return' && invItem && invItem.qtyOnHand < line.quantity) {
+        return {
+          nextInventory: inventory,
+          nextFifoLayers: fifoLayers,
+          newMovements: [],
+          totalCogsIrr: 0,
+          error: `موجودی کالا ${targetSku} کافی نیست؛ موجودی ${invItem.qtyOnHand} و مقدار درخواستی ${line.quantity} است.`,
+        };
+      }
+      if (invoice.invoiceType !== 'purchase_return' && invItem && matchingLayers.reduce((sum, layer) => sum + layer.remainingQty, 0) < line.quantity) {
+        return {
+          nextInventory: inventory,
+          nextFifoLayers: fifoLayers,
+          newMovements: [],
+          totalCogsIrr: 0,
+          error: `لایه‌های FIFO کالای ${targetSku} برای مقدار درخواستی کافی نیست؛ ابتدا موجودی و لایه‌های FIFO را تطبیق دهید.`,
+        };
+      }
+
       if (invoice.invoiceType === 'purchase_return') {
         const sourceQtyAvailable = matchingLayers.reduce((sum, layer) => sum + layer.remainingQty, 0);
         if (sourceQtyAvailable < line.quantity) {
@@ -1367,19 +1389,25 @@ export function computeLiveTrialBalance(
 
   const map = new Map<string, TrialBalanceRow>();
 
-  for (const row of INITIAL_TRIAL_BALANCE) {
-    if (hasNarrowDateFilter) {
-      map.set(row.code, {
-        ...row,
-        openingDebit: 0,
-        openingCredit: 0,
-        turnoverDebit: 0,
-        turnoverCredit: 0,
-        closingDebit: 0,
-        closingCredit: 0,
-      });
-    } else {
-      map.set(row.code, { ...row });
+  // Opening balances are a demo fixture only. Do not expose them in a clean
+  // workspace or mix them into real ledgers; load them only when the legacy
+  // seeded journal fixture is explicitly present.
+  const hasDemoSeedJournals = journals.some((journal) => SEED_JOURNAL_ID_SET.has(journal.id));
+  if (hasDemoSeedJournals) {
+    for (const row of INITIAL_TRIAL_BALANCE) {
+      if (hasNarrowDateFilter) {
+        map.set(row.code, {
+          ...row,
+          openingDebit: 0,
+          openingCredit: 0,
+          turnoverDebit: 0,
+          turnoverCredit: 0,
+          closingDebit: 0,
+          closingCredit: 0,
+        });
+      } else {
+        map.set(row.code, { ...row });
+      }
     }
   }
 
