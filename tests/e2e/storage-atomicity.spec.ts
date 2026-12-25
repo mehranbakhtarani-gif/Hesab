@@ -46,7 +46,7 @@ function invoice() {
 }
 
 async function seedAndInstallIndexedDbFailure(page: Page, options: { deviceId?: string; session?: { token: string; expiresAt: string; deviceId: string; deviceLabel: string } } = {}) {
-  await page.addInitScript(async ({ invoiceKey, journalKey, flag }) => {
+  await page.addInitScript(async ({ invoiceKey, journalKey, flag, deviceId, session }) => {
     localStorage.setItem(invoiceKey, JSON.stringify([{
       id: 'test-idb-abort-settlement',
       invoiceNumber: 'INV-TEST-IDB-ABORT-001',
@@ -134,11 +134,11 @@ async function seedAndInstallIndexedDbFailure(page: Page, options: { deviceId?: 
         transaction.onabort = () => reject(transaction.error);
       };
     });
-    if (options.deviceId) {
-      localStorage.setItem('hesab_shared_device_v1', options.deviceId);
-      localStorage.setItem('hesab_local_activated_device_v1', options.deviceId);
+    if (deviceId) {
+      localStorage.setItem('hesab_shared_device_v1', deviceId);
+      localStorage.setItem('hesab_local_activated_device_v1', deviceId);
     }
-    if (options.session) localStorage.setItem('hesab_shared_session_v1', JSON.stringify(options.session));
+    if (session) localStorage.setItem('hesab_shared_session_v1', JSON.stringify(session));
   }, { invoiceKey: invoiceStorageKey, journalKey: journalStorageKey, flag: abortFlag, ...options });
 }
 
