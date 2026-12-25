@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isSameLocalRecordValue, isSameOutboxRevision, isSamePeerPublicationIntent, shouldQueueLocalSync } from './localDatabase';
+import { isSameLocalRecordValue, isSameOutboxRevision, isSamePeerPublicationIntent, normalizeLocalSyncDeviceId, shouldQueueLocalSync } from './localDatabase';
 
 test('an unchanged outbox revision can be acknowledged', () => {
   assert.equal(isSameOutboxRevision(12, 12), true);
@@ -56,4 +56,14 @@ test('a publication intent ID cannot be reused for a different packet', () => {
   const changedId = { id: 'peer-op-2', packet: existing.packet };
   assert.equal(isSamePeerPublicationIntent(existing, changedPayload), false);
   assert.equal(isSamePeerPublicationIntent(existing, changedId), false);
+});
+
+
+test('durable sync identity accepts only one of the configured device IDs', () => {
+  assert.equal(normalizeLocalSyncDeviceId('mehran_mobile'), 'mehran_mobile');
+  assert.equal(normalizeLocalSyncDeviceId('ehsan_mobile'), 'ehsan_mobile');
+  assert.equal(normalizeLocalSyncDeviceId('shop_laptop'), 'shop_laptop');
+  assert.equal(normalizeLocalSyncDeviceId('unknown-device'), null);
+  assert.equal(normalizeLocalSyncDeviceId(null), null);
+  assert.equal(normalizeLocalSyncDeviceId(undefined), null);
 });
