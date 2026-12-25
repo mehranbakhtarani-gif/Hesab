@@ -11,6 +11,9 @@ const DEVICE_B = process.env.HESAB_PHASE4_DEVICE_B?.trim() || "shop_laptop";
 const ALLOWED_DEVICES = new Set(["mehran_mobile", "ehsan_mobile", "shop_laptop"]);
 const MARKER_PREFIX = "HESAB-PHASE4-LIVE-SYNC-";
 
+if (process.env.HESAB_PHASE4_CONFIRM_SESSION_REPLACEMENT !== "yes") {
+  throw new Error("This probe replaces active sessions for both selected device slots. Set HESAB_PHASE4_CONFIRM_SESSION_REPLACEMENT=yes only after coordinating re-login on those devices.");
+}
 if (!PASSWORD || PASSWORD.length < 8) {
   throw new Error("Set HESAB_PHASE4_WORKSPACE_PASSWORD in the local environment or GitHub Actions secret.");
 }
