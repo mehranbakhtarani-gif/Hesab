@@ -21,6 +21,8 @@ import {
   UserRole,
 } from '../types';
 import { ViewportPopover } from './ViewportPopover';
+import type { PurchaseOrderRecord } from '../data/purchaseOrders';
+import { computeOperationalOverview } from '../data/operationalOverview';
 
 interface OverviewWorkspaceProps {
   role: UserRole;
@@ -31,6 +33,7 @@ interface OverviewWorkspaceProps {
   bankTxs: BankTransaction[];
   inventory: InventoryItem[];
   assets: FixedAsset[];
+  purchaseOrders: PurchaseOrderRecord[];
   parties?: PartyRecord[];
   onNavigateTab: (tab: NavTab) => void;
   onSelectAccount: (code: string, title: string) => void;
@@ -83,6 +86,7 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
   bankTxs,
   inventory,
   assets,
+  purchaseOrders,
   parties = [],
   onNavigateTab,
   onSelectAccount,
@@ -145,6 +149,11 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
         targetHeatmapYearMonth: heatmapYearMonth,
       }),
     [journals, invoices, cheques, bankTxs, inventory, assets, currencyUnit, heatmapYearMonth]
+  );
+
+  const operationalMetrics = useMemo(
+    () => computeOperationalOverview(purchaseOrders, inventory),
+    [purchaseOrders, inventory],
   );
 
   const animatedJournalsCount = useAnimatedNumber(metrics.totalJournalsCount);
@@ -365,6 +374,32 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
             >
               + سند سریع
             </button>
+          </div>
+        </article>
+
+        {/* Live procurement and replenishment pulse */}
+        <article className="bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-lowest/75 border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-3 glass-bento flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-title text-[12.5px] font-bold">نبض عملیات خرید و تأمین</span>
+            <button type="button" onClick={() => onNavigateTab('inventory')} className="text-[10.5px] font-semibold text-light-primary dark:text-dark-primary hover:underline cursor-pointer">مدیریت خرید و انبار</button>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-2.5">
+              <div className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">سفارش‌های باز خرید</div>
+              <div className="text-[19px] font-bold tabular-nums">{toPersianDigits(operationalMetrics.openOrderCount)}</div>
+            </div>
+            <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-2.5">
+              <div className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">اقلام در انتظار دریافت</div>
+              <div className="text-[19px] font-bold tabular-nums">{toPersianDigits(operationalMetrics.unreceivedQuantity.toLocaleString('en-US'))}</div>
+            </div>
+            <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-2.5">
+              <div className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">ارزش برآوردی دریافت‌نشده</div>
+              <div className="text-[13px] font-bold tabular-nums sensitive-money">{formatCompactRial(operationalMetrics.unreceivedEstimatedValue, currencyUnit)}</div>
+            </div>
+            <div className="rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container p-2.5">
+              <div className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">کالاهای زیر نقطه سفارش</div>
+              <div className="text-[19px] font-bold tabular-nums">{toPersianDigits(operationalMetrics.reorderSkuCount)}</div>
+            </div>
           </div>
         </article>
 
@@ -728,19 +763,19 @@ export const OverviewWorkspace: React.FC<OverviewWorkspaceProps> = ({
       <section className={`${executiveMode ? 'lg:col-span-7' : 'lg:col-span-8'} min-w-0 order-1 lg:order-2 flex flex-col justify-between gap-3`}>
         {/* Open Isometric Stage: own card Day/Night background on mobile/tablet, transparent open stage over app BackgroundScene on desktop */}
         {!executiveMode && cardVisibility.hubMap && (
-        <div className="flex-1 min-h-[240px] sm:min-h-[300px] lg:min-h-[280px] relative flex items-center justify-center p-3 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant glass-bento shadow-sm lg:border-0 lg:outline-none lg:shadow-none lg:bg-transparent lg:dark:bg-transparent lg:backdrop-blur-none lg:rounded-none">
+        <div className="warehouse-card-stage flex-1 min-h-[240px] sm:min-h-[300px] lg:min-h-[280px] relative isolate flex items-center justify-center p-3 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant glass-bento shadow-sm lg:border-0 lg:outline-none lg:shadow-none lg:bg-transparent lg:dark:bg-transparent lg:backdrop-blur-none lg:rounded-none">
           {/* Card's Own Day / Night / Aura Background (Mobile Only) */}
           <div
-            className="lg:hidden absolute inset-0 z-0 rounded-2xl overflow-hidden pointer-events-none select-none"
+            className="warehouse-card-bg lg:hidden absolute inset-0 -z-10 rounded-2xl overflow-hidden pointer-events-none select-none"
             aria-hidden="true"
           >
             <img
-              src="/assets/aistudio/1797466795619_6cc6a7fd.jpg"
+              src={`${import.meta.env.BASE_URL}assets/aistudio/1797466795619_6cc6a7fd.jpg`}
               alt="نمای سه‌بعدی ایزومتریک زنجیره تامین و انبار در روز"
               className="w-full h-full object-cover object-center warehouse-day-img"
             />
             <img
-              src="/assets/aistudio/1797466797718_e0211563.jpg"
+              src={`${import.meta.env.BASE_URL}assets/aistudio/1797466797718_e0211563.jpg`}
               alt="نمای سه‌بعدی ایزومتریک زنجیره تامین و انبار در شب"
               className="w-full h-full object-cover object-center warehouse-night-img"
             />

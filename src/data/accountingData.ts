@@ -34,6 +34,7 @@ export const USER_ROLE_LABELS: Record<UserRole, string> = {
   cfo: 'مدیر مالی (CFO)',
   warehouse: 'انباردار مرکزی',
   auditor: 'حسابرس قانونی',
+  supervisor: 'سوپروایزر پشتیبان',
 };
 
 export const RBAC_ROLE_PRESETS: Record<UserRole, RbacPermissions> = {
@@ -45,6 +46,7 @@ export const RBAC_ROLE_PRESETS: Record<UserRole, RbacPermissions> = {
     canManageTreasury: true,
     canManageCurrencies: true,
     canManageSettings: true,
+    canManageBackups: true,
     canDeleteRecords: false,
   },
   cfo: {
@@ -55,6 +57,7 @@ export const RBAC_ROLE_PRESETS: Record<UserRole, RbacPermissions> = {
     canManageTreasury: true,
     canManageCurrencies: true,
     canManageSettings: true,
+    canManageBackups: true,
     canDeleteRecords: true,
   },
   warehouse: {
@@ -65,6 +68,7 @@ export const RBAC_ROLE_PRESETS: Record<UserRole, RbacPermissions> = {
     canManageTreasury: false,
     canManageCurrencies: false,
     canManageSettings: false,
+    canManageBackups: false,
     canDeleteRecords: false,
   },
   auditor: {
@@ -75,6 +79,18 @@ export const RBAC_ROLE_PRESETS: Record<UserRole, RbacPermissions> = {
     canManageTreasury: false,
     canManageCurrencies: false,
     canManageSettings: false,
+    canManageBackups: false,
+    canDeleteRecords: false,
+  },
+  supervisor: {
+    canCreateVoucher: false,
+    canFinalizeVoucher: false,
+    canIssueInvoice: false,
+    canEditInventory: false,
+    canManageTreasury: false,
+    canManageCurrencies: false,
+    canManageSettings: false,
+    canManageBackups: true,
     canDeleteRecords: false,
   },
 };
@@ -87,6 +103,7 @@ export const RBAC_PERMISSION_LABELS: Record<keyof RbacPermissions, string> = {
   canManageTreasury: 'مدیریت چک‌ها و تطبیق بانکی',
   canManageCurrencies: 'به‌روزرسانی نرخ ارز و تسعیر',
   canManageSettings: 'تغییر تنظیمات شرکت و قالب فاکتور',
+  canManageBackups: 'ایجاد، بررسی و بازیابی نسخه پشتیبان کامل',
   canDeleteRecords: 'حذف و ابطال اسناد حساس',
 };
 
@@ -297,6 +314,15 @@ export const ROLE_OVERVIEW_FOCUS: Record<
     targetTab: 'reports',
     metricLabel: 'اسناد حسابرسی‌شده',
     metricValue: '۵۲۸ سند',
+  },
+  supervisor: {
+    badge: 'نقش پشتیبان‌گیر',
+    title: 'پشتیبان‌گیری و بازیابی فضای کاری',
+    summary: 'ثبت نسخهٔ پشتیبان و بازیابی کنترل‌شده؛ بدون دسترسی به ثبت اسناد یا تنظیمات حسابداری.',
+    ctaLabel: 'مدیریت نسخه‌های پشتیبان',
+    targetTab: 'settings',
+    metricLabel: 'سطح دسترسی',
+    metricValue: 'فقط پشتیبان‌گیری',
   },
 };
 
@@ -1010,21 +1036,90 @@ export function getAgingBucketKey(daysOverdue: number): Exclude<AgingBucketKey, 
   return 'over_90';
 }
 
-export function computeAgingBreakdown(invoices: InvoiceRecord[]): AgingBucketSummary[] {
+/**
+ * Convert a validated Jalali date to an integer UTC day using the runtime's
+ * Persian-calendar implementation. This avoids timezone/DST drift and keeps
+ * leap-year handling delegated to Intl rather than duplicating calendar rules.
+ */
+function shamsiDateToUtcDay(value: string): number | null {
+  const normalized = normalizeDigitsToAscii(value).trim();
+  const match = /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/.exec(normalized);
+  if (!match) return null;
+  const target = { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
+  if (
+    !Number.isInteger(target.year) || target.year < 1200 || target.year > 1600 ||
+    target.month < 1 || target.month > 12 || target.day < 1 || target.day > 31
+  ) return null;
+
+  const formatter = new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn', {
+    year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC',
+  });
+  const start = Math.floor(Date.UTC(target.year + 621, 0, 1) / 86_400_000);
+  const end = Math.floor(Date.UTC(target.year + 623, 0, 1) / 86_400_000);
+  let low = start;
+  let high = end - 1;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const parts = formatter.formatToParts(new Date(mid * 86_400_000));
+    const actual = {
+      year: Number(parts.find((part) => part.type === 'year')?.value),
+      month: Number(parts.find((part) => part.type === 'month')?.value),
+      day: Number(parts.find((part) => part.type === 'day')?.value),
+    };
+    const comparison =
+      actual.year - target.year ||
+      actual.month - target.month ||
+      actual.day - target.day;
+    if (comparison === 0) return mid;
+    if (comparison < 0) low = mid + 1;
+    else high = mid - 1;
+  }
+  return null;
+}
+
+export function getInvoiceDaysOverdue(
+  dueDate: string,
+  asOfDate: string = getTodayShamsi(),
+): number | null {
+  const dueDay = shamsiDateToUtcDay(dueDate);
+  const asOfDay = shamsiDateToUtcDay(asOfDate);
+  return dueDay === null || asOfDay === null ? null : Math.max(0, asOfDay - dueDay);
+}
+
+export function computeAgingBreakdown(
+  invoices: InvoiceRecord[],
+  asOfDate: string = getTodayShamsi(),
+): AgingBucketSummary[] {
   const buckets: { key: Exclude<AgingBucketKey, 'all'>; label: string; min: number; max: number }[] = [
     { key: '0_30', label: 'جاری (۰ تا ۳۰ روز)', min: 0, max: 30 },
     { key: '31_60', label: '۳۱ تا ۶۰ روز', min: 31, max: 60 },
     { key: '61_90', label: '۶۱ تا ۹۰ روز', min: 61, max: 90 },
     { key: 'over_90', label: 'بیش از ۹۰ روز (مشکوک‌الوصول)', min: 91, max: Number.POSITIVE_INFINITY },
   ];
-  const open = invoices.filter((inv) => inv.status !== 'تسویه شده' && inv.status !== 'ابطال‌شده');
-  const totalOpen = open.reduce((s, inv) => s + (inv.creditAmount || inv.amount), 0) || 1;
-  return buckets.map((b) => {
-    const matched = open.filter((inv) => inv.daysOverdue >= b.min && inv.daysOverdue <= b.max);
-    const amount = matched.reduce((s, inv) => s + (inv.creditAmount || inv.amount), 0);
+  const asOfDay = shamsiDateToUtcDay(asOfDate);
+  // Invalid report dates fail closed: do not silently reuse stale daysOverdue values.
+  const open = asOfDay === null ? [] : invoices
+    .filter(
+      (inv) =>
+        inv.status !== 'تسویه شده' &&
+        inv.status !== 'ابطال‌شده' &&
+        Number.isFinite(inv.creditAmount) &&
+        inv.creditAmount > 0,
+    )
+    .flatMap((inv) => {
+      const dueDay = shamsiDateToUtcDay(inv.dueDate);
+      if (dueDay === null) return [];
+      return [{ balance: inv.creditAmount, daysOverdue: Math.max(0, asOfDay - dueDay) }];
+    });
+  const totalOpen = open.reduce((sum, inv) => sum + inv.balance, 0) || 1;
+  return buckets.map((bucket) => {
+    const matched = open.filter(
+      (inv) => inv.daysOverdue >= bucket.min && inv.daysOverdue <= bucket.max,
+    );
+    const amount = matched.reduce((sum, inv) => sum + inv.balance, 0);
     return {
-      key: b.key,
-      label: b.label,
+      key: bucket.key,
+      label: bucket.label,
       count: matched.length,
       amount,
       percent: Math.round((amount / totalOpen) * 100),
@@ -1068,13 +1163,13 @@ export function filterAndSortInvoices(
       criteria.onlyNeedsAction &&
       inv.status !== 'نیازمند اقدام' &&
       inv.status !== 'در انتظار تایید' &&
-      inv.daysOverdue <= 30
+      (getInvoiceDaysOverdue(inv.dueDate) ?? 0) <= 30
     ) {
       return false;
     }
     if (criteria.onlyCreditOpen && inv.creditAmount <= 0) return false;
     if (criteria.onlyFx && inv.currencyCode === 'IRR') return false;
-    if (criteria.agingBucket !== 'all' && getAgingBucketKey(inv.daysOverdue) !== criteria.agingBucket) {
+    if (criteria.agingBucket !== 'all' && getAgingBucketKey(getInvoiceDaysOverdue(inv.dueDate) ?? 0) !== criteria.agingBucket) {
       return false;
     }
     if (!isDateInShamsiRange(inv.date, criteria.dateFrom, criteria.dateTo)) return false;

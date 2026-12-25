@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { computeFiscalYearClosing } from '../data/accountingCore';
 import {
   formatMoney,
@@ -30,7 +30,7 @@ interface OperationsWorkspacesProps {
   company: CompanySettings;
   journals?: JournalEntry[];
   invoiceSettings: InvoicePrintSettings;
-  onUpdateInvoiceSettings: (next: InvoicePrintSettings) => void;
+  onUpdateInvoiceSettings: (next: InvoicePrintSettings) => Promise<boolean>;
   pettyCash: PettyCashFund[];
   onAddPettyCash: (fund: PettyCashFund) => void;
   onReplenishOrSpendPettyCash: (id: string, deltaIrr: number, reason: string) => void;
@@ -39,24 +39,24 @@ interface OperationsWorkspacesProps {
   onToggleRecurringActive: (id: string) => void;
   onExecuteRecurringVoucher: (rule: RecurringVoucherRule) => void;
   bankLoans: BankLoanRecord[];
-  onAddBankLoan: (loan: BankLoanRecord) => void;
+  onAddBankLoan: (loan: BankLoanRecord) => Promise<boolean>;
   onPayLoanInstallment: (id: string) => void;
   onCloseFiscalYear: (nextFiscalYear: string) => void;
   dyeLots: DyeLotRecord[];
-  onAddDyeLot: (lot: DyeLotRecord) => void;
-  onCycleDyeLotStatus: (id: string, status: DyeLotRecord['qualityStatus']) => void;
+  onAddDyeLot: (lot: DyeLotRecord) => Promise<boolean>;
+  onCycleDyeLotStatus: (id: string, status: DyeLotRecord['qualityStatus']) => Promise<boolean>;
   onPostDyeLotRework?: (id: string, reworkCostIrr: number) => void;
   warehouseSlips: WarehouseSlipRecord[];
-  onAddWarehouseSlip: (slip: WarehouseSlipRecord) => void;
+  onAddWarehouseSlip: (slip: WarehouseSlipRecord) => Promise<boolean>;
   onToggleSlipStatus: (id: string) => void;
   bomFormulas: BomFormulaRecord[];
-  onAddBomFormula: (bom: BomFormulaRecord) => void;
+  onAddBomFormula: (bom: BomFormulaRecord) => Promise<boolean>;
   inventory?: InventoryItem[];
   onExecuteBomProduction?: (payload: {
     formula: BomFormulaRecord;
     batches: number;
     targetWarehouse: string;
-  }) => void;
+  }) => Promise<boolean>;
   installments: InstallmentPlanRecord[];
   onAddInstallmentPlan: (plan: InstallmentPlanRecord) => void;
   onCollectInstallment: (id: string) => void;
@@ -156,6 +156,18 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   const [instMonths, setInstMonths] = useState('6');
   const [printSlip, setPrintSlip] = useState<WarehouseSlipRecord | null>(null);
   const [printInstallment, setPrintInstallment] = useState<InstallmentPlanRecord | null>(null);
+  const [invoiceSettingsDraft, setInvoiceSettingsDraft] = useState(invoiceSettings);
+  useEffect(() => {
+    setInvoiceSettingsDraft(invoiceSettings);
+  }, [invoiceSettings]);
+
+  const commitInvoiceSettings = async (next: InvoicePrintSettings) => {
+    const saved = await onUpdateInvoiceSettings(next);
+    if (saved) setInvoiceSettingsDraft(next);
+    else setInvoiceSettingsDraft(invoiceSettings);
+    return saved;
+  };
+
 
   if (mode === 'finance-ops') {
     return (
@@ -458,14 +470,14 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
             </div>
 
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 if (!loanBank.trim()) return;
                 const principal = Math.max(10_000_000, Number(loanPrincipal) || 500_000_000);
                 const count = Math.max(1, Number(loanCount) || 24);
                 const rate = Math.max(0, Number(loanRate) || 18);
                 const installment = Math.round((principal * (1 + rate / 100)) / count);
-                onAddBankLoan({
+                const saved = await onAddBankLoan({
                   id: `loan-${Date.now()}`,
                   bankName: loanBank.trim(),
                   contractNumber: loanContract.trim() || `LN-${String(Date.now()).slice(-4)}`,
@@ -476,8 +488,10 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   monthlyInstallmentIrr: installment,
                   nextDueDate: getTodayShamsi(),
                 });
-                setLoanBank('');
-                setLoanContract('');
+                if (saved) {
+                  setLoanBank('');
+                  setLoanContract('');
+                }
               }}
               className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
@@ -620,7 +634,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <select
                       value={dl.qualityStatus}
-                      onChange={(e) => onCycleDyeLotStatus(dl.id, e.target.value as DyeLotRecord['qualityStatus'])}
+                      onChange={async (e) => { await onCycleDyeLotStatus(dl.id, e.target.value as DyeLotRecord['qualityStatus']); }}
                       className="px-2.5 py-1 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant text-[11px] font-semibold"
                     >
                       <option value="تایید QC">تایید QC</option>
@@ -664,11 +678,11 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               ))}
             </div>
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 if (!lotCode.trim() || !lotShade.trim()) return;
                 const w = Math.max(10, Number(lotWeight) || 200);
-                onAddDyeLot({
+                const saved = await onAddDyeLot({
                   id: `lot-${Date.now()}`,
                   lotCode: lotCode.trim(),
                   shadeName: lotShade.trim(),
@@ -679,8 +693,10 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   cartonCount: Math.max(1, Math.round(w / 25)),
                   qualityStatus: 'در انتظار تست شید',
                 });
-                setLotCode('');
-                setLotShade('');
+                if (saved) {
+                  setLotCode('');
+                  setLotShade('');
+                }
               }}
               className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
@@ -742,12 +758,12 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               ))}
             </div>
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 if (!slipParty.trim()) return;
                 const matchedItem = inventory?.find((it) => it.sku === slipSku);
                 const weightVal = Math.max(1, Number(slipWeight) || 100);
-                onAddWarehouseSlip({
+                const committed = await onAddWarehouseSlip({
                   id: `slp-${Date.now()}`,
                   slipNumber: `SLP-1404-${301 + warehouseSlips.length}`,
                   date: getTodayShamsi(),
@@ -761,6 +777,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   linkedQty: matchedItem ? weightVal : undefined,
                   unitCostIrr: matchedItem?.fifoUnitCost,
                 });
+                if (!committed) return;
                 setSlipParty('');
                 setSlipDriver('');
                 setSlipSku('');
@@ -871,13 +888,13 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                         />
                         <button
                           type="button"
-                          onClick={() =>
-                            onExecuteBomProduction({
+                          onClick={async () => {
+                            await onExecuteBomProduction({
                               formula: bm,
                               batches: batchesVal,
                               targetWarehouse: bomRunWarehouse,
-                            })
-                          }
+                            });
+                          }}
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
                         >
                           <span className="material-symbols-outlined text-[15px]" aria-hidden="true">factory</span>
@@ -890,10 +907,10 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               })}
             </div>
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 if (!bomName.trim()) return;
-                onAddBomFormula({
+                const committed = await onAddBomFormula({
                   id: `bom-${Date.now()}`,
                   outputSku: `PRD-${100 + bomFormulas.length}`,
                   outputName: bomName.trim(),
@@ -901,7 +918,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   wastePct: Math.max(0, Number(bomWastePct) || 0),
                   components: [{ sku: 'RAW-01', name: bomCompName, qtyPerBatch: Number(bomCompQty) || 95 }],
                 });
-                setBomName('');
+                if (committed) setBomName('');
               }}
               className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-col gap-2.5"
             >
@@ -1125,7 +1142,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
   }
 
   // STUDIO MODE: Brand Identity & Print Designer Studio
-  const accentHex = ACCENT_HEX_MAP[invoiceSettings.accentColor];
+  const accentHex = ACCENT_HEX_MAP[invoiceSettingsDraft.accentColor];
   return (
     <section className="flex flex-col gap-4" aria-label="استودیو برند و هویت چاپ">
       <div className="bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant glass-bento p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3">
@@ -1155,16 +1172,17 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
               <span className="font-semibold">عنوان سربرگ فاکتور</span>
               <input
                 type="text"
-                value={invoiceSettings.customTitle}
-                onChange={(e) => onUpdateInvoiceSettings({ ...invoiceSettings, customTitle: e.target.value })}
+                value={invoiceSettingsDraft.customTitle}
+                onChange={(e) => setInvoiceSettingsDraft({ ...invoiceSettingsDraft, customTitle: e.target.value })}
+                onBlur={() => { void commitInvoiceSettings(invoiceSettingsDraft); }}
                 className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
               />
             </label>
             <label className="flex flex-col gap-1">
               <span className="font-semibold">اندازه کاغذ</span>
               <select
-                value={invoiceSettings.paperSize}
-                onChange={(e) => onUpdateInvoiceSettings({ ...invoiceSettings, paperSize: e.target.value as InvoicePaperSize })}
+                value={invoiceSettingsDraft.paperSize}
+                onChange={(e) => { void commitInvoiceSettings({ ...invoiceSettingsDraft, paperSize: e.target.value as InvoicePaperSize }); }}
                 className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
               >
                 <option value="A4">A4 استاندارد</option>
@@ -1176,8 +1194,8 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
             <label className="flex flex-col gap-1">
               <span className="font-semibold">فونت چاپ</span>
               <select
-                value={invoiceSettings.fontFamily ?? 'vazirmatn'}
-                onChange={(e) => onUpdateInvoiceSettings({ ...invoiceSettings, fontFamily: e.target.value as InvoiceFontFamily })}
+                value={invoiceSettingsDraft.fontFamily ?? 'vazirmatn'}
+                onChange={(e) => { void commitInvoiceSettings({ ...invoiceSettingsDraft, fontFamily: e.target.value as InvoiceFontFamily }); }}
                 className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
               >
                 <option value="vazirmatn">وزیرمتن</option>
@@ -1190,9 +1208,9 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
             <label className="flex flex-col gap-1">
               <span className="font-semibold">جایگاه لوگو</span>
               <select
-                value={invoiceSettings.logoPosition}
+                value={invoiceSettingsDraft.logoPosition}
                 onChange={(e) =>
-                  onUpdateInvoiceSettings({ ...invoiceSettings, logoPosition: e.target.value as 'right' | 'center' | 'left' })
+                  void commitInvoiceSettings({ ...invoiceSettingsDraft, logoPosition: e.target.value as 'right' | 'center' | 'left' })
                 }
                 className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
               >
@@ -1206,8 +1224,9 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
             <span className="font-semibold">متن پانوشت و شرایط حقوقی ذیل فاکتور</span>
             <textarea
               rows={2}
-              value={invoiceSettings.footerTerms}
-              onChange={(e) => onUpdateInvoiceSettings({ ...invoiceSettings, footerTerms: e.target.value })}
+              value={invoiceSettingsDraft.footerTerms}
+              onChange={(e) => setInvoiceSettingsDraft({ ...invoiceSettingsDraft, footerTerms: e.target.value })}
+              onBlur={() => { void commitInvoiceSettings(invoiceSettingsDraft); }}
               className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant"
             />
           </label>
@@ -1224,8 +1243,9 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
                   const reader = new FileReader();
                   reader.onload = () => {
                     if (typeof reader.result === 'string') {
-                      onUpdateInvoiceSettings({ ...invoiceSettings, logoDataUrl: reader.result });
-                      onNotify('لوگوی اختصاصی استودیو به‌روزرسانی شد.');
+                      void commitInvoiceSettings({ ...invoiceSettingsDraft, logoDataUrl: reader.result }).then((saved) => {
+                        if (saved) onNotify('لوگوی اختصاصی استودیو به‌روزرسانی شد.');
+                      });
                     }
                   };
                   reader.readAsDataURL(file);
@@ -1234,7 +1254,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
             </label>
             <button
               type="button"
-              onClick={() => onNotify('تنظیمات استودیو برند ذخیره و در موتور چاپ اعمال شد.')}
+              onClick={() => { void commitInvoiceSettings(invoiceSettingsDraft).then((saved) => { if (saved) onNotify('تنظیمات استودیو برند ذخیره و در موتور چاپ اعمال شد.'); }); }}
               className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
             >
               تایید و اعمال برندینگ
@@ -1248,23 +1268,23 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
             className="p-3 rounded-xl text-white flex flex-wrap items-center justify-between gap-2"
             style={{ backgroundColor: accentHex }}
           >
-            {invoiceSettings.logoDataUrl ? (
-              <img src={invoiceSettings.logoDataUrl} alt="لوگو" className="h-10 object-contain rounded bg-white/90 p-1" />
+            {invoiceSettingsDraft.logoDataUrl ? (
+              <img src={invoiceSettingsDraft.logoDataUrl} alt="لوگو" className="h-10 object-contain rounded bg-white/90 p-1" />
             ) : (
               <div className="w-10 h-10 rounded bg-white/20 flex items-center justify-center font-bold shrink-0">BH</div>
             )}
             <div className="text-center flex-1 min-w-[140px]">
-              <div className="font-bold text-[15px]">{invoiceSettings.customTitle}</div>
+              <div className="font-bold text-[15px]">{invoiceSettingsDraft.customTitle}</div>
               <div className="text-[11px] opacity-90">{company.companyName}</div>
             </div>
             <div className="text-[10.5px] font-mono text-end">
               <div>شناسه ملی: {company.nationalId}</div>
-              <div>کاغذ: {invoiceSettings.paperSize}</div>
+              <div>کاغذ: {invoiceSettingsDraft.paperSize}</div>
             </div>
           </div>
           <div className="text-[11px] text-slate-600 flex flex-wrap justify-between gap-1 border-b border-slate-200 pb-2">
-            <span>نشانی: {invoiceSettings.sellerAddress}</span>
-            <span>تلفن: {invoiceSettings.sellerPhone}</span>
+            <span>نشانی: {invoiceSettingsDraft.sellerAddress}</span>
+            <span>تلفن: {invoiceSettingsDraft.sellerPhone}</span>
           </div>
           <div className="rounded-lg border border-slate-200 p-2 text-[11px]">
             <div className="font-bold mb-1">نمونه سطر اقلام:</div>
@@ -1274,7 +1294,7 @@ export const OperationsWorkspaces: React.FC<OperationsWorkspacesProps> = ({
             </div>
           </div>
           <div className="text-[10.5px] text-slate-500 border-t border-slate-200 pt-2">
-            {invoiceSettings.footerTerms}
+            {invoiceSettingsDraft.footerTerms}
           </div>
         </div>
       </div>

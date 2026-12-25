@@ -36,7 +36,7 @@ const formatSnapshotTimeFa = (iso: string): string => {
 };
 
 export const AutoSnapshotsPanel: React.FC<{
-  onRestoreJson: (jsonText: string) => void;
+  onRestoreJson: (jsonText: string) => Promise<boolean | 'partial'>;
   onNotify?: (msg: string) => void;
 }> = ({ onRestoreJson, onNotify }) => {
   const [autoSnaps, setAutoSnaps] = useState<AutoSnapshotMeta[]>([]);
@@ -62,7 +62,12 @@ export const AutoSnapshotsPanel: React.FC<{
       onNotify?.('محتوای نسخه پشتیبان خودکار یافت نشد.');
       return;
     }
-    onRestoreJson(full.payloadJson);
+    const restored = await onRestoreJson(full.payloadJson);
+    onNotify?.(restored === true
+      ? 'نسخه پشتیبان خودکار با موفقیت بازیابی شد.'
+      : restored === 'partial'
+        ? 'داده‌های اصلی در مخزن پایدار ثبت شدند، اما همگام‌سازی نسخهٔ مرورگر کامل نشد؛ داده‌های سایت را پاک نکنید.'
+        : 'بازیابی نسخه خودکار انجام نشد؛ داده‌های قبلی حفظ شدند.');
   };
 
   const handleDelete = async (id: string) => {
@@ -151,7 +156,7 @@ export const TimeMachineModal: React.FC<{
   currentInvoicesCount: number;
   onCreateSnapshot: (label: string) => void;
   onRestoreSnapshot: (snap: LocalSnapshotRecord) => void;
-  onRestoreAutoSnapshot?: (jsonText: string) => void;
+  onRestoreAutoSnapshot?: (jsonText: string) => Promise<boolean | 'partial'>;
   onDeleteSnapshot: (id: string) => void;
   onClose: () => void;
 }> = ({
@@ -255,9 +260,10 @@ export const TimeMachineModal: React.FC<{
 
         {onRestoreAutoSnapshot && (
           <AutoSnapshotsPanel
-            onRestoreJson={(jsonText) => {
-              onRestoreAutoSnapshot(jsonText);
-              onClose();
+            onRestoreJson={async (jsonText) => {
+              const restored = await onRestoreAutoSnapshot(jsonText);
+              if (restored) onClose();
+              return restored;
             }}
           />
         )}

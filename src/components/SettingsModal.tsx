@@ -8,19 +8,16 @@ import {
   USER_ROLE_LABELS,
 } from '../data/accountingData';
 import { hashOperatorPin } from '../data/accountingCore';
+import { acceptPeerAnswer, acceptPeerOffer, createPeerOffer } from '../data/webrtcPeerTransport';
 import { playAudioCue, UI_ACCENT_PRESETS } from '../data/enterpriseEngines';
 import {
   acceptPairingResponderOffer,
   broadcastMeshPacket,
-  checkMeshRelayHealth,
   createPairingInvitationChallenge,
   ensureLocalMeshIdentity,
   loadPairedPeersFromIdb,
   LocalMeshIdentitySummary,
-  MeshRelayHealthStatus,
-  registerMeshRelayDevice,
   respondToPairingChallenge,
-  revokeMeshRelayPeer,
   revokePairedPeerInIdb,
   rotateLocalMeshIdentity,
   savePairedPeerToIdb,
@@ -31,6 +28,16 @@ import {
   isEncryptedBackupEnvelope,
 } from '../data/parityEngines';
 import { createFullBackupSnapshot } from '../data/storage';
+import { exportBankReconciliationBackup } from '../data/bankReconciliationStore';
+import {
+  deleteEncryptedCloudBackup,
+  downloadEncryptedCloudBackup,
+  listEncryptedCloudBackups,
+  uploadEncryptedCloudBackup,
+  type CloudBackupManifest,
+} from '../data/cloudBackup';
+import { getSavedSharedSession } from '../data/sharedSync';
+import { chooseWorkspaceFolder, disconnectWorkspaceFolder, getWorkspaceFolderStatus, WorkspaceFolderStatus, watchWorkspaceFolder, writeWorkspaceFolderSnapshot } from '../data/workspaceFolder';
 import {
   CompanySettings,
   ConflictPolicy,
@@ -71,21 +78,20 @@ interface SettingsModalProps {
   userPrefs: UserPreferences;
   onUpdateUserPrefs: (next: UserPreferences) => void;
   company: CompanySettings;
-  onUpdateCompany: (next: CompanySettings) => void;
+  onUpdateCompany: (next: CompanySettings) => Promise<boolean>;
   invoiceSettings: InvoicePrintSettings;
-  onUpdateInvoiceSettings: (next: InvoicePrintSettings) => void;
+  onUpdateInvoiceSettings: (next: InvoicePrintSettings) => Promise<boolean>;
   snapshots: LocalSnapshotRecord[];
   onCreateSnapshot: (label: string) => void;
   onRestoreSnapshot: (snap: LocalSnapshotRecord) => void;
   onDeleteSnapshot: (id: string) => void;
-  onImportBackup: (jsonText: string) => void;
+  onImportBackup: (jsonText: string) => Promise<boolean | 'partial'>;
   onSelectiveReset: (scope: 'invoices' | 'journals' | 'settings') => void;
   onResetDemo: () => void;
   canInstallPwa?: boolean;
   onInstallPwa?: () => void;
   compactHeaderNav?: boolean;
   onToggleCompactHeaderNav?: () => void;
-  onSyncRelayNow?: () => Promise<void> | void;
   onClose: () => void;
   onNotify: (msg: string) => void;
 }
@@ -135,10 +141,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateOperatorPin,
   userPrefs,
   onUpdateUserPrefs,
-  company,
-  onUpdateCompany,
-  invoiceSettings,
-  onUpdateInvoiceSettings,
+  company: persistedCompany,
+  onUpdateCompany: commitCompanySettings,
+  invoiceSettings: persistedInvoiceSettings,
+  onUpdateInvoiceSettings: commitInvoiceSettings,
   snapshots,
   onCreateSnapshot,
   onRestoreSnapshot,
@@ -150,11 +156,51 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onInstallPwa,
   compactHeaderNav = false,
   onToggleCompactHeaderNav,
-  onSyncRelayNow,
   onClose,
   onNotify,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTabKey>(initialTab);
+  const [companyDraft, setCompanyDraft] = useState(persistedCompany);
+  const [invoiceSettingsDraft, setInvoiceSettingsDraft] = useState(persistedInvoiceSettings);
+  const [savingCompany, setSavingCompany] = useState(false);
+  const [savingInvoiceSettings, setSavingInvoiceSettings] = useState(false);
+  const company = companyDraft;
+  const invoiceSettings = invoiceSettingsDraft;
+  const onUpdateCompany = (next: CompanySettings) => setCompanyDraft(next);
+  const onUpdateInvoiceSettings = (next: InvoicePrintSettings) => setInvoiceSettingsDraft(next);
+  const companyDirty = JSON.stringify(companyDraft) !== JSON.stringify(persistedCompany);
+  const invoiceSettingsDirty = JSON.stringify(invoiceSettingsDraft) !== JSON.stringify(persistedInvoiceSettings);
+
+  useEffect(() => setCompanyDraft(persistedCompany), [persistedCompany]);
+  useEffect(() => setInvoiceSettingsDraft(persistedInvoiceSettings), [persistedInvoiceSettings]);
+
+  const handleSaveCompany = async () => {
+    if (!companyDirty || savingCompany) return;
+    setSavingCompany(true);
+    try {
+      if (await commitCompanySettings(companyDraft)) {
+        onNotify('تنظیمات شرکت پس از ثبت پایدار محلی ذخیره شد.');
+      }
+    } finally {
+      setSavingCompany(false);
+    }
+  };
+
+  const handleSaveInvoiceSettings = async () => {
+    if (!invoiceSettingsDirty || savingInvoiceSettings) return;
+    setSavingInvoiceSettings(true);
+    try {
+      if (await commitInvoiceSettings(invoiceSettingsDraft)) {
+        onNotify('تنظیمات فاکتور به‌صورت پایدار ثبت شد و قصد انتشار P2P در صف محلی ذخیره شد.');
+      }
+    } finally {
+      setSavingInvoiceSettings(false);
+    }
+  };
+
+  useEffect(() => {
+    if (role === 'supervisor' && activeTab !== 'backup') setActiveTab('backup');
+  }, [role, activeTab]);
   const [settingsSearch, setSettingsSearch] = useState('');
   const [currentPinInput, setCurrentPinInput] = useState('');
   const [newPinInput, setNewPinInput] = useState('');
@@ -169,6 +215,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [restorePassphrase, setRestorePassphrase] = useState('');
   const [pendingEncryptedRaw, setPendingEncryptedRaw] = useState<string | null>(null);
   const [backupNotice, setBackupNotice] = useState('');
+  const [cloudBackups, setCloudBackups] = useState<CloudBackupManifest[]>([]);
+  const [cloudBackupBusy, setCloudBackupBusy] = useState(false);
+  const [workspaceFolderStatus, setWorkspaceFolderStatus] = useState<WorkspaceFolderStatus>({ supported: false, connected: false, permission: 'unknown' });
+  const [externalFolderSnapshot, setExternalFolderSnapshot] = useState<string | null>(null);
+  const [folderBusy, setFolderBusy] = useState(false);
   const [restoreScope, setRestoreScope] = useState({
     journals: true,
     invoices: true,
@@ -178,16 +229,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     settings: true,
   });
 
-  // Reciprocal 3-Device P2P Pairing & LAN Relay state
+  // Reciprocal 3-Device P2P Pairing state
   const [meshIdentity, setMeshIdentity] = useState<LocalMeshIdentitySummary | null>(null);
   const [pairedPeers, setPairedPeers] = useState<PairedPeerRecord[]>([]);
   const [generatedChallengeJson, setGeneratedChallengeJson] = useState('');
   const [generatedOfferJson, setGeneratedOfferJson] = useState('');
   const [incomingHandshakeJson, setIncomingHandshakeJson] = useState('');
   const [meshPairingMsg, setMeshPairingMsg] = useState('');
-  const [relayStatusMsg, setRelayStatusMsg] = useState('');
-  const [relayHealth, setRelayHealth] = useState<MeshRelayHealthStatus | null>(null);
-  const [relayBusy, setRelayBusy] = useState(false);
+  const [peerSignalInput, setPeerSignalInput] = useState('');
+  const [peerSignalOutput, setPeerSignalOutput] = useState('');
+  const [peerTransportStatus, setPeerTransportStatus] = useState('');
+
+  useEffect(() => {
+    if (!open || activeTab !== 'backup') return;
+    let cancelled = false;
+    void getWorkspaceFolderStatus().then((status) => { if (!cancelled) setWorkspaceFolderStatus(status); }).catch((error) => {
+      if (!cancelled) setBackupNotice(error instanceof Error ? error.message : 'خواندن وضعیت پوشه ناموفق بود.');
+    });
+    const stopWatching = watchWorkspaceFolder((raw) => {
+      setExternalFolderSnapshot(raw);
+      setBackupNotice('تغییر بیرونی در فایل فضای کاری این دستگاه شناسایی شد؛ واردسازی فقط با تأیید شما انجام می‌شود.');
+    }, (error) => setBackupNotice(error.message));
+    return () => { cancelled = true; stopWatching(); };
+  }, [open, activeTab]);
+  useEffect(() => {
+    if (!open || activeTab !== 'backup' || !getSavedSharedSession()) return;
+    let cancelled = false;
+    void listEncryptedCloudBackups().then((items) => {
+      if (!cancelled) setCloudBackups(items);
+    }).catch((error) => {
+      if (!cancelled) setBackupNotice(error instanceof Error ? error.message : 'فهرست بکاپ‌های ابری دریافت نشد.');
+    });
+    return () => { cancelled = true; };
+  }, [open, activeTab]);
 
   useEffect(() => {
     if (!open || activeTab !== 'p2p') return;
@@ -236,26 +310,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         (h) => h.kw.includes(settingsSearch.trim().toLowerCase()) || h.label.includes(settingsSearch.trim())
       )
     : [];
+  const visibleHints = role === 'supervisor' ? matchedHints.filter((hint) => hint.tab === 'backup') : matchedHints;
 
   const sectionOrder = invoiceSettings.sectionOrder ?? ['header', 'parties', 'items', 'totals', 'footer'];
 
-  const handleDownloadJsonBackup = () => {
-    const snap = createFullBackupSnapshot();
-    const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `billion-hesab-backup-${company.fiscalYear}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    onNotify('فایل پشتیبان کامل JSON با موفقیت دانلود شد.');
+  const handleDownloadJsonBackup = async () => {
+    try {
+      const snap = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
+      const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `billion-hesab-backup-${company.fiscalYear}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      onNotify('فایل پشتیبان کامل JSON با گزارش تطبیق بانکی دانلود شد.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'خطا در تهیه پشتیبان.';
+      setBackupNotice(message);
+      onNotify(message);
+    }
   };
 
   const handleDownloadEncryptedBackup = async () => {
     try {
-      const snap = createFullBackupSnapshot();
+      const snap = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
       const envelope = await encryptBackupPayload(JSON.stringify(snap), backupPassphrase);
       const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
@@ -275,31 +356,125 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  const handleSaveToLocalFolder = async () => {
-    const picker = (window as unknown as {
-      showDirectoryPicker?: () => Promise<{
-        getFileHandle: (name: string, opts: { create: boolean }) => Promise<{
-          createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }>;
-        }>;
-      }>;
-    }).showDirectoryPicker;
-    if (typeof picker !== 'function') {
-      setBackupNotice('مرورگر یا محیط ایزوله فعلی از ذخیره مستقیم در پوشه پشتیبانی نمی‌کند؛ از دانلود استاندارد JSON استفاده کنید.');
-      onNotify('دسترسی مستقیم به پوشه محلی در این مرورگر فعال نیست.');
+  const handleUploadEncryptedCloudBackup = async () => {
+    if (backupPassphrase.trim().length < 12) {
+      setBackupNotice('برای بکاپ ابری رمز عبور قوی حداقل ۱۲ نویسه‌ای وارد کنید.');
       return;
     }
+    setCloudBackupBusy(true);
     try {
-      const dir = await picker();
-      const fileName = `billion-hesab-${company.fiscalYear}-${Date.now()}.json`;
-      const handle = await dir.getFileHandle(fileName, { create: true });
-      const writable = await handle.createWritable();
-      await writable.write(JSON.stringify(createFullBackupSnapshot(), null, 2));
-      await writable.close();
-      setBackupNotice(`فایل «${fileName}» مستقیماً در پوشه انتخاب‌شده ذخیره شد.`);
-      onNotify('فایل پشتیبان با موفقیت در پوشه محلی ذخیره شد.');
-    } catch {
-      setBackupNotice('انتخاب پوشه لغو شد یا دسترسی به دیسک اعطا نشد.');
+      const snapshot = { ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() };
+      const envelope = await encryptBackupPayload(JSON.stringify(snapshot), backupPassphrase);
+      if (envelope.alg !== 'AES-GCM-PBKDF2') {
+        throw new Error('آپلود ابری فقط با AES-GCM فعال است؛ خروجی جایگزین XOR برای فضای ابری مجاز نیست.');
+      }
+      const manifest = await uploadEncryptedCloudBackup(envelope);
+      setCloudBackups((previous) => [manifest, ...previous.filter((item) => item.backup_id !== manifest.backup_id)]);
+      setBackupNotice('بکاپ رمزگذاری‌شده در فضای خصوصی Supabase ذخیره و مانیفست آن ثبت شد.');
+      onNotify('بکاپ رمزگذاری‌شدهٔ ابری با موفقیت ثبت شد.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'آپلود بکاپ ابری ناموفق بود.';
+      setBackupNotice(message);
+      onNotify(message);
+    } finally {
+      setCloudBackupBusy(false);
     }
+  };
+
+  const handleRefreshEncryptedCloudBackups = async () => {
+    setCloudBackupBusy(true);
+    try {
+      setCloudBackups(await listEncryptedCloudBackups());
+      setBackupNotice('فهرست بکاپ‌های ابری به‌روزرسانی شد.');
+    } catch (error) {
+      setBackupNotice(error instanceof Error ? error.message : 'فهرست بکاپ‌های ابری دریافت نشد.');
+    } finally {
+      setCloudBackupBusy(false);
+    }
+  };
+
+  const handleRestoreEncryptedCloudBackup = async (backupId: string) => {
+    if (restorePassphrase.trim().length < 4) {
+      setBackupNotice('برای بازیابی بکاپ ابری رمز عبور همان بکاپ را وارد کنید.');
+      return;
+    }
+    if (!window.confirm('بکاپ ابری پس از دریافت و اعتبارسنجی رمزگشایی می‌شود و داده‌های فعلی این دستگاه را بازیابی می‌کند. ادامه می‌دهید؟')) return;
+    setCloudBackupBusy(true);
+    try {
+      const manifest = cloudBackups.find((item) => item.backup_id === backupId);
+      if (!manifest) throw new Error('مانیفست این نقطهٔ بازیابی در فهرست فعلی موجود نیست؛ ابتدا فهرست بکاپ‌ها را تازه‌سازی کنید.');
+      const envelope = await downloadEncryptedCloudBackup(backupId, manifest);
+      const plain = await decryptBackupPayload(envelope, restorePassphrase);
+      const restored = await onImportBackup(plain);
+      if (restored === true) {
+        setBackupNotice('بکاپ ابری پس از اعتبارسنجی و رمزگشایی با موفقیت بازیابی شد.');
+        onNotify('بازیابی بکاپ ابری کامل شد.');
+      } else if (restored === 'partial') {
+        setBackupNotice('داده‌های اصلی بازیابی شدند، اما تکمیل همگام‌سازی محلی نیازمند بررسی است.');
+      } else {
+        setBackupNotice('بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'دریافت یا بازیابی بکاپ ابری ناموفق بود.';
+      setBackupNotice(message);
+      onNotify(message);
+    } finally {
+      setCloudBackupBusy(false);
+    }
+  };
+
+  const handleDeleteEncryptedCloudBackup = async (backupId: string) => {
+    if (!window.confirm('این نسخهٔ پشتیبان از فضای ابری حذف شود؟')) return;
+    setCloudBackupBusy(true);
+    try {
+      await deleteEncryptedCloudBackup(backupId);
+      setCloudBackups((previous) => previous.filter((item) => item.backup_id !== backupId));
+      setBackupNotice('بکاپ ابری حذف شد.');
+    } catch (error) {
+      setBackupNotice(error instanceof Error ? error.message : 'حذف بکاپ ابری ناموفق بود.');
+    } finally {
+      setCloudBackupBusy(false);
+    }
+  };
+
+  const handleSaveToLocalFolder = async () => {
+    setFolderBusy(true);
+    try {
+      const status = await chooseWorkspaceFolder();
+      await writeWorkspaceFolderSnapshot({ ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() });
+      setWorkspaceFolderStatus({ ...status, lastWriteAt: new Date().toISOString() });
+      setExternalFolderSnapshot(null);
+      setBackupNotice('پوشهٔ «' + status.folderName + '» متصل شد و نسخهٔ اولیه ذخیره شد. از این پس تغییرات برنامه در فایل hesab-workspace.json این پوشه نیز ثبت می‌شوند.');
+      onNotify('پوشهٔ کاری این دستگاه متصل شد.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'اتصال پوشهٔ کاری ناموفق بود.';
+      setBackupNotice(message); onNotify(message);
+    } finally { setFolderBusy(false); }
+  };
+
+  const handleSyncWorkspaceFolderNow = async () => {
+    setFolderBusy(true);
+    try {
+      await writeWorkspaceFolderSnapshot({ ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() });
+      setWorkspaceFolderStatus(await getWorkspaceFolderStatus());
+      setBackupNotice('نسخهٔ فعلی فضای کاری در پوشهٔ این دستگاه ذخیره شد.');
+    } catch (error) { setBackupNotice(error instanceof Error ? error.message : 'ذخیره در پوشه ناموفق بود.'); }
+    finally { setFolderBusy(false); }
+  };
+
+  const handleImportExternalFolderSnapshot = async () => {
+    if (!externalFolderSnapshot) return;
+    if (!window.confirm('این فایل یک نسخهٔ کامل از فضای کاری است و بازیابی آن ممکن است داده‌های فعلی این دستگاه را جایگزین کند. ادامه می‌دهید؟')) return;
+    setFolderBusy(true);
+    try {
+      const result = await onImportBackup(externalFolderSnapshot);
+      if (result) {
+        setExternalFolderSnapshot(null);
+        await writeWorkspaceFolderSnapshot({ ...createFullBackupSnapshot(), bankReconciliation: await exportBankReconciliationBackup() });
+        setBackupNotice('نسخهٔ پوشه بازیابی شد و فایل با وضعیت فعلی برنامه به‌روزرسانی شد.');
+      } else setBackupNotice('بازیابی انجام نشد؛ داده‌های فعلی حفظ شدند.');
+    } catch (error) { setBackupNotice(error instanceof Error ? error.message : 'بازیابی نسخهٔ پوشه ناموفق بود.'); }
+    finally { setFolderBusy(false); }
   };
 
   const handlePhotoUpload = (
@@ -316,7 +491,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           onNotify('تصویر پروفایل اپراتور ذخیره شد.');
         } else {
           onUpdateInvoiceSettings({ ...invoiceSettings, logoDataUrl: reader.result });
-          onNotify('لوگوی اختصاصی فاکتور ذخیره شد.');
+          onNotify('لوگو به پیش‌نویس فاکتور اضافه شد؛ برای ثبت پایدار، ذخیره تنظیمات فاکتور را بزنید.');
         }
       }
     };
@@ -389,9 +564,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             )}
           </div>
-          {matchedHints.length > 0 && (
+          {visibleHints.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
-              {matchedHints.map((h) => (
+              {visibleHints.map((h) => (
                 <button
                   key={h.label}
                   type="button"
@@ -416,7 +591,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             { id: 'invoice' as const, label: 'طراحی فاکتور و چاپ', icon: 'receipt_long' },
             { id: 'backup' as const, label: 'اسنپ‌شات محلی و پشتیبان', icon: 'backup' },
             { id: 'p2p' as const, label: 'همگام‌سازی P2P، آفلاین و سیستم', icon: 'hub' },
-          ].map((tab) => (
+          ].filter((tab) => role !== 'supervisor' || tab.id === 'backup').map((tab) => (
             <button
               key={tab.id}
               type="button"
@@ -1167,6 +1342,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <span className="font-semibold">مشخصات حساب بانکی و شبا جهت درج در فاکتور</span>
               <input type="text" value={company.bankInfo} onChange={(e) => onUpdateCompany({ ...company, bankInfo: e.target.value })} className="px-3 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant" />
             </label>
+            <div className="sm:col-span-2 flex items-center justify-between gap-3 pt-2 border-t border-light-outline-variant">
+              <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                تغییرات تا زمان ذخیره، فقط پیش‌نویس همین پنجره هستند.
+              </span>
+              <button type="button" disabled={!companyDirty || savingCompany} onClick={() => void handleSaveCompany()} className="px-4 py-2 rounded-xl bg-light-primary text-white font-semibold disabled:opacity-40">
+                {savingCompany ? 'در حال ذخیره…' : 'ذخیره تنظیمات شرکت'}
+              </button>
+            </div>
           </div>
         )}
 
@@ -1317,12 +1500,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               ))}
             </div>
+
+            <div className="flex items-center justify-between gap-3 pt-3 border-t border-light-outline-variant">
+              <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                تغییرات طراحی فاکتور تا زمان ذخیره، فقط پیش‌نویس هستند.
+              </span>
+              <button type="button" disabled={!invoiceSettingsDirty || savingInvoiceSettings} onClick={() => void handleSaveInvoiceSettings()} className="px-4 py-2 rounded-xl bg-light-primary text-white font-semibold disabled:opacity-40">
+                {savingInvoiceSettings ? 'در حال ذخیره…' : 'ذخیره تنظیمات فاکتور'}
+              </button>
+            </div>
           </div>
         )}
 
         {/* TAB 4: Local Snapshots Manager + JSON Backup & Demo Reset */}
         {activeTab === 'backup' && (
           <div className="flex flex-col gap-3 text-[12px]">
+            {userPrefs.permissions.canManageBackups ? (
+              <>
+            <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2.5">
+              <div className="font-bold">پوشهٔ کاری مستقل این دستگاه</div>
+              <div className="text-[11px] text-light-on-surface-variant">هر دستگاه پوشهٔ خودش را انتخاب می‌کند. نسخهٔ کامل داده‌های کاری به‌صورت JSON و بدون رمزگذاری در فایل hesab-workspace.json ذخیره می‌شود؛ پوشه‌ای خصوصی انتخاب کنید. IndexedDB همچنان مخزن عملیاتی برنامه است.</div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={"px-2 py-1 rounded-lg text-[11px] font-semibold " + (workspaceFolderStatus.connected && workspaceFolderStatus.permission === "granted" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800")}>{workspaceFolderStatus.connected ? 'پوشه: ' + (workspaceFolderStatus.folderName || 'متصل') + ' · مجوز: ' + workspaceFolderStatus.permission : workspaceFolderStatus.supported ? 'پوشه‌ای انتخاب نشده' : 'انتخاب پوشه در این مرورگر پشتیبانی نمی‌شود'}</span>
+                <button type="button" disabled={folderBusy || !workspaceFolderStatus.supported} onClick={handleSaveToLocalFolder} className="px-3 py-1.5 rounded-lg bg-light-primary text-white font-semibold disabled:opacity-50">{workspaceFolderStatus.connected ? 'تغییر پوشه' : 'انتخاب پوشهٔ کاری'}</button>
+                <button type="button" disabled={folderBusy || !workspaceFolderStatus.connected} onClick={handleSyncWorkspaceFolderNow} className="px-3 py-1.5 rounded-lg bg-light-tertiary text-white font-semibold disabled:opacity-50">ذخیرهٔ فوری</button>
+                <button type="button" disabled={folderBusy || !workspaceFolderStatus.connected} onClick={async () => { await disconnectWorkspaceFolder(); setWorkspaceFolderStatus(await getWorkspaceFolderStatus()); setExternalFolderSnapshot(null); setBackupNotice('اتصال پوشهٔ این دستگاه قطع شد؛ داده‌های محلی برنامه حذف نشدند.'); }} className="px-3 py-1.5 rounded-lg border border-light-outline-variant disabled:opacity-50">قطع اتصال</button>
+              </div>
+              {externalFolderSnapshot && <div className="rounded-lg border border-amber-400/60 bg-amber-50 dark:bg-amber-950/20 p-3 space-y-2"><div className="font-semibold text-amber-800 dark:text-amber-200">تغییر بیرونی در فایل پوشه شناسایی شد.</div><div className="text-[11px]">این نسخه خودکار وارد فضای کاری نشده؛ بازیابی نسخهٔ کامل ممکن است داده‌های فعلی را جایگزین کند.</div><button type="button" disabled={folderBusy} onClick={handleImportExternalFolderSnapshot} className="px-3 py-1.5 rounded-lg bg-amber-700 text-white font-semibold disabled:opacity-50">بررسی و بازیابی نسخهٔ پوشه</button></div>}
+            </div>
             <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1376,7 +1581,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="font-bold">دریافت نسخه پشتیبان کامل (JSON) و پوشه محلی</div>
+                <div className="font-bold">دریافت نسخه پشتیبان کامل (JSON)</div>
                 <div className="text-[11px] text-light-on-surface-variant">
                   شامل تمامی اسناد، فاکتورها، چک‌ها، انبار FIFO، دارایی‌ها، نرخ ارز و تنظیمات کاربر
                 </div>
@@ -1384,14 +1589,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={handleDownloadJsonBackup} className="px-3.5 py-2 rounded-xl bg-light-primary text-white font-semibold cursor-pointer">
                   دانلود فایل پشتیبان JSON
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveToLocalFolder}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-light-tertiary text-white font-semibold cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[16px]">folder_open</span>
-                  ذخیره مستقیم در پوشه محلی
                 </button>
               </div>
             </div>
@@ -1415,7 +1612,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   dir="ltr"
                   value={backupPassphrase}
                   onChange={(e) => setBackupPassphrase(e.target.value)}
-                  placeholder="رمز عبور رمزگذاری (حداقل ۴ کاراکتر)"
+                  placeholder="رمز عبور رمزگذاری (حداقل ۴ نویسه؛ برای ابر ۱۲ نویسه)"
                   className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-[12px]"
                 />
                 <button
@@ -1426,6 +1623,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   دانلود بکاپ رمزگذاری‌شده
                 </button>
               </div>
+            </div>
+
+            <div className="p-4 rounded-xl bg-sky-600/10 border border-sky-500/25 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold">بکاپ ابری رمزگذاری‌شدهٔ Supabase</div>
+                  <div className="text-[11px] text-light-on-surface-variant">فقط ciphertext با AES-256-GCM در Storage خصوصی ذخیره می‌شود؛ رمز عبور و متن خام از دستگاه خارج نمی‌شوند.</div>
+                </div>
+                <button type="button" disabled={cloudBackupBusy} onClick={() => void handleRefreshEncryptedCloudBackups()} className="px-3 py-1.5 rounded-lg border border-light-outline-variant text-xs font-semibold disabled:opacity-50">به‌روزرسانی فهرست</button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" disabled={cloudBackupBusy || backupPassphrase.trim().length < 12} onClick={() => void handleUploadEncryptedCloudBackup()} className="px-4 py-1.5 rounded-lg bg-sky-700 text-white text-xs font-semibold disabled:opacity-50">{cloudBackupBusy ? 'در حال پردازش…' : 'رمزگذاری و آپلود بکاپ'}</button>
+                <input type="password" dir="ltr" value={restorePassphrase} onChange={(e) => setRestorePassphrase(e.target.value)} placeholder="رمز بازیابی بکاپ انتخاب‌شده" className="w-full sm:flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-white dark:bg-dark-surface-container-low border border-light-outline-variant font-mono text-xs" />
+              </div>
+              {!getSavedSharedSession() && <div className="text-[11px] text-amber-700 dark:text-amber-300">برای بکاپ ابری ابتدا به فضای کاری مشترک وارد شوید. عملیات محلی بدون این اتصال همچنان فعال است.</div>}
+              <div className="space-y-2">
+                {cloudBackups.length === 0
+                  ? <div className="text-[11px] text-light-on-surface-variant">هنوز بکاپ ابری ثبت نشده یا فهرست در دسترس نیست.</div>
+                  : cloudBackups.map((backup) => (
+                    <div key={backup.backup_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-light-outline-variant bg-white/60 dark:bg-dark-surface-container-low/60 p-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold" dir="ltr">{new Date(backup.created_at).toLocaleString()}</div>
+                        <div className="text-[10px] text-light-on-surface-variant" dir="ltr">{(backup.byte_size / 1024 / 1024).toFixed(2)} MB · {backup.device_id} · SHA-256 {backup.sha256.slice(0, 12)}…</div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button type="button" disabled={cloudBackupBusy || restorePassphrase.trim().length < 4} onClick={() => void handleRestoreEncryptedCloudBackup(backup.backup_id)} className="px-2.5 py-1 rounded-md bg-emerald-700 text-white text-[11px] disabled:opacity-50">بازیابی</button>
+                        <button type="button" disabled={cloudBackupBusy} onClick={() => void handleDeleteEncryptedCloudBackup(backup.backup_id)} className="px-2.5 py-1 rounded-md border border-red-500/40 text-red-700 dark:text-red-300 text-[11px] disabled:opacity-50">حذف</button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+              {backupNotice && (
+                <div role="status" className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                  {backupNotice}
+                </div>
+              )}
             </div>
 
             <div className="p-4 rounded-xl bg-light-surface-container-low/75 dark:bg-dark-surface-container/75 border border-light-outline-variant space-y-2.5">
@@ -1455,7 +1688,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             const allSelected = Object.values(restoreScope).every(Boolean);
                             if (allSelected) return rawText;
                             const cloned = { ...obj };
-                            if (!restoreScope.journals) delete cloned.journals;
+                            if (!restoreScope.journals) { delete cloned.journals; delete cloned.bankReconciliation; }
                             if (!restoreScope.invoices) delete cloned.invoices;
                             if (!restoreScope.inventory) {
                               delete cloned.inventory;
@@ -1482,16 +1715,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           if (isEncryptedBackupEnvelope(parsed)) {
                             if (restorePassphrase.trim().length >= 4) {
                               const plain = await decryptBackupPayload(parsed, restorePassphrase);
-                              onImportBackup(filterSnapshotJson(plain));
-                              setPendingEncryptedRaw(null);
-                              setBackupNotice('فایل رمزگذاری‌شده رمزگشایی و بخش‌های انتخابی بازیابی شدند.');
+                              const restored = await onImportBackup(filterSnapshotJson(plain));
+                              if (restored === true) {
+                                setPendingEncryptedRaw(null);
+                                setBackupNotice('فایل رمزگذاری‌شده رمزگشایی و بازیابی شد.');
+                              } else if (restored === 'partial') {
+                                setPendingEncryptedRaw(null);
+                                setBackupNotice('داده‌های اصلی در مخزن پایدار ثبت شدند، اما همگام‌سازی نسخهٔ مرورگر کامل نشد؛ داده‌های سایت را پاک نکنید.');
+                              } else {
+                                setBackupNotice('بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
+                              }
                             } else {
                               setPendingEncryptedRaw(reader.result);
                               setBackupNotice('فایل رمزگذاری‌شده شناسایی شد؛ لطفاً رمز عبور فایل را وارد و تایید کنید.');
                             }
                           } else {
-                            onImportBackup(filterSnapshotJson(reader.result));
-                            setPendingEncryptedRaw(null);
+                            const restored = await onImportBackup(filterSnapshotJson(reader.result));
+                            if (restored === true) {
+                              setPendingEncryptedRaw(null);
+                              setBackupNotice('فایل پشتیبان با موفقیت بازیابی شد.');
+                            } else if (restored === 'partial') {
+                              setPendingEncryptedRaw(null);
+                              setBackupNotice('داده‌های اصلی در مخزن پایدار ثبت شدند، اما همگام‌سازی نسخهٔ مرورگر کامل نشد؛ داده‌های سایت را پاک نکنید.');
+                            } else {
+                              setBackupNotice('بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
+                            }
                           }
                         } catch (err) {
                           const msg = err instanceof Error ? err.message : 'فایل JSON معتبر نیست یا رمز عبور نادرست است.';
@@ -1542,10 +1790,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       try {
                         const env = JSON.parse(pendingEncryptedRaw);
                         const plain = await decryptBackupPayload(env, restorePassphrase);
-                        onImportBackup(plain);
-                        setPendingEncryptedRaw(null);
-                        setRestorePassphrase('');
-                        setBackupNotice('بکاپ رمزگذاری‌شده با موفقیت رمزگشایی و بازیابی شد.');
+                        const restored = await onImportBackup(plain);
+                        if (restored === true) {
+                          setPendingEncryptedRaw(null);
+                          setRestorePassphrase('');
+                          setBackupNotice('بکاپ رمزگذاری‌شده با موفقیت بازیابی شد.');
+                        } else if (restored === 'partial') {
+                          setPendingEncryptedRaw(null);
+                          setRestorePassphrase('');
+                          setBackupNotice('داده‌های اصلی در مخزن پایدار ثبت شدند، اما همگام‌سازی نسخهٔ مرورگر کامل نشد؛ داده‌های سایت را پاک نکنید.');
+                        } else {
+                          setBackupNotice('بازیابی انجام نشد؛ داده‌های قبلی حفظ شدند.');
+                        }
                       } catch (err) {
                         const msg = err instanceof Error ? err.message : 'رمز عبور اشتباه است.';
                         setBackupNotice(msg);
@@ -1565,6 +1821,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
             </div>
 
+              </>
+            ) : (
+              <div className="p-4 rounded-xl bg-light-surface-container-low border border-light-outline-variant text-[12px]">
+                این نقش اجازه ایجاد، بررسی یا بازیابی نسخه پشتیبان را ندارد.
+              </div>
+            )}
+            <div className={userPrefs.permissions.canManageSettings ? "space-y-3" : "hidden"}>
             <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2">
               <div className="font-bold">بازنشانی انتخابی بخش‌ها (Selective Reset Center)</div>
               <div className="flex flex-wrap gap-2">
@@ -1602,6 +1865,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button type="button" onClick={onResetDemo} className="px-4 py-2 rounded-xl bg-light-error text-white font-semibold cursor-pointer">
                 بازنشانی کامل برنامه
               </button>
+              </div>
             </div>
           </div>
         )}
@@ -1717,104 +1981,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <option value="server_wins">اولویت با ایستگاه اصلی</option>
                   </select>
                 </label>
-              </div>
-
-              {/* Express LAN / Network Mesh Relay Controls */}
-              <div className="p-3 rounded-xl bg-white/85 dark:bg-dark-surface-container-low border border-light-outline-variant space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="flex items-center gap-2 cursor-pointer font-bold">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(userPrefs.meshRelayEnabled)}
-                      onChange={(e) =>
-                        onUpdateUserPrefs({ ...userPrefs, meshRelayEnabled: e.target.checked })
-                      }
-                    />
-                    <span>فعال‌سازی رله شبکه محلی و بین‌دستگاهی (Express Mesh Relay)</span>
-                  </label>
-                  {relayHealth && (
-                    <span className="px-2 py-0.5 rounded-lg bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-bold tabular-nums">
-                      دستگاه‌های ثبت‌شده: {toPersianDigits(relayHealth.deviceCount)} · صف رله:{' '}
-                      {toPersianDigits(relayHealth.queuedMessagesCount)}
-                    </span>
-                  )}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                  <label className="sm:col-span-6 flex flex-col gap-1">
-                    <span className="text-[11px] font-semibold">آدرس سرور رله شبکه (LAN / Express API)</span>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={userPrefs.meshRelayUrl ?? '/api/mesh'}
-                      onChange={(e) =>
-                        onUpdateUserPrefs({ ...userPrefs, meshRelayUrl: e.target.value })
-                      }
-                      placeholder="/api/mesh یا http://192.168.1.50:3000/api/mesh"
-                      className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[11px]"
-                    />
-                  </label>
-                  <div className="sm:col-span-6 flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      disabled={relayBusy}
-                      onClick={async () => {
-                        setRelayBusy(true);
-                        try {
-                          const reg = await registerMeshRelayDevice({
-                            relayBaseUrl: userPrefs.meshRelayUrl,
-                            deviceName: userPrefs.deviceName || userPrefs.displayName,
-                          });
-                          const health = await checkMeshRelayHealth(userPrefs.meshRelayUrl);
-                          setRelayHealth(health);
-                          const msg = `دستگاه با شناسه ${reg.deviceId.slice(0, 12)} در رله ثبت شد (${toPersianDigits(health.deviceCount)} دستگاه فعال).`;
-                          setRelayStatusMsg(msg);
-                          onNotify(msg);
-                        } catch (err) {
-                          const msg =
-                            err instanceof Error
-                              ? `خطای اتصال به رله: ${err.message}`
-                              : 'اتصال به سرور رله ناموفق بود.';
-                          setRelayStatusMsg(msg);
-                          onNotify(msg);
-                        } finally {
-                          setRelayBusy(false);
-                        }
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-                    >
-                      {relayBusy ? 'در حال بررسی...' : 'ثبت دستگاه و تست رله'}
-                    </button>
-                    {onSyncRelayNow && (
-                      <button
-                        type="button"
-                        disabled={relayBusy || !userPrefs.meshRelayEnabled}
-                        onClick={async () => {
-                          setRelayBusy(true);
-                          try {
-                            await onSyncRelayNow();
-                            const health = await checkMeshRelayHealth(userPrefs.meshRelayUrl);
-                            setRelayHealth(health);
-                            setRelayStatusMsg('همگام‌سازی دلتا و Ack با سرور رله انجام شد.');
-                          } catch (err) {
-                            setRelayStatusMsg(
-                              err instanceof Error ? err.message : 'خطا در همگام‌سازی رله'
-                            );
-                          } finally {
-                            setRelayBusy(false);
-                          }
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-40"
-                      >
-                        همگام‌سازی فوری با رله
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {relayStatusMsg && (
-                  <div className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
-                    {relayStatusMsg}
-                  </div>
-                )}
               </div>
 
               {/* Local Device Cryptographic Identity & Reciprocal Pairing Controls */}
@@ -1949,6 +2115,63 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
+
+                {/* Direct WebRTC connection: exchange offer/answer text over QR, messaging, or local file. */}
+                <div className="p-3 rounded-xl bg-white/85 dark:bg-dark-surface-container-low border border-light-outline-variant space-y-2.5">
+                  <div className="font-bold text-[11px]">اتصال مستقیم رمزگذاری‌شده بین دستگاه‌ها (WebRTC)</div>
+                  <div className="text-[10.5px] text-light-on-surface-variant">
+                    پیشنهاد و پاسخ اتصال را بین دو دستگاه جفت‌شده جابه‌جا کنید. پس از برقراری DataChannel، تغییرات از مسیر مستقیم دستگاه‌به‌دستگاه ارسال می‌شوند؛ هیچ صف یا پایگاه داده رله‌ای استفاده نمی‌شود.
+                  </div>
+                  <textarea value={peerSignalInput} onChange={(e) => setPeerSignalInput(e.target.value)} rows={3} dir="ltr"
+                    placeholder="کد اتصال دستگاه مقابل را اینجا وارد کنید"
+                    className="w-full p-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[10px]" />
+                  <div className="flex flex-wrap gap-1.5">
+                    <button type="button" disabled={!meshIdentity?.deviceId || !peerSignalInput.trim()}
+                      onClick={async () => {
+                        try {
+                          const signal = JSON.parse(peerSignalInput) as { kind?: string; fromDeviceId?: string };
+                          if (signal.kind === 'answer') {
+                            await acceptPeerAnswer(peerSignalInput.trim(), meshIdentity!.deviceId);
+                            setPeerTransportStatus('پاسخ پذیرفته شد؛ در حال برقراری اتصال مستقیم...');
+                          } else if (signal.kind === 'offer') {
+                            const peer = pairedPeers.find((item) => item.deviceId === signal.fromDeviceId && item.status === 'paired');
+                            if (!peer) throw new Error('دستگاه فرستنده در فهرست دستگاه‌های جفت‌شده نیست.');
+                            const answer = await acceptPeerOffer(peerSignalInput.trim(), {
+                              localDeviceId: meshIdentity!.deviceId,
+                              localDeviceName: userPrefs.deviceName || userPrefs.displayName || 'مدیر',
+                              remoteDeviceId: peer.deviceId,
+                              sharedToken: peer.inboundToken,
+                            });
+                            setPeerSignalOutput(answer);
+                            setPeerTransportStatus('پاسخ ساخته شد؛ آن را به دستگاه پیشنهاددهنده برگردانید.');
+                          } else {
+                            throw new Error('کد واردشده پیشنهاد یا پاسخ معتبر WebRTC نیست.');
+                          }
+                        } catch (err) {
+                          setPeerTransportStatus(err instanceof Error ? err.message : 'برقراری اتصال مستقیم ناموفق بود.');
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold disabled:opacity-40">
+                      پردازش پیشنهاد / پاسخ
+                    </button>
+                    <button type="button" disabled={!peerSignalOutput}
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(peerSignalOutput);
+                          setPeerTransportStatus('کد پاسخ در کلیپ‌بورد کپی شد.');
+                        } catch {
+                          setPeerTransportStatus('کپی خودکار ممکن نیست؛ متن پاسخ را دستی انتخاب و کپی کنید.');
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-light-tertiary text-white text-[11px] font-semibold disabled:opacity-40">
+                      کپی پاسخ اتصال
+                    </button>
+                  </div>
+                  {peerSignalOutput && <textarea value={peerSignalOutput} readOnly rows={3} dir="ltr"
+                    className="w-full p-2 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant font-mono text-[10px]" />}
+                  {peerTransportStatus && <div className="text-[10.5px] font-semibold text-indigo-700 dark:text-indigo-300">{peerTransportStatus}</div>}
+                </div>
+
                 {/* Paired Peers List */}
                 {pairedPeers.length > 0 && (
                   <div className="space-y-1.5 pt-2 border-t border-light-outline-variant/60">
@@ -1986,6 +2209,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <button
                               type="button"
                               onClick={async () => {
+                                try {
+                                  if (!meshIdentity?.deviceId) throw new Error('هویت رمزنگاری دستگاه آماده نیست.');
+                                  const offer = await createPeerOffer({
+                                    localDeviceId: meshIdentity.deviceId,
+                                    localDeviceName: userPrefs.deviceName || userPrefs.displayName || 'مدیر',
+                                    remoteDeviceId: peer.deviceId,
+                                    sharedToken: peer.outboundToken,
+                                  });
+                                  setPeerSignalOutput(offer);
+                                  setPeerTransportStatus('پیشنهاد اتصال برای ' + peer.deviceName + ' ساخته شد؛ آن را به دستگاه مقابل منتقل کنید.');
+                                } catch (err) {
+                                  setPeerTransportStatus(err instanceof Error ? err.message : 'ساخت پیشنهاد اتصال ناموفق بود.');
+                                }
+                              }}
+                              className="px-2 py-1 rounded bg-indigo-600 text-white text-[10.5px] font-semibold cursor-pointer"
+                            >
+                              پیشنهاد اتصال مستقیم
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
                                 const now = new Date().toISOString();
                                 await savePairedPeerToIdb({ ...peer, lastHealthCheckAt: now });
                                 broadcastMeshPacket({
@@ -2013,14 +2257,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   targetDeviceId: peer.deviceId,
                                   sentAt: new Date().toISOString(),
                                 });
-                                if (userPrefs.meshRelayEnabled && meshIdentity?.deviceId) {
-                                  void revokeMeshRelayPeer({
-                                    relayBaseUrl: userPrefs.meshRelayUrl,
-                                    deviceId: meshIdentity.deviceId,
-                                    targetDeviceId: peer.deviceId,
-                                    pairedToken: peer.outboundToken,
-                                  });
-                                }
                                 setPairedPeers(await loadPairedPeersFromIdb());
                                 onNotify(`دسترسی دستگاه ${peer.deviceName} لغو شد.`);
                               }}

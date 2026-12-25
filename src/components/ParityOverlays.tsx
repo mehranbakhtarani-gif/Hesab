@@ -317,7 +317,7 @@ export const OfflineQueueMonitorDrawer: React.FC<{
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
           <div>
-            <h2 className="font-title text-[15px] font-bold">مانیتور صف همگام‌سازی آفلاین و تداخل نسخه‌ها</h2>
+            <h2 className="font-title text-[15px] font-bold">وضعیت فعالیت‌های آفلاین و تداخل نسخه‌ها</h2>
             <p className="text-[11px] text-light-on-surface-variant">
               {toPersianDigits(pendingCount)} مورد در انتظار ارسال · {toPersianDigits(conflictCount)} مورد دارای تداخل نسخه
             </p>
@@ -334,7 +334,7 @@ export const OfflineQueueMonitorDrawer: React.FC<{
             className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold cursor-pointer inline-flex items-center gap-1"
           >
             <span className="material-symbols-outlined text-[15px]">sync</span>
-            <span>ارسال مجدد موارد در انتظار</span>
+            <span>تلاش مجدد برای ارسال P2P</span>
           </button>
           <button
             type="button"
@@ -348,7 +348,7 @@ export const OfflineQueueMonitorDrawer: React.FC<{
         <div className="space-y-2">
           {items.length === 0 ? (
             <div className="p-6 text-center rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface-variant">
-              صف آفلاین کاملاً خالی و همگام است.
+              فعالیت معوقی در این فهرست نیست؛ وضعیت تحویل واقعی در صف پایدار P2P نگهداری می‌شود.
             </div>
           ) : (
             items.map((item) => (
@@ -401,7 +401,7 @@ export const SyncConflictResolutionModal: React.FC<{
   item: OfflineQueueItem | null;
   onResolve: (id: string, resolution: 'keep_local' | 'keep_server') => void;
   onClose: () => void;
-}> = ({ item, onResolve, onClose }) => {
+}> = ({ item, onClose }) => {
   if (!item) return null;
   return (
     <div
@@ -416,7 +416,7 @@ export const SyncConflictResolutionModal: React.FC<{
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-light-outline-variant pb-2">
-          <h3 className="font-title text-[14px] font-bold">انتخاب نسخه معتبر برای رفع تداخل</h3>
+          <h3 className="font-title text-[14px] font-bold">تداخل نیازمند رسیدگی پایدار</h3>
           <button type="button" onClick={onClose} className="cursor-pointer">
             <span className="material-symbols-outlined">close</span>
           </button>
@@ -445,13 +445,11 @@ export const SyncConflictResolutionModal: React.FC<{
             </div>
             <button
               type="button"
-              onClick={() => {
-                onResolve(item.id, 'keep_local');
-                onClose();
-              }}
-              className="w-full py-1.5 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer"
+              disabled
+              className="w-full py-1.5 rounded-lg bg-indigo-600/40 text-white/70 font-semibold cursor-not-allowed"
+              title="حل تعارض پایدار هنوز پیاده‌سازی نشده است"
             >
-              تایید و حفظ نسخه محلی
+              حفظ نسخه محلی (غیرفعال)
             </button>
           </div>
           <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col justify-between gap-2.5">
@@ -466,18 +464,16 @@ export const SyncConflictResolutionModal: React.FC<{
             </div>
             <button
               type="button"
-              onClick={() => {
-                onResolve(item.id, 'keep_server');
-                onClose();
-              }}
-              className="w-full py-1.5 rounded-lg bg-amber-600 text-white font-semibold cursor-pointer"
+              disabled
+              className="w-full py-1.5 rounded-lg bg-amber-600/40 text-white/70 font-semibold cursor-not-allowed"
+              title="حل تعارض پایدار هنوز پیاده‌سازی نشده است"
             >
-              جایگزینی با نسخه همکار
+              جایگزینی با نسخه همکار (غیرفعال)
             </button>
           </div>
         </div>
         <p className="text-[10.5px] text-light-on-surface-variant text-center">
-          پس از انتخاب نسخه نهایی، رخداد رفع تداخل به‌صورت خودکار در گزارش ممیزی (Audit Log) ثبت می‌شود.
+          انتخاب نسخه تا زمان پیاده‌سازی commit دامنه‌ای و ثبت پایدار در ژورنال P2P غیرفعال است؛ این مورد باز می‌ماند و هیچ داده‌ای جایگزین نمی‌شود.
         </p>
       </div>
     </div>

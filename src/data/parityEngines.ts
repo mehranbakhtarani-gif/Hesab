@@ -4,7 +4,6 @@ import {
   InvoiceRecord,
   JournalEntry,
   NavTab,
-  OfflineQueueItem,
   PartyRecord,
 } from '../types';
 import {
@@ -27,6 +26,8 @@ export interface EncryptedBackupEnvelope {
   iv: string;
   ciphertext: string;
   createdAt: string;
+  /** PBKDF2 rounds; optional only for backwards compatibility with existing V1 files. */
+  iterations?: number;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -53,11 +54,14 @@ export function isEncryptedBackupEnvelope(obj: unknown): obj is EncryptedBackupE
     rec.format === 'BILLION_HESAB_ENC_V1' &&
     typeof rec.ciphertext === 'string' &&
     typeof rec.salt === 'string' &&
-    typeof rec.iv === 'string'
+    typeof rec.iv === 'string' &&
+    (rec.iterations === undefined || (
+      Number.isInteger(rec.iterations) && Number(rec.iterations) >= 60_000 && Number(rec.iterations) <= 1_000_000
+    ))
   );
 }
 
-async function deriveAesKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
+async function deriveAesKey(password: string, salt: Uint8Array, iterations = 60_000): Promise<CryptoKey> {
   const enc = new TextEncoder();
   const baseKey = await globalThis.crypto.subtle.importKey(
     'raw',
@@ -70,7 +74,7 @@ async function deriveAesKey(password: string, salt: Uint8Array): Promise<CryptoK
     {
       name: 'PBKDF2',
       salt: salt as BufferSource,
-      iterations: 60000,
+      iterations,
       hash: 'SHA-256',
     },
     baseKey,
@@ -103,6 +107,7 @@ export async function encryptBackupPayload(
     return {
       format: 'BILLION_HESAB_ENC_V1',
       alg: 'AES-GCM-PBKDF2',
+      iterations: 60_000,
       salt: bytesToBase64(salt),
       iv: bytesToBase64(iv),
       ciphertext: bytesToBase64(new Uint8Array(cipherBuf)),
@@ -145,7 +150,7 @@ export async function decryptBackupPayload(
       const salt = base64ToBytes(envelope.salt);
       const iv = base64ToBytes(envelope.iv);
       const cipherBytes = base64ToBytes(envelope.ciphertext);
-      const key = await deriveAesKey(cleanPass, salt);
+      const key = await deriveAesKey(cleanPass, salt, envelope.iterations ?? 60_000);
       const plainBuf = await globalThis.crypto.subtle.decrypt(
         { name: 'AES-GCM', iv: iv as BufferSource },
         key,
@@ -780,52 +785,3 @@ export function buildFinancialHeatmapCells(
   return cells;
 }
 
-export const INITIAL_OFFLINE_QUEUE: OfflineQueueItem[] = [
-  {
-    id: 'oq-1',
-    module: 'invoices',
-    title: 'همگام‌سازی فاکتور INV-1404-0412 با سامانه مودیان',
-    timestamp: '۱۴۰۴/۰۹/۲۸ · ۱۴:۲۲',
-    status: 'synced',
-    retryCount: 0,
-    payloadSummary: 'فاکتور فروش رسمی · ۸۵,۰۰۰,۰۰۰ ریال',
-  },
-  {
-    id: 'oq-2',
-    module: 'journals',
-    title: 'سند پیش‌نویس ترخیص گمرکی DOC-1404-0525',
-    timestamp: '۱۴۰۴/۰۹/۲۸ · ۱۴:۳۱',
-    status: 'pending',
-    retryCount: 1,
-    payloadSummary: 'در انتظار تایید اتصال P2P با همکار شعبه ۲',
-  },
-  {
-    id: 'oq-3',
-    module: 'cheques',
-    title: 'تغییر وضعیت چک صیادی ۴۸۲۹۱۰/۸۸',
-    timestamp: '۱۴۰۴/۰۹/۲۸ · ۱۴:۳۵',
-    status: 'conflict',
-    retryCount: 2,
-    payloadSummary: 'اختلاف نسخه بین دستگاه مدیر مالی و حسابدار ارشد',
-    localVersion: 'سررسید نزدیک · پیگیری واریز ۸۵M',
-    serverVersion: 'واگذار شده به بانک ملت — شعبه مرکزی',
-  },
-];
-
-export function resolveOfflineConflict(
-  queue: OfflineQueueItem[],
-  itemId: string,
-  resolution: 'keep_local' | 'keep_server'
-): OfflineQueueItem[] {
-  return queue.map((item) => {
-    if (item.id !== itemId) return item;
-    return {
-      ...item,
-      status: 'synced',
-      payloadSummary:
-        resolution === 'keep_local'
-          ? `اعمال نسخه محلی: ${item.localVersion ?? item.payloadSummary}`
-          : `اعمال نسخه سرور/همکار: ${item.serverVersion ?? item.payloadSummary}`,
-    };
-  });
-}

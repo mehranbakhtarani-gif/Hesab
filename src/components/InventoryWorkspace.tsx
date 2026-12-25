@@ -6,16 +6,19 @@ import {
   toPersianDigits,
 } from '../data/accountingData';
 import { PRICE_TIER_LABELS, parseBulkCsvProducts } from '../data/enterpriseEngines';
+import { computeInventoryReorderForecast } from '../data/inventoryReorderForecast';
 import { downloadCsvFile, parseSpreadsheetOrCsvRows } from '../data/exportUtils';
 import { loadStored, saveStored, STORAGE_KEYS } from '../data/storage';
 import { useHardwareBarcodeScanner } from '../hooks/useAccountingShortcuts';
-import { ColumnPreferenceMap, CurrencyUnit, FifoCostLayer, InventoryItem, RbacPermissions, WarehouseMovement } from '../types';
+import { ColumnPreferenceMap, CurrencyUnit, FifoCostLayer, InventoryItem, InvoiceRecord, RbacPermissions, WarehouseMovement } from '../types';
 import { LiveTableTotalsBar, TableColumnCustomizer } from './ParityOverlays';
 import { MoreActionsMenu } from './MoreActionsMenu';
+import { SmartReorderPanel } from './SmartReorderPanel';
 
 interface InventoryWorkspaceProps {
   items: InventoryItem[];
   movements: WarehouseMovement[];
+  invoices: InvoiceRecord[];
   fifoLayers?: FifoCostLayer[];
   currencyUnit: CurrencyUnit;
   permissions: RbacPermissions;
@@ -29,8 +32,8 @@ interface InventoryWorkspaceProps {
     unitCost: number;
     referenceDoc: string;
     source?: 'movement' | 'stocktake';
-  }) => void;
-  onUpsertItem: (item: InventoryItem) => void;
+  }) => Promise<boolean>;
+  onUpsertItem: (item: InventoryItem) => Promise<boolean>;
   onBulkImportItems: (items: InventoryItem[]) => void;
   onBulkAdjustPrices: (pctDelta: number, category: string) => void;
 }
@@ -38,6 +41,7 @@ interface InventoryWorkspaceProps {
 export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
   items,
   movements,
+  invoices,
   fifoLayers = [],
   currencyUnit,
   permissions,
@@ -146,6 +150,9 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
 
   const totalInventoryValue = filteredItems.reduce((s, i) => s + i.totalValue, 0);
   const lowStockCount = items.filter((i) => i.qtyOnHand <= i.reorderPoint).length;
+  const reorderForecast = useMemo(() => computeInventoryReorderForecast(items, invoices), [items, invoices]);
+  const criticalReorderCount = Object.values(reorderForecast).filter((row) => row.urgency === 'critical').length;
+  const suggestedReorderTotal = Object.values(reorderForecast).reduce((sum, row) => sum + row.suggestedReorderQuantity, 0);
   const hasFilters =
     Boolean(search.trim()) ||
     categoryFilter !== 'همه' ||
@@ -160,7 +167,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
     setSortBy('value');
   };
 
-  const handleSubmitMovement = (e: React.FormEvent) => {
+  const handleSubmitMovement = async (e: React.FormEvent) => {
     e.preventDefault();
     const qty = Number(moveQty);
     const cost = Number(moveCost);
@@ -173,7 +180,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       setFormErr('موجودی انبار برای خروج این مقدار کافی نیست.');
       return;
     }
-    onAddMovement({
+    const committed = await onAddMovement({
       itemId: item.id,
       type: moveType,
       qty,
@@ -183,6 +190,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       unitCost: cost,
       referenceDoc: moveRef.trim() || `WH-${getTodayShamsi()}`,
     });
+    if (!committed) return;
     setModalOpen(false);
     setFormErr('');
     setMoveRef('');
@@ -198,7 +206,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
               ارزش موجودی فیلترشده:{' '}
               <span className="font-bold sensitive-money">{formatMoney(totalInventoryValue, currencyUnit)}</span> ·{' '}
-              {toPersianDigits(lowStockCount)} قلم کالا در آستانه نقطه سفارش
+              {toPersianDigits(lowStockCount)} قلم کالا در آستانه نقطه سفارش · {toPersianDigits(criticalReorderCount)} قلم بحرانی · پیشنهاد خرید: {toPersianDigits(suggestedReorderTotal)}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -315,6 +323,8 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
             </button>
           </div>
         </div>
+
+        <SmartReorderPanel items={items} invoices={invoices} currencyUnit={currencyUnit} />
 
         {/* Mobile Sticky Search & Filter Bar */}
         <div className="sm:hidden sticky top-[62px] z-20 flex items-center gap-1.5 bg-light-surface-container-lowest/92 dark:bg-dark-surface-container-low/92 backdrop-blur-sm p-1.5 -mx-1 rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant/60 shadow-sm">
@@ -703,13 +713,13 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    onUpsertItem({
+                                  onClick={async () => {
+                                    const committed = await onUpsertItem({
                                       ...item,
                                       reorderPoint: Math.max(0, Number(inlineReorder) || 0),
                                       salePriceWholesale: Math.max(0, Number(inlinePrice) || 0),
                                     });
-                                    setInlineEditId(null);
+                                    if (committed) setInlineEditId(null);
                                   }}
                                   className="px-3 py-1 rounded bg-emerald-600 text-white font-bold cursor-pointer"
                                 >
@@ -914,12 +924,12 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
       {productModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" onClick={() => setProductModalOpen(false)}>
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
               if (!editingProduct.name?.trim() || !editingProduct.sku?.trim()) return;
               const qty = Math.max(0, Number(editingProduct.qtyOnHand) || 0);
               const cost = Math.max(0, Number(editingProduct.fifoUnitCost) || 0);
-              onUpsertItem({
+              const committed = await onUpsertItem({
                 id: editingProduct.id || `inv-${Date.now()}`,
                 sku: editingProduct.sku.trim(),
                 barcode: editingProduct.barcode || `626${String(Date.now()).slice(-6)}`,
@@ -946,7 +956,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 cartonCount: Number(editingProduct.cartonCount) || 0,
                 bobbinCount: Number(editingProduct.bobbinCount) || 0,
               });
-              setProductModalOpen(false);
+              if (committed) setProductModalOpen(false);
             }}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-2xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-y-auto text-[12px]"
@@ -1254,9 +1264,9 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                 <button
                   type="button"
                   disabled={diff === 0}
-                  onClick={() => {
+                  onClick={async () => {
                     if (!target || diff === 0) return;
-                    onAddMovement({
+                    const committed = await onAddMovement({
                       itemId: target.id,
                       type: diff > 0 ? 'ورود' : 'خروج',
                       qty: Math.abs(diff),
@@ -1264,7 +1274,7 @@ export const InventoryWorkspace: React.FC<InventoryWorkspaceProps> = ({
                       referenceDoc: `STK-${getTodayShamsi()}`,
                       source: 'stocktake',
                     });
-                    setStocktakeOpen(false);
+                    if (committed) setStocktakeOpen(false);
                   }}
                   className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-50 cursor-pointer"
                 >

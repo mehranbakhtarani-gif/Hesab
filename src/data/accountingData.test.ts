@@ -35,6 +35,7 @@ import {
   buildMessengerShareUrls,
   calculateInvoiceTotals,
   computeAgingBreakdown,
+  getInvoiceDaysOverdue,
   DEFAULT_COMPANY_SETTINGS,
   filterAndSortInvoices,
   generateNextInvoiceNumber,
@@ -129,6 +130,98 @@ test('messenger share links normalize Iranian mobile numbers for WhatsApp and bu
   assert.ok(urls.telegramUrl.startsWith('https://t.me/share/url?'));
   assert.ok(urls.baleUrl.startsWith('https://ble.ir/share/url?'));
   assert.ok(urls.rubikaUrl.startsWith('https://rubika.ir/share/url?'));
+});
+
+test('computeAgingBreakdown uses only the outstanding balance and excludes stale zero-balance invoices', () => {
+  const original = INITIAL_INVOICES[0];
+  const zeroBalanceButOpenStatus = {
+    ...original,
+    id: 'aging-zero-balance',
+    status: 'ارسال شده' as const,
+    paidAmount: original.amount,
+    creditAmount: 0,
+  };
+  const partiallyPaid = {
+    ...original,
+    id: 'aging-partial-balance',
+    status: 'ارسال شده' as const,
+    paidAmount: original.amount - 25_000,
+    creditAmount: 25_000,
+  };
+
+  const aging = computeAgingBreakdown([zeroBalanceButOpenStatus, partiallyPaid]);
+  assert.equal(aging.reduce((sum, bucket) => sum + bucket.count, 0), 1);
+  assert.equal(aging.reduce((sum, bucket) => sum + bucket.amount, 0), 25_000);
+  assert.equal(aging.reduce((sum, bucket) => sum + bucket.percent, 0), 100);
+});
+
+test('shared invoice aging helper validates dates and clamps future due dates to zero', () => {
+  assert.equal(getInvoiceDaysOverdue('۱۴۰۴/۰۱/۰۱', '۱۴۰۴/۰۲/۰۱'), 31);
+  assert.equal(getInvoiceDaysOverdue('۱۴۰۴/۰۲/۰۲', '۱۴۰۴/۰۲/۰۱'), 0);
+  assert.equal(getInvoiceDaysOverdue('۱۴۰۴/۱۲/۳۰', '۱۴۰۴/۰۲/۰۱'), null);
+  assert.equal(getInvoiceDaysOverdue('۱۴۰۴/۰۱/۰۱', 'bad-date'), null);
+});
+
+test('computeAgingBreakdown derives aging from Jalali dueDate, not stale daysOverdue', () => {
+  const base = INITIAL_INVOICES[0];
+  const overdue31 = {
+    ...base,
+    id: 'aging-due-31',
+    dueDate: '۱۴۰۴/۰۱/۰۱',
+    daysOverdue: 0,
+    creditAmount: 31_000,
+  };
+  const overdue30 = {
+    ...base,
+    id: 'aging-due-30',
+    dueDate: '1404/01/02',
+    daysOverdue: 999,
+    creditAmount: 30_000,
+  };
+  const notDue = {
+    ...base,
+    id: 'aging-not-due',
+    dueDate: '۱۴۰۴/۰۲/۰۲',
+    daysOverdue: 999,
+    creditAmount: 10_000,
+  };
+  const invalidDueDate = {
+    ...base,
+    id: 'aging-invalid-date',
+    dueDate: '۱۴۰۴/۱۲/۳۰',
+    daysOverdue: 999,
+    creditAmount: 5_000,
+  };
+
+  const aging = computeAgingBreakdown(
+    [overdue31, overdue30, notDue, invalidDueDate],
+    '۱۴۰۴/۰۲/۰۱',
+  );
+  assert.equal(aging.find((bucket) => bucket.key === '31_60')?.count, 1);
+  assert.equal(aging.find((bucket) => bucket.key === '31_60')?.amount, 31_000);
+  assert.equal(aging.find((bucket) => bucket.key === '0_30')?.count, 2);
+  assert.equal(aging.find((bucket) => bucket.key === '0_30')?.amount, 40_000);
+  assert.equal(aging.reduce((sum, bucket) => sum + bucket.count, 0), 3);
+});
+
+test('computeAgingBreakdown excludes canceled invoices and invalid as-of dates without stale fallback', () => {
+  const base = INITIAL_INVOICES[0];
+  const canceled = {
+    ...base,
+    id: 'aging-canceled',
+    status: 'ابطال‌شده' as const,
+    creditAmount: 50_000,
+    daysOverdue: 500,
+  };
+  const open = {
+    ...base,
+    id: 'aging-open-invalid-asof',
+    creditAmount: 25_000,
+    daysOverdue: 500,
+  };
+  const aging = computeAgingBreakdown([canceled, open], 'not-a-date');
+  assert.equal(aging.reduce((sum, bucket) => sum + bucket.count, 0), 0);
+  assert.equal(aging.reduce((sum, bucket) => sum + bucket.amount, 0), 0);
 });
 
 test('computeAgingBreakdown and CSV export builder return consistent rows', () => {
@@ -665,7 +758,7 @@ test('buildAssetDisposalJournal produces balanced entries for sale gain, sale lo
   assert.equal(saleLoss.journal.debit, 100_000_000);
   assert.ok(saleLoss.journal.lineItems?.some((l) => l.accountCode === '70408' && l.debit === 15_000_000));
 
-  // Scrap: proceeds 0 => loss 60M (Dr 10602 40M + Dr 70408 60M vs Cr 10601 100M)
+  // Scrap: proceeds 0 => loss 60M (Dr 20199 40M + Dr 70408 60M vs Cr 10601 100M)
   const scrap = buildAssetDisposalJournal({
     asset: baseAsset,
     disposalKind: 'scrap',
@@ -675,7 +768,7 @@ test('buildAssetDisposalJournal produces balanced entries for sale gain, sale lo
   assert.equal(scrap.gainLossIrr, -60_000_000);
   assert.equal(scrap.journal.debit, scrap.journal.credit);
   assert.equal(scrap.journal.debit, 100_000_000);
-  assert.ok(scrap.journal.lineItems?.some((l) => l.accountCode === '10602' && l.debit === 40_000_000));
+  assert.ok(scrap.journal.lineItems?.some((l) => l.accountCode === '20199' && l.debit === 40_000_000));
   assert.ok(scrap.journal.lineItems?.some((l) => l.accountCode === '70408' && l.debit === 60_000_000));
   assert.ok(scrap.journal.lineItems?.some((l) => l.accountCode === '10601' && l.credit === 100_000_000));
 });

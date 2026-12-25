@@ -26,9 +26,9 @@ interface PartiesWorkspaceProps {
   currencyUnit: CurrencyUnit;
   companyName?: string;
   onNotify?: (msg: string) => void;
-  onAddParty: (party: PartyRecord) => void;
-  onBulkImportParties?: (parties: PartyRecord[]) => void;
-  onUpdateParty: (party: PartyRecord) => void;
+  onAddParty: (party: PartyRecord) => void | boolean | Promise<void | boolean>;
+  onBulkImportParties?: (parties: PartyRecord[]) => void | boolean | Promise<void | boolean>;
+  onUpdateParty: (party: PartyRecord) => void | boolean | Promise<void | boolean>;
   onPrintInvoice: (inv: InvoiceRecord) => void;
   onSettleBroker?: (brokerName: string, amountIrr: number) => void;
 }
@@ -290,7 +290,7 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
     setModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !code.trim()) {
       setFormErr('نام طرف‌حساب و کد تفصیلی الزامی است.');
@@ -315,9 +315,11 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
       status: 'فعال',
     };
     if (editingId) {
-      onUpdateParty(payload);
+      const committed = await onUpdateParty(payload);
+      if (committed === false) return;
     } else {
-      onAddParty(payload);
+      const committed = await onAddParty(payload);
+      if (committed === false) return;
     }
     setModalOpen(false);
   };
@@ -1077,10 +1079,11 @@ export const PartiesWorkspace: React.FC<PartiesWorkspaceProps> = ({
               <button type="button" onClick={() => setBatchImportOpen(false)} className="px-3 py-1.5 rounded-lg bg-light-surface-container cursor-pointer">انصراف</button>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   const parsed = parseBatchPartiesRows(parseDelimitedTextRows(batchPartyText));
                   if (parsed.length > 0) {
-                    onBulkImportParties(parsed);
+                    const committed = await onBulkImportParties(parsed);
+                    if (committed === false) return;
                   }
                   setBatchImportOpen(false);
                 }}

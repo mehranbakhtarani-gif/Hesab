@@ -33,6 +33,7 @@ import { computeLiveTrialBalance } from './accountingCore';
 import {
   formatCompactRial,
   formatMoney,
+  getInvoiceDaysOverdue,
   getTodayShamsi,
   isDateInShamsiRange,
   normalizeDigitsToAscii,
@@ -97,7 +98,18 @@ export const ROLE_ALLOWED_TABS: Record<UserRole, NavTab[]> = {
     'parties',
     'settings',
   ],
+  supervisor: ['overview', 'reports', 'audit', 'settings'],
 };
+
+export function getRoleNavigationItems(role: UserRole): {
+  primary: typeof PRIMARY_NAV_ITEMS;
+  secondary: typeof SECONDARY_NAV_ITEMS;
+} {
+  return {
+    primary: PRIMARY_NAV_ITEMS.filter((item) => isTabAllowedForRole(item.id, role)),
+    secondary: SECONDARY_NAV_ITEMS.filter((item) => isTabAllowedForRole(item.id, role)),
+  };
+}
 
 export function isTabAllowedForRole(
   tab: NavTab,
@@ -926,9 +938,11 @@ export function computeCashFlowStatement(
       return true;
     })
     .reduce((s, i) => s + i.paidAmount, 0);
-  const voucherInflow =
-    (cashRow?.turnoverDebit ?? 0) + (bankRow?.turnoverDebit ?? 0);
-  const operatingCashIn = Math.max(collectedSales, voucherInflow);
+  // Net cash/bank turnover avoids counting internal transfers twice as operating inflow.
+  const voucherNetMovement =
+    (cashRow?.turnoverDebit ?? 0) + (bankRow?.turnoverDebit ?? 0) -
+    (cashRow?.turnoverCredit ?? 0) - (bankRow?.turnoverCredit ?? 0);
+  const operatingCashIn = Math.max(collectedSales, Math.max(0, voucherNetMovement));
 
   const operatingCashOut = liveTrial
     .filter((r) => r.code.startsWith('70'))
@@ -1076,7 +1090,7 @@ export function runEnterpriseAuditChecks(params: {
   });
   const lowStock = inventory.filter((i) => i.qtyOnHand <= i.reorderPoint);
   const dueCheques = cheques.filter((c) => c.status === 'سررسید نزدیک');
-  const overdueInvoices = invoices.filter((i) => i.daysOverdue > 30 && i.creditAmount > 0);
+  const overdueInvoices = invoices.filter((i) => (getInvoiceDaysOverdue(i.dueDate) ?? 0) > 30 && i.creditAmount > 0);
   const missingTaxSerial = invoices.filter(
     (i) => i.invoiceType === 'sale' && i.status !== 'پیش‌نویس' && !i.moadianTaxId
   );
