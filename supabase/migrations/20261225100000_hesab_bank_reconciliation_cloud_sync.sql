@@ -130,6 +130,7 @@ begin
        or jsonb_array_length(v_session->'review_events') > 10000 then
       raise exception 'HESAB_BANK_SESSION_INVALID';
     end if;
+    perform pg_advisory_xact_lock(hashtextextended(v_session_id, 0));
     select baseline into v_existing_baseline from public.hesab_bank_reconciliation_sessions
       where session_id = v_session_id for update;
     if found and v_existing_baseline <> v_baseline then
