@@ -1,9 +1,9 @@
-name: PWA Preview
+name: PWA Main
 
 on:
   push:
     branches:
-      - pwa/preview
+      - main
   workflow_dispatch:
 
 permissions:
@@ -12,7 +12,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pwa-preview
+  group: pwa-main
   cancel-in-progress: true
 
 jobs:
