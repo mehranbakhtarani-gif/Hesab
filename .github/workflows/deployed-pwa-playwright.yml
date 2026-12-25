@@ -43,7 +43,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: node_modules
-          key: ${{ runner.os }}-node24-node-modules-${{ hashFiles('package-lock.json') }}-playwright-runner-v1
+          key: ${{ runner.os }}-node24-deployed-pwa-${{ hashFiles('package.json', 'package-lock.json') }}-playwright-runner-v1
       - name: Install exact resolved application dependency graph
         if: steps.node-modules-cache.outputs.cache-hit != 'true'
         run: npm ci --legacy-peer-deps
@@ -55,7 +55,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: node_modules
-          key: ${{ runner.os }}-node24-node-modules-${{ hashFiles('package-lock.json') }}-playwright-runner-v1
+          key: ${{ runner.os }}-node24-deployed-pwa-${{ hashFiles('package.json', 'package-lock.json') }}-playwright-runner-v1
       - name: Resolve installed Playwright version
         id: playwright-version
         run: echo "version=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
