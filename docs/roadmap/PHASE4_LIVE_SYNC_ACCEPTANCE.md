@@ -62,16 +62,15 @@ Per the user's release decision, physical-device acceptance for **all phases** i
 
 ## Authenticated two-device live acceptance harness
 
-A manual GitHub Actions workflow and Node 22 script now exercise the deployed Edge Function through its real authenticated `login`, `snapshot`, `apply`, `pull` and `logout` routes.
+A Node 22 script now exercises the deployed Edge Function through its real authenticated `login`, `snapshot`, `apply`, `pull` and `logout` routes. Its syntax is checked automatically by `npm test` and the standard Integration CI.
 
 - Script: `scripts/phase4-live-sync-smoke.mjs`
-- Workflow: `.github/workflows/phase4-live-sync-acceptance.yml`
 - Required repository secret: `HESAB_PHASE4_WORKSPACE_PASSWORD`
-- Select two distinct enrolled device IDs when dispatching the workflow.
+- Select two distinct enrolled device IDs using the `HESAB_PHASE4_DEVICE_A` and `HESAB_PHASE4_DEVICE_B` environment variables.
 - The script refuses to run unless `HESAB_PHASE4_CONFIRM_SESSION_REPLACEMENT=yes`.
 - It compares both starting snapshots, applies one unique non-financial marker to `auditLogs`, retries the exact same operation ID/payload, verifies the second device pulls the marker once, restores the exact original payload, and verifies both snapshots converge.
 - Cleanup is guarded by the expected version. If another writer changes `auditLogs` during the probe, the script refuses to overwrite that concurrent change and reports that cleanup needs review.
 - **Session impact:** the server replaces the active session for each selected device slot at login. The workflow therefore requires explicit confirmation and both selected devices must sign in again after the run. Do not dispatch it until both devices can be re-authenticated.
-- The workflow is intentionally manual for the live mutation step. Push/PR runs only syntax-check the harness; no production data is changed by ordinary CI.
+- Run the script manually from a trusted Node 22 environment only after coordinating the session replacement and re-login. Ordinary CI only syntax-checks the harness; it never changes production data.
 
 This harness provides an authenticated API-level round-trip gate. It does not replace the final browser-client and physical-device acceptance, including offline behavior and carrier NAT.
