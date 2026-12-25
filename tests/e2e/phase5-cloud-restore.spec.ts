@@ -175,7 +175,7 @@ test('encrypted cloud backup restores through Settings UI and preserves local st
 
   await restorePassphrase.fill(PASSPHRASE);
   await restoreButton.click();
-  await expect(settings.getByText('بکاپ ابری پس از اعتبارسنجی و رمزگشایی با موفقیت بازیابی شد.')).toBeVisible();
+  await expect(settings.getByText('بکاپ رمزگذاری‌شده با موفقیت بازیابی شد.')).toBeVisible();
 
   expect(await readPendingRestoreJournal(page)).toEqual({
     version: 1,
