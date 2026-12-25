@@ -153,17 +153,17 @@ test('apply uses a stable caller-supplied operation id and rejects invalid recor
     assert.equal(new Headers(init.headers).get('authorization'), `Bearer ${testSession.token}`);
     assert.deepEqual(JSON.parse(String(init.body)), {
       action: 'apply',
-      operation_id: 'retry-stable-operation-001',
+      operation_id: 'a1000000-0000-4000-8000-000000000001',
       changes: [{ record_key: 'journals', expected_version: 3, data: [] }],
     });
     return new Response(JSON.stringify({
-      result: { status: 'applied', operation_id: 'retry-stable-operation-001', records: [{ record_key: 'journals', version: 4 }] },
+      result: { status: 'applied', operation_id: 'a1000000-0000-4000-8000-000000000001', records: [{ record_key: 'journals', version: 4 }] },
     }), { status: 200, headers: { 'content-type': 'application/json' } });
   }, async () => {
     const result = await applySharedChanges(
       [{ record_key: 'journals', expected_version: 3, data: [] }],
       testSession,
-      'retry-stable-operation-001',
+      'a1000000-0000-4000-8000-000000000001',
     );
     assert.equal(result.status, 'applied');
     assert.equal(result.records?.[0]?.version, 4);
@@ -192,3 +192,88 @@ test('shared API errors preserve HTTP status, server code and conflict details',
   });
 });
 
+
+
+test('a transport retry reuses the same immutable apply operation id and payload', async () => {
+  const { applySharedChanges } = await import('./sharedSync');
+  const observed: Array<{ operation_id: string; changes: unknown }> = [];
+  let attempts = 0;
+  await withMockedSharedFetch(async (_url, init) => {
+    attempts += 1;
+    const body = JSON.parse(String(init.body)) as { operation_id: string; changes: unknown };
+    observed.push({ operation_id: body.operation_id, changes: body.changes });
+    if (attempts === 1) throw new TypeError('simulated network interruption');
+    return new Response(JSON.stringify({
+      result: { status: 'applied', operation_id: body.operation_id, records: [{ record_key: 'journals', version: 5 }] },
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }, async () => {
+    const changes = [{ record_key: 'journals' as const, expected_version: 4, data: [{ id: 'journal-1' }] }];
+    const operationId = 'a2000000-0000-4000-8000-000000000002';
+    await assert.rejects(applySharedChanges(changes, testSession, operationId), /simulated network interruption/);
+    const retried = await applySharedChanges(changes, testSession, operationId);
+    assert.equal(retried.status, 'applied');
+    assert.equal(attempts, 2);
+    assert.deepEqual(observed[1], observed[0], 'retry must preserve operation id and logical payload exactly');
+  });
+});
+
+test('cloud sync calls fail closed without a session and never start a request', async () => {
+  const { fetchSharedSnapshot, pullSharedChanges, applySharedChanges } = await import('./sharedSync');
+  let requests = 0;
+  await withMockedSharedFetch(async () => {
+    requests += 1;
+    return new Response('{}', { status: 200 });
+  }, async () => {
+    await assert.rejects(fetchSharedSnapshot(null), /ابتدا وارد فضای کاری مشترک شوید/);
+    await assert.rejects(pullSharedChanges(0, null), /نشست مشترک معتبر نیست/);
+    await assert.rejects(
+      applySharedChanges([{ record_key: 'journals', expected_version: 0, data: [] }], null, 'a3000000-0000-4000-8000-000000000003'),
+      /نشست مشترک معتبر نیست/,
+    );
+    assert.equal(requests, 0, 'missing sessions must not issue cloud requests');
+  });
+});
+
+test('apply surfaces expired or revoked session responses without converting them to success', async () => {
+  const { applySharedChanges } = await import('./sharedSync');
+  await withMockedSharedFetch(async (_url, init) => {
+    assert.equal(new Headers(init.headers).get('authorization'), `Bearer ${testSession.token}`);
+    return new Response(JSON.stringify({
+      error: 'نشست معتبر نیست؛ دوباره وارد شوید.',
+      code: 'SESSION_INVALID',
+    }), { status: 401, headers: { 'content-type': 'application/json' } });
+  }, async () => {
+    await assert.rejects(
+      applySharedChanges([{ record_key: 'journals', expected_version: 4, data: [] }], testSession, 'a4000000-0000-4000-8000-000000000004'),
+      (error: unknown) => {
+        const failure = error as Error & { status?: number; code?: string };
+        assert.equal(failure.status, 401);
+        assert.equal(failure.code, 'SESSION_INVALID');
+        return true;
+      },
+    );
+  });
+});
+
+
+test('logout clears the cached bearer session even when the revoke request is interrupted', async () => {
+  const { logoutSharedDevice } = await import('./sharedSync');
+  const removed: string[] = [];
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage: { removeItem: (key: string) => { removed.push(key); } } },
+  });
+  try {
+    await withMockedSharedFetch(async (_url, init) => {
+      assert.equal(new Headers(init.headers).get('authorization'), `Bearer ${testSession.token}`);
+      throw new TypeError('simulated revoke network interruption');
+    }, async () => {
+      await assert.rejects(logoutSharedDevice(testSession), /simulated revoke network interruption/);
+      assert.deepEqual(removed, ['hesab_shared_session_v1']);
+    });
+  } finally {
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
