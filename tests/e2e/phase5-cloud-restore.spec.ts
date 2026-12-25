@@ -19,6 +19,8 @@ async function openSettings(page: Page) {
   await sidebar.getByRole('button', { name: 'تنظیمات سیستم', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'تنظیمات کاربری، شرکت و فاکتور' });
   await expect(dialog).toBeVisible();
+  // Cloud backup controls live in the dedicated backup tab, not the profile tab.
+  await dialog.getByRole('button', { name: 'اسنپ‌شات محلی و پشتیبان', exact: true }).click();
   return dialog;
 }
 
