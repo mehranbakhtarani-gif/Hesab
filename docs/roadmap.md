@@ -1,114 +1,70 @@
-# Hesab × Billion capability integration roadmap
+# Hesab × Billion — Roadmap and Release Gates
 
-Working branch: `integration/billion-capabilities`
-Scope: bring the required Billion capabilities into Hesab. Existing Hesab business data is not a migration constraint.
+## Current authoritative checkpoint — 2026-12-25
 
-## Progress snapshot
+**Integration branch:** `integration/final-main-merge-v2`  
+**Latest integration commit:** `f302c9b50a3d6331f123c88a6b766026ad0922ea`  
+**Completed major phases:** 2 of 8. This is a phase count, not a weighted percentage. Do not reuse the obsolete 25/31 or 81% snapshot.
 
-25 of 31 tracked milestones are complete (81%). This is engineering milestone progress, not a production-readiness score.
+### Required architecture
 
-## Completed
+The application has exactly three complementary data layers:
 
-- [x] Inspect the existing Hesab local-first data and sync architecture.
-- [x] Define a symmetric three-device topology; no permanent master and no mandatory Cloudflare/Supabase dependency.
-- [x] Reuse encrypted sync batches and acknowledgement cryptography.
-- [x] Stage received batches in the durable local sync inbox before acknowledging them.
-- [x] Process encrypted acknowledgements and update sender outbox receipts.
-- [x] Add an encrypted outbound sender for pending outbox operations.
-- [x] Add a symmetric sync-round orchestrator for multiple peers.
-- [x] Add direct endpoint routing: send to a peer node, poll and acknowledge the local node.
-- [x] Add the three-device configuration and manual sync controls to SyncWorkspace.
-- [x] Add foreground-only automatic sync every 30 seconds while the PWA page is visible; avoid overlapping rounds.
-- [x] Pass CI for TypeScript, repository tests, production build and PWA artifact validation on the preceding integration commits.
-- [x] Enforce each prototype node's `MESH_DEVICE_ID` on inbox, enqueue and ACK routes; add isolation tests and include them in CI.
-- [x] Add per-peer bearer allowlists for enqueue, sender-device headers, token rotation/revocation through node configuration, and tests; validate with green CI.
-- [x] Add per-device Ed25519 key generation, non-extractable IndexedDB private-key storage, signed enqueue requests and an in-process nonce replay guard; validate signature binding and PWA build in CI.
-- [x] Add PWA-mediated one-intermediary forwarding for three-node paths, preserve the original encrypted envelope, verify authenticated origin/relay/final target, and route final ACKs back through the same intermediary; add tests and pass CI.
-- [x] Add atomic spool writes with file/directory fsync, immutable idempotent message IDs, durable deletion, startup cleanup of orphaned temp files, per-device message/byte quotas and per-sender enqueue rate limits; test and pass CI.
-- [x] Persist accepted request nonces with exclusive file creation, fsync, bounded retention and restart tests; CI validates duplicate rejection after process recreation.
-- [x] Add local spool backup/restore CLI with per-file checksums, path-traversal validation, immutable snapshots and idempotent atomic restore of mailbox and replay records.
-- [x] Display a SHA-256 device-key fingerprint and support safe local Ed25519 key rotation while retaining the old key until the replacement is generated; verify rotation and fingerprint changes in CI.
-- [x] Add a one-tap health check for the local node and both peer nodes, with independent per-device availability and HTTP error reporting; cover healthy and unavailable endpoints in tests.
-- [x] Port the Billion-style financial due-date heatmap into Hesab's overview, with receivable/payable modes, Jalali date grouping, open-item filtering and per-day document details; add aggregation tests.
-- [x] Replace the static cheque date list with an interactive Jalali cashflow calendar, monthly receivable/payable/net totals, per-day cheque details and settlement actions; validate date boundaries and aggregation with tests.
-- [x] Replace seeded AR/AP dashboard balances and static aging percentages with totals and maturity-bucket distributions calculated from open invoice records; add balance aggregation tests.
+1. **Local-first:** each device owns an independent durable IndexedDB database. Reads and writes, including accounting mutations, must work offline without P2P or Supabase. The workspace remains gated until IndexedDB recovery/hydration is complete.
+2. **P2P:** direct device-to-device synchronization. A business mutation must commit its local record and durable P2P publication intent together; receivers validate the authenticated sender, deduplicate, persist before ACK, and recover after restart.
+3. **Supabase:** authenticated cloud synchronization and encrypted cloud backup/restore. Supabase is an additional layer, never a prerequisite for local reads, writes or startup.
 
-- [x] Generate and validate short-lived (15-minute) Ed25519 pairing challenges with single-use random invitation IDs; expose challenge generation in SyncWorkspace. No bearer credential is embedded. This is prototype-only; reciprocal installation and coordinated revocation remain open.
+P2P and Supabase are the only synchronization mechanisms. No LAN/self-hosted sync server or relay is part of the target. Device-local preferences such as `pinnedInvoices` remain local and must not enter the shared record contract.
 
-## Remaining
+### Eight major phases
 
-- [x] Add opt-in spool retention/compaction with a disabled-by-default retention window, mailbox count cap and durable deletion; add automated tests. Crash-recovery acceptance testing remains open.
-- [ ] Validate all three pairwise links and fallback behavior on the intended Iranian mobile carriers and during international connectivity disruption.
-- [ ] Complete accounting conflict, duplicate delivery, missing-event, restart/retry and recovery acceptance tests.
-- [ ] Publish and verify a standalone PWA release after real-device acceptance tests.
+| Phase | Current status | Acceptance still required |
+|---|---|---|
+| 1. P2P and local persistence foundation | **Complete** | Core durable local records, P2P identity, inbox/outbox and publication protocol are in place. |
+| 2. Lifecycle v2 | **Complete** | Lifecycle/restart handling and durable retry foundations are in place. |
+| 3. Local-first IndexedDB and recovery | In progress | Complete the recovery matrix across all shared domains, including interrupted startup, inaccessible localStorage, tombstones, divergence, quota and restart. Keep all offline reads/writes independent of cloud availability. |
+| 4. P2P + Supabase live sync | In progress | Supabase live routes are enabled and deployed; authenticated login/snapshot/pull/apply round-trip and real-device retry/conflict acceptance remain open. |
+| 5. Encrypted backup and restore | In progress | Implementation exists; authenticated upload/list/download/read-back, wrong-passphrase/tamper rejection and interrupted restore must pass against the live project. |
+| 6. Remove legacy self-hosted sync | Runtime and documentation cleanup complete on Integration; final dependency/build-artifact audit remains | Confirm no legacy sync-only dependency or generated artifact remains. |
+| 7. Real-device acceptance | In progress | Automated three-browser-context WebRTC mesh acceptance passed; physical Android acceptance across restart/retry, real networks, carrier NAT and offline transitions remains open. |
+| 8. PWA Preview and Main release | Not complete | Reconcile/deploy the configured Preview branch, verify its exact deployed SHA, then complete release review. Main promotion remains blocked. |
 
-## Architecture constraints
+### Latest verified implementation
 
-- Each peer endpoint must be reachable over trusted HTTPS for direct transport.
-- Carrier CGNAT, firewalls, DNS and certificate trust can prevent inbound reachability; three independent nodes do not by themselves guarantee a network path.
-- A green CI validates the tested code paths, not real-world carrier connectivity, mobile background behavior or production security.
+- PR #239 was squash-merged into Integration as `93c6e347d507390fa2fca4a80f0074a0417e11d6`; PR #241 (roadmap/docs cleanup) and PR #242 (three-device WebRTC browser test) were subsequently merged.
+- Supabase Edge Function `hesab-shared-api` is deployed at version 12. Both initial bootstrap and retention-window reset use the atomic `hesab_shared_snapshot` RPC, which returns records and event cursor from one database snapshot.
+- The previously missing shared-sync migrations are applied to the connected Supabase project. Legacy operation receipt hashes were reconstructed only where immutable events matched receipt keys, versions and order; all four retry checks returned their original receipts before removal of the device-local key.
+- `pinnedInvoices` is excluded from the shared contract and the live cloud record/event stream. It remains a device-local preference. The 30 client shared keys match the IndexedDB shared-key map and the final PostgreSQL/RPC allowlists.
+- Direct P2P uses explicitly validated business-record schemas plus the dedicated bank-reconciliation-session protocol. Bank-reconciliation sessions live in a separate IndexedDB meta namespace and are P2P-replicated plus included in encrypted backup, but are not yet part of the Supabase live shared-record API; decide and test whether cloud live sync is required. `auditLogs`, `notifications` and `filterPresets` are metadata collections in the Supabase shared contract, not direct P2P delta schemas; do not create unsupported P2P intents for them.
+- Shared business initializers use safe defaults while IndexedDB hydration/recovery runs; the workspace is not released until the IndexedDB gate is ready. localStorage is retained for legacy migration/compatibility and device-local preferences, not as the shared-data source of truth.
+- The Integration tree no longer contains the old mesh-node/LAN relay runtime. `server.ts` remains for unrelated application API functions and is not a sync relay.
+- Automated three-device test `tests/e2e/p2p-three-device-webrtc.spec.ts` passed on PR #242 head `4bc9130a8c0d5c0f27873f9ac6065f21b80f8f3c`: all three browser contexts formed a full mesh, both receivers persisted the broadcast before ACK, both per-peer queues drained and no duplicate records appeared. The connected Supabase project currently has two devices with active sessions; the third device has no active session. Physical Android acceptance is still open.
+- The encrypted cloud-backup implementation exists, but the live backup catalog has no accepted restore point yet. A manifest unit test is not a substitute for an authenticated round-trip and restore test.
 
+### Current pull requests and CI
 
-## Target data architecture (required)
+- [PR #239](https://github.com/mehranbakhtarani-gif/Hesab/pull/239) — merged into Integration.
+- [PR #241](https://github.com/mehranbakhtarani-gif/Hesab/pull/241) — merged; roadmap and obsolete LAN documentation updated.
+- [PR #242](https://github.com/mehranbakhtarani-gif/Hesab/pull/242) — merged; three-device WebRTC browser acceptance test passed.
+- [PR #15](https://github.com/mehranbakhtarani-gif/Hesab/pull/15) — Draft integration candidate to Main; do not merge.
+- [PR #240](https://github.com/mehranbakhtarani-gif/Hesab/pull/240) — Draft reconciliation from Integration into `pwa/preview`. The configured branch is `pwa/preview`; `preview/pwa` does not exist. The two branches have diverged, so preserve Preview-specific commits and do not force-push.
+- Exact-SHA validation, PostgreSQL migration, security audit and Playwright browser E2E passed on Integration commit `93c6e347...` and docs commit `0333e1b0...`. The new three-device test passed on PR #242 head; exact checks on the latest merge commit `f302c9b...` are running and must pass before Preview merge.
 
-Hesab uses three complementary layers. These are not alternatives:
+### Remaining release gates
 
-1. **Local-first persistence — mandatory on every device**
-   - Every enrolled device owns an independent, durable local database (IndexedDB) and its own local workspace data.
-   - All business reads and writes must work without internet, P2P, or Supabase connectivity.
-   - A successful business operation is committed locally before the UI reports success. Sync availability must never gate local writes.
-   - Local outbox/journal state survives reloads, browser restarts and temporary storage/network failures. Recovery must detect divergent copies and must not silently overwrite accounting data.
-   - A selected device folder is an optional per-device export/mirror, not the transactional database and not a shared network mount.
+1. Finish exact-SHA CI on the latest Integration merge commit `f302c9b...`.
+2. Complete authenticated Supabase login plus snapshot/pull/apply and retry/conflict tests using real device sessions; do not expose session tokens or passwords.
+3. Complete live encrypted backup upload/list/download/read-back, authorization, wrong-passphrase/tamper rejection and interrupted restore.
+4. Finish the exhaustive local-first recovery and business-mutation matrix; preserve durable local writes when Supabase is unavailable.
+5. Reconcile and deploy `pwa/preview` without losing its preview-specific commits; verify the deployed PWA against the exact deployed SHA.
+6. Run physical Android acceptance on three devices across restart/retry and real network/NAT conditions.
+7. Finish release review. Keep PR #15 Draft until all gates pass.
 
-2. **Direct P2P synchronization**
-   - Paired devices exchange durable operations directly when reachable, using authenticated WebRTC DataChannels.
-   - The protocol must provide durable per-peer outbox/journal, acknowledgements, retry/backoff, cursors/catch-up, idempotency, tombstones, conflict preservation and safe domain-aware resolution.
-   - A device continues operating locally while peers are offline; queued changes are delivered when connectivity returns.
-   - Signaling/STUN/TURN may support connection establishment and transport fallback, but must not become an accounting database or persistent relay.
+**Release rule:** do not promote to `main` based only on successful CI or the existence of implementation code. Each gate requires acceptance evidence.
 
-3. **Supabase cloud synchronization and backup**
-   - Supabase remains an approved cloud path for shared-record synchronization when direct P2P is unavailable, and for encrypted backup/restore.
-   - Keep the existing Supabase migrations, Edge Function shared-sync API and required client dependencies unless a verified replacement is implemented and tested.
-   - Cloud sync must use the same durable operation semantics, authorization, idempotency and conflict-safety rules as P2P. Backup/restore must be encrypted, integrity-checked and recoverable.
-   - Supabase is not a replacement for each device's local database and must never be required for offline reads or writes.
+---
 
-## Explicitly out of scope / remove
-
-- Remove the self-hosted LAN/PostgreSQL/Docker/Caddy shared-sync server and its deployment assets, CI workflow, obsolete HTTP spool-relay endpoints, and dependencies used only by those paths.
-- Do not remove device-local IndexedDB persistence, local recovery, local backups, P2P, Supabase live-sync, Supabase backup/restore, or accounting features.
-- Do not retain a second synchronization architecture that competes with P2P and Supabase.
-
-## Implementation roadmap
-
-- [x] Define the three-layer architecture and preserve device-local offline operation as a hard requirement.
-- [x] Remove the self-hosted LAN/PostgreSQL/Docker relay implementation from the P2P foundation branch.
-- [x] Add the initial authenticated WebRTC DataChannel transport for paired devices.
-- [ ] Verify and harden independent local persistence on every device: atomic commits, IndexedDB durability, quota/error handling, startup recovery and no sync-gated writes.
-- [ ] Complete the durable per-peer P2P operation journal and delivery/acknowledgement state.
-- [ ] Make business commits atomic with local records and the P2P outbox.
-- [ ] Complete lifecycle-v2 receive/merge, persistence, sender emission and resolver stages in dependency order.
-- [ ] Complete automatic signaling and reachable STUN/TURN configuration; validate carrier/NAT fallback.
-- [ ] Complete Supabase live-sync integration as the cloud synchronization path, including offline catch-up, idempotency and conflict safety.
-- [ ] Complete encrypted Supabase backup upload, read-back/integrity verification and exact restore.
-- [ ] Run cross-device acceptance tests: offline local writes, P2P-only sync, Supabase-only sync, P2P-to-cloud recovery, duplicate/reordered delivery, concurrent edits, device restart and restore.
-- [ ] Publish the PWA preview/release only after the above acceptance gates pass on real devices.
-
-## Current implementation status
-
-- PR #92 provides the initial authenticated WebRTC transport and removes the old LAN HTTP spool relay and LAN deployment assets. It is a foundation, not a production-complete sync implementation.
-- PR #93 adds the durable per-peer operation journal; PR #94 adds atomic business commits with the P2P outbox. These are dependent stages and must be validated in order.
-- PRs #99–#102 extend lifecycle-v2 receive, persistence, sender emission and resolution. Preserve their dependency chain.
-- The existing Supabase shared-sync API is retained as a cloud synchronization path. Its behavior must be reconciled with P2P rather than deleted.
-- Local-first persistence remains mandatory regardless of the state of either synchronization path.
-
-## Acceptance invariants
-
-- Disconnecting internet, P2P and Supabase must not prevent local reads or writes.
-- A successful write must exist in the device's durable local database after reload.
-- Sync failure must leave a durable pending operation, not roll back a committed local business record.
-- Receiving a duplicate operation must not duplicate business records or accounting entries.
-- Conflicting edits must be preserved for deterministic/domain-safe resolution; arrival order alone is not a resolution policy.
-- No LAN PostgreSQL, Docker host, NAS or always-on laptop is required.
+## Historical checkpoints (retained for audit; superseded by the current status above)
 
 ## Architecture decision and PR execution update — 2026-12-23
 
@@ -439,3 +395,48 @@ This section supersedes earlier dated status notes above where they conflict wit
 5. Review and promote the broad Integration candidate to Main only after the above acceptance gates and release review.
 
 No new overall completion percentage is asserted. Local-first implementation, P2P feature coverage, cloud-backup implementation, Preview deployment and real-device production acceptance remain separate measures.
+
+
+## Verified execution update — 2026-12-24 (treasury local-first regression coverage)
+
+- PR #223, `test(treasury): cover durable cheque and depreciation workflows`, is merged into `integration/final-main-merge-v2` as `cf4e742228f7ba3e12035643e6145c8cd107f945`.
+- The exact PR head `515347d7064279a0fdd90dfc3468113180cab076` passed all three required CI workflows: browser Playwright, integration validation and PostgreSQL migration tests. Browser job `browser-e2e` completed successfully; its production PWA build and Playwright test step both passed.
+- New browser regressions verify that cheque status transition to «پاس شده» commits the cheque and journal locally and creates durable P2P publication intents for both records; fixed-asset monthly depreciation commits the asset and journal, creates both publication intents, and prevents a duplicate depreciation voucher for the same month.
+- This closes a focused treasury test-coverage gap. It does not prove all treasury mutation paths, real-device P2P delivery, Supabase live sync, or authenticated cloud backup/restore.
+- PR #15 automatically advanced to candidate head `cf4e742228f7ba3e12035643e6145c8cd107f945`; it remains Draft and unmerged. `main` is unchanged. No release promotion is implied by merging this test-only PR.
+- The historical `25/31 (81%)` progress snapshot earlier in this file remains stale and is not a current completion percentage. Do not use it as an overall roadmap or production-readiness score.
+
+
+## Verified execution update — 2026-12-24 (latest candidate CI and acceptance-gap audit)
+
+- PR #223 remains merged. Its cheque and fixed-asset regression tests passed on exact PR head `515347d7064279a0fdd90dfc3468113180cab076`.
+- The Integration candidate at `0436c467ca2bca683c14bf9938552eaa6fd5da76` passed exact-head integration validation, Playwright browser E2E, PostgreSQL migration tests and dependency audit. Run links: [integration](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51667127470), [browser E2E](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51667127428), [migration](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51667123713), [security audit](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51667127438).
+- A fresh source audit confirms that React shared-domain initializers still call `loadStored` from localStorage. The boot barrier prevents editable accounting workspaces from appearing until startup recovery completes; this is safer than exposing the unverified projection, but it is not yet a pure IndexedDB-native first render. Details and remaining test matrix are recorded in `docs/roadmap/INDEXEDDB_PRIMARY_HYDRATION_GAP.md`.
+- A fresh source audit confirms the versioned encrypted Supabase backup implementation is present: authenticated upload/list/download/delete, private Storage bucket, manifest metadata, SHA-256 and exact object read-back verification. The live authenticated round trip and restore are still unverified; the old gap document was corrected in `docs/roadmap/SUPABASE_ENCRYPTED_CLOUD_BACKUP_GAP.md`.
+- The two documentation refreshes were committed after the above green candidate checks. They advance the Integration head, so the resulting new head must pass CI before these docs are considered validated.
+- PR #15 remains Draft and unmerged. `main` remains unchanged. Do not merge until the all-domain local-first recovery/write audit, authenticated cloud-backup restore, real-device P2P acceptance and final release review are complete.
+- Progress reporting: the old `25/31 (81%)` count is a stale historical snapshot. At this checkpoint, 2 of 8 broad architecture phases are fully closed; 6 phases still have at least one open acceptance gate. This is a phase count, not a weighted completion percentage.
+
+
+## Verified execution update — 2026-12-24 (offline durability, canonical mirror authority and blocked-storage recovery)
+
+This update records the verified merge of PRs #228–#231. It closes focused regression gaps, not the full all-domain local-first acceptance gate.
+
+- PR #228, `fix(storage): prove offline business writes commit durably`, merged as `3d1b465121cb7c6855d3134acf3118e72530bfa4`. Its browser test takes the app offline after startup, creates a journal, and verifies the canonical IndexedDB record and compatibility mirror. This confirms a specific offline local-write path; it does not prove every business mutation handler is durable.
+- PR #229, `fix(storage): preserve empty canonical collections over stale mirrors`, merged as `4452e375579b59c03e85848e61f6da0f1d631ba4`. Its browser test confirms an authoritative empty IndexedDB journal collection is not replaced by stale non-empty localStorage data, and that the recovery alert is surfaced. This covers one collection and divergence scenario.
+- PR #230, `test(p2p): cover receiver restart and idempotent retry`, merged as `1f5f1368f5090da5a688e20da3ef0086527541ea`. Exact-head Playwright, integration and PostgreSQL migration workflows passed. It adds receiver restart/retry/idempotency coverage; it does not constitute physical-device/carrier acceptance.
+- PR #231, `fix(storage): tolerate inaccessible localStorage during recovery`, merged as `e3f8cbb5bfe9334bacf2d2fb31829a2499a048ba`. Exact-head Playwright run [51684033852](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51684033852), integration run [51684033841](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51684033841), and PostgreSQL migration run [51684033833](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51684033833) all completed successfully on head `42e87f9f67c6453fd98c0a4153847c90d366aaa2`. The browser test blocks localStorage reads, confirms canonical IndexedDB startup hydration, creates a new journal, and verifies the new record is committed to IndexedDB.
+
+### Remaining local-first acceptance
+
+- Continue the all-domain audit for missing mirrors, tombstones, divergence, interrupted startup, quota failures, and recovery after browser restart.
+- Audit every shared business mutation path to prove the local canonical record and corresponding P2P publication intent are committed atomically before UI success.
+- Keep local persistence independent from both P2P and Supabase. These PRs do not close Supabase live-sync or encrypted cloud-backup acceptance.
+
+
+## Current pull-request state — 2026-12-25
+
+- Integration: `f302c9b50a3d6331f123c88a6b766026ad0922ea`.
+- PRs #239, #241 and #242 merged; PR #15 remains Draft; PR #240 is the Draft Preview reconciliation.
+- Current release blockers: authenticated Supabase round-trip, live encrypted backup/restore acceptance, physical three-device testing and Preview reconciliation/deployment.
+- Main must remain unchanged until those acceptance gates are complete.

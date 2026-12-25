@@ -100,6 +100,14 @@ export function isSamePeerOperationIdentity(
     stablePeerJson([...existing.targetDeviceIds].sort()) === stablePeerJson([...incoming.targetDeviceIds].sort());
 }
 
+/** An inbox operation ID is bound to the authenticated origin that first committed it. */
+export function isSameReceivedPeerOperation(
+  existing: Pick<ReceivedOperation, 'originDeviceId'>,
+  incomingOriginDeviceId: string,
+): boolean {
+  return existing.originDeviceId === incomingOriginDeviceId;
+}
+
 export function normalizePeerOperationTargets(ids: string[], originDeviceId: string): string[] {
   if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_REMOTE_TARGETS ||
       ids.some((id) => typeof id !== 'string' || id.trim().length === 0)) {
@@ -202,14 +210,28 @@ export async function acknowledgePeerOperation(operationId: string, peerDeviceId
   await transactionDone(tx);
 }
 
-/** Check the durable inbox before applying a retransmitted operation. */
-export async function hasReceivedPeerOperation(operationId: string): Promise<boolean> {
+/** Read-only inbox presence probe for the E2E diagnostics surface; never use this to authorize an ACK. */
+export async function hasReceivedPeerOperationForDiagnostics(operationId: string): Promise<boolean> {
   if (!operationId) return false;
   const db = await openJournal();
   const tx = db.transaction(INBOX, 'readonly');
   const existing = await complete(tx.objectStore(INBOX).get(operationId));
   await transactionDone(tx);
   return Boolean(existing);
+}
+
+/** Check the durable inbox before applying a retransmitted operation. */
+export async function hasReceivedPeerOperation(operationId: string, originDeviceId: string): Promise<boolean> {
+  if (!operationId || !originDeviceId) return false;
+  const db = await openJournal();
+  const tx = db.transaction(INBOX, 'readonly');
+  const existing = await complete(tx.objectStore(INBOX).get(operationId)) as ReceivedOperation | undefined;
+  await transactionDone(tx);
+  if (!existing) return false;
+  if (!isSameReceivedPeerOperation(existing, originDeviceId)) {
+    throw new Error('شناسهٔ عملیات دریافتی قبلاً به دستگاه مبدأ دیگری تعلق گرفته است؛ ACK صادر نمی‌شود.');
+  }
+  return true;
 }
 
 /**
@@ -227,6 +249,9 @@ export async function recordReceivedPeerOperation(
   const existing = await complete(store.get(operationId));
   if (existing) {
     await transactionDone(tx);
+    if (!isSameReceivedPeerOperation(existing as ReceivedOperation, originDeviceId)) {
+      throw new Error('شناسهٔ عملیات دریافتی با مبدأ متفاوت دوباره استفاده شده است.');
+    }
     return false;
   }
   store.add({ id: operationId, originDeviceId, receivedAt: new Date().toISOString() } satisfies ReceivedOperation);

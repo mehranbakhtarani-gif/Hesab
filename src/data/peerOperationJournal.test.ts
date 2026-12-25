@@ -129,3 +129,10 @@ test('P2P conflict identity is stable across retries of the same durable operati
     operationId: 'operation-456', originDeviceId: 'phone-b', recordKey: 'invoices', detectedAt: '2026-12-23T00:00:00.000Z',
   }), first);
 });
+
+
+test('received operation identity is bound to its authenticated origin', async () => {
+  const { isSameReceivedPeerOperation } = await import('./peerOperationJournal');
+  assert.equal(isSameReceivedPeerOperation({ originDeviceId: 'phone-a' }, 'phone-a'), true);
+  assert.equal(isSameReceivedPeerOperation({ originDeviceId: 'phone-a' }, 'phone-b'), false);
+});

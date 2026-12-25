@@ -1,35 +1,40 @@
-# IndexedDB-primary startup hydration gap
+# IndexedDB-primary startup hydration and recovery
 
-Baseline: `fe7345ff47107fc0240d3855ea188851b780d9bf`.
+**Current baseline:** `93c6e347d507390fa2fca4a80f0074a0417e11d6`  
+**Status:** core IndexedDB-first recovery and startup gating are implemented; exhaustive browser/device acceptance remains open.
 
 ## Verified current behavior
 
-- `loadStored<T>` synchronously reads JSON from `window.localStorage` and supplies initial React state.
-- Startup recovery later replays interrupted backup restore, repairs eligible compatibility mirrors, recovers durable P2P conflict resolution, compares the legacy recovery vault and canonical Dexie records, and hydrates recovered shared records into React.
-- Divergent copies are blocked from writes and excluded from automatic hydration. The user is shown a conflict warning rather than having either copy silently selected.
-- `commitDurableStorageBatch` persists canonical shared records and eligible Supabase outbox rows in a Dexie transaction, then updates localStorage as a compatibility mirror.
-- Therefore IndexedDB is the durable write authority and startup recovery source, but it is not yet the sole synchronous initial read source. First render still originates from localStorage-backed state and is corrected asynchronously.
+- Shared business React state is initialized with safe defaults through `loadInitialSharedState`; it is not seeded from localStorage as the authoritative first render.
+- The workspace remains behind the `idbReady` startup barrier until local recovery and IndexedDB hydration complete. Accounting actions are not exposed against an unverified initial projection.
+- `recoverMissingSharedRecordsFromLocalDatabase` reads the canonical IndexedDB record for every key in the 30-key `SHARED_STORAGE_KEY_MAP`. A legacy localStorage value may seed a record only when the canonical record is absent.
+- Canonical IndexedDB data wins over compatibility mirrors. Empty arrays/objects are valid canonical values; a stale non-empty mirror must not replace them.
+- Divergent canonical and legacy values fail closed and remain available for explicit recovery/export; the application does not silently choose one.
+- Tombstones are preserved as deleted records and hydrate to the defined empty/default value rather than resurrecting stale mirror data.
+- `commitDurableStorageBatch` persists canonical shared records, eligible Supabase outbox rows and durable P2P publication intents in one IndexedDB transaction. Compatibility mirrors are updated after the durable commit; inaccessible localStorage does not invalidate a successful local commit.
+- Pending backup restore and P2P conflict recovery are replayed before the workspace is released.
+- `pinnedInvoices` remains a device-local preference and is intentionally excluded from the 30-key shared record map. localStorage remains for legacy migration/compatibility and device-local preferences, not as the shared-data source of truth.
 
-## Required implementation
+## Existing automated coverage
 
-1. Introduce an explicit startup hydration barrier for shared business state. Do not render accounting actions against an unverified localStorage projection.
-2. Read all canonical shared keys from IndexedDB in a bounded batch after replaying pending restore and peer-conflict recovery.
-3. Perform legacy migration only when the canonical record is absent; never overwrite a canonical record based only on a stale mirror.
-4. Preserve tombstones, revision metadata, mirror repair markers and unresolved conflict blocking.
-5. Distinguish an intentionally empty array/object from a missing record; never use truthiness to decide whether to hydrate a valid empty value.
-6. Keep device-local preferences and credentials local-only. Do not move them into shared business records.
-7. Provide a migration/rollback path for old installations and private browsing/storage-unavailable failures without falling back to destructive behavior.
-8. Keep local writes independent of Supabase, P2P and network state.
+- `tests/e2e/storage-atomicity.spec.ts`: all shared collection domains, canonical empty values, blocked localStorage, tombstones and divergence behavior.
+- `tests/e2e/local-first-offline-commit.spec.ts`: durable business writes while offline.
+- `tests/e2e/offline-sync-recovery.spec.ts`: recovery/retry behavior across reload.
+- `tests/e2e/treasury-atomic-peer-publication.spec.ts`: treasury business mutation plus durable P2P publication intents.
+- PR #238: deferred outbox reconstruction in IndexedDB and reload regression coverage.
+- PR #239: Supabase snapshot/cursor atomicity, legacy idempotency receipt recovery and device-local key exclusion.
 
-## Acceptance tests
+These tests establish automated browser behavior for the covered cases. They do not prove every browser's quota/eviction behavior or physical Android restart/NAT behavior.
 
-- Cold start with valid IndexedDB and stale localStorage: first interactive accounting render uses IndexedDB value.
-- Cold start with missing IndexedDB record and legacy localStorage value: migrate once, then hydrate from Dexie.
-- Empty canonical collection must not be replaced by a non-empty legacy mirror.
-- Divergent canonical and legacy values: startup blocks writes and preserves both copies for explicit recovery.
-- Interrupted backup restore and resolving P2P conflict are replayed before state becomes interactive.
-- Tombstones and remotely deleted records preserve their defined fallback semantics.
-- Offline startup with network disabled succeeds.
-- Reload and browser restart retain all canonical data.
+## Remaining acceptance work
 
-Do not remove compatibility mirrors until telemetry/tests and a migration policy prove they are no longer required.
+1. Complete a table-driven recovery matrix for all 30 shared keys: canonical present/mirror absent, canonical empty/mirror populated, legacy-only migration, tombstone, divergence, interrupted startup and localStorage unavailable.
+2. Exercise IndexedDB quota exhaustion, transaction abort, storage eviction and private-browsing restrictions in supported desktop and Android browsers. A failed durable transaction must not report a successful business write.
+3. Re-run cold start, reload and browser restart after each recovery path; confirm the workspace stays gated until canonical hydration completes.
+4. Verify every multi-key business mutation awaits one durable local transaction containing all related records and P2P publication intents before reporting success.
+5. Keep local reads/writes independent of Supabase outage, missing credentials, P2P disconnection and network failure.
+6. Retain compatibility mirrors and legacy migration until the complete matrix passes and a safe migration/rollback policy is documented.
+
+## Release rule
+
+Do not mark Local-first/recovery complete merely because IndexedDB code exists or CI is green. Close this phase only when the full recovery matrix and supported-browser acceptance evidence are recorded. Physical Android testing remains a separate gate.
