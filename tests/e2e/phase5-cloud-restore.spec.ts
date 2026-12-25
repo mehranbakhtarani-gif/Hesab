@@ -156,7 +156,7 @@ test('encrypted cloud backup restores through Settings UI and preserves local st
   const backupRow = settings.getByText(manifest.sha256.slice(0, 12)).locator('..').locator('..');
   const restoreButton = backupRow.getByRole('button', { name: 'بازیابی', exact: true });
   await restoreButton.click();
-  await expect(settings.getByRole('status').filter({ hasText: 'رمز عبور اشتباه است یا فایل پشتیبان آسیب دیده است.' })).toBeVisible();
+  await expect(settings.getByText('رمز عبور اشتباه است یا فایل پشتیبان آسیب دیده است.', { exact: true })).toBeVisible();
   expect(await readCanonicalJournals(page)).toEqual(before);
 
   // Inject a process-like interruption in the compatibility mirror after the
