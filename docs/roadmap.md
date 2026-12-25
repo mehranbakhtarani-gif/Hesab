@@ -1,8 +1,7 @@
-# CURRENT AUTHORITATIVE CHECKPOINT — 2026-12-25
+# CURRENT AUTHORITATIVE CHECKPOINT — 2026-12-25 (after Preview deployment)
 
-**Integration:** `integration/final-main-merge-v2` at `2d37bfc6c7da116df000e020d07d1750a05b15f4` (PR #258 and #259 merged).  
-**Supabase:** bank cloud migration applied; `hesab-shared-api` active at version 13. Synthetic two-device bank and encrypted-backup live acceptance passed; all test records and storage objects were cleaned.  
-**Preview:** `pwa/preview` still needs the latest Integration sync through PR #257 and exact-head CI.  
+**Integration:** `integration/final-main-merge-v2` at `0b86d5eb90f8a56df9350f49044501ac98c87be0`.  
+**Preview:** PR #257 is merged. `pwa/preview` is at `55a19d74a73e249a379dad37c4857f47a53a5762`; GitHub Pages workflow [#51750563253](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51750563253) completed successfully. Deployed URL: https://mehranbakhtarani-gif.github.io/Hesab/  
 **Main:** unchanged. PR #15 remains Draft.
 
 ## Phase completion (8 major phases)
@@ -13,32 +12,24 @@ Only **2 of 8 phases are fully closed**. This is a phase count, not a weighted c
 |---|---|---|
 | 1. P2P and local persistence foundation | Complete | — |
 | 2. Lifecycle v2 | Complete | — |
-| 3. Local-first IndexedDB and recovery | In progress | Complete the full-domain recovery/write matrix: migration, missing mirror, tombstones, divergence, interrupted startup, quota and restart. |
-| 4. P2P + Supabase live sync | Core bank cloud path deployed; synthetic live bank acceptance passed | Real transient network interruption while a request is in flight; expiry during an active operation; physical three-device P2P and heterogeneous network/NAT acceptance. |
-| 5. Encrypted cloud backup and restore | Live encrypted cloud round-trip passed | Complete actual app restore/read-back and interrupted-restore acceptance; wrong-passphrase/tamper rejection passed in the live test. |
-| 6. Remove legacy self-hosted sync | Runtime/documentation cleanup complete; final audit open | Verify no obsolete sync-only dependency or generated artifact remains. |
-| 7. Real-device acceptance | In progress | Automated three-browser WebRTC mesh passed; physical Android three-device, restart/retry, heterogeneous network and NAT acceptance remains a release gate. |
-| 8. PWA Preview and Main release | Preview deployment exists; acceptance in progress | Resolve PR #257, sync current Integration into Preview, then rerun deployed offline/reload/restart acceptance. Main promotion remains blocked. |
+| 3. Local-first IndexedDB and recovery | In progress | PR #261 adds browser-level startup recovery for missing mirrors and tombstone preservation; still need broader interrupted restore, migration, quota and restart coverage. |
+| 4. P2P + Supabase live sync | Core cloud sync deployed; synthetic live bank acceptance passed twice | Real network outage during in-flight live request; expiry during active operation; physical three-device P2P and heterogeneous network/NAT tests. |
+| 5. Encrypted cloud backup and restore | Encrypted cloud upload/list/download/read-back passed; wrong-passphrase/tamper rejection passed | Actual in-app restore and interrupted restore acceptance. |
+| 6. Remove legacy self-hosted sync | Runtime/documentation cleanup complete | Final dependency/build-artifact audit. |
+| 7. Real-device acceptance | In progress | Physical Android three-device, restart/retry, heterogeneous network and NAT acceptance remains a release gate. |
+| 8. PWA Preview and Main release | Latest Integration deployed to Preview | Deployed offline/reload/restart and update lifecycle acceptance still required; Main promotion blocked. |
 
-## Phase 4 — verified live boundary
-
-- PRs #246, #251, #252, #253, #254, #255, #256, #258 and #259 are merged into Integration. PR #258 exact head `aba731eb8224919fe1b243deb0fbc4b28c5757e5` passed TypeScript, unit tests, production build, PostgreSQL migration tests and both Playwright browser shards. PR #259 added the controlled live acceptance harness.
-- Migration `hesab_bank_reconciliation_cloud_sync` is applied in Supabase; `hesab-shared-api` is active at version 13.
-- Live workflow run [#51742564119](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51742564119) passed. A second run [#51742573583](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51742573583) also passed after the test branch push.
-- Both live runs verified authenticated apply, second-device cursor pull, retry with the same operation ID after discarding the first response, same-event dedupe, changed event/baseline HTTP 409 rejection, append-only concurrent review decisions, explicit resolution, revoked-session rejection, encrypted backup upload/list/download/read-back, correct decryption, wrong-passphrase rejection and tamper/checksum rejection.
-- The live workflow used only a unique `phase4-live-acceptance-*` synthetic session and synthetic voucher IDs. Cleanup verification after the final run returned zero synthetic sessions, review events, journal events and operation receipts; zero active backup manifests and zero objects in the encrypted backup bucket.
-- The controlled test replaced and revoked the active sessions for `mehran_mobile` and `shop_laptop`. Both devices must sign in again before using shared sync.
-- Live sync uses HTTPS/TLS and the existing HMAC-backed device session. The bank cloud stores structured immutable baselines and append-only review events; raw statement files remain on-device. Existing encrypted backups remain AES-GCM/PBKDF2.
-- The live test simulated an unknown outcome by discarding the first successful response and retrying the same operation ID. A unit fault-injection test also covers a server commit followed by a lost response. A real network outage during an in-flight live request and an expired session during an active operation remain open.
-- Physical three-device P2P/NAT tests remain release gates. Browser mesh acceptance is not physical-device acceptance.
-
-## Open pull requests / branches
+## Current PRs
 
 - [#15](https://github.com/mehranbakhtarani-gif/Hesab/pull/15): Integration-to-Main candidate; Draft, do not merge.
-- [#257](https://github.com/mehranbakhtarani-gif/Hesab/pull/257): Integration-to-PWA Preview synchronization; exact-head checks must be refreshed after Integration advances.
-- `test/phase4-bank-reconciliation-live-acceptance`: completed workflow trigger branch, retained as an audit pointer.
+- [#261](https://github.com/mehranbakhtarani-gif/Hesab/pull/261): Phase 3 startup mirror recovery and tombstone preservation browser tests; exact-head CI pending.
+- PR #257 is merged and deployed; no longer open.
 
-**Release rule:** do not merge #15 or promote to `main` until local recovery, real network-fault handling, deployed PWA and final physical-device acceptance gates are complete.
+## Verified Phase 4 live acceptance
+
+PRs #258/#259 implemented the bank cloud schema/API and gated live acceptance. Live runs [#51742564119](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51742564119) and [#51742573583](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51742573583) passed authenticated synthetic two-device apply/pull, same-operation retry, duplicate event dedupe, HTTP 409 conflict handling, append-only concurrent review events, revoked-session rejection, encrypted AES-GCM/PBKDF2 backup round-trip, wrong-passphrase/tamper rejection, and cleanup. The controlled test replaced active sessions for `mehran_mobile` and `shop_laptop`; sign in again on those devices.
+
+**Release rule:** keep `main` unchanged until Phase 3 recovery, remaining live Phase 4 fault cases, in-app encrypted restore, final dependency audit, deployed PWA acceptance and physical-device gates are complete.
 
 ---
 

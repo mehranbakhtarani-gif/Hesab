@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: phase4-bank-reconciliation-live-acceptance
+  group: phase4-live-acceptance-session-replacement
   cancel-in-progress: false
 
 jobs:

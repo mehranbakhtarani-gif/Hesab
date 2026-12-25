@@ -401,7 +401,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!window.confirm('بکاپ ابری پس از دریافت و اعتبارسنجی رمزگشایی می‌شود و داده‌های فعلی این دستگاه را بازیابی می‌کند. ادامه می‌دهید؟')) return;
     setCloudBackupBusy(true);
     try {
-      const envelope = await downloadEncryptedCloudBackup(backupId);
+      const manifest = cloudBackups.find((item) => item.backup_id === backupId);
+      if (!manifest) throw new Error('مانیفست این نقطهٔ بازیابی در فهرست فعلی موجود نیست؛ ابتدا فهرست بکاپ‌ها را تازه‌سازی کنید.');
+      const envelope = await downloadEncryptedCloudBackup(backupId, manifest);
       const plain = await decryptBackupPayload(envelope, restorePassphrase);
       const restored = await onImportBackup(plain);
       if (restored === true) {

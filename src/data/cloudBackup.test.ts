@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isCloudBackupManifest } from './cloudBackup';
+import { createHash } from 'node:crypto';
+import { assertCloudBackupMatchesManifest, isCloudBackupManifest } from './cloudBackup';
 
 const manifest = {
   backup_id: 'a6f2d9a1-4f4d-4c62-9c2a-0d8c6f7e1a20',
@@ -30,4 +31,38 @@ test('cloud backup manifest accepts only a complete AES-GCM/PBKDF2 integrity rec
   assert.equal(isCloudBackupManifest({ ...manifest, iv: '!'.repeat(16) }), false);
   assert.equal(isCloudBackupManifest({ ...manifest, iv: 'AAAAAAAAAAAAAAAAAAAA' }), false);
   assert.equal(isCloudBackupManifest(null), false);
+});
+
+
+test('cloud restore verifies exact ciphertext digest, size and envelope metadata against its manifest', async () => {
+  const envelope = {
+    format: 'BILLION_HESAB_ENC_V1' as const,
+    alg: 'AES-GCM-PBKDF2' as const,
+    iterations: 60000,
+    salt: 'AAAAAAAAAAAAAAAAAAAAAA==',
+    iv: 'AAAAAAAAAAAAAAAA',
+    ciphertext: 'AAAAAAAAAAAAAAAAAAAAAA==',
+    createdAt: '2026-12-24T11:00:00.000Z',
+  };
+  const serialized = JSON.stringify(envelope);
+  const expected = {
+    ...manifest,
+    sha256: createHash('sha256').update(serialized).digest('hex'),
+    byte_size: Buffer.byteLength(serialized, 'utf8'),
+    salt: envelope.salt,
+    iv: envelope.iv,
+  };
+  await assert.doesNotReject(assertCloudBackupMatchesManifest(envelope, expected));
+  await assert.rejects(
+    assertCloudBackupMatchesManifest(envelope, { ...expected, sha256: 'b'.repeat(64) }),
+    /یکپارچگی بکاپ ابری/,
+  );
+  await assert.rejects(
+    assertCloudBackupMatchesManifest(envelope, { ...expected, byte_size: expected.byte_size + 1 }),
+    /یکپارچگی بکاپ ابری/,
+  );
+  await assert.rejects(
+    assertCloudBackupMatchesManifest(envelope, { ...expected, iv: 'AQEBAQEBAQEBAQEB' }),
+    /یکپارچگی بکاپ ابری/,
+  );
 });
