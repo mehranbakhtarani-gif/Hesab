@@ -1,3 +1,27 @@
+# Phase 4 — live deployment checkpoint (2026-12-25)
+
+PR #258 is merged into Integration at `c2d6683428a8e84fb37bb18c34c60ee3002697d8`. Its exact head `aba731eb8224919fe1b243deb0fbc4b28c5757e5` passed TypeScript validation, unit tests, production build, PostgreSQL migration tests and both Playwright browser shards.
+
+The bank-reconciliation migration `20261225100000_hesab_bank_reconciliation_cloud_sync` has been applied to Supabase project `uqoswufsvvpgmlsktwpp`. The `hesab-shared-api` Edge Function is active at version 13 with authenticated bank apply/pull and restricted synthetic-session cleanup.
+
+The merged client path includes:
+- Atomic durable IndexedDB cloud outbox entries alongside local session and P2P publication intent.
+- P2P-originated and backup-restored sessions also enter the cloud outbox.
+- Cursor-based cloud pull merges immutable review events atomically; cloud-originated changes do not echo back to the outbox.
+- Stable operation IDs and idempotent retry, immutable baseline enforcement, event-ID reuse rejection, explicit 409 conflicts, and preservation of concurrent decisions.
+- Original bank statement files and filenames remain local during live bank sync.
+- Existing encrypted backup remains AES-GCM/PBKDF2; no custom crypto was added.
+
+Still required before Phase 4 can close:
+1. Merge and run the gated synthetic live acceptance workflow on two enrolled devices. It verifies baseline apply, second-device pull, same-operation retry after discarding the first response, same-event dedupe, changed event and baseline rejection, concurrent review events and explicit resolution, revoked-session rejection, encrypted backup upload/list/download/read-back, correct decryption, wrong-passphrase/tamper rejection and cleanup of synthetic records.
+2. Verify the test leaves no synthetic bank session or cloud backup manifest/object behind. Both selected device sessions are replaced by the controlled login and logged out at the end; the two devices must sign in again afterward.
+3. Verify backup restore interrupted-startup behavior in the browser app; the IndexedDB restore journal and unit coverage exist, but this live acceptance script only verifies the encrypted cloud round-trip.
+4. Keep physical three-device P2P, heterogeneous network/NAT and full offline restart acceptance as final release gates. These are not counted as passed.
+
+Do not claim Phase 4 complete until the live workflow passes and release-gate physical tests have evidence.
+
+---
+
 # Phase 4 — implementation checkpoint (2026-12-25, branch `feat/phase4-bank-reconciliation-cloud-sync`)
 
 A dedicated bank-reconciliation cloud path has now been implemented in this branch; it is **not yet production-accepted**.

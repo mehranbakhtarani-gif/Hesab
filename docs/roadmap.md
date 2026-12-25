@@ -1,42 +1,43 @@
 # CURRENT AUTHORITATIVE CHECKPOINT — 2026-12-25
 
-**Integration:** `integration/final-main-merge-v2` at `123d5ffdad93b89ee8257b59558bf21d779fee02` (PR #256 merged; Phase 4 bank-cloud implementation is being prepared on a separate branch).  
-**Preview:** `pwa/preview` is still behind; PR #257 needs conflict resolution and exact-head CI before merge.  
+**Integration:** `integration/final-main-merge-v2` at `c2d6683428a8e84fb37bb18c34c60ee3002697d8` (PR #258 merged).  
+**Supabase:** bank-reconciliation cloud migration applied to project `uqoswufsvvpgmlsktwpp`; `hesab-shared-api` deployed and active at version 13.  
+**Preview:** `pwa/preview` still needs the latest Integration sync through PR #257 and exact-head CI.  
 **Main:** unchanged. PR #15 remains Draft.
 
 ## Phase completion (8 major phases)
 
-Only **2 of 8 phases are fully closed**. This is a phase count, not a weighted completion percentage. Phase 4 is still in progress.
+Only **2 of 8 phases are fully closed**. This is a phase count, not a weighted completion percentage. Phase 4 is still in progress pending live acceptance.
 
 | Phase | Status | Remaining acceptance |
 |---|---|---|
 | 1. P2P and local persistence foundation | Complete | — |
 | 2. Lifecycle v2 | Complete | — |
 | 3. Local-first IndexedDB and recovery | In progress | Complete the full-domain recovery/write matrix: migration, missing mirror, tombstones, divergence, interrupted startup, quota and restart. |
-| 4. P2P + Supabase live sync | In progress; bank cloud path implemented in an open feature branch | Run exact-head CI, merge to Integration, apply migration/deploy Edge Function, then perform live two-device bank baseline/event/retry/conflict/session acceptance. Run transient-network and revoked-session scenarios. |
-| 5. Encrypted cloud backup and restore | In progress | Complete authenticated upload/list/download/read-back and exact restore; wrong-passphrase/tamper rejection and interrupted restore. |
+| 4. P2P + Supabase live sync | Core bank cloud path merged and deployed | Run synthetic two-device live acceptance, retry/conflict/revoked-session checks and encrypted backup round-trip; then verify the deployed PWA path. |
+| 5. Encrypted cloud backup and restore | In progress | Complete live upload/list/download/read-back and exact restore; wrong-passphrase/tamper rejection and interrupted restore. |
 | 6. Remove legacy self-hosted sync | Runtime/documentation cleanup complete; final audit open | Verify no obsolete sync-only dependency or generated artifact remains. |
 | 7. Real-device acceptance | In progress | Automated three-browser WebRTC mesh passed; physical Android three-device, restart/retry, heterogeneous network and NAT acceptance remains a release gate. |
 | 8. PWA Preview and Main release | Preview deployment exists; acceptance in progress | Resolve PR #257, sync current Integration into Preview, then rerun deployed offline/reload/restart acceptance. Main promotion remains blocked. |
 
 ## Phase 4 — current verified boundary
 
-- PRs #246, #251, #252, #253, #254, #255 and #256 are merged into Integration. PR #256's exact head `5f593597534941274c8c4ffa26783bac9dcf252a` passed Integration checks, PostgreSQL migration tests and both browser shards before merge; merge commit is `123d5ffdad93b89ee8257b59558bf21d779fee02`.
-- Authenticated two-device Supabase shared-record API acceptance passed earlier: apply, same-operation retry, second-device pull, exact restoration of the pre-test audit payload and snapshot convergence. This is API-level acceptance, not physical-device acceptance.
-- Automated P2P three-browser-context WebRTC mesh acceptance passed. Physical three-device acceptance remains deferred to release.
-- PR #256 adds deterministic lost-response retry and HTTP 409 conflict-detail coverage. These are fault-injection tests, not live transient-network or live conflict acceptance.
-- New branch `feat/phase4-bank-reconciliation-cloud-sync` adds a dedicated bank session/review-event schema, atomic idempotent PostgreSQL RPC, authenticated Edge Function apply/pull routes, client methods, a durable IndexedDB cloud outbox written with the local session, cursor pull/merge, background UI triggers, unit tests and PostgreSQL migration assertions.
-- The new bank-cloud migration and Edge Function are **not yet applied/deployed** to the live Supabase project; exact-head CI and live two-device bank acceptance are outstanding. Local IndexedDB remains authoritative and the original statement file stays on-device.
-- Live sync uses HTTPS/TLS and existing device-session authentication. Encrypted backups retain the existing AES-GCM/PBKDF2 format; no bespoke or double encryption is introduced.
-- Encrypted cloud backup implementation exists, but live restore acceptance is not complete.
+- PRs #246, #251, #252, #253, #254, #255, #256 and #258 are merged into Integration. PR #258 exact head `aba731eb8224919fe1b243deb0fbc4b28c5757e5` passed TypeScript, unit tests, production build, PostgreSQL migration tests and both Playwright browser shards before merge. Merge commit: `c2d6683428a8e84fb37bb18c34c60ee3002697d8`.
+- The dedicated bank cloud schema is applied in Supabase. It stores immutable structured baselines, append-only review events, operation receipts and a cursor journal. RLS is enabled; public, anon and authenticated direct table access is revoked.
+- The authenticated `hesab-shared-api` Edge Function is deployed at version 13 with bank apply/pull and synthetic-test cleanup actions. The existing HMAC-backed device session and HTTPS/TLS remain the live-sync authentication/transport.
+- The browser client writes cloud publication intent into IndexedDB in the same transaction as the local reconciliation session and existing P2P intent. It retries the same operation ID/payload after uncertain outcomes, merges cursor events atomically, retains concurrent review decisions, and does not block local reads/writes when offline.
+- P2P-originated sessions and backup-restored sessions also enter the durable cloud outbox. Cloud-originated pull events merge without echoing back into the outbox.
+- Raw statement files and filenames are not sent through live bank sync. The encrypted backup remains AES-GCM/PBKDF2; no bespoke or double encryption was introduced.
+- New branch `feat/phase4-bank-live-acceptance-harness` adds a gated synthetic live workflow for two-device apply/pull, idempotent retry, event-ID and baseline conflict rejection, concurrent review-event resolution, revoked-session rejection, encrypted backup upload/list/download/read-back, wrong-passphrase/tamper rejection and scoped cleanup. It has not yet been merged or run.
+- Live two-device bank acceptance and encrypted cloud backup restore acceptance are still open until that workflow runs successfully against the deployed Edge Function. Physical three-device P2P/NAT tests remain release gates.
 
 ## Open pull requests / branches
 
 - [#15](https://github.com/mehranbakhtarani-gif/Hesab/pull/15): Integration-to-Main candidate; Draft, do not merge.
-- [#257](https://github.com/mehranbakhtarani-gif/Hesab/pull/257): Integration-to-PWA Preview synchronization; currently needs mergeability/conflict review after source branch advanced.
-- Feature branch `feat/phase4-bank-reconciliation-cloud-sync`: implementation under CI review; PR will be opened after exact-head checks.
+- [#257](https://github.com/mehranbakhtarani-gif/Hesab/pull/257): Integration-to-PWA Preview synchronization; exact-head checks must be refreshed after Integration advances.
+- Feature branch `feat/phase4-bank-live-acceptance-harness`: live acceptance script/workflow and roadmap evidence, PR pending.
 
-**Release rule:** do not merge #15 or promote to `main` until local recovery, bank live sync, encrypted backup restore, deployed PWA and final physical-device acceptance gates are complete.
+**Release rule:** do not merge #15 or promote to `main` until local recovery, live bank sync, encrypted backup restore, deployed PWA and final physical-device acceptance gates are complete.
 
 ---
 
