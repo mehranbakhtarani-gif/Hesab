@@ -100,8 +100,8 @@ begin
      or not exists (select 1 from public.hesab_devices where device_id = p_device_id and active) then
     raise exception 'HESAB_BANK_DEVICE_INVALID';
   end if;
-  if p_operation_id is null or jsonb_typeof(p_payload) <> 'object'
-     or jsonb_typeof(p_payload->'sessions') <> 'array'
+  if p_operation_id is null or jsonb_typeof(p_payload) is distinct from 'object'
+     or jsonb_typeof(p_payload->'sessions') is distinct from 'array'
      or jsonb_array_length(p_payload->'sessions') < 1
      or jsonb_array_length(p_payload->'sessions') > 50 then
     raise exception 'HESAB_BANK_BATCH_INVALID';
@@ -123,10 +123,10 @@ begin
     v_session_id := v_session->>'session_id';
     v_baseline := v_session->'baseline';
     if v_session_id is null or length(v_session_id) not between 1 and 200
-       or (v_session->>'schema_version')::integer <> 1
-       or jsonb_typeof(v_baseline) <> 'object'
+       or v_session->>'schema_version' is distinct from '1'
+       or jsonb_typeof(v_baseline) is distinct from 'object'
+       or jsonb_typeof(v_session->'review_events') is distinct from 'array'
        or v_baseline->>'sessionId' <> v_session_id
-       or jsonb_typeof(v_session->'review_events') <> 'array'
        or jsonb_array_length(v_session->'review_events') > 10000 then
       raise exception 'HESAB_BANK_SESSION_INVALID';
     end if;
@@ -142,7 +142,9 @@ begin
       if v_event_id is null or length(v_event_id) not between 1 and 200
          or v_event->>'sessionId' <> v_session_id
          or nullif(btrim(v_event->>'statementRowId'), '') is null
+         or v_event->>'reviewStatus' is null
          or v_event->>'reviewStatus' not in ('pending_review','confirmed','rejected','adjusted')
+         or (v_event ? 'resolvesEventIds' and jsonb_typeof(v_event->'resolvesEventIds') is distinct from 'array')
          or nullif(btrim(v_event->>'reviewedBy'), '') is null
          or nullif(btrim(v_event->>'reviewedAt'), '') is null
          or (v_event->>'reviewStatus' = 'confirmed' and nullif(btrim(v_event->>'linkedVoucherId'), '') is null) then
