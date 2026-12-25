@@ -175,7 +175,7 @@ test('encrypted cloud backup restores through Settings UI and preserves local st
 
   await restorePassphrase.fill(PASSPHRASE);
   await restoreButton.click();
-  await expect(settings.getByText('داده‌های اصلی بازیابی شدند، اما تکمیل همگام‌سازی محلی نیازمند بررسی است.')).toBeVisible();
+  await expect(settings.getByRole('status').filter({ hasText: 'داده‌های اصلی بازیابی شدند، اما تکمیل همگام‌سازی محلی نیازمند بررسی است.' })).toBeVisible();
 
   expect(await readPendingRestoreJournal(page)).toEqual(expect.objectContaining({
     version: 1,
@@ -197,7 +197,7 @@ test('encrypted cloud backup restores through Settings UI and preserves local st
   await page.reload();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
   expect((await readCanonicalJournals(page)).journals).toEqual(restoredJournals);
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_user_prefs_v2') || 'null')))
-    .toEqual(backupPayload.userPrefs);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('billion_hesab_pinned_inv_v2') || 'null')))
+    .toEqual(backupPayload.pinnedInvoices);
   expect(await readPendingRestoreJournal(page)).toBeNull();
 });
