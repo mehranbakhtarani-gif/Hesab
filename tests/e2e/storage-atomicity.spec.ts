@@ -86,7 +86,8 @@ async function seedAndInstallIndexedDbFailure(page: Page) {
       stockPosted: false,
     }]));
     localStorage.setItem(journalKey, JSON.stringify([]));
-    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    localStorage.setItem('hesab_shared_device_v1', 'shop_laptop');
+    localStorage.setItem('hesab_local_activated_device_v1', 'shop_laptop');
     localStorage.setItem('__hesab_idb_abort_count', '0');
 
     const nativePut = IDBObjectStore.prototype.put;
@@ -1134,7 +1135,8 @@ test('matching localStorage mirror does not override canonical IndexedDB startup
     localStorage.setItem(fifoLayersKey, '[]');
 
     await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.open('hesab-local-first-v1', 3);
+      // Seed the v1 schema and let the application's Dexie v2/v3 migrations run.
+      const request = indexedDB.open('hesab-local-first-v1', 1);
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains('records')) {
@@ -1152,14 +1154,6 @@ test('matching localStorage mirror does not override canonical IndexedDB startup
           outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
         }
         if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
-        if (!db.objectStoreNames.contains('syncBatches')) {
-          const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
-          batches.createIndex('createdAt', 'createdAt');
-        }
-        if (!db.objectStoreNames.contains('peerPublications')) {
-          const publications = db.createObjectStore('peerPublications', { keyPath: 'id' });
-          publications.createIndex('createdAt', 'createdAt');
-        }
       };
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
@@ -1766,7 +1760,6 @@ test('canonical IndexedDB startup hydration survives a blocked localStorage gett
 
 test('deferred sync edits are rebuilt in IndexedDB after authenticated device identity recovery', async ({ page }) => {
   test.setTimeout(90_000);
-  const apiUrl = 'https://uqoswufsvvpgmlsktwpp.supabase.co/functions/v1/hesab-shared-api';
   let pullRequested = false;
 
   await page.route('**/functions/v1/hesab-shared-api', async (route) => {
