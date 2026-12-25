@@ -45,7 +45,7 @@ These tests do not impersonate a live Supabase session and are not evidence of p
 2. Exercise a live 409 conflict and verify both versions are captured, resolution is explicit, and the rejected immutable batch is not replayed.
 3. Verify expired/revoked sessions stop cloud requests without blocking local reads, writes, startup, or P2P.
 4. Verify the three-device P2P mesh on real devices and heterogeneous networks at release time, including restart/retry and carrier NAT.
-5. Decide whether bank-reconciliation sessions must be part of Supabase live shared-record sync; they currently use their dedicated P2P/meta-store path and encrypted backup.
+5. Implement and live-accept the approved bank-reconciliation Supabase sync contract. Scope is now approved and recorded in `docs/roadmap/BANK_RECONCILIATION_SUPABASE_SCOPE.md` (PR #255, merged as `b6cdb92da4a2186642215753c66f710f5f308551`). Bank sessions and append-only review events must sync over P2P and authenticated Supabase; local IndexedDB remains authoritative for offline work. Live sync uses HTTPS/TLS and the existing device-session authentication; encrypted backups retain the existing AES-GCM/PBKDF2 format. No bespoke encryption layer is approved.
 
 ## Physical-test policy
 
@@ -83,3 +83,24 @@ This harness provides an authenticated API-level round-trip gate. It does not re
 - Database post-run audit: no open sync conflicts; device cursors reported `mehran_mobile=46`, `shop_laptop=48`, and `ehsan_mobile=44`. Both tested device sessions were logged out by the harness cleanup and must sign in again before further use.
 - The harness restored the original audit payload. No synthetic marker remains. This is API-level live acceptance, not physical-device acceptance.
 - The workflow-only PR #253 was merged into Integration as `001aef6c88339fafcda3b94c9e5fb39eb9f6c6e1` after all five checks passed on its exact head SHA.
+
+
+## Follow-up acceptance coverage — 2026-12-25
+
+The approved bank-reconciliation scope is no longer an open product decision. PR #255 merged the scope document into Integration. This is a decision record only; the dedicated Supabase schema/API, durable local cloud outbox, immutable review-event replication, conflict handling and live two-device bank-session acceptance are still implementation gates.
+
+Additional client-boundary tests were added on branch `test/phase4-fault-recovery-acceptance`:
+- A simulated server commit followed by a lost HTTP response, then replay of the exact same operation ID and payload. The receipt model proves one server-side commit and an idempotent retry result.
+- An explicit HTTP 409 apply conflict preserving expected/actual versions and proving the rejected immutable batch is not silently retried by the API client.
+
+These are deterministic fault-injection tests, not live production network/conflict acceptance. Existing automated tests cover missing and expired/revoked sessions and fail-closed behavior. Live production transient-network, conflict and session-revocation scenarios remain separate acceptance gates.
+
+## Current phase-4 closure status
+
+**Implementation status: not yet complete.** The authenticated two-device shared-record API round-trip and automated P2P mesh coverage are verified. The remaining work is:
+1. Implement and test the approved bank-reconciliation Supabase sync path.
+2. Execute controlled live transient-network retry, 409 conflict and expired/revoked-session scenarios without losing local data.
+3. Verify encrypted cloud-backup restore as its own backup/recovery acceptance gate (do not confuse backup implementation with a successful restore test).
+4. Preserve physical three-device P2P, heterogeneous network/NAT and full offline restart acceptance as final release gates, as previously requested.
+
+The physical-device gates are intentionally deferred to release and are not counted as passed. PR #15 remains Draft until the implementation and required acceptance evidence are complete.
