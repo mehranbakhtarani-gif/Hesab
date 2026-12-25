@@ -44,24 +44,35 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: package-lock.json
+      # Reuse the complete installed dependency tree, including the Playwright
+      # runner added below. npm ci runs only after a lockfile/runner change.
+      - name: Cache installed Node dependencies
+        id: node-modules-cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node22-node-modules-${{ hashFiles('package-lock.json') }}-playwright-runner-v1
+          save-always: true
       - name: Install exact resolved application dependency graph
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
         run: npm ci --legacy-peer-deps
-      - name: Install Playwright test runner
+      - name: Install Playwright test runner once per dependency cache
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
         run: npm install --no-save --legacy-peer-deps @playwright/test
       - name: Resolve installed Playwright version
         id: playwright-version
         run: echo "version=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      # Browser binaries are versioned independently from the application lockfile.
       - name: Cache Playwright Chromium
         id: playwright-cache
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-${{ hashFiles('package-lock.json') }}
-      - name: Install Chromium system dependencies
-        run: npx playwright install-deps chromium
-      - name: Install Chromium browser
+          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+          save-always: true
+      - name: Install Chromium and OS dependencies only on cache miss
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install chromium
+        run: npx playwright install --with-deps chromium
       - name: Build production PWA
         run: npm run build
         env:
