@@ -1892,6 +1892,12 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
     localStorage.setItem('hesab_shared_device_v1', 'shop_laptop');
     localStorage.setItem('hesab_local_activated_device_v1', 'shop_laptop');
     localStorage.setItem('hesab_shared_session_v1', JSON.stringify(session));
+    // seedAndInstallIndexedDbFailure registered an earlier init script that
+    // rewrites the original abort-test mirrors on every navigation. Reassert
+    // the deferred-recovery mirrors after that script so startup migration
+    // cannot mistake the helper's stale fixture for a new local edit.
+    localStorage.setItem('billion_hesab_journals_v2', JSON.stringify([{ id: 'conflicted-local-journal' }]));
+    localStorage.setItem('billion_hesab_invoices_v2', JSON.stringify([{ id: 'deferred-invoice', amount: 125 }]));
   });
 
   // Reload the application with the recovered session and durable fixture.
