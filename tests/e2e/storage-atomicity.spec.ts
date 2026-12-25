@@ -1967,11 +1967,7 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
 test('pending device-settings restore does not disable independent local-first business writes when its localStorage mirror is unavailable', async ({ page }) => {
   test.setTimeout(90_000);
   await seedAndInstallIndexedDbFailure(page);
-  await page.goto('/');
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
-  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
-
-  await page.evaluate(async () => {
+  await page.addInitScript(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('hesab-local-first-v1');
       request.onsuccess = () => resolve(request.result);
@@ -1997,9 +1993,7 @@ test('pending device-settings restore does not disable independent local-first b
     } finally {
       db.close();
     }
-  });
 
-  await page.addInitScript(() => {
     const blockedKey = 'billion_hesab_user_prefs_v2';
     const nativeSetItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key: string, value: string) {
@@ -2010,7 +2004,8 @@ test('pending device-settings restore does not disable independent local-first b
     };
   });
 
-  await page.reload();
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__hesab_test_db_ready'))).toBe('1');
   await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
