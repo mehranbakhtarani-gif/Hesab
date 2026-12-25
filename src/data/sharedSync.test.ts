@@ -354,3 +354,51 @@ test('a live-style 409 apply conflict is surfaced with details and is not conver
     assert.equal(requests, 1, 'a rejected immutable batch is not silently replayed by the API client');
   });
 });
+
+
+test('bank reconciliation cloud apply uses the authenticated session and stable operation receipt', async () => {
+  const { applyBankReconciliationBatch } = await import('./sharedSync');
+  const payload = [{
+    session_id: 'bank-session-1',
+    schema_version: 1 as const,
+    baseline: { sessionId: 'bank-session-1', rows: [], summary: {} },
+    review_events: [],
+  }];
+  await withMockedSharedFetch(async (_url, init) => {
+    assert.equal(new Headers(init.headers).get('authorization'), `Bearer ${testSession.token}`);
+    assert.deepEqual(JSON.parse(String(init.body)), {
+      action: 'bank_reconciliation_apply',
+      operation_id: 'a7000000-0000-4000-8000-000000000007',
+      sessions: payload,
+    });
+    return new Response(JSON.stringify({
+      success: true,
+      result: { status: 'applied', operation_id: 'a7000000-0000-4000-8000-000000000007', new_sessions: 1, new_review_events: 0 },
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }, async () => {
+    const result = await applyBankReconciliationBatch(payload, 'a7000000-0000-4000-8000-000000000007', testSession);
+    assert.equal(result.status, 'applied');
+    assert.equal(result.new_sessions, 1);
+  });
+});
+
+test('bank reconciliation cloud pull preserves the durable cursor and paginates', async () => {
+  const { pullBankReconciliationChanges } = await import('./sharedSync');
+  await withMockedSharedFetch(async (_url, init) => {
+    assert.equal(new Headers(init.headers).get('authorization'), `Bearer ${testSession.token}`);
+    assert.deepEqual(JSON.parse(String(init.body)), { action: 'bank_reconciliation_pull', cursor: 15 });
+    return new Response(JSON.stringify({
+      success: true,
+      changes: [{ event_id: 16, session_id: 'bank-session-1', event_type: 'review_event', payload: { eventId: 'review-1' } }],
+      cursor: 16,
+      has_more: true,
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }, async () => {
+    const result = await pullBankReconciliationChanges(15, testSession);
+    assert.deepEqual(result, {
+      changes: [{ event_id: 16, session_id: 'bank-session-1', event_type: 'review_event', payload: { eventId: 'review-1' } }],
+      cursor: 16,
+      hasMore: true,
+    });
+  });
+});

@@ -1,3 +1,32 @@
+# Phase 4 — implementation checkpoint (2026-12-25, branch `feat/phase4-bank-reconciliation-cloud-sync`)
+
+A dedicated bank-reconciliation cloud path has now been implemented in this branch; it is **not yet production-accepted**.
+
+Implemented in this branch:
+- Dedicated Supabase tables for immutable session baselines, append-only review events, operation receipts and a cursor journal. RLS is enabled and direct client-role access is revoked; the Edge Function calls the RPC only after validating the existing device session.
+- Atomic PostgreSQL apply RPC with stable operation receipts, immutable baseline enforcement, duplicate event idempotency, changed-payload rejection, explicit baseline/event conflicts and journal writes.
+- Authenticated Edge Function actions `bank_reconciliation_apply` and `bank_reconciliation_pull`, using the existing HTTPS/TLS and HMAC-backed device session.
+- Browser API methods for apply and cursor pull.
+- A durable IndexedDB cloud outbox is written in the same metadata transaction as the local reconciliation session and existing P2P publication intent. Transport failure leaves the local session and cloud operation queued; retries reuse the stored operation ID and payload.
+- Cloud pull merges append-only review events through the existing event-aware local merge routine; it does not replace a whole session with last-writer-wins.
+- The raw bank statement filename and original file are not sent to Supabase. Only structured baseline and review events are included.
+- UI triggers background cloud drain/pull on save, modal open and network reconnect; local save does not wait for cloud availability.
+- Added client and cloud-payload unit tests plus PostgreSQL migration assertions for RLS, RPC presence, idempotency and immutability.
+
+Branch implementation commits are on `feat/phase4-bank-reconciliation-cloud-sync`; exact-head CI is the next gate. The migration and Edge Function have not yet been applied/deployed to the live Supabase project.
+
+Still required before Phase 4 can close:
+1. Exact-head TypeScript/unit/build/browser CI and local PostgreSQL migration test must pass; fix any failures on this branch.
+2. Merge the reviewed implementation into Integration, apply the migration to the connected Supabase project, and deploy the updated Edge Function.
+3. Run a controlled authenticated two-device bank-session acceptance: baseline apply, second-device cursor pull, event merge, same-operation retry, same-event retry, changed-event rejection, baseline mismatch and explicit concurrent-decision conflict. Use only a synthetic non-financial test session and verify cleanup; do not touch real bank statements or accounting records.
+4. Exercise transient network loss and session expiry/revocation against the live bank sync endpoints. Local writes must remain available and pending outbox entries must survive reload/restart.
+5. Verify the existing encrypted AES-GCM/PBKDF2 backup includes the bank sessions and review history and complete live upload/list/download/read-back/restore, wrong-passphrase/tamper rejection and interrupted restore.
+6. Keep physical three-device P2P, heterogeneous network/NAT and full offline restart acceptance as final release gates, as previously requested. Deferred physical tests are not counted as passed.
+
+Do not claim Phase 4 complete until these gates have evidence. PR #15 remains Draft and Main remains unchanged.
+
+---
+
 # Phase 4 — P2P and Supabase live-sync acceptance
 
 **Working branch:** `feat/phase4-live-sync-acceptance`  
