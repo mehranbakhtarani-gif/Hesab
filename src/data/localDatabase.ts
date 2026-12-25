@@ -669,9 +669,19 @@ export async function bindLocalSyncDeviceIdentity(deviceId: SharedDeviceId): Pro
       ? [...new Set(deferred.value.filter((key): key is SharedRecordKey => isSharedRecordKey(String(key))))]
       : [];
     let queued = 0;
+    const remainingDeferredKeys: SharedRecordKey[] = [];
     for (const recordKey of keys) {
       const current = await db.records.get(recordKey);
       if (!current) continue;
+      const openConflict = (await db.meta.toArray()).some((row) => {
+        if (!row.key.startsWith('syncConflict:') || !row.value || typeof row.value !== 'object') return false;
+        const conflict = row.value as LocalSyncConflict;
+        return conflict.recordKey === recordKey && conflict.status === 'open';
+      });
+      if (openConflict) {
+        remainingDeferredKeys.push(recordKey);
+        continue;
+      }
       const pending = await db.outbox.where({ recordKey, status: 'pending' }).first();
       const id = pending?.id ?? (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '');
       if (!id) throw new Error('ساخت شناسه یکتای تغییر ممکن نشد.');
@@ -690,7 +700,11 @@ export async function bindLocalSyncDeviceIdentity(deviceId: SharedDeviceId): Pro
       else await db.outbox.add(row);
       queued += 1;
     }
-    if (deferred) await db.meta.delete('syncIdentityDeferredRecordKeys');
+    if (remainingDeferredKeys.length) {
+      await db.meta.put({ key: 'syncIdentityDeferredRecordKeys', value: remainingDeferredKeys });
+    } else if (deferred) {
+      await db.meta.delete('syncIdentityDeferredRecordKeys');
+    }
     return queued;
   });
 }
