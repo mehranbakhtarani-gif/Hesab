@@ -58,6 +58,13 @@ test('backup restore validates unique sessions and atomically replaces the sessi
   assert.equal(writes[1].key, 'bankReconciliation:session:s-1');
   assert.equal(writes[2].key, 'bankReconciliation:session:s-2');
   assert.deepEqual(writes[3], { key: 'bankReconciliation:lastSession', value: 's-2' });
+  assert.deepEqual(writes[4], { key: 'bankReconciliation:cloudOutbox:', deletePrefix: true });
+  assert.equal(writes.length, 7);
+  for (const queued of writes.slice(5)) {
+    assert.match(queued.key, /^bankReconciliation:cloudOutbox:[0-9a-f-]{36}$/i);
+    assert.equal((queued.value as { status: string }).status, 'pending');
+    assert.ok(['s-1', 's-2'].includes((queued.value as { session: StoredBankReconciliationSession }).session.report.sessionId));
+  }
   assert.equal(isBankReconciliationBackupPayload({ ...payload, lastSessionId: 'missing' }), false);
   assert.equal(isBankReconciliationBackupPayload({ ...payload, sessions: [first, first] }), false);
   const withVoucher = (source: StoredBankReconciliationSession): StoredBankReconciliationSession => ({
@@ -86,6 +93,7 @@ test('empty backup clears only the active reconciliation namespace', () => {
   assert.deepEqual(writes, [
     { key: 'bankReconciliation:session:', deletePrefix: true },
     { key: 'bankReconciliation:lastSession', value: null },
+    { key: 'bankReconciliation:cloudOutbox:', deletePrefix: true },
   ]);
 });
 

@@ -230,6 +230,47 @@ export async function applySharedChanges(
   return result.result;
 }
 
+export interface BankReconciliationCloudSession {
+  session_id: string;
+  schema_version: 1;
+  baseline: Record<string, unknown>;
+  review_events: Array<Record<string, unknown>>;
+}
+
+export async function applyBankReconciliationBatch(
+  sessions: BankReconciliationCloudSession[],
+  operationId: string,
+  session = getSavedSharedSession(),
+): Promise<{ status: string; operation_id: string; new_sessions: number; new_review_events: number; idempotent_replay?: boolean }> {
+  if (!session) throw new Error('برای همگام‌سازی ابری تطبیق بانکی ابتدا وارد شوید.');
+  if (!operationId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(operationId)) {
+    throw new Error('شناسهٔ عملیات همگام‌سازی تطبیق بانکی معتبر نیست.');
+  }
+  if (!Array.isArray(sessions) || sessions.length < 1 || sessions.length > 50) {
+    throw new Error('بستهٔ گزارش‌های تطبیق بانکی معتبر نیست.');
+  }
+  const result = await sharedRequest<{ result: {
+    status: string; operation_id: string; new_sessions: number; new_review_events: number; idempotent_replay?: boolean;
+  } }>('bank_reconciliation_apply', { operation_id: operationId, sessions }, session.token);
+  return result.result;
+}
+
+export async function pullBankReconciliationChanges(
+  cursor: number,
+  session = getSavedSharedSession(),
+): Promise<{ changes: Array<Record<string, unknown>>; cursor: number; hasMore: boolean }> {
+  if (!session) throw new Error('برای دریافت تطبیق بانکی، نشست مشترک معتبر لازم است.');
+  if (!Number.isSafeInteger(cursor) || cursor < 0) throw new Error('نشانگر همگام‌سازی تطبیق بانکی نامعتبر است.');
+  const result = await sharedRequest<{
+    changes: Array<Record<string, unknown>>; cursor: number; has_more: boolean;
+  }>('bank_reconciliation_pull', { cursor }, session.token);
+  return {
+    changes: Array.isArray(result.changes) ? result.changes : [],
+    cursor: Number(result.cursor ?? cursor),
+    hasMore: Boolean(result.has_more),
+  };
+}
+
 export async function logoutSharedDevice(session = getSavedSharedSession()): Promise<void> {
   try {
     if (session) await sharedRequest('logout', {}, session.token);

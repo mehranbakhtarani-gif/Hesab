@@ -1,9 +1,61 @@
+# CURRENT AUTHORITATIVE CHECKPOINT — 2026-12-25
+
+**Integration:** `integration/final-main-merge-v2` at `2d37bfc6c7da116df000e020d07d1750a05b15f4` (PR #258 and #259 merged).  
+**Supabase:** bank cloud migration applied; `hesab-shared-api` active at version 13. Synthetic two-device bank and encrypted-backup live acceptance passed; all test records and storage objects were cleaned.  
+**Preview:** `pwa/preview` still needs the latest Integration sync through PR #257 and exact-head CI.  
+**Main:** unchanged. PR #15 remains Draft.
+
+## Phase completion (8 major phases)
+
+Only **2 of 8 phases are fully closed**. This is a phase count, not a weighted completion percentage.
+
+| Phase | Status | Remaining acceptance |
+|---|---|---|
+| 1. P2P and local persistence foundation | Complete | — |
+| 2. Lifecycle v2 | Complete | — |
+| 3. Local-first IndexedDB and recovery | In progress | Complete the full-domain recovery/write matrix: migration, missing mirror, tombstones, divergence, interrupted startup, quota and restart. |
+| 4. P2P + Supabase live sync | Core bank cloud path deployed; synthetic live bank acceptance passed | Real transient network interruption while a request is in flight; expiry during an active operation; physical three-device P2P and heterogeneous network/NAT acceptance. |
+| 5. Encrypted cloud backup and restore | Live encrypted cloud round-trip passed | Complete actual app restore/read-back and interrupted-restore acceptance; wrong-passphrase/tamper rejection passed in the live test. |
+| 6. Remove legacy self-hosted sync | Runtime/documentation cleanup complete; final audit open | Verify no obsolete sync-only dependency or generated artifact remains. |
+| 7. Real-device acceptance | In progress | Automated three-browser WebRTC mesh passed; physical Android three-device, restart/retry, heterogeneous network and NAT acceptance remains a release gate. |
+| 8. PWA Preview and Main release | Preview deployment exists; acceptance in progress | Resolve PR #257, sync current Integration into Preview, then rerun deployed offline/reload/restart acceptance. Main promotion remains blocked. |
+
+## Phase 4 — verified live boundary
+
+- PRs #246, #251, #252, #253, #254, #255, #256, #258 and #259 are merged into Integration. PR #258 exact head `aba731eb8224919fe1b243deb0fbc4b28c5757e5` passed TypeScript, unit tests, production build, PostgreSQL migration tests and both Playwright browser shards. PR #259 added the controlled live acceptance harness.
+- Migration `hesab_bank_reconciliation_cloud_sync` is applied in Supabase; `hesab-shared-api` is active at version 13.
+- Live workflow run [#51742564119](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51742564119) passed. A second run [#51742573583](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51742573583) also passed after the test branch push.
+- Both live runs verified authenticated apply, second-device cursor pull, retry with the same operation ID after discarding the first response, same-event dedupe, changed event/baseline HTTP 409 rejection, append-only concurrent review decisions, explicit resolution, revoked-session rejection, encrypted backup upload/list/download/read-back, correct decryption, wrong-passphrase rejection and tamper/checksum rejection.
+- The live workflow used only a unique `phase4-live-acceptance-*` synthetic session and synthetic voucher IDs. Cleanup verification after the final run returned zero synthetic sessions, review events, journal events and operation receipts; zero active backup manifests and zero objects in the encrypted backup bucket.
+- The controlled test replaced and revoked the active sessions for `mehran_mobile` and `shop_laptop`. Both devices must sign in again before using shared sync.
+- Live sync uses HTTPS/TLS and the existing HMAC-backed device session. The bank cloud stores structured immutable baselines and append-only review events; raw statement files remain on-device. Existing encrypted backups remain AES-GCM/PBKDF2.
+- The live test simulated an unknown outcome by discarding the first successful response and retrying the same operation ID. A unit fault-injection test also covers a server commit followed by a lost response. A real network outage during an in-flight live request and an expired session during an active operation remain open.
+- Physical three-device P2P/NAT tests remain release gates. Browser mesh acceptance is not physical-device acceptance.
+
+## Open pull requests / branches
+
+- [#15](https://github.com/mehranbakhtarani-gif/Hesab/pull/15): Integration-to-Main candidate; Draft, do not merge.
+- [#257](https://github.com/mehranbakhtarani-gif/Hesab/pull/257): Integration-to-PWA Preview synchronization; exact-head checks must be refreshed after Integration advances.
+- `test/phase4-bank-reconciliation-live-acceptance`: completed workflow trigger branch, retained as an audit pointer.
+
+**Release rule:** do not merge #15 or promote to `main` until local recovery, real network-fault handling, deployed PWA and final physical-device acceptance gates are complete.
+
+---
+
 # Hesab × Billion — Roadmap and Release Gates
+
+## Execution policy update — 2026-12-25
+
+- Physical-device acceptance for every phase is consolidated into the final publication/release gate. It is deferred while implementation proceeds; it is **not** counted as passed.
+- Phase 3 automated browser/contract coverage is green on PR #246 head `c74c9c2fe3770109aca683cdb904881d5d9f7708` (two Playwright shards, TypeScript/unit/build validation, and PostgreSQL migration/idempotency checks). Phase 3 remains in progress for remaining automated recovery cases; physical quota/eviction/private-mode/restart checks remain in the release gate.
+- Phase 4 work is proceeding on `feat/phase4-live-sync-acceptance`. The client contract now has targeted tests for authenticated snapshot, cursor pull, stable operation IDs on apply, and structured HTTP conflict errors. These tests are pending exact-head CI and do not replace authenticated live Supabase sessions.
+- Phase 4 acceptance details: [PHASE4_LIVE_SYNC_ACCEPTANCE.md](docs/roadmap/PHASE4_LIVE_SYNC_ACCEPTANCE.md).
+
 
 ## Current authoritative checkpoint — 2026-12-25
 
 **Integration branch:** `integration/final-main-merge-v2`  
-**Latest integration commit:** `f302c9b50a3d6331f123c88a6b766026ad0922ea`  
+**Latest integration commit:** `ad3d76d6961a1bd49ba689f12962f0461a424447`  
 **Completed major phases:** 2 of 8. This is a phase count, not a weighted percentage. Do not reuse the obsolete 25/31 or 81% snapshot.
 
 ### Required architecture
@@ -27,11 +79,11 @@ P2P and Supabase are the only synchronization mechanisms. No LAN/self-hosted syn
 | 5. Encrypted backup and restore | In progress | Implementation exists; authenticated upload/list/download/read-back, wrong-passphrase/tamper rejection and interrupted restore must pass against the live project. |
 | 6. Remove legacy self-hosted sync | Runtime and documentation cleanup complete on Integration; final dependency/build-artifact audit remains | Confirm no legacy sync-only dependency or generated artifact remains. |
 | 7. Real-device acceptance | In progress | Automated three-browser-context WebRTC mesh acceptance passed; physical Android acceptance across restart/retry, real networks, carrier NAT and offline transitions remains open. |
-| 8. PWA Preview and Main release | Not complete | Reconcile/deploy the configured Preview branch, verify its exact deployed SHA, then complete release review. Main promotion remains blocked. |
+| 8. PWA Preview and Main release | Preview deployed; acceptance in progress | The configured `pwa/preview` branch is deployed at `226203bdd8549cd2436167bfe7e03dccda1a8aff`; interactive offline/reload/restart and release acceptance remain open. Main promotion remains blocked. |
 
 ### Latest verified implementation
 
-- PR #239 was squash-merged into Integration as `93c6e347d507390fa2fca4a80f0074a0417e11d6`; PR #241 (roadmap/docs cleanup) and PR #242 (three-device WebRTC browser test) were subsequently merged.
+- PR #239 was squash-merged into Integration as `93c6e347d507390fa2fca4a80f0074a0417e11d6`; PR #241 (roadmap/docs cleanup), PR #242 (three-device WebRTC browser test) and PR #243 (current checkpoint) were subsequently merged.
 - Supabase Edge Function `hesab-shared-api` is deployed at version 12. Both initial bootstrap and retention-window reset use the atomic `hesab_shared_snapshot` RPC, which returns records and event cursor from one database snapshot.
 - The previously missing shared-sync migrations are applied to the connected Supabase project. Legacy operation receipt hashes were reconstructed only where immutable events matched receipt keys, versions and order; all four retry checks returned their original receipts before removal of the device-local key.
 - `pinnedInvoices` is excluded from the shared contract and the live cloud record/event stream. It remains a device-local preference. The 30 client shared keys match the IndexedDB shared-key map and the final PostgreSQL/RPC allowlists.
@@ -39,6 +91,7 @@ P2P and Supabase are the only synchronization mechanisms. No LAN/self-hosted syn
 - Shared business initializers use safe defaults while IndexedDB hydration/recovery runs; the workspace is not released until the IndexedDB gate is ready. localStorage is retained for legacy migration/compatibility and device-local preferences, not as the shared-data source of truth.
 - The Integration tree no longer contains the old mesh-node/LAN relay runtime. `server.ts` remains for unrelated application API functions and is not a sync relay.
 - Automated three-device test `tests/e2e/p2p-three-device-webrtc.spec.ts` passed on PR #242 head `4bc9130a8c0d5c0f27873f9ac6065f21b80f8f3c`: all three browser contexts formed a full mesh, both receivers persisted the broadcast before ACK, both per-peer queues drained and no duplicate records appeared. The connected Supabase project currently has two devices with active sessions; the third device has no active session. Physical Android acceptance is still open.
+- PR #240 merged Integration into `pwa/preview` with merge commit `226203bdd8549cd2436167bfe7e03dccda1a8aff`. The PWA build, base-path/asset verification, artifact upload and GitHub Pages deployment all passed (run [51714695520](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51714695520)). The deployed landing page is accessible at https://mehranbakhtarani-gif.github.io/Hesab/; interactive offline/restart acceptance is still required.
 - The encrypted cloud-backup implementation exists, but the live backup catalog has no accepted restore point yet. A manifest unit test is not a substitute for an authenticated round-trip and restore test.
 
 ### Current pull requests and CI
@@ -46,17 +99,18 @@ P2P and Supabase are the only synchronization mechanisms. No LAN/self-hosted syn
 - [PR #239](https://github.com/mehranbakhtarani-gif/Hesab/pull/239) — merged into Integration.
 - [PR #241](https://github.com/mehranbakhtarani-gif/Hesab/pull/241) — merged; roadmap and obsolete LAN documentation updated.
 - [PR #242](https://github.com/mehranbakhtarani-gif/Hesab/pull/242) — merged; three-device WebRTC browser acceptance test passed.
+- [PR #243](https://github.com/mehranbakhtarani-gif/Hesab/pull/243) — merged; current checkpoint and Preview deployment status recorded.
+- [PR #240](https://github.com/mehranbakhtarani-gif/Hesab/pull/240) — merged into `pwa/preview`; the Preview-specific branch history was preserved.
 - [PR #15](https://github.com/mehranbakhtarani-gif/Hesab/pull/15) — Draft integration candidate to Main; do not merge.
-- [PR #240](https://github.com/mehranbakhtarani-gif/Hesab/pull/240) — Draft reconciliation from Integration into `pwa/preview`. The configured branch is `pwa/preview`; `preview/pwa` does not exist. The two branches have diverged, so preserve Preview-specific commits and do not force-push.
-- Exact-SHA validation, PostgreSQL migration, security audit and Playwright browser E2E passed on Integration commit `93c6e347...` and docs commit `0333e1b0...`. The new three-device test passed on PR #242 head; exact checks on the latest merge commit `f302c9b...` are running and must pass before Preview merge.
+- Exact-SHA validation, PostgreSQL migration, security audit and Playwright browser E2E passed on Integration commit `ad3d76d...`. PWA Preview deployment passed on exact Pages build version `226203bdd8549cd2436167bfe7e03dccda1a8aff` (run [51714695520](https://github.com/mehranbakhtarani-gif/Hesab/actions/runs/51714695520)).
 
 ### Remaining release gates
 
-1. Finish exact-SHA CI on the latest Integration merge commit `f302c9b...`.
+1. Run interactive offline, reload, restart and service-worker acceptance on the deployed PWA at exact SHA `226203bdd8549cd2436167bfe7e03dccda1a8aff`.
 2. Complete authenticated Supabase login plus snapshot/pull/apply and retry/conflict tests using real device sessions; do not expose session tokens or passwords.
 3. Complete live encrypted backup upload/list/download/read-back, authorization, wrong-passphrase/tamper rejection and interrupted restore.
 4. Finish the exhaustive local-first recovery and business-mutation matrix; preserve durable local writes when Supabase is unavailable.
-5. Reconcile and deploy `pwa/preview` without losing its preview-specific commits; verify the deployed PWA against the exact deployed SHA.
+5. Verify whether bank-reconciliation sessions must be included in Supabase live sync; they currently use the dedicated P2P/meta-store path and encrypted backup.
 6. Run physical Android acceptance on three devices across restart/retry and real network/NAT conditions.
 7. Finish release review. Keep PR #15 Draft until all gates pass.
 
@@ -436,7 +490,7 @@ This update records the verified merge of PRs #228–#231. It closes focused reg
 
 ## Current pull-request state — 2026-12-25
 
-- Integration: `f302c9b50a3d6331f123c88a6b766026ad0922ea`.
-- PRs #239, #241 and #242 merged; PR #15 remains Draft; PR #240 is the Draft Preview reconciliation.
-- Current release blockers: authenticated Supabase round-trip, live encrypted backup/restore acceptance, physical three-device testing and Preview reconciliation/deployment.
+- Integration: `ad3d76d6961a1bd49ba689f12962f0461a424447`.
+- PRs #239, #241, #242, #243 and #240 merged; PR #15 remains Draft.
+- Preview branch `pwa/preview` is deployed at `226203bdd8549cd2436167bfe7e03dccda1a8aff`; interactive deployed-PWA acceptance, authenticated Supabase round-trip, live encrypted backup/restore and physical three-device testing remain open.
 - Main must remain unchanged until those acceptance gates are complete.
