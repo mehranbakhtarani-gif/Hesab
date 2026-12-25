@@ -152,7 +152,7 @@ async function runSharedSyncCycleInternal(): Promise<SharedSyncResult> {
     // business mutations made after bootstrap enter the outbox.
     cursor = snapshot.latestEventId;
     await setLocalSyncCursor(cursor);
-    await markLocalSyncBootstrapped();
+    await markLocalSyncBootstrapped(session.deviceId);
   } else {
     let keepPulling = true;
     let pages = 0;
