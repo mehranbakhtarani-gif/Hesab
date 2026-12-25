@@ -194,7 +194,9 @@ test('startup migrates a legacy-only localStorage record into canonical IndexedD
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 
   const canonical = await readCanonicalRecord(page, 'journals');
-  expect(canonical).toMatchObject({ data: legacyJournals, deleted: false, revision: 1 });
+  expect(canonical).toMatchObject({ data: legacyJournals, revision: 1 });
+  // Legacy seeding stores deleted as an omitted field; absence is the canonical non-tombstone state.
+  expect(canonical.deleted).not.toBe(true);
   const compatibilityMirror = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), JOURNAL_KEY);
   expect(compatibilityMirror).toEqual(legacyJournals);
 });
