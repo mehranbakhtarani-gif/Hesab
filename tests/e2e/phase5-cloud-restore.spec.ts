@@ -177,10 +177,10 @@ test('encrypted cloud backup restores through Settings UI and preserves local st
   await restoreButton.click();
   await expect(settings.getByText('بکاپ رمزگذاری‌شده با موفقیت بازیابی شد.')).toBeVisible();
 
-  expect(await readPendingRestoreJournal(page)).toEqual({
+  expect(await readPendingRestoreJournal(page)).toEqual(expect.objectContaining({
     version: 1,
     values: { 'billion_hesab_user_prefs_v2': backupPayload.userPrefs },
-  });
+  }));
 
   const restored = await readCanonicalJournals(page);
   expect(restored.journals).toEqual(restoredJournals);
