@@ -131,7 +131,8 @@ test('encrypted cloud backup restores through Settings UI and preserves local st
   await restorePassphrase.fill('incorrect-cloud-backup-passphrase');
   page.on('dialog', (dialog) => dialog.accept());
 
-  const restoreButton = settings.getByRole('button', { name: 'بازیابی', exact: true });
+  const backupRow = settings.getByText(manifest.sha256.slice(0, 12)).locator('..').locator('..');
+  const restoreButton = backupRow.getByRole('button', { name: 'بازیابی', exact: true });
   await restoreButton.click();
   await expect(settings.getByText('رمز عبور اشتباه است یا فایل پشتیبان آسیب دیده است.')).toBeVisible();
   expect(await readCanonicalJournals(page)).toEqual(before);

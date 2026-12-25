@@ -9,6 +9,7 @@ async function enterOfflineDashboard(page: Page) {
   await expect(page.getByRole('heading', { name: 'حساب' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
+  await page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
 }
 
 async function seedCanonicalRecord(

@@ -2028,8 +2028,10 @@ test('full demo reset publishes durable tombstones to a paired device and preser
     await dialog.getByRole('button', { name: 'بازنشانی کامل برنامه' }).click();
 
     await expect.poll(async () => a.page.evaluate(async (peerId) =>
-      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
-    { timeout: 45_000, intervals: [100, 250, 500, 1000] }).toBeGreaterThan(0);
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).some((row: any) =>
+        row.packet?.storageKey === 'billion_hesab_journals_v2' &&
+        (row.packet?.deletedRecordIds ?? []).includes('e2e-demo-reset-removed-journal')), b.id),
+    { timeout: 45_000, intervals: [100, 250, 500, 1000] }).toBe(true);
 
     const pendingBeforeReconnect = await a.page.evaluate(async (peerId) =>
       (await (window as any).__hesabP2pTest.pendingFor(peerId)).map((row: any) => ({
@@ -2260,6 +2262,124 @@ test('receiver restart re-ACKs a durable inbox operation without duplicating its
       };
     }, { id: operationId, recordId: journal.id });
     expect(finalReceiver).toEqual({ received: true, matchingRows: 1 });
+  } finally {
+    await closeDevices([a, b]);
+  }
+});
+
+
+test('company settings publication intent survives reload and preserves a conflicting singleton for explicit resolution', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { a, b } = await pairDevices(browser);
+  try {
+    await Promise.all([
+      a.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), b.id),
+      b.page.evaluate((remoteId) => (window as any).__hesabP2pTest.closePeer(remoteId), a.id),
+    ]);
+
+    const operationId = 'e2e-company-settings-publication-001';
+    const receiverCompany = {
+      companyName: 'Existing Receiver Company',
+      nationalId: '14059876543',
+      economicCode: '422222222222',
+      registrationNumber: 'E2E-RECEIVER-001',
+      fiscalYear: '1404',
+      invoicePrefix: 'LOCAL',
+      moadianMemoryId: 'E2E-LOCAL-MOID',
+      address: 'Existing local company',
+      phone: '02111111111',
+      bankInfo: 'Existing local bank account',
+      taxRate: 9,
+    };
+    const company = {
+      companyName: 'P2P Company Acceptance',
+      nationalId: '14051234567',
+      economicCode: '411111111111',
+      registrationNumber: 'E2E-REG-001',
+      fiscalYear: '1405',
+      invoicePrefix: 'P2P-E2E',
+      moadianMemoryId: 'E2E-MOID-001',
+      address: 'Offline acceptance fixture',
+      phone: '02100000000',
+      bankInfo: 'Test bank account',
+      taxRate: 10,
+    };
+
+    // Seed a genuinely divergent, durable singleton on the receiver. Without
+    // this fixture the receiver starts empty, so there is no conflict to retain.
+    await b.page.evaluate(async (payload) => {
+      await (window as any).__hesabP2pTest.seedCompanySettings(payload);
+    }, receiverCompany);
+
+    await a.page.evaluate(async ({ storageKey, payload, operationId }) => {
+      await (window as any).__hesabP2pTest.commitWithPeerIntent(storageKey, payload, operationId);
+    }, {
+      storageKey: 'billion_hesab_company_v2',
+      payload: company,
+      operationId,
+    });
+
+    const committed = await readLocalPeerPublicationState(a.page);
+    expect(committed.records).toContainEqual(expect.objectContaining({
+      key: 'company',
+      data: company,
+    }));
+    expect(committed.intents).toContainEqual(expect.objectContaining({ id: operationId }));
+
+    // Simulate process death before handoff. Startup must move the durable
+    // singleton publication intent into the per-peer journal.
+    await a.page.reload();
+    await a.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await a.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    await expect.poll(async () => a.page.evaluate(async (peerId) => {
+      const api = (window as any).__hesabP2pTest;
+      const [record, pending] = await Promise.all([
+        api.readLocalRecord('company'),
+        api.pendingFor(peerId),
+      ]);
+      return {
+        companyName: record?.companyName,
+        pending: pending.some((row: { id: string }) => row.id === 'e2e-company-settings-publication-001'),
+      };
+    }, b.id), { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toEqual({
+      companyName: company.companyName,
+      pending: true,
+    });
+
+    const receiverCompanyBefore = await b.page.evaluate(async () =>
+      (window as any).__hesabP2pTest.readLocalRecord('company'));
+
+    await connectDevices(a, b);
+    await a.page.evaluate(() => (window as any).__hesabP2pTest.flushOutbox());
+
+    // Company is a singleton. A divergent value already present on the receiver
+    // must not be overwritten automatically; both versions must be durable.
+    await expect.poll(async () => b.page.evaluate(async () => {
+      const conflicts = await (window as any).__hesabP2pTest.listConflicts();
+      return conflicts.find((row: { storageKey: string }) =>
+        row.recordKey === 'billion_hesab_company_v2')?.remotePayload ?? null;
+    }), { timeout: 45_000, intervals: [100, 250, 500, 1000] }).toEqual(company);
+
+    const receiverCompanyAfter = await b.page.evaluate(async () =>
+      (window as any).__hesabP2pTest.readLocalRecord('company'));
+    expect(receiverCompanyAfter).toEqual(receiverCompanyBefore);
+    await expect.poll(async () => a.page.evaluate(async (peerId) =>
+      (await (window as any).__hesabP2pTest.pendingFor(peerId)).length, b.id),
+    { timeout: 30_000, intervals: [100, 250, 500, 1000] }).toBe(0);
+
+    await b.page.reload();
+    await b.page.waitForFunction(() => Boolean((window as any).__hesabP2pTest), undefined, { timeout: 30_000 });
+    await b.page.waitForFunction(() => (window as any).__hesabStorageReady === true, undefined, { timeout: 30_000 });
+    const recovered = await b.page.evaluate(async () => ({
+      company: await (window as any).__hesabP2pTest.readLocalRecord('company'),
+      conflicts: await (window as any).__hesabP2pTest.listConflicts(),
+    }));
+    expect(recovered.company).toEqual(receiverCompanyBefore);
+    expect(recovered.conflicts).toContainEqual(expect.objectContaining({
+      recordKey: 'billion_hesab_company_v2',
+      remotePayload: company,
+      status: 'open',
+    }));
   } finally {
     await closeDevices([a, b]);
   }
