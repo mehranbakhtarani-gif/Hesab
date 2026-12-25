@@ -270,7 +270,8 @@ export async function mergeIncomingBankReconciliationSession(
   const report = rebuildReportFromReviewEvents(baseline, events);
   const savedAtCandidates = [existing?.savedAt, incoming.savedAt].filter((value): value is string => Boolean(value)).sort();
   const savedAt = savedAtCandidates[savedAtCandidates.length - 1] ?? incoming.savedAt;
-  const sourceFileName = incoming.savedAt >= (existing?.savedAt ?? '') ? incoming.sourceFileName : (existing?.sourceFileName ?? incoming.sourceFileName);
+  // A cloud pull must never overwrite the device-local source filename with a placeholder.
+  const sourceFileName = existing?.sourceFileName ?? incoming.sourceFileName;
   mergedSession = { version: 1, report, sourceFileName, savedAt, reviewEvents: events };
   let externalConflictRowIds: string[] = [];
   await persistLocalMetaEntriesAtomically([
