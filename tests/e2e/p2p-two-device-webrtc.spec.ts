@@ -2308,7 +2308,7 @@ test('company settings publication intent survives reload and preserves a confli
     // Seed a genuinely divergent, durable singleton on the receiver. Without
     // this fixture the receiver starts empty, so there is no conflict to retain.
     await b.page.evaluate(async (payload) => {
-      await (window as any).__hesabP2pTest.commitLocalRecord('company', payload);
+      await (window as any).__hesabP2pTest.seedCompanySettings(payload);
     }, receiverCompany);
 
     await a.page.evaluate(async ({ storageKey, payload, operationId }) => {
