@@ -5,11 +5,10 @@ import { encryptBackupPayload } from '../../src/data/parityEngines';
 const BACKUP_ID = 'f7a16d25-1b4e-4e91-a9c2-85a6e2d88a17';
 const PASSPHRASE = 'phase5-cloud-restore-acceptance-passphrase';
 
-async function enterOfflineDashboard(page: Page) {
+async function enterDashboard(page: Page) {
   await page.goto('./');
-  const offlineEntry = page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' });
-  await expect(offlineEntry).toBeVisible({ timeout: 30_000 });
-  await offlineEntry.click();
+  // The synthetic shared session intentionally unlocks App at startup, so the
+  // offline-entry screen is bypassed. Wait for the hydrated workspace instead.
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
 }
 
@@ -119,7 +118,7 @@ test('encrypted cloud backup restores through Settings UI and preserves local st
     }));
   });
 
-  await enterOfflineDashboard(page);
+  await enterDashboard(page);
   const before = await readCanonicalJournals(page);
   const settings = await openSettings(page);
   await expect(settings.getByText('بکاپ ابری رمزگذاری‌شدهٔ Supabase')).toBeVisible();
