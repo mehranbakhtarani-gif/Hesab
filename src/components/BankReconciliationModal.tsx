@@ -53,7 +53,10 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
     window.addEventListener('hesab:bank-reconciliation-updated', refresh);
     const retryCloud = () => {
       void drainBankReconciliationCloudOutbox()
-        .then(() => pullBankReconciliationCloudChanges())
+        .then((outbox) => {
+          if (outbox.blocked > 0) setMessage('برخی تغییرات ابری به‌دلیل تعارض نسخه یا شناسه متوقف شده‌اند؛ دادهٔ محلی حفظ شده و بررسی دستی لازم است.');
+          return pullBankReconciliationCloudChanges();
+        })
         .then((result) => {
           if (active && result.applied > 0) window.dispatchEvent(new Event('hesab:bank-reconciliation-updated'));
         })
@@ -101,7 +104,10 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
       setChoices({}); setNotes({});
       setMessage(toPersianDigits(lines.length) + ' ردیف وارد شد؛ گزارش محلی و صف‌های پایدار P2P و Supabase ثبت شدند؛ انتشار ابری در پس‌زمینه انجام می‌شود.');
       void drainBankReconciliationCloudOutbox()
-        .then(() => pullBankReconciliationCloudChanges())
+        .then((outbox) => {
+          if (outbox.blocked > 0) setMessage('برخی تغییرات ابری به‌دلیل تعارض نسخه یا شناسه متوقف شده‌اند؛ دادهٔ محلی حفظ شده و بررسی دستی لازم است.');
+          return pullBankReconciliationCloudChanges();
+        })
         .then((result) => {
           if (result.applied > 0) window.dispatchEvent(new Event('hesab:bank-reconciliation-updated'));
         })
@@ -127,7 +133,10 @@ export const BankReconciliationModal: React.FC<Props> = ({ open, journals, curre
       setReviewConflictRowIds(getBankReconciliationReviewConflicts(saved));
       setMessage(status === 'confirmed' ? 'تطبیق تأیید شد؛ رویداد ممیزی و صف‌های پایدار P2P و Supabase ثبت شدند؛ انتشار ابری در پس‌زمینه انجام می‌شود.' : 'تصمیم بازبین و صف‌های پایدار P2P و Supabase ثبت شدند؛ انتشار ابری در پس‌زمینه انجام می‌شود.');
       void drainBankReconciliationCloudOutbox()
-        .then(() => pullBankReconciliationCloudChanges())
+        .then((outbox) => {
+          if (outbox.blocked > 0) setMessage('برخی تغییرات ابری به‌دلیل تعارض نسخه یا شناسه متوقف شده‌اند؛ دادهٔ محلی حفظ شده و بررسی دستی لازم است.');
+          return pullBankReconciliationCloudChanges();
+        })
         .then((result) => {
           if (result.applied > 0) window.dispatchEvent(new Event('hesab:bank-reconciliation-updated'));
         })
