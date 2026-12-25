@@ -1871,6 +1871,11 @@ test('deferred sync edits are rebuilt in IndexedDB after authenticated device id
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error);
     });
+    // The sync cycle first reconciles legacy mirrors into IndexedDB. Keep
+    // these mirrors aligned with the canonical fixture so this test isolates
+    // identity recovery instead of importing unrelated UI state.
+    localStorage.setItem('billion_hesab_journals_v2', JSON.stringify([{ id: 'conflicted-local-journal' }]));
+    localStorage.setItem('billion_hesab_invoices_v2', JSON.stringify([{ id: 'deferred-invoice', amount: 125 }]));
     db.close();
   });
 
