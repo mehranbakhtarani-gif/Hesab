@@ -267,7 +267,8 @@ test('purchase order receipt is blocked in a locked fiscal year without changing
   await page.addInitScript((fixture) => {
     localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
     localStorage.setItem('billion_hesab_purchase_orders_v1', JSON.stringify([fixture]));
-    localStorage.setItem('hesab_locked_fiscal_years', JSON.stringify(['2026']));
+    // 2026-12-19 is in Persian fiscal year 1405; lock the Jalali year used by the app.
+    localStorage.setItem('hesab_locked_fiscal_years', JSON.stringify(['1405']));
   }, order);
   await enterOfflineDashboard(page);
   await expect(page.getByText('نمای کلی مالی و تراز')).toBeVisible({ timeout: 30_000 });
