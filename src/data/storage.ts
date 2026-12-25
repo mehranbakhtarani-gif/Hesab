@@ -284,14 +284,22 @@ export async function createLocalFirstStorageRecoveryBundle(expectedKeys: string
 }> {
   if (typeof window === 'undefined') throw new Error('بازیابی فقط در محیط مرورگر قابل اجرا است.');
   const rows = await listLocalRecords();
-  const byKey = new Map(rows.map((row) => [row.key, row.data]));
-  const conflicts: Array<{ key: string; localStorageRaw: string | null; indexedDbPresent: boolean; indexedDbValue?: unknown; store: 'hesab-local-first-v1' }> = [];
+  const byKey = new Map(rows.map((row) => [row.key, row]));
+  const conflicts: Array<{
+    key: string;
+    localStorageRaw: string | null;
+    indexedDbPresent: boolean;
+    indexedDbValue?: unknown;
+    indexedDbDeleted?: boolean;
+    store: 'hesab-local-first-v1';
+  }> = [];
   for (const storageKey of expectedKeys) {
     const recordKey = SHARED_STORAGE_KEY_MAP[storageKey];
     if (!recordKey) continue;
     const raw = readLocalStorageSafely(storageKey);
     if (raw === null || raw === undefined) continue;
-    if (!byKey.has(recordKey)) {
+    const durableRow = byKey.get(recordKey);
+    if (!durableRow) {
       // A malformed legacy value can be the only surviving copy. Export it
       // even when no canonical IndexedDB row exists; never silently drop it.
       try { JSON.parse(raw); } catch {
@@ -299,12 +307,27 @@ export async function createLocalFirstStorageRecoveryBundle(expectedKeys: string
       }
       continue;
     }
+    const canonicalValue = durableRow.deleted ? getDeletedSharedRecordFallback(storageKey) : durableRow.data;
     try {
-      if (stableLocalRecordJson(JSON.parse(raw)) !== stableLocalRecordJson(byKey.get(recordKey))) {
-        conflicts.push({ key: storageKey, localStorageRaw: raw, indexedDbPresent: true, indexedDbValue: byKey.get(recordKey), store: 'hesab-local-first-v1' });
+      if (stableLocalRecordJson(JSON.parse(raw)) !== stableLocalRecordJson(canonicalValue)) {
+        conflicts.push({
+          key: storageKey,
+          localStorageRaw: raw,
+          indexedDbPresent: true,
+          indexedDbValue: canonicalValue,
+          ...(durableRow.deleted ? { indexedDbDeleted: true } : {}),
+          store: 'hesab-local-first-v1',
+        });
       }
     } catch {
-      conflicts.push({ key: storageKey, localStorageRaw: raw, indexedDbPresent: true, indexedDbValue: byKey.get(recordKey), store: 'hesab-local-first-v1' });
+      conflicts.push({
+        key: storageKey,
+        localStorageRaw: raw,
+        indexedDbPresent: true,
+        indexedDbValue: canonicalValue,
+        ...(durableRow.deleted ? { indexedDbDeleted: true } : {}),
+        store: 'hesab-local-first-v1',
+      });
     }
   }
   return { format: 'hesab-storage-recovery-v1', exportedAt: new Date().toISOString(), conflicts };
