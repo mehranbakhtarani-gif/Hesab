@@ -27,3 +27,10 @@ test('does not treat an empty or malformed date as a locked fiscal year', () => 
   assert.equal(isFiscalYearLocked(['1404'], ''), false);
   assert.equal(isFiscalYearLocked(['1404'], 'not-a-date'), false);
 });
+
+test('converts Gregorian date-input values to the corresponding Jalali fiscal year', () => {
+  assert.equal(normalizeFiscalYear('2026-12-19'), '1405');
+  assert.equal(isFiscalYearLocked(['1405'], '2026-12-19'), true);
+  assert.equal(isFiscalYearLocked(['1404'], '2026-12-19'), false);
+  assert.equal(normalizeFiscalYear('2025-03-21'), '1404');
+});
