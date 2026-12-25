@@ -2155,3 +2155,76 @@ test('malformed legacy-only data is quarantined and exported instead of being ov
   });
   expect(await page.evaluate(() => localStorage.getItem('billion_hesab_journals_v2'))).toBe('{malformed-legacy-journal');
 });
+
+
+test('recovery export preserves the canonical tombstone state when a stale legacy mirror exists', async ({ page }) => {
+  test.setTimeout(90_000);
+  const key = 'billion_hesab_journals_v2';
+  const staleJournal = [{ id: 'stale-before-tombstone', debit: 100, credit: 100 }];
+  await page.addInitScript(async ({ storageKey, staleValue }) => {
+    localStorage.setItem(storageKey, JSON.stringify(staleValue));
+    localStorage.setItem('hesab_shared_device_v1', 'mehran_mobile');
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('hesab-local-first-v1', 3);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        const records = db.createObjectStore('records', { keyPath: 'key' });
+        records.createIndex('updatedAt', 'updatedAt');
+        records.createIndex('revision', 'revision');
+        const outbox = db.createObjectStore('outbox', { keyPath: 'id' });
+        outbox.createIndex('deviceId', 'deviceId');
+        outbox.createIndex('localRevision', 'localRevision');
+        outbox.createIndex('recordKey', 'recordKey');
+        outbox.createIndex('status', 'status');
+        outbox.createIndex('createdAt', 'createdAt');
+        outbox.createIndex('[status+localRevision]', ['status', 'localRevision']);
+        db.createObjectStore('meta', { keyPath: 'key' });
+        const batches = db.createObjectStore('syncBatches', { keyPath: 'id' });
+        batches.createIndex('createdAt', 'createdAt');
+        const publications = db.createObjectStore('peerPublications', { keyPath: 'id' });
+        publications.createIndex('createdAt', 'createdAt');
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('records', 'readwrite');
+        tx.objectStore('records').put({
+          key: 'journals',
+          data: null,
+          updatedAt: new Date().toISOString(),
+          revision: 15,
+          remoteVersion: 8,
+          deleted: true,
+        });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      };
+    });
+  }, { storageKey: key, staleValue: staleJournal });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'حساب', exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'ادامه به‌صورت آفلاین' }).click();
+  const warning = page.getByRole('alert').filter({ hasText: 'اختلاف در نسخه‌های ذخیره‌سازی شناسایی شد' });
+  await expect(warning).toBeVisible({ timeout: 30_000 });
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    warning.getByRole('button', { name: 'دریافت بستهٔ بازیابی' }).click(),
+  ]);
+  const stream = await download.createReadStream();
+  if (!stream) throw new Error('Recovery bundle download stream is unavailable');
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  const bundle = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const conflict = bundle.conflicts.find((item: { key: string }) => item.key === key);
+  expect(conflict).toMatchObject({
+    key,
+    localStorageRaw: JSON.stringify(staleJournal),
+    localFirstIndexedDbPresent: true,
+    localFirstIndexedDbValue: [],
+    localFirstIndexedDbDeleted: true,
+  });
+  expect(await page.evaluate((storageKey) => localStorage.getItem(storageKey), key)).toBe(JSON.stringify(staleJournal));
+});
