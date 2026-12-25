@@ -109,7 +109,7 @@ export async function uploadEncryptedCloudBackup(
   }
   // Read the object back through the authenticated download path and compare the
   // exact encrypted envelope before reporting a completed cloud backup.
-  const readBack = await downloadEncryptedCloudBackup(backupId);
+  const readBack = await downloadEncryptedCloudBackup(backupId, result.backup);
   if (JSON.stringify(readBack) !== serialized) {
     throw new Error('راستی‌آزمایی خواندن مجدد بکاپ ابری ناموفق بود؛ نسخه را در فهرست بررسی کنید.');
   }
@@ -124,7 +124,30 @@ export async function listEncryptedCloudBackups(): Promise<CloudBackupManifest[]
   return result.backups;
 }
 
-export async function downloadEncryptedCloudBackup(backupId: string): Promise<EncryptedBackupEnvelope> {
+/** Verify the downloaded ciphertext against the authenticated catalog entry before decrypting it. */
+export async function assertCloudBackupMatchesManifest(
+  envelope: EncryptedBackupEnvelope,
+  manifest: CloudBackupManifest,
+): Promise<void> {
+  assertStrongEncryptedEnvelope(envelope);
+  if (!isCloudBackupManifest(manifest) || manifest.backup_id.trim() === '') {
+    throw new Error('مانیفست بکاپ ابری معتبر نیست.');
+  }
+  const serialized = JSON.stringify(envelope);
+  const byteSize = new TextEncoder().encode(serialized).length;
+  const digest = await sha256Hex(serialized);
+  if (byteSize !== manifest.byte_size || digest !== manifest.sha256 ||
+      envelope.salt !== manifest.salt || envelope.iv !== manifest.iv ||
+      envelope.format !== manifest.format || envelope.alg !== manifest.algorithm ||
+      envelope.iterations !== manifest.kdf_iterations) {
+    throw new Error('یکپارچگی بکاپ ابری با مانیفست تطبیق ندارد؛ از رمزگشایی یا بازیابی جلوگیری شد.');
+  }
+}
+
+export async function downloadEncryptedCloudBackup(
+  backupId: string,
+  expectedManifest?: CloudBackupManifest,
+): Promise<EncryptedBackupEnvelope> {
   const result = await cloudBackupRequest<{
     success: boolean;
     backup_id: string;
@@ -134,6 +157,10 @@ export async function downloadEncryptedCloudBackup(backupId: string): Promise<En
     throw new Error('سرور بکاپ درخواستی را با شناسهٔ صحیح بازنگرداند.');
   }
   assertStrongEncryptedEnvelope(result.envelope);
+  if (expectedManifest) {
+    if (expectedManifest.backup_id !== backupId) throw new Error('شناسهٔ مانیفست با بکاپ درخواستی یکسان نیست.');
+    await assertCloudBackupMatchesManifest(result.envelope, expectedManifest);
+  }
   return result.envelope;
 }
 
