@@ -3,6 +3,7 @@ name: Hesab dependency security audit
 on:
   push:
     branches:
+      - main
       - integration/final-main-merge-v2
   pull_request:
     branches:
