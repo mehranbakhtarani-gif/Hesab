@@ -126,27 +126,20 @@ export const CURRENCY_META: Record<ForeignCurrencyCode, { label: string; symbol:
   USDT: { label: 'تتر (USDT)', symbol: 'USDT' },
 };
 
-export const DEFAULT_CURRENCY_RATES: CurrencyRate[] = [
-  { code: 'USD', title: 'دلار آمریکا (حواله)', rateToIrr: 685_000, changePct: 0.4, updatedAt: '۱۴۰۴/۰۹/۲۸ · ۱۴:۲۰' },
-  { code: 'EUR', title: 'یورو اروپا', rateToIrr: 724_500, changePct: -0.2, updatedAt: '۱۴۰۴/۰۹/۲۸ · ۱۴:۲۰' },
-  { code: 'AED', title: 'درهم امارات', rateToIrr: 186_500, changePct: 0.3, updatedAt: '۱۴۰۴/۰۹/۲۸ · ۱۴:۲۰' },
-  { code: 'CNY', title: 'یوان چین', rateToIrr: 94_800, changePct: 0.1, updatedAt: '۱۴۰۴/۰۹/۲۸ · ۱۴:۲۰' },
-  { code: 'TRY', title: 'لیر ترکیه', rateToIrr: 19_600, changePct: -0.5, updatedAt: '۱۴۰۴/۰۹/۲۸ · ۱۴:۲۰' },
-  { code: 'USDT', title: 'تتر (USDT)', rateToIrr: 689_000, changePct: 0.6, updatedAt: '۱۴۰۴/۰۹/۲۸ · ۱۴:۲۰' },
-];
+export const DEFAULT_CURRENCY_RATES: CurrencyRate[] = [];
 
 export const DEFAULT_COMPANY_SETTINGS: CompanySettings = {
-  companyName: 'گروه بازرگانی و لجستیک اطلس‌ریس (بیلیون حساب)',
-  nationalId: '۱۰۱۰۲۹۴۸۵۷۱',
-  economicCode: '۴۱۱۱-۲۸۴۹-۳۷۲۱',
-  registrationNumber: '۴۸۲۹۱۰',
-  fiscalYear: '۱۴۰۴',
-  taxRate: 10,
-  invoicePrefix: 'INV-1404-',
-  moadianMemoryId: 'A1404928TX',
-  address: 'تهران، بازار بزرگ، سرای امید و انبار مرکزی شادآباد، بلوک ۳، پلاک ۱۴',
-  phone: '۰۲۱-۶۶۸۴۲۹۱۰ · ۰۹۱۲۳۸۴۷۲۱۰',
-  bankInfo: 'بانک ملت (جاری شرکتی) — شبا: IR420120000000001849203112',
+  companyName: '',
+  nationalId: '',
+  economicCode: '',
+  registrationNumber: '',
+  fiscalYear: '',
+  taxRate: 0,
+  invoicePrefix: 'INV-',
+  moadianMemoryId: '',
+  address: '',
+  phone: '',
+  bankInfo: '',
 };
 
 export const DEFAULT_INVOICE_COLUMNS: InvoiceColumnConfig[] = [
@@ -175,18 +168,17 @@ export const DEFAULT_INVOICE_SETTINGS: InvoicePrintSettings = {
   logoPosition: 'right',
   logoSizePx: 56,
   columnOrder: DEFAULT_INVOICE_COLUMNS.map((c) => ({ ...c })),
-  customTitle: 'صورتحساب رسمی فروش کالا و خدمات',
-  sellerAddress: DEFAULT_COMPANY_SETTINGS.address,
-  sellerPhone: DEFAULT_COMPANY_SETTINGS.phone,
-  bankInfo: DEFAULT_COMPANY_SETTINGS.bankInfo,
-  footerTerms:
-    'تحویل کالا از انبار مرکزی با قبض باسکول و بارنامه معتبر انجام می‌شود. مسئولیت تطبیق مشخصات فنی و کد لات بر عهده تحویل‌گیرنده است.',
-  defaultPaymentTerms: '۴۰٪ نقدی · ۶۰٪ چک صیادی ۳۰ روزه',
-  defaultVatRate: 10,
+  customTitle: 'صورتحساب',
+  sellerAddress: '',
+  sellerPhone: '',
+  bankInfo: '',
+  footerTerms: '',
+  defaultPaymentTerms: '',
+  defaultVatRate: 0,
   defaultDiscountPct: 0,
   defaultCurrency: 'IRR',
-  invoicePrefix: 'INV-1404-',
-  nextInvoiceSeq: 418,
+  invoicePrefix: 'INV-',
+  nextInvoiceSeq: 1,
   showSku: true,
   showLotAndOrigin: true,
   showDiscountColumn: true,
@@ -198,9 +190,9 @@ export const DEFAULT_INVOICE_SETTINGS: InvoicePrintSettings = {
 };
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
-  displayName: 'مهران بختارانی',
-  email: 'm.bakhtarani@billionhesab.ir',
-  phone: '۰۹۱۲۳۸۴۷۲۱۰',
+  displayName: '',
+  email: '',
+  phone: '',
   profilePhotoDataUrl: '',
   language: 'fa-IR',
   calendar: 'jalali',
@@ -785,18 +777,18 @@ export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
 ];
 
 export const REPORTS_12MONTH_ANALYTICS: MonthlyAnalyticsPoint[] = [
-  { month: 'فروردین', debit: 140, credit: 185, revenue: 310, cogs: 190, expense: 42, netProfit: 78 },
-  { month: 'اردیبهشت', debit: 165, credit: 130, revenue: 345, cogs: 210, expense: 48, netProfit: 87 },
-  { month: 'خرداد', debit: 125, credit: 165, revenue: 295, cogs: 175, expense: 44, netProfit: 76 },
-  { month: 'تیر', debit: 205, credit: 150, revenue: 390, cogs: 230, expense: 52, netProfit: 108 },
-  { month: 'مرداد', debit: 155, credit: 190, revenue: 360, cogs: 215, expense: 49, netProfit: 96 },
-  { month: 'شهریور', debit: 245, credit: 170, revenue: 430, cogs: 252, expense: 58, netProfit: 120 },
-  { month: 'مهر', debit: 220, credit: 198, revenue: 415, cogs: 240, expense: 55, netProfit: 120 },
-  { month: 'آبان', debit: 260, credit: 215, revenue: 465, cogs: 270, expense: 61, netProfit: 134 },
-  { month: 'آذر', debit: 280, credit: 240, revenue: 498, cogs: 288, expense: 64, netProfit: 146 },
-  { month: 'دی', debit: 235, credit: 210, revenue: 440, cogs: 258, expense: 59, netProfit: 123 },
-  { month: 'بهمن', debit: 255, credit: 225, revenue: 472, cogs: 275, expense: 60, netProfit: 137 },
-  { month: 'اسفند', debit: 310, credit: 270, revenue: 540, cogs: 310, expense: 68, netProfit: 162 },
+  { month: 'فروردین', debit: 0, credit: 0, revenue: 0, cogs: 0, expense: 0, netProfit: 0 },
+  { month: 'اردیبهشت', debit: 0, credit: 0, revenue: 0, cogs: 0, expense: 0, netProfit: 0 },
+  { month: 'خرداد', debit: 0, credit: 0, revenue: 0, cogs: 0, expense: 0, netProfit: 0 },
+  { month: 'تیر', debit: 0, credit: 0, revenue: 0, cogs: 0, expense: 0, netProfit: 0 },
+  { month: 'مرداد', debit: 0, credit: 0, revenue: 0, cogs: 0, expense: 0, netProfit: 0 },
+  { month: 'شهریور', debit: 0, credit: 0, revenue: 0, cogs: 0, expense: 0, netProfit: 0 },
+  { month: 'مهر', debit: 0, credit: 0, revenue: 0, cogs: 0, expense: 0, netProfit: 0 },
+  { month: 'آبان', debit: 0, credit: 0, revenue: 0, cogs: 0, expense: 0, netProfit: 0 },
+  { month: 'آذر', debit: 0, credit: 0, revenue: 0, cogs: 0, expense: 0, netProfit: 0 },
+  { month: 'دی', debit: 0, credit: 0, revenue: 0, cogs: 0, expense: 0, netProfit: 0 },
+  { month: 'بهمن', debit: 0, credit: 0, revenue: 0, cogs: 0, expense: 0, netProfit: 0 },
+  { month: 'اسفند', debit: 0, credit: 0, revenue: 0, cogs: 0, expense: 0, netProfit: 0 },
 ];
 
 /* ============================================================================
