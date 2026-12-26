@@ -7,71 +7,68 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const isGitHubPages = process.env.GITHUB_PAGES === 'true';
 
 export default defineConfig(() => ({
-  base: isGitHubPages ? '/Hesab/' : '/',
+  base: '/',
   plugins: [
     react(),
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: [
-        'pwa-192x192.png',
-        'pwa-512x512.png',
-        'pwa-maskable-192x192.png',
-        'pwa-maskable-512x512.png',
-        'apple-touch-icon.png',
-      ],
+      injectRegister: 'auto',
+      includeAssets: [],
       manifest: {
-        id: './',
-        name: 'بیلیون حساب',
+        id: '/',
+        name: 'بیلیون حساب — سامانه مالی و زنجیره تامین',
         short_name: 'بیلیون حساب',
-        description: 'سامانه مالی، حسابداری و زنجیره تأمین',
+        description:
+          'سامانه جامع حسابداری آفلاین، دفتر کل، مدیریت فاکتورها، انبارداری FIFO، خزانه‌داری و گزارش‌های مالی بیلیون حساب',
         lang: 'fa',
         dir: 'rtl',
-        start_url: './',
-        scope: './',
+        theme_color: '#B50C08',
+        background_color: '#F2F5FA',
         display: 'standalone',
-        orientation: 'any',
-        background_color: '#0B131E',
-        theme_color: '#0B131E',
+        start_url: '/',
+        scope: '/',
         icons: [
-          { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'pwa-maskable-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
-          { src: 'pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        ],
-        shortcuts: [
           {
-            name: 'فاکتور فروش جدید',
-            short_name: 'فروش',
-            url: './?shortcut=new_sale',
-            icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            src: '/pwa-192x192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any',
           },
           {
-            name: 'ثبت سند حسابداری',
-            short_name: 'سند جدید',
-            url: './?shortcut=new_journal',
-            icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            src: '/pwa-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any',
           },
           {
-            name: 'مدیریت انبار',
-            short_name: 'انبار',
-            url: './?shortcut=nav_inventory',
-            icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            src: '/pwa-maskable-192x192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+          {
+            src: '/pwa-maskable-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
           },
         ],
       },
       workbox: {
-        navigateFallback: 'index.html',
-        navigateFallbackDenylist: [/^\/Hesab\/api\//, /^\/api\//],
-        ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^v$/, /^_recover$/],
-        maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
-        globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,webp,svg,json,woff,woff2}'],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,webp,svg,json,woff,woff2}'],
+        navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api\//],
+      },
+      devOptions: {
+        enabled: true,
+        type: 'module',
       },
     }),
   ],
@@ -87,8 +84,11 @@ export default defineConfig(() => ({
           if (id.includes('node_modules/jspdf') || id.includes('node_modules/html2canvas')) {
             return 'vendor-pdf';
           }
-          if (id.includes('node_modules/recharts')) {
-            return 'vendor-charts';
+          if (id.includes('node_modules/xlsx')) {
+            return 'vendor-xlsx';
+          }
+          if (id.includes('node_modules/lucide-react')) {
+            return 'vendor-icons';
           }
           return undefined;
         },
@@ -100,5 +100,6 @@ export default defineConfig(() => ({
     host: '0.0.0.0',
     allowedHosts: true,
     hmr: process.env.DISABLE_HMR !== 'true',
+    ws: process.env.DISABLE_HMR === 'true' ? false : undefined,
   },
 }));

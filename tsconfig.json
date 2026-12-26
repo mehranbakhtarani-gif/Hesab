@@ -6,6 +6,7 @@
     "module": "ESNext",
     "types": [
       "vite/client",
+      "vite-plugin-pwa/client",
       "node"
     ],
     "lib": [
@@ -30,10 +31,6 @@
     "noUnusedParameters": true
   },
   "exclude": [
-    "dist",
-    "**/*.test.ts",
-    "tests/e2e/**",
-    "playwright.config.ts",
-    "supabase/functions/**"
+    "dist"
   ]
 }
